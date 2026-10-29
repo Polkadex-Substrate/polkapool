@@ -1,11 +1,18 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
+import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
+import { impactLevelOf } from '../../core/swap/review.ts';
 import { decimalsOf, type SwapController, type SwapSnapshot } from './controller.ts';
 import { amountText, issueText, percentText, symbolOf } from './format.ts';
+import { fieldTexts, rateBase, swapCta, switchForInput, type Field } from './view.ts';
 import { ReviewSheet } from './ReviewSheet.tsx';
 import { TxTracker } from './TxTracker.tsx';
-import { WalletBar, useWalletSnapshot } from './WalletBar.tsx';
+import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
+import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import type { WalletSnapshot } from '../../wallets/walletController.ts';
+
+type InputChange = ChangeEvent<HTMLInputElement>;
 
 export function SwapPage() {
   const svc = useAppServices();
@@ -13,9 +20,16 @@ export function SwapPage() {
     const conn = svc?.conn ?? 'connecting';
     const key = conn === 'offline' || conn === 'reconnecting' ? 'conn.offline' : conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.connecting';
     return (
-      <section className="card" aria-labelledby="swap-title">
-        <h1 id="swap-title">{t('nav.swap')}</h1>
-        <p role="status" aria-live="polite">{tKey(key)}</p>
+      <section className="card swap-card" aria-labelledby="swap-title">
+        <div className="card-head">
+          <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+        </div>
+        <div className="skeleton-panel" aria-hidden="true" />
+        <div className="skeleton-panel" aria-hidden="true" />
+        <p className="conn-line" role="status" aria-live="polite">
+          <span className="live-dot" aria-hidden="true" />
+          {tKey(key)}
+        </p>
       </section>
     );
   }
@@ -26,124 +40,291 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
   const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const w = useWalletSnapshot(svc.wallet);
   const selected = w?.selected ?? null;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const gear = useRef<HTMLButtonElement>(null);
+  const settingsId = useId();
   return (
-    <section className="card swap" aria-labelledby="swap-title">
-      <h1 id="swap-title">{t('nav.swap')}</h1>
-      <WalletBar wallet={svc.wallet} snapshot={w} />
-      {s.tx ? <TxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} /> : <SwapForm svc={svc} s={s} c={controller} />}
+    <section className="card swap-card" aria-labelledby="swap-title">
+      <div className="card-head">
+        <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+        {!s.tx && (
+          <div className="settings-anchor">
+            <button
+              type="button" ref={gear} className="icon-button" aria-label={t('swap.settings')}
+              aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)}
+            >
+              <GearIcon />
+            </button>
+            {settingsOpen && (
+              <SettingsPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={() => setSettingsOpen(false)} />
+            )}
+          </div>
+        )}
+      </div>
+      {s.tx
+        ? <TxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} />
+        : <SwapForm svc={svc} s={s} c={controller} w={w} onOpenSettings={() => setSettingsOpen(true)} />}
       {s.review && !s.tx && <ReviewSheet svc={svc} s={s} c={controller} account={selected} />}
     </section>
   );
 }
 
-function SwapForm({ svc, s, c }: { svc: AppServicesValue; s: SwapSnapshot; c: SwapController }) {
+function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
+  id: string; svc: AppServicesValue; s: SwapSnapshot; c: SwapController; trigger: RefObject<HTMLButtonElement>; onClose: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const net = svc.net;
+  const presets = net.limits.protectionPresetsBps;
+  useEffect(() => {
+    const checked = box.current?.querySelector<HTMLElement>('input[type="radio"]:checked');
+    checked?.focus();
+    const close = (): void => { onClose(); trigger.current?.focus(); };
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') close(); };
+    const onDown = (e: PointerEvent): void => {
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+      if (box.current?.contains(target) || trigger.current?.contains(target)) return;
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDown); };
+  }, [onClose, trigger]);
+  return (
+    <div className="popover settings-panel" id={id} ref={box} role="group" aria-labelledby={titleId}>
+      <div className="popover-head">
+        <h2 id={titleId} className="popover-title">{t('swap.settingsTitle')}</h2>
+        <button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={() => { onClose(); trigger.current?.focus(); }}>
+          <CloseIcon />
+        </button>
+      </div>
+      <p className="muted small">{t('swap.protection.help')}</p>
+      <div className="segmented" role="radiogroup" aria-labelledby={titleId}>
+        {presets.map((p) => (
+          <label key={p} className="seg">
+            <input type="radio" name="protection" checked={s.form.preset === p} onChange={() => c.setPreset(p)} />
+            <span>{t('swap.percent', { x: percentText(p) })}</span>
+          </label>
+        ))}
+        <label className="seg">
+          <input type="radio" name="protection" checked={s.form.preset === null} onChange={() => c.setCustom(s.form.custom)} />
+          <span>{t('swap.protection.custom')}</span>
+        </label>
+      </div>
+      {s.form.preset === null && (
+        <div className="custom-row">
+          <input
+            className="input" inputMode="decimal" autoComplete="off" aria-label={t('swap.protection.customLabel')}
+            value={s.form.custom} onChange={(e) => c.setCustom(e.target.value)} placeholder="0.5"
+          />
+          <span className="custom-suffix" aria-hidden="true">%</span>
+        </div>
+      )}
+      <div role="status" aria-live="polite" className="small">
+        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid')}</p>}
+      </div>
+      {s.form.from === 'PDEX' && s.form.kind === 'exactIn' && (
+        <div className="advanced">
+          <p className="advanced-title">{t('swap.advanced')}</p>
+          <label className="check">
+            <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
+            <span>{t('swap.keepMinToggle')}</span>
+          </label>
+          <p className="muted small">{t('swap.keepMinToggleNote')}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SwapForm({ svc, s, c, w, onOpenSettings }: {
+  svc: AppServicesValue; s: SwapSnapshot; c: SwapController; w: WalletSnapshot | null; onOpenSettings: () => void;
+}) {
   const net = svc.net;
   const from = s.form.from;
-  const to = from === 'PDEX' ? 'USDT' : 'PDEX';
+  const to: SwapAsset = from === 'PDEX' ? 'USDT' : 'PDEX';
   const exactIn = s.form.kind === 'exactIn';
-  const typedAsset = exactIn ? from : to;
-  const otherAsset = exactIn ? to : from;
+  const payRef = useRef<HTMLInputElement>(null);
+  const receiveRef = useRef<HTMLInputElement>(null);
+  const menu = useWalletMenu();
+  const phase = walletPhase(w);
+  const q = s.quote;
+  const impactLevel = q ? impactLevelOf(q.impactBps, net.limits) : null;
+  const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, issues: s.preflight.issues, impactLevel });
+  const fields = fieldTexts({ kind: s.form.kind, text: s.form.text, quote: q, decimalsIn: decimalsOf(net, from), decimalsOut: decimalsOf(net, to) });
+
   const issue = s.preflight.issues[0] ?? null;
-  const text = issue ? issueText(net, issue) : null;
-  const balanceOf = (a: 'PDEX' | 'USDT'): string => {
+  // The primary button already says "Connect wallet" and "Enter an amount".
+  const text = issue && issue.code !== 'empty' && issue.code !== 'connect' ? issueText(net, issue) : null;
+  const balanceOf = (a: SwapAsset): string => {
     if (!s.balances) return t('value.unknown');
     const v = a === 'PDEX' ? s.balances.native.free : s.balances.usdt.balance;
     return amountText(net, v, a, 'down');
   };
-  let estimate: string;
-  if (!s.quote) estimate = s.quoteFailed ? t('value.none') : t('value.unknown');
-  else if (s.quoteView === 'updating') estimate = t('value.updating');
-  else estimate = exactIn ? amountText(net, s.quote.amountOut, to, 'down') : amountText(net, s.quote.amountIn, from, 'up');
+  // What the computed field's tag says: an estimate, updating, or honestly unknown.
+  let estimateTag: string | null = null;
+  if (s.amount.ok) {
+    if (!q) estimateTag = s.quoteFailed ? t('value.none') : t('value.unknown');
+    else if (s.quoteView === 'updating') estimateTag = t('value.updating');
+    else estimateTag = t('swap.estimate');
+  }
+  const onInput = (field: Field) => (e: InputChange): void => {
+    const next = switchForInput(field, s.form.kind);
+    if (next) c.setKind(next);
+    c.setText(e.target.value);
+  };
+  const onCta = (): void => {
+    if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
+    else if (cta.action === 'focusAmount') (exactIn ? payRef : receiveRef).current?.focus();
+  };
   const singleSource = s.crossCheck?.result === 'unavailable';
-  const presets = net.limits.protectionPresetsBps;
-  const reviewDisabled = s.preflight.issues.length > 0;
 
   return (
-    <form className="swap-form" onSubmit={(e) => { e.preventDefault(); c.openReview(); }} noValidate>
-      <fieldset className="mode">
-        <legend>{t('swap.mode.label')}</legend>
-        <label className="choice">
-          <input type="radio" name="mode" checked={exactIn} onChange={() => c.setKind('exactIn')} />
-          {t('swap.mode.exactIn')}
-        </label>
-        <label className="choice">
-          <input type="radio" name="mode" checked={!exactIn} onChange={() => c.setKind('exactOut')} />
-          {t('swap.mode.exactOut')}
-        </label>
-      </fieldset>
-
-      <div className="field">
-        <label htmlFor="swap-amount">{t(exactIn ? 'swap.pay' : 'swap.receive')} {symbolOf(net, typedAsset)}</label>
-        <div className="amount-row">
-          <input
-            id="swap-amount" name="amount" inputMode="decimal" autoComplete="off" spellCheck={false}
-            value={s.form.text} onChange={(e) => c.setText(e.target.value)}
-            aria-describedby="swap-issue swap-balance" placeholder="0.0"
-          />
-          {exactIn && (
-            <button type="button" className="secondary" onClick={() => c.useMax()} disabled={s.preflight.max === null}>
-              {t('swap.max')}
-            </button>
-          )}
+    <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(); }} noValidate>
+      <div className="panels">
+        <TokenPanel
+          id="swap-pay" field="pay" label={t('swap.pay')} asset={from} svc={svc} inputRef={payRef}
+          value={fields.pay} computed={fields.computed === 'pay'} tag={fields.computed === 'pay' ? estimateTag : null}
+          updating={fields.computed === 'pay' && s.quoteView === 'updating'}
+          balance={t('swap.balance', { amount: balanceOf(from) })} onChange={onInput('pay')}
+          max={exactIn ? { disabled: s.preflight.max === null, onClick: () => c.useMax() } : null}
+        />
+        <div className="flip-wrap">
+          <button type="button" className="flip" onClick={() => c.flip()} aria-label={t('swap.flip')}>
+            <FlipIcon />
+          </button>
         </div>
-        <p id="swap-balance" className="hint">{t('swap.balance', { amount: balanceOf(from) })}</p>
+        <TokenPanel
+          id="swap-receive" field="receive" label={t('swap.receive')} asset={to} svc={svc} inputRef={receiveRef}
+          value={fields.receive} computed={fields.computed === 'receive'} tag={fields.computed === 'receive' ? estimateTag : null}
+          updating={fields.computed === 'receive' && s.quoteView === 'updating'}
+          balance={t('swap.balance', { amount: balanceOf(to) })} onChange={onInput('receive')} max={null}
+        />
       </div>
 
-      <div className="flip-row">
-        <button type="button" className="secondary" onClick={() => c.flip()} aria-label={t('swap.flip')}>
-          {t('swap.flipShort', { from: symbolOf(net, from), to: symbolOf(net, to) })}
-        </button>
-      </div>
+      {q && <SwapDetails svc={svc} s={s} onOpenSettings={onOpenSettings} />}
 
-      <div className="field">
-        <span className="label">{t(exactIn ? 'swap.receiveAbout' : 'swap.payAbout')} {symbolOf(net, otherAsset)}</span>
-        <p className={s.quoteView === 'updating' ? 'estimate updating' : 'estimate'} aria-live="off">{estimate}</p>
-      </div>
-
-      <fieldset className="protection">
-        <legend>{t('swap.protection')}</legend>
-        <p className="hint">{t('swap.protection.help')}</p>
-        <div className="presets">
-          {presets.map((p) => (
-            <label key={p} className="choice">
-              <input type="radio" name="protection" checked={s.form.preset === p} onChange={() => c.setPreset(p)} />
-              {t('swap.percent', { x: percentText(p) })}
-            </label>
-          ))}
-          <label className="choice">
-            <input type="radio" name="protection" checked={s.form.preset === null} onChange={() => c.setCustom(s.form.custom)} />
-            {t('swap.protection.custom')}
-          </label>
-          {s.form.preset === null && (
-            <input
-              className="custom" inputMode="decimal" aria-label={t('swap.protection.customLabel')}
-              value={s.form.custom} onChange={(e) => c.setCustom(e.target.value)}
-            />
-          )}
-        </div>
-      </fieldset>
-
-      {from === 'PDEX' && exactIn && (
-        <details className="advanced">
-          <summary>{t('swap.advanced')}</summary>
-          <label className="choice">
-            <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
-            {t('swap.keepMinToggle')}
-          </label>
-          <p className="hint">{t('swap.keepMinToggleNote')}</p>
-        </details>
+      {singleSource && (
+        <p className="info-chip">
+          <InfoIcon />
+          <span>{t('quote.singleSource.main')}</span>
+        </p>
       )}
 
-      {singleSource && <p className="note">{t('quote.singleSource.main')}</p>}
-
-      <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' ? 'issue issue-block' : 'issue'}>
+      <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{text.main}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
 
-      <button type="submit" className="primary" disabled={reviewDisabled}>{t('swap.review')}</button>
-      <p className="hint">{t('swap.decimalsHint', { asset: symbolOf(net, typedAsset), n: String(decimalsOf(net, typedAsset)) })}</p>
+      <div className="cta-bar">
+        <button
+          type={cta.action === 'review' ? 'submit' : 'button'}
+          className={cta.tone === 'danger' ? 'btn btn-cta btn-danger' : 'btn btn-cta'}
+          disabled={cta.disabled}
+          onClick={cta.action === 'review' ? undefined : onCta}
+        >
+          {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
+        </button>
+        {cta.key === 'swap.cta.impactHigh' && <p className="muted small center">{t('swap.cta.impactHighHint')}</p>}
+        {phase === 'none' && (
+          <div className="muted small center">
+            <p>{t('wallet.none')}</p>
+            <p>{t('wallet.get')}</p>
+          </div>
+        )}
+      </div>
     </form>
+  );
+}
+
+function TokenPanel(p: {
+  id: string; field: Field; label: string; asset: SwapAsset; svc: AppServicesValue; inputRef: RefObject<HTMLInputElement>;
+  value: string; computed: boolean; tag: string | null; updating: boolean; balance: string;
+  onChange: (e: InputChange) => void;
+  max: { disabled: boolean; onClick: () => void } | null;
+}) {
+  const symbol = symbolOf(p.svc.net, p.asset);
+  const tagId = `${p.id}-tag`;
+  const balanceId = `${p.id}-balance`;
+  return (
+    <div className={p.computed ? 'token-panel is-computed' : 'token-panel'}>
+      <div className="panel-top">
+        <label htmlFor={p.id} className="panel-label">
+          {p.label}
+          <span className="sr-only">{` ${symbol}`}</span>
+        </label>
+        {p.tag && <span id={tagId} className="panel-tag">{p.tag}</span>}
+      </div>
+      <div className="panel-main">
+        <input
+          id={p.id} ref={p.inputRef} name={p.field} className={p.updating ? 'amount-input updating' : 'amount-input'}
+          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0"
+          value={p.value} onChange={p.onChange}
+          aria-describedby={p.tag ? `${tagId} ${balanceId} swap-issue` : `${balanceId} swap-issue`}
+        />
+        <span className="token-chip" aria-hidden="true">
+          <TokenIcon asset={p.asset} size={24} />
+          <span>{symbol}</span>
+        </span>
+      </div>
+      <div className="panel-bottom">
+        <span id={balanceId} className="panel-balance">{p.balance}</span>
+        {p.max && (
+          <button type="button" className="pill-button" onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: SwapSnapshot; onOpenSettings: () => void }) {
+  const net = svc.net;
+  const q = s.quote;
+  if (!q) return null;
+  const from = s.form.from;
+  const to: SwapAsset = from === 'PDEX' ? 'USDT' : 'PDEX';
+  const rate = rateBase(q, decimalsOf(net, from));
+  const rateText = rate === null ? t('value.unknown') : amountText(net, rate, to, 'down');
+  const level = impactLevelOf(q.impactBps, net.limits);
+  const x = percentText(q.impactBps);
+  const impactText = level === 'confirm' ? t('swap.impactVeryHigh', { x }) : level === 'warn' ? t('swap.impactHigh', { x }) : t('swap.percent', { x });
+  const fee = typeof s.fee === 'bigint' ? t('swap.networkFee', { fee: amountText(net, s.fee, 'PDEX', 'up') }) : t('value.unknown');
+  const exactIn = s.form.kind === 'exactIn';
+  return (
+    <details className="details-row">
+      <summary>
+        <span className="rate">{t('swap.rate', { from: symbolOf(net, from), rate: rateText })}</span>
+        {level !== 'none' && <span className={`sev sev-${level}`}>{t('swap.priceChange')} {impactText}</span>}
+        <ChevronIcon className="chev" />
+      </summary>
+      <dl className="kv">
+        <div>
+          <dt>{t(exactIn ? 'swap.minimumReceived' : 'swap.maximumSold')}</dt>
+          <dd>{exactIn
+            ? amountText(net, leastOutOf('exactIn', q, s.protectionBps), to, 'down')
+            : amountText(net, spendOf('exactOut', q, s.protectionBps), from, 'up')}</dd>
+        </div>
+        <div>
+          <dt>{t('swap.priceChange')}</dt>
+          <dd className={`sev sev-${level}`}>{impactText}</dd>
+        </div>
+        <div>
+          <dt>{t('swap.protection')}</dt>
+          <dd>
+            <button type="button" className="link-button" onClick={onOpenSettings}>{t('swap.percent', { x: percentText(s.protectionBps) })}</button>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('swap.poolFeeLabel')}</dt>
+          <dd>{t('swap.poolFee', { amount: amountText(net, q.lpFee, from, 'up') })}</dd>
+        </div>
+        <div>
+          <dt>{t('swap.networkFeeLabel')}</dt>
+          <dd>{fee}</dd>
+        </div>
+      </dl>
+    </details>
   );
 }

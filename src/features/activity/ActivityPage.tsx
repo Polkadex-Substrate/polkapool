@@ -7,7 +7,8 @@ import { txStep } from '../../core/lifecycle/txMachine.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, shortAddress, symbolOf } from '../swap/format.ts';
-import { WalletBar, useWalletSnapshot } from '../swap/WalletBar.tsx';
+import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
+import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
@@ -60,7 +61,7 @@ export function ActivityPage() {
   }, [svc, list]);
 
   if (!svc) {
-    return <section className="card"><h1>{t('nav.activity')}</h1><p>{t('activity.localOnly')}</p></section>;
+    return <section className="card page-card"><h1 className="card-title">{t('nav.activity')}</h1><p className="muted">{t('activity.localOnly')}</p></section>;
   }
 
   const onExport = (): void => {
@@ -84,27 +85,39 @@ export function ActivityPage() {
   };
 
   return (
-    <section className="card" aria-labelledby="activity-title">
-      <h1 id="activity-title">{t('nav.activity')}</h1>
-      <p>{t('activity.localOnly')}</p>
-      {!svc.activity.readable && <p className="note">{t('activity.unsavable')}</p>}
-      {svc.activity.rejectedOnLoad > 0 && <p className="note">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
-      {account && <p className="hint">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
-      {!account && (
-        <>
-          <p>{t('activity.connectPrompt')}</p>
-          <WalletBar wallet={svc.wallet} snapshot={w} />
-        </>
-      )}
-      <div className="row">
-        <button type="button" className="secondary" onClick={onExport} disabled={records.length === 0}>{t('activity.export')}</button>
-        <label className="secondary file">
-          {t('activity.import')}
-          <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
-        </label>
+    <section className="card page-card" aria-labelledby="activity-title">
+      <div className="card-head">
+        <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
+        <div className="toolbar">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0}>{t('activity.export')}</button>
+          <label className="btn btn-ghost btn-sm file">
+            {t('activity.import')}
+            <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+        </div>
       </div>
-      <div role="status" aria-live="polite">{message && <p>{message}</p>}</div>
-      {!account ? null : list.length === 0 ? <p>{t('activity.empty')}</p> : (
+      <p className="muted small">{t('activity.localOnly')}</p>
+      {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
+      {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
+      {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
+      <div role="status" aria-live="polite">{message && <p className="note">{message}</p>}</div>
+      {!account && (
+        <div className="empty">
+          <EmptyIcon kind="wallet" className="empty-icon" />
+          <h2 className="empty-title">{t('activity.connectTitle')}</h2>
+          <p className="muted">{t('activity.connectPrompt')}</p>
+          <div className="empty-action">
+            <WalletConnectOptions wallet={svc.wallet} snapshot={w} />
+          </div>
+        </div>
+      )}
+      {!account ? null : list.length === 0 ? (
+        <div className="empty">
+          <EmptyIcon kind="activity" className="empty-icon" />
+          <h2 className="empty-title">{t('activity.emptyTitle')}</h2>
+          <p className="muted">{t('activity.empty')}</p>
+        </div>
+      ) : (
         <ul className="activity">
           {list.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}
         </ul>
@@ -161,23 +174,26 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
   };
   return (
     <li className="activity-item">
-      <p className="activity-head">
-        {t('activity.swapLine', { from: symbolOf(net, r.pair.from), to: symbolOf(net, r.pair.to) })}
-        {' '}
-        <span className={`tone-${line.tone}`}>{tKey(line.copyKey, { fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, r.pair.from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
-      </p>
-      <p>{paid && received ? t('activity.actual', { paid, received }) : planned}</p>
-      <p className="hint">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
+      <div className="activity-head">
+        <span className="pair-icons" aria-hidden="true">
+          <TokenIcon asset={r.pair.from} size={24} />
+          <TokenIcon asset={r.pair.to} size={24} className="pair-second" />
+        </span>
+        <span className="activity-title">{t('activity.swapLine', { from: symbolOf(net, r.pair.from), to: symbolOf(net, r.pair.to) })}</span>
+        <span className={`badge-tone tone-${line.tone}`}>{tKey(line.copyKey, { fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, r.pair.from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
+      </div>
+      <p className="activity-amounts">{paid && received ? t('activity.actual', { paid, received }) : planned}</p>
+      <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
       <div className="row">
-        <button type="button" className="secondary" onClick={() => { void onCopy(); }}>{t('activity.copy')}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void onCopy(); }}>{t('activity.copy')}</button>
         {r.legs[0].txHash && r.legs[0].sentBlock !== undefined && svc.session && (
-          <button type="button" className="secondary" onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
         )}
         {dismissible(r) && (
-          <button type="button" className="secondary" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismiss')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismiss')}</button>
         )}
       </div>
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" className="small">
         {note && <p>{note}</p>}
         {copied === 'ok' && <p>{t('activity.copied')}</p>}
         {copied === 'shown' && <pre className="call">{details}</pre>}

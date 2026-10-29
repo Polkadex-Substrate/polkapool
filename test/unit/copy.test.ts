@@ -68,7 +68,8 @@ describe('t()', () => {
 
 describe('every copy key the code names exists (no raw keys or braces on screen)', () => {
   const files = ['src/core/swap/preflight.ts', 'src/core/swap/txView.ts', 'src/core/errors/polkadexErrors.ts', 'src/features/swap/controller.ts',
-    'src/features/swap/SwapPage.tsx', 'src/features/swap/ReviewSheet.tsx', 'src/features/swap/TxTracker.tsx', 'src/features/swap/WalletBar.tsx',
+    'src/features/swap/SwapPage.tsx', 'src/features/swap/ReviewSheet.tsx', 'src/features/swap/TxTracker.tsx', 'src/ui/WalletMenu.tsx',
+    'src/features/swap/view.ts', 'src/App.tsx', 'src/features/pool/PoolPage.tsx', 'src/features/help/HelpPage.tsx',
     'src/features/activity/ActivityPage.tsx', 'src/features/status/StatusPage.tsx', 'src/core/activity/activity.ts'];
   const KEY = /'((?:conn|swap|err|quote|status|shell|amount|wallet|preflight|protection|value|tx|activity|details|network|nav|help)\.[A-Za-z0-9_.]+)'/g;
   test.each(files)('%s', (f) => {

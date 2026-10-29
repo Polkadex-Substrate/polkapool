@@ -1,5 +1,5 @@
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, type RouteObject } from 'react-router-dom';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t } from './copy/en.ts';
@@ -8,7 +8,9 @@ import { PoolPage } from './features/pool/PoolPage.tsx';
 import { ActivityPage } from './features/activity/ActivityPage.tsx';
 import { StatusPage } from './features/status/StatusPage.tsx';
 import { HelpPage } from './features/help/HelpPage.tsx';
-import { AppServicesProvider } from './ui/AppServices.tsx';
+import { AppServicesProvider, useAppServices } from './ui/AppServices.tsx';
+import { WalletButton, WalletMenuProvider } from './ui/WalletMenu.tsx';
+import { BrandMark, CloseIcon, EmptyIcon } from './ui/icons.tsx';
 import { browserFactories, type AppServiceFactories } from './ui/factories.ts';
 
 export interface AppProps {
@@ -25,25 +27,50 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
   const f = useMemo(() => factories ?? browserFactories(), [factories]);
   return (
     <AppServicesProvider net={net} configOk={configOk} approvalsAllowed={!pathGateway} appCommit={build.commit} factories={f}>
+      <WalletMenuProvider>
+        <Shell net={net} build={build} pathGateway={pathGateway} configOk={configOk} />
+      </WalletMenuProvider>
+    </AppServicesProvider>
+  );
+}
+
+function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 'factories'>) {
+  const svc = useAppServices();
+  const [testnetHidden, setTestnetHidden] = useState(false);
+  return (
     <div className="app">
-      {net.features.testnetBanner && (
-        <div className="banner banner-testnet" role="note">{t('network.testnet.banner')}</div>
+      {net.features.testnetBanner && !testnetHidden && (
+        <div className="strip strip-testnet" role="note">
+          <span className="strip-text">{t('network.testnet.banner')}</span>
+          <button type="button" className="strip-close" aria-label={t('shell.dismissNotice')} onClick={() => setTestnetHidden(true)}>
+            <CloseIcon />
+          </button>
+        </div>
       )}
-      {pathGateway && <div className="banner banner-warn" role="alert">{t('shell.pathGateway')}</div>}
-      {!configOk && <div className="banner banner-warn" role="alert">{t('shell.configProblem')}</div>}
-      <header className="header">
-        <Link to="/" className="brand">{t('app.name')}</Link>
-        <span className={net.isTestnet ? 'badge badge-testnet' : 'badge'}>
-          {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
-        </span>
+      {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
+      {!configOk && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.configProblem')}</span></div>}
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link to="/" className="brand">
+            <BrandMark className="brand-mark" />
+            <span className="brand-name">{t('app.name')}</span>
+          </Link>
+          <nav className="tabs" aria-label={t('nav.main')}>
+            <NavLink to="/" end>{t('nav.swap')}</NavLink>
+            <NavLink to="/pool">{t('nav.pool')}</NavLink>
+            <NavLink to="/activity">{t('nav.activity')}</NavLink>
+            <NavLink to="/status">{t('nav.status')}</NavLink>
+            <NavLink to="/help">{t('nav.help')}</NavLink>
+          </nav>
+          <div className="topbar-end">
+            <span className={net.isTestnet ? 'pill pill-testnet' : 'pill'}>
+              <span className="pill-dot" aria-hidden="true" />
+              {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
+            </span>
+            <WalletButton wallet={svc?.wallet ?? null} />
+          </div>
+        </div>
       </header>
-      <nav className="nav" aria-label={t('nav.main')}>
-        <NavLink to="/" end>{t('nav.swap')}</NavLink>
-        <NavLink to="/pool">{t('nav.pool')}</NavLink>
-        <NavLink to="/activity">{t('nav.activity')}</NavLink>
-        <NavLink to="/status">{t('nav.status')}</NavLink>
-        <NavLink to="/help">{t('nav.help')}</NavLink>
-      </nav>
       <main className="main">
         <Outlet />
       </main>
@@ -51,15 +78,15 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
         {t('shell.version', { version: build.version, commit: build.commit })}
       </footer>
     </div>
-    </AppServicesProvider>
   );
 }
 
 function NotFound() {
   return (
-    <section className="card">
-      <p>{t('shell.notFound')}</p>
-      <Link to="/">{t('shell.backToSwap')}</Link>
+    <section className="card page-card empty" aria-labelledby="notfound-title">
+      <EmptyIcon kind="help" className="empty-icon" />
+      <h1 id="notfound-title" className="empty-title">{t('shell.notFound')}</h1>
+      <Link to="/" className="btn btn-accent">{t('shell.backToSwap')}</Link>
     </section>
   );
 }

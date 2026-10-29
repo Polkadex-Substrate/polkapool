@@ -52,6 +52,16 @@ async function settle(timers?: ReturnType<typeof manualTimers>) {
   await act(async () => { timers?.runAll(); await flush(); });
 }
 
+/** The wallet lives in the top bar: open its menu, then pick the extension. */
+async function connectFromTopBar(user: ReturnType<typeof userEvent.setup>) {
+  const bar = within(screen.getByRole('banner'));
+  await user.click(await bar.findByRole('button', { name: COPY['wallet.connectWallet'] }));
+  await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+  await settle();
+}
+
+const short = (a: string) => `${a.slice(0, 6)}...${a.slice(-4)}`;
+
 describe('Swap screen', () => {
   test('connect, type, review, approve, result: the whole swap with the keyboard-reachable controls', async () => {
     const user = userEvent.setup();
@@ -59,18 +69,22 @@ describe('Swap screen', () => {
     await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
 
-    // Wallet: one button per installed extension (not offered when absent).
-    const connect = await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
-    await user.click(connect);
-    await settle();
-    const account = screen.getByLabelText(COPY['wallet.account']) as HTMLSelectElement;
-    expect(account.value).toBe(ALICE); // re-encoded to a Polkadex address
+    // Wallet: the top bar menu offers one button per installed extension (not offered when absent).
+    await connectFromTopBar(user);
+    const chip = within(screen.getByRole('banner')).getByRole('button', { name: short(ALICE) });
+    await user.click(chip);
+    const account = screen.getByRole('button', { pressed: true });
+    expect(account.textContent).toContain(ALICE); // re-encoded to a Polkadex address
+    expect(account.textContent).toContain('Alice');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+    expect(document.activeElement).toBe(chip); // focus returns to the chip
 
     // Amount, debounced quote, estimate in the other field.
     const input = screen.getByLabelText(/You pay/);
     await user.type(input, '100');
     await settle(m.timers);
-    expect(screen.getByText('17.100388 tUSDT')).toBeTruthy();
+    expect((screen.getByLabelText(/You receive/) as HTMLInputElement).value).toBe('17.100388');
     expect(screen.getByText(COPY['quote.singleSource.main'])).toBeTruthy(); // testnet has one connection: said plainly
 
     // Review sheet: a modal dialog with the numbers and the decoded call.
@@ -119,10 +133,16 @@ describe('Swap screen', () => {
   });
 
   test('no extension installed: say what to install, no dead buttons', async () => {
+    const user = userEvent.setup();
     mount({ extension: false });
     await settle();
     expect(await screen.findByText(COPY['wallet.none'])).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
+    // "Get a wallet" performs the next step: the menu that says what to install (UX rule 5.8).
+    expect(screen.queryByRole('group', { name: COPY['wallet.chooseWallet'] })).toBeNull();
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.getWallet'] }));
+    const menu = screen.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+    expect(within(menu).getByText(COPY['wallet.get'])).toBeTruthy();
   });
 
   test('Escape closes the review; a binding constraint is named with the number that works', async () => {
@@ -130,8 +150,7 @@ describe('Swap screen', () => {
     const m = mount();
     await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
-    await settle();
+    await connectFromTopBar(user);
     const input = screen.getByLabelText(/You pay/);
     await user.type(input, '999');
     await settle(m.timers);
@@ -160,8 +179,7 @@ describe('Swap screen', () => {
     const m = mount();
     await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
-    await settle();
+    await connectFromTopBar(user);
     await user.type(screen.getByLabelText(/You pay/), '1');
     await settle(m.timers);
     await user.click(screen.getByRole('button', { name: COPY['swap.max'] }));
@@ -170,6 +188,171 @@ describe('Swap screen', () => {
     await user.click(screen.getByRole('button', { name: COPY['swap.flip'] }));
     expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('');
     expect(screen.getByLabelText(/You pay tUSDT/)).toBeTruthy();
+  });
+});
+
+describe('Swap card: primary button, field-driven mode, settings, tracker', () => {
+  const main = () => within(screen.getByRole('main'));
+  const cta = (name: string) => main().getByRole('button', { name });
+
+  test('the primary button walks through each prior step, and each state performs it', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    // Not connected: "Connect wallet" opens the top bar menu with the installed wallets.
+    await user.click(cta(COPY['swap.cta.connect']));
+    const menu = screen.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+    await user.click(within(menu).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+    await settle();
+    expect(screen.queryByRole('group', { name: COPY['wallet.chooseWallet'] })).toBeNull(); // closes once connected
+    // Connected, nothing typed: "Enter an amount" focuses the amount.
+    const enter = cta(COPY['swap.cta.enterAmount']);
+    expect((enter as HTMLButtonElement).disabled).toBe(false);
+    await user.click(enter);
+    expect(document.activeElement).toBe(screen.getByLabelText(/You pay/));
+    // Ready: "Review swap" opens the review.
+    await user.keyboard('10');
+    await settle(m.timers);
+    await user.click(cta(COPY['swap.review']));
+    expect(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] })).toBeTruthy();
+  });
+
+  test('short of the token: "Insufficient tUSDT", disabled, with the number that works beside it', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.click(screen.getByRole('button', { name: COPY['swap.flip'] }));
+    await user.type(screen.getByLabelText(/You pay tUSDT/), '60');
+    await settle(m.timers);
+    const b = cta(t('swap.cta.insufficient', { asset: 'tUSDT' })) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    expect(screen.getByText(t('err.notEnough.main', { asset: 'tUSDT' }))).toBeTruthy();
+  });
+
+  test('typing in "You receive" switches to receive exactly; typing in "You pay" switches back', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    const pay = screen.getByLabelText(/You pay PDEX/) as HTMLInputElement;
+    const receive = screen.getByLabelText(/You receive tUSDT/) as HTMLInputElement;
+    expect(screen.queryByRole('radio', { name: COPY['swap.mode.exactOut'] })).toBeNull(); // no mode radio group
+    await user.type(receive, '5');
+    await settle(m.timers);
+    expect(receive.value).toBe('5');
+    expect(pay.value).toMatch(/^\d+(\.\d{1,6})?$/); // the computed amount to pay
+    expect(Number(pay.value)).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/You pay PDEX/).getAttribute('aria-describedby')).toContain('swap-pay-tag');
+    expect(screen.queryByRole('button', { name: COPY['swap.max'] })).toBeNull(); // Max spends exactly, so it belongs to exact-in
+    await user.click(cta(COPY['swap.review']));
+    const d = within(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] }));
+    expect(d.getByText(COPY['swap.youReceive'])).toBeTruthy(); // exact
+    expect(d.getByText(COPY['swap.youPayAbout'])).toBeTruthy();
+    expect(d.getByText(COPY['swap.maximumSold'])).toBeTruthy();
+    expect(d.getByText('5 tUSDT')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // Back to spend exactly by typing in "You pay".
+    await user.clear(pay);
+    await user.type(pay, '10');
+    await settle(m.timers);
+    expect(pay.value).toBe('10');
+    expect(receive.value).toBe('1.778625'); // 10 PDEX at the fake pool's reserves, rounded down
+    expect(screen.getByRole('button', { name: COPY['swap.max'] })).toBeTruthy();
+    await user.click(cta(COPY['swap.review']));
+    const d2 = within(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] }));
+    expect(d2.getByText(COPY['swap.youPay'])).toBeTruthy();
+    expect(d2.getByText(COPY['swap.minimumReceived'])).toBeTruthy();
+    expect(d2.getByText('10 PDEX')).toBeTruthy();
+  });
+
+  test('a price change at the confirm line: the button says so, and the review asks for the amount again', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '450');
+    await settle(m.timers);
+    const b = cta(COPY['swap.cta.impactHigh']) as HTMLButtonElement;
+    expect(b.disabled).toBe(false);
+    expect(screen.getByText(COPY['swap.cta.impactHighHint'])).toBeTruthy();
+    await user.click(b);
+    const d = within(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] }));
+    expect((d.getByRole('button', { name: COPY['swap.impactConfirm'] }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('details row: rate, least received, price change, protection, fees; the gear opens price protection by keyboard', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '100');
+    await settle(m.timers);
+    expect(screen.getByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeTruthy();
+    expect(screen.getByText('17.014887 tUSDT')).toBeTruthy(); // least received at the default 0.5%
+    expect(screen.getByText(t('swap.networkFee', { fee: '0.019408 PDEX' }))).toBeTruthy();
+    // Settings: reachable by keyboard, Escape closes and returns focus.
+    const gear = screen.getByRole('button', { name: COPY['swap.settings'] });
+    gear.focus();
+    await user.keyboard('{Enter}');
+    expect(gear.getAttribute('aria-expanded')).toBe('true');
+    const panel = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
+    expect(document.activeElement).toBe(panel.getByRole('radio', { name: t('swap.percent', { x: '0.5' }) }));
+    await user.click(panel.getByRole('radio', { name: t('swap.percent', { x: '1' }) }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBeNull();
+    expect(document.activeElement).toBe(gear);
+    expect(screen.getByText('16.929385 tUSDT')).toBeTruthy(); // least received now at 1% (core/amm/protection)
+    expect(screen.getByRole('button', { name: t('swap.percent', { x: '1' }) })).toBeTruthy();
+    // A custom value above the 5% cap is refused in words.
+    await user.click(gear);
+    const p2 = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
+    await user.click(p2.getByRole('radio', { name: COPY['swap.protection.custom'] }));
+    await user.type(p2.getByLabelText(COPY['swap.protection.customLabel']), '6');
+    expect(p2.getByText(COPY['protection.invalid'])).toBeTruthy();
+    expect((cta(COPY['swap.review']) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('tracker: four steps with the current one marked, and on testnet the network record with a copy button', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '10');
+    await settle(m.timers);
+    await user.click(cta(COPY['swap.review']));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: COPY['swap.confirm'] }));
+    await settle();
+    const steps = within(screen.getByRole('list', { name: COPY['tx.steps'] }));
+    expect(steps.getByText(COPY['tx.step.wallet']).closest('li')?.getAttribute('aria-current')).toBe('step');
+    const h = m.f.sent[0]!.h;
+    await act(async () => { h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' }); });
+    expect(steps.getByText(COPY['tx.step.sent']).closest('li')?.getAttribute('aria-current')).toBe('step');
+    expect(steps.getByText(COPY['tx.step.wallet']).closest('li')?.className).toContain('step-done');
+    expect(TESTNET.explorer.extrinsicUrl).toBeNull();
+    expect(screen.getByText(TX_HASH)).toBeTruthy();
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await user.click(screen.getByRole('button', { name: COPY['tx.copyRecord'] }));
+    expect(writeText).toHaveBeenCalledWith(TX_HASH);
+    expect(screen.getByText(COPY['activity.copied'])).toBeTruthy();
+    expect(screen.queryByRole('link', { name: COPY['swap.viewRecord'] })).toBeNull();
+  });
+
+  test('the testnet notice can be dismissed; the network pill stays', async () => {
+    const user = userEvent.setup();
+    mount();
+    await settle();
+    expect(screen.getByText(COPY['network.testnet.banner'])).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY['shell.dismissNotice'] }));
+    expect(screen.queryByText(COPY['network.testnet.banner'])).toBeNull();
+    expect(within(screen.getByRole('banner')).getByText(COPY['network.testnet.badge'])).toBeTruthy();
   });
 });
 
