@@ -278,3 +278,37 @@ the same date. Each entry says what differs, why, and what follows from it.
       "Polkapool" once more, and the old "Polkadex Swap" entry can be removed
       in the extension.
     - Git history keeps the old name; build output is unchanged in behaviour.
+
+## Interface redesign (2026-10-29)
+
+54. **Look and frame.** The CEO's first look at the testnet build read as an
+    unstyled page. The interface is redone to the Mitrio UX v2 standard
+    ("compete with centralized exchanges; never look complicated"): Polkadex
+    explorer brand tokens (pink #E6007A primary, near-black surfaces), Inter
+    self-hosted from `public/fonts` (SIL OFL 1.1, licence file beside it, no
+    third-party request, CSP unchanged), dark by default with a light theme
+    from `prefers-color-scheme`; every text pair measured AA in both themes
+    (values next to the tokens in `src/ui/styles.css`). Top bar with mark,
+    segmented navigation, network pill and the wallet; the testnet notice is
+    a slim strip that can be hidden for the visit. No money path changed:
+    the controller, core and chain layers are untouched.
+55. **One amount per field, no mode switch.** The "Spend exactly / Receive
+    exactly" radios are gone: typing in "You pay" is exact-in and typing in
+    "You receive" is exact-out (the controller's existing `setKind`, then
+    `setText`). The other field shows the quote, ungrouped and rounded
+    against the user, or stays empty while there is none (never a zero
+    standing in for "not known", UX rule 1.5). Max stays an exact-in action.
+56. **One primary button, a state machine** (`src/features/swap/view.ts`,
+    tested): Get a wallet (none installed), Connect wallet, Enter an amount,
+    Insufficient X, Review swap, Price change too high. Prior-step states are
+    enabled and perform the step (UX rule 5.8); "Price change too high" still
+    opens the review, whose acknowledgement and retyped amount (FR-S3) are
+    unchanged.
+57. **Tracker step labels keep the glossary.** The redesign brief named the
+    steps "Signing, Sending, In a block, Finalized"; sign, block and
+    finalized are banned words (PRD section 14), so the steps read "Approve
+    in your wallet, Sending to the network, Included, Final confirmation"
+    and the main line keeps the lifecycle copy. The explorer link appears
+    only where the network config names an extrinsic URL; both configs are
+    null today, so the record id is shown with a Copy button instead.
+

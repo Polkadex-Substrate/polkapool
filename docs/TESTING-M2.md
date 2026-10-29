@@ -53,27 +53,34 @@ Open http://localhost:5173 in the browser with the extension.
 
 ## 1. First look
 
-- [ ] A blue line at the top says "Test network: tokens have no value."
+- [ ] A slim amber line at the top says "Test network: tokens have no value."
+      (its X hides it for this visit); the top bar shows a "Test network" pill.
 - [ ] Swap shows "Connecting to the Polkadex network." for a moment, then the form.
 - [ ] Status says "Connected to wss://polkadex-testnet.polkadex.ee." and
       "Prices are checked against one network connection only."
-- [ ] On Swap, under the form: "Checked against one network connection."
+- [ ] On Swap, once a price shows: "Checked against one network connection."
       (the testnet has one RPC endpoint; the app says so instead of hiding it).
 
 ## 2. Connect the wallet
 
-- [ ] A button "Connect polkadot.js" is shown. Click it.
+- [ ] The Swap button reads "Connect wallet". Click it (or "Connect wallet" in
+      the top bar): a menu lists "Connect polkadot.js". Click that.
 - [ ] The extension asks to allow "Polkapool". Allow it.
-- [ ] The Account box shows your account name and an address starting with `es`.
+- [ ] The top bar shows an account chip with a short address starting with `es`.
+      Click it: the menu lists your accounts (name and full address, the chosen
+      one ticked) and Disconnect. Escape closes it.
 - [ ] "In your wallet:" shows your PDEX balance (not 0 and not blank while it loads).
 - [ ] Reload the page: the same account is selected again without a prompt.
-- [ ] Click Disconnect, reload: no account is selected until you connect again.
+- [ ] Disconnect from the chip's menu, reload: no account is selected until you connect again.
 
 ## 3. Small swap, PDEX to tUSDT (exact in)
 
-1. Keep "Spend exactly". Type `1` in "You pay PDEX".
-2. [ ] "You receive about" shows a tUSDT amount within a second or two. When a
-   new network head arrives it may briefly say "Updating" instead of a number.
+1. The Swap button reads "Enter an amount" (clicking it puts the cursor in
+   "You pay"). Type `1` in "You pay".
+2. [ ] "You receive" fills with a tUSDT amount within a second or two, tagged
+   "Estimate" (briefly "Updating" when a new network head arrives). Open the
+   rate line ("1 PDEX = ...") for You receive at least, Price change, Price
+   protection, Pool fee and the network fee.
 3. Click "Review swap".
 4. [ ] The review lists: You pay 1 PDEX; You receive about X tUSDT; You
    receive at least Y tUSDT (Y is X minus 0.5%, rounded up); Price protection
@@ -82,12 +89,14 @@ Open http://localhost:5173 in the browser with the extension.
    wallet with its name.
 5. [ ] Open "Details": it names `assetConversion.swapExactTokensForTokens`
    and shows the exact call data (starts with `0x2e03`).
-6. Click "Swap".
+6. Click "Confirm swap".
 7. [ ] The extension opens. The call it shows is
    `assetConversion.swapExactTokensForTokens` with the same amounts.
    Approve it.
 8. [ ] The tracker says "Waiting for your wallet", then "Sent", then
-   "Confirmed" (with "Waiting for the final confirmation."), then "Done".
+   "Confirmed" (with "Waiting for the final confirmation."), then "Done";
+   the four steps above it advance with it. On testnet the network record id
+   is shown with a Copy button (no explorer link while its URL is not set).
 9. [ ] It says "You received Z tUSDT." where Z is at least Y, and "You paid
    1 PDEX." These numbers come from the network's event, not the estimate.
 10. [ ] A support code is shown (starts with `0x`, 10 characters).
@@ -95,17 +104,19 @@ Open http://localhost:5173 in the browser with the extension.
 
 ## 4. Small swap, tUSDT to PDEX, both modes
 
-1. Click "Swap again", then the direction button ("PDEX to tUSDT. Switch direction").
+1. Click "Swap again", then the round arrows button between the two amounts
+   ("Switch direction").
 2. [ ] The amount box is now "You pay tUSDT" and is empty.
 3. Type `0.1`, review, approve. [ ] Same tracker and result as test 3, in
    the other direction. The network fee is still paid in PDEX.
-4. Choose "Receive exactly". Type `0.5` (PDEX). Review.
+4. Type `0.5` in "You receive" (PDEX): typing there means receive exactly;
+   "You pay" fills with the estimate. Review.
 5. [ ] The review says "You pay about" and "You pay at most" (0.5% above the
    estimate, rounded down). Approve. [ ] "You received 0.5 PDEX." exactly.
 
 ## 5. The 1 PDEX minimum (the wallet must keep 1 PDEX)
 
-1. Direction PDEX to tUSDT, "Spend exactly". Click "Max".
+1. Direction PDEX to tUSDT, type in "You pay". Click "Max".
 2. [ ] The box fills with your balance minus 1 PDEX minus 1.2 times the fee
    (for 1,000 PDEX: 998.9767104). Review opens normally.
 3. Close the review (Back or Escape). Type your full balance.
@@ -115,7 +126,8 @@ Open http://localhost:5173 in the browser with the extension.
    direction tUSDT to PDEX, any amount. [ ] "Add at least N PDEX to pay the
    network fee of about F PDEX; 1 PDEX must stay in your wallet." (never
    "not enough for the fee" when the fee is not the problem).
-6. Optional: open Advanced, tick "Allow my wallet to go below 1 PDEX".
+6. Optional: open the gear (Price protection settings), tick "Allow my wallet
+   to go below 1 PDEX" under Advanced.
    [ ] The note says the remaining PDEX below 1 PDEX is removed by the
    network. Do not approve unless you mean to empty account A.
 
@@ -124,8 +136,8 @@ Open http://localhost:5173 in the browser with the extension.
 Set up a second browser profile (or a second browser) with the extension and
 account B, and open http://localhost:5173 there too.
 
-1. In profile 1 (account A): PDEX to tUSDT, choose price protection 0.1%,
-   type `5`, review, click "Swap". The extension opens. **Do not approve yet.**
+1. In profile 1 (account A): PDEX to tUSDT, choose price protection 0.1% (gear),
+   type `5`, review, click "Confirm swap". The extension opens. **Do not approve yet.**
 2. In profile 2 (account B): PDEX to tUSDT, type `20`. Review, approve and
    wait for "Confirmed". (This moves the pool price by about 2%, far more
    than A's 0.1%.)
@@ -152,8 +164,9 @@ working; try again a minute later.
 1. Type `150` PDEX (the testnet pool is small; this is about a 6% price
    change). Review.
 2. [ ] "This trade changes the price by X%. Check the amount." with a box to
-   tick; "Swap" stays off until it is ticked. Back out.
-3. Type `500` PDEX (about 18%). Review.
+   tick; "Confirm swap" stays off until it is ticked. Back out.
+3. Type `500` PDEX (about 18%). [ ] The Swap button turns red and reads
+   "Price change too high". Click it to review.
 4. [ ] The button reads "Swap anyway" and stays off until the box is ticked
    AND the amount is typed again exactly. Back out (do not approve).
 
