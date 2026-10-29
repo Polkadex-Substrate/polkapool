@@ -1,0 +1,68 @@
+// Minimal JSON-RPC over WebSocket for the spike scripts. Node 22 has a global
+// WebSocket. Read-only use only: these scripts never sign or submit.
+
+export function rpcClient(url, { timeoutMs = 20000 } = {}) {
+    if (typeof WebSocket !== 'function') {
+        throw new Error(`This script needs a global WebSocket (Node 22 or newer). Found Node ${process.version}.`);
+    }
+    const ws = new WebSocket(url);
+    let nextId = 1;
+    const pending = new Map();
+    const opened = new Promise((resolve, reject) => {
+        ws.addEventListener('open', () => resolve());
+        ws.addEventListener('error', () => reject(new Error(`could not connect to ${url}`)));
+    });
+    ws.addEventListener('message', (ev) => {
+        let msg;
+        try { msg = JSON.parse(String(ev.data)); } catch { return; }
+        const p = pending.get(msg.id);
+        if (!p) return;
+        pending.delete(msg.id);
+        clearTimeout(p.timer);
+        if (msg.error) p.reject(new Error(`${p.method}: ${msg.error.message || JSON.stringify(msg.error)}`));
+        else p.resolve(msg.result);
+    });
+    async function call(method, params = []) {
+        await opened;
+        const id = nextId++;
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method}: timed out after ${timeoutMs} ms`)); }, timeoutMs);
+            pending.set(id, { resolve, reject, timer, method });
+            ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+        });
+    }
+    function close() { try { ws.close(); } catch { /* ignore */ } }
+    return { call, close };
+}
+
+export function hexToBytes(hex) {
+    const s = hex.replace(/^0x/, '');
+    const out = new Uint8Array(s.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(2 * i, 2 * i + 2), 16);
+    return out;
+}
+
+export function bytesToHex(u8a) {
+    return '0x' + Buffer.from(u8a).toString('hex');
+}
+
+export function readCompact(u8a, at = 0) {
+    const b = u8a[at], mode = b & 3;
+    if (mode === 0) return [1, b >> 2];
+    if (mode === 1) return [2, (b | (u8a[at + 1] << 8)) >> 2];
+    if (mode === 2) return [4, ((b | (u8a[at + 1] << 8) | (u8a[at + 2] << 16)) + u8a[at + 3] * 0x1000000) / 4];
+    const n = (b >> 2) + 4;
+    let v = 0n;
+    for (let i = n - 1; i >= 0; i--) v = (v << 8n) | BigInt(u8a[at + 1 + i]);
+    return [1 + n, Number(v)];
+}
+
+export function u32le(n) {
+    return '0x' + [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+// The testnet values the app is configured with (src/config/networks.ts).
+// test/unit/spikes.test.ts checks these stay equal to the config.
+export const TESTNET_RPC = 'wss://polkadex-testnet.polkadex.ee';
+export const TESTNET_GENESIS = '0xc8e4ae0edf9fb6ce7432ea680038880d10ed34723e86f3982b1c6be911e35880';
+export const TESTNET_SPEC = 393;
