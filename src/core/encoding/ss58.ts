@@ -84,6 +84,31 @@ export function checkSs58(address: string, hash: Blake2b512, expectedPrefix = PO
   return { ok: true, publicKey: raw.slice(p.len, p.len + 32), prefix: p.prefix };
 }
 
+/**
+ * Decodes an address under ANY prefix (checksum still verified). Wallet
+ * extensions hand back addresses under prefix 42, 0 or others; the app
+ * compares and re-encodes by public key, never by printed text (UX rule 7.6).
+ */
+export function decodeAnySs58(address: string, hash: Blake2b512): Ss58Result {
+  const s = String(address ?? '').trim();
+  if (!s) return { ok: false, reason: 'empty' };
+  if (/^0x/i.test(s)) return { ok: false, reason: 'hex' };
+  const raw = base58Decode(s);
+  if (!raw) return { ok: false, reason: 'alphabet' };
+  const p = decodePrefix(raw);
+  if (!p) return { ok: false, reason: 'prefix' };
+  return checkSs58(s, hash, p.prefix);
+}
+
+/** Same account? Compares public keys; anything that does not decode is "not the same" (never a false match). */
+export function sameAccount(a: string, b: string, hash: Blake2b512): boolean {
+  const x = decodeAnySs58(a, hash);
+  const y = decodeAnySs58(b, hash);
+  if (!x.ok || !y.ok) return false;
+  for (let i = 0; i < 32; i++) if (x.publicKey[i] !== y.publicKey[i]) return false;
+  return true;
+}
+
 export function encodeSs58(publicKey: Uint8Array, hash: Blake2b512, prefix = POLKADEX_SS58_PREFIX): string {
   if (publicKey.length !== 32) throw new RangeError('expected a 32-byte public key');
   const pre = prefixBytes(prefix);
