@@ -1,0 +1,70 @@
+/* Light and dark themes follow the system setting (PRD NFR-18). No inline
+   styles anywhere: the CSP has style-src 'self' with no 'unsafe-inline'. */
+
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #14181f;
+  --muted: #4a5363;
+  --border: #d6dae1;
+  --accent: #1f2a44;
+  --accent-text: #ffffff;
+  --warn-bg: #fff4d6;
+  --warn-text: #5a4300;
+  --testnet-bg: #e8eefc;
+  --testnet-text: #1d3576;
+  --focus: #2f6fed;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1218;
+    --surface: #171b23;
+    --text: #e8ebf0;
+    --muted: #a7afbd;
+    --border: #2b313d;
+    --accent: #c9d4ee;
+    --accent-text: #0f1218;
+    --warn-bg: #3a2f0b;
+    --warn-text: #ffe39a;
+    --testnet-bg: #1c2742;
+    --testnet-text: #c9d7ff;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+a { color: inherit; }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.app { max-width: 720px; margin: 0 auto; padding: 0 16px 32px; }
+
+.banner { padding: 8px 12px; margin: 8px 0; border-radius: 8px; font-weight: 600; }
+.banner-testnet { background: var(--testnet-bg); color: var(--testnet-text); }
+.banner-warn { background: var(--warn-bg); color: var(--warn-text); }
+
+.header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
+.brand { font-weight: 700; font-size: 1.15rem; text-decoration: none; }
+.badge { border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 0.85rem; color: var(--muted); }
+.badge-testnet { background: var(--testnet-bg); color: var(--testnet-text); border-color: transparent; }
+
+.nav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; }
+.nav a.active { color: var(--text); border-bottom-color: var(--accent); }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.card h1 { font-size: 1.3rem; margin: 0 0 8px; }
+
+.footer { margin-top: 24px; color: var(--muted); font-size: 0.85rem; }
+
+.blocked { margin: 48px auto; max-width: 480px; padding: 16px; text-align: center; font-weight: 600; }

@@ -1,0 +1,71 @@
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { getNetwork, parseNetworkId } from './src/config/networks.ts';
+import { buildCsp } from './src/config/csp.ts';
+import { COPY } from './src/copy/en.ts';
+
+// One build per network (LLD 8.1). P0 builds are testnet; NETWORK=polkadex
+// builds the mainnet variant, which fails closed at start while mainnet
+// values are null, and which scripts/guards/mainnet-nulls.sh refuses to release.
+const networkId = parseNetworkId(process.env.NETWORK ?? 'polkadex-testnet');
+if (!networkId) throw new Error(`NETWORK must be polkadex or polkadex-testnet, got ${process.env.NETWORK}`);
+const net = getNetwork(networkId);
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
+function gitCommit(): string {
+  try {
+    return execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return 'unknown';
+  }
+}
+const commit = process.env.APP_COMMIT ?? gitCommit();
+
+function escapeAttr(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// CSP meta (generated from the network config, so connect-src follows it)
+// and static link-preview tags (UX rule 9.8: a runtime title is invisible to
+// previews).
+function staticHead(): Plugin {
+  return {
+    name: 'polkadex-swap-static-head',
+    transformIndexHtml(html) {
+      const title = net.isTestnet ? `${COPY['app.name']} (testnet)` : COPY['app.name'];
+      return html
+        .replace('%CSP%', escapeAttr(buildCsp(net)))
+        .replaceAll('%TITLE%', escapeAttr(title))
+        .replaceAll('%DESCRIPTION%', escapeAttr(COPY['app.description']))
+        .replaceAll('%SITE_URL%', escapeAttr(net.siteUrl));
+    },
+  };
+}
+
+export default defineConfig({
+  base: './',
+  plugins: [react(), staticHead()],
+  define: {
+    __NETWORK_ID__: JSON.stringify(networkId),
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT__: JSON.stringify(commit),
+  },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: false,
+    target: 'es2022',
+    modulePreload: { polyfill: false },
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/[name]-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
+  server: { port: 5173, strictPort: true },
+});

@@ -1,0 +1,56 @@
+// The UI shell renders (server-side, no DOM needed): frame, testnet banner and
+// badge, the five routes, the not-found page, and the blocked screens.
+
+import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { renderToString } from 'react-dom/server';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { App, appRoutes } from '../../src/App.tsx';
+import { MAINNET, TESTNET } from '../../src/config/networks.ts';
+import { COPY } from '../../src/copy/en.ts';
+
+// The router's useLayoutEffect warns under server rendering; only that warning is muted.
+beforeAll(() => {
+  const orig = console.error;
+  vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
+    if (String(a[0]).includes('useLayoutEffect does nothing on the server')) return;
+    orig(...a);
+  });
+});
+
+const build = { version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' };
+const props = { net: TESTNET, build, pathGateway: false, configOk: true };
+
+function at(path: string, p = props): string {
+  const router = createMemoryRouter(appRoutes(p), { initialEntries: [path] });
+  return renderToString(<RouterProvider router={router} />);
+}
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/'/g, '&#x27;').replace(/"/g, '&quot;');
+
+describe('UI shell', () => {
+  test('testnet frame: banner, badge, navigation, version', () => {
+    const html = at('/');
+    expect(html).toContain(COPY['network.testnet.banner']);
+    expect(html).toContain(COPY['network.testnet.badge']);
+    for (const k of ['nav.swap', 'nav.pool', 'nav.activity', 'nav.status', 'nav.help'] as const) expect(html).toContain(COPY[k]);
+    expect(html).toContain('Version 0.1.0 (abc1234)');
+    expect(html).toContain(COPY['placeholder.swap']);
+  });
+  test.each([
+    ['/pool', 'placeholder.pool'], ['/activity', 'placeholder.activity'], ['/status', 'placeholder.status'],
+    ['/help', 'placeholder.help'], ['/nowhere', 'shell.notFound'],
+  ] as const)('%s renders its page', (path, key) => {
+    expect(at(path)).toContain(esc(COPY[key]));
+  });
+  test('mainnet badge without the testnet banner; config problem and path gateway warnings', () => {
+    const html = at('/', { ...props, net: MAINNET, configOk: false, pathGateway: true });
+    expect(html).not.toContain(COPY['network.testnet.banner']);
+    expect(html).toContain(COPY['network.mainnet.badge']);
+    expect(html).toContain(esc(COPY['shell.configProblem']));
+    expect(html).toContain(COPY['shell.pathGateway']);
+  });
+  test('framed: only the blocked screen renders', () => {
+    const html = renderToString(<App {...props} framed={true} />);
+    expect(html).toContain(COPY['shell.framed']);
+    expect(html).not.toContain(COPY['nav.swap']);
+  });
+});
