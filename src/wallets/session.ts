@@ -2,15 +2,15 @@
 // Same lifecycle: Disconnect writes a PERSISTENT opt-out, select() is the only
 // place it is lifted, every storage call is wrapped (Safari private mode and a
 // full quota throw). Changes from the explorer: storage keys renamed to
-// pdex-swap:*; there is no discussion session to revoke, so that hook is a
+// polkapool:*; there is no discussion session to revoke, so that hook is a
 // generic onAccountChange used to cancel open quotes and review sheets
 // (LLD 3.11).
 
 export const WALLET_KEYS = Object.freeze({
-  address: 'pdex-swap:wallet:address',
-  lastUsed: 'pdex-swap:wallet:lastUsed',
-  source: 'pdex-swap:wallet:source',
-  disconnected: 'pdex-swap:wallet:disconnected',
+  address: 'polkapool:wallet:address',
+  lastUsed: 'polkapool:wallet:lastUsed',
+  source: 'polkapool:wallet:source',
+  disconnected: 'polkapool:wallet:disconnected',
 });
 
 export interface StorageLike {

@@ -27,7 +27,7 @@ export type VerifyResult = { ok: true; body: StatusBody } | { ok: false; reason:
 export type SigVerifier = (message: Uint8Array, sigHex: string, keyHex: string) => boolean;
 
 /** Domain prefix so a status signature can never be a valid transaction or message elsewhere. */
-export const STATUS_DOMAIN = 'polkadex-swap-status/v1\n';
+export const STATUS_DOMAIN = 'polkapool-status/v1\n';
 export const MAX_VALIDITY_SECONDS = 7 * 24 * 3600;
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;

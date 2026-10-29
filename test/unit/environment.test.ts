@@ -14,6 +14,6 @@ describe('where the app runs', () => {
     expect(isPathGateway('/index.html')).toBe(false);
   });
   test('one console line names the build', () => {
-    expect(buildLine({ version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' })).toBe('[polkadex-swap] v0.1.0 commit abc1234 network polkadex-testnet');
+    expect(buildLine({ version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' })).toBe('[polkapool] v0.1.0 commit abc1234 network polkadex-testnet');
   });
 });

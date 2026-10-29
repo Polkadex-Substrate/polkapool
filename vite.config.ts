@@ -33,7 +33,7 @@ function escapeAttr(s: string): string {
 // previews).
 function staticHead(): Plugin {
   return {
-    name: 'polkadex-swap-static-head',
+    name: 'polkapool-static-head',
     transformIndexHtml(html) {
       const title = net.isTestnet ? `${COPY['app.name']} (testnet)` : COPY['app.name'];
       return html

@@ -1,4 +1,4 @@
-# Polkadex Swap
+# Polkapool
 
 A static web app for swapping PDEX and USDT on the Polkadex chain's built-in
 pool (pallet-asset-conversion), from the user's own wallet. No server of ours

@@ -6,6 +6,7 @@ import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { Blake2b512 } from '../core/encoding/ss58.ts';
 import { browserSessionDeps, createChainSession, type ChainSession } from '../chain/swapSession.ts';
 import { browserStorage } from '../features/activity/store.ts';
+import { migrateLegacyKeys } from '../core/storage/migrateKeys.ts';
 import type { InjectedWindowLike } from '../wallets/injected.ts';
 import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
@@ -24,6 +25,8 @@ export interface AppServiceFactories {
 
 /** Browser factories: the real chain, the injected wallets, localStorage, crypto randomness. */
 export function browserFactories(): AppServiceFactories {
+  const storage = browserStorage();
+  migrateLegacyKeys(storage as (ActivityStorage & WalletStorage) | null); // pre-rename keys (2026-10-29), once per load, before anything reads
   return {
     async connect(net) {
       const { connectPolkadex, browserDeps } = await import('../chain/client.ts');
@@ -36,7 +39,7 @@ export function browserFactories(): AppServiceFactories {
       return (d: Uint8Array) => m.blake2AsU8a(d, 512);
     },
     win: typeof window === 'undefined' ? null : (window as unknown as InjectedWindowLike),
-    storage: browserStorage() as (ActivityStorage & WalletStorage) | null,
+    storage: storage as (ActivityStorage & WalletStorage) | null,
     setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
     clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
     now: () => Date.now(),

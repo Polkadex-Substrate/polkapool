@@ -24,7 +24,7 @@ const HEAD = '0x' + '11'.repeat(32);
 let server: WebSocketServer;
 let port = 0;
 let lie = 0n; // added to the runtime quote to simulate a lying node
-const out = mkdtempSync(join(tmpdir(), 'pdex-swap-spike-'));
+const out = mkdtempSync(join(tmpdir(), 'polkapool-spike-'));
 
 function some128(v: bigint | null): string {
   return v === null ? '0x00' : bytesToHex(concatBytes(Uint8Array.of(1), encodeU128(v)));

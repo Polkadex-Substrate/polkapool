@@ -11,7 +11,7 @@ console.log(buildLine(build));
 
 const net = getNetwork(__NETWORK_ID__);
 const check = validateNetwork(net);
-if (!check.ok) console.error('[polkadex-swap] config problems, app blocked:', check.problems.join('; '));
+if (!check.ok) console.error('[polkapool] config problems, app blocked:', check.problems.join('; '));
 
 let framed = true;
 try { framed = isFramed(window.self, window.top); } catch { framed = true; }

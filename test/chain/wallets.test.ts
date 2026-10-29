@@ -75,7 +75,7 @@ describe('enableExtension', () => {
   test('asks with the app name, returns accounts and the signer; subscription delivers changes and stops', async () => {
     const x = ext([{ address: A42 }]);
     const r = await enableExtension({ injectedWeb3: { 'polkadot-js': x.e } }, 'polkadot-js', rules);
-    expect(x.origin()).toBe('Polkadex Swap');
+    expect(x.origin()).toBe('Polkapool');
     expect(r.accounts).toEqual([{ address: A88, source: 'polkadot-js', signer: { tag: 'signer' } }]);
     const got: string[][] = [];
     const stop = subscribeAccounts(r, (a) => got.push(a.map((y) => y.address)));

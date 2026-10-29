@@ -32,7 +32,7 @@ export interface InjectedWindowLike {
 
 export interface PolkadexAccount { address: string; source: ExtensionKey; name?: string; signer: unknown }
 
-export const APP_NAME = 'Polkadex Swap';
+export const APP_NAME = 'Polkapool';
 
 /** Keys of window.injectedWeb3 that offer enable(); [] when there are none. */
 export function listInjected(win: InjectedWindowLike | null | undefined): ExtensionKey[] {

@@ -116,7 +116,7 @@ export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): 
   return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
 }
 
-const REFERENCE_KEY = (net: string): string => `pdex-swap:v1:${net}:reference`;
+const REFERENCE_KEY = (net: string): string => `polkapool:v1:${net}:reference`;
 
 /** A stored finalized reference older than this is not used (it would only cause false second looks). */
 export const STORED_REFERENCE_MAX_AGE_MS = 60 * 60_000;

@@ -3,7 +3,7 @@
 For a tester with the polkadot.js browser extension, on a Mac, against the
 Polkadex testnet. Every step says what you should see. Tick each box; for
 anything that differs, copy the "Copy details" text from Activity (or the
-browser console line that starts with `[polkadex-swap]`) into your report.
+browser console line that starts with `[polkapool]`) into your report.
 
 Nothing here uses real funds. Testnet tokens have no value.
 
@@ -25,7 +25,7 @@ You need:
 Run these on your Mac, in Terminal, one block at a time:
 
 ```
-cd ~/Projects/Polkadex/polkadex-swap
+cd ~/Projects/Polkadex/polkapool
 npm ci --ignore-scripts
 npm test
 ```
@@ -63,7 +63,7 @@ Open http://localhost:5173 in the browser with the extension.
 ## 2. Connect the wallet
 
 - [ ] A button "Connect polkadot.js" is shown. Click it.
-- [ ] The extension asks to allow "Polkadex Swap". Allow it.
+- [ ] The extension asks to allow "Polkapool". Allow it.
 - [ ] The Account box shows your account name and an address starting with `es`.
 - [ ] "In your wallet:" shows your PDEX balance (not 0 and not blank while it loads).
 - [ ] Reload the page: the same account is selected again without a prompt.

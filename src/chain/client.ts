@@ -180,7 +180,7 @@ export async function connectPolkadex(
   wire();
   await watchRuntime();
   setState('connected');
-  deps.log?.(`[polkadex-swap] connected ${url} spec ${caps.specVersion}`);
+  deps.log?.(`[polkapool] connected ${url} spec ${caps.specVersion}`);
 
   return {
     network: net,

@@ -129,7 +129,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     Every other case (a bad signature, expiry, rollback, wrong network, an
     unreachable file, mainnet, a verified halt) stays closed. `vite build` sets
     `DEV` to false, so the branch and its marker string
-    `POLKADEX_SWAP_DEV_STATUS_BYPASS` are removed from production output.
+    `POLKAPOOL_DEV_STATUS_BYPASS` are removed from production output.
     `scripts/guards/no-dev-bypass.sh` greps `dist/` for the marker and also
     requires the gate's id (`status-gate-v1`, rendered on the Status page) to be
     present, so a build that lost the whole gate cannot pass by accident. The
@@ -256,3 +256,25 @@ the same date. Each entry says what differs, why, and what follows from it.
 52. **Open (dev only):** `npm audit` reports advisories for vitest below
     3.2.6 (only when its UI server listens, not used here), tinypool and
     `@vitest/mocker`; the bump goes with the vulnerability scan in M7.
+
+## Rename
+
+53. **Renamed to Polkapool, 2026-10-29 (CEO).** The working name "Polkadex Swap"
+    (repository and package `polkadex-swap`) became **Polkapool**, an existing
+    Polkadex product name (the explorer footer links "Polkapool AMM"). The
+    repository is now `polkapool`; package name, display name, page title and
+    link-preview tags, wallet-approval name, console prefix `[polkapool]`,
+    exported Activity file name, and the guard markers (`POLKAPOOL_*`) follow.
+    The domain stays swap.polkadex.ee (swap-testnet.polkadex.ee for testnet),
+    a CEO decision of 2026-10-29. Consequences:
+    - Saved browser data moves once: `pdex-swap:*` keys (Activity history,
+      stored reference, wallet choice) are copied to `polkapool:*` and the old
+      keys deleted on first load (`src/core/storage/migrateKeys.ts`, tested).
+      A value already under the new name is never overwritten.
+    - The signing domain string of the service status file changed to
+      `polkapool-status/v1`. No status file has been signed yet (M7), so
+      nothing is invalidated; the M7 signer must use the new string.
+    - Wallet extensions remember an approval per app name: testers approve
+      "Polkapool" once more, and the old "Polkadex Swap" entry can be removed
+      in the extension.
+    - Git history keeps the old name; build output is unchanged in behaviour.

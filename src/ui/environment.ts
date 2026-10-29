@@ -23,5 +23,5 @@ export interface BuildInfo { version: string; commit: string; network: string }
 
 /** The one console line at start (UX rule 7.2c: know which build is running). */
 export function buildLine(b: BuildInfo): string {
-  return `[polkadex-swap] v${b.version} commit ${b.commit} network ${b.network}`;
+  return `[polkapool] v${b.version} commit ${b.commit} network ${b.network}`;
 }

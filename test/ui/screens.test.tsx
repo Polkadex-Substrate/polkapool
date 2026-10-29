@@ -189,13 +189,13 @@ describe('Activity page', () => {
   });
   test('an in-progress record is re-checked on the network by hash when the page opens', async () => {
     const storage = withAlice();
-    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([record('broadcast')]));
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([record('broadcast')]));
     const m = mount({ path: '/activity', storage });
     m.f.session.verify = async () => ({ found: true, blockHash: `0x${'22'.repeat(32)}`, blockNumber: 42, finalized: true, outcome: { ok: true }, swap: { amountIn: 10n * P, amountOut: 1_786_600n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_000_000_000n });
     await settle();
     await settle(m.timers);
     await settle();
-    const saved = JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:activity')!) as Array<{ state: string; amounts: Record<string, string> }>;
+    const saved = JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!) as Array<{ state: string; amounts: Record<string, string> }>;
     expect(saved[0]).toMatchObject({ state: 'finalized', amounts: { outActual: '1786600', feePaid: '19000000000' } });
     expect(screen.getByText(t('activity.actual', { paid: '10 PDEX', received: '1.7866 tUSDT' }))).toBeTruthy();
     expect(screen.getByText(COPY['tx.done'])).toBeTruthy();
@@ -203,7 +203,7 @@ describe('Activity page', () => {
   test('"Check on the network" says when nothing was found and the record can no longer land', async () => {
     const user = userEvent.setup();
     const storage = withAlice();
-    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
     const m = mount({ path: '/activity', storage });
     m.f.session.verify = async () => ({ found: false, eraExpired: true, scannedTo: 105 });
     await settle();
@@ -222,7 +222,7 @@ describe('Activity page', () => {
   });
   test('no account connected: a prompt to connect, not every account\'s records', async () => {
     const storage = memoryStorage();
-    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
     const m = mount({ path: '/activity', storage });
     await settle();
     await settle(m.timers);
@@ -235,23 +235,23 @@ describe('Activity page', () => {
     const user = userEvent.setup();
     const storage = withAlice();
     const stuck = { ...record('signing'), legs: [{ chain: 'polkadex', kind: 'swap', state: 'signing', sentBlock: 40 }] };
-    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([stuck]));
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([stuck]));
     const m = mount({ path: '/activity', storage, now: 20 * 60_000 });
     await settle();
     await settle(m.timers);
     await settle();
     expect(screen.getByText(COPY['tx.checkWallet'])).toBeTruthy();
-    const saved = JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:activity')!) as Array<{ state: string; legs: Array<{ note?: string }> }>;
+    const saved = JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!) as Array<{ state: string; legs: Array<{ note?: string }> }>;
     expect(saved[0]).toMatchObject({ state: 'unconfirmed', legs: [{ note: 'noHash' }] });
     await user.click(screen.getByRole('button', { name: COPY['activity.dismiss'] }));
     await settle();
     expect(screen.queryByText(COPY['tx.checkWallet'])).toBeNull();
-    expect(JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:activity')!)).toEqual([]);
+    expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!)).toEqual([]);
   });
   test('a record whose outcome could not be read says "checking on chain", never that it went through', async () => {
     const storage = withAlice();
     const unknown = { ...record('unconfirmed'), legs: [{ chain: 'polkadex', kind: 'swap', state: 'unconfirmed', note: 'outcomeUnknown', txHash: TX_HASH, sentBlock: 40 }] };
-    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([unknown]));
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([unknown]));
     const m = mount({ path: '/activity', storage });
     await settle();
     await settle(m.timers);

@@ -14,7 +14,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const made: string[] = [];
 
 function tree(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'pdex-swap-guard-'));
+  const root = mkdtempSync(join(tmpdir(), 'polkapool-guard-'));
   made.push(root);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -92,7 +92,7 @@ describe('banned-words', () => {
 describe('banned-words on a POSIX or BSD-like awk', () => {
   const has = (cmd: string): boolean => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
   function shimmed(body: string): Record<string, string> {
-    const dir = mkdtempSync(join(tmpdir(), 'pdex-swap-awk-'));
+    const dir = mkdtempSync(join(tmpdir(), 'polkapool-awk-'));
     made.push(dir);
     writeFileSync(join(dir, 'awk'), `#!/bin/sh\n${body}\n`);
     chmodSync(join(dir, 'awk'), 0o755);
@@ -234,7 +234,7 @@ describe('mainnet-nulls', () => {
     expect(r.out).toMatch(/mainnet value assets\.USDT is null/);
   });
   test('FAILS on a broken config shape in a copied tree', () => {
-    const root = mkdtempSync(join(tmpdir(), 'pdex-swap-guard-'));
+    const root = mkdtempSync(join(tmpdir(), 'polkapool-guard-'));
     made.push(root);
     cpSync(join(REPO, 'src'), join(root, 'src'), { recursive: true });
     const p = join(root, 'src/config/networks.ts');
@@ -300,9 +300,9 @@ describe('csp-present', () => {
 describe('no-dev-bypass', () => {
   const GATE = 'const g = "status-gate-v1";';
   test('FAILS when the bypass marker is in dist, naming file and marker', () => {
-    const r = run('no-dev-bypass', tree(goodDist(`${GATE}console.warn("POLKADEX_SWAP_DEV_STATUS_BYPASS: on")`)));
+    const r = run('no-dev-bypass', tree(goodDist(`${GATE}console.warn("POLKAPOOL_DEV_STATUS_BYPASS: on")`)));
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL no-dev-bypass: dist\/assets\/index-abc\.js:1:POLKADEX_SWAP_DEV_STATUS_BYPASS .*compiled into this build/);
+    expect(r.out).toMatch(/FAIL no-dev-bypass: dist\/assets\/index-abc\.js:1:POLKAPOOL_DEV_STATUS_BYPASS .*compiled into this build/);
   });
   test('FAILS when the gate itself is missing (absence of the bypass would prove nothing)', () => {
     const r = run('no-dev-bypass', tree(goodDist('console.log(1)')));
@@ -318,8 +318,8 @@ describe('no-dev-bypass', () => {
     expect(run('no-dev-bypass', tree(goodDist(GATE))).code).toBe(0);
   });
   test('real builds: a development-mode build is caught, a production build passes', () => {
-    const dev = mkdtempSync(join(tmpdir(), 'pdex-swap-devbuild-'));
-    const prod = mkdtempSync(join(tmpdir(), 'pdex-swap-prodbuild-'));
+    const dev = mkdtempSync(join(tmpdir(), 'polkapool-devbuild-'));
+    const prod = mkdtempSync(join(tmpdir(), 'polkapool-prodbuild-'));
     made.push(dev, prod);
     const vite = join(REPO, 'node_modules/vite/bin/vite.js');
     // NODE_ENV is set explicitly: vitest runs with NODE_ENV=test, which vite treats as not production.
@@ -328,7 +328,7 @@ describe('no-dev-bypass', () => {
     expect(b('production', prod).status).toBe(0);
     const bad = run('no-dev-bypass', dev);
     expect(bad.code).toBe(1);
-    expect(bad.out).toMatch(/POLKADEX_SWAP_DEV_STATUS_BYPASS.*compiled into this build/);
+    expect(bad.out).toMatch(/POLKAPOOL_DEV_STATUS_BYPASS.*compiled into this build/);
     const good = run('no-dev-bypass', prod);
     expect(good.out).toMatch(/OK   no-dev-bypass/);
     expect(good.code).toBe(0);
@@ -337,9 +337,9 @@ describe('no-dev-bypass', () => {
 
 describe('no-test-signer', () => {
   test('FAILS when the test signer marker or a dev key reaches dist or src', () => {
-    const r = run('no-test-signer', tree({ ...goodDist('const m = "POLKADEX_SWAP_TEST_SIGNER";'), 'src/w.ts': "addFromUri('//Alice')\n" }));
+    const r = run('no-test-signer', tree({ ...goodDist('const m = "POLKAPOOL_TEST_SIGNER";'), 'src/w.ts': "addFromUri('//Alice')\n" }));
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL no-test-signer: dist\/assets\/index-abc\.js:1:POLKADEX_SWAP_TEST_SIGNER/);
+    expect(r.out).toMatch(/FAIL no-test-signer: dist\/assets\/index-abc\.js:1:POLKAPOOL_TEST_SIGNER/);
     expect(r.out).toMatch(/src\/w\.ts:1:\/\/Alice/);
   });
   test('passes on a clean dist', () => {

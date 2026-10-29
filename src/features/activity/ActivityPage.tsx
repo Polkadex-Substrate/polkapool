@@ -69,7 +69,7 @@ export function ActivityPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `polkadex-swap-activity-${svc.net.id}.json`;
+      a.download = `polkapool-activity-${svc.net.id}.json`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {

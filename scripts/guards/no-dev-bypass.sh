@@ -8,7 +8,7 @@ GUARD_NAME=no-dev-bypass
 . "$(dirname "$0")/lib.sh"
 require_dist
 
-BYPASS_MARKER='POLKADEX_SWAP_DEV_STATUS_BYPASS'
+BYPASS_MARKER='POLKAPOOL_DEV_STATUS_BYPASS'
 GATE_ID='status-gate-v1'
 
 HITS="$(cd "$ROOT" && grep -rnoE "$BYPASS_MARKER" dist 2>/dev/null | cut -c1-200)"

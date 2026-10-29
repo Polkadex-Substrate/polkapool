@@ -58,7 +58,7 @@ describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
     const raw = new TextEncoder().encode(text);
     const f: StatusFile = { body: text, sigs: [0, 1].map((i) => ({ key: keys[i]!.pub, sig: keys[i]!.sign(raw) })) };
     expect(verifyStatus(f, params())).toEqual({ ok: false, reason: 'sig' });
-    expect(STATUS_DOMAIN).toBe('polkadex-swap-status/v1\n');
+    expect(STATUS_DOMAIN).toBe('polkapool-status/v1\n');
   });
   test('a body changed after signing is rejected', () => {
     const f = signed(body(), [0, 1]);

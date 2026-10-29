@@ -75,7 +75,7 @@ export const BANNED_WORDS_EXACT_CASE: readonly string[] = Object.freeze([
 
 // COPY-BEGIN
 export const COPY = Object.freeze({
-  'app.name': 'Polkadex Swap',
+  'app.name': 'Polkapool',
   'app.tagline': 'Swap PDEX and USDT on the Polkadex network.',
   'app.description': 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',
   'nav.swap': 'Swap',

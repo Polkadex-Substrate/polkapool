@@ -346,10 +346,10 @@ describe('review, approval and the result', () => {
   test('the finalized reference is stored for the next session and read back', async () => {
     const storage = memoryStorage();
     s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: { number: 5, reserves: [R_PDEX, R_USDT] } } });
-    expect(JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:reference')!)).toEqual({ number: 5, pdex: R_PDEX.toString(), usdt: R_USDT.toString(), savedMs: 1_000 });
+    expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:reference')!)).toEqual({ number: 5, pdex: R_PDEX.toString(), usdt: R_USDT.toString(), savedMs: 1_000 });
     s.ctl.stop();
     // Next session: the stored reference is 4% away, so the first quote asks for one look.
-    storage.setItem('pdex-swap:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString(), savedMs: 900 }));
+    storage.setItem('polkapool:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString(), savedMs: 900 }));
     s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
     s.ctl.openReview();
     expect(s.ctl.getSnapshot().review?.deviationShown).toBe(true);
@@ -361,7 +361,7 @@ describe('review, approval and the result', () => {
       JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: far }),
       JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: far, savedMs: tooOld }),
       JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: far, savedMs: 5_000 })]) {
-      storage.setItem('pdex-swap:v1:polkadex-testnet:reference', bad);
+      storage.setItem('polkapool:v1:polkadex-testnet:reference', bad);
       s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
       s.ctl.openReview();
       expect(s.ctl.getSnapshot().review?.deviationShown).toBe(false);
@@ -370,7 +370,7 @@ describe('review, approval and the result', () => {
   });
   test('a stored reference that ages past the limit during the session stops being used', async () => {
     const storage = memoryStorage();
-    storage.setItem('pdex-swap:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString(), savedMs: 1_000 }));
+    storage.setItem('polkapool:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString(), savedMs: 1_000 }));
     s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
     expect(s.ctl.getSnapshot().integrity?.review).toBe(true);
     s.clock.t += STORED_REFERENCE_MAX_AGE_MS + 1;

@@ -3,7 +3,7 @@
 // in, and every read and write is wrapped (Safari private mode and a full
 // quota throw), so a storage failure never stops a swap.
 //
-// One JSON array per network under pdex-swap:v1:{network}:activity, newest
+// One JSON array per network under polkapool:v1:{network}:activity, newest
 // first, at most 500 records. Trimming removes the OLDEST FINISHED records
 // only, never one still in progress (UX rule 4.6). No keys, secrets or
 // signatures are stored. Records from storage or an import are validated
@@ -51,7 +51,7 @@ export interface StorageLike {
 }
 
 export function activityKey(network: ActivityNetwork): string {
-  return `pdex-swap:v1:${network}:activity`;
+  return `polkapool:v1:${network}:activity`;
 }
 
 const STATES: readonly string[] = ['built', 'signing', 'rejected', 'broadcast', 'inBlock', 'finalized', 'failed', 'invalid', 'dropped', 'unconfirmed'];

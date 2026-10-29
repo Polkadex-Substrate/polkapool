@@ -28,7 +28,7 @@ describe('records', () => {
   test('a valid record survives a JSON round trip; key per network', () => {
     const r = rec();
     expect(validRecord(JSON.parse(JSON.stringify(r)))).toEqual(r);
-    expect(activityKey('polkadex-testnet')).toBe('pdex-swap:v1:polkadex-testnet:activity');
+    expect(activityKey('polkadex-testnet')).toBe('polkapool:v1:polkadex-testnet:activity');
     const full = rec({ legs: [{ chain: 'polkadex', kind: 'swap', state: 'failed', txHash: HASH, blockHash: HASH, blockNumber: 7, sentBlock: 5, error: { code: 'x.Y', copyKey: 'err.unexpected.main' } }] });
     expect(validRecord(JSON.parse(JSON.stringify(full)))).toEqual(full);
   });

@@ -17,7 +17,7 @@ import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { mayStart, type Feature, type StatusState } from '../core/status/statusFile.ts';
 
 /** Present in a build only while the bypass code is compiled in. */
-export const DEV_BYPASS_MARKER = 'POLKADEX_SWAP_DEV_STATUS_BYPASS';
+export const DEV_BYPASS_MARKER = 'POLKAPOOL_DEV_STATUS_BYPASS';
 
 /** Present in every build that contains this gate (lets the guard prove it looked). */
 export const STATUS_GATE_ID = 'status-gate-v1';
