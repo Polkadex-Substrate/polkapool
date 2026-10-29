@@ -1,0 +1,227 @@
+// Polkadex connection with endpoint failover, genesis check and runtime watch
+// (LLD 3.3). The api factory and timers are injected so tests drive every
+// path with fakes; the default factory loads @polkadot/api lazily, installs
+// the explorer's metadata-driven extension fix BEFORE the first api exists,
+// and turns off the library's own reconnect (this loop owns rotation).
+//
+// Native-function rule (explorer 2026-10-22): injected natives are called
+// unbound. `deps.setTimeout(...)` would run with this = deps and throw
+// "Illegal invocation" in browsers, so they are destructured first.
+
+import type { PolkadexNetworkConfig } from '../config/networks.ts';
+import { backoffMs, endpointOrder } from './failover.ts';
+import { computeCapabilities, surfaceOf, type Capabilities } from './capabilities.ts';
+import { checkAssetFeeExtension } from './txExtensions.ts';
+
+export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'wrong-network' | 'offline';
+
+/** The slice of ApiPromise this module touches. */
+export interface ApiLike {
+  genesisHash: { toHex(): string };
+  runtimeVersion: { specVersion: { toString(): string } };
+  registry: unknown;
+  tx: object;
+  query: object;
+  call: object;
+  rpc: { state: { subscribeRuntimeVersion(cb: (v: { specVersion: { toString(): string } }) => void): Promise<() => void> } };
+  on(event: 'disconnected' | 'error', cb: () => void): unknown;
+  disconnect(): Promise<void>;
+}
+
+export interface ClientDeps {
+  createApi(url: string): Promise<ApiLike>;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+  random(): number;
+  connectTimeoutMs?: number;
+  log?(line: string): void;
+}
+
+export interface ConnectAttempt { url: string; result: 'ok' | 'timeout' | 'error' | 'wrong-network'; detail?: string }
+
+export class ConnectError extends Error {
+  readonly attempts: ConnectAttempt[];
+  constructor(attempts: ConnectAttempt[]) {
+    super(`no Polkadex endpoint usable: ${attempts.map((a) => `${a.url}=${a.result}${a.detail ? ` (${a.detail})` : ''}`).join(', ')}`);
+    this.name = 'ConnectError';
+    this.attempts = attempts;
+  }
+}
+
+export interface PolkadexClient {
+  readonly network: PolkadexNetworkConfig;
+  api(): ApiLike;
+  endpoint(): string;
+  state(): ConnState;
+  capabilities(): Capabilities;
+  onState(cb: (s: ConnState) => void): () => void;
+  onRuntimeChange(cb: (specVersion: number, caps: Capabilities) => void): () => void;
+  close(): Promise<void>;
+}
+
+export const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(p: Promise<T>, ms: number, deps: ClientDeps): Promise<T | 'timeout'> {
+  const { setTimeout: later, clearTimeout: cancel } = deps;
+  return new Promise((resolve, reject) => {
+    const h = later(() => resolve('timeout'), ms);
+    p.then((v) => { cancel(h); resolve(v); }, (e: unknown) => { cancel(h); reject(e); });
+  });
+}
+
+/** Tries endpoints in order; returns the first whose genesis matches the config. */
+export async function connectOnce(
+  net: PolkadexNetworkConfig, deps: ClientDeps, order: readonly string[],
+): Promise<{ api: ApiLike; url: string; attempts: ConnectAttempt[] }> {
+  if (net.genesisHash === null) throw new ConnectError([{ url: '-', result: 'error', detail: 'genesisHash not configured' }]);
+  const attempts: ConnectAttempt[] = [];
+  const ms = deps.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  for (const url of order) {
+    let api: ApiLike | 'timeout';
+    try {
+      api = await withTimeout(deps.createApi(url), ms, deps);
+    } catch (e) {
+      attempts.push({ url, result: 'error', detail: e instanceof Error ? e.message : String(e) });
+      continue;
+    }
+    if (api === 'timeout') { attempts.push({ url, result: 'timeout' }); continue; }
+    const genesis = api.genesisHash.toHex().toLowerCase();
+    if (genesis !== net.genesisHash.toLowerCase()) {
+      attempts.push({ url, result: 'wrong-network', detail: genesis });
+      try { await api.disconnect(); } catch { /* already gone */ }
+      continue;
+    }
+    attempts.push({ url, result: 'ok' });
+    return { api, url, attempts };
+  }
+  throw new ConnectError(attempts);
+}
+
+function capsFor(api: ApiLike, net: PolkadexNetworkConfig): Capabilities {
+  const fee = checkAssetFeeExtension(api.registry);
+  return computeCapabilities(surfaceOf(api), net, fee.status);
+}
+
+export async function connectPolkadex(
+  net: PolkadexNetworkConfig, deps: ClientDeps, opts: { preferredRpc?: string } = {},
+): Promise<PolkadexClient> {
+  const { setTimeout: later, random } = deps;
+  const stateListeners = new Set<(s: ConnState) => void>();
+  const runtimeListeners = new Set<(v: number, c: Capabilities) => void>();
+  let state: ConnState = 'connecting';
+  let closed = false;
+  let unsubRuntime: (() => void) | null = null;
+
+  const setState = (s: ConnState): void => {
+    if (s === state) return;
+    state = s;
+    for (const cb of stateListeners) cb(s);
+  };
+
+  const first = await connectOnce(net, deps, endpointOrder(net.rpc.endpoints, net.rpc.userSelectable, opts.preferredRpc));
+  let api = first.api;
+  let url = first.url;
+  let caps = capsFor(api, net);
+  let lastSpec = caps.specVersion;
+
+  const watchRuntime = async (): Promise<void> => {
+    unsubRuntime = await api.rpc.state.subscribeRuntimeVersion((v) => {
+      const spec = Number(v.specVersion.toString());
+      if (spec === lastSpec) return;
+      lastSpec = spec;
+      // The api swaps metadata in place on an upgrade; capsFor re-runs the
+      // asset-fee self-check on the new runtime (explorer assetFeeCheckIsStale).
+      caps = capsFor(api, net);
+      for (const cb of runtimeListeners) cb(spec, caps);
+    });
+  };
+
+  let attempt = 0;
+  const reconnect = (): void => {
+    if (closed) return;
+    // After a failed attempt the state stays 'offline' or 'wrong-network'
+    // while retries continue; 'reconnecting' is the first moment after a drop.
+    if (state === 'connected') setState('reconnecting');
+    const delay = backoffMs(attempt, random);
+    attempt += 1;
+    later(() => {
+      if (closed) return;
+      connectOnce(net, deps, endpointOrder(net.rpc.endpoints, net.rpc.userSelectable, opts.preferredRpc, url))
+        .then(async (r) => {
+          api = r.api;
+          url = r.url;
+          attempt = 0;
+          caps = capsFor(api, net);
+          const changed = caps.specVersion !== lastSpec;
+          lastSpec = caps.specVersion;
+          wire();
+          await watchRuntime();
+          setState('connected');
+          if (changed) for (const cb of runtimeListeners) cb(lastSpec, caps);
+        })
+        .catch((e: unknown) => {
+          const wrong = e instanceof ConnectError && e.attempts.length > 0 && e.attempts.every((a) => a.result === 'wrong-network');
+          setState(wrong ? 'wrong-network' : 'offline');
+          reconnect();
+        });
+    }, delay);
+  };
+
+  const wire = (): void => {
+    const current = api;
+    current.on('disconnected', () => {
+      if (current !== api || closed) return;
+      if (unsubRuntime) { try { unsubRuntime(); } catch { /* ignore */ } unsubRuntime = null; }
+      reconnect();
+    });
+  };
+
+  wire();
+  await watchRuntime();
+  setState('connected');
+  deps.log?.(`[polkadex-swap] connected ${url} spec ${caps.specVersion}`);
+
+  return {
+    network: net,
+    api: () => api,
+    endpoint: () => url,
+    state: () => state,
+    capabilities: () => caps,
+    onState(cb) { stateListeners.add(cb); return () => { stateListeners.delete(cb); }; },
+    onRuntimeChange(cb) { runtimeListeners.add(cb); return () => { runtimeListeners.delete(cb); }; },
+    async close() {
+      closed = true;
+      if (unsubRuntime) { try { unsubRuntime(); } catch { /* ignore */ } }
+      await api.disconnect();
+    },
+  };
+}
+
+/** Browser defaults: natives wrapped so they are never called with a foreign `this`. */
+export function browserDeps(log?: (line: string) => void): ClientDeps {
+  return {
+    createApi: defaultCreateApi,
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
+    random: () => Math.random(),
+    ...(log ? { log } : {}),
+  };
+}
+
+/** Loads @polkadot/api on demand (its own chunk), fixes first, no library auto-reconnect. */
+export async function defaultCreateApi(url: string): Promise<ApiLike> {
+  const [{ ApiPromise, WsProvider }, { TypeRegistry, GenericExtrinsic }, { installPolkadotFixes }] = await Promise.all([
+    import('@polkadot/api'), import('@polkadot/types'), import('./txExtensions.ts'),
+  ]);
+  installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
+  const provider = new WsProvider(url, 0);
+  try {
+    await provider.isReady;
+    // The cast only bridges a library typing quirk under exactOptionalPropertyTypes.
+    const api = await ApiPromise.create({ provider: provider as never, noInitWarn: true, throwOnConnect: true });
+    return api as unknown as ApiLike;
+  } catch (e) {
+    try { await provider.disconnect(); } catch { /* ignore */ }
+    throw e;
+  }
+}

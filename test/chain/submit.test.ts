@@ -1,0 +1,131 @@
+// submit.ts and events.ts with a fake SubmittableExtrinsic. The lifecycle
+// events it emits are fed through the core reducer, end to end.
+
+import { describe, expect, test } from 'vitest';
+import { eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
+import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
+import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
+
+const registry = {
+  findMetaError: ({ index, error }: { index: number; error: number }) => {
+    if (index === 46 && error === 17) return { section: 'assetConversion', name: 'ProvidedMinimumNotSufficientForSwap' };
+    throw new Error('unknown');
+  },
+};
+const moduleErr = (index: number, error: number) => ({ isModule: true, asModule: { index, error } });
+const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
+const status = (type: string, hash = '0xbl') => ({
+  type, isInBlock: type === 'InBlock', isFinalized: type === 'Finalized', asInBlock: { toHex: () => hash }, asFinalized: { toHex: () => hash },
+});
+const c = (v: bigint) => ({ toString: () => String(v) });
+
+function fakeTx(script: ResultLike[] | Error, captured: { options?: Record<string, unknown>; unsubscribed?: boolean } = {}) {
+  return {
+    async signAndSend(_addr: string, options: Record<string, unknown>, cb: (r: ResultLike) => void) {
+      captured.options = options;
+      if (script instanceof Error) throw script;
+      queueMicrotask(() => { for (const r of script) cb(r); });
+      return () => { captured.unsubscribed = true; };
+    },
+  };
+}
+
+async function run(script: ResultLike[] | Error, deps = {}) {
+  const events: TxEvent[] = [];
+  const captured: { options?: Record<string, unknown>; unsubscribed?: boolean } = {};
+  const h = submit(fakeTx(script, captured), { address: 'es1', signer: { s: 1 } }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), deps);
+  await h.done;
+  await new Promise((r) => setTimeout(r, 0));
+  return { events, captured, state: replay(events) };
+}
+
+describe('signing options (LLD 3.3)', () => {
+  test('signed transaction accepted, call alteration refused, explicit era, no tip', () => {
+    expect(signAndSendOptions('S', { feeAsset: null, mortalityBlocks: 64 })).toEqual({ signer: 'S', withSignedTransaction: true, allowCallDataAlteration: false, era: 64, tip: 0n });
+    expect(signAndSendOptions('S', { feeAsset: { WithId: '777001' }, mortalityBlocks: 64 }).assetId).toEqual({ WithId: '777001' });
+  });
+  test('era expiry is decidable', () => {
+    expect(eraExpired(164, 100, 64)).toBe(false);
+    expect(eraExpired(165, 100, 64)).toBe(true);
+  });
+});
+
+describe('submit end to end through the reducer', () => {
+  test('clean swap: signing -> sent -> confirmed -> done', async () => {
+    const ok = [ev('assetConversion', 'SwapExecuted', ['who', 'to', c(10n ** 13n), c(1_786_584n), []]), ev('system', 'ExtrinsicSuccess')];
+    const r = await run([{ status: status('Ready'), events: [] }, { status: status('InBlock'), events: ok }, { status: status('Finalized'), events: ok }]);
+    expect(r.events.map((e) => e.type)).toEqual(['openWallet', 'pool', 'inBlock', 'finalized']);
+    expect(r.state).toEqual({ name: 'finalized', blockHash: '0xbl' });
+    expect(r.captured.unsubscribed).toBe(true);
+    expect(r.captured.options).toMatchObject({ withSignedTransaction: true, allowCallDataAlteration: false, era: 64 });
+  });
+  test('price protection hit: failed with the pallet error code, watch stops at InBlock', async () => {
+    const r = await run([{ status: status('Ready'), events: [] }, { status: status('InBlock'), events: [ev('system', 'ExtrinsicFailed', [moduleErr(46, 17)])] }, { status: status('Finalized'), events: [] }]);
+    expect(r.state).toEqual({ name: 'failed', blockHash: '0xbl', failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } });
+    expect(r.events.filter((e) => e.type === 'finalized')).toEqual([]);
+  });
+  test('wallet says no: rejected, nothing sent', async () => {
+    const r = await run(new Error('Cancelled'));
+    expect(r.state.name).toBe('rejected');
+  });
+  test('pool refuses for fees: failed with pool.Payment', async () => {
+    const r = await run(new Error('1010: Invalid Transaction: Inability to pay some fees , e.g. account balance too low'));
+    expect(r.state).toEqual({ name: 'failed', failure: { code: 'pool.Payment' } });
+  });
+  test('Invalid and Dropped statuses end the watch', async () => {
+    expect((await run([{ status: status('Ready'), events: [] }, { status: status('Invalid'), events: [] }])).state.name).toBe('invalid');
+    expect((await run([{ status: status('Ready'), events: [] }, { status: status('Dropped'), events: [] }])).state.name).toBe('dropped');
+  });
+  test('era expiry from the head subscription drops a transaction that never landed', async () => {
+    let headCb: ((n: number) => void) | null = null;
+    const events: TxEvent[] = [];
+    const h = submit(fakeTx([{ status: status('Ready'), events: [] }]), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
+      currentHead: async () => 100,
+      subscribeHeads: async (cb) => { headCb = cb; return () => { headCb = null; }; },
+    });
+    await h.done;
+    await new Promise((r) => setTimeout(r, 0));
+    (headCb as unknown as (n: number) => void)(150);
+    expect(replay(events).name).toBe('broadcast');
+    (headCb as unknown as (n: number) => void)(165);
+    expect(replay(events).name).toBe('dropped');
+    expect(headCb).toBeNull();
+  });
+  test('cancelWatch stops further events', async () => {
+    const events: TxEvent[] = [];
+    const h = submit(fakeTx([{ status: status('Ready'), events: [] }]), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e));
+    h.cancelWatch();
+    await h.done;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(events.map((e) => e.type)).toEqual(['openWallet']);
+  });
+});
+
+describe('events (explorer tx-status rules)', () => {
+  test('batch item failures are failures even though the outer call succeeded', () => {
+    expect(outcomeFromEvents([ev('utility', 'BatchInterrupted', [c(1n), moduleErr(46, 17)]), ev('system', 'ExtrinsicSuccess')], registry))
+      .toEqual({ outcome: { ok: false, failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } }, failedItem: 1 });
+    expect(outcomeFromEvents([ev('utility', 'ItemFailed', [{ isToken: true, asToken: { type: 'FundsUnavailable' } }])], registry).outcome)
+      .toEqual({ ok: false, failure: { code: 'token.FundsUnavailable' } });
+    expect(outcomeFromEvents([ev('system', 'ExtrinsicSuccess')], registry)).toEqual({ outcome: { ok: true } });
+  });
+  test('dispatch error shapes', () => {
+    expect(toDispatchErrorInput({ isArithmetic: true, asArithmetic: 'Underflow' }, registry)).toEqual({ kind: 'Arithmetic', name: 'Underflow' });
+    expect(toDispatchErrorInput(moduleErr(1, 1), registry)).toEqual({ kind: 'Other', name: 'UnknownModuleError' });
+    expect(toDispatchErrorInput({ type: 'BadOrigin' }, registry)).toEqual({ kind: 'Other', name: 'BadOrigin' });
+    expect(toDispatchErrorInput({ type: 'x y' }, registry)).toEqual({ kind: 'Other', name: 'Other' });
+    expect(toDispatchErrorInput({ get isModule(): boolean { throw new Error('x'); } }, registry)).toEqual({ kind: 'Other', name: 'Other' });
+  });
+  test('exact result amounts from SwapExecuted (FR-S6)', () => {
+    expect(readSwapExecuted([ev('assetConversion', 'SwapExecuted', ['who', 'to', c(10n), c(20n), []])])).toEqual({ amountIn: 10n, amountOut: 20n });
+    expect(readSwapExecuted([ev('assetConversion', 'SwapExecuted', ['who'])])).toBeNull();
+    expect(readSwapExecuted([])).toBeNull();
+  });
+  test('status mapping and throws', () => {
+    expect(eventsForResult({ status: status('Broadcast'), events: [] }, registry)).toEqual([{ type: 'pool', status: 'Broadcast' }]);
+    expect(eventsForResult({ status: status('Retracted'), events: [] }, registry)).toEqual([{ type: 'pool', status: 'Retracted' }]);
+    expect(eventsForResult({ status: status('Unknown'), events: [] }, registry)).toEqual([]);
+    expect(eventForThrow('Rejected by user')).toEqual({ type: 'walletRejected' });
+    expect(eventForThrow(new Error('Transaction has a bad signature'))).toEqual({ type: 'thrown', failure: { code: 'pool.BadProof' } });
+  });
+});

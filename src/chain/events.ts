@@ -1,0 +1,73 @@
+// What the events of OUR extrinsic say happened (explorer tx-status.js rules).
+// A failed extrinsic is still included (F-056); a batch with a failed item
+// reports ExtrinsicSuccess at the outer level, so ItemFailed and
+// BatchInterrupted are read too. polkadot.js SubmittableResult.events holds
+// only the events whose phase is ApplyExtrinsic(our index).
+
+import type { DispatchErrorInput } from '../core/errors/polkadexErrors.ts';
+import { mapDispatchError } from '../core/errors/polkadexErrors.ts';
+import type { TxOutcome } from '../core/lifecycle/txMachine.ts';
+
+export interface EventRecordLike { event: { section: string; method: string; data: readonly unknown[] } }
+
+const name = (x: any): string => (x == null ? 'Unknown' : typeof x === 'string' ? x : x.type ? String(x.type) : String(x));
+
+/** DispatchError codec to the core input shape. */
+export function toDispatchErrorInput(e: any, registry: any): DispatchErrorInput {
+  try {
+    if (e?.isModule) {
+      try {
+        const m = registry.findMetaError(e.asModule);
+        return { kind: 'Module', section: String(m.section), name: String(m.name) };
+      } catch {
+        return { kind: 'Other', name: 'UnknownModuleError' };
+      }
+    }
+    if (e?.isToken) return { kind: 'Token', name: name(e.asToken) };
+    if (e?.isArithmetic) return { kind: 'Arithmetic', name: name(e.asArithmetic) };
+    const t = typeof e?.type === 'string' && /^[A-Za-z]+$/.test(e.type) ? e.type : 'Other';
+    return { kind: 'Other', name: t };
+  } catch {
+    return { kind: 'Other', name: 'Other' };
+  }
+}
+
+export interface Outcome { outcome: TxOutcome; failedItem?: number }
+
+export function outcomeFromEvents(events: readonly EventRecordLike[], registry: any): Outcome {
+  let failed: unknown = null;
+  let interrupted: { index: number; error: unknown } | null = null;
+  let itemErr: unknown = null;
+  for (const rec of events) {
+    const s = String(rec.event.section);
+    const m = String(rec.event.method);
+    const d = rec.event.data;
+    if (s === 'system' && m === 'ExtrinsicFailed') failed = d[0];
+    else if (s === 'utility' && m === 'BatchInterrupted') interrupted = { index: Number(d[0]), error: d[1] };
+    else if (s === 'utility' && m === 'ItemFailed') itemErr = itemErr ?? d[0];
+  }
+  const fail = (err: unknown, extra: Partial<Outcome> = {}): Outcome => {
+    const u = mapDispatchError(toDispatchErrorInput(err, registry));
+    return { outcome: { ok: false, failure: { code: u.code } }, ...extra };
+  };
+  if (failed) return fail(failed);
+  if (interrupted) return fail(interrupted.error, { failedItem: interrupted.index });
+  if (itemErr) return fail(itemErr);
+  return { outcome: { ok: true } };
+}
+
+export interface SwapExecuted { amountIn: bigint; amountOut: bigint }
+
+/** Exact result amounts from assetConversion.SwapExecuted (FR-S6), never the estimate. */
+export function readSwapExecuted(events: readonly EventRecordLike[]): SwapExecuted | null {
+  for (const rec of events) {
+    if (rec.event.section !== 'assetConversion' || rec.event.method !== 'SwapExecuted') continue;
+    // SwapExecuted { who, send_to, amount_in, amount_out, path }
+    const d = rec.event.data as readonly { toString(): string }[];
+    const amountIn = d[2];
+    const amountOut = d[3];
+    if (!amountIn || !amountOut) return null;
+    return { amountIn: BigInt(amountIn.toString()), amountOut: BigInt(amountOut.toString()) };
+  }
+  return null;
+}

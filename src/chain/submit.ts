@@ -1,0 +1,122 @@
+// Submit and track one Polkadex transaction (port of the explorer's
+// tx-submit rules, LLD 3.3, 3.9). Emits core lifecycle events; the reducer in
+// core/lifecycle/txMachine.ts decides the state.
+//
+// - withSignedTransaction: true lets wallets that compute the metadata hash
+//   (Nova) return a signed transaction; allowCallDataAlteration: false makes
+//   the library refuse one whose call differs from what we built.
+// - An explicit mortal era makes "dropped" decidable.
+// - Natives (timers, head subscriptions) are injected and called unbound.
+
+import type { TxEvent } from '../core/lifecycle/txMachine.ts';
+import { classifyPoolRejection, isWalletRejection } from '../core/errors/polkadexErrors.ts';
+import type { AssetKindJson } from '../core/encoding/assetKind.ts';
+import { outcomeFromEvents, type EventRecordLike } from './events.ts';
+
+export interface SubmitOptions {
+  feeAsset: AssetKindJson | null; // null = PDEX
+  mortalityBlocks: number;
+}
+
+export function signAndSendOptions(signer: unknown, o: SubmitOptions): Record<string, unknown> {
+  const opts: Record<string, unknown> = {
+    signer,
+    withSignedTransaction: true,
+    allowCallDataAlteration: false,
+    era: o.mortalityBlocks,
+    tip: 0n,
+  };
+  if (o.feeAsset !== null) opts.assetId = o.feeAsset;
+  return opts;
+}
+
+/** True once a transaction sent at `sentBlock` can no longer be included. */
+export function eraExpired(head: number, sentBlock: number, mortalityBlocks: number): boolean {
+  return head > sentBlock + mortalityBlocks;
+}
+
+export interface SubmitDeps {
+  /** Calls back with each new best head number; returns an unsubscribe. */
+  subscribeHeads?(cb: (n: number) => void): Promise<() => void>;
+  currentHead?(): Promise<number>;
+}
+
+export interface ResultLike {
+  status: { type: string; isInBlock?: boolean; isFinalized?: boolean; asInBlock?: { toHex(): string }; asFinalized?: { toHex(): string } };
+  events: readonly EventRecordLike[];
+}
+
+/** Maps one SubmittableResult to lifecycle events. Pure apart from reading the result. */
+export function eventsForResult(r: ResultLike, registry: unknown): TxEvent[] {
+  const t = r.status.type;
+  if (t === 'InBlock' || t === 'Finalized') {
+    const hash = (t === 'InBlock' ? r.status.asInBlock : r.status.asFinalized)?.toHex() ?? '';
+    const { outcome } = outcomeFromEvents(r.events, registry);
+    return [{ type: t === 'InBlock' ? 'inBlock' : 'finalized', blockHash: hash, outcome }];
+  }
+  if (t === 'Future' || t === 'Ready' || t === 'Broadcast' || t === 'Retracted' || t === 'Dropped' || t === 'Usurped' || t === 'Invalid' || t === 'FinalityTimeout') {
+    return [{ type: 'pool', status: t }];
+  }
+  return [];
+}
+
+/** Maps a throw from signAndSend (wallet or RPC) to a lifecycle event. */
+export function eventForThrow(err: unknown): TxEvent {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (isWalletRejection(msg)) return { type: 'walletRejected' };
+  return { type: 'thrown', failure: { code: `pool.${classifyPoolRejection(msg)}` } };
+}
+
+export interface SubmitHandle { cancelWatch(): void; done: Promise<void> }
+
+export function submit(
+  tx: { signAndSend(address: string, options: Record<string, unknown>, cb: (r: ResultLike) => void): Promise<() => void> },
+  account: { address: string; signer: unknown },
+  registry: unknown,
+  o: SubmitOptions,
+  emit: (e: TxEvent) => void,
+  deps: SubmitDeps = {},
+): SubmitHandle {
+  const { subscribeHeads, currentHead } = deps;
+  let unsubTx: (() => void) | null = null;
+  let unsubHeads: (() => void) | null = null;
+  let finished = false;
+  let sentBlock: number | null = null;
+  let included = false;
+
+  const stop = (): void => {
+    finished = true;
+    if (unsubTx) { try { unsubTx(); } catch { /* ignore */ } unsubTx = null; }
+    if (unsubHeads) { try { unsubHeads(); } catch { /* ignore */ } unsubHeads = null; }
+  };
+
+  emit({ type: 'openWallet' });
+  const done = (async () => {
+    try {
+      if (currentHead) sentBlock = await currentHead();
+      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o), (r) => {
+        if (finished) return;
+        for (const e of eventsForResult(r, registry)) {
+          if (e.type === 'inBlock' || e.type === 'finalized') included = true;
+          emit(e);
+          const terminal = (e.type === 'finalized')
+            || (e.type === 'inBlock' && !e.outcome.ok)
+            || (e.type === 'pool' && (e.status === 'Dropped' || e.status === 'Usurped' || e.status === 'Invalid'));
+          if (terminal) stop();
+        }
+      });
+      // The callback can finish the watch before signAndSend resolves.
+      if (finished && unsubTx) { const u: () => void = unsubTx; unsubTx = null; try { u(); } catch { /* ignore */ } }
+      if (subscribeHeads && sentBlock !== null && !finished) {
+        const sb = sentBlock;
+        unsubHeads = await subscribeHeads((n) => {
+          if (finished || included) return;
+          if (eraExpired(n, sb, o.mortalityBlocks)) { emit({ type: 'eraExpired' }); stop(); }
+        });
+      }
+    } catch (err) {
+      if (!finished) { emit(eventForThrow(err)); stop(); }
+    }
+  })();
+  return { cancelWatch: stop, done };
+}

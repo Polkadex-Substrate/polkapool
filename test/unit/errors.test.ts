@@ -1,0 +1,128 @@
+// Every error variant of the pallets this app calls has an explicit entry
+// (read from the committed spec 393 metadata), every entry's copy exists, and
+// the ones the testnet note lists map to the Appendix A copy.
+
+import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { Metadata, TypeRegistry } from '@polkadot/types';
+import {
+  COMPLETE_SECTIONS, DROPPED, REPLACED, WALLET_REJECTED, allErrorCopyKeys, classifyPoolRejection, hasExplicitEntry,
+  isWalletRejection, mapDispatchError, mapFailureCode, mapPoolRejection,
+} from '../../src/core/errors/polkadexErrors.ts';
+import { COPY, hasCopy } from '../../src/copy/en.ts';
+
+const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8')) as { metadata: string };
+const registry = new TypeRegistry();
+const md = new Metadata(registry, fx.metadata as `0x${string}`);
+registry.setMetadata(md);
+
+function variants(palletName: string): string[] {
+  const p = md.asLatest.pallets.find((x) => x.name.toString() === palletName);
+  if (!p || p.errors.isNone) return [];
+  return registry.lookup.getSiType(p.errors.unwrap().type).def.asVariant.variants.map((v) => v.name.toString());
+}
+const pallet = (section: string): string => section.charAt(0).toUpperCase() + section.slice(1);
+
+describe('completeness against the 393 metadata snapshot', () => {
+  for (const section of COMPLETE_SECTIONS) {
+    test(`every ${section} error has an explicit entry`, () => {
+      const names = variants(pallet(section));
+      expect(names.length, `${section} not found in metadata`).toBeGreaterThan(0);
+      const missing = names.filter((n) => !hasExplicitEntry(section, n));
+      expect(missing, `unmapped ${section} errors`).toEqual([]);
+    });
+  }
+  test('poolAssets errors share the assets table', () => {
+    for (const n of variants('PoolAssets')) expect(hasExplicitEntry('poolAssets', n)).toBe(true);
+  });
+  test('TokenError and ArithmeticError variants from the runtime types are all mapped', () => {
+    const defKeys = (t: string): string[] => (registry.createType(t) as unknown as { defKeys: string[] }).defKeys;
+    const tokenVariants = defKeys('SpRuntimeTokenError');
+    const arithVariants = defKeys('SpArithmeticArithmeticError');
+    for (const n of tokenVariants) expect(hasExplicitEntry('token', n), `token.${n}`).toBe(true);
+    expect(tokenVariants.length).toBeGreaterThan(5);
+    for (const n of arithVariants) expect(mapDispatchError({ kind: 'Arithmetic', name: n }).main).toBe('err.arith.main');
+    expect(arithVariants.length).toBe(3);
+  });
+});
+
+describe('copy coverage', () => {
+  test('every copy key the error module can return exists in src/copy/en.ts', () => {
+    const missing = allErrorCopyKeys().filter((k) => !hasCopy(k));
+    expect(missing).toEqual([]);
+  });
+});
+
+describe('the errors the testnet note lists map to Appendix A', () => {
+  test.each([
+    ['ProvidedMinimumNotSufficientForSwap', 'err.priceMoved.main'],
+    ['ProvidedMaximumNotSufficientForSwap', 'err.priceMoved.main'],
+    ['PoolNotFound', 'err.noPool.main'],
+    ['ZeroLiquidity', 'err.noPool.main'],
+    ['AmountOutTooHigh', 'err.amountOutTooHigh.main'],
+    ['InsufficientLiquidityMinted', 'err.shareTooSmall.main'],
+    ['ReserveLeftLessThanMinimal', 'err.reserveLeft.main'],
+    ['Overflow', 'err.overflow.main'],
+    ['BelowMinimum', 'err.belowMinimum.main'],
+  ])('assetConversion.%s -> %s, fee only', (name, key) => {
+    const u = mapDispatchError({ kind: 'Module', section: 'assetConversion', name });
+    expect(u.main).toBe(key);
+    expect(u.spent).toBe('feeOnly');
+    expect(u.code).toBe(`assetConversion.${name}`);
+  });
+  test('token BelowMinimum and FundsUnavailable', () => {
+    expect(mapDispatchError({ kind: 'Token', name: 'BelowMinimum' }).main).toBe('err.belowMinimum.main');
+    expect(mapDispatchError({ kind: 'Token', name: 'FundsUnavailable' }).main).toBe('err.notEnough.main');
+    expect(COPY['err.priceMoved.main']).toBe('The price moved more than your price protection. Nothing was swapped.');
+  });
+  test('unknown errors fall back to the support copy, fee only', () => {
+    expect(mapDispatchError({ kind: 'Module', section: 'staking', name: 'Whatever' })).toMatchObject({ main: 'err.unexpected.main', spent: 'feeOnly', code: 'staking.Whatever' });
+    expect(mapDispatchError({ kind: 'Other', name: 'BadOrigin' })).toMatchObject({ main: 'err.unexpected.main', code: 'system.BadOrigin' });
+    expect(mapDispatchError({ kind: 'Module', section: 'poolAssets', name: 'BalanceLow' })).toMatchObject({ main: 'err.notEnough.main', code: 'poolAssets.BalanceLow' });
+  });
+});
+
+describe('before inclusion: nothing spent', () => {
+  test('pool rejections', () => {
+    expect(mapPoolRejection('Payment')).toMatchObject({ main: 'err.needFee.main', spent: 'nothing' });
+    expect(mapPoolRejection('BadProof')).toMatchObject({ main: 'err.badProof.main', spent: 'nothing' });
+    expect(mapPoolRejection('Stale').main).toBe('err.replaced.main');
+    expect(mapPoolRejection('Future').main).toBe('err.replaced.main');
+    expect(mapPoolRejection('ExhaustsResources').main).toBe('err.busy.main');
+    expect(mapPoolRejection('Other').main).toBe('err.notAccepted.main');
+  });
+  test('classifying RPC and wallet messages (explorer patterns)', () => {
+    expect(classifyPoolRejection('1010: Invalid Transaction: Inability to pay some fees')).toBe('Payment');
+    expect(classifyPoolRejection('Transaction has a bad signature')).toBe('BadProof');
+    expect(classifyPoolRejection('1014: Priority is too low')).toBe('Stale');
+    expect(classifyPoolRejection('Invalid Transaction: Transaction is outdated')).toBe('Stale');
+    expect(classifyPoolRejection('Transaction will be valid in the future')).toBe('Future');
+    expect(classifyPoolRejection('ExhaustsResources')).toBe('ExhaustsResources');
+    expect(classifyPoolRejection('something else')).toBe('Other');
+    expect(isWalletRejection('Cancelled')).toBe(true);
+    expect(isWalletRejection('User rejected the request')).toBe(true);
+    expect(isWalletRejection('Rejected by user')).toBe(true);
+    expect(isWalletRejection('network error')).toBe(false);
+  });
+  test('failure codes from the lifecycle map back to copy', () => {
+    expect(mapFailureCode('wallet.Rejected')).toBe(WALLET_REJECTED);
+    expect(mapFailureCode('pool.Dropped')).toBe(DROPPED);
+    expect(mapFailureCode('era.Expired')).toBe(DROPPED);
+    expect(mapFailureCode('pool.Usurped')).toBe(REPLACED);
+    expect(mapFailureCode('pool.Invalid').main).toBe('err.notAccepted.main');
+    expect(mapFailureCode('pool.Payment').main).toBe('err.needFee.main');
+    expect(mapFailureCode('token.FundsUnavailable').main).toBe('err.notEnough.main');
+    expect(mapFailureCode('arithmetic.Underflow').main).toBe('err.arith.main');
+    expect(mapFailureCode('system.BadOrigin').main).toBe('err.unexpected.main');
+    expect(mapFailureCode('weird').main).toBe('err.unexpected.main');
+    expect(mapFailureCode('assetConversion.Overflow').main).toBe('err.overflow.main');
+  });
+});
+
+describe('nullish inputs and odd codes', () => {
+  test('never throw', () => {
+    expect(classifyPoolRejection(undefined as unknown as string)).toBe('Other');
+    expect(isWalletRejection(undefined as unknown as string)).toBe(false);
+    expect(mapFailureCode('.x').main).toBe('err.unexpected.main');
+  });
+});
