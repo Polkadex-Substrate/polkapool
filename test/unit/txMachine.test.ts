@@ -70,6 +70,7 @@ describe('reorgs, drops, link loss', () => {
     const s1 = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0x5', outcome: UNKNOWN }]);
     expect(s1).toEqual({ name: 'unconfirmed', blockHash: '0x5', note: 'outcomeUnknown' });
     expect(isTerminal(s1)).toBe(false);
+    expect(txStep(at('broadcast'), { type: 'inBlock', blockHash: '', outcome: { ok: null, reason: 'noEvents' } })).toEqual({ name: 'unconfirmed', note: 'outcomeUnknown' });
     const s2 = txStep(s1, { type: 'finalized', blockHash: '0x5', outcome: { ok: null, reason: 'internalError' } });
     expect(s2).toEqual({ name: 'unconfirmed', blockHash: '0x5', note: 'outcomeUnknown' });
     expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0x5' });

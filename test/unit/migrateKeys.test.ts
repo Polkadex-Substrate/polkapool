@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { legacyKeyPairs, migrateLegacyKeys, type MigratableStorage } from '../../src/core/storage/migrateKeys.ts';
 import { activityKey } from '../../src/core/activity/activity.ts';
 import { WALLET_KEYS } from '../../src/wallets/session.ts';
@@ -88,5 +90,19 @@ describe('the browser wiring runs the move before anything reads storage', () =>
     expect(f.storage?.getItem(activityKey('polkadex-testnet'))).toBe('["kept"]');
     expect(f.storage?.getItem(WALLET_KEYS.address)).toBe('esABC');
     expect(s.getItem('pdex-swap:v1:polkadex-testnet:activity')).toBeNull();
+  });
+});
+
+describe('rename guard: the old storage prefix is written nowhere but migrateKeys.ts', () => {
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? files(p) : [p];
+    });
+  it('no other source file mentions the pdex-swap prefix', () => {
+    const offenders = [...files('src'), 'index.html']
+      .filter((f) => !f.endsWith('src/core/storage/migrateKeys.ts'))
+      .filter((f) => readFileSync(f, 'utf8').includes('pdex-swap'));
+    expect(offenders).toEqual([]);
   });
 });
