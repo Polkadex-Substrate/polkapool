@@ -68,3 +68,70 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline
 .footer { margin-top: 24px; color: var(--muted); font-size: 0.85rem; }
 
 .blocked { margin: 48px auto; max-width: 480px; padding: 16px; text-align: center; font-weight: 600; }
+
+/* ---- Swap (M2) ----------------------------------------------------------
+   Mobile first: one column, 44 px touch targets, reflow at 320 px (NFR-17).
+   Colour is never the only signal: every state also has words. */
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.hint { color: var(--muted); font-size: 0.9rem; margin: 4px 0; }
+.note { background: var(--testnet-bg); color: var(--testnet-text); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.warn { font-weight: 600; }
+
+button, select, input { font: inherit; color: inherit; }
+button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); width: 100%; font-weight: 600; margin-top: 12px; }
+button.secondary { background: transparent; }
+input, select { min-height: 44px; border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; background: var(--surface); min-width: 0; }
+input:focus-visible, select:focus-visible, summary:focus-visible, .sheet h2:focus-visible, .tracker h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.wallet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 16px; }
+.wallet select { flex: 1 1 200px; }
+.wallet-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.swap-form fieldset { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 12px 0; }
+.swap-form legend { padding: 0 4px; color: var(--muted); }
+.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 16px; }
+.choice input { min-height: auto; width: 20px; height: 20px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.field .label, .field label { color: var(--muted); }
+.amount-row { display: flex; gap: 8px; }
+.amount-row input { flex: 1 1 auto; font-size: 1.25rem; }
+.estimate { font-size: 1.25rem; margin: 0; }
+.estimate.updating { color: var(--muted); font-style: italic; }
+.flip-row { display: flex; justify-content: center; }
+.presets { display: flex; flex-wrap: wrap; align-items: center; }
+.presets .custom { width: 6rem; }
+.advanced summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.issue { min-height: 1.5em; margin: 8px 0; }
+.issue p { margin: 4px 0; }
+.issue-block { color: var(--warn-text); background: var(--warn-bg); border-radius: 8px; padding: 4px 12px; }
+
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet { background: var(--surface); color: var(--text); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 16px; }
+@media (min-width: 768px) {
+  .sheet-backdrop { align-items: center; }
+  .sheet { border-radius: 16px; }
+}
+.sheet h2 { margin: 0 0 12px; font-size: 1.2rem; }
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px 12px; margin: 0; }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; overflow-wrap: anywhere; }
+.summary .pair { display: contents; }
+.details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+pre.call { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; max-height: 240px; overflow-y: auto; }
+.impact { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 12px 0; }
+.sheet-actions { display: flex; gap: 8px; margin-top: 12px; }
+.sheet-actions button { flex: 1 1 0; margin-top: 0; }
+
+.tracker h2 { font-size: 1.1rem; margin: 8px 0; }
+.tracker-main { font-size: 1.15rem; font-weight: 600; }
+.tone-error .tracker-main { color: var(--warn-text); }
+
+.activity { list-style: none; padding: 0; margin: 12px 0; }
+.activity-item { border-top: 1px solid var(--border); padding: 12px 0; }
+.activity-head { font-weight: 600; margin: 0 0 4px; }
+label.file { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+label.file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label.file:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }

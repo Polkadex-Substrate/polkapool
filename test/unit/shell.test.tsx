@@ -34,10 +34,10 @@ describe('UI shell', () => {
     expect(html).toContain(COPY['network.testnet.badge']);
     for (const k of ['nav.swap', 'nav.pool', 'nav.activity', 'nav.status', 'nav.help'] as const) expect(html).toContain(COPY[k]);
     expect(html).toContain('Version 0.1.0 (abc1234)');
-    expect(html).toContain(COPY['placeholder.swap']);
+    expect(html).toContain(COPY['conn.connecting']); // server render: no connection yet
   });
   test.each([
-    ['/pool', 'placeholder.pool'], ['/activity', 'placeholder.activity'], ['/status', 'placeholder.status'],
+    ['/pool', 'placeholder.pool'], ['/activity', 'activity.localOnly'], ['/status', 'status.checks.single'],
     ['/help', 'placeholder.help'], ['/nowhere', 'shell.notFound'],
   ] as const)('%s renders its page', (path, key) => {
     expect(at(path)).toContain(esc(COPY[key]));
@@ -53,7 +53,7 @@ describe('UI shell', () => {
     const html = renderToString(<App {...props} net={MAINNET} configOk={false} framed={false} />);
     expect(html).toContain(esc(COPY['shell.configBlocked']));
     expect(html).toContain('role="alert"');
-    for (const k of ['nav.swap', 'nav.pool', 'nav.activity', 'placeholder.swap', 'placeholder.pool'] as const) {
+    for (const k of ['nav.swap', 'nav.pool', 'nav.activity', 'conn.connecting', 'placeholder.pool'] as const) {
       expect(html).not.toContain(esc(COPY[k]));
     }
   });

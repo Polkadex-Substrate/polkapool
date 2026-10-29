@@ -65,3 +65,25 @@ describe('t()', () => {
     expect(hasCopy('nope')).toBe(false);
   });
 });
+
+describe('every copy key the code names exists (no raw keys or braces on screen)', () => {
+  const files = ['src/core/swap/preflight.ts', 'src/core/swap/txView.ts', 'src/core/errors/polkadexErrors.ts', 'src/features/swap/controller.ts',
+    'src/features/swap/SwapPage.tsx', 'src/features/swap/ReviewSheet.tsx', 'src/features/swap/TxTracker.tsx', 'src/features/swap/WalletBar.tsx',
+    'src/features/activity/ActivityPage.tsx', 'src/features/status/StatusPage.tsx', 'src/core/activity/activity.ts'];
+  const KEY = /'((?:conn|swap|err|quote|status|shell|amount|wallet|preflight|protection|value|tx|activity|details|network|nav|help)\.[A-Za-z0-9_.]+)'/g;
+  test.each(files)('%s', (f) => {
+    const text = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
+    const keys = [...text.matchAll(KEY)].map((m) => m[1]!).filter((k) => !k.startsWith('wallet.Rejected'));
+    const missing = keys.filter((k) => !hasCopy(k));
+    expect(missing).toEqual([]);
+  });
+  test('wallet error codes and amount labels built at run time exist', () => {
+    for (const code of ['rejected', 'noAccounts', 'failed', 'noExtension']) expect(hasCopy(`wallet.error.${code}`)).toBe(true);
+    for (const k of ['in', 'out', 'outMin', 'inMax', 'inActual', 'outActual', 'fee', 'feePaid']) expect(hasCopy(`details.amount.${k}`)).toBe(true);
+  });
+  test('tKey falls back to the generic line for an unknown key', async () => {
+    const { tKey } = await import('../../src/copy/en.ts');
+    expect(tKey('nope.nope')).toBe(COPY['err.unexpected.main']);
+    expect(tKey('swap.balance', { amount: '1 PDEX' })).toBe('In your wallet: 1 PDEX');
+  });
+});

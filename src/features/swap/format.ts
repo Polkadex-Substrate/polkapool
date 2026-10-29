@@ -1,0 +1,51 @@
+// Display formatting for the Swap and Activity screens. Every amount is
+// formatted in the rounding direction the caller (core) chose: what the user
+// receives rounds down, what the user pays rounds up (LLD 6.1). Token names
+// come from config, never from chain metadata (FR-G2).
+
+import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import { formatAmount } from '../../core/amounts/format.ts';
+import type { IssueVar, PreflightIssue, SwapAsset } from '../../core/swap/preflight.ts';
+import { tKey } from '../../copy/en.ts';
+import { bpsToPercentText } from '../../core/swap/protectionInput.ts';
+
+/** Fractional digits shown on screen (inputs and exports keep every digit). */
+export const SHOWN_DECIMALS = 6;
+
+export function symbolOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): string {
+  return a === 'PDEX' ? net.assets.PDEX.symbol : (net.assets.USDT?.symbol ?? 'USDT');
+}
+
+export function decimalsOfAsset(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): number {
+  return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
+}
+
+export function amountText(net: Readonly<PolkadexNetworkConfig>, v: bigint, a: SwapAsset, round: 'down' | 'up', withSymbol = true): string {
+  const n = formatAmount(v, decimalsOfAsset(net, a), { maxFrac: SHOWN_DECIMALS, round });
+  return withSymbol ? `${n} ${symbolOf(net, a)}` : n;
+}
+
+/** Issue variables to text: amounts formatted with their symbol, token keys to their names. */
+export function varsText(net: Readonly<PolkadexNetworkConfig>, vars: Readonly<Record<string, IssueVar>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(vars)) {
+    if ('amount' in v) out[k] = amountText(net, v.amount, v.asset, v.round);
+    else out[k] = v.text === 'PDEX' || v.text === 'USDT' ? symbolOf(net, v.text) : v.text;
+  }
+  return out;
+}
+
+export function percentText(bps: number): string {
+  return bpsToPercentText(bps);
+}
+
+/** Address shown split so a substituted one is easier to notice (T12): first 6, last 4. */
+export function shortAddress(a: string): string {
+  return a.length > 12 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a;
+}
+
+/** A pre-flight issue as its two lines of copy, variables filled. */
+export function issueText(net: Readonly<PolkadexNetworkConfig>, issue: PreflightIssue): { main: string; second: string | null } {
+  const vars = varsText(net, issue.vars);
+  return { main: tKey(issue.copyKey, vars), second: issue.secondKey ? tKey(issue.secondKey, vars) : null };
+}

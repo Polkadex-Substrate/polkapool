@@ -1,0 +1,586 @@
+// The Swap screen's state, outside React. React reads it through
+// useSyncExternalStore, so no subscription's lifetime depends on a handler's
+// identity (UX rule 7.2a), and every path is tested without a DOM against a
+// fake ChainSession (test/ui/controller.test.ts).
+//
+// It orchestrates; core decides. On each new head: reserves, quote, balances,
+// and the cross-check (at most every 6 s). On input: a 300 ms debounce, then
+// a quote. Before the wallet: a fresh quote at the current head, the
+// cross-check, preflight and the pre-sign rule (core/quotes/refresh.ts). The
+// call that goes to the wallet is the one the review showed, byte for byte.
+
+import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
+import { toDecimalString } from '../../core/amounts/format.ts';
+import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
+import { initialTx, isTerminal, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
+import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
+import { presignDecision, quoteView, type QuoteView } from '../../core/quotes/refresh.ts';
+import { preflightSwap, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
+import { effectiveProtection } from '../../core/swap/protectionInput.ts';
+import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
+import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
+import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
+import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
+import { readFeePaid, readSwapExecuted } from '../../chain/events.ts';
+import type { CrossCheckRun } from '../../chain/crossCheck.ts';
+import type { ConnState } from '../../chain/client.ts';
+import type { Quote, QuoteRequest } from '../../chain/quotes.ts';
+import { CallChangedError, type CallDescription, type ChainSession, type Head } from '../../chain/swapSession.ts';
+import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
+import type { ActivityStore } from '../activity/store.ts';
+
+export const CROSS_CHECK_EVERY_MS = 6000;
+
+export interface SwapAccount { address: string; signer: unknown }
+
+export interface StorageLike { getItem(k: string): string | null; setItem(k: string, v: string): void }
+
+export interface ControllerDeps {
+  session: ChainSession;
+  net: Readonly<PolkadexNetworkConfig>;
+  configOk: boolean;
+  approvalsAllowed: boolean;
+  statusAllows(): boolean;
+  activity: ActivityStore;
+  storage: StorageLike | null;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(h: unknown): void;
+  now(): number;
+  randomId(): string;
+  appCommit: string;
+  hash: Blake2b512;
+}
+
+export interface FormState { from: SwapAsset; kind: SwapKind; text: string; preset: number | null; custom: string; keepAlive: boolean }
+
+export interface ReviewState {
+  plan: SwapPlan;
+  call: CallDescription;
+  model: ReviewModel;
+  quote: Quote;
+  typedText: string;
+  deviationShown: boolean;
+  deviationBps: number | null;
+  singleSource: boolean;
+  acknowledged: boolean;
+  retyped: string;
+  notice: null | 'priceChanged' | 'deviation';
+  checking: boolean;
+}
+
+export interface TxView {
+  state: TxState;
+  retracted: boolean;
+  record: ActivityRecord;
+  plan: SwapPlan;
+  from: SwapAsset;
+  to: SwapAsset;
+  result: ReturnType<typeof swapResult> | null;
+  feePaid: bigint | null;
+}
+
+export type Notice = null | 'conn.upgraded' | 'swap.noQuote' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved';
+
+export interface SwapSnapshot {
+  conn: ConnState;
+  head: Head | null;
+  form: FormState;
+  account: string | null;
+  amount: ParseResult;
+  protectionBps: number;
+  protectionError: string | null;
+  pool: 'unknown' | 'none' | 'empty' | 'ok';
+  quote: Quote | null;
+  quoteView: QuoteView;
+  quoteFailed: boolean;
+  balances: { native: NativeBalance; usdt: AssetBalance } | null;
+  fee: bigint | null | 'failed';
+  crossCheck: CrossCheckRun | null;
+  integrity: IntegrityVerdict | null;
+  preflight: PreflightResult;
+  review: ReviewState | null;
+  confirmEnabled: boolean;
+  tx: TxView | null;
+  notice: Notice;
+  selfCheckProblems: string[] | null;
+}
+
+const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
+const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
+
+export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): number {
+  return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
+}
+
+const REFERENCE_KEY = (net: string): string => `pdex-swap:v1:${net}:reference`;
+
+export class SwapController {
+  private readonly d: ControllerDeps;
+  private listeners = new Set<() => void>();
+  private snap: SwapSnapshot;
+  private conn: ConnState;
+  private head: Head | null = null;
+  private form: FormState;
+  private account: SwapAccount | null = null;
+  private reserves: PoolReserves | null = null;
+  private pool: SwapSnapshot['pool'] = 'unknown';
+  private quote: { key: string; q: Quote } | null = null;
+  private quoteFailedKey: string | null = null;
+  private quoteSeq = 0;
+  private balances: { address: string; v: { native: NativeBalance; usdt: AssetBalance } } | null = null;
+  private fee: { key: string; v: bigint | 'failed' } | null = null;
+  private feeInFlight: string | null = null;
+  private crossCheck: CrossCheckRun | null = null;
+  private crossCheckAt = -Infinity;
+  private crossCheckInFlight: Promise<void> | null = null;
+  private stored: { number: number; reserves: PoolReserves } | null = null;
+  private firstOfSession = true;
+  private review: ReviewState | null = null;
+  private tx: TxView | null = null;
+  private notice: Notice = null;
+  private selfCheckProblems: string[] | null = null;
+  private debounce: unknown = null;
+  private unsubs: Array<() => void> = [];
+  private stopped = false;
+
+  constructor(d: ControllerDeps) {
+    this.d = d;
+    this.conn = d.session.state();
+    this.form = { from: 'PDEX', kind: 'exactIn', text: '', preset: d.net.limits.protectionDefaultBps, custom: '', keepAlive: true };
+    this.stored = this.readStoredReference();
+    this.snap = this.derive();
+  }
+
+  // ---- React glue -------------------------------------------------------
+  subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
+  getSnapshot = (): SwapSnapshot => this.snap;
+
+  private emit(): void {
+    this.snap = this.derive();
+    for (const cb of this.listeners) { try { cb(); } catch { /* ignore */ } }
+  }
+
+  start(): void {
+    this.stopped = false; // React StrictMode mounts, unmounts and mounts again
+    const s = this.d.session;
+    this.unsubs.push(s.onState((c) => { this.conn = c; this.emit(); }));
+    this.unsubs.push(s.onRuntimeChange(() => {
+      this.fee = null;
+      if (this.review) { this.review = null; this.notice = 'conn.upgraded'; }
+      void this.runSelfCheck();
+      void this.maybeEstimateFee();
+      this.emit();
+    }));
+    this.unsubs.push(s.subscribeHeads((h) => this.onHead(h)));
+    void this.runSelfCheck();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const u of this.unsubs) { try { u(); } catch { /* ignore */ } }
+    this.unsubs = [];
+    if (this.debounce !== null) this.d.clearTimeout(this.debounce);
+  }
+
+  // ---- inputs -------------------------------------------------------------
+  setAccount(a: SwapAccount | null): void {
+    const prev = this.account?.address ?? null;
+    this.account = a;
+    if ((a?.address ?? null) !== prev) {
+      if (this.review) this.notice = 'swap.accountChanged';
+      this.review = null;
+      this.fee = null;
+      this.balances = null;
+      void this.refreshBalances();
+      void this.maybeEstimateFee();
+    }
+    this.emit();
+  }
+
+  setText(text: string): void {
+    this.form = { ...this.form, text };
+    this.review = null;
+    this.notice = null;
+    this.scheduleQuote();
+    this.emit();
+  }
+
+  setKind(kind: SwapKind): void {
+    if (kind === this.form.kind) return;
+    this.form = { ...this.form, kind, text: '' };
+    this.review = null;
+    this.quote = null;
+    this.emit();
+  }
+
+  flip(): void {
+    const from = other(this.form.from);
+    this.form = { ...this.form, from, text: '', keepAlive: true };
+    this.review = null;
+    this.quote = null;
+    this.fee = null;
+    this.emit();
+  }
+
+  setPreset(bps: number): void { this.form = { ...this.form, preset: bps, custom: '' }; this.review = null; this.emit(); }
+  setCustom(text: string): void { this.form = { ...this.form, preset: null, custom: text }; this.review = null; this.emit(); }
+  setKeepAlive(on: boolean): void { this.form = { ...this.form, keepAlive: this.form.from === 'PDEX' ? on : true }; this.review = null; this.emit(); }
+
+  useMax(): void {
+    const max = this.snap.preflight.max;
+    if (max === null || this.form.kind !== 'exactIn') return;
+    this.setText(toDecimalString(max, decimalsOf(this.d.net, this.form.from)));
+  }
+
+  dismissNotice(): void { this.notice = null; this.emit(); }
+
+  // ---- review and approval -----------------------------------------------
+  openReview(): void {
+    const s = this.snap;
+    if (s.preflight.issues.length > 0 || !s.quote || !this.account) return;
+    try {
+      this.review = this.buildReviewState(s.quote, null);
+    } catch {
+      this.review = null;
+    }
+    this.notice = null;
+    this.emit();
+  }
+
+  setAcknowledged(on: boolean): void { if (this.review) { this.review = { ...this.review, acknowledged: on }; this.emit(); } }
+  setRetyped(text: string): void { if (this.review) { this.review = { ...this.review, retyped: text }; this.emit(); } }
+  cancelReview(): void { this.review = null; this.emit(); }
+
+  async confirm(): Promise<void> {
+    const r = this.review;
+    const account = this.account;
+    if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
+    this.review = { ...r, checking: true };
+    this.emit();
+    // Fresh quote at the current head (mandatory, LLD 3.5).
+    let fresh: Quote | null = null;
+    for (let i = 0; i < 3 && !fresh; i++) {
+      const h = this.head;
+      if (!h) break;
+      const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
+      if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
+    }
+    if (this.d.now() - this.crossCheckAt >= CROSS_CHECK_EVERY_MS || !this.crossCheck) await this.runCrossCheck();
+    if (this.stopped || this.review === null) return; // cancelled meanwhile
+    if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
+    const integrity = fresh ? this.integrityFor(fresh) : null;
+    const decision = presignDecision(
+      { kind: r.plan.kind, amountIn: r.quote.amountIn, amountOut: r.quote.amountOut, deviationShown: r.deviationShown },
+      fresh, integrity, this.d.net.limits.reconfirmIfWorseBps,
+    );
+    this.snap = this.derive();
+    if (decision.action === 'refuse') {
+      this.review = null;
+      if (decision.reason === 'noQuote') this.notice = 'swap.noQuote';
+      this.emit();
+      return;
+    }
+    // Every other pre-flight rule again, on the fresh figures (balances may
+    // have moved). Anything not yet known stops it too: nothing is sent on a guess.
+    const stopping = this.snap.preflight.issues.find((x) => x.code !== 'updating' && x.code !== 'quoting');
+    if (stopping || !fresh) { this.review = null; this.emit(); return; }
+    if (decision.action === 'reReview') {
+      this.review = this.buildReviewState(fresh, decision.reason);
+      this.emit();
+      return;
+    }
+    // The status file is read again right before the wallet opens (fail closed).
+    if (!this.d.statusAllows()) { this.review = null; this.emit(); return; }
+    this.startTx(r, account);
+  }
+
+  resetTx(): void {
+    if (this.tx && !isTerminal(this.tx.state) && this.tx.state.name !== 'inBlock' && this.tx.state.name !== 'unconfirmed') return;
+    this.tx = null;
+    this.form = { ...this.form, text: '' };
+    this.quote = null;
+    this.emit();
+  }
+
+  // ---- internals ----------------------------------------------------------
+  private keyFor(f: FormState): string { return `${f.from}:${f.kind}:${f.text.trim()}`; }
+
+  private parsed(f: FormState = this.form): ParseResult {
+    const typed = f.kind === 'exactIn' ? f.from : other(f.from);
+    return parseAmount(f.text, decimalsOf(this.d.net, typed));
+  }
+
+  private requestFor(p: SwapPlan): QuoteRequest {
+    return p.kind === 'exactIn'
+      ? { kind: 'exactIn', from: p.path[0], to: p.path[1], amount: p.amountIn }
+      : { kind: 'exactOut', from: p.path[0], to: p.path[1], amount: p.amountOut };
+  }
+
+  private scheduleQuote(): void {
+    if (this.debounce !== null) this.d.clearTimeout(this.debounce);
+    this.debounce = this.d.setTimeout(() => { this.debounce = null; if (this.head) void this.requote(this.head); }, this.d.net.limits.requoteDebounceMs);
+  }
+
+  private onHead(h: Head): void {
+    if (this.head && h.number < this.head.number) return;
+    this.head = h;
+    this.emit(); // the displayed quote may now be one block old: "Updating"
+    void this.refreshAtHead(h);
+  }
+
+  private async refreshAtHead(h: Head): Promise<void> {
+    const r = await this.d.session.reserves(h).catch(() => null);
+    if (this.stopped || this.head !== h) return;
+    if (r === 'none') { this.reserves = null; this.pool = 'none'; }
+    else if (r) { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
+    this.emit();
+    await Promise.all([this.requote(h), this.refreshBalances(), this.maybeCrossCheck()]);
+  }
+
+  private async requote(h: Head): Promise<void> {
+    const f = this.form;
+    const amount = this.parsed(f);
+    if (!amount.ok || this.pool !== 'ok') return;
+    const key = this.keyFor(f);
+    const from = ASSET_KIND(this.d.net, f.from);
+    const to = ASSET_KIND(this.d.net, other(f.from));
+    const seq = ++this.quoteSeq;
+    const out = await this.d.session.quote({ kind: f.kind, from, to, amount: amount.value }, h).catch(() => 'error' as const);
+    if (this.stopped || seq !== this.quoteSeq || key !== this.keyFor(this.form)) return; // a newer request owns the screen
+    if (out === 'error' || out === 'no-quote') { this.quoteFailedKey = key; this.quote = null; }
+    else if (out === 'no-pool') { this.pool = 'none'; this.quote = null; }
+    else if (out === 'no-liquidity') { this.pool = 'empty'; this.quote = null; }
+    else { this.quote = { key, q: out }; this.quoteFailedKey = null; }
+    this.emit();
+    void this.maybeEstimateFee();
+  }
+
+  private async refreshBalances(): Promise<void> {
+    const a = this.account;
+    if (!a) return;
+    const v = await this.d.session.balances(a.address).catch(() => null);
+    if (this.stopped || !v || this.account?.address !== a.address) return;
+    this.balances = { address: a.address, v };
+    this.emit();
+  }
+
+  private feeKey(): string | null {
+    if (!this.account) return null;
+    return `${this.account.address}:${this.form.from}:${this.form.kind}:${this.d.session.capabilities().specVersion}`;
+  }
+
+  private async maybeEstimateFee(): Promise<void> {
+    const key = this.feeKey();
+    const q = this.quote?.q;
+    if (!key || !q || !this.account || this.feeInFlight === key) return;
+    if (this.fee && this.fee.key === key && this.fee.v !== 'failed') return;
+    let plan: SwapPlan;
+    try {
+      plan = planSwap(q, { protectionBps: this.protection().bps, sendTo: this.account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
+    } catch {
+      return; // an inconsistent quote cannot be planned; preflight says why
+    }
+    this.feeInFlight = key;
+    const v = await this.d.session.estimateFee(plan, this.account.address).catch(() => 'failed' as const);
+    this.feeInFlight = null;
+    if (this.stopped || key !== this.feeKey()) return;
+    this.fee = { key, v };
+    this.emit();
+  }
+
+  private async maybeCrossCheck(): Promise<void> {
+    if (this.d.now() - this.crossCheckAt < CROSS_CHECK_EVERY_MS) return;
+    await this.runCrossCheck();
+  }
+
+  private runCrossCheck(): Promise<void> {
+    if (this.crossCheckInFlight) return this.crossCheckInFlight;
+    this.crossCheckInFlight = (async () => {
+      const run = await this.d.session.crossCheck().catch(() => null);
+      this.crossCheckInFlight = null;
+      if (this.stopped || !run) return;
+      this.crossCheck = run;
+      this.crossCheckAt = this.d.now();
+      if (run.reference) this.writeStoredReference(run.reference);
+      this.emit();
+    })();
+    return this.crossCheckInFlight;
+  }
+
+  private async runSelfCheck(): Promise<void> {
+    const p = await this.d.session.selfCheck().catch(() => ['self-check could not be read']);
+    if (this.stopped) return;
+    this.selfCheckProblems = p;
+    this.emit();
+  }
+
+  private readStoredReference(): { number: number; reserves: PoolReserves } | null {
+    try {
+      const t = this.d.storage?.getItem(REFERENCE_KEY(this.d.net.id));
+      if (!t) return null;
+      const o = JSON.parse(t) as { number?: unknown; pdex?: unknown; usdt?: unknown };
+      if (typeof o.number !== 'number' || typeof o.pdex !== 'string' || typeof o.usdt !== 'string') return null;
+      if (!/^\d{1,39}$/.test(o.pdex) || !/^\d{1,39}$/.test(o.usdt)) return null;
+      return { number: o.number, reserves: [BigInt(o.pdex), BigInt(o.usdt)] };
+    } catch {
+      return null;
+    }
+  }
+
+  private writeStoredReference(ref: { number: number; reserves: PoolReserves }): void {
+    try {
+      this.d.storage?.setItem(REFERENCE_KEY(this.d.net.id), JSON.stringify({ number: ref.number, pdex: ref.reserves[0].toString(), usdt: ref.reserves[1].toString() }));
+    } catch { /* a backstop only */ }
+  }
+
+  private protection(): { bps: number; customError: string | null } {
+    return effectiveProtection({ preset: this.form.preset, custom: this.form.custom }, this.d.net.limits);
+  }
+
+  private integrityFor(q: Quote): IntegrityVerdict | null {
+    if (!this.crossCheck) return null;
+    const qr = toPoolOrder(this.form.from === 'PDEX', q.reserveIn, q.reserveOut);
+    const dev = quoteDeviationBps(qr, this.crossCheck.reference?.reserves ?? null);
+    const storedDev = this.firstOfSession ? quoteDeviationBps(qr, this.stored?.reserves ?? null) : null;
+    return integrityVerdict({ consistency: q.consistency, crossCheck: this.crossCheck.result, deviationBps: dev, storedDeviationBps: storedDev }, this.d.net.limits);
+  }
+
+  private buildReviewState(q: Quote, notice: ReviewState['notice']): ReviewState {
+    const account = this.account as SwapAccount;
+    const p = this.protection();
+    const plan = planSwap(q, { protectionBps: p.bps, sendTo: account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
+    const call = this.d.session.describe(plan);
+    const fee = this.fee && this.fee.v !== 'failed' ? this.fee.v : null;
+    const model = buildReview({
+      kind: q.kind, from: this.form.from, to: other(this.form.from),
+      quote: q, protectionBps: p.bps, fee, balances: this.balances?.v ?? null, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
+    });
+    const integrity = this.integrityFor(q);
+    return {
+      plan, call, model, quote: q, typedText: this.form.text,
+      deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
+      singleSource: !!integrity?.singleSource, acknowledged: false, retyped: '', notice, checking: false,
+    };
+  }
+
+  private startTx(r: ReviewState, account: SwapAccount): void {
+    const now = this.d.now();
+    const id = this.d.randomId();
+    const amounts: Record<string, string> = r.plan.kind === 'exactIn'
+      ? { in: r.plan.amountIn.toString(), out: r.plan.amountOut.toString(), outMin: r.plan.amountOutMin.toString() }
+      : { in: r.plan.amountIn.toString(), out: r.plan.amountOut.toString(), inMax: r.plan.amountInMax.toString() };
+    if (r.model.networkFee) amounts.fee = r.model.networkFee.amount.toString();
+    const record: ActivityRecord = {
+      v: 1, id, network: this.d.net.id, account: account.address, kind: 'swap', createdMs: now, updatedMs: now,
+      state: 'built', legs: [{ chain: 'polkadex', kind: 'swap', state: 'built' }], amounts,
+      pair: { from: this.form.from, to: other(this.form.from), kind: r.plan.kind }, appCommit: this.d.appCommit, supportCode: supportCodeOf(undefined, id),
+    };
+    this.tx = { state: initialTx(), retracted: false, record, plan: r.plan, from: this.form.from, to: other(this.form.from), result: null, feePaid: null };
+    this.review = null;
+    this.firstOfSession = false;
+    this.save();
+    const update = (fn: (t: TxView) => TxView): void => {
+      if (!this.tx || this.tx.record.id !== id) return;
+      this.tx = fn(this.tx);
+      this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...this.tx.record.legs[0], state: this.tx.state.name }] } };
+      this.save();
+      this.emit();
+    };
+    try {
+      this.d.session.send(r.plan, r.call.callHex, account, {
+        emit: (e: TxEvent) => update((t) => {
+          const state = txStep(t.state, e);
+          const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
+          const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
+          const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+          return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
+        }),
+        onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
+        onTxHash: (hash) => update((t) => /^0x[0-9a-fA-F]{64}$/.test(hash)
+          ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
+          : t),
+        onIncluded: (info) => update((t) => {
+          const exec = readSwapExecuted(info.events);
+          const result = swapResult({ requested: { from: t.plan.path[0], to: t.plan.path[1] }, executed: exec });
+          const fee = readFeePaid(info.events);
+          const amounts2 = { ...t.record.amounts };
+          if (result.kind === 'amounts') { amounts2.inActual = result.paid.toString(); amounts2.outActual = result.received.toString(); }
+          if (fee) amounts2.feePaid = fee.fee.toString();
+          return { ...t, result, feePaid: fee ? fee.fee : t.feePaid, record: { ...t.record, amounts: amounts2 } };
+        }),
+      });
+    } catch (e) {
+      if (e instanceof CallChangedError) { this.tx = null; this.notice = 'swap.callChanged'; this.emit(); return; }
+      update((t) => ({ ...t, state: txStep(t.state, { type: 'thrown', failure: { code: 'pool.Other' } }) }));
+    }
+    this.emit();
+  }
+
+  private save(): void {
+    if (!this.tx) return;
+    if (!this.d.activity.upsert(this.tx.record)) this.notice = 'activity.notSaved';
+  }
+
+  private derive(): SwapSnapshot {
+    const f = this.form;
+    const net = this.d.net;
+    const amount = this.parsed(f);
+    const p = this.protection();
+    const key = this.keyFor(f);
+    const q = this.quote && this.quote.key === key ? this.quote.q : null;
+    const nowMs = this.d.now();
+    const view = q ? quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head?.number ?? null, nowMs, net.limits) : 'none';
+    const fresh = view === 'fresh';
+    const balances = this.balances && this.account && this.balances.address === this.account.address ? this.balances.v : null;
+    const feeKey = this.feeKey();
+    const fee = this.fee && this.fee.key === feeKey ? this.fee.v : null;
+    const integrity = q ? this.integrityFor(q) : null;
+    const reserves = this.reserves ? (f.from === 'PDEX' ? { in: this.reserves[0], out: this.reserves[1] } : { in: this.reserves[1], out: this.reserves[0] }) : null;
+    const usdt = net.assets.USDT;
+    const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
+    const preflight = preflightSwap({
+      configOk: this.d.configOk && selfOk,
+      approvalsAllowed: this.d.approvalsAllowed,
+      swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
+      connection: this.conn,
+      statusAllows: this.d.statusAllows(),
+      pool: this.pool,
+      reserves,
+      kind: f.kind, from: f.from, to: other(f.from),
+      typedDecimals: decimalsOf(net, f.kind === 'exactIn' ? f.from : other(f.from)),
+      amount,
+      protection: { bps: p.bps, valid: p.customError === null },
+      quote: q,
+      quoteFresh: fresh,
+      account: this.account?.address ?? null,
+      recipientValid: this.account ? checkSs58(this.account.address, this.d.hash).ok : false,
+      balances,
+      minBalances: { PDEX: net.assets.PDEX.minBalance, USDT: usdt?.minBalance ?? 1n },
+      keepAlive: f.from === 'PDEX' ? f.keepAlive : true,
+      fee,
+      feeBufferBps: net.limits.feeBufferBps,
+      feeInUsdt: { allowed: false, usdtForFee: null }, // FR-S7 stays behind its flag (off) until spike S3 proves the wallets
+      integrity,
+      singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
+    });
+    // A quote that neither the runtime nor the local maths could answer.
+    if (preflight.issues.length > 0 && preflight.issues[0]?.code === 'quoting' && this.quoteFailedKey === key) {
+      preflight.issues[0] = { code: 'noQuote', severity: 'block', copyKey: 'swap.noQuote', vars: {} };
+    }
+    const r = this.review;
+    // While the review is open a new head makes the shown quote one block old;
+    // that alone must not disable the button, because confirm() reads a fresh
+    // quote at the current head before anything is sent.
+    const waitingOnly = preflight.issues.every((i) => i.code === 'updating' || i.code === 'quoting');
+    const confirmEnabled = !!r && !r.checking && waitingOnly
+      && confirmAllowed(r.model.impactLevel, r.acknowledged, r.retyped, r.typedText);
+    return {
+      conn: this.conn, head: this.head, form: f, account: this.account?.address ?? null, amount,
+      protectionBps: p.bps, protectionError: p.customError, pool: this.pool,
+      quote: q, quoteView: view, quoteFailed: this.quoteFailedKey === key, balances, fee, crossCheck: this.crossCheck, integrity,
+      preflight, review: r, confirmEnabled, tx: this.tx, notice: this.notice, selfCheckProblems: this.selfCheckProblems,
+    };
+  }
+}

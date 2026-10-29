@@ -1,0 +1,375 @@
+// The Swap controller end to end against the fake session: quotes on input
+// and on each head, preflight, review, the pre-sign rule, the call that goes
+// to the wallet, lifecycle, results from events and the Activity record.
+
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { blake2AsU8a } from '@polkadot/util-crypto';
+import { SwapController } from '../../src/features/swap/controller.ts';
+import { ActivityStore } from '../../src/features/activity/store.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
+import { CallChangedError } from '../../src/chain/swapSession.ts';
+import { FEE, P, R_PDEX, R_USDT, TX_HASH, fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+
+const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
+const ALICE = encodeSs58(Uint8Array.from({ length: 32 }, () => 7), hash);
+const BOB = encodeSs58(Uint8Array.from({ length: 32 }, () => 8), hash);
+const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
+const c = (v: unknown) => ({ toString: () => String(v) });
+
+function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; approvals?: boolean } = {}) {
+  const f = fakeSession(o);
+  const timers = manualTimers();
+  const clock = { t: 1_000 };
+  const storage = o.storage === undefined ? memoryStorage() : o.storage;
+  const activity = new ActivityStore(storage, 'polkadex-testnet');
+  let status = o.status ?? true;
+  let n = 0;
+  const ctl = new SwapController({
+    session: f.session, net: TESTNET, configOk: true, approvalsAllowed: o.approvals ?? true, statusAllows: () => status, activity, storage,
+    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
+  });
+  ctl.start();
+  return { f, ctl, timers, clock, activity, storage, setStatus: (v: boolean) => { status = v; } };
+}
+
+async function typeAndQuote(s: ReturnType<typeof setup>, text: string): Promise<void> {
+  s.ctl.setText(text);
+  s.timers.runAll();
+  await flush();
+}
+
+async function ready(o: Parameters<typeof setup>[0] = {}) {
+  const s = setup(o);
+  s.f.emitHead(10);
+  await flush();
+  s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } });
+  await flush();
+  await typeAndQuote(s, '100');
+  return s;
+}
+
+let s: ReturnType<typeof setup> | null = null;
+beforeEach(() => { s = null; });
+afterEach(() => { s?.ctl.stop(); });
+
+describe('before a swap can be reviewed', () => {
+  test('connected, pool read, empty amount: "Enter an amount"; then "Connect a wallet"', async () => {
+    s = setup();
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('poolUnknown');
+    s.f.emitHead(10);
+    await flush();
+    expect(s.ctl.getSnapshot().pool).toBe('ok');
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('empty');
+    await typeAndQuote(s, '100');
+    const snap = s.ctl.getSnapshot();
+    expect(snap.quote?.amountOut).toBe(17_100_388n);
+    expect(snap.quoteView).toBe('fresh');
+    expect(snap.preflight.issues[0]?.code).toBe('connect');
+  });
+  test('input is debounced: one quote for a burst of typing', async () => {
+    s = setup();
+    s.f.emitHead(10);
+    await flush();
+    const before = s.f.counts.quote;
+    s.ctl.setText('1');
+    s.ctl.setText('10');
+    s.ctl.setText('100');
+    expect(s.timers.size()).toBe(1);
+    s.timers.runAll();
+    await flush();
+    expect(s.f.counts.quote - before).toBe(1);
+  });
+  test('a quote one block old shows "Updating", never the old number as current', async () => {
+    s = await ready();
+    expect(s.ctl.getSnapshot().quoteView).toBe('fresh');
+    const release = s.f.holdQuotes();
+    s.f.emitHead(12);
+    await flush();
+    expect(s.ctl.getSnapshot().quoteView).toBe('updating');
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('updating');
+    release();
+    await flush();
+    expect(s.ctl.getSnapshot().quoteView).toBe('fresh');
+  });
+  test('ready: balances, fee and single-source cross-check read; no issue; Max is E6', async () => {
+    s = await ready();
+    const snap = s.ctl.getSnapshot();
+    expect(snap.fee).toBe(FEE);
+    expect(snap.crossCheck?.result).toBe('unavailable');
+    expect(snap.integrity?.singleSource).toBe(true);
+    expect(snap.preflight.issues).toEqual([]);
+    expect(snap.preflight.max).toBe(999n * P - 23_289_600_000n);
+    s.ctl.useMax();
+    s.timers.runAll();
+    await flush();
+    expect(s.ctl.getSnapshot().form.text).toBe('998.9767104');
+  });
+  test('status file, approvals off, consistency mismatch, cross-check mismatch and a 6% move all block', async () => {
+    s = await ready({ status: false });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('status');
+    s.ctl.stop();
+    s = await ready({ approvals: false });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('approvalsOff');
+    s.ctl.stop();
+    s = await ready({ quoteOffset: 1n });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('mismatch');
+    s.ctl.stop();
+    s = await ready({ crossCheck: { result: 'mismatch' } });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('mismatch');
+    s.ctl.stop();
+    s = await ready({ crossCheck: { result: 'match', reference: { number: 1, reserves: [R_PDEX, (R_USDT * 94n) / 100n] } } });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('deviationRefuse');
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review).toBeNull();
+  });
+  test('a chain that does not match the settings blocks (self-check, FR-G4)', async () => {
+    s = await ready({ selfCheck: ['USDT decimals on chain 12, configured 6'] });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('config');
+  });
+  test('flip and mode reset the amount; keep-alive only applies to PDEX input', async () => {
+    s = await ready();
+    s.ctl.setKeepAlive(false);
+    expect(s.ctl.getSnapshot().form.keepAlive).toBe(false);
+    s.ctl.flip();
+    expect(s.ctl.getSnapshot().form).toMatchObject({ from: 'USDT', text: '', keepAlive: true });
+    s.ctl.setKeepAlive(false);
+    expect(s.ctl.getSnapshot().form.keepAlive).toBe(true);
+    s.ctl.setKind('exactOut');
+    s.ctl.setKind('exactOut');
+    expect(s.ctl.getSnapshot().form.kind).toBe('exactOut');
+    s.ctl.useMax(); // no Max in exact-out
+    expect(s.ctl.getSnapshot().form.text).toBe('');
+    await typeAndQuote(s, '50');
+    expect(s.ctl.getSnapshot().quote?.amountIn).toBe(9_193_160n); // E3
+  });
+  test('custom protection above 5% is refused, not rounded', async () => {
+    s = await ready();
+    s.ctl.setCustom('7');
+    expect(s.ctl.getSnapshot()).toMatchObject({ protectionError: 'tooHigh', preflight: { issues: [{ code: 'protection' }] } });
+    s.ctl.setCustom('2.5');
+    expect(s.ctl.getSnapshot().protectionBps).toBe(250);
+    s.ctl.setPreset(100);
+    expect(s.ctl.getSnapshot().protectionBps).toBe(100);
+  });
+  test('an amount with no price says so', async () => {
+    s = await ready();
+    s.ctl.setKind('exactOut');
+    s.f.setReserves([R_PDEX, 10n]); // the pool changed after this head's reserves were read
+    await typeAndQuote(s, '0.00002');
+    expect(s.ctl.getSnapshot().quoteFailed).toBe(true);
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('noQuote');
+  });
+});
+
+describe('review, approval and the result', () => {
+  test('the happy path: review shows E1, the reviewed call goes to the wallet, the event sets the result, Activity records it', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    const r = s.ctl.getSnapshot().review!;
+    expect(r.model.minReceive?.amount).toBe(17_014_887n);
+    expect(r.model.impactBps).toBe(429);
+    expect(r.plan).toMatchObject({ kind: 'exactIn', amountIn: 100n * P, amountOutMin: 17_014_887n, sendTo: ALICE, keepAlive: true });
+    expect(r.singleSource).toBe(true);
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect(s.f.sent[0]!.callHex).toBe(r.call.callHex);
+    expect(s.f.sent[0]!.account.signer).toEqual({ tag: 'signer' });
+    const h = s.f.sent[0]!.h;
+    expect(s.ctl.getSnapshot().tx?.state.name).toBe('signing');
+    h.onSentBlock?.(10);
+    h.onTxHash?.(TX_HASH);
+    h.emit({ type: 'pool', status: 'Ready' });
+    const events = [
+      ev('assetConversion', 'SwapExecuted', ['w', 't', c(100n * P), c(17_100_390n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+      ev('transactionPayment', 'TransactionFeePaid', ['w', c(19_000_000_000n), c(0)]),
+    ];
+    h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events });
+    h.emit({ type: 'inBlock', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } });
+    let tx = s.ctl.getSnapshot().tx!;
+    expect(tx.state.name).toBe('inBlock');
+    expect(tx.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_390n });
+    expect(tx.feePaid).toBe(19_000_000_000n);
+    h.emit({ type: 'finalized', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } });
+    tx = s.ctl.getSnapshot().tx!;
+    expect(tx.state.name).toBe('finalized');
+    const rec = s.activity.getSnapshot()[0]!;
+    expect(rec).toMatchObject({ state: 'finalized', account: ALICE, supportCode: TX_HASH.slice(0, 10), pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' } });
+    expect(rec.legs[0]).toMatchObject({ txHash: TX_HASH, sentBlock: 10, blockHash: `0x${'11'.repeat(32)}` });
+    expect(rec.amounts).toMatchObject({ in: String(100n * P), outMin: '17014887', outActual: '17100390', feePaid: '19000000000' });
+    s.ctl.resetTx();
+    expect(s.ctl.getSnapshot()).toMatchObject({ tx: null, form: { text: '' } });
+  });
+  test('the price moved more than 0.1% before the wallet: the review re-opens with "The price changed"', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.f.setReserves([R_PDEX, (R_USDT * 99n) / 100n]);
+    s.f.emitHead(11);
+    await flush();
+    await s.ctl.confirm();
+    const r = s.ctl.getSnapshot().review!;
+    expect(r.notice).toBe('priceChanged');
+    expect(s.f.sent).toHaveLength(0);
+    expect(r.model.receive.amount < 17_100_388n).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect(s.f.sent[0]!.plan.amountOutMin).toBe(r.plan.amountOutMin);
+  });
+  test('a 3% move against the finalized reference: one look, then it may go', async () => {
+    s = await ready({ crossCheck: { result: 'match', agreeing: 1, reference: { number: 1, reserves: [R_PDEX, (R_USDT * 97n) / 100n] } } });
+    s.ctl.openReview();
+    const r = s.ctl.getSnapshot().review!;
+    expect(r.deviationShown).toBe(true);
+    expect(r.deviationBps).toBeGreaterThanOrEqual(300);
+    expect(r.singleSource).toBe(false);
+    s.clock.t += 7_000;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+  });
+  test('deviation that appears after the review: re-review once, then it may go', async () => {
+    s = await ready({ crossCheck: { result: 'match', agreeing: 1 } });
+    s.ctl.openReview();
+    s.f.setCrossCheck({ reference: { number: 2, reserves: [R_PDEX, (R_USDT * 97n) / 100n] } });
+    s.clock.t += 7_000;
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review?.notice).toBe('deviation');
+    expect(s.f.sent).toHaveLength(0);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+  });
+  test('the status file closing between review and wallet stops it (fail closed)', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.setStatus(false);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toBeNull();
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('status');
+  });
+  test('balances that changed before the wallet are checked again', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.f.setBalances({ native: { free: 50n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } });
+    s.f.emitHead(11);
+    await flush();
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('notEnough');
+  });
+  test('price change at 15%: acknowledge and type the amount again (J3)', async () => {
+    s = await ready({ balances: { native: { free: 10_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } } });
+    await typeAndQuote(s, '1000');
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review?.model.impactLevel).toBe('confirm');
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(false);
+    s.ctl.setAcknowledged(true);
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(false);
+    s.ctl.setRetyped('100');
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(false);
+    s.ctl.setRetyped('1000');
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+  });
+  test('account change and runtime upgrade close the review; nothing is sent', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.ctl.setAccount({ address: BOB, signer: {} });
+    expect(s.ctl.getSnapshot()).toMatchObject({ review: null, notice: 'swap.accountChanged' });
+    s.ctl.dismissNotice();
+    s.ctl.setAccount({ address: ALICE, signer: {} });
+    await flush();
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review).not.toBeNull();
+    s.f.upgrade();
+    await flush();
+    expect(s.ctl.getSnapshot()).toMatchObject({ review: null, notice: 'conn.upgraded' });
+    expect(s.f.sent).toHaveLength(0);
+  });
+  test('the call changed under the review (runtime upgrade at the last moment): nothing sent, said plainly', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.f.failSend(new CallChangedError());
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot()).toMatchObject({ tx: null, notice: 'swap.callChanged' });
+  });
+  test('any other throw from send is a failed transaction, not a crash', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.f.failSend(new Error('weird'));
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().tx?.state.name).toBe('failed');
+  });
+  test('wallet says no: neutral "Approval cancelled", the record says rejected', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    s.f.sent[0]!.h.emit({ type: 'walletRejected' });
+    expect(s.ctl.getSnapshot().tx?.state.name).toBe('rejected');
+    expect(s.activity.getSnapshot()[0]?.state).toBe('rejected');
+  });
+  test('price protection hit: failed with the pallet error recorded', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    s.f.sent[0]!.h.emit({ type: 'pool', status: 'Ready' });
+    s.f.sent[0]!.h.emit({ type: 'inBlock', blockHash: '0xb', outcome: { ok: false, failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } } });
+    const rec = s.activity.getSnapshot()[0]!;
+    expect(rec.state).toBe('failed');
+    expect(rec.legs[0].error).toEqual({ code: 'assetConversion.ProvidedMinimumNotSufficientForSwap', copyKey: 'err.priceMoved.main' });
+    expect(rec.legs[0].blockHash).toBeUndefined(); // '0xb' is not a real hash and is not stored
+  });
+  test('a retraction is not a failure; the tracker remembers it', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    const h = s.f.sent[0]!.h;
+    h.emit({ type: 'pool', status: 'Ready' });
+    h.emit({ type: 'inBlock', blockHash: '0xb', outcome: { ok: true } });
+    h.emit({ type: 'pool', status: 'Retracted' });
+    expect(s.ctl.getSnapshot().tx).toMatchObject({ retracted: true, state: { name: 'broadcast' } });
+    s.ctl.resetTx(); // not allowed while still in flight
+    expect(s.ctl.getSnapshot().tx).not.toBeNull();
+    h.onTxHash?.('0xnothex'); // ignored
+    expect(s.ctl.getSnapshot().tx?.record.legs[0].txHash).toBeUndefined();
+  });
+  test('storage that refuses writes: the swap goes on, the screen says it was not saved', async () => {
+    const broken = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {}, m: new Map<string, string>() };
+    s = await ready({ storage: broken });
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect(s.ctl.getSnapshot().notice).toBe('activity.notSaved');
+  });
+  test('the finalized reference is stored for the next session and read back', async () => {
+    const storage = memoryStorage();
+    s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: { number: 5, reserves: [R_PDEX, R_USDT] } } });
+    expect(JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:reference')!)).toEqual({ number: 5, pdex: R_PDEX.toString(), usdt: R_USDT.toString() });
+    s.ctl.stop();
+    // Next session: the stored reference is 4% away, so the first quote asks for one look.
+    storage.setItem('pdex-swap:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString() }));
+    s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review?.deviationShown).toBe(true);
+    s.ctl.stop();
+    for (const bad of ['{', '{"number":"x"}', '{"number":1,"pdex":"-1","usdt":"2"}']) {
+      storage.setItem('pdex-swap:v1:polkadex-testnet:reference', bad);
+      s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
+      s.ctl.openReview();
+      expect(s.ctl.getSnapshot().review?.deviationShown).toBe(false);
+      s.ctl.stop();
+    }
+  });
+  test('connection state follows the session; stop ends every subscription', async () => {
+    s = setup();
+    s.f.setState('reconnecting');
+    expect(s.ctl.getSnapshot().conn).toBe('reconnecting');
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('offline');
+    expect(s.f.headCount()).toBe(1);
+    s.ctl.stop();
+    expect(s.f.headCount()).toBe(0);
+    s.ctl.start(); // StrictMode mounts twice: start after stop works again
+    expect(s.f.headCount()).toBe(1);
+  });
+});

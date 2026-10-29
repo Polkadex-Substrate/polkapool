@@ -1,0 +1,50 @@
+// Everything the app needs from the browser and the network, as one object
+// of factories (plain .ts so the copy guard's JSX text check does not read
+// TypeScript generics as text). Tests pass fakes; the browser gets these.
+
+import type { PolkadexNetworkConfig } from '../config/networks.ts';
+import type { Blake2b512 } from '../core/encoding/ss58.ts';
+import { browserSessionDeps, createChainSession, type ChainSession } from '../chain/swapSession.ts';
+import { browserStorage } from '../features/activity/store.ts';
+import type { InjectedWindowLike } from '../wallets/injected.ts';
+import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
+import type { StorageLike as WalletStorage } from '../wallets/session.ts';
+
+export interface AppServiceFactories {
+  connect(net: Readonly<PolkadexNetworkConfig>): Promise<ChainSession>;
+  loadHash(): Promise<Blake2b512>;
+  win: InjectedWindowLike | null;
+  storage: (ActivityStorage & WalletStorage) | null;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(h: unknown): void;
+  now(): number;
+  random(): number;
+  randomId(): string;
+}
+
+/** Browser factories: the real chain, the injected wallets, localStorage, crypto randomness. */
+export function browserFactories(): AppServiceFactories {
+  return {
+    async connect(net) {
+      const { connectPolkadex, browserDeps } = await import('../chain/client.ts');
+      const client = await connectPolkadex(net as PolkadexNetworkConfig, browserDeps((l) => console.log(l)));
+      return createChainSession(client, browserSessionDeps());
+    },
+    async loadHash() {
+      const m = await import('@polkadot/util-crypto');
+      await m.cryptoWaitReady();
+      return (d: Uint8Array) => m.blake2AsU8a(d, 512);
+    },
+    win: typeof window === 'undefined' ? null : (window as unknown as InjectedWindowLike),
+    storage: browserStorage() as (ActivityStorage & WalletStorage) | null,
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
+    now: () => Date.now(),
+    random: () => Math.random(),
+    randomId: () => {
+      const b = new Uint8Array(16);
+      globalThis.crypto.getRandomValues(b);
+      return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    },
+  };
+}

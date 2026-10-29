@@ -8,6 +8,8 @@ import { PoolPage } from './features/pool/PoolPage.tsx';
 import { ActivityPage } from './features/activity/ActivityPage.tsx';
 import { StatusPage } from './features/status/StatusPage.tsx';
 import { HelpPage } from './features/help/HelpPage.tsx';
+import { AppServicesProvider } from './ui/AppServices.tsx';
+import { browserFactories, type AppServiceFactories } from './ui/factories.ts';
 
 export interface AppProps {
   net: Readonly<PolkadexNetworkConfig>;
@@ -15,10 +17,14 @@ export interface AppProps {
   framed: boolean;
   pathGateway: boolean;
   configOk: boolean;
+  /** Network, wallet and storage access; tests pass fakes. Defaults to the browser's. */
+  factories?: AppServiceFactories;
 }
 
-function Frame({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed'>) {
+function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 'framed'>) {
+  const f = useMemo(() => factories ?? browserFactories(), [factories]);
   return (
+    <AppServicesProvider net={net} configOk={configOk} approvalsAllowed={!pathGateway} appCommit={build.commit} factories={f}>
     <div className="app">
       {net.features.testnetBanner && (
         <div className="banner banner-testnet" role="note">{t('network.testnet.banner')}</div>
@@ -45,6 +51,7 @@ function Frame({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed'>) 
         {t('shell.version', { version: build.version, commit: build.commit })}
       </footer>
     </div>
+    </AppServicesProvider>
   );
 }
 
@@ -76,7 +83,7 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
 }
 
 function RoutedApp(rest: Omit<AppProps, 'framed'>) {
-  const router = useMemo(() => createHashRouter(appRoutes(rest)), [rest.net, rest.build, rest.pathGateway, rest.configOk]);
+  const router = useMemo(() => createHashRouter(appRoutes(rest)), [rest.net, rest.build, rest.pathGateway, rest.configOk, rest.factories]);
   return <RouterProvider router={router} />;
 }
 

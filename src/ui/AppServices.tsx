@@ -1,0 +1,139 @@
+// App-wide services: the chain session (with retry until the first
+// connection), the wallet controller, the Activity store and the status gate.
+// Everything that touches the network or the browser comes in through
+// `AppServiceFactories`, so tests mount the real screens with fakes.
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { PolkadexNetworkConfig } from '../config/networks.ts';
+import type { Blake2b512 } from '../core/encoding/ss58.ts';
+import type { ConnState } from '../chain/client.ts';
+import type { ChainSession } from '../chain/swapSession.ts';
+import { currentStatusState, statusGate } from '../chain/statusGate.ts';
+import { backoffMs } from '../chain/failover.ts';
+import { ActivityStore } from '../features/activity/store.ts';
+import { WalletController } from '../wallets/walletController.ts';
+import { SwapController } from '../features/swap/controller.ts';
+import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
+import type { StorageLike as WalletStorage } from '../wallets/session.ts';
+import type { AppServiceFactories } from './factories.ts';
+
+export type { AppServiceFactories };
+
+
+export interface AppServicesValue {
+  net: Readonly<PolkadexNetworkConfig>;
+  configOk: boolean;
+  /** False on a shared path gateway (T16): the app shows prices but opens no wallet. */
+  approvalsAllowed: boolean;
+  appCommit: string;
+  conn: ConnState;
+  session: ChainSession | null;
+  hash: Blake2b512 | null;
+  wallet: WalletController | null;
+  /** One swap controller per connection, kept across page changes so a swap in flight stays on screen. */
+  swap: SwapController | null;
+  activity: ActivityStore;
+  factories: AppServiceFactories;
+  statusAllows(): boolean;
+}
+
+const Ctx = createContext<AppServicesValue | null>(null);
+
+export function useAppServices(): AppServicesValue | null {
+  return useContext(Ctx);
+}
+
+/** Memory storage for when the browser gives none (the app still works; nothing is kept). */
+function memoryStorage(): ActivityStorage & WalletStorage {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); }, removeItem: (k) => { m.delete(k); } };
+}
+
+export function AppServicesProvider(props: {
+  net: Readonly<PolkadexNetworkConfig>; configOk: boolean; approvalsAllowed: boolean; appCommit: string; factories: AppServiceFactories; children: ReactNode;
+}) {
+  const { net, configOk, approvalsAllowed, appCommit, factories } = props;
+  const activity = useMemo(() => new ActivityStore(factories.storage, net.id), [factories, net.id]);
+  const [session, setSession] = useState<ChainSession | null>(null);
+  const [conn, setConn] = useState<ConnState>('connecting');
+  const [hash, setHash] = useState<Blake2b512 | null>(null);
+  const [wallet, setWallet] = useState<WalletController | null>(null);
+
+  // Connect, retrying with backoff until the first connection (UX rule 4.5:
+  // "No connection. Retrying." while it tries; it never gives up).
+  useEffect(() => {
+    if (!configOk) return undefined;
+    let cancelled = false;
+    let live: ChainSession | null = null;
+    let offState: (() => void) | null = null;
+    let attempt = 0;
+    const tryOnce = (): void => {
+      factories.connect(net).then((s) => {
+        if (cancelled) { void s.close().catch(() => {}); return; }
+        live = s;
+        offState = s.onState((c) => setConn(c));
+        setConn(s.state());
+        setSession(s);
+      }, (e: unknown) => {
+        if (cancelled) return;
+        const wrong = !!e && typeof e === 'object' && 'attempts' in e && Array.isArray((e as { attempts: unknown[] }).attempts)
+          && (e as { attempts: Array<{ result: string }> }).attempts.every((a) => a.result === 'wrong-network');
+        setConn(wrong ? 'wrong-network' : 'offline');
+        factories.setTimeout(tryOnce, backoffMs(attempt++, factories.random));
+      });
+    };
+    tryOnce();
+    return () => {
+      cancelled = true;
+      if (offState) offState();
+      if (live) void live.close().catch(() => {});
+    };
+  }, [net, configOk, factories]);
+
+  useEffect(() => {
+    let cancelled = false;
+    factories.loadHash().then((h) => { if (!cancelled) setHash(() => h); }, () => {});
+    return () => { cancelled = true; };
+  }, [factories]);
+
+  useEffect(() => {
+    if (!hash) return;
+    const w = new WalletController({
+      win: factories.win, storage: factories.storage ?? memoryStorage(), hash, genesisHash: net.genesisHash, setTimeout: factories.setTimeout,
+    });
+    w.start();
+    setWallet(w);
+  }, [hash, factories, net.genesisHash]);
+
+  // Stable identity: the swap controller is built from these and must not be
+  // rebuilt (losing the form) when only the connection state changes.
+  const statusAllows = useCallback(
+    () => statusGate('swap', currentStatusState(net), Math.floor(factories.now() / 1000), net),
+    [net, factories],
+  );
+  const swap = useMemo(() => (session && hash ? new SwapController({
+    session, net, configOk, approvalsAllowed, statusAllows, activity, storage: factories.storage,
+    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, randomId: factories.randomId, appCommit, hash,
+  }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllows, activity, factories, appCommit]);
+  useEffect(() => {
+    if (!swap) return undefined;
+    swap.start();
+    return () => swap.stop();
+  }, [swap]);
+  // The connected account follows the wallet; the controller closes an open review when it changes.
+  useEffect(() => {
+    if (!swap || !wallet) return undefined;
+    const sync = (): void => {
+      const sel = wallet.getSnapshot().selected;
+      swap.setAccount(sel ? { address: sel.address, signer: sel.signer } : null);
+    };
+    sync();
+    return wallet.subscribe(sync);
+  }, [swap, wallet]);
+
+  const value = useMemo<AppServicesValue>(() => ({
+    net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, activity, factories, statusAllows,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, activity, factories, statusAllows]);
+
+  return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
+}
