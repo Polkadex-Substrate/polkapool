@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { getNetwork, parseNetworkId } from './src/config/networks.ts';
-import { buildCsp } from './src/config/csp.ts';
+import { cspForCommand } from './src/config/csp.ts';
 import { COPY } from './src/copy/en.ts';
 
 // One build per network (LLD 8.1). P0 builds are testnet; NETWORK=polkadex
@@ -28,16 +28,21 @@ function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// CSP meta (generated from the network config, so connect-src follows it)
-// and static link-preview tags (UX rule 9.8: a runtime title is invisible to
+// CSP meta (generated from the network config, so connect-src follows it;
+// strict for every build, relaxed for styles, the refresh preamble and HMR in
+// `npm run dev` only, see src/config/csp.ts) and static link-preview tags (UX rule 9.8: a runtime title is invisible to
 // previews).
 function staticHead(): Plugin {
+  let command: 'build' | 'serve' = 'build';
   return {
     name: 'polkapool-static-head',
+    configResolved(config) {
+      command = config.command;
+    },
     transformIndexHtml(html) {
       const title = net.isTestnet ? `${COPY['app.name']} (testnet)` : COPY['app.name'];
       return html
-        .replace('%CSP%', escapeAttr(buildCsp(net)))
+        .replace('%CSP%', escapeAttr(cspForCommand(command, net)))
         .replaceAll('%TITLE%', escapeAttr(title))
         .replaceAll('%DESCRIPTION%', escapeAttr(COPY['app.description']))
         .replaceAll('%SITE_URL%', escapeAttr(net.siteUrl));

@@ -4,6 +4,15 @@
 // a response header is added at the gateway when it allows one (spike S5).
 //
 // Meta CSP cannot set frame-ancestors; src/main.tsx carries a frame-buster.
+//
+// buildCsp is the strict policy and is the only one a build (vite build) ever
+// ships. buildDevCsp is for `npm run dev` only: Vite's dev server delivers
+// every imported stylesheet as a JS module that injects a <style> element,
+// adds an inline <script type="module"> (the React refresh preamble) to the
+// page, and talks to the browser over a websocket. The strict policy blocks
+// all three, so the dev page rendered with no CSS. The dev policy relaxes only
+// those directives and keeps everything else, notably connect-src, so a new
+// endpoint missing from the network config still fails in dev.
 
 import type { PolkadexNetworkConfig } from './networks.ts';
 
@@ -35,4 +44,23 @@ export function buildCsp(c: PolkadexNetworkConfig): string {
   ];
   if (c.features.hbSdkWorker) directives.push(['worker-src', ['blob:']]);
   return directives.map(([k, v]) => `${k} ${v.join(' ')}`).join('; ');
+}
+
+const DEV_WS = ['ws://localhost:*', 'ws://127.0.0.1:*'];
+
+export function buildDevCsp(c: PolkadexNetworkConfig): string {
+  return buildCsp(c)
+    .split('; ')
+    .map((d) => {
+      if (d.startsWith('style-src ')) return "style-src 'self' 'unsafe-inline'";
+      if (d.startsWith('script-src ')) return "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
+      if (d.startsWith('connect-src ')) return `${d} ${DEV_WS.join(' ')}`;
+      return d;
+    })
+    .join('; ');
+}
+
+// The policy for a vite command: a build always gets the strict one.
+export function cspForCommand(command: 'build' | 'serve', c: PolkadexNetworkConfig): string {
+  return command === 'build' ? buildCsp(c) : buildDevCsp(c);
 }
