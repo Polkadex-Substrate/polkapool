@@ -16,7 +16,7 @@ const TX = `0x${'cd'.repeat(32)}`;
 const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
 const c = (v: unknown) => ({ toString: () => String(v), toHex: () => String(v) });
 
-function source(o: { at?: number; best?: number; finalized?: number; failed?: boolean; missing?: number[] } = {}): BlockSource & { reads: number } {
+function source(o: { at?: number; best?: number; finalized?: number; failed?: boolean; noSuccess?: boolean; missing?: number[] } = {}): BlockSource & { reads: number } {
   const s = {
     reads: 0,
     bestNumber: async () => o.best ?? 200,
@@ -27,6 +27,8 @@ function source(o: { at?: number; best?: number; finalized?: number; failed?: bo
       { index: 0, record: ev('assetConversion', 'SwapExecuted', ['a', 'b', c(1n), c(2n), []]) }, // another extrinsic's: ignored
       { index: 1, record: ev('transactionPayment', 'TransactionFeePaid', ['who', c(19_408_000_000n), c(0n)]) },
       { index: 1, record: o.failed ? ev('system', 'ExtrinsicFailed', [{ isModule: false, type: 'Other' }]) : ev('assetConversion', 'SwapExecuted', ['who', 'to', c(10n ** 13n), c(1_786_584n), [['Native', 1], [{ WithId: '777001' }, 2]]]) },
+      ...(o.failed || o.noSuccess ? [] : [{ index: 1, record: ev('system', 'ExtrinsicSuccess', [{}]) }]),
+      { index: 0, record: ev('system', 'ExtrinsicSuccess', [{}]) }, // another extrinsic's success: must not count for ours
       { index: null, record: ev('system', 'Finalization') },
     ],
   };
@@ -40,6 +42,10 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
       found: true, blockHash: H(105), blockNumber: 105, finalized: true, outcome: { ok: true },
       swap: { amountIn: 10n ** 13n, amountOut: 1_786_584n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_408_000_000n,
     });
+  });
+  test('found, but no ExtrinsicSuccess among its own events: unknown, never success', async () => {
+    const r = await verifyByHash(source({ at: 105, noSuccess: true }), TX, 100, 64, {});
+    expect(r).toMatchObject({ found: true, outcome: { ok: null, reason: 'noEvents' } });
   });
   test('found but failed; found but not yet final', async () => {
     const r = await verifyByHash(source({ at: 195, failed: true }), TX, 190, 64, {});

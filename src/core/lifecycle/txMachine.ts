@@ -15,7 +15,20 @@ export const TERMINAL_STATES: readonly TxStateName[] = Object.freeze(['rejected'
 
 export interface TxFailure { code: string; detail?: string }
 
-export type TxOutcome = { ok: true } | { ok: false; failure: TxFailure };
+/**
+ * ok: true only when the extrinsic's own events include ExtrinsicSuccess.
+ * ok: null when the events could not be read (none, or the node reported an
+ * internal error): the result is unknown and is settled by a by-hash check.
+ */
+export type TxOutcome = { ok: true } | { ok: false; failure: TxFailure } | { ok: null; reason: 'noEvents' | 'internalError' };
+
+/**
+ * Why an 'unconfirmed' state is unconfirmed, when it is not the plain
+ * "included with clean events, final confirmation not seen":
+ *   outcomeUnknown  included, but its events could not be read yet
+ *   noHash          the wallet never reported a transaction (Activity only)
+ */
+export type TxNote = 'outcomeUnknown' | 'noHash';
 
 export type PoolStatus = 'Future' | 'Ready' | 'Broadcast' | 'Retracted' | 'Dropped' | 'Usurped' | 'Invalid' | 'FinalityTimeout';
 
@@ -34,6 +47,7 @@ export interface TxState {
   name: TxStateName;
   blockHash?: string;
   failure?: TxFailure;
+  note?: TxNote;
   /** true when the last event did not apply in this state (kept for tests and logs). */
   ignored?: boolean;
 }
@@ -55,7 +69,10 @@ function next(name: TxStateName, extra: Omit<TxState, 'name' | 'ignored'> = {}):
 }
 
 function applyOutcome(blockHash: string, outcome: TxOutcome, okState: TxStateName): TxState {
-  return outcome.ok ? next(okState, { blockHash }) : next('failed', { blockHash, failure: outcome.failure });
+  if (outcome.ok === true) return next(okState, { blockHash });
+  if (outcome.ok === false) return next('failed', { blockHash, failure: outcome.failure });
+  // Included, but nothing says it went through: never shown as success.
+  return next('unconfirmed', { ...(blockHash ? { blockHash } : {}), note: 'outcomeUnknown' });
 }
 
 export function txStep(s: TxState, e: TxEvent): TxState {

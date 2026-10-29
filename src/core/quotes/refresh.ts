@@ -35,7 +35,7 @@ export interface ReviewedTerms {
 export type PresignDecision =
   | { action: 'proceed' }
   | { action: 'reReview'; reason: 'priceChanged' | 'deviation' }
-  | { action: 'refuse'; reason: 'mismatch' | 'deviationRefuse' | 'noQuote' };
+  | { action: 'refuse'; reason: 'mismatch' | 'deviationRefuse' | 'referenceStale' | 'noQuote' };
 
 export function presignDecision(
   reviewed: ReviewedTerms,

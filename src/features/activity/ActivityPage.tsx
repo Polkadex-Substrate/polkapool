@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
-import { detailLines, forAccount, needsRecheck, type ActivityRecord } from '../../core/activity/activity.ts';
+import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txStep } from '../../core/lifecycle/txMachine.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, shortAddress, symbolOf } from '../swap/format.ts';
-import { useWalletSnapshot } from '../swap/WalletBar.tsx';
+import { WalletBar, useWalletSnapshot } from '../swap/WalletBar.tsx';
+
+/** Polkadex block time used to turn the mortality window into a duration. */
+const BLOCK_MS = 12_000;
 
 const noSub = (): (() => void) => () => {};
 const empty: ActivityRecord[] = [];
@@ -18,6 +21,9 @@ const empty: ActivityRecord[] = [];
  * "Copy details". Status comes from the network by transaction hash, never
  * from a server of ours: records still in progress are re-checked once when
  * the page opens, and any record can be checked again by hand.
+ *
+ * Records are shown for the connected account only; with no account
+ * connected the page asks for one instead of listing every account's swaps.
  */
 export function ActivityPage() {
   const svc = useAppServices();
@@ -28,7 +34,19 @@ export function ActivityPage() {
 
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
-  const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : records;
+  const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty;
+
+  // Records left in built or signing with no transaction hash past the
+  // mortality window can never be found from here: "check your wallet".
+  useEffect(() => {
+    if (!svc) return;
+    const after = stuckAfterMs(svc.net.limits.mortalityBlocks, BLOCK_MS);
+    const now = svc.factories.now();
+    for (const r of list) {
+      const m = markStuck(r, now, after);
+      if (m) svc.activity.upsert(m);
+    }
+  }, [svc, list]);
 
   // Re-check in-progress records once per visit (LLD 3.9 reload rule).
   useEffect(() => {
@@ -72,6 +90,12 @@ export function ActivityPage() {
       {!svc.activity.readable && <p className="note">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       {account && <p className="hint">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
+      {!account && (
+        <>
+          <p>{t('activity.connectPrompt')}</p>
+          <WalletBar wallet={svc.wallet} snapshot={w} />
+        </>
+      )}
       <div className="row">
         <button type="button" className="secondary" onClick={onExport} disabled={records.length === 0}>{t('activity.export')}</button>
         <label className="secondary file">
@@ -80,7 +104,7 @@ export function ActivityPage() {
         </label>
       </div>
       <div role="status" aria-live="polite">{message && <p>{message}</p>}</div>
-      {list.length === 0 ? <p>{t('activity.empty')}</p> : (
+      {!account ? null : list.length === 0 ? <p>{t('activity.empty')}</p> : (
         <ul className="activity">
           {list.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}
         </ul>
@@ -94,7 +118,7 @@ async function recheck(svc: AppServicesValue, r: ActivityRecord): Promise<'found
   if (!svc.session || !leg.txHash || leg.sentBlock === undefined) return 'error';
   try {
     const v = await svc.session.verify(leg.txHash, leg.sentBlock);
-    const state0 = { name: r.state };
+    const state0 = { name: r.state, ...(leg.note ? { note: leg.note } : {}) };
     const ev = v.found
       ? { type: 'recheck' as const, result: { found: true as const, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } }
       : { type: 'recheck' as const, result: { found: false as const, eraExpired: v.eraExpired } };
@@ -104,7 +128,8 @@ async function recheck(svc: AppServicesValue, r: ActivityRecord): Promise<'found
     const amounts = { ...r.amounts };
     if (v.found && v.swap) { amounts.inActual = v.swap.amountIn.toString(); amounts.outActual = v.swap.amountOut.toString(); }
     if (v.found && v.feePaid !== null) amounts.feePaid = v.feePaid.toString();
-    const legNext = { ...leg, state: next.name, ...(v.found ? { blockHash: v.blockHash, blockNumber: v.blockNumber } : {}),
+    const { note: _was, ...legRest } = leg;
+    const legNext = { ...legRest, state: next.name, ...(next.note ? { note: next.note } : {}), ...(v.found ? { blockHash: v.blockHash, blockNumber: v.blockNumber } : {}),
       ...(next.failure ? { error: { code: next.failure.code, copyKey: mapFailureCode(next.failure.code).main } } : {}) };
     svc.activity.upsert({ ...r, state: next.name, updatedMs: svc.factories.now(), legs: [legNext], amounts });
     return v.found ? 'found' : v.eraExpired ? 'expired' : 'notFound';
@@ -117,7 +142,8 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
   const [note, setNote] = useState<string | null>(null);
   const [copied, setCopied] = useState<'ok' | 'shown' | null>(null);
   const net = svc.net;
-  const line = txLine({ name: r.state, ...(r.legs[0].error ? { failure: { code: r.legs[0].error.code } } : {}) }, false);
+  const leg0 = r.legs[0];
+  const line = txLine({ name: r.state, ...(leg0.note ? { note: leg0.note } : {}), ...(leg0.error ? { failure: { code: leg0.error.code } } : {}) }, false);
   const amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up'): string | null => (r.amounts[k] ? amountText(net, BigInt(r.amounts[k] as string), asset, round) : null);
   const paid = amt('inActual', r.pair.from, 'up');
   const received = amt('outActual', r.pair.to, 'down');
@@ -146,6 +172,9 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
         <button type="button" className="secondary" onClick={() => { void onCopy(); }}>{t('activity.copy')}</button>
         {r.legs[0].txHash && r.legs[0].sentBlock !== undefined && svc.session && (
           <button type="button" className="secondary" onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
+        )}
+        {dismissible(r) && (
+          <button type="button" className="secondary" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismiss')}</button>
         )}
       </div>
       <div role="status" aria-live="polite">

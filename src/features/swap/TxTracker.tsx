@@ -49,7 +49,7 @@ export function TxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; snap:
       </div>
       <p className="hint">{t('activity.supportCode', { code: tx.record.supportCode })}</p>
       {explorer && <p><a href={explorer} target="_blank" rel="noopener noreferrer">{t('swap.viewRecord')}</a></p>}
-      {(line.terminal || succeeded) && (
+      {(line.terminal || succeeded || tx.state.name === 'unconfirmed') && (
         <button type="button" className="primary" onClick={onAgain}>{t('swap.again')}</button>
       )}
     </div>

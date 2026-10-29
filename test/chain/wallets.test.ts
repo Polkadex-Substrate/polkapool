@@ -150,6 +150,42 @@ describe('WalletController', () => {
     w3.select('esNotListed');
     expect(w3.getSnapshot().selected?.address).toBe(A88);
   });
+  test('stop (unmount or StrictMode remount) cancels the pending quiet reconnect: one extension prompt, not two', async () => {
+    const storage = memory();
+    const first = new WalletController({ win: { injectedWeb3: { 'polkadot-js': ext([{ address: A42 }]).e } }, storage, hash, genesisHash: null, setTimeout: () => 0 });
+    await first.connect('polkadot-js'); // remembered for the next visit
+    let prompts = 0;
+    const x = ext([{ address: A42 }]);
+    const counted = { enable: async (o: string) => { prompts++; return x.e.enable(o); } };
+    const pending = new Map<number, () => void>();
+    let id = 0;
+    const timers = { setTimeout: (fn: () => void) => { pending.set(++id, fn); return id; }, clearTimeout: (h: unknown) => { pending.delete(h as number); } };
+    const mk = () => new WalletController({ win: { injectedWeb3: { 'polkadot-js': counted } }, storage, hash, genesisHash: null, ...timers });
+    const a = mk();
+    a.start();
+    a.stop(); // StrictMode unmount
+    const b = mk();
+    b.start();
+    for (const f of [...pending.values()]) f();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(prompts).toBe(1);
+    expect(a.getSnapshot().status).toBe('idle');
+    expect(b.getSnapshot().selected?.address).toBe(A88);
+  });
+  test('a connect still in flight when stopped is dropped; a stopped controller does not connect', async () => {
+    let release!: () => void;
+    const x = ext([{ address: A42 }]);
+    const slow = { enable: async (o: string) => { await new Promise<void>((r) => { release = r; }); return x.e.enable(o); } };
+    const w = new WalletController({ win: { injectedWeb3: { k: slow } }, storage: memory(), hash, genesisHash: null, setTimeout: () => 0 });
+    const p = w.connect('k');
+    w.stop();
+    release();
+    await p;
+    expect(w.getSnapshot().status).not.toBe('connected');
+    expect(x.subs.length).toBe(0);
+    await w.connect('k');
+    expect(w.getSnapshot().status).not.toBe('connected');
+  });
   test('several accounts: the user picks; account changes from the extension follow', async () => {
     const x = ext([{ address: A42 }, { address: B0 }]);
     const w = new WalletController({ win: { injectedWeb3: { k: x.e } }, storage: memory(), hash, genesisHash: null, setTimeout: now });

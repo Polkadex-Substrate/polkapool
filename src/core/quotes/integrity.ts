@@ -10,6 +10,9 @@
 // 2. Deviation guard: the mid price of the quote's reserves (best head)
 //    against the mid price of the finalized reference: at or above the review
 //    line the review re-opens, at or above the refuse line signing is refused.
+//    When the reference is older than referenceMaxAgeBlocks (the finalized
+//    head is lagging the best head), a large deviation says the confirmed
+//    state is behind, not that the price is moving fast; the refusal names that.
 // 3. A locally stored reference (the user's last finalized reserves) is a
 //    backstop for the first quote of a session. It is not a source of truth:
 //    it can ask for a second look, never refuse on its own.
@@ -74,7 +77,7 @@ export function quoteDeviationBps(quoteReserves: PoolReserves, reference: PoolRe
   return deviationBps(quoteReserves[0], quoteReserves[1], reference[0], reference[1]);
 }
 
-export interface IntegrityLimits { deviationReviewBps: number; deviationRefuseBps: number }
+export interface IntegrityLimits { deviationReviewBps: number; deviationRefuseBps: number; referenceMaxAgeBlocks: number }
 
 export interface IntegrityInput {
   consistency: 'match' | 'mismatch';
@@ -83,10 +86,12 @@ export interface IntegrityInput {
   deviationBps: number | null;
   /** Against the locally stored reference (first quote of a session). */
   storedDeviationBps: number | null;
+  /** Quote block number minus the finalized reference's block number; null without a reference. */
+  referenceAgeBlocks: number | null;
 }
 
 export interface IntegrityVerdict {
-  block: null | 'mismatch' | 'deviationRefuse';
+  block: null | 'mismatch' | 'deviationRefuse' | 'referenceStale';
   review: boolean; // the review sheet must be (re)opened before the wallet
   singleSource: boolean;
   deviation: DeviationVerdict;
@@ -101,7 +106,10 @@ export function integrityVerdict(i: IntegrityInput, l: IntegrityLimits): Integri
   if (i.consistency === 'mismatch' || i.crossCheck === 'mismatch') {
     return { block: 'mismatch', review: false, singleSource, deviation: live, shownDeviationBps: shown };
   }
-  if (live === 'refuse') return { block: 'deviationRefuse', review: false, singleSource, deviation: live, shownDeviationBps: shown };
+  if (live === 'refuse') {
+    const stale = i.referenceAgeBlocks !== null && i.referenceAgeBlocks > l.referenceMaxAgeBlocks;
+    return { block: stale ? 'referenceStale' : 'deviationRefuse', review: false, singleSource, deviation: live, shownDeviationBps: shown };
+  }
   const review = live === 'review' || stored !== 'ok';
   return { block: null, review, singleSource, deviation: review ? 'review' : 'ok', shownDeviationBps: shown };
 }

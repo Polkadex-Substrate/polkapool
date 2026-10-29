@@ -134,6 +134,31 @@ describe('submit end to end through the reducer', () => {
   });
 });
 
+describe('success requires ExtrinsicSuccess (M2 review, HIGH)', () => {
+  test('no events at all is unknown, never success', () => {
+    expect(outcomeFromEvents([], registry)).toEqual({ outcome: { ok: null, reason: 'noEvents' } });
+    // A swap event alone is not success either: only system.ExtrinsicSuccess is.
+    expect(outcomeFromEvents([ev('assetConversion', 'SwapExecuted', ['w', 't', c(1n), c(2n), []])], registry).outcome).toEqual({ ok: null, reason: 'noEvents' });
+  });
+  test('ExtrinsicFailed is failed with the decoded module error', () => {
+    expect(outcomeFromEvents([ev('system', 'ExtrinsicFailed', [moduleErr(46, 17), {}])], registry).outcome)
+      .toEqual({ ok: false, failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } });
+  });
+  test('an included result with internalError, or with no events, is unknown', () => {
+    const ok = [ev('system', 'ExtrinsicSuccess')];
+    expect(eventsForResult({ status: status('InBlock'), events: ok, internalError: new Error('events not read') }, registry))
+      .toEqual([{ type: 'inBlock', blockHash: '0xbl', outcome: { ok: null, reason: 'internalError' } }]);
+    expect(eventsForResult({ status: status('Finalized'), events: [] }, registry))
+      .toEqual([{ type: 'finalized', blockHash: '0xbl', outcome: { ok: null, reason: 'noEvents' } }]);
+  });
+  test('end to end: InBlock with no events keeps watching; the state is unconfirmed (outcome unknown), never done', async () => {
+    const r = await run([{ status: status('Ready'), events: [] }, { status: status('InBlock'), events: [] }, { status: status('Finalized'), events: [] }]);
+    expect(r.events.map((e) => e.type)).toEqual(['openWallet', 'pool', 'inBlock', 'finalized']);
+    expect(r.state).toEqual({ name: 'unconfirmed', blockHash: '0xbl', note: 'outcomeUnknown' });
+    expect(r.captured.unsubscribed).toBe(true);
+  });
+});
+
 describe('events (explorer tx-status rules)', () => {
   test('batch item failures are failures even though the outer call succeeded', () => {
     expect(outcomeFromEvents([ev('utility', 'BatchInterrupted', [c(1n), moduleErr(46, 17)]), ev('system', 'ExtrinsicSuccess')], registry))

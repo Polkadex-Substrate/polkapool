@@ -4,7 +4,7 @@
 // (LLD 9.5 "storage full / private mode"), and the screen says so.
 
 import {
-  exportActivity, mergeImport, readStored, upsert, writeStored,
+  exportActivity, mergeImport, readStored, remove, upsert, writeStored,
   type ActivityNetwork, type ActivityRecord, type StorageLike,
 } from '../../core/activity/activity.ts';
 
@@ -37,6 +37,14 @@ export class ActivityStore {
   /** Inserts or replaces one record; false when it could not be saved (it is still kept in memory for this visit). */
   upsert(rec: ActivityRecord): boolean {
     this.records = upsert(this.records, rec);
+    this.lastWriteOk = writeStored(this.storage, this.network, this.records);
+    this.changed();
+    return this.lastWriteOk;
+  }
+
+  /** Removes one record (Dismiss); false when the change could not be saved. */
+  remove(id: string): boolean {
+    this.records = remove(this.records, id);
     this.lastWriteOk = writeStored(this.storage, this.network, this.records);
     this.changed();
     return this.lastWriteOk;

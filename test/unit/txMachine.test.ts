@@ -65,6 +65,17 @@ describe('reorgs, drops, link loss', () => {
     expect(txStep(at('unconfirmed'), { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x9', outcome: OK } }).name).toBe('finalized');
     expect(txStep(at('unconfirmed'), { type: 'inBlock', blockHash: '0x9', outcome: OK }).name).toBe('inBlock');
   });
+  test('an included transaction whose events could not be read is unconfirmed (outcome unknown), settled by re-check', () => {
+    const UNKNOWN = { ok: null, reason: 'noEvents' } as const;
+    const s1 = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0x5', outcome: UNKNOWN }]);
+    expect(s1).toEqual({ name: 'unconfirmed', blockHash: '0x5', note: 'outcomeUnknown' });
+    expect(isTerminal(s1)).toBe(false);
+    const s2 = txStep(s1, { type: 'finalized', blockHash: '0x5', outcome: { ok: null, reason: 'internalError' } });
+    expect(s2).toEqual({ name: 'unconfirmed', blockHash: '0x5', note: 'outcomeUnknown' });
+    expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0x5' });
+    expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: FAIL } }).name).toBe('failed');
+    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: true } })).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown', ignored: true });
+  });
   test('reload resume: re-check finds it failed, finds it in a block, or finds nothing past the era', () => {
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: FAIL } }).name).toBe('failed');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: OK } }).name).toBe('inBlock');

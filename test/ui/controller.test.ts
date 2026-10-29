@@ -4,7 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
-import { SwapController } from '../../src/features/swap/controller.ts';
+import { STORED_REFERENCE_MAX_AGE_MS, SwapController } from '../../src/features/swap/controller.ts';
+import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -345,21 +346,36 @@ describe('review, approval and the result', () => {
   test('the finalized reference is stored for the next session and read back', async () => {
     const storage = memoryStorage();
     s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: { number: 5, reserves: [R_PDEX, R_USDT] } } });
-    expect(JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:reference')!)).toEqual({ number: 5, pdex: R_PDEX.toString(), usdt: R_USDT.toString() });
+    expect(JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:reference')!)).toEqual({ number: 5, pdex: R_PDEX.toString(), usdt: R_USDT.toString(), savedMs: 1_000 });
     s.ctl.stop();
     // Next session: the stored reference is 4% away, so the first quote asks for one look.
-    storage.setItem('pdex-swap:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString() }));
+    storage.setItem('pdex-swap:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString(), savedMs: 900 }));
     s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
     s.ctl.openReview();
     expect(s.ctl.getSnapshot().review?.deviationShown).toBe(true);
     s.ctl.stop();
-    for (const bad of ['{', '{"number":"x"}', '{"number":1,"pdex":"-1","usdt":"2"}']) {
+    const far = ((R_USDT * 96n) / 100n).toString();
+    const tooOld = 1_000 - STORED_REFERENCE_MAX_AGE_MS - 1;
+    for (const bad of ['{', '{"number":"x"}', '{"number":1,"pdex":"-1","usdt":"2"}',
+      // No age (the old format), too old, or from the future: never used.
+      JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: far }),
+      JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: far, savedMs: tooOld }),
+      JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: far, savedMs: 5_000 })]) {
       storage.setItem('pdex-swap:v1:polkadex-testnet:reference', bad);
       s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
       s.ctl.openReview();
       expect(s.ctl.getSnapshot().review?.deviationShown).toBe(false);
       s.ctl.stop();
     }
+  });
+  test('a stored reference that ages past the limit during the session stops being used', async () => {
+    const storage = memoryStorage();
+    storage.setItem('pdex-swap:v1:polkadex-testnet:reference', JSON.stringify({ number: 5, pdex: R_PDEX.toString(), usdt: ((R_USDT * 96n) / 100n).toString(), savedMs: 1_000 }));
+    s = await ready({ storage, crossCheck: { result: 'match', agreeing: 1, reference: null } });
+    expect(s.ctl.getSnapshot().integrity?.review).toBe(true);
+    s.clock.t += STORED_REFERENCE_MAX_AGE_MS + 1;
+    s.ctl.dismissNotice(); // re-derives at the new time
+    expect(s.ctl.getSnapshot().integrity?.review).toBe(false);
   });
   test('connection state follows the session; stop ends every subscription', async () => {
     s = setup();
@@ -371,5 +387,118 @@ describe('review, approval and the result', () => {
     expect(s.f.headCount()).toBe(0);
     s.ctl.start(); // StrictMode mounts twice: start after stop works again
     expect(s.f.headCount()).toBe(1);
+  });
+});
+
+describe('M2 review fixes', () => {
+  const UNKNOWN = { ok: null, reason: 'internalError' } as const;
+  async function sentAndIncluded(o: Parameters<typeof setup>[0] = {}) {
+    const st = await ready(o);
+    st.ctl.openReview();
+    await st.ctl.confirm();
+    const h = st.f.sent[0]!.h;
+    h.onSentBlock?.(10);
+    h.onTxHash?.(TX_HASH);
+    h.emit({ type: 'pool', status: 'Ready' });
+    return { st, h };
+  }
+  test('included with unreadable events: "checking on chain", never success; settled by hash', async () => {
+    const { st, h } = await sentAndIncluded();
+    s = st;
+    st.f.session.verify = async () => ({
+      found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 11, finalized: true, outcome: { ok: true },
+      swap: { amountIn: 100n * P, amountOut: 17_100_390n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_000_000_000n,
+    });
+    h.emit({ type: 'inBlock', blockHash: `0x${'33'.repeat(32)}`, outcome: UNKNOWN });
+    let tx = st.ctl.getSnapshot().tx!;
+    expect(tx.state).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown' });
+    expect(txSucceeded(tx.state)).toBe(false);
+    expect(txLine(tx.state, tx.retracted).copyKey).toBe('tx.checkingChain');
+    expect(st.activity.getSnapshot()[0]?.legs[0]).toMatchObject({ state: 'unconfirmed', note: 'outcomeUnknown' });
+    await flush();
+    tx = st.ctl.getSnapshot().tx!;
+    expect(tx.state.name).toBe('finalized');
+    expect(tx.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_390n });
+    const rec = st.activity.getSnapshot()[0]!;
+    expect(rec.state).toBe('finalized');
+    expect(rec.legs[0].note).toBeUndefined();
+    expect(rec.amounts).toMatchObject({ outActual: '17100390', feePaid: '19000000000' });
+  });
+  test('included with no events and nothing found by hash yet: stays "checking", the record says so', async () => {
+    const { st, h } = await sentAndIncluded();
+    s = st;
+    h.emit({ type: 'inBlock', blockHash: `0x${'33'.repeat(32)}`, outcome: { ok: null, reason: 'noEvents' } });
+    h.emit({ type: 'finalized', blockHash: `0x${'33'.repeat(32)}`, outcome: { ok: null, reason: 'noEvents' } });
+    await flush();
+    const tx = st.ctl.getSnapshot().tx!;
+    expect(tx.state).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown' });
+    expect(txSucceeded(tx.state)).toBe(false);
+    expect(st.activity.getSnapshot()[0]).toMatchObject({ state: 'unconfirmed', legs: [{ note: 'outcomeUnknown', txHash: TX_HASH }] });
+  });
+  test('a by-hash check that also cannot read the outcome is asked once, not in a loop', async () => {
+    const { st, h } = await sentAndIncluded();
+    s = st;
+    let calls = 0;
+    st.f.session.verify = async () => {
+      calls++;
+      return { found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 11, finalized: true, outcome: { ok: null, reason: 'noEvents' }, swap: null, feePaid: null };
+    };
+    h.emit({ type: 'inBlock', blockHash: `0x${'33'.repeat(32)}`, outcome: UNKNOWN });
+    await flush(20);
+    expect(calls).toBe(1);
+    expect(st.ctl.getSnapshot().tx?.state).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown' });
+  });
+  test('the cross-check runs again on every re-quote, however recent the last one', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    const before = s.f.counts.crossCheck;
+    await s.ctl.confirm();
+    expect(s.f.counts.crossCheck).toBeGreaterThan(before);
+    expect(s.f.sent).toHaveLength(1);
+  });
+  test('balances are read again on re-quote even with no new head', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.f.setBalances({ native: { free: 50n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } });
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toBeNull();
+  });
+  test('"Updating" never hides the balance check: the full pre-flight runs on the fresh quote', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    s.clock.t += 20_000; // the shown quote is now "Updating" by age
+    s.f.setBalances({ native: { free: 50n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } });
+    s.f.emitHead(11);
+    await flush();
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('updating');
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+  });
+  test('confirm acts only on the review it was started for: cancel and reopen, nothing is sent', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    const first = s.ctl.getSnapshot().review!.id;
+    const release = s.f.holdQuotes();
+    const pending = s.ctl.confirm();
+    s.ctl.cancelReview();
+    s.ctl.openReview();
+    const second = s.ctl.getSnapshot().review!;
+    expect(second.id).not.toBe(first);
+    release();
+    await pending;
+    await flush();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ id: second.id, checking: false });
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+  });
+  test('a big gap against a finalized reference more than 20 blocks behind says "confirmed state is behind"', async () => {
+    s = await ready({ crossCheck: { result: 'match', agreeing: 1, reference: { number: 1, reserves: [R_PDEX, (R_USDT * 94n) / 100n] } } });
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('deviationRefuse'); // quote at 10, reference at 1
+    s.f.emitHead(30);
+    await flush();
+    expect(s.ctl.getSnapshot().preflight.issues[0]).toMatchObject({ code: 'referenceStale', copyKey: 'quote.referenceStale.main' });
   });
 });

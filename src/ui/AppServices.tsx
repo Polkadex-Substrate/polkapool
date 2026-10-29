@@ -97,12 +97,16 @@ export function AppServicesProvider(props: {
   }, [factories]);
 
   useEffect(() => {
-    if (!hash) return;
+    if (!hash) return undefined;
     const w = new WalletController({
-      win: factories.win, storage: factories.storage ?? memoryStorage(), hash, genesisHash: net.genesisHash, setTimeout: factories.setTimeout,
+      win: factories.win, storage: factories.storage ?? memoryStorage(), hash, genesisHash: net.genesisHash,
+      setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
     });
     w.start();
     setWallet(w);
+    // Unmount or remount (StrictMode): the old controller stops, so its
+    // pending reconnect never opens a second extension prompt.
+    return () => { w.stop(); };
   }, [hash, factories, net.genesisHash]);
 
   // Stable identity: the swap controller is built from these and must not be

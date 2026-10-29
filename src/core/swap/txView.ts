@@ -27,7 +27,11 @@ export function txLine(s: TxState, retracted: boolean): TxLine {
       ? { copyKey: 'tx.sent', secondKey: 'tx.retracted', tone: 'progress', terminal: false, error: null }
       : { copyKey: 'tx.sent', tone: 'progress', terminal: false, error: null };
     case 'inBlock': return { copyKey: 'tx.confirmed', secondKey: 'tx.confirmedSecond', tone: 'success', terminal: false, error: null };
-    case 'unconfirmed': return { copyKey: 'tx.unconfirmed', tone: 'neutral', terminal: false, error: null };
+    case 'unconfirmed':
+      // Never "went through" unless ExtrinsicSuccess was read.
+      if (s.note === 'outcomeUnknown') return { copyKey: 'tx.checkingChain', tone: 'neutral', terminal: false, error: null };
+      if (s.note === 'noHash') return { copyKey: 'tx.checkWallet', tone: 'neutral', terminal: false, error: null };
+      return { copyKey: 'tx.unconfirmed', tone: 'neutral', terminal: false, error: null };
     case 'finalized': return { copyKey: 'tx.done', tone: 'success', terminal: true, error: null };
     case 'rejected':
     case 'failed':
@@ -42,7 +46,7 @@ export function txLine(s: TxState, retracted: boolean): TxLine {
   }
 }
 
-/** True when the swap went through (events clean), whether or not the final confirmation has arrived. */
+/** True when the swap went through (ExtrinsicSuccess read), whether or not the final confirmation has arrived. */
 export function txSucceeded(s: TxState): boolean {
-  return s.name === 'inBlock' || s.name === 'finalized' || s.name === 'unconfirmed';
+  return s.name === 'inBlock' || s.name === 'finalized' || (s.name === 'unconfirmed' && s.note === undefined);
 }

@@ -56,6 +56,8 @@ export interface ControllerDeps {
 export interface FormState { from: SwapAsset; kind: SwapKind; text: string; preset: number | null; custom: string; keepAlive: boolean }
 
 export interface ReviewState {
+  /** Identity of this review: confirm() acts only on the review it was started for. */
+  id: number;
   plan: SwapPlan;
   call: CallDescription;
   model: ReviewModel;
@@ -116,6 +118,9 @@ export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): 
 
 const REFERENCE_KEY = (net: string): string => `pdex-swap:v1:${net}:reference`;
 
+/** A stored finalized reference older than this is not used (it would only cause false second looks). */
+export const STORED_REFERENCE_MAX_AGE_MS = 60 * 60_000;
+
 export class SwapController {
   private readonly d: ControllerDeps;
   private listeners = new Set<() => void>();
@@ -135,7 +140,9 @@ export class SwapController {
   private crossCheck: CrossCheckRun | null = null;
   private crossCheckAt = -Infinity;
   private crossCheckInFlight: Promise<void> | null = null;
-  private stored: { number: number; reserves: PoolReserves } | null = null;
+  private stored: { number: number; reserves: PoolReserves; savedMs: number } | null = null;
+  private reviewSeq = 0;
+  private verifying: string | null = null;
   private firstOfSession = true;
   private review: ReviewState | null = null;
   private tx: TxView | null = null;
@@ -259,6 +266,7 @@ export class SwapController {
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
     this.review = { ...r, checking: true };
     this.emit();
+    const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
     // Fresh quote at the current head (mandatory, LLD 3.5).
     let fresh: Quote | null = null;
     for (let i = 0; i < 3 && !fresh; i++) {
@@ -267,8 +275,11 @@ export class SwapController {
       const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
       if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
     }
-    if (this.d.now() - this.crossCheckAt >= CROSS_CHECK_EVERY_MS || !this.crossCheck) await this.runCrossCheck();
-    if (this.stopped || this.review === null) return; // cancelled meanwhile
+    // The cross-check and the balances are read again for every re-quote,
+    // whatever their age: nothing is sent on figures from before the review.
+    await this.runCrossCheck(true);
+    const balancesRead = await this.refreshBalances();
+    if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
     if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
     const integrity = fresh ? this.integrityFor(fresh) : null;
     const decision = presignDecision(
@@ -282,10 +293,12 @@ export class SwapController {
       this.emit();
       return;
     }
-    // Every other pre-flight rule again, on the fresh figures (balances may
-    // have moved). Anything not yet known stops it too: nothing is sent on a guess.
-    const stopping = this.snap.preflight.issues.find((x) => x.code !== 'updating' && x.code !== 'quoting');
-    if (stopping || !fresh) { this.review = null; this.emit(); return; }
+    // The full pre-flight again on the fresh quote (balance, fee, minimum,
+    // cap), with nothing skipped as "updating": any issue, or anything not
+    // yet known, stops it. Nothing is sent on a guess.
+    if (!fresh || !balancesRead) { this.review = null; this.emit(); return; }
+    const check = this.preflightFor(fresh, true, integrity);
+    if (check.issues.length > 0) { this.review = null; this.emit(); return; }
     if (decision.action === 'reReview') {
       this.review = this.buildReviewState(fresh, decision.reason);
       this.emit();
@@ -357,13 +370,15 @@ export class SwapController {
     void this.maybeEstimateFee();
   }
 
-  private async refreshBalances(): Promise<void> {
+  /** Reads the account's balances; true when they were read for the account still connected. */
+  private async refreshBalances(): Promise<boolean> {
     const a = this.account;
-    if (!a) return;
+    if (!a) return false;
     const v = await this.d.session.balances(a.address).catch(() => null);
-    if (this.stopped || !v || this.account?.address !== a.address) return;
+    if (this.stopped || !v || this.account?.address !== a.address) return false;
     this.balances = { address: a.address, v };
     this.emit();
+    return true;
   }
 
   private feeKey(): string | null {
@@ -395,7 +410,16 @@ export class SwapController {
     await this.runCrossCheck();
   }
 
-  private runCrossCheck(): Promise<void> {
+  /** Runs the cross-check; `forceNew` waits out one already in flight and starts another. */
+  private async runCrossCheck(forceNew = false): Promise<void> {
+    if (this.crossCheckInFlight) {
+      if (!forceNew) return this.crossCheckInFlight;
+      await this.crossCheckInFlight;
+    }
+    return this.startCrossCheck();
+  }
+
+  private startCrossCheck(): Promise<void> {
     if (this.crossCheckInFlight) return this.crossCheckInFlight;
     this.crossCheckInFlight = (async () => {
       const run = await this.d.session.crossCheck().catch(() => null);
@@ -416,22 +440,33 @@ export class SwapController {
     this.emit();
   }
 
-  private readStoredReference(): { number: number; reserves: PoolReserves } | null {
+  private readStoredReference(): { number: number; reserves: PoolReserves; savedMs: number } | null {
     try {
       const t = this.d.storage?.getItem(REFERENCE_KEY(this.d.net.id));
       if (!t) return null;
-      const o = JSON.parse(t) as { number?: unknown; pdex?: unknown; usdt?: unknown };
+      const o = JSON.parse(t) as { number?: unknown; pdex?: unknown; usdt?: unknown; savedMs?: unknown };
       if (typeof o.number !== 'number' || typeof o.pdex !== 'string' || typeof o.usdt !== 'string') return null;
       if (!/^\d{1,39}$/.test(o.pdex) || !/^\d{1,39}$/.test(o.usdt)) return null;
-      return { number: o.number, reserves: [BigInt(o.pdex), BigInt(o.usdt)] };
+      if (typeof o.savedMs !== 'number' || !Number.isSafeInteger(o.savedMs)) return null; // no age, no use
+      const ref = { number: o.number, reserves: [BigInt(o.pdex), BigInt(o.usdt)] as const, savedMs: o.savedMs };
+      return this.storedUsable(ref) ? ref : null;
     } catch {
       return null;
     }
   }
 
+  /** A stored reference is used only while it is younger than STORED_REFERENCE_MAX_AGE_MS (and not from the future). */
+  private storedUsable(ref: { savedMs: number } | null): boolean {
+    if (!ref) return false;
+    const age = this.d.now() - ref.savedMs;
+    return age >= 0 && age <= STORED_REFERENCE_MAX_AGE_MS;
+  }
+
   private writeStoredReference(ref: { number: number; reserves: PoolReserves }): void {
     try {
-      this.d.storage?.setItem(REFERENCE_KEY(this.d.net.id), JSON.stringify({ number: ref.number, pdex: ref.reserves[0].toString(), usdt: ref.reserves[1].toString() }));
+      this.d.storage?.setItem(REFERENCE_KEY(this.d.net.id), JSON.stringify({
+        number: ref.number, pdex: ref.reserves[0].toString(), usdt: ref.reserves[1].toString(), savedMs: this.d.now(),
+      }));
     } catch { /* a backstop only */ }
   }
 
@@ -442,9 +477,12 @@ export class SwapController {
   private integrityFor(q: Quote): IntegrityVerdict | null {
     if (!this.crossCheck) return null;
     const qr = toPoolOrder(this.form.from === 'PDEX', q.reserveIn, q.reserveOut);
-    const dev = quoteDeviationBps(qr, this.crossCheck.reference?.reserves ?? null);
-    const storedDev = this.firstOfSession ? quoteDeviationBps(qr, this.stored?.reserves ?? null) : null;
-    return integrityVerdict({ consistency: q.consistency, crossCheck: this.crossCheck.result, deviationBps: dev, storedDeviationBps: storedDev }, this.d.net.limits);
+    const ref = this.crossCheck.reference;
+    const dev = quoteDeviationBps(qr, ref?.reserves ?? null);
+    const stored = this.firstOfSession && this.storedUsable(this.stored) ? this.stored : null;
+    const storedDev = quoteDeviationBps(qr, stored?.reserves ?? null);
+    const referenceAgeBlocks = ref ? q.at.number - ref.number : null;
+    return integrityVerdict({ consistency: q.consistency, crossCheck: this.crossCheck.result, deviationBps: dev, storedDeviationBps: storedDev, referenceAgeBlocks }, this.d.net.limits);
   }
 
   private buildReviewState(q: Quote, notice: ReviewState['notice']): ReviewState {
@@ -459,7 +497,7 @@ export class SwapController {
     });
     const integrity = this.integrityFor(q);
     return {
-      plan, call, model, quote: q, typedText: this.form.text,
+      id: ++this.reviewSeq, plan, call, model, quote: q, typedText: this.form.text,
       deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
       singleSource: !!integrity?.singleSource, acknowledged: false, retyped: '', notice, checking: false,
     };
@@ -484,9 +522,13 @@ export class SwapController {
     const update = (fn: (t: TxView) => TxView): void => {
       if (!this.tx || this.tx.record.id !== id) return;
       this.tx = fn(this.tx);
-      this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...this.tx.record.legs[0], state: this.tx.state.name }] } };
+      const { note: _old, ...leg0 } = this.tx.record.legs[0];
+      const note = this.tx.state.note;
+      this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...leg0, state: this.tx.state.name, ...(note ? { note } : {}) }] } };
       this.save();
       this.emit();
+      // Included but its events could not be read: settle it by hash on the network.
+      if (this.tx.state.name === 'unconfirmed' && this.tx.state.note === 'outcomeUnknown') void this.settleByHash(id, update);
     };
     try {
       this.d.session.send(r.plan, r.call.callHex, account, {
@@ -518,9 +560,69 @@ export class SwapController {
     this.emit();
   }
 
+  /** One by-hash check of the swap in flight; its answer goes through the same lifecycle rules. */
+  private async settleByHash(id: string, update: (fn: (t: TxView) => TxView) => void): Promise<void> {
+    const leg = this.tx?.record.legs[0];
+    if (!leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
+    this.verifying = id;
+    const v = await this.d.session.verify(leg.txHash, leg.sentBlock).catch(() => null);
+    this.verifying = null;
+    // Not found, or found with events that still say nothing: it stays
+    // "checking" (no retry loop from here); Activity checks again on its next visit.
+    if (this.stopped || !v || !v.found || v.outcome.ok === null) return;
+    update((t) => {
+      const state = txStep(t.state, { type: 'recheck', result: { found: true, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } });
+      const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
+      const amounts = { ...t.record.amounts };
+      const result = v.swap ? swapResult({ requested: { from: t.plan.path[0], to: t.plan.path[1] }, executed: v.swap }) : t.result;
+      if (result && result.kind === 'amounts') { amounts.inActual = result.paid.toString(); amounts.outActual = result.received.toString(); }
+      if (v.feePaid !== null) amounts.feePaid = v.feePaid.toString();
+      const leg2 = { ...t.record.legs[0], blockHash: v.blockHash, blockNumber: v.blockNumber, ...(err ? { error: err } : {}) };
+      return { ...t, state, result, feePaid: v.feePaid ?? t.feePaid, record: { ...t.record, amounts, legs: [leg2] } };
+    });
+  }
+
   private save(): void {
     if (!this.tx) return;
     if (!this.d.activity.upsert(this.tx.record)) this.notice = 'activity.notSaved';
+  }
+
+  /** The pre-flight rules for quote `q` against the current form, balances, fee and connection. */
+  private preflightFor(q: Quote | null, fresh: boolean, integrity: IntegrityVerdict | null): PreflightResult {
+    const f = this.form;
+    const net = this.d.net;
+    const p = this.protection();
+    const balances = this.balances && this.account && this.balances.address === this.account.address ? this.balances.v : null;
+    const feeKey = this.feeKey();
+    const fee = this.fee && this.fee.key === feeKey ? this.fee.v : null;
+    const reserves = this.reserves ? (f.from === 'PDEX' ? { in: this.reserves[0], out: this.reserves[1] } : { in: this.reserves[1], out: this.reserves[0] }) : null;
+    const usdt = net.assets.USDT;
+    const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
+    return preflightSwap({
+      configOk: this.d.configOk && selfOk,
+      approvalsAllowed: this.d.approvalsAllowed,
+      swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
+      connection: this.conn,
+      statusAllows: this.d.statusAllows(),
+      pool: this.pool,
+      reserves,
+      kind: f.kind, from: f.from, to: other(f.from),
+      typedDecimals: decimalsOf(net, f.kind === 'exactIn' ? f.from : other(f.from)),
+      amount: this.parsed(f),
+      protection: { bps: p.bps, valid: p.customError === null },
+      quote: q,
+      quoteFresh: fresh,
+      account: this.account?.address ?? null,
+      recipientValid: this.account ? checkSs58(this.account.address, this.d.hash).ok : false,
+      balances,
+      minBalances: { PDEX: net.assets.PDEX.minBalance, USDT: usdt?.minBalance ?? 1n },
+      keepAlive: f.from === 'PDEX' ? f.keepAlive : true,
+      fee,
+      feeBufferBps: net.limits.feeBufferBps,
+      feeInUsdt: { allowed: false, usdtForFee: null }, // FR-S7 stays behind its flag (off) until spike S3 proves the wallets
+      integrity,
+      singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
+    });
   }
 
   private derive(): SwapSnapshot {
@@ -537,34 +639,7 @@ export class SwapController {
     const feeKey = this.feeKey();
     const fee = this.fee && this.fee.key === feeKey ? this.fee.v : null;
     const integrity = q ? this.integrityFor(q) : null;
-    const reserves = this.reserves ? (f.from === 'PDEX' ? { in: this.reserves[0], out: this.reserves[1] } : { in: this.reserves[1], out: this.reserves[0] }) : null;
-    const usdt = net.assets.USDT;
-    const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
-    const preflight = preflightSwap({
-      configOk: this.d.configOk && selfOk,
-      approvalsAllowed: this.d.approvalsAllowed,
-      swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
-      connection: this.conn,
-      statusAllows: this.d.statusAllows(),
-      pool: this.pool,
-      reserves,
-      kind: f.kind, from: f.from, to: other(f.from),
-      typedDecimals: decimalsOf(net, f.kind === 'exactIn' ? f.from : other(f.from)),
-      amount,
-      protection: { bps: p.bps, valid: p.customError === null },
-      quote: q,
-      quoteFresh: fresh,
-      account: this.account?.address ?? null,
-      recipientValid: this.account ? checkSs58(this.account.address, this.d.hash).ok : false,
-      balances,
-      minBalances: { PDEX: net.assets.PDEX.minBalance, USDT: usdt?.minBalance ?? 1n },
-      keepAlive: f.from === 'PDEX' ? f.keepAlive : true,
-      fee,
-      feeBufferBps: net.limits.feeBufferBps,
-      feeInUsdt: { allowed: false, usdtForFee: null }, // FR-S7 stays behind its flag (off) until spike S3 proves the wallets
-      integrity,
-      singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
-    });
+    const preflight = this.preflightFor(q, fresh, integrity);
     // A quote that neither the runtime nor the local maths could answer.
     if (preflight.issues.length > 0 && preflight.issues[0]?.code === 'quoting' && this.quoteFailedKey === key) {
       preflight.issues[0] = { code: 'noQuote', severity: 'block', copyKey: 'swap.noQuote', vars: {} };

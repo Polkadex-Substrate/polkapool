@@ -22,6 +22,7 @@ export interface WalletDeps {
   hash: Blake2b512;
   genesisHash: string | null;
   setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout?(h: unknown): void;
 }
 
 export class WalletController {
@@ -30,6 +31,8 @@ export class WalletController {
   private listeners = new Set<() => void>();
   private snap: WalletSnapshot = { extensions: [], status: 'idle', error: null, accounts: [], selected: null };
   private stopAccounts: (() => void) | null = null;
+  private timers: unknown[] = [];
+  private stopped = false;
 
   constructor(d: WalletDeps) {
     this.d = d;
@@ -48,20 +51,36 @@ export class WalletController {
 
   /** Extensions inject a moment after load; look again a few times (never write to window). */
   start(): void {
+    this.stopped = false;
+    const later = (fn: () => void, ms: number): void => { this.timers.push(this.d.setTimeout(() => { if (!this.stopped) fn(); }, ms)); };
     const look = (): void => {
       const ext = listInjected(this.d.win);
       if (ext.join(',') !== this.snap.extensions.join(',')) this.set({ extensions: ext });
     };
-    for (const ms of [300, 1000, 3000]) this.d.setTimeout(look, ms);
+    for (const ms of [300, 1000, 3000]) later(look, ms);
     const prev = this.session.connected();
     const src = this.session.source();
-    if (prev && src && !this.session.isDisconnected()) this.d.setTimeout(() => { void this.connect(src, true); }, 300);
+    if (prev && src && !this.session.isDisconnected()) later(() => { void this.connect(src, true); }, 300);
+  }
+
+  /**
+   * Ends this controller (unmount, or React StrictMode's mount-unmount-mount):
+   * pending looks and the quiet reconnect are cancelled, so a remount never
+   * asks the extension twice, and a connect still in flight is dropped.
+   */
+  stop(): void {
+    this.stopped = true;
+    for (const h of this.timers) { try { this.d.clearTimeout?.(h); } catch { /* ignore */ } }
+    this.timers = [];
+    if (this.stopAccounts) { try { this.stopAccounts(); } catch { /* ignore */ } this.stopAccounts = null; }
   }
 
   async connect(key: string, quiet = false): Promise<void> {
+    if (this.stopped) return;
     this.set({ status: 'connecting', error: null });
     try {
       const r = await enableExtension(this.d.win, key, { hash: this.d.hash, genesisHash: this.d.genesisHash });
+      if (this.stopped) return; // unmounted meanwhile: this controller is gone
       if (this.stopAccounts) this.stopAccounts();
       this.stopAccounts = r.subscribe((accounts) => this.onAccounts(accounts));
       this.onAccounts(r.accounts, key);

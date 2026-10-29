@@ -3,6 +3,10 @@
 // reports ExtrinsicSuccess at the outer level, so ItemFailed and
 // BatchInterrupted are read too. polkadot.js SubmittableResult.events holds
 // only the events whose phase is ApplyExtrinsic(our index).
+//
+// Success needs system.ExtrinsicSuccess. An empty or partial event list (the
+// node could not give the events, or the reader got none) is NOT success: it
+// is "unknown", settled later by reading the block by transaction hash.
 
 import type { DispatchErrorInput } from '../core/errors/polkadexErrors.ts';
 import { mapDispatchError } from '../core/errors/polkadexErrors.ts';
@@ -38,11 +42,13 @@ export function outcomeFromEvents(events: readonly EventRecordLike[], registry: 
   let failed: unknown = null;
   let interrupted: { index: number; error: unknown } | null = null;
   let itemErr: unknown = null;
+  let success = false;
   for (const rec of events) {
     const s = String(rec.event.section);
     const m = String(rec.event.method);
     const d = rec.event.data;
     if (s === 'system' && m === 'ExtrinsicFailed') failed = d[0];
+    else if (s === 'system' && m === 'ExtrinsicSuccess') success = true;
     else if (s === 'utility' && m === 'BatchInterrupted') interrupted = { index: Number(d[0]), error: d[1] };
     else if (s === 'utility' && m === 'ItemFailed') itemErr = itemErr ?? d[0];
   }
@@ -53,6 +59,7 @@ export function outcomeFromEvents(events: readonly EventRecordLike[], registry: 
   if (failed) return fail(failed);
   if (interrupted) return fail(interrupted.error, { failedItem: interrupted.index });
   if (itemErr) return fail(itemErr);
+  if (!success) return { outcome: { ok: null, reason: 'noEvents' } };
   return { outcome: { ok: true } };
 }
 

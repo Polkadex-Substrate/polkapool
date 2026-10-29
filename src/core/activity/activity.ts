@@ -9,7 +9,7 @@
 // signatures are stored. Records from storage or an import are validated
 // field by field; anything malformed is dropped, never trusted.
 
-import { TERMINAL_STATES, type TxStateName } from '../lifecycle/txMachine.ts';
+import { TERMINAL_STATES, type TxNote, type TxStateName } from '../lifecycle/txMachine.ts';
 
 export const ACTIVITY_CAP = 500;
 
@@ -23,6 +23,8 @@ export interface ActivityLeg {
   blockNumber?: number;
   sentBlock?: number;
   state: TxStateName;
+  /** Why an 'unconfirmed' leg is unconfirmed (see TxNote). */
+  note?: TxNote;
   error?: { code: string; copyKey: string };
 }
 
@@ -77,6 +79,7 @@ function validLeg(l: unknown): ActivityLeg | null {
   if (o.blockHash !== undefined) { if (typeof o.blockHash !== 'string' || !HASH.test(o.blockHash)) return null; leg.blockHash = o.blockHash; }
   if (o.blockNumber !== undefined) { if (!isCount(o.blockNumber)) return null; leg.blockNumber = o.blockNumber; }
   if (o.sentBlock !== undefined) { if (!isCount(o.sentBlock)) return null; leg.sentBlock = o.sentBlock; }
+  if (o.note !== undefined) { if (o.note !== 'outcomeUnknown' && o.note !== 'noHash') return null; leg.note = o.note; }
   if (o.error !== undefined) {
     const e = o.error as Record<string, unknown> | null;
     if (!e || typeof e.code !== 'string' || typeof e.copyKey !== 'string' || e.code.length > 80 || e.copyKey.length > 80) return null;
@@ -190,6 +193,37 @@ export function forAccount(list: readonly ActivityRecord[], account: string, isS
 /** Records whose status may still change and so are re-checked on the network by hash (FR-H2). */
 export function needsRecheck(r: ActivityRecord): boolean {
   return (r.state === 'broadcast' || r.state === 'inBlock' || r.state === 'unconfirmed' || r.state === 'signing') && !!r.legs[0].txHash;
+}
+
+/** Ten minutes: the floor for calling a record with no transaction hash stuck. */
+export const STUCK_FLOOR_MS = 10 * 60_000;
+
+/** How long a record may stay in built or signing with no hash: the mortality window, at least ten minutes. */
+export function stuckAfterMs(mortalityBlocks: number, blockMs: number): number {
+  return Math.max(STUCK_FLOOR_MS, mortalityBlocks * blockMs);
+}
+
+/**
+ * A record left in built or signing with no transaction hash (the page closed
+ * while the wallet was open, or the wallet never answered) can never be found
+ * on the network by this app. Once it is older than `afterMs` it becomes
+ * 'unconfirmed' with note 'noHash' ("check your wallet"); null when it is not stuck.
+ */
+export function markStuck(r: ActivityRecord, nowMs: number, afterMs: number): ActivityRecord | null {
+  if (r.state !== 'built' && r.state !== 'signing') return null;
+  if (r.legs[0].txHash) return null;
+  if (nowMs - r.updatedMs < afterMs) return null;
+  return { ...r, state: 'unconfirmed', updatedMs: nowMs, legs: [{ ...r.legs[0], state: 'unconfirmed', note: 'noHash' }] };
+}
+
+/** Records the person may dismiss: nothing more can be learned about them from here. */
+export function dismissible(r: ActivityRecord): boolean {
+  return r.state === 'unconfirmed' && r.legs[0].note === 'noHash';
+}
+
+/** Removes one record by id. */
+export function remove(list: readonly ActivityRecord[], id: string): ActivityRecord[] {
+  return list.filter((r) => r.id !== id);
 }
 
 /** "Copy details" lines (FR-H4): label key and value; no secrets. */

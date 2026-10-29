@@ -18,7 +18,7 @@ import { DEFAULT_LIMITS } from '../../src/config/limits.ts';
 
 const P = 10n ** 12n;
 const R: readonly [bigint, bigint] = [2_227_222_222_222_222n, 399_110_075n];
-const L = { deviationReviewBps: 200, deviationRefuseBps: 500 };
+const L = { deviationReviewBps: 200, deviationRefuseBps: 500, referenceMaxAgeBlocks: 20 };
 
 describe('cross-check at a shared finalized block (LLD 3.5a)', () => {
   test('shared block is the lowest finalized number among those that answered; null without ours', () => {
@@ -61,7 +61,7 @@ describe('cross-check at a shared finalized block (LLD 3.5a)', () => {
 });
 
 describe('integrity verdict (NFR-22)', () => {
-  const v = (o: Partial<Parameters<typeof integrityVerdict>[0]>) => integrityVerdict({ consistency: 'match', crossCheck: 'match', deviationBps: 0, storedDeviationBps: null, ...o }, L);
+  const v = (o: Partial<Parameters<typeof integrityVerdict>[0]>) => integrityVerdict({ consistency: 'match', crossCheck: 'match', deviationBps: 0, storedDeviationBps: null, referenceAgeBlocks: 1, ...o }, L);
   test('match and small deviation: nothing to do', () => {
     expect(v({})).toEqual({ block: null, review: false, singleSource: false, deviation: 'ok', shownDeviationBps: 0 });
   });
@@ -72,6 +72,15 @@ describe('integrity verdict (NFR-22)', () => {
   test('3% move: review again; 6%: refuse', () => {
     expect(v({ deviationBps: 300 })).toMatchObject({ block: null, review: true, deviation: 'review', shownDeviationBps: 300 });
     expect(v({ deviationBps: 600 })).toMatchObject({ block: 'deviationRefuse', review: false, deviation: 'refuse' });
+  });
+  test('a 6% gap against a reference more than 20 blocks old says "confirmed state is behind", not "too fast"', () => {
+    expect(v({ deviationBps: 600, referenceAgeBlocks: 20 })).toMatchObject({ block: 'deviationRefuse' });
+    expect(v({ deviationBps: 600, referenceAgeBlocks: 21 })).toMatchObject({ block: 'referenceStale', review: false, deviation: 'refuse' });
+    expect(v({ deviationBps: 600, referenceAgeBlocks: null })).toMatchObject({ block: 'deviationRefuse' });
+    // An old reference with a small gap is no reason to stop.
+    expect(v({ deviationBps: 10, referenceAgeBlocks: 500 })).toMatchObject({ block: null, review: false });
+    // A lying endpoint is still named as such, whatever the reference age.
+    expect(v({ crossCheck: 'mismatch', deviationBps: 600, referenceAgeBlocks: 500 }).block).toBe('mismatch');
   });
   test('single-source mode is labelled; the stored backstop can only ask for a look, never refuse', () => {
     expect(v({ crossCheck: 'unavailable' }).singleSource).toBe(true);
@@ -181,6 +190,12 @@ describe('tracker lines (LLD 3.9)', () => {
     expect(txLine({ name: 'broadcast' }, true)).toMatchObject({ copyKey: 'tx.sent', secondKey: 'tx.retracted' });
     expect(txLine({ name: 'inBlock' }, false)).toMatchObject({ copyKey: 'tx.confirmed', tone: 'success', terminal: false });
     expect(txLine({ name: 'unconfirmed' }, false)).toMatchObject({ copyKey: 'tx.unconfirmed', tone: 'neutral' });
+    // Never "went through" without ExtrinsicSuccess.
+    expect(txLine({ name: 'unconfirmed', note: 'outcomeUnknown' }, false)).toMatchObject({ copyKey: 'tx.checkingChain', tone: 'neutral', terminal: false });
+    expect(txLine({ name: 'unconfirmed', note: 'noHash' }, false)).toMatchObject({ copyKey: 'tx.checkWallet', tone: 'neutral', terminal: false });
+    expect(txSucceeded({ name: 'unconfirmed', note: 'outcomeUnknown' })).toBe(false);
+    expect(txSucceeded({ name: 'unconfirmed', note: 'noHash' })).toBe(false);
+    expect(txSucceeded({ name: 'unconfirmed' })).toBe(true);
     expect(txLine({ name: 'finalized' }, false)).toMatchObject({ copyKey: 'tx.done', terminal: true });
     expect(txLine({ name: 'rejected' }, false)).toMatchObject({ copyKey: 'err.walletRejected.main', tone: 'neutral', terminal: true });
   });

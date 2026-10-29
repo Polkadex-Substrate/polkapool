@@ -1,7 +1,10 @@
-# Used by banned-words.sh. POSIX awk (macOS awk and gawk). Variables:
-#   words  newline-separated, matched case-insensitively as whole words
-#   exact  newline-separated, matched case-sensitively as whole words
-#   q      a single quote character (kept out of the shell quoting)
+# Used by banned-words.sh. POSIX awk (macOS awk, busybox awk, gawk --posix).
+# Inputs:
+#   ENVIRON["BANNED_WORDS"]  newline-separated, matched case-insensitively as whole words
+#   ENVIRON["BANNED_EXACT"]  newline-separated, matched case-sensitively as whole words
+#   -v q                     a single quote character (kept out of the shell quoting)
+# The lists come through the environment because a POSIX awk rejects a
+# newline inside a -v assignment.
 function isword(c) { return c ~ /[A-Za-z0-9_]/ }
 function has(hay, needle,   pos, start, before, after, off) {
   off = 0
@@ -15,8 +18,8 @@ function has(hay, needle,   pos, start, before, after, off) {
   return 0
 }
 BEGIN {
-  nw = split(words, W, "\n")
-  ne = split(exact, X, "\n")
+  nw = split(ENVIRON["BANNED_WORDS"], W, "\n")
+  ne = split(ENVIRON["BANNED_EXACT"], X, "\n")
   entry = "^[[:space:]]*" q "[^" q "]+" q ":"
 }
 /COPY-BEGIN/ { on = 1; next }

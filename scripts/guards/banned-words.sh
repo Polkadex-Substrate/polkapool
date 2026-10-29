@@ -28,7 +28,18 @@ fi
 # Copy entries: lines between COPY-BEGIN and COPY-END that look like 'key': 'text',
 # One awk pass (POSIX awk): whole-word match, case-insensitive for WORDS and
 # case-sensitive for EXACT; words named in a banned-ok comment are skipped.
-REPORT="$(awk -v words="$WORDS" -v exact="$EXACT" -v q="'" -f "$(dirname "$0")/banned-words.awk" "$COPY_FILE")"
+# The lists go through the environment, not -v: BSD awk (macOS) and any
+# POSIX awk refuse a newline inside a -v value ("newline in string").
+# An awk that cannot run must FAIL the guard with its own message, never
+# leave an empty report that reads as "clean".
+AWK_ERR="$(mktemp "${TMPDIR:-/tmp}/guard.XXXXXX")"
+trap 'rm -f "$AWK_ERR"' EXIT
+check=0
+REPORT="$(BANNED_WORDS="$WORDS" BANNED_EXACT="$EXACT" awk -v q="'" -f "$(dirname "$0")/banned-words.awk" "$COPY_FILE" 2>"$AWK_ERR")" || check=$?
+if [ "$check" -ne 0 ]; then
+  fail "awk could not check the copy (exit $check): $(head -3 "$AWK_ERR" | tr '\n' ' ')"
+  finish "Nothing was checked. Fix the awk call (it must run on macOS awk and any POSIX awk)."
+fi
 if [ -n "$REPORT" ]; then REPORT="$REPORT
 "; fi
 

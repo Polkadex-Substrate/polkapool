@@ -14,6 +14,7 @@ import { COPY, t } from '../../src/copy/en.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
 import { P, TX_HASH, fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+import { WALLET_KEYS } from '../../src/wallets/session.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE42 = encodeSs58(Uint8Array.from({ length: 32 }, () => 7), hash, 42);
@@ -23,7 +24,7 @@ const ev = (section: string, method: string, data: unknown[] = []) => ({ event: 
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typeof memoryStorage> } = {}) {
+function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typeof memoryStorage>; now?: number } = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {}); // the dev-only status bypass says so once
   const f = fakeSession();
   const timers = manualTimers();
@@ -39,7 +40,7 @@ function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typ
     loadHash: async () => hash,
     win, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
-    now: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
+    now: () => o.now ?? 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.2.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: [o.path ?? '/'] });
@@ -173,6 +174,13 @@ describe('Swap screen', () => {
 });
 
 describe('Activity page', () => {
+  /** Storage that remembers Alice as the connected account, so the page shows her records. */
+  const withAlice = (): ReturnType<typeof memoryStorage> => {
+    const st = memoryStorage();
+    st.setItem(WALLET_KEYS.address, ALICE);
+    st.setItem(WALLET_KEYS.source, 'polkadot-js');
+    return st;
+  };
   const record = (state: string) => ({
     v: 1, id: '0000000abeef', network: 'polkadex-testnet', account: ALICE, kind: 'swap', createdMs: 5, updatedMs: 5, state,
     legs: [{ chain: 'polkadex', kind: 'swap', state, txHash: TX_HASH, sentBlock: 40 }],
@@ -180,11 +188,12 @@ describe('Activity page', () => {
     appCommit: 'abc1234', supportCode: TX_HASH.slice(0, 10),
   });
   test('an in-progress record is re-checked on the network by hash when the page opens', async () => {
-    const storage = memoryStorage();
+    const storage = withAlice();
     storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([record('broadcast')]));
     const m = mount({ path: '/activity', storage });
     m.f.session.verify = async () => ({ found: true, blockHash: `0x${'22'.repeat(32)}`, blockNumber: 42, finalized: true, outcome: { ok: true }, swap: { amountIn: 10n * P, amountOut: 1_786_600n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_000_000_000n });
     await settle();
+    await settle(m.timers);
     await settle();
     const saved = JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:activity')!) as Array<{ state: string; amounts: Record<string, string> }>;
     expect(saved[0]).toMatchObject({ state: 'finalized', amounts: { outActual: '1786600', feePaid: '19000000000' } });
@@ -193,11 +202,12 @@ describe('Activity page', () => {
   });
   test('"Check on the network" says when nothing was found and the record can no longer land', async () => {
     const user = userEvent.setup();
-    const storage = memoryStorage();
+    const storage = withAlice();
     storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
     const m = mount({ path: '/activity', storage });
     m.f.session.verify = async () => ({ found: false, eraExpired: true, scannedTo: 105 });
     await settle();
+    await settle(m.timers);
     await user.click(screen.getByRole('button', { name: COPY['activity.verify'] }));
     await settle();
     expect(screen.getByText(COPY['activity.notFoundExpired'])).toBeTruthy();
@@ -205,8 +215,49 @@ describe('Activity page', () => {
     expect(screen.getByRole('button', { name: COPY['activity.export'] })).toBeTruthy();
   });
   test('nothing yet: the empty state says where activity comes from', async () => {
-    mount({ path: '/activity' });
+    const m = mount({ path: '/activity', storage: withAlice() });
     await settle();
+    await settle(m.timers);
     expect(screen.getByText(COPY['activity.empty'])).toBeTruthy();
+  });
+  test('no account connected: a prompt to connect, not every account\'s records', async () => {
+    const storage = memoryStorage();
+    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
+    const m = mount({ path: '/activity', storage });
+    await settle();
+    await settle(m.timers);
+    expect(screen.getByText(COPY['activity.connectPrompt'])).toBeTruthy();
+    expect(screen.queryByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }), { exact: false })).toBeNull();
+    expect(screen.queryByText(COPY['activity.empty'])).toBeNull();
+    expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy();
+  });
+  test('a record stuck before the wallet answered: "check your wallet", and Dismiss removes it', async () => {
+    const user = userEvent.setup();
+    const storage = withAlice();
+    const stuck = { ...record('signing'), legs: [{ chain: 'polkadex', kind: 'swap', state: 'signing', sentBlock: 40 }] };
+    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([stuck]));
+    const m = mount({ path: '/activity', storage, now: 20 * 60_000 });
+    await settle();
+    await settle(m.timers);
+    await settle();
+    expect(screen.getByText(COPY['tx.checkWallet'])).toBeTruthy();
+    const saved = JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:activity')!) as Array<{ state: string; legs: Array<{ note?: string }> }>;
+    expect(saved[0]).toMatchObject({ state: 'unconfirmed', legs: [{ note: 'noHash' }] });
+    await user.click(screen.getByRole('button', { name: COPY['activity.dismiss'] }));
+    await settle();
+    expect(screen.queryByText(COPY['tx.checkWallet'])).toBeNull();
+    expect(JSON.parse(storage.getItem('pdex-swap:v1:polkadex-testnet:activity')!)).toEqual([]);
+  });
+  test('a record whose outcome could not be read says "checking on chain", never that it went through', async () => {
+    const storage = withAlice();
+    const unknown = { ...record('unconfirmed'), legs: [{ chain: 'polkadex', kind: 'swap', state: 'unconfirmed', note: 'outcomeUnknown', txHash: TX_HASH, sentBlock: 40 }] };
+    storage.setItem('pdex-swap:v1:polkadex-testnet:activity', JSON.stringify([unknown]));
+    const m = mount({ path: '/activity', storage });
+    await settle();
+    await settle(m.timers);
+    await settle();
+    expect(screen.getByText(COPY['tx.checkingChain'])).toBeTruthy();
+    expect(screen.queryByText(COPY['tx.unconfirmed'])).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY['activity.dismiss'] })).toBeNull();
   });
 });

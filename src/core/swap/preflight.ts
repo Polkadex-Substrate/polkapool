@@ -41,7 +41,7 @@ export type PreflightCode =
   | 'empty' | 'grammar' | 'tooManyDecimals' | 'zero' | 'overflow' | 'amountOutTooHigh'
   | 'connect' | 'badRecipient' | 'quoting' | 'noQuote' | 'updating' | 'balances'
   | 'feeEstimating' | 'feeFailed' | 'frozen' | 'keepMin' | 'notEnough' | 'feeShort'
-  | 'belowMinimum' | 'belowAssetMinimum' | 'mismatch' | 'deviationRefuse' | 'singleSourceCap';
+  | 'belowMinimum' | 'belowAssetMinimum' | 'mismatch' | 'deviationRefuse' | 'referenceStale' | 'singleSourceCap';
 
 export interface PreflightIssue {
   code: PreflightCode;
@@ -176,6 +176,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   if (!c.integrity) return result(idle('updating', 'value.updating'));
   if (c.integrity.block === 'mismatch') return result(block('mismatch', 'quote.mismatch.main', 'quote.mismatch.second'));
   if (c.integrity.block === 'deviationRefuse') return result(block('deviationRefuse', 'quote.deviationRefuse.main', 'quote.deviationRefuse.second'));
+  if (c.integrity.block === 'referenceStale') return result(block('referenceStale', 'quote.referenceStale.main', 'quote.referenceStale.second'));
   if (!c.balances) return result(idle('balances', 'swap.readingBalances'));
   if (c.fee === null) return result(idle('feeEstimating', 'swap.estimatingFee'));
   if (c.fee === 'failed') return result(block('feeFailed', 'preflight.feeFailed', null));

@@ -8,7 +8,7 @@
 // - An explicit mortal era makes "dropped" decidable.
 // - Natives (timers, head subscriptions) are injected and called unbound.
 
-import type { TxEvent } from '../core/lifecycle/txMachine.ts';
+import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
 import { classifyPoolRejection, isWalletRejection } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
@@ -58,6 +58,8 @@ export interface ResultLike {
   txHash?: { toHex(): string };
   status: { type: string; isInBlock?: boolean; isFinalized?: boolean; asInBlock?: { toHex(): string }; asFinalized?: { toHex(): string } };
   events: readonly EventRecordLike[];
+  /** Set by polkadot.js when it could not read the events of an included transaction. */
+  internalError?: unknown;
 }
 
 /** Maps one SubmittableResult to lifecycle events. Pure apart from reading the result. */
@@ -65,7 +67,7 @@ export function eventsForResult(r: ResultLike, registry: unknown): TxEvent[] {
   const t = r.status.type;
   if (t === 'InBlock' || t === 'Finalized') {
     const hash = (t === 'InBlock' ? r.status.asInBlock : r.status.asFinalized)?.toHex() ?? '';
-    const { outcome } = outcomeFromEvents(r.events, registry);
+    const outcome: TxOutcome = r.internalError ? { ok: null, reason: 'internalError' } : outcomeFromEvents(r.events, registry).outcome;
     return [{ type: t === 'InBlock' ? 'inBlock' : 'finalized', blockHash: hash, outcome }];
   }
   if (t === 'Future' || t === 'Ready' || t === 'Broadcast' || t === 'Retracted' || t === 'Dropped' || t === 'Usurped' || t === 'Invalid' || t === 'FinalityTimeout') {
@@ -124,7 +126,7 @@ export function submit(
           if (e.type === 'pool' && e.status === 'Retracted') included = false;
           emit(e);
           const terminal = (e.type === 'finalized')
-            || (e.type === 'inBlock' && !e.outcome.ok)
+            || (e.type === 'inBlock' && e.outcome.ok === false)
             || (e.type === 'pool' && (e.status === 'Dropped' || e.status === 'Usurped' || e.status === 'Invalid'));
           if (terminal) stop();
         }

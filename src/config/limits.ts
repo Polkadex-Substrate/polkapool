@@ -18,6 +18,8 @@ export interface Limits {
   /** Quote vs cross-checked finalized price (LLD 3.5a). */
   deviationReviewBps: number;
   deviationRefuseBps: number;
+  /** A finalized reference this many blocks behind the quote is "behind", not a fast price (LLD 3.5a). */
+  referenceMaxAgeBlocks: number;
   /** Per-swap cap in USDT base units when no independent endpoint answers; null = not set for this network. */
   singleSourceSwapCapUsdt: bigint | null;
   /** About 12.8 minutes at 12 s blocks. */
@@ -37,6 +39,7 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   reconfirmIfWorseBps: 10,
   deviationReviewBps: 200,
   deviationRefuseBps: 500,
+  referenceMaxAgeBlocks: 20,
   singleSourceSwapCapUsdt: null,
   mortalityBlocks: 64,
 });

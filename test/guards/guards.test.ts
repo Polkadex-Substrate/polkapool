@@ -5,7 +5,7 @@
 
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +83,85 @@ describe('banned-words', () => {
   });
   test('passes on the real tree', () => {
     expect(run('banned-words').code).toBe(0);
+  });
+});
+
+// macOS ships BSD awk, which (like any POSIX awk) refuses a newline inside a
+// -v value. The guard must run there, so it is run here under POSIX-strict
+// awks too, and an awk that cannot run must FAIL the guard, never pass it.
+describe('banned-words on a POSIX or BSD-like awk', () => {
+  const has = (cmd: string): boolean => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
+  function shimmed(body: string): Record<string, string> {
+    const dir = mkdtempSync(join(tmpdir(), 'pdex-swap-awk-'));
+    made.push(dir);
+    writeFileSync(join(dir, 'awk'), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, 'awk'), 0o755);
+    return { PATH: `${dir}:${process.env.PATH ?? ''}` };
+  }
+  const bad = () => EN.replace("'nav.pool': 'Pool',", "'nav.pool': 'Pool slippage for the bridge, keep the ED',");
+  const shims: Array<[string, string, boolean]> = [
+    ['gawk --posix (rejects newlines in -v like macOS awk)', 'exec gawk --posix "$@"', has('gawk')],
+    ['busybox awk', 'exec busybox awk "$@"', has('busybox')],
+  ];
+  for (const [name, body, available] of shims) {
+    test.skipIf(!available)(`${name}: passes on the real tree and FAILS on banned copy`, () => {
+      const env = shimmed(body);
+      const ok = run('banned-words', undefined, env);
+      expect(ok.out).toMatch(/OK {3}banned-words/);
+      expect(ok.code).toBe(0);
+      const r = run('banned-words', tree({ 'src/copy/en.ts': bad() }), env);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/'nav\.pool' uses banned word\(s\) "slippage" "bridge" "ED"/);
+    });
+  }
+  test('an awk that cannot run FAILS the guard with its own message (never an empty "clean" report)', () => {
+    const r = run('banned-words', undefined, shimmed('echo "awk: newline in string" >&2\nexit 2'));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL banned-words: awk could not check the copy \(exit 2\): awk: newline in string/);
+    expect(r.out).not.toMatch(/OK {3}banned-words/);
+  });
+});
+
+// GNU-only flags break the guards on macOS (BSD userland, bash 3.2).
+const GNU_ONLY: Array<[RegExp, string]> = [
+  [/\bsed\s+(-[A-Za-z]+\s+)*-[A-Za-z]*i\b/, 'sed -i (GNU and BSD disagree on the suffix)'],
+  [/\bgrep\s+(-[A-Za-z]+\s+)*-[A-Za-z]*P/, 'grep -P (not in BSD grep)'],
+  [/\bdate\s+(-[A-Za-z]+\s+)*-d\b/, 'date -d (BSD date uses -j -f)'],
+  [/\breadlink\s+-f\b/, 'readlink -f (not on older macOS)'],
+  [/\bawk\b.*\s-v\s+\w+="?\$/, 'awk -v from a shell variable (BSD awk rejects newlines; use ENVIRON)'],
+  [/\bxargs\s+(-[A-Za-z]+\s+)*-[A-Za-z]*r\b/, 'xargs -r (GNU only)'],
+  [/\bstat\s+-c\b/, 'stat -c (BSD stat uses -f)'],
+  [/\bfind\b.*\s-printf\b/, 'find -printf (GNU only)'],
+  [/\bsort\s+(-[A-Za-z]+\s+)*-[A-Za-z]*V/, 'sort -V (GNU only)'],
+  [/\bbase64\s+-w/, 'base64 -w (GNU only)'],
+  [/\b(mapfile|readarray)\b|\bdeclare\s+-A\b|\$\{\w+(,,|\^\^)\}/, 'bash 4 feature (macOS has bash 3.2)'],
+];
+function gnuOnly(text: string): string[] {
+  const out: string[] = [];
+  text.split('\n').forEach((line, i) => {
+    if (/^\s*#/.test(line)) return;
+    for (const [re, why] of GNU_ONLY) if (re.test(line)) out.push(`${i + 1}: ${why}`);
+  });
+  return out;
+}
+describe('no GNU-only flags in the shell scripts', () => {
+  test('the checker finds each one (proved failing first)', () => {
+    const planted = [
+      "sed -i 's/a/b/' f", 'grep -oP x f', 'date -d yesterday', 'readlink -f .', `awk -v words="$WORDS" -f x.awk`,
+      'xargs -r rm', 'stat -c %s f', 'find . -printf x', 'sort -V', 'base64 -w0 f', 'mapfile -t a < f',
+    ];
+    for (const l of planted) expect(gnuOnly(l), l).toHaveLength(1);
+    expect(gnuOnly(`awk -v q="'" -f x.awk`)).toEqual([]);
+    expect(gnuOnly('# sed -i is fine in a comment')).toEqual([]);
+  });
+  test('scripts/guards and scripts/release use none', () => {
+    const found: string[] = [];
+    for (const d of ['scripts/guards', 'scripts/release']) {
+      for (const f of readdirSync(join(REPO, d)).filter((x) => /\.(sh|awk|conf)$/.test(x))) {
+        for (const hit of gnuOnly(readFileSync(join(REPO, d, f), 'utf8'))) found.push(`${d}/${f}:${hit}`);
+      }
+    }
+    expect(found).toEqual([]);
   });
 });
 

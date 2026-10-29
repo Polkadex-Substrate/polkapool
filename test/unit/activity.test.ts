@@ -4,8 +4,8 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  ACTIVITY_CAP, activityKey, detailLines, exportActivity, forAccount, isFinished, mergeImport, needsRecheck,
-  parseActivity, readStored, supportCodeOf, trim, upsert, validRecord, writeStored, type ActivityRecord,
+  ACTIVITY_CAP, activityKey, detailLines, dismissible, exportActivity, forAccount, isFinished, markStuck, mergeImport, needsRecheck,
+  parseActivity, readStored, remove, STUCK_FLOOR_MS, stuckAfterMs, supportCodeOf, trim, upsert, validRecord, writeStored, type ActivityRecord,
 } from '../../src/core/activity/activity.ts';
 
 const ACCOUNT = 'esnNMVWvaZ7KMRdxEPjwJRmfo1QLQ8rx6gZTjLNaTM5dbifPw';
@@ -96,6 +96,39 @@ describe('trimming never drops an in-progress record (UX rule 4.6)', () => {
     expect(needsRecheck(rec({ state: 'inBlock' }))).toBe(true);
     expect(needsRecheck(rec({ state: 'finalized' }))).toBe(false);
     expect(needsRecheck(rec({ state: 'broadcast', legs: [{ chain: 'polkadex', kind: 'swap', state: 'broadcast' }] }))).toBe(false);
+  });
+});
+
+describe('records stuck before the wallet answered (M2 review)', () => {
+  const stuck = (state: 'built' | 'signing', updatedMs: number, txHash?: string): ActivityRecord => rec({
+    state, updatedMs, legs: [{ chain: 'polkadex', kind: 'swap', state, sentBlock: 100, ...(txHash ? { txHash } : {}) }],
+  });
+  const AFTER = stuckAfterMs(64, 12_000);
+  test('the window is the mortality window, never under ten minutes', () => {
+    expect(AFTER).toBe(768_000);
+    expect(stuckAfterMs(10, 12_000)).toBe(STUCK_FLOOR_MS);
+  });
+  test('built or signing with no hash, past the window: unconfirmed, "check your wallet", dismissible', () => {
+    for (const st of ['built', 'signing'] as const) {
+      const r = stuck(st, 0);
+      expect(markStuck(r, AFTER - 1, AFTER)).toBeNull();
+      const m = markStuck(r, AFTER, AFTER)!;
+      expect(m).toMatchObject({ state: 'unconfirmed', updatedMs: AFTER, legs: [{ state: 'unconfirmed', note: 'noHash' }] });
+      expect(dismissible(m)).toBe(true);
+      expect(needsRecheck(m)).toBe(false);
+      expect(validRecord(JSON.parse(JSON.stringify(m)))).toEqual(m); // survives a reload
+    }
+  });
+  test('a record with a hash, or past signing, is never marked stuck', () => {
+    expect(markStuck(stuck('signing', 0, HASH), 10 * AFTER, AFTER)).toBeNull();
+    expect(markStuck(rec({ state: 'broadcast', updatedMs: 0 }), 10 * AFTER, AFTER)).toBeNull();
+    expect(dismissible(rec({ state: 'unconfirmed' }))).toBe(false);
+  });
+  test('remove drops one record by id; a bad note is rejected on load', () => {
+    expect(remove([rec({ n: 1 }), rec({ n: 2 })], rec({ n: 1 }).id).map((r) => r.id)).toEqual([rec({ n: 2 }).id]);
+    const bad = JSON.parse(JSON.stringify(rec())) as { legs: Array<Record<string, unknown>> };
+    bad.legs[0]!.note = 'whatever';
+    expect(validRecord(bad)).toBeNull();
   });
 });
 
