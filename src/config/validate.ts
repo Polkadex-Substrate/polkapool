@@ -1,0 +1,110 @@
+// Startup and build-time config validation (LLD 3.2). Fails closed: an empty
+// list means usable; any entry means the app shows "This app's settings do not
+// match the network" and starts nothing.
+
+import { isValidAssetId } from '../core/encoding/assetKind.ts';
+import type { AssetConfig, PolkadexNetworkConfig } from './networks.ts';
+
+const GENESIS_RE = /^0x[0-9a-f]{64}$/;
+
+/**
+ * Patterns that mean an API key or account token sits in a URL. Mirrors
+ * scripts/guards/keyed-url.sh so the same rule holds at run time.
+ */
+export const KEYED_URL_PATTERNS: readonly RegExp[] = Object.freeze([
+  /\/v[0-9]+\/[A-Za-z0-9_-]{16,}/,
+  /[?&](api[-_]?key|apikey|key|token|access[-_]?token)=/i,
+  /lb\.drpc\.(live|org)\//i,
+  /\/[A-Za-z0-9_-]{32,}(\/|$)/,
+]);
+
+export const DEAD_VENDORS: readonly RegExp[] = Object.freeze([/onfinality/i, /radiumblock/i]);
+
+export function isKeyedUrl(url: string): boolean {
+  return KEYED_URL_PATTERNS.some((r) => r.test(url));
+}
+
+function checkEndpoint(where: string, url: string, out: string[]): void {
+  let u: URL;
+  try { u = new URL(url); } catch { out.push(`${where}: not a URL: ${url}`); return; }
+  if (u.protocol !== 'wss:') out.push(`${where}: must be wss:// (got ${u.protocol})`);
+  if (u.username || u.password) out.push(`${where}: credentials in URL`);
+  if (isKeyedUrl(url)) out.push(`${where}: looks like a keyed URL; keyed URLs never go in the bundle`);
+  if (DEAD_VENDORS.some((r) => r.test(url))) out.push(`${where}: dead vendor endpoint`);
+}
+
+function checkAsset(where: string, a: AssetConfig, out: string[]): void {
+  if (!Number.isInteger(a.decimals) || a.decimals < 0 || a.decimals > 30) out.push(`${where}.decimals out of range`);
+  if (a.minBalance <= 0n) out.push(`${where}.minBalance must be positive`);
+  if (a.kind === 'Native') {
+    if (a.assetsPalletId !== null) out.push(`${where}: Native asset must not have an Assets pallet id`);
+  } else {
+    if (!isValidAssetId(a.kind.WithId)) out.push(`${where}.kind.WithId is not a u128 decimal string`);
+    if (a.assetsPalletId !== a.kind.WithId) out.push(`${where}.assetsPalletId must equal kind.WithId`);
+  }
+}
+
+/** Shape checks that hold for every network, nulls allowed. */
+export function validateConfig(c: PolkadexNetworkConfig): string[] {
+  const out: string[] = [];
+  if (c.ss58Prefix !== 88) out.push('ss58Prefix must be 88');
+  if (c.genesisHash !== null && !GENESIS_RE.test(c.genesisHash)) out.push('genesisHash must be 0x + 64 lowercase hex');
+  if (c.rpc.endpoints.length === 0) out.push('rpc.endpoints is empty');
+  c.rpc.endpoints.forEach((u, i) => checkEndpoint(`rpc.endpoints[${i}]`, u, out));
+  c.rpc.crossCheck.forEach((u, i) => checkEndpoint(`rpc.crossCheck[${i}]`, u, out));
+  c.rpc.userSelectable.forEach((u, i) => {
+    checkEndpoint(`rpc.userSelectable[${i}]`, u, out);
+    if (!c.rpc.endpoints.includes(u) && !c.rpc.crossCheck.includes(u)) out.push(`rpc.userSelectable[${i}] is not in endpoints or crossCheck`);
+  });
+  const seen = new Set<string>();
+  for (const u of c.rpc.endpoints) { if (seen.has(u)) out.push(`rpc.endpoints has a duplicate: ${u}`); seen.add(u); }
+  let statusUrl: URL | null = null;
+  try { statusUrl = new URL(c.status.url); } catch { out.push('status.url is not a URL'); }
+  if (statusUrl && statusUrl.protocol !== 'https:') out.push('status.url must be https://');
+  if (c.status.threshold !== 2) out.push('status.threshold must be 2');
+  if (c.status.publicKeys !== null) {
+    const ks = c.status.publicKeys;
+    if (ks.length !== 3 || new Set(ks.map((k) => k.toLowerCase())).size !== 3) out.push('status.publicKeys must be 3 distinct keys');
+    ks.forEach((k, i) => { if (!/^0x[0-9a-fA-F]{64}$/.test(k)) out.push(`status.publicKeys[${i}] is not a 32-byte hex key`); });
+  }
+  if (c.minSpecVersion !== null && (!Number.isInteger(c.minSpecVersion) || c.minSpecVersion <= 0)) out.push('minSpecVersion must be a positive integer');
+  checkAsset('assets.PDEX', c.assets.PDEX, out);
+  if (c.assets.PDEX.kind !== 'Native') out.push('assets.PDEX must be Native');
+  if (c.assets.USDT) {
+    checkAsset('assets.USDT', c.assets.USDT, out);
+    if (c.assets.USDT.kind === 'Native') out.push('assets.USDT must not be Native');
+  }
+  if (c.pool.lpTokenId !== null && !isValidAssetId(c.pool.lpTokenId)) out.push('pool.lpTokenId is not a u128 decimal string');
+  if (c.limits.protectionMaxBps > 500) out.push('limits.protectionMaxBps above the 5% cap (PRD FR-S2)');
+  if (!c.limits.protectionPresetsBps.includes(c.limits.protectionDefaultBps)) out.push('limits.protectionDefaultBps is not a preset');
+  if (c.limits.protectionPresetsBps.some((p) => p > c.limits.protectionMaxBps)) out.push('a protection preset exceeds the cap');
+  try { new URL(c.siteUrl); } catch { out.push('siteUrl is not a URL'); }
+  return out;
+}
+
+/** Values that must not be null before this network can run swaps (P1 list, LLD 3.2). */
+export function requiredNulls(c: PolkadexNetworkConfig): string[] {
+  const nulls: string[] = [];
+  if (c.genesisHash === null) nulls.push('genesisHash');
+  if (c.minSpecVersion === null) nulls.push('minSpecVersion');
+  if (c.assets.USDT === null) nulls.push('assets.USDT');
+  if (c.pool.lpTokenId === null) nulls.push('pool.lpTokenId');
+  if (c.status.publicKeys === null) nulls.push('status.publicKeys');
+  if (!c.isTestnet) {
+    if (c.rpc.crossCheck.length === 0 && c.limits.singleSourceSwapCapUsdt === null) nulls.push('rpc.crossCheck or limits.singleSourceSwapCapUsdt');
+  }
+  return nulls;
+}
+
+/**
+ * Startup gate: may the app run new operations on this network at all?
+ * Mainnet fails closed while any required value is null. Testnet tolerates
+ * the status keys being null (the status gate then keeps new operations off
+ * until M7 issues testnet keys), but nothing else.
+ */
+export function validateNetwork(c: PolkadexNetworkConfig): { ok: boolean; problems: string[] } {
+  const problems = validateConfig(c);
+  const nulls = requiredNulls(c).filter((n) => !(c.isTestnet && n === 'status.publicKeys'));
+  for (const n of nulls) problems.push(`required value is null: ${n}`);
+  return { ok: problems.length === 0, problems };
+}

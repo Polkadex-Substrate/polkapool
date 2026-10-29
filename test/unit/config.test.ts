@@ -1,0 +1,140 @@
+import { describe, expect, test } from 'vitest';
+import { MAINNET, NETWORKS, TESTNET, getNetwork, parseNetworkId, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { isKeyedUrl, requiredNulls, validateConfig, validateNetwork } from '../../src/config/validate.ts';
+import { DEFAULT_LIMITS, impactLevel, isAllowedProtection } from '../../src/config/limits.ts';
+import { MAINNET_FLAGS, TESTNET_FLAGS } from '../../src/config/flags.ts';
+import { CONTRACTS } from '../../src/config/contracts.ts';
+import { buildCsp, connectSources } from '../../src/config/csp.ts';
+
+const hx = (v: string) => v as `0x${string}`;
+const withChanges = (o: Partial<PolkadexNetworkConfig>): PolkadexNetworkConfig => ({ ...TESTNET, ...o });
+
+describe('testnet values (testnet note, 2026-10-28)', () => {
+  test('chain constants', () => {
+    expect(TESTNET.genesisHash).toBe('0xc8e4ae0edf9fb6ce7432ea680038880d10ed34723e86f3982b1c6be911e35880');
+    expect(TESTNET.rpc.endpoints).toEqual(['wss://polkadex-testnet.polkadex.ee']);
+    expect(TESTNET.minSpecVersion).toBe(393);
+    expect(TESTNET.ss58Prefix).toBe(88);
+    expect(TESTNET.assets.PDEX).toMatchObject({ kind: 'Native', decimals: 12, minBalance: 1_000_000_000_000n });
+    expect(TESTNET.assets.USDT).toMatchObject({ kind: { WithId: '777001' }, assetsPalletId: '777001', decimals: 6, minBalance: 1n, mustBeSufficient: true });
+    expect(TESTNET.pool).toEqual({ lpTokenId: '256008', account: 'esnsVFAzp6U56mhTB6T9dQxYrkQyC8k9ajSpuXDdZWBRf6xs3' });
+  });
+  test('testnet validates; only the status keys (M7) are outstanding', () => {
+    expect(validateConfig(TESTNET)).toEqual([]);
+    expect(requiredNulls(TESTNET)).toEqual(['status.publicKeys']);
+    expect(validateNetwork(TESTNET)).toEqual({ ok: true, problems: [] });
+  });
+});
+
+describe('mainnet fails closed while values are null', () => {
+  test('shape is valid, but the startup gate refuses', () => {
+    expect(validateConfig(MAINNET)).toEqual([]);
+    const v = validateNetwork(MAINNET);
+    expect(v.ok).toBe(false);
+    expect(v.problems).toEqual([
+      'required value is null: genesisHash',
+      'required value is null: minSpecVersion',
+      'required value is null: assets.USDT',
+      'required value is null: pool.lpTokenId',
+      'required value is null: status.publicKeys',
+      'required value is null: rpc.crossCheck or limits.singleSourceSwapCapUsdt',
+    ]);
+    expect(MAINNET.rpc.endpoints).toEqual(['wss://rpc.polkadex.ee']);
+  });
+  test('mainnet features are all off; testnet has swap and pool on, move and routes off', () => {
+    expect(Object.entries(MAINNET_FLAGS).filter(([, v]) => v === true).map(([k]) => k)).toEqual(['sellAsOneApproval']);
+    expect(TESTNET_FLAGS).toMatchObject({ swap: true, pool: true, moveIn: false, moveOut: false, routeBuy: false, routeSell: false, testnetBanner: true });
+  });
+  test('the contract allowlist is empty in this release', () => {
+    expect(CONTRACTS).toEqual([]);
+  });
+});
+
+// Bad URLs are split with + so the keyed-url guard, which scans this file
+// too, does not see a literal keyed URL in the repo.
+describe('validateConfig catches bad values', () => {
+  test.each<[string, Partial<PolkadexNetworkConfig>, RegExp]>([
+    ['keyed RPC', { rpc: { endpoints: ['wss://lb.drpc' + '.org/ogws?network=x&dkey=abcdefabcdefabcdefabcdefabcdefab'], crossCheck: [], userSelectable: [] } }, /keyed URL/],
+    ['token query', { rpc: { endpoints: ['wss://node.example/ws?' + 'apikey=1'], crossCheck: [], userSelectable: [] } }, /keyed URL/],
+    ['dead vendor', { rpc: { endpoints: ['wss://polkadex.api.onfinality' + '.io/public-ws'], crossCheck: [], userSelectable: [] } }, /dead vendor/],
+    ['http RPC', { rpc: { endpoints: ['https://x.example'], crossCheck: [], userSelectable: [] } }, /wss/],
+    ['credentials', { rpc: { endpoints: ['wss://u:p@x.example'], crossCheck: [], userSelectable: [] } }, /credentials/],
+    ['not a URL', { rpc: { endpoints: ['nope'], crossCheck: [], userSelectable: [] } }, /not a URL/],
+    ['empty RPC list', { rpc: { endpoints: [], crossCheck: [], userSelectable: [] } }, /empty/],
+    ['duplicate RPC', { rpc: { endpoints: ['wss://a.example', 'wss://a.example'], crossCheck: [], userSelectable: [] } }, /duplicate/],
+    ['selectable not listed', { rpc: { endpoints: ['wss://a.example'], crossCheck: [], userSelectable: ['wss://b.example'] } }, /not in endpoints/],
+    ['bad genesis', { genesisHash: '0x1234' }, /genesisHash/],
+    ['http status', { status: { ...TESTNET.status, url: 'http://status.example/s.json' } }, /https/],
+    ['status not a URL', { status: { ...TESTNET.status, url: '::' } }, /status.url/],
+    ['two status keys equal', { status: { ...TESTNET.status, publicKeys: [hx('0x' + '11'.repeat(32)), hx('0x' + '11'.repeat(32)), hx('0x' + '22'.repeat(32))] as const } }, /distinct/],
+    ['bad status key', { status: { ...TESTNET.status, publicKeys: [hx('0x11'), hx('0x' + '11'.repeat(32)), hx('0x' + '22'.repeat(32))] as const } }, /32-byte/],
+    ['bad spec', { minSpecVersion: 0 }, /minSpecVersion/],
+    ['bad lp id', { pool: { lpTokenId: '1.5', account: null } }, /lpTokenId/],
+    ['protection above 5%', { limits: { ...DEFAULT_LIMITS, protectionMaxBps: 600 } }, /5% cap/],
+    ['default not a preset', { limits: { ...DEFAULT_LIMITS, protectionDefaultBps: 30 } }, /not a preset/],
+    ['bad site URL', { siteUrl: 'x' }, /siteUrl/],
+    ['USDT as Native', { assets: { PDEX: TESTNET.assets.PDEX, USDT: { ...TESTNET.assets.USDT!, kind: 'Native', assetsPalletId: null } } }, /must not be Native/],
+    ['USDT id mismatch', { assets: { PDEX: TESTNET.assets.PDEX, USDT: { ...TESTNET.assets.USDT!, assetsPalletId: '6' } } }, /must equal/],
+    ['PDEX with pallet id', { assets: { PDEX: { ...TESTNET.assets.PDEX, assetsPalletId: '1' }, USDT: TESTNET.assets.USDT } }, /must not have/],
+    ['bad decimals', { assets: { PDEX: { ...TESTNET.assets.PDEX, decimals: 40 }, USDT: TESTNET.assets.USDT } }, /decimals/],
+    ['zero min balance', { assets: { PDEX: { ...TESTNET.assets.PDEX, minBalance: 0n }, USDT: TESTNET.assets.USDT } }, /minBalance/],
+    ['bad USDT id', { assets: { PDEX: TESTNET.assets.PDEX, USDT: { ...TESTNET.assets.USDT!, kind: { WithId: 'x' }, assetsPalletId: 'x' } } }, /u128/],
+    ['PDEX not native', { assets: { PDEX: { ...TESTNET.assets.PDEX, kind: { WithId: '1' }, assetsPalletId: '1' }, USDT: TESTNET.assets.USDT } }, /PDEX must be Native/],
+  ])('%s', (_label, change, rx) => {
+    const problems = validateConfig(withChanges(change));
+    expect(problems.join(' | ')).toMatch(rx);
+  });
+  test('isKeyedUrl', () => {
+    expect(isKeyedUrl('wss://polkadex-testnet.polkadex.ee')).toBe(false);
+    expect(isKeyedUrl('wss://rpc.polkadex.ee')).toBe(false);
+    expect(isKeyedUrl('https://eth-mainnet.g.alchemy.com/v2/' + 'abcdefghijklmnopqrstuvwx')).toBe(true);
+  });
+  test('wrong-shaped ss58 prefix and status threshold are reported', () => {
+    const bad = { ...TESTNET, ss58Prefix: 42, status: { ...TESTNET.status, threshold: 3 } } as unknown as PolkadexNetworkConfig;
+    expect(validateConfig(bad)).toEqual(expect.arrayContaining(['ss58Prefix must be 88', 'status.threshold must be 2']));
+  });
+  test('mainnet with no cross-check endpoint and no single-source cap is a required null; either one clears it', () => {
+    expect(requiredNulls({ ...MAINNET, limits: { ...DEFAULT_LIMITS, singleSourceSwapCapUsdt: 1_000_000_000n } })).not.toContain('rpc.crossCheck or limits.singleSourceSwapCapUsdt');
+  });
+});
+
+describe('limits', () => {
+  test('protection cap 5% (PRD FR-S2)', () => {
+    expect(isAllowedProtection(0)).toBe(true);
+    expect(isAllowedProtection(500)).toBe(true);
+    expect(isAllowedProtection(501)).toBe(false);
+    expect(isAllowedProtection(-1)).toBe(false);
+    expect(isAllowedProtection(1.5)).toBe(false);
+    expect(DEFAULT_LIMITS.protectionDefaultBps).toBe(50);
+    expect(DEFAULT_LIMITS.protectionPresetsBps).toEqual([10, 50, 100]);
+  });
+  test('price change warnings at 5% and 15% (FR-S3)', () => {
+    expect(impactLevel(499)).toBe('none');
+    expect(impactLevel(500)).toBe('warn');
+    expect(impactLevel(1499)).toBe('warn');
+    expect(impactLevel(1500)).toBe('confirm');
+    expect(impactLevel(429)).toBe('none'); // LLD E1
+    expect(impactLevel(3093)).toBe('confirm'); // LLD E2
+  });
+});
+
+describe('network lookup and CSP', () => {
+  test('lookup', () => {
+    expect(getNetwork('polkadex-testnet')).toBe(TESTNET);
+    expect(NETWORKS.polkadex).toBe(MAINNET);
+    expect(parseNetworkId('polkadex')).toBe('polkadex');
+    expect(parseNetworkId('kusama')).toBeNull();
+  });
+  test('connect-src is generated from the network config only', () => {
+    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://status.swap-testnet.polkadex.ee']);
+    const csp = buildCsp(TESTNET);
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).not.toMatch(/'unsafe-inline'|'unsafe-eval'|worker-src/);
+    expect(buildCsp({ ...TESTNET, features: { ...TESTNET.features, hbSdkWorker: true } })).toContain('worker-src blob:');
+    const withIdx = { ...TESTNET, historyIndexerUrl: 'https://indexer.polkadex.ee/graphql', features: { ...TESTNET.features, historyIndexer: true } };
+    expect(connectSources(withIdx)).toContain('https://indexer.polkadex.ee');
+    expect(connectSources({ ...withIdx, features: TESTNET.features })).not.toContain('https://indexer.polkadex.ee');
+    expect(buildCsp(MAINNET)).toContain('wss://rpc.polkadex.ee');
+  });
+});

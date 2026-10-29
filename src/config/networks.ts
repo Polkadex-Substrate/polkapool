@@ -1,0 +1,149 @@
+// Network configuration (LLD 3.2). One place for every chain constant.
+//
+// Testnet values were read from chain on 2026-10-28 (testnet swap note) and
+// cross-checked against the committed spec 393 metadata snapshot where the
+// snapshot can show them. Mainnet values that do not exist yet are null: a
+// null turns the feature off, `validateNetwork` refuses to run mainnet while
+// any required value is null, and scripts/guards/mainnet-nulls.sh refuses a
+// mainnet release.
+//
+// RPC policy: free endpoints first; keyed URLs never (guard keyed-url.sh);
+// dead vendors never. Testnet has exactly one endpoint and no fallback.
+
+import type { AssetKindJson } from '../core/encoding/assetKind.ts';
+import type { NetworkId } from '../core/status/statusFile.ts';
+import { DEFAULT_LIMITS, type Limits } from './limits.ts';
+import { MAINNET_FLAGS, TESTNET_FLAGS, type FeatureFlags } from './flags.ts';
+
+export type { NetworkId };
+export type Hex = `0x${string}`;
+export type AssetKey = 'PDEX' | 'USDT';
+
+export interface AssetConfig {
+  key: AssetKey;
+  symbol: string; // display name; never used to find a token (FR-G2)
+  kind: AssetKindJson;
+  assetsPalletId: string | null; // plain id for the Assets pallet; null for PDEX
+  decimals: number; // cross-checked against chain metadata at start (FR-G4)
+  minBalance: bigint; // PDEX: existential deposit; USDT: assets.asset(id).minBalance
+  mustBeSufficient: boolean;
+}
+
+export interface StatusConfig {
+  url: string;
+  publicKeys: readonly [Hex, Hex, Hex] | null; // issued at the key ceremony (M7)
+  threshold: 2;
+  maxValiditySeconds: number;
+}
+
+export interface PolkadexNetworkConfig {
+  id: NetworkId;
+  label: string;
+  isTestnet: boolean;
+  genesisHash: Hex | null;
+  ss58Prefix: 88;
+  rpc: { endpoints: readonly string[]; crossCheck: readonly string[]; userSelectable: readonly string[] };
+  status: StatusConfig;
+  minSpecVersion: number | null;
+  assets: { PDEX: AssetConfig; USDT: AssetConfig | null };
+  pool: { lpTokenId: string | null; account: string | null };
+  explorer: { extrinsicUrl: string | null; accountUrl: string | null };
+  historyIndexerUrl: string | null;
+  /** Ethereum side; null until Move (M5). */
+  bridge: null;
+  /** Public site address for static link previews (OG tags); working names, PRD Q6. */
+  siteUrl: string;
+  limits: Limits;
+  features: FeatureFlags;
+}
+
+const PDEX: AssetConfig = Object.freeze({
+  key: 'PDEX',
+  symbol: 'PDEX',
+  kind: 'Native',
+  assetsPalletId: null,
+  decimals: 12,
+  minBalance: 1_000_000_000_000n, // existential deposit 1 PDEX
+  mustBeSufficient: false,
+});
+
+export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
+  id: 'polkadex-testnet',
+  label: 'Polkadex testnet',
+  isTestnet: true,
+  genesisHash: '0xc8e4ae0edf9fb6ce7432ea680038880d10ed34723e86f3982b1c6be911e35880',
+  ss58Prefix: 88,
+  rpc: Object.freeze({
+    endpoints: Object.freeze(['wss://polkadex-testnet.polkadex.ee']),
+    crossCheck: Object.freeze([]),
+    userSelectable: Object.freeze(['wss://polkadex-testnet.polkadex.ee']),
+  }),
+  status: Object.freeze({
+    url: 'https://status.swap-testnet.polkadex.ee/status.json',
+    publicKeys: null,
+    threshold: 2,
+    maxValiditySeconds: 604_800,
+  }),
+  minSpecVersion: 393,
+  assets: Object.freeze({
+    PDEX,
+    USDT: Object.freeze({
+      key: 'USDT',
+      symbol: 'tUSDT',
+      kind: Object.freeze({ WithId: '777001' }),
+      assetsPalletId: '777001',
+      decimals: 6,
+      minBalance: 1n,
+      mustBeSufficient: true,
+    }),
+  }),
+  pool: Object.freeze({ lpTokenId: '256008', account: 'esnsVFAzp6U56mhTB6T9dQxYrkQyC8k9ajSpuXDdZWBRf6xs3' }),
+  explorer: Object.freeze({ extrinsicUrl: null, accountUrl: null }),
+  historyIndexerUrl: null,
+  bridge: null,
+  siteUrl: 'https://swap-testnet.polkadex.ee/',
+  limits: DEFAULT_LIMITS,
+  features: TESTNET_FLAGS,
+});
+
+export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
+  id: 'polkadex',
+  label: 'Polkadex',
+  isTestnet: false,
+  genesisHash: null, // read once from chain and committed with a test (P1)
+  ss58Prefix: 88,
+  rpc: Object.freeze({
+    endpoints: Object.freeze(['wss://rpc.polkadex.ee']),
+    crossCheck: Object.freeze([]), // validator-run endpoints, PRD D16
+    userSelectable: Object.freeze(['wss://rpc.polkadex.ee']),
+  }),
+  status: Object.freeze({
+    url: 'https://status.swap.polkadex.ee/status.json',
+    publicKeys: null,
+    threshold: 2,
+    maxValiditySeconds: 604_800,
+  }),
+  minSpecVersion: null, // first runtime with Ismp + HyperFungibleToken (facts U2)
+  assets: Object.freeze({ PDEX, USDT: null }), // created by governance (facts U3)
+  pool: Object.freeze({ lpTokenId: null, account: null }), // after seeding
+  explorer: Object.freeze({ extrinsicUrl: null, accountUrl: null }),
+  historyIndexerUrl: null,
+  bridge: null,
+  siteUrl: 'https://swap.polkadex.ee/',
+  limits: DEFAULT_LIMITS,
+  features: MAINNET_FLAGS,
+});
+
+export const NETWORKS: Readonly<Record<NetworkId, Readonly<PolkadexNetworkConfig>>> = Object.freeze({
+  'polkadex-testnet': TESTNET,
+  polkadex: MAINNET,
+});
+
+export function getNetwork(id: NetworkId): Readonly<PolkadexNetworkConfig> {
+  return NETWORKS[id];
+}
+
+/** The build's network. P0 builds are testnet only. */
+export function parseNetworkId(v: unknown): NetworkId | null {
+  return v === 'polkadex' || v === 'polkadex-testnet' ? v : null;
+}

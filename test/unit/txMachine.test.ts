@@ -1,0 +1,112 @@
+import { describe, expect, test } from 'vitest';
+import { initialTx, isTerminal, replay, txStep, TERMINAL_STATES, type TxEvent, type TxState } from '../../src/core/lifecycle/txMachine.ts';
+
+const OK = { ok: true } as const;
+const FAIL = { ok: false, failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } } as const;
+const at = (name: TxState['name'], extra: Partial<TxState> = {}): TxState => ({ name, ...extra });
+
+describe('txMachine happy path (LLD 3.9)', () => {
+  test('built -> signing -> broadcast -> inBlock -> finalized', () => {
+    const s = replay([
+      { type: 'openWallet' },
+      { type: 'pool', status: 'Ready' },
+      { type: 'pool', status: 'Broadcast' },
+      { type: 'inBlock', blockHash: '0xaa', outcome: OK },
+      { type: 'finalized', blockHash: '0xaa', outcome: OK },
+    ]);
+    expect(s).toEqual({ name: 'finalized', blockHash: '0xaa' });
+    expect(isTerminal(s)).toBe(true);
+  });
+  test('Future counts as broadcast; Finalized can arrive without a seen InBlock', () => {
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Future' }]).name).toBe('broadcast');
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'finalized', blockHash: '0xbb', outcome: OK }]).name).toBe('finalized');
+  });
+});
+
+describe('failures are decided from events, not inclusion', () => {
+  test('ExtrinsicFailed at InBlock is failed with the code', () => {
+    const s = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0xcc', outcome: FAIL }]);
+    expect(s).toEqual({ name: 'failed', blockHash: '0xcc', failure: FAIL.failure });
+  });
+  test('a failure seen only at Finalized is still failed', () => {
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0x1', outcome: OK }, { type: 'finalized', blockHash: '0x1', outcome: FAIL }]).name).toBe('failed');
+  });
+  test('wallet rejection, build throw, pool Invalid', () => {
+    expect(replay([{ type: 'openWallet' }, { type: 'walletRejected' }]).name).toBe('rejected');
+    expect(replay([{ type: 'thrown', failure: { code: 'pool.Other' } }])).toEqual({ name: 'failed', failure: { code: 'pool.Other' } });
+    expect(replay([{ type: 'openWallet' }, { type: 'thrown', failure: { code: 'pool.Payment' } }]).failure?.code).toBe('pool.Payment');
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Invalid', detail: 'Payment' }])).toEqual({ name: 'invalid', failure: { code: 'pool.Invalid', detail: 'Payment' } });
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Invalid' }])).toEqual({ name: 'invalid', failure: { code: 'pool.Invalid' } });
+  });
+});
+
+describe('reorgs, drops, link loss', () => {
+  test('Retracted after InBlock goes back to broadcast, then lands again', () => {
+    const s1 = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0x1', outcome: OK }, { type: 'pool', status: 'Retracted' }]);
+    expect(s1.name).toBe('broadcast');
+    expect(txStep(s1, { type: 'inBlock', blockHash: '0x2', outcome: OK })).toEqual({ name: 'inBlock', blockHash: '0x2' });
+  });
+  test('Dropped or Usurped before inclusion is dropped; era expiry is dropped', () => {
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'pool', status: 'Dropped' }])).toEqual({ name: 'dropped', failure: { code: 'pool.Dropped' } });
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Usurped' }])).toEqual({ name: 'dropped', failure: { code: 'pool.Usurped' } });
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'eraExpired' }])).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
+  });
+  test('after a clean InBlock: link loss, FinalityTimeout or Dropped mean unconfirmed, never failed', () => {
+    const inBlock = at('inBlock', { blockHash: '0x9' });
+    expect(txStep(inBlock, { type: 'disconnected' })).toEqual({ name: 'unconfirmed', blockHash: '0x9' });
+    expect(txStep(inBlock, { type: 'pool', status: 'FinalityTimeout' })).toEqual({ name: 'unconfirmed', blockHash: '0x9' });
+    expect(txStep(inBlock, { type: 'pool', status: 'Dropped' })).toEqual({ name: 'unconfirmed', blockHash: '0x9' });
+    expect(txStep(at('inBlock'), { type: 'disconnected' })).toEqual({ name: 'unconfirmed' });
+    expect(txStep(at('inBlock'), { type: 'pool', status: 'FinalityTimeout' })).toEqual({ name: 'unconfirmed' });
+    expect(txStep(at('inBlock'), { type: 'pool', status: 'Usurped' })).toEqual({ name: 'unconfirmed' });
+  });
+  test('unconfirmed resolves on Finalized or on re-check', () => {
+    expect(txStep(at('unconfirmed', { blockHash: '0x9' }), { type: 'finalized', blockHash: '0x9', outcome: OK }).name).toBe('finalized');
+    expect(txStep(at('unconfirmed'), { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x9', outcome: OK } }).name).toBe('finalized');
+    expect(txStep(at('unconfirmed'), { type: 'inBlock', blockHash: '0x9', outcome: OK }).name).toBe('inBlock');
+  });
+  test('reload resume: re-check finds it failed, finds it in a block, or finds nothing past the era', () => {
+    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: FAIL } }).name).toBe('failed');
+    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: OK } }).name).toBe('inBlock');
+    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: false, eraExpired: true } }).name).toBe('dropped');
+    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: false, eraExpired: false } })).toEqual({ name: 'broadcast', ignored: true });
+    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'inBlock', ignored: true });
+  });
+});
+
+describe('events that do not apply are ignored, terminal states never move', () => {
+  const all: TxEvent[] = [
+    { type: 'openWallet' }, { type: 'walletRejected' }, { type: 'thrown', failure: { code: 'x' } },
+    { type: 'pool', status: 'Ready' }, { type: 'pool', status: 'Retracted' }, { type: 'pool', status: 'Invalid' },
+    { type: 'pool', status: 'Dropped' }, { type: 'pool', status: 'FinalityTimeout' },
+    { type: 'inBlock', blockHash: '0x1', outcome: OK }, { type: 'finalized', blockHash: '0x1', outcome: OK },
+    { type: 'eraExpired' }, { type: 'disconnected' }, { type: 'recheck', result: { found: false, eraExpired: true } },
+  ];
+  test('terminal states ignore every event', () => {
+    for (const name of TERMINAL_STATES) for (const e of all) {
+      const s = txStep(at(name), e);
+      expect(s.name).toBe(name);
+      expect(s.ignored).toBe(true);
+    }
+  });
+  test.each([
+    ['built', { type: 'walletRejected' }], ['built', { type: 'pool', status: 'Ready' }], ['built', { type: 'eraExpired' }],
+    ['signing', { type: 'openWallet' }], ['broadcast', { type: 'thrown', failure: { code: 'x' } }],
+    ['broadcast', { type: 'pool', status: 'Retracted' }], ['broadcast', { type: 'disconnected' }], ['broadcast', { type: 'pool', status: 'FinalityTimeout' }],
+    ['inBlock', { type: 'pool', status: 'Ready' }], ['inBlock', { type: 'eraExpired' }], ['inBlock', { type: 'pool', status: 'Invalid' }],
+    ['built', { type: 'inBlock', blockHash: '0x', outcome: OK }], ['built', { type: 'finalized', blockHash: '0x', outcome: OK }],
+    ['unconfirmed', { type: 'pool', status: 'Retracted' }], ['unconfirmed', { type: 'pool', status: 'Dropped' }],
+  ] as Array<[TxState['name'], TxEvent]>)('%s ignores %j', (name, e) => {
+    expect(txStep(at(name), e)).toEqual({ name, ignored: true });
+  });
+  test('initial state', () => {
+    expect(initialTx()).toEqual({ name: 'built' });
+  });
+});
+
+describe('recheck outside the re-checkable states', () => {
+  test('built and signing ignore a recheck', () => {
+    expect(txStep({ name: 'built' }, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'built', ignored: true });
+    expect(txStep({ name: 'signing' }, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x', outcome: { ok: true } } })).toEqual({ name: 'signing', ignored: true });
+  });
+});
