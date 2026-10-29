@@ -1,4 +1,4 @@
-# Decisions and deviations from the LLD (M1)
+# Decisions and deviations from the LLD (M1, M2)
 
 Reference: LLD "PDEX Swap and Bridge" revision 2, 2026-10-28, and the PRD of
 the same date. Each entry says what differs, why, and what follows from it.
@@ -51,7 +51,7 @@ the same date. Each entry says what differs, why, and what follows from it.
    keys early or a testnet-only bypass flag. Decision 29 adds the bypass, in
    development builds only.
 10. Cross-check and deviation guard: the pure rules are in `src/core/quotes`;
-    the validator-endpoint wiring is M2.
+    the validator-endpoint wiring is M2 (done, decision 39).
 
 ## Config and build
 
@@ -64,7 +64,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     tags only. M7 adds the card.
 15. System font stack instead of self-hosted Inter in M1.
 16. TanStack Query is not installed yet: nothing in M1 holds server state.
-    Added in M2 at 5.101.4 exact.
+    Superseded in M2 by decision 42 (not added at all).
 17. `chain/liteRead.ts` (spike S1) is not built; the hand-written SCALE
     encoders and decoders it needs are in `src/core/encoding` and tested.
 18. Source imports use explicit `.ts` extensions and `erasableSyntaxOnly`, so
@@ -155,3 +155,104 @@ the same date. Each entry says what differs, why, and what follows from it.
     version; pinning by commit SHA is required before the repository is public.
 34. `@polkadot/keyring` moved to dev dependencies: only tests import it (it
     stays in the production tree through `@polkadot/api`).
+
+## M2 (Swap)
+
+35. **Pre-flight order.** LLD 3.6 lists the checks with the status file last
+    and quote integrity near the end. The app runs the checks that no amount
+    can fix first (settings and the chain self-check, approvals allowed on
+    this address, connection, swap capability, status file, pool, price
+    protection), then the amount, then wallet and recipient, then the fresh
+    quote and **its integrity** (a lying connection is named before anything
+    that depends on its figures: otherwise a consistency mismatch hid behind
+    "Estimating the network fee"), then balances, fee, the receiving
+    wallet's minimum and the single-source cap. Fee feasibility comes before
+    the BelowMinimum rule because a fee shortfall blocks every amount (UX
+    rule 5.11: name the constraint that actually bound, early).
+36. **Fee shortfall names the whole gap.** A wallet holding 0.5 PDEX needs
+    0.5 PDEX plus the fee, not the fee. `planFeePayer` (LLD 3.10) takes the
+    keep-alive room unclamped (negative below the minimum) so `needPdex` and
+    the "Add at least ..." line are right; the LLD text would understate it.
+37. **BelowMinimum pre-flight** (`smallestInputForMinReceived`, LLD 6.2 E5) is
+    wired for PDEX and for USDT with a minimum above 1. In M2 the recipient is
+    always the signer, and an account with no PDEX cannot pay a PDEX fee, so
+    with fee-in-USDT off the fee line binds first and the "Spend at least ...;
+    a Polkadex wallet must keep at least 1 PDEX" line is reached only in unit
+    tests (E5). It becomes visible with FR-S7.
+38. **Fee in USDT (FR-S7)** stays behind its flag, off: the planner is built
+    and tested, preflight takes its result, the controller passes
+    `allowed: false` until spike S3 proves the wallets.
+39. **Cross-check wiring.** Independent endpoints (`rpc.crossCheck`) are read
+    over a small raw JSON-RPC client with the hand-written SCALE code (no
+    metadata needed), at most every 6 s; an endpoint that does not answer,
+    or answers for another genesis, is excluded and never counted as
+    agreement; a dead socket is replaced on the next round (a stale
+    cross-check must not freeze the app in single-source mode, UX rule
+    7.2e). The testnet lists none, so it runs in single-source mode, said on
+    the Swap form, in the review and on Status. Its cap is null on testnet;
+    `requiredNulls` already demands endpoints or a cap before mainnet.
+40. **Stored reference backstop** (LLD 3.5a step 3): the last finalized
+    reserves are kept per network in local storage; on the first quote of a
+    session a deviation from them can only ask for one more look, never
+    refuse, so stale storage can never lock a user out.
+41. **Pre-sign rule.** The call that goes to the wallet is the one built at
+    review time, byte for byte (its minimum received / maximum paid are what
+    the user saw); the fresh quote at the current head only decides whether
+    it may still go out (refuse, review again, or proceed). The call data is
+    compared again at send (`CallChangedError`, for a runtime upgrade at the
+    last moment). A deviation warning already shown in the confirmed review
+    does not re-open it again (no loop).
+42. **No TanStack Query.** The Swap state lives in a plain store
+    (`SwapController`) read with `useSyncExternalStore`, so no subscription
+    depends on a handler's identity (UX rule 7.2a) and the logic is tested
+    without a DOM. One dependency fewer in a funds path. The controller lives
+    in the app provider, so a swap in flight survives page changes.
+43. **Wallet without a library.** `@polkadot/extension-dapp` was not in the
+    offline cache; the connection reads `window.injectedWeb3` directly with
+    the LLD 3.11 signatures, which M4 keeps. Absent and empty are the same
+    (UX rule 7.1, nothing is written to `window`); accounts are re-encoded to
+    prefix 88 by public key and compared by key (UX rule 7.6); Ethereum-type
+    and other-network accounts are left out; one account is used
+    automatically unless the user disconnected (persistent opt-out).
+44. **Test dependencies (dev only).** `@testing-library/react` 16.3.3,
+    `@testing-library/dom` 10.4.2, `@testing-library/user-event` 14.6.7 and
+    `happy-dom` 21.0.4, exact, with overrides for the loose peers. happy-dom
+    21.0.4 is the first release without two high advisories (unsanitised
+    import alias, SSRF when parsing untrusted HTML); it was 9 days old at
+    install, under the usual two-week rule. It is dev only and renders only
+    this app's own markup.
+45. **react-router-dom 6.30.4 to 6.30.6** (production): fixes the open
+    redirect leading to XSS (GHSA-jjmj-jmhj-qwj2, 6.30.2 to 6.30.5). Two
+    advisories remain for every react-router below 7.18 (backslash open
+    redirect in `<Link>`, SSR hydration); they do not apply here (hash router,
+    fixed internal links, no SSR) but the router choice is open for M7.
+46. **Bundle.** M2 is the first build that contains `@polkadot/api` (lazy
+    chunks). The no-test-signer guard caught the library Keyring's
+    development phrase in the bundle: `@polkadot/api` re-exports `Keyring`
+    and a `Promise.all` of dynamic imports cannot be tree-shaken. One
+    destructured `await import()` per module removes it. First load is
+    329,479 bytes (105,191 gzip) with no polkadot code in it; the budget is
+    still for spike S1 to set.
+47. **csp-present guard** now allows a `rel="canonical"` link to another
+    origin (it loads nothing) and still fails on any foreign script,
+    stylesheet or preload, proved failing on both next to a canonical link.
+48. **Brand and address** (decided 2026-10-29): Polkadex; mainnet `siteUrl`
+    https://swap.polkadex.ee/ drives the canonical link and the link-preview
+    tags (`og:site_name` Polkadex). The testnet build keeps
+    https://swap-testnet.polkadex.ee/ (LLD A7: a separate origin keeps its
+    storage and wallet permissions apart from the real app's).
+49. **Status gate unchanged.** Testnet production builds keep new swaps off
+    until M7 issues testnet status keys; the manual checklist uses
+    `npm run dev`. A shared path gateway shows prices but opens no wallet
+    (pre-flight `approvalsOff`).
+50. **Activity v1** stores `kind: 'swap'` records with a `pair` field, the
+    planned and actual amounts and the fee paid; records still in progress
+    are re-checked on the network by hash once per visit (a record left in
+    "waiting for your wallet" by a closed tab is checked as sent). The
+    explorer link stays hidden while its URL template is null (Q-T13).
+51. **Testnet metadata snapshot** refreshed by the maintainer on 2026-10-29
+    (block 68,611, still spec 393) is committed on its own; all tests pass
+    on it.
+52. **Open (dev only):** `npm audit` reports advisories for vitest below
+    3.2.6 (only when its UI server listens, not used here), tinypool and
+    `@vitest/mocker`; the bump goes with the vulnerability scan in M7.

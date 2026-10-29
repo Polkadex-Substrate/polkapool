@@ -5,13 +5,22 @@ pool (pallet-asset-conversion), from the user's own wallet. No server of ours
 holds funds or sits between the wallet and the chain. Later milestones add the
 pool screens and moving USDT between Ethereum and Polkadex.
 
-**Status: testnet only, milestone M1 (foundation).** The screens are
-placeholders. What exists is the tested core: amount maths, the pool formula
-reproduced to the base unit against two real testnet swaps, SCALE encodings,
-the transaction lifecycle, error copy, quote integrity rules, the status-file
-kill switch logic, the chain adapters (with fakes), and the release guards.
+**Status: testnet only, milestone M2 (Swap).** Brand Polkadex; the public
+address will be https://swap.polkadex.ee/ (the testnet build has its own,
+https://swap-testnet.polkadex.ee/). On the testnet you can connect a
+polkadot.js-compatible wallet extension and swap PDEX and tUSDT both ways,
+spending an exact amount or receiving an exact amount, with price protection,
+a review that shows the exact call your wallet will approve, a live tracker,
+results read from the network's event, and a local Activity list checked
+against the network by transaction hash. Pool screens (M3), the full wallet
+picker (M4) and moving USDT to and from Ethereum (M5, M6) come later.
 Mainnet values are deliberately empty (`null`); the app refuses to run new
 operations on mainnet until they are filled from governance output.
+
+New swaps also need the signed service status file, whose testnet keys are
+issued in M7. Until then a production build keeps new swaps off by design;
+`npm run dev` (development mode, testnet only) lets them through. See
+`docs/TESTING-M2.md` for the manual test checklist.
 
 ## Run it
 
@@ -26,7 +35,7 @@ Open the printed address. The build targets testnet unless `NETWORK=polkadex`.
 
 | Script | What it does |
 |---|---|
-| `npm run dev` | Vite dev server |
+| `npm run dev` | Vite dev server (testnet swaps work here; see Status above) |
 | `npm run build` | Production build to `dist/` plus `dist/version.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
 | `npm run test:coverage` | The same, enforcing 100% coverage of `src/core` |
@@ -42,13 +51,14 @@ compares every output file byte for byte.
 ```
 src/config/   networks, limits, flags, contract allowlist, validation, CSP
 src/core/     import-free pure TypeScript, 100% unit tested
-src/chain/    thin polkadot.js adapters (client with failover, reads, quotes, swap builder, submit)
+src/chain/    thin polkadot.js adapters (client with failover, reads, quotes, cross-check, swap builder, submit, verify by hash, the ChainSession the Swap screen uses)
 src/copy/     every user-facing string and the banned-words list
-src/wallets/  wallet session (port of the explorer's)
-src/features/ screens (placeholders in M1)
+src/wallets/  injected-extension connection (window.injectedWeb3, no wallet library) and the wallet session (port of the explorer's)
+src/features/ screens: Swap (controller + form, review sheet, tracker), Activity, Status, Help; Pool is a placeholder until M3
+src/ui/       app services (connection with retry, wallet, Activity store, status gate) and styles
 scripts/guards/  release guards (bash 3.2)
 scripts/spikes/  read-only scripts to run against the live testnet
-test/         unit, adapter and guard tests; test/fixtures/metadata-393.json
+test/         unit, adapter, screen (Testing Library + happy-dom) and guard tests; test/fixtures/metadata-393.json
 ```
 
 `src/core` may import only `src/core` and must not touch browser or network
@@ -69,24 +79,30 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `lockfile-audit` | a dependency is not an exact version, a locked package is not from the npm registry with sha512, or a loose spec in the tree is not pinned by an override |
 | `mainnet-nulls` | a mainnet release (`RELEASE_NETWORK=polkadex`) is attempted while a required mainnet value is null |
 | `sdk-confinement` | the Hyperbridge SDK appears outside its future worker file, in `package.json`, or in a built chunk |
-| `csp-present` | the built `index.html` lacks the strict meta CSP or loads an inline or third-party script |
+| `csp-present` | the built `index.html` lacks the strict meta CSP or loads an inline or third-party script or stylesheet (a `rel="canonical"` link loads nothing and is allowed) |
 | `no-test-signer` | a test signer marker or a well-known dev key is in `src/` or `dist/` |
 | `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
 | `bundle-budget` | the first load exceeds the budget (the budget is set by spike S1; until then it prints the sizes) |
 
-## Spikes to run against the testnet (on a machine that can reach it)
+## Scripts to run against the testnet (on a machine that can reach it)
 
 ```
 npm ci --ignore-scripts
 node scripts/spikes/fetch-metadata-393.mjs
 npm test
 node --experimental-strip-types scripts/spikes/live-quote-check.mjs
+node --experimental-strip-types scripts/spikes/swap-dry-run.mjs esYOURADDRESS
 ```
 
 The first saves `test/fixtures/metadata-393.json` and prints the pallets
 present (including the Hyperbridge family), the error lists and a live quote.
 The second compares the runtime API quote with this app's own recompute from
-the pool reserves at one block. Both are read-only.
+the pool reserves at one block. The third builds, for an address and without
+any key, the exact swap the app would build (10 PDEX to tUSDT by default;
+`--usdt 5` for the other direction, `--protection 100` for 1%): quote and
+consistency, cross-check, minimum received, call data, the network fee from
+paymentInfo, balances, the app's pre-flight verdict, and a dry run when the
+node offers one. All three are read-only: nothing is approved or sent.
 
 ## Release pipeline
 
