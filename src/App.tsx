@@ -86,5 +86,10 @@ export function App(props: AppProps) {
   if (framed) {
     return <div className="blocked" role="alert">{t('shell.framed')}</div>;
   }
+  // Settings that fail validation: render nothing of the app, not even its
+  // router, so no swap or pool action can be reached (fail closed).
+  if (!rest.configOk) {
+    return <div className="blocked" role="alert">{t('shell.configBlocked')}</div>;
+  }
   return <RoutedApp {...rest} />;
 }

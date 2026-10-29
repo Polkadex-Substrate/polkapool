@@ -71,6 +71,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `sdk-confinement` | the Hyperbridge SDK appears outside its future worker file, in `package.json`, or in a built chunk |
 | `csp-present` | the built `index.html` lacks the strict meta CSP or loads an inline or third-party script |
 | `no-test-signer` | a test signer marker or a well-known dev key is in `src/` or `dist/` |
+| `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
 | `bundle-budget` | the first load exceeds the budget (the budget is set by spike S1; until then it prints the sizes) |
 
 ## Spikes to run against the testnet (on a machine that can reach it)
@@ -95,4 +96,6 @@ Deviations from the design document are recorded in `docs/DECISIONS.md`.
 
 ## Licence
 
-Not chosen yet; to be decided before the repository is made public.
+TODO: Licence: to be chosen before the repo is public.
+
+Not chosen yet; `package.json` says UNLICENSED until then.

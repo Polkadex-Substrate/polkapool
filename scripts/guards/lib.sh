@@ -32,9 +32,9 @@ finish() {
   exit 0
 }
 
-# Lists files under $ROOT by EXCLUSION (memory: guards-must-be-proved-failing,
-# UX rule 10.6): everything except VCS, dependencies and build output, plus
-# any extra prune paths given as arguments (relative to $ROOT).
+# Lists files under $ROOT by EXCLUSION, never by an allowlist (an allowlist
+# silently skips new files): everything except VCS, dependencies and build
+# output, plus any extra prune paths given as arguments (relative to $ROOT).
 # Prints paths relative to $ROOT, one per line.
 list_files() {
   _prune="-path ./.git -o -path ./node_modules -o -path ./dist -o -path ./.repro -o -path ./coverage"

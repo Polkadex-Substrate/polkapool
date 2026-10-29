@@ -1,6 +1,6 @@
 // Runs both Mac spike scripts end to end against a local fake JSON-RPC node
 // that serves the committed 393 snapshot and the testnet seeding reserves, so
-// the scripts are exercised before the CEO runs them on the real testnet.
+// the scripts are exercised before a maintainer runs them on the real testnet.
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawn } from 'node:child_process';

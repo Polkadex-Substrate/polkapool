@@ -98,6 +98,9 @@ export function submit(
         if (finished) return;
         for (const e of eventsForResult(r, registry)) {
           if (e.type === 'inBlock' || e.type === 'finalized') included = true;
+          // A retraction takes the transaction out of its block; it may land
+          // nowhere, so the era check must be able to fire again.
+          if (e.type === 'pool' && e.status === 'Retracted') included = false;
           emit(e);
           const terminal = (e.type === 'finalized')
             || (e.type === 'inBlock' && !e.outcome.ok)

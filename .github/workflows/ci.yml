@@ -1,0 +1,45 @@
+# Continuous integration: typecheck, tests with coverage, build, guards, and
+# the same-machine reproducibility check. No secrets are used or needed; the
+# token is read-only.
+#
+# TODO(before the repository is public): pin both actions by full commit SHA
+# (a tag can be moved; a SHA cannot). They are pinned by major version for now
+# because the SHAs could not be verified from the build sandbox.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4 # TODO: pin by commit SHA before public
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v4 # TODO: pin by commit SHA before public
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck, tests with coverage, build, guards
+        run: npm run check
+
+      - name: Reproducibility (two builds, byte-identical)
+        run: bash scripts/release/repro-check.sh

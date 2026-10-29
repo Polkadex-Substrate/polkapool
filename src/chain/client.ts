@@ -81,7 +81,8 @@ export async function connectOnce(
     try {
       api = await withTimeout(deps.createApi(url), ms, deps);
     } catch (e) {
-      attempts.push({ url, result: 'error', detail: e instanceof Error ? e.message : String(e) });
+      if (e instanceof Error && e.name === PROVIDER_TIMEOUT) attempts.push({ url, result: 'timeout' });
+      else attempts.push({ url, result: 'error', detail: e instanceof Error ? e.message : String(e) });
       continue;
     }
     if (api === 'timeout') { attempts.push({ url, result: 'timeout' }); continue; }
@@ -208,15 +209,78 @@ export function browserDeps(log?: (line: string) => void): ClientDeps {
   };
 }
 
+/** Error name thrown by openProvider when the socket does not open in time. */
+export const PROVIDER_TIMEOUT = 'ProviderTimeout';
+
+/** The slice of WsProvider that openProvider touches. */
+export interface ProviderLike {
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  readonly isReady: Promise<unknown>;
+  on(type: 'error' | 'disconnected', cb: () => void): () => void;
+}
+
+export interface OpenTimers {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+const NATIVE_TIMERS: OpenTimers = {
+  setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
+};
+
+/**
+ * Dials a provider that was built with autoConnect off. With autoConnect off
+ * the library never dials by itself and its isReady promise never rejects, so
+ * waiting on isReady alone hangs for ever: connect() must be called, and a
+ * socket error, a close or the timeout must end the wait. On any failure the
+ * provider is disconnected so no socket or timer is left behind.
+ */
+export async function openProvider(
+  provider: ProviderLike, ms: number, timers: OpenTimers = NATIVE_TIMERS,
+): Promise<void> {
+  const { setTimeout: later, clearTimeout: cancel } = timers;
+  const cleanups: Array<() => void> = [];
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const h = later(() => {
+        const e = new Error(`no websocket open within ${ms} ms`);
+        e.name = PROVIDER_TIMEOUT;
+        reject(e);
+      }, ms);
+      cleanups.push(() => cancel(h));
+      cleanups.push(provider.on('error', () => reject(new Error('websocket error'))));
+      cleanups.push(provider.on('disconnected', () => reject(new Error('websocket closed before it opened'))));
+      provider.isReady.then(() => resolve(), reject);
+      provider.connect().catch(reject);
+    });
+  } catch (e) {
+    for (const c of cleanups) { try { c(); } catch { /* ignore */ } }
+    try { await provider.disconnect(); } catch { /* ignore */ }
+    throw e;
+  }
+  for (const c of cleanups) { try { c(); } catch { /* ignore */ } }
+}
+
+export interface CreateApiOptions {
+  timeoutMs?: number;
+  /** Test seam: builds the api over a provider that is already open. */
+  finish?: (provider: ProviderLike) => Promise<ApiLike>;
+}
+
 /** Loads @polkadot/api on demand (its own chunk), fixes first, no library auto-reconnect. */
-export async function defaultCreateApi(url: string): Promise<ApiLike> {
+export async function defaultCreateApi(url: string, opts: CreateApiOptions = {}): Promise<ApiLike> {
   const [{ ApiPromise, WsProvider }, { TypeRegistry, GenericExtrinsic }, { installPolkadotFixes }] = await Promise.all([
     import('@polkadot/api'), import('@polkadot/types'), import('./txExtensions.ts'),
   ]);
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
+  // autoConnect 0: this module's failover loop owns rotation, so the library
+  // must not dial or redial on its own. openProvider dials explicitly.
   const provider = new WsProvider(url, 0);
   try {
-    await provider.isReady;
+    await openProvider(provider, opts.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
+    if (opts.finish) return await opts.finish(provider);
     // The cast only bridges a library typing quirk under exactOptionalPropertyTypes.
     const api = await ApiPromise.create({ provider: provider as never, noInitWarn: true, throwOnConnect: true });
     return api as unknown as ApiLike;

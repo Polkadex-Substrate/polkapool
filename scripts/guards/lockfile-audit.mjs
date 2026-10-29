@@ -1,6 +1,6 @@
 // Used by lockfile-audit.sh. Plain Node, no dependencies. Prints one
 // "FAIL lockfile-audit: ..." line per problem and exits 1 if any (LLD 7.3,
-// PRD NFR-10; memory: ofe-dependency-pinning-hazards).
+// PRD NFR-10).
 //
 // 1. package.json: every dependency, devDependency and override is an exact
 //    x.y.z version (no ^ ~ >= < * x latest, tags, URLs or git).

@@ -6,6 +6,7 @@ import { renderToString } from 'react-dom/server';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { App, appRoutes } from '../../src/App.tsx';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
+import { validateNetwork } from '../../src/config/validate.ts';
 import { COPY } from '../../src/copy/en.ts';
 
 // The router's useLayoutEffect warns under server rendering; only that warning is muted.
@@ -47,6 +48,18 @@ describe('UI shell', () => {
     expect(html).toContain(COPY['network.mainnet.badge']);
     expect(html).toContain(esc(COPY['shell.configProblem']));
     expect(html).toContain(COPY['shell.pathGateway']);
+  });
+  test('config validation failure: only the blocking screen renders, no swap or pool route', () => {
+    const html = renderToString(<App {...props} net={MAINNET} configOk={false} framed={false} />);
+    expect(html).toContain(esc(COPY['shell.configBlocked']));
+    expect(html).toContain('role="alert"');
+    for (const k of ['nav.swap', 'nav.pool', 'nav.activity', 'placeholder.swap', 'placeholder.pool'] as const) {
+      expect(html).not.toContain(esc(COPY[k]));
+    }
+  });
+  test('the shipped mainnet config really fails validation, so its build shows the blocking screen', () => {
+    expect(validateNetwork(MAINNET).ok).toBe(false);
+    expect(validateNetwork(TESTNET).ok).toBe(true);
   });
   test('framed: only the blocked screen renders', () => {
     const html = renderToString(<App {...props} framed={true} />);

@@ -1,6 +1,6 @@
 // Every guard is proved FAILING on a deliberately broken tree, with a readable
 // message that names the file and the reason, before it is trusted; then
-// proved passing (memory: guards-must-be-proved-failing; UX rules 10.5, 10.11).
+// proved passing. A guard that has never been seen failing proves nothing.
 // Broken trees are built in a temp dir, never committed.
 
 import { afterAll, describe, expect, test } from 'vitest';
@@ -206,6 +206,44 @@ describe('csp-present', () => {
   });
   test('passes on a strict meta CSP with only same-origin scripts', () => {
     expect(run('csp-present', tree(goodDist())).code).toBe(0);
+  });
+});
+
+describe('no-dev-bypass', () => {
+  const GATE = 'const g = "status-gate-v1";';
+  test('FAILS when the bypass marker is in dist, naming file and marker', () => {
+    const r = run('no-dev-bypass', tree(goodDist(`${GATE}console.warn("POLKADEX_SWAP_DEV_STATUS_BYPASS: on")`)));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL no-dev-bypass: dist\/assets\/index-abc\.js:1:POLKADEX_SWAP_DEV_STATUS_BYPASS .*compiled into this build/);
+  });
+  test('FAILS when the gate itself is missing (absence of the bypass would prove nothing)', () => {
+    const r = run('no-dev-bypass', tree(goodDist('console.log(1)')));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL no-dev-bypass: gate id 'status-gate-v1' not found in dist/);
+  });
+  test('FAILS when dist is missing', () => {
+    const r = run('no-dev-bypass', tree({ 'src/a.ts': '' }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/dist\/index\.html not found/);
+  });
+  test('passes when the gate is present and the marker is not', () => {
+    expect(run('no-dev-bypass', tree(goodDist(GATE))).code).toBe(0);
+  });
+  test('real builds: a development-mode build is caught, a production build passes', () => {
+    const dev = mkdtempSync(join(tmpdir(), 'pdex-swap-devbuild-'));
+    const prod = mkdtempSync(join(tmpdir(), 'pdex-swap-prodbuild-'));
+    made.push(dev, prod);
+    const vite = join(REPO, 'node_modules/vite/bin/vite.js');
+    // NODE_ENV is set explicitly: vitest runs with NODE_ENV=test, which vite treats as not production.
+    const b = (mode: string, out: string) => spawnSync('node', [vite, 'build', '--mode', mode, '--outDir', join(out, 'dist'), '--emptyOutDir'], { cwd: REPO, encoding: 'utf8', env: { ...process.env, NODE_ENV: mode } });
+    expect(b('development', dev).status).toBe(0);
+    expect(b('production', prod).status).toBe(0);
+    const bad = run('no-dev-bypass', dev);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/POLKADEX_SWAP_DEV_STATUS_BYPASS.*compiled into this build/);
+    const good = run('no-dev-bypass', prod);
+    expect(good.out).toMatch(/OK   no-dev-bypass/);
+    expect(good.code).toBe(0);
   });
 });
 

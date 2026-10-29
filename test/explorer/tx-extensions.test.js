@@ -232,7 +232,7 @@ for (const v of ['v14', 'v15']) {
     });
 }
 
-// ---- Polkadex fixtures: present on the CEO's Mac after scripts/fetch-metadata.mjs ----
+// ---- Polkadex fixtures: present on a maintainer's machine after scripts/fetch-metadata.mjs ----
 
 const FIXTURES = [
     { file: 'metadata-393.json', label: 'testnet spec 393', expectV5: true }

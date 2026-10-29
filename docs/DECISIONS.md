@@ -48,7 +48,8 @@ the same date. Each entry says what differs, why, and what follows from it.
    `@polkadot/util-crypto`), not stubbed. Fetching, caching and the signing
    script are M7. **Consequence:** testnet status keys are `null`, so new
    operations stay off until M7 issues testnet keys. M2 needs either testnet
-   keys early or a testnet-only bypass flag; that is a decision for the CTO.
+   keys early or a testnet-only bypass flag. Decision 29 adds the bypass, in
+   development builds only.
 10. Cross-check and deviation guard: the pure rules are in `src/core/quotes`;
     the validator-endpoint wiring is M2.
 
@@ -118,4 +119,39 @@ the same date. Each entry says what differs, why, and what follows from it.
 ## Open
 
 28. Licence: `package.json` says UNLICENSED; the licence is a decision for
-    the CEO before the repository goes public.
+    the owners before the repository goes public.
+
+## M1 review fixes
+
+29. **Development-only status bypass.** Testnet status keys do not exist until
+    M7, so `statusGate` (`src/chain/statusGate.ts`) wraps `mayStart` with one
+    exception: `import.meta.env.DEV && network.isTestnet && reason === 'noKeys'`.
+    Every other case (a bad signature, expiry, rollback, wrong network, an
+    unreachable file, mainnet, a verified halt) stays closed. `vite build` sets
+    `DEV` to false, so the branch and its marker string
+    `POLKADEX_SWAP_DEV_STATUS_BYPASS` are removed from production output.
+    `scripts/guards/no-dev-bypass.sh` greps `dist/` for the marker and also
+    requires the gate's id (`status-gate-v1`, rendered on the Status page) to be
+    present, so a build that lost the whole gate cannot pass by accident. The
+    guard is proved failing on broken trees and on a real development-mode
+    build (`test/guards/guards.test.ts`). A shell that exports
+    `NODE_ENV=development` while running `vite build` would compile the bypass
+    in; the guard fails that build.
+30. **Provider dialling.** With the library's auto-connect off, `new
+    WsProvider(url, 0)` never dials and its `isReady` promise never settles or
+    rejects. `openProvider` calls `connect()`, then waits for open, a socket
+    error or close, or a timeout, and disconnects the provider on failure. A
+    timeout is reported as the `timeout` attempt so failover moves on. Tested
+    against real local sockets (`test/chain/provider.test.ts`).
+31. **Retraction resets inclusion.** A `Retracted` pool status clears the
+    "included" flag in `submit`, so the mortal-era check can still end a
+    transaction that was included, retracted and never re-included.
+32. **Invalid settings block the app.** When `validateNetwork` fails, `App`
+    renders only a blocking screen (no router, so no swap or pool route), not
+    a banner over a working app. The shipped mainnet config fails validation
+    while its values are null, so a mainnet build shows this screen.
+33. **CI.** `.github/workflows/ci.yml` runs `npm ci`, `npm run check`, the
+    reproducibility check, and no secrets. Actions are pinned by major
+    version; pinning by commit SHA is required before the repository is public.
+34. `@polkadot/keyring` moved to dev dependencies: only tests import it (it
+    stays in the production tree through `@polkadot/api`).

@@ -1,6 +1,6 @@
 // Every user-facing string (PRD FR-M2). Copy rules: PRD section 14 glossary,
-// Mitrio brief P1 to P9 (say when, not why; honest numbers; never promise
-// what the protocol does not guarantee), testnet UX rules.
+// the copy principles (say when, not why; honest numbers; never promise what
+// the protocol does not guarantee), testnet UX rules.
 //
 // FORMAT RULES (read by scripts/guards/banned-words.sh and test/unit/copy.test.ts):
 // - one entry per line: 'key': 'text',
@@ -98,6 +98,9 @@ export const COPY = Object.freeze({
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',
   'shell.pathGateway': 'Open this app at its own address. Approvals are turned off on this link.',
   'shell.configProblem': 'This app’s settings do not match the network. Do not use it; check Status.',
+  'shell.configBlocked': 'This app’s settings do not match the network, so it is switched off. Nothing here can be used until this is fixed.',
+  'status.newOps.on': 'New swaps and pool changes are on.',
+  'status.newOps.off': 'New swaps and pool changes are off.',
   'value.unknown': 'not known yet',
   'value.none': 'none',
   'value.updating': 'Updating',

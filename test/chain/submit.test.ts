@@ -91,6 +91,39 @@ describe('submit end to end through the reducer', () => {
     expect(replay(events).name).toBe('dropped');
     expect(headCb).toBeNull();
   });
+  test('era expiry still fires after the transaction was included and then retracted', async () => {
+    let headCb: ((n: number) => void) | null = null;
+    const events: TxEvent[] = [];
+    const h = submit(
+      fakeTx([{ status: status('Ready'), events: [] }, { status: status('InBlock'), events: [ev('system', 'ExtrinsicSuccess')] }, { status: status('Retracted'), events: [] }]),
+      { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
+        currentHead: async () => 100,
+        subscribeHeads: async (cb) => { headCb = cb; return () => { headCb = null; }; },
+      },
+    );
+    await h.done;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(replay(events).name).toBe('broadcast');
+    (headCb as unknown as (n: number) => void)(165);
+    expect(events.map((e) => e.type)).toContain('eraExpired');
+    expect(replay(events).name).toBe('dropped');
+    expect(headCb).toBeNull();
+  });
+  test('an included, never retracted transaction is not dropped by era expiry', async () => {
+    let headCb: ((n: number) => void) | null = null;
+    const events: TxEvent[] = [];
+    const h = submit(
+      fakeTx([{ status: status('InBlock'), events: [ev('system', 'ExtrinsicSuccess')] }]),
+      { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
+        currentHead: async () => 100,
+        subscribeHeads: async (cb) => { headCb = cb; return () => { headCb = null; }; },
+      },
+    );
+    await h.done;
+    await new Promise((r) => setTimeout(r, 0));
+    (headCb as unknown as (n: number) => void)(500);
+    expect(events.map((e) => e.type)).not.toContain('eraExpired');
+  });
   test('cancelWatch stops further events', async () => {
     const events: TxEvent[] = [];
     const h = submit(fakeTx([{ status: status('Ready'), events: [] }]), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e));
