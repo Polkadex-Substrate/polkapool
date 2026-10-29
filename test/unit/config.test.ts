@@ -138,3 +138,17 @@ describe('network lookup and CSP', () => {
     expect(buildCsp(MAINNET)).toContain('wss://rpc.polkadex.ee');
   });
 });
+
+describe('brand and address (decided 2026-10-29)', () => {
+  test('the product lives at swap.polkadex.ee; the testnet keeps its own origin', () => {
+    expect(MAINNET.siteUrl).toBe('https://swap.polkadex.ee/');
+    expect(TESTNET.siteUrl).toBe('https://swap-testnet.polkadex.ee/');
+  });
+  test('index.html carries the canonical link and link-preview tags from siteUrl', async () => {
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+    expect(html).toContain('<link rel="canonical" href="%SITE_URL%" />');
+    expect(html).toContain('<meta property="og:url" content="%SITE_URL%" />');
+    expect(html).toContain('<meta property="og:site_name" content="Polkadex" />');
+  });
+});

@@ -51,7 +51,12 @@ export interface PolkadexNetworkConfig {
   historyIndexerUrl: string | null;
   /** Ethereum side; null until Move (M5). */
   bridge: null;
-  /** Public site address for static link previews (OG tags); working names, PRD Q6. */
+  /**
+   * Public site address: canonical link and link previews (OG tags). Brand
+   * Polkadex, product address swap.polkadex.ee (decided 2026-10-29). The
+   * testnet build keeps its own origin (LLD A7) so its storage and wallet
+   * permissions never mix with the real app's.
+   */
   siteUrl: string;
   limits: Limits;
   features: FeatureFlags;

@@ -207,6 +207,15 @@ describe('csp-present', () => {
   test('passes on a strict meta CSP with only same-origin scripts', () => {
     expect(run('csp-present', tree(goodDist())).code).toBe(0);
   });
+  test('a canonical link to the public address is allowed; a foreign stylesheet or preload next to it is not', () => {
+    const canonical = '<link rel="canonical" href="https://swap.polkadex.ee/" />';
+    expect(run('csp-present', tree({ 'dist/index.html': html(GOOD_CSP, `${canonical}<script type="module" src="./assets/index-abc.js"></script>`) })).code).toBe(0);
+    for (const bad of ['<link rel="stylesheet" href="https://fonts.example/x.css" />', '<link rel="modulepreload" href="//cdn.example/x.js" />']) {
+      const r = run('csp-present', tree({ 'dist/index.html': html(GOOD_CSP, `${canonical}${bad}`) }));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/points at another origin: <link rel="(stylesheet|modulepreload)"/);
+    }
+  });
 });
 
 describe('no-dev-bypass', () => {
