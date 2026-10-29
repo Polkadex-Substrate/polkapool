@@ -150,7 +150,7 @@ describe('events (explorer tx-status rules)', () => {
     expect(toDispatchErrorInput({ get isModule(): boolean { throw new Error('x'); } }, registry)).toEqual({ kind: 'Other', name: 'Other' });
   });
   test('exact result amounts from SwapExecuted (FR-S6)', () => {
-    expect(readSwapExecuted([ev('assetConversion', 'SwapExecuted', ['who', 'to', c(10n), c(20n), []])])).toEqual({ amountIn: 10n, amountOut: 20n });
+    expect(readSwapExecuted([ev('assetConversion', 'SwapExecuted', ['who', 'to', c(10n), c(20n), []])])).toEqual({ amountIn: 10n, amountOut: 20n, pathFirst: null, pathLast: null });
     expect(readSwapExecuted([ev('assetConversion', 'SwapExecuted', ['who'])])).toBeNull();
     expect(readSwapExecuted([])).toBeNull();
   });

@@ -1,0 +1,194 @@
+// Everything the Swap screen asks of the chain, behind one interface so the
+// screen is tested with a fake (test/ui). Thin: reads, builds and sends; the
+// decisions are in core. One instance per connected client.
+
+import type { PolkadexNetworkConfig } from '../config/networks.ts';
+import type { AssetKindJson } from '../core/encoding/assetKind.ts';
+import type { AssetBalance, NativeBalance } from '../core/amounts/balances.ts';
+import type { TxEvent } from '../core/lifecycle/txMachine.ts';
+import type { Capabilities } from './capabilities.ts';
+import type { ConnState, PolkadexClient } from './client.ts';
+import { apiReader, rawReader, runCrossCheck, type CrossCheckRun, type CrossCheckTimers } from './crossCheck.ts';
+import type { PoolReserves } from '../core/quotes/integrity.ts';
+import { readAssetBalance, readAssetInfo, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
+import { fetchQuote, type QuoteOutcome, type QuoteRequest } from './quotes.ts';
+import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
+import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
+import { buildSwapTx, type SwapPlan } from './swapTx.ts';
+import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
+
+export interface Head { number: number; hash: string }
+
+export interface CallDescription {
+  section: string;
+  method: string;
+  /** SCALE call data, exactly what the wallet is asked to approve (T9). */
+  callHex: string;
+  /** polkadot.js decoded form, shown under Details. */
+  args: unknown;
+}
+
+export interface SendHandlers {
+  emit(e: TxEvent): void;
+  onSentBlock?(n: number): void;
+  onTxHash?(hash: string): void;
+  onIncluded?(info: IncludedInfo): void;
+}
+
+export interface ChainSession {
+  readonly network: PolkadexNetworkConfig;
+  endpoint(): string;
+  state(): ConnState;
+  onState(cb: (s: ConnState) => void): () => void;
+  capabilities(): Capabilities;
+  onRuntimeChange(cb: (spec: number) => void): () => void;
+  subscribeHeads(cb: (h: Head) => void): () => void;
+  /** Start-up self-checks (FR-G4, T7): an empty list means the chain matches the settings. */
+  selfCheck(): Promise<string[]>;
+  /** Pool reserves in pool order [PDEX, USDT] at a head; 'none' when there is no pool. */
+  reserves(at: Head): Promise<PoolReserves | 'none'>;
+  quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome>;
+  crossCheck(): Promise<CrossCheckRun>;
+  balances(address: string): Promise<{ native: NativeBalance; usdt: AssetBalance }>;
+  estimateFee(plan: SwapPlan, address: string): Promise<bigint>;
+  describe(plan: SwapPlan): CallDescription;
+  /** Sends the plan; refuses if its call data differs from what the review showed. */
+  send(plan: SwapPlan, reviewedCallHex: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle;
+  verify(txHash: string, sentBlock: number): Promise<VerifyResult>;
+  close(): Promise<void>;
+}
+
+export interface SessionDeps extends CrossCheckTimers {
+  socket: SocketFactory;
+  now(): number;
+}
+
+export class CallChangedError extends Error {
+  constructor() {
+    super('the call to approve differs from the one reviewed');
+    this.name = 'CallChangedError';
+  }
+}
+
+export function createChainSession(client: PolkadexClient, deps: SessionDeps): ChainSession {
+  const net = client.network;
+  const usdt = net.assets.USDT;
+  const pdexKind: AssetKindJson = net.assets.PDEX.kind;
+  const usdtKind: AssetKindJson | null = usdt ? usdt.kind : null;
+  const headListeners = new Set<(h: Head) => void>();
+  let headUnsub: (() => void) | null = null;
+  let headApi: unknown = null;
+  let raw: RawRpc[] | null = null;
+
+  const subscribeApiHeads = async (): Promise<void> => {
+    const api: any = client.api();
+    if (headApi === api) return;
+    if (headUnsub) { try { headUnsub(); } catch { /* ignore */ } headUnsub = null; }
+    headApi = api;
+    headUnsub = await api.rpc.chain.subscribeNewHeads((header: any) => {
+      const h: Head = { number: Number(header.number.toString()), hash: String(header.hash.toHex()) };
+      for (const cb of headListeners) { try { cb(h); } catch { /* a listener bug must not end the stream (UX rule 7.2e) */ } }
+    });
+  };
+  // A reconnect brings a new api object; the head stream follows it.
+  const offState = client.onState((s) => { if (s === 'connected' && headListeners.size > 0) void subscribeApiHeads().catch(() => {}); });
+
+  // One raw client per independent endpoint; a dead one is replaced on the next round.
+  const independent = (): RawRpc[] => {
+    const open = (u: string): RawRpc => rawRpc(u, { socket: deps.socket, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout });
+    if (raw === null) raw = net.rpc.crossCheck.map(open);
+    raw = raw.map((r) => (r.alive() ? r : (r.close(), open(r.url))));
+    return raw;
+  };
+
+  return {
+    network: net,
+    endpoint: () => client.endpoint(),
+    state: () => client.state(),
+    onState: (cb) => client.onState(cb),
+    capabilities: () => client.capabilities(),
+    onRuntimeChange: (cb) => client.onRuntimeChange((spec) => cb(spec)),
+    subscribeHeads(cb) {
+      headListeners.add(cb);
+      if (headListeners.size === 1) void subscribeApiHeads().catch(() => {});
+      return () => {
+        headListeners.delete(cb);
+        if (headListeners.size === 0 && headUnsub) { try { headUnsub(); } catch { /* ignore */ } headUnsub = null; headApi = null; }
+      };
+    },
+    async selfCheck() {
+      const api: any = client.api();
+      const problems: string[] = [];
+      const chainDecimals = api.registry?.chainDecimals?.[0];
+      if (chainDecimals !== undefined && Number(chainDecimals) !== net.assets.PDEX.decimals) problems.push(`PDEX decimals on chain ${chainDecimals}, configured ${net.assets.PDEX.decimals}`);
+      if (!usdt || !usdtKind || usdt.assetsPalletId === null) { problems.push('USDT not configured'); return problems; }
+      const info = await readAssetInfo(api, usdt.assetsPalletId);
+      if (!info) problems.push(`USDT asset ${usdt.assetsPalletId} does not exist`);
+      else {
+        if (info.decimals !== usdt.decimals) problems.push(`USDT decimals on chain ${info.decimals}, configured ${usdt.decimals}`);
+        if (info.minBalance !== usdt.minBalance) problems.push(`USDT min balance on chain ${info.minBalance}, configured ${usdt.minBalance}`);
+        if (usdt.mustBeSufficient && !info.isSufficient) problems.push('USDT is not sufficient on chain');
+      }
+      if (net.pool.lpTokenId !== null) {
+        const lp = await readPoolLpToken(api, pdexKind, usdtKind);
+        if (lp !== null && lp !== net.pool.lpTokenId) problems.push(`pool share token on chain ${lp}, configured ${net.pool.lpTokenId}`);
+      }
+      return problems;
+    },
+    async reserves(at) {
+      if (!usdtKind) return 'none';
+      const r = await readReserves(client.api(), pdexKind, usdtKind, at.hash);
+      return r === null ? 'none' : [r[0], r[1]];
+    },
+    quote: (req, at) => fetchQuote(client.api(), req, at, { endpoint: client.endpoint(), nowMs: deps.now() }),
+    async crossCheck() {
+      if (!usdtKind || net.genesisHash === null) return { result: 'unavailable', reference: null, agreeing: 0, at: null, excluded: [] };
+      const primary = apiReader(client.api(), client.endpoint(), pdexKind, usdtKind);
+      const others = independent().map((r) => rawReader(r, pdexKind, usdtKind));
+      return runCrossCheck(primary, others, net.genesisHash, deps);
+    },
+    async balances(address) {
+      const api = client.api();
+      const native = await readNativeBalance(api, address);
+      const asset = usdt && usdt.assetsPalletId !== null ? await readAssetBalance(api, usdt.assetsPalletId, address) : { balance: 0n, status: 'none' as const };
+      return { native, usdt: asset };
+    },
+    async estimateFee(plan, address) {
+      const info = await buildSwapTx(client.api(), plan).paymentInfo(address);
+      return BigInt(info.partialFee.toString());
+    },
+    describe(plan) {
+      const tx = buildSwapTx(client.api(), plan);
+      return { section: String(tx.method.section), method: String(tx.method.method), callHex: String(tx.method.toHex()), args: tx.method.toHuman() };
+    },
+    send(plan, reviewedCallHex, account, h) {
+      const api: any = client.api();
+      const tx = buildSwapTx(api, plan);
+      if (String(tx.method.toHex()) !== reviewedCallHex) throw new CallChangedError();
+      return submit(tx, account, api.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+        currentHead: async () => Number((await api.rpc.chain.getHeader()).number.toString()),
+        subscribeHeads: async (cb) => api.rpc.chain.subscribeNewHeads((header: any) => cb(Number(header.number.toString()))),
+        ...(h.onSentBlock ? { onSentBlock: h.onSentBlock } : {}),
+        ...(h.onTxHash ? { onTxHash: h.onTxHash } : {}),
+        ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
+      });
+    },
+    verify: (txHash, sentBlock) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry),
+    async close() {
+      offState();
+      if (headUnsub) { try { headUnsub(); } catch { /* ignore */ } }
+      for (const r of raw ?? []) r.close();
+      await client.close();
+    },
+  };
+}
+
+/** Browser defaults for the session (natives wrapped, never called with a foreign `this`). */
+export function browserSessionDeps(): SessionDeps {
+  return {
+    socket: (url) => new WebSocket(url) as unknown as ReturnType<SocketFactory>,
+    setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
+    now: () => Date.now(),
+  };
+}

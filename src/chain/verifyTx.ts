@@ -1,0 +1,73 @@
+// On-chain check of one swap by its transaction hash (PRD FR-H2, LLD 3.9
+// reload rule). With no history indexer configured, the blocks from the one
+// read just before sending up to sentBlock + mortality are scanned once (at
+// most mortality + 2 block reads): the extrinsic is found by hash, its events are read
+// by ApplyExtrinsic(index) only (never "any SwapExecuted in the block"), and
+// the outcome is decided by the same rules as live tracking.
+
+import { outcomeFromEvents, readFeePaid, readSwapExecuted, type EventRecordLike, type SwapExecuted } from './events.ts';
+import type { TxOutcome } from '../core/lifecycle/txMachine.ts';
+
+export interface BlockSource {
+  bestNumber(): Promise<number>;
+  finalizedNumber(): Promise<number>;
+  blockHash(n: number): Promise<string | null>;
+  /** Hex hashes of the block's extrinsics, in order. */
+  extrinsicHashes(blockHash: string): Promise<string[]>;
+  /** Every event of the block, with its phase index (null for non-ApplyExtrinsic phases). */
+  events(blockHash: string): Promise<Array<{ index: number | null; record: EventRecordLike }>>;
+}
+
+export type VerifyResult =
+  | { found: true; blockHash: string; blockNumber: number; finalized: boolean; outcome: TxOutcome; swap: SwapExecuted | null; feePaid: bigint | null }
+  | { found: false; eraExpired: boolean; scannedTo: number };
+
+export async function verifyByHash(
+  src: BlockSource, txHash: string, sentBlock: number, mortalityBlocks: number, registry: unknown,
+): Promise<VerifyResult> {
+  const target = txHash.toLowerCase();
+  const best = await src.bestNumber();
+  const finalized = await src.finalizedNumber();
+  const last = Math.min(best, sentBlock + mortalityBlocks + 1);
+  for (let n = sentBlock; n <= last; n++) {
+    const hash = await src.blockHash(n);
+    if (!hash) continue;
+    const hashes = await src.extrinsicHashes(hash);
+    const index = hashes.findIndex((h) => h.toLowerCase() === target);
+    if (index < 0) continue;
+    const all = await src.events(hash);
+    const mine = all.filter((e) => e.index === index).map((e) => e.record);
+    const { outcome } = outcomeFromEvents(mine, registry);
+    const fee = readFeePaid(mine);
+    return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine), feePaid: fee ? fee.fee : null };
+  }
+  return { found: false, eraExpired: best > sentBlock + mortalityBlocks, scannedTo: last };
+}
+
+/** BlockSource over a polkadot.js api (duck-typed so tests use fakes). */
+export function apiBlockSource(api: any): BlockSource {
+  return {
+    bestNumber: async () => Number((await api.rpc.chain.getHeader()).number.toString()),
+    async finalizedNumber() {
+      const h = await api.rpc.chain.getFinalizedHead();
+      return Number((await api.rpc.chain.getHeader(h)).number.toString());
+    },
+    async blockHash(n) {
+      const h = await api.rpc.chain.getBlockHash(n);
+      const hex = String(h.toHex());
+      return /^0x0+$/.test(hex) ? null : hex;
+    },
+    async extrinsicHashes(blockHash) {
+      const signed = await api.rpc.chain.getBlock(blockHash);
+      return signed.block.extrinsics.map((x: any) => String(x.hash.toHex()));
+    },
+    async events(blockHash) {
+      const at = await api.at(blockHash);
+      const records: any[] = Array.from(await at.query.system.events());
+      return records.map((r) => ({
+        index: r.phase && r.phase.isApplyExtrinsic ? Number(r.phase.asApplyExtrinsic.toString()) : null,
+        record: { event: { section: String(r.event.section), method: String(r.event.method), data: r.event.data } },
+      }));
+    },
+  };
+}

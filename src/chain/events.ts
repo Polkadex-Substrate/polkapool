@@ -56,18 +56,67 @@ export function outcomeFromEvents(events: readonly EventRecordLike[], registry: 
   return { outcome: { ok: true } };
 }
 
-export interface SwapExecuted { amountIn: bigint; amountOut: bigint }
+export type KindJson = 'Native' | { WithId: string };
+
+/** NativeOrWithId codec (or plain JSON) to the app's JSON form; null when unreadable. */
+export function assetKindOf(x: any): KindJson | null {
+  try {
+    if (x == null) return null;
+    if (x === 'Native') return 'Native';
+    if (x.isNative === true) return 'Native';
+    if (x.isWithId === true) return { WithId: String(x.asWithId.toString()) };
+    const j = typeof x.toJSON === 'function' ? x.toJSON() : x;
+    if (j === 'Native' || j === 'native') return 'Native';
+    if (j && typeof j === 'object') {
+      if ('native' in j || 'Native' in j) return 'Native';
+      const id = (j as Record<string, unknown>).withId ?? (j as Record<string, unknown>).WithId;
+      if (id !== undefined && /^\d+$/.test(String(id))) return { WithId: String(id) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SwapExecuted {
+  amountIn: bigint;
+  amountOut: bigint;
+  pathFirst: KindJson | null;
+  pathLast: KindJson | null;
+}
 
 /** Exact result amounts from assetConversion.SwapExecuted (FR-S6), never the estimate. */
 export function readSwapExecuted(events: readonly EventRecordLike[]): SwapExecuted | null {
   for (const rec of events) {
     if (rec.event.section !== 'assetConversion' || rec.event.method !== 'SwapExecuted') continue;
-    // SwapExecuted { who, send_to, amount_in, amount_out, path }
-    const d = rec.event.data as readonly { toString(): string }[];
+    // SwapExecuted { who, send_to, amount_in, amount_out, path: Vec<(AssetKind, Balance)> }
+    const d = rec.event.data as readonly any[];
     const amountIn = d[2];
     const amountOut = d[3];
     if (!amountIn || !amountOut) return null;
-    return { amountIn: BigInt(amountIn.toString()), amountOut: BigInt(amountOut.toString()) };
+    let pathFirst: KindJson | null = null;
+    let pathLast: KindJson | null = null;
+    try {
+      const path = d[4];
+      const items: any[] = path ? Array.from(path as Iterable<any>) : [];
+      if (items.length >= 2) {
+        pathFirst = assetKindOf(items[0]?.[0]);
+        pathLast = assetKindOf(items[items.length - 1]?.[0]);
+      }
+    } catch { /* unreadable path: the result says so instead of guessing */ }
+    return { amountIn: BigInt(amountIn.toString()), amountOut: BigInt(amountOut.toString()), pathFirst, pathLast };
+  }
+  return null;
+}
+
+/** The fee actually charged, from transactionPayment.TransactionFeePaid or assetConversionTxPayment.AssetTxFeePaid. */
+export function readFeePaid(events: readonly EventRecordLike[]): { fee: bigint; inAsset: boolean } | null {
+  for (const rec of events) {
+    const s = rec.event.section;
+    const m = rec.event.method;
+    const d = rec.event.data as readonly { toString(): string }[];
+    if (s === 'transactionPayment' && m === 'TransactionFeePaid' && d[1]) return { fee: BigInt(d[1].toString()), inAsset: false };
+    if (s === 'assetConversionTxPayment' && m === 'AssetTxFeePaid' && d[1]) return { fee: BigInt(d[1].toString()), inAsset: true };
   }
   return null;
 }

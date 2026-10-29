@@ -11,7 +11,7 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { backoffMs, endpointOrder } from './failover.ts';
 import { computeCapabilities, surfaceOf, type Capabilities } from './capabilities.ts';
-import { checkAssetFeeExtension } from './txExtensions.ts';
+import { checkAssetFeeExtension, installPolkadotFixes } from './txExtensions.ts';
 
 export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'wrong-network' | 'offline';
 
@@ -271,9 +271,12 @@ export interface CreateApiOptions {
 
 /** Loads @polkadot/api on demand (its own chunk), fixes first, no library auto-reconnect. */
 export async function defaultCreateApi(url: string, opts: CreateApiOptions = {}): Promise<ApiLike> {
-  const [{ ApiPromise, WsProvider }, { TypeRegistry, GenericExtrinsic }, { installPolkadotFixes }] = await Promise.all([
-    import('@polkadot/api'), import('@polkadot/types'), import('./txExtensions.ts'),
-  ]);
+  // One destructured `await import()` per module: that is the form Rollup
+  // tree-shakes, so the unused re-exports of @polkadot/api (its Keyring, with
+  // the well-known development phrase) stay out of the bundle (guard
+  // no-test-signer).
+  const { ApiPromise, WsProvider } = await import('@polkadot/api');
+  const { TypeRegistry, GenericExtrinsic } = await import('@polkadot/types');
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
   // autoConnect 0: this module's failover loop owns rotation, so the library
   // must not dial or redial on its own. openProvider dials explicitly.

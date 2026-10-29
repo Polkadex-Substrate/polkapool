@@ -35,13 +35,27 @@ export function eraExpired(head: number, sentBlock: number, mortalityBlocks: num
   return head > sentBlock + mortalityBlocks;
 }
 
+export interface IncludedInfo {
+  blockHash: string;
+  finalized: boolean;
+  /** Our extrinsic's events only (polkadot.js filters by ApplyExtrinsic index). */
+  events: readonly EventRecordLike[];
+}
+
 export interface SubmitDeps {
   /** Calls back with each new best head number; returns an unsubscribe. */
   subscribeHeads?(cb: (n: number) => void): Promise<() => void>;
   currentHead?(): Promise<number>;
+  /** The head number read just before sending (for the record's re-check window). */
+  onSentBlock?(n: number): void;
+  /** The transaction hash, as soon as the network reports one. */
+  onTxHash?(hash: string): void;
+  /** Each InBlock / Finalized result, so the caller can read SwapExecuted and the fee paid. */
+  onIncluded?(info: IncludedInfo): void;
 }
 
 export interface ResultLike {
+  txHash?: { toHex(): string };
   status: { type: string; isInBlock?: boolean; isFinalized?: boolean; asInBlock?: { toHex(): string }; asFinalized?: { toHex(): string } };
   events: readonly EventRecordLike[];
 }
@@ -77,7 +91,8 @@ export function submit(
   emit: (e: TxEvent) => void,
   deps: SubmitDeps = {},
 ): SubmitHandle {
-  const { subscribeHeads, currentHead } = deps;
+  const { subscribeHeads, currentHead, onSentBlock, onTxHash, onIncluded } = deps;
+  let hashReported = false;
   let unsubTx: (() => void) | null = null;
   let unsubHeads: (() => void) | null = null;
   let finished = false;
@@ -93,11 +108,17 @@ export function submit(
   emit({ type: 'openWallet' });
   const done = (async () => {
     try {
-      if (currentHead) sentBlock = await currentHead();
+      if (currentHead) { sentBlock = await currentHead(); onSentBlock?.(sentBlock); }
       unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o), (r) => {
         if (finished) return;
+        if (!hashReported && r.txHash && onTxHash) {
+          try { onTxHash(r.txHash.toHex()); hashReported = true; } catch { /* ignore */ }
+        }
         for (const e of eventsForResult(r, registry)) {
-          if (e.type === 'inBlock' || e.type === 'finalized') included = true;
+          if (e.type === 'inBlock' || e.type === 'finalized') {
+            included = true;
+            try { onIncluded?.({ blockHash: e.blockHash, finalized: e.type === 'finalized', events: r.events }); } catch { /* a reader bug must not stop tracking */ }
+          }
           // A retraction takes the transaction out of its block; it may land
           // nowhere, so the era check must be able to fire again.
           if (e.type === 'pool' && e.status === 'Retracted') included = false;
