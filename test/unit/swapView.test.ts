@@ -60,6 +60,26 @@ describe('swapCta: the primary button', () => {
   test('wallet state outranks amount and issues: a disconnected user is never told about balances', () => {
     expect(swapCta({ ...ready, wallet: 'disconnected', hasAccount: false, issues: [block('notEnough', { asset: { text: 'PDEX' } })] }).key).toBe('swap.cta.connect');
   });
+  test('environment blocks come before the wallet phase: never an enabled "Connect wallet" when swapping is impossible', () => {
+    const phases: Array<Pick<CtaInput, 'wallet' | 'hasAccount'>> = [
+      { wallet: 'none', hasAccount: false }, { wallet: 'loading', hasAccount: false },
+      { wallet: 'disconnected', hasAccount: false }, { wallet: 'connected', hasAccount: false },
+      { wallet: 'connected', hasAccount: true },
+    ];
+    for (const code of ['config', 'approvalsOff', 'capability', 'status', 'noPool'] as const) {
+      for (const p of phases) {
+        for (const text of ['', '10']) {
+          expect(swapCta({ ...ready, ...p, text, issues: [block(code)] }), `${code} ${p.wallet} ${p.hasAccount} "${text}"`)
+            .toMatchObject({ key: 'swap.review', action: 'none', disabled: true });
+        }
+      }
+    }
+  });
+  test('an idle connection state is not an environment block: the wallet steps still run', () => {
+    for (const code of ['connecting', 'offline', 'wrongNetwork', 'poolUnknown'] as const) {
+      expect(swapCta({ ...ready, wallet: 'disconnected', hasAccount: false, issues: [idle(code)] })).toMatchObject({ key: 'swap.cta.connect', disabled: false });
+    }
+  });
   test('every label exists in the copy file, and the labels the brief names read as named', () => {
     const keys = ['swap.cta.getWallet', 'swap.cta.connect', 'swap.cta.enterAmount', 'swap.cta.insufficient', 'swap.cta.impactHigh', 'swap.review'] as const;
     for (const k of keys) expect(COPY[k]).toBeTruthy();

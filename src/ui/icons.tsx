@@ -21,7 +21,7 @@ export function BrandMark({ className }: P) {
   );
 }
 
-/** Token marks: initials drawn as paths, so no text lives in a component. */
+/** Token marks: initials drawn as paths, so no text lives in a component. Neutral, never a third party's logo. */
 export function TokenIcon({ asset, size = 28, className }: P & { asset: SwapAsset; size?: number }) {
   if (asset === 'PDEX') {
     return (
@@ -31,11 +31,12 @@ export function TokenIcon({ asset, size = 28, className }: P & { asset: SwapAsse
       </svg>
     );
   }
+  // A plain "T" on a neutral disc: drawn here, and deliberately not a copy or
+  // an approximation of the issuer's logo.
   return (
     <svg className={className} viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
-      <circle cx="16" cy="16" r="16" fill="#139A72" />
+      <circle cx="16" cy="16" r="16" fill="#475569" />
       <path d="M10 10h12M16 10v13" fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M11 15.2c3.2 1.1 6.8 1.1 10 0" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

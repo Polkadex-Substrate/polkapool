@@ -24,7 +24,7 @@ const ev = (section: string, method: string, data: unknown[] = []) => ({ event: 
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typeof memoryStorage>; now?: number } = {}) {
+function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typeof memoryStorage>; now?: number; pathGateway?: boolean } = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {}); // the dev-only status bypass says so once
   const f = fakeSession();
   const timers = manualTimers();
@@ -43,7 +43,7 @@ function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typ
     now: () => o.now ?? 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.2.0', commit: 'abc1234', network: 'polkadex-testnet' };
-  const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: [o.path ?? '/'] });
+  const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: o.pathGateway ?? false, configOk: true, factories }), { initialEntries: [o.path ?? '/'] });
   const view = render(<RouterProvider router={router} />);
   return { f, timers, storage, router, view };
 }
@@ -172,6 +172,33 @@ describe('Swap screen', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(m.f.sent).toHaveLength(0);
+  });
+
+  test('review dialog: Shift+Tab from the first tabbable element wraps to the last, and the heading is not a tab stop', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '10');
+    await settle(m.timers);
+    await user.click(screen.getByRole('button', { name: COPY['swap.review'] }));
+    const dialog = screen.getByRole('dialog');
+    const tabbable = Array.from(dialog.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+    ));
+    const first = tabbable[0]!;
+    const last = tabbable[tabbable.length - 1]!;
+    expect(first.getAttribute('aria-label')).toBe(COPY['wallet.close']); // not the tabindex=-1 heading
+    first.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(last);
+    await user.tab();
+    expect(document.activeElement).toBe(first);
+    // From the heading that holds initial focus, Shift+Tab also stays inside.
+    (document.getElementById('review-title') as HTMLElement).focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(last);
   });
 
   test('Max fills the amount with every digit; flip switches the direction', async () => {
@@ -316,6 +343,59 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await user.type(p2.getByLabelText(COPY['swap.protection.customLabel']), '6');
     expect(p2.getByText(COPY['protection.invalid'])).toBeTruthy();
     expect((cta(COPY['swap.review']) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('settings: typing several characters into the custom field keeps focus and value', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '100');
+    await settle(m.timers);
+    await user.click(screen.getByRole('button', { name: COPY['swap.settings'] }));
+    const panel = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
+    await user.click(panel.getByRole('radio', { name: COPY['swap.protection.custom'] }));
+    const custom = panel.getByLabelText(COPY['swap.protection.customLabel']) as HTMLInputElement;
+    await user.click(custom);
+    await user.keyboard('2.5');
+    expect(document.activeElement).toBe(custom);
+    expect(custom.value).toBe('2.5');
+  });
+
+  test('settings: a quote refresh while the popover is open does not move focus', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '100');
+    await settle(m.timers);
+    await user.click(screen.getByRole('button', { name: COPY['swap.settings'] }));
+    const panel = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
+    await user.click(panel.getByRole('radio', { name: COPY['swap.protection.custom'] }));
+    const custom = panel.getByLabelText(COPY['swap.protection.customLabel']) as HTMLInputElement;
+    await user.click(custom);
+    expect(document.activeElement).toBe(custom);
+    // New blocks arrive and the quote is read again; the controller emits.
+    for (const n of [11, 12]) {
+      await act(async () => { m.f.emitHead(n); await flush(); });
+      await settle(m.timers);
+    }
+    expect(screen.getByRole('group', { name: COPY['swap.settingsTitle'] })).toBeTruthy();
+    expect(document.activeElement).toBe(custom);
+  });
+
+  test('approvals off (shared path gateway): the button never offers "Connect wallet"', async () => {
+    const user = userEvent.setup();
+    mount({ pathGateway: true });
+    await settle();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: COPY['swap.cta.getWallet'] })).toBeNull();
+    const b = within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.review'] }) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    await user.click(b);
+    expect(screen.queryByRole('group', { name: COPY['wallet.chooseWallet'] })).toBeNull();
   });
 
   test('tracker: four steps with the current one marked, and on testnet the network record with a copy button', async () => {

@@ -56,8 +56,16 @@ function shortAsset(issue: PreflightIssue): SwapAsset | null {
   return v && 'text' in v && (v.text === 'PDEX' || v.text === 'USDT') ? v.text : null;
 }
 
+/** Blocks that come from the environment, not from the wallet or the amount. */
+const ENVIRONMENT_BLOCKS: ReadonlySet<PreflightIssue['code']> = new Set(['config', 'approvalsOff', 'capability', 'status', 'noPool']);
+
 /** The primary button of the Swap card. */
 export function swapCta(i: CtaInput): Cta {
+  // The environment first: when swapping cannot happen here (settings, shared
+  // gateway, no swap capability, status gate, no pool) no wallet step can fix
+  // it, so the button is never an enabled "Connect wallet". The reason is on
+  // screen beside it.
+  if (i.issues.some((x) => x.severity === 'block' && ENVIRONMENT_BLOCKS.has(x.code))) return cta('swap.review', 'none', true);
   if (i.wallet === 'none') return cta('swap.cta.getWallet', 'getWallet', false);
   if (i.wallet !== 'connected' || !i.hasAccount) return cta('swap.cta.connect', 'connect', false);
   if (i.text.trim() === '') return cta('swap.cta.enterAmount', 'focusAmount', false);

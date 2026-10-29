@@ -14,6 +14,8 @@ import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../.
  * decoded call and its exact call data. A modal dialog: focus moves into it,
  * Escape closes it.
  */
+const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
 export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: SwapSnapshot; c: SwapController; account: PolkadexAccount | null }) {
   const r = s.review;
   const first = useRef<HTMLHeadingElement>(null);
@@ -24,13 +26,15 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { c.cancelReview(); return; }
       if (e.key !== 'Tab' || !box.current) return;
-      const items = Array.from(box.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), summary, [tabindex="-1"]'));
+      // Tab stops only: [tabindex="-1"] (the heading that takes initial focus) is not one.
+      const items = Array.from(box.current.querySelectorAll<HTMLElement>(TABBABLE));
       if (items.length === 0) return;
       const firstItem = items[0] as HTMLElement;
       const lastItem = items[items.length - 1] as HTMLElement;
-      if (e.shiftKey && document.activeElement === firstItem) { e.preventDefault(); lastItem.focus(); }
-      else if (!e.shiftKey && document.activeElement === lastItem) { e.preventDefault(); firstItem.focus(); }
-      else if (!box.current.contains(document.activeElement)) { e.preventDefault(); firstItem.focus(); }
+      const active = document.activeElement;
+      const onStop = active instanceof HTMLElement && items.includes(active);
+      if (e.shiftKey && (active === firstItem || !onStop)) { e.preventDefault(); lastItem.focus(); }
+      else if (!e.shiftKey && (active === lastItem || !onStop)) { e.preventDefault(); firstItem.focus(); }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

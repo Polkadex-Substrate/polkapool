@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
@@ -43,6 +43,7 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
   const [settingsOpen, setSettingsOpen] = useState(false);
   const gear = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   return (
     <section className="card swap-card" aria-labelledby="swap-title">
       <div className="card-head">
@@ -56,7 +57,7 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
               <GearIcon />
             </button>
             {settingsOpen && (
-              <SettingsPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={() => setSettingsOpen(false)} />
+              <SettingsPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />
             )}
           </div>
         )}
@@ -76,9 +77,13 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
   const titleId = useId();
   const net = svc.net;
   const presets = net.limits.protectionPresetsBps;
+  // Initial focus goes to the checked option once, when the popover opens. It
+  // must not depend on anything that changes while open: every keystroke in the
+  // custom field and every quote refresh re-renders this component.
   useEffect(() => {
-    const checked = box.current?.querySelector<HTMLElement>('input[type="radio"]:checked');
-    checked?.focus();
+    box.current?.querySelector<HTMLElement>('input[type="radio"]:checked')?.focus();
+  }, []);
+  useEffect(() => {
     const close = (): void => { onClose(); trigger.current?.focus(); };
     const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') close(); };
     const onDown = (e: PointerEvent): void => {
@@ -228,7 +233,7 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
           {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
         {cta.key === 'swap.cta.impactHigh' && <p className="muted small center">{t('swap.cta.impactHighHint')}</p>}
-        {phase === 'none' && (
+        {phase === 'none' && cta.action === 'getWallet' && (
           <div className="muted small center">
             <p>{t('wallet.none')}</p>
             <p>{t('wallet.get')}</p>
