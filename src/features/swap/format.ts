@@ -44,8 +44,8 @@ export function shortAddress(a: string): string {
   return a.length > 12 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a;
 }
 
-/** A pre-flight issue as its two lines of copy, variables filled. */
-export function issueText(net: Readonly<PolkadexNetworkConfig>, issue: PreflightIssue): { main: string; second: string | null } {
+/** A pre-flight issue (swap or pool) as its two lines of copy, variables filled. */
+export function issueText(net: Readonly<PolkadexNetworkConfig>, issue: Pick<PreflightIssue, 'copyKey' | 'secondKey' | 'vars'>): { main: string; second: string | null } {
   const vars = varsText(net, issue.vars);
   return { main: tKey(issue.copyKey, vars), second: issue.secondKey ? tKey(issue.secondKey, vars) : null };
 }

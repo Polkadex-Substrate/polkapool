@@ -531,6 +531,23 @@ pre.call {
 .record-label { color: var(--text-2); }
 .record-hash { flex: 1 1 200px; min-width: 0; font-size: 12px; word-break: break-all; color: var(--text); }
 
+/* ---- Pool ---------------------------------------------------------------- */
+
+.pool-card { max-width: 480px; }
+.pool-subtitle { margin: -8px 0 12px; }
+.pool-stats { padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); }
+.section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.pool-position { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); }
+.pool-position .kv { margin-bottom: 0; }
+.pool-forms { display: grid; gap: 12px; }
+.pool-tabs { margin-bottom: 2px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pool-percents { margin: 6px 0 4px; }
+.pool-line { margin-top: 8px; }
+.pool-notes { margin-top: 10px; display: grid; gap: 6px; }
+.pool-notes strong { color: var(--text); }
+.pool-out { margin-top: 10px; }
+.kv dd.updating { color: var(--text-2); }
+
 /* ---- Pages --------------------------------------------------------------- */
 
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 28px 8px 12px; }

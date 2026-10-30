@@ -7,6 +7,8 @@ import { txStep } from '../../core/lifecycle/txMachine.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, shortAddress, symbolOf } from '../swap/format.ts';
+import { poolResult } from '../../core/pool/plan.ts';
+import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
 
@@ -17,7 +19,8 @@ const noSub = (): (() => void) => () => {};
 const empty: ActivityRecord[] = [];
 
 /**
- * Activity v1 (PRD FR-H1 to FR-H4, J6): swaps started from this browser,
+ * Activity v1 (PRD FR-H1 to FR-H4, J6): swaps and pool deposits and
+ * withdrawals started from this browser,
  * newest first, each with a status that survives a reload, a support code and
  * "Copy details". Status comes from the network by transaction hash, never
  * from a server of ours: records still in progress are re-checked once when
@@ -139,7 +142,11 @@ async function recheck(svc: AppServicesValue, r: ActivityRecord): Promise<'found
     const base = state0.name === 'signing' ? { name: 'broadcast' as const } : state0;
     const next = txStep(base, ev);
     const amounts = { ...r.amounts };
-    if (v.found && v.swap) { amounts.inActual = v.swap.amountIn.toString(); amounts.outActual = v.swap.amountOut.toString(); }
+    if (v.found && v.swap && r.kind === 'swap') { amounts.inActual = v.swap.amountIn.toString(); amounts.outActual = v.swap.amountOut.toString(); }
+    if (v.found && v.liquidity && r.kind !== 'swap') {
+      const res = poolResult({ kind: r.kind === 'poolAdd' ? 'add' : 'remove', pair: [svc.net.assets.PDEX.kind, svc.net.assets.USDT?.kind ?? 'Native'], lpTokenId: svc.net.pool.lpTokenId }, v.liquidity);
+      if (res.kind === 'amounts') { amounts.pdexActual = res.pdex.toString(); amounts.usdtActual = res.usdt.toString(); amounts.sharesActual = res.shares.toString(); }
+    }
     if (v.found && v.feePaid !== null) amounts.feePaid = v.feePaid.toString();
     const { note: _was, ...legRest } = leg;
     const legNext = { ...legRest, state: next.name, ...(next.note ? { note: next.note } : {}), ...(v.found ? { blockHash: v.blockHash, blockNumber: v.blockNumber } : {}),
@@ -158,11 +165,8 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
   const leg0 = r.legs[0];
   const line = txLine({ name: r.state, ...(leg0.note ? { note: leg0.note } : {}), ...(leg0.error ? { failure: { code: leg0.error.code } } : {}) }, false);
   const amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up'): string | null => (r.amounts[k] ? amountText(net, BigInt(r.amounts[k] as string), asset, round) : null);
-  const paid = amt('inActual', r.pair.from, 'up');
-  const received = amt('outActual', r.pair.to, 'down');
-  const planned = r.pair.kind === 'exactIn'
-    ? t('activity.plannedIn', { pay: amt('in', r.pair.from, 'up') ?? t('value.unknown'), min: amt('outMin', r.pair.to, 'down') ?? t('value.unknown') })
-    : t('activity.plannedOut', { receive: amt('out', r.pair.to, 'down') ?? t('value.unknown'), max: amt('inMax', r.pair.from, 'up') ?? t('value.unknown') });
+  const lineKey = r.kind !== 'swap' && line.copyKey === 'tx.checkWallet' ? 'pool.tx.checkWallet' : line.copyKey;
+  const { title, summary, from, to } = describeRecord(svc, r, amt);
   const details = detailLines(r).map(([k, v]) => `${hasCopy(k) ? tKey(k) : k}: ${v}`).join('\n');
   const onCopy = async (): Promise<void> => {
     try { await navigator.clipboard.writeText(details); setCopied('ok'); } catch { setCopied('shown'); }
@@ -176,13 +180,13 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
     <li className="activity-item">
       <div className="activity-head">
         <span className="pair-icons" aria-hidden="true">
-          <TokenIcon asset={r.pair.from} size={24} />
-          <TokenIcon asset={r.pair.to} size={24} className="pair-second" />
+          <TokenIcon asset={from} size={24} />
+          <TokenIcon asset={to} size={24} className="pair-second" />
         </span>
-        <span className="activity-title">{t('activity.swapLine', { from: symbolOf(net, r.pair.from), to: symbolOf(net, r.pair.to) })}</span>
-        <span className={`badge-tone tone-${line.tone}`}>{tKey(line.copyKey, { fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, r.pair.from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
+        <span className="activity-title">{title}</span>
+        <span className={`badge-tone tone-${line.tone}`}>{tKey(lineKey, { fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
       </div>
-      <p className="activity-amounts">{paid && received ? t('activity.actual', { paid, received }) : planned}</p>
+      <p className="activity-amounts">{summary}</p>
       <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
       <div className="row">
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void onCopy(); }}>{t('activity.copy')}</button>
@@ -200,4 +204,42 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
       </div>
     </li>
   );
+}
+
+type Amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up') => string | null;
+
+/** The title, the amounts line and the two token marks of one record. */
+function describeRecord(svc: AppServicesValue, r: ActivityRecord, amt: Amt): { title: string; summary: string; from: 'PDEX' | 'USDT'; to: 'PDEX' | 'USDT' } {
+  const net = svc.net;
+  const unknown = t('value.unknown');
+  if (r.kind === 'swap' && r.pair) {
+    const p = r.pair;
+    const paid = amt('inActual', p.from, 'up');
+    const received = amt('outActual', p.to, 'down');
+    const planned = p.kind === 'exactIn'
+      ? t('activity.plannedIn', { pay: amt('in', p.from, 'up') ?? unknown, min: amt('outMin', p.to, 'down') ?? unknown })
+      : t('activity.plannedOut', { receive: amt('out', p.to, 'down') ?? unknown, max: amt('inMax', p.from, 'up') ?? unknown });
+    return {
+      title: t('activity.swapLine', { from: symbolOf(net, p.from), to: symbolOf(net, p.to) }),
+      summary: paid && received ? t('activity.actual', { paid, received }) : planned,
+      from: p.from, to: p.to,
+    };
+  }
+  const shares = (k: string): string | null => (r.amounts[k] ? sharesOf(BigInt(r.amounts[k] as string)) : null);
+  const add = r.kind === 'poolAdd';
+  const pdexA = amt('pdexActual', 'PDEX', add ? 'up' : 'down');
+  const usdtA = amt('usdtActual', 'USDT', add ? 'up' : 'down');
+  const sharesA = shares('sharesActual');
+  const actual = pdexA && usdtA && sharesA;
+  let summary: string;
+  if (add) {
+    summary = actual
+      ? t('activity.poolAddActual', { pdex: pdexA, usdt: usdtA, shares: sharesA })
+      : t('activity.poolAddPlanned', { pdex: amt('pdex', 'PDEX', 'up') ?? unknown, usdt: amt('usdt', 'USDT', 'up') ?? unknown });
+  } else {
+    summary = actual
+      ? t('activity.poolRemoveActual', { pdex: pdexA, usdt: usdtA, shares: sharesA })
+      : t('activity.poolRemovePlanned', { shares: shares('shares') ?? unknown, pdex: amt('pdexMin', 'PDEX', 'down') ?? unknown, usdt: amt('usdtMin', 'USDT', 'down') ?? unknown });
+  }
+  return { title: t(add ? 'activity.poolAddLine' : 'activity.poolRemoveLine'), summary, from: 'PDEX', to: 'USDT' };
 }

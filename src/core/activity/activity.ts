@@ -1,4 +1,5 @@
-// Activity v1: the local record of swaps started from this browser (PRD
+// Activity v1: the local record of swaps and pool deposits and withdrawals
+// started from this browser (PRD
 // FR-H1, FR-H2, FR-H4; LLD 3.9 persistence). Import-free: storage is passed
 // in, and every read and write is wrapped (Safari private mode and a full
 // quota throw), so a storage failure never stops a swap.
@@ -15,9 +16,13 @@ export const ACTIVITY_CAP = 500;
 
 export type ActivityNetwork = 'polkadex' | 'polkadex-testnet';
 
+/** What a record is: a swap, or a deposit into / withdrawal from the PDEX/USDT pool (M3). */
+export type ActivityKind = 'swap' | 'poolAdd' | 'poolRemove';
+const KINDS: readonly string[] = ['swap', 'poolAdd', 'poolRemove'];
+
 export interface ActivityLeg {
   chain: 'polkadex';
-  kind: 'swap';
+  kind: ActivityKind;
   txHash?: string;
   blockHash?: string;
   blockNumber?: number;
@@ -33,14 +38,19 @@ export interface ActivityRecord {
   id: string;
   network: ActivityNetwork;
   account: string;
-  kind: 'swap';
+  kind: ActivityKind;
   createdMs: number;
   updatedMs: number;
   state: TxStateName;
   legs: [ActivityLeg];
-  /** Decimal strings of base units: in, out, outMin, inMax, outActual, inActual, fee. */
+  /**
+   * Decimal strings of base units. Swap: in, out, outMin, inMax, outActual,
+   * inActual, fee, feePaid. Pool: pdex, usdt, pdexMin, usdtMin, shares (the
+   * shares expected or withdrawn), pdexActual, usdtActual, sharesActual, fee, feePaid.
+   */
   amounts: Record<string, string>;
-  pair: { from: 'PDEX' | 'USDT'; to: 'PDEX' | 'USDT'; kind: 'exactIn' | 'exactOut' };
+  /** Swaps only; a pool record has none. */
+  pair?: { from: 'PDEX' | 'USDT'; to: 'PDEX' | 'USDT'; kind: 'exactIn' | 'exactOut' };
   appCommit: string;
   supportCode: string;
 }
@@ -73,8 +83,8 @@ export function supportCodeOf(txHash: string | undefined, id: string): string {
 function validLeg(l: unknown): ActivityLeg | null {
   if (!l || typeof l !== 'object') return null;
   const o = l as Record<string, unknown>;
-  if (o.chain !== 'polkadex' || o.kind !== 'swap' || typeof o.state !== 'string' || !STATES.includes(o.state)) return null;
-  const leg: ActivityLeg = { chain: 'polkadex', kind: 'swap', state: o.state as TxStateName };
+  if (o.chain !== 'polkadex' || typeof o.kind !== 'string' || !KINDS.includes(o.kind) || typeof o.state !== 'string' || !STATES.includes(o.state)) return null;
+  const leg: ActivityLeg = { chain: 'polkadex', kind: o.kind as ActivityKind, state: o.state as TxStateName };
   if (o.txHash !== undefined) { if (typeof o.txHash !== 'string' || !HASH.test(o.txHash)) return null; leg.txHash = o.txHash; }
   if (o.blockHash !== undefined) { if (typeof o.blockHash !== 'string' || !HASH.test(o.blockHash)) return null; leg.blockHash = o.blockHash; }
   if (o.blockNumber !== undefined) { if (!isCount(o.blockNumber)) return null; leg.blockNumber = o.blockNumber; }
@@ -95,24 +105,31 @@ export function validRecord(x: unknown): ActivityRecord | null {
   if (o.v !== 1 || typeof o.id !== 'string' || !ID.test(o.id)) return null;
   if (o.network !== 'polkadex' && o.network !== 'polkadex-testnet') return null;
   if (typeof o.account !== 'string' || o.account.length < 40 || o.account.length > 60) return null;
-  if (o.kind !== 'swap' || !isCount(o.createdMs) || !isCount(o.updatedMs)) return null;
+  if (typeof o.kind !== 'string' || !KINDS.includes(o.kind) || !isCount(o.createdMs) || !isCount(o.updatedMs)) return null;
+  const kind = o.kind as ActivityKind;
   if (typeof o.state !== 'string' || !STATES.includes(o.state)) return null;
   if (!Array.isArray(o.legs) || o.legs.length !== 1) return null;
   const leg = validLeg(o.legs[0]);
-  if (!leg) return null;
+  if (!leg || leg.kind !== kind) return null;
   if (!o.amounts || typeof o.amounts !== 'object' || Array.isArray(o.amounts)) return null;
   const amounts: Record<string, string> = {};
   for (const [k, v] of Object.entries(o.amounts as Record<string, unknown>)) {
     if (!/^[a-zA-Z]{1,16}$/.test(k) || typeof v !== 'string' || !DEC.test(v)) return null;
     amounts[k] = v;
   }
-  const p = o.pair as Record<string, unknown> | undefined;
-  if (!p || !isAsset(p.from) || !isAsset(p.to) || p.from === p.to || (p.kind !== 'exactIn' && p.kind !== 'exactOut')) return null;
+  let pair: ActivityRecord['pair'];
+  if (kind === 'swap') {
+    const p = o.pair as Record<string, unknown> | undefined;
+    if (!p || !isAsset(p.from) || !isAsset(p.to) || p.from === p.to || (p.kind !== 'exactIn' && p.kind !== 'exactOut')) return null;
+    pair = { from: p.from, to: p.to, kind: p.kind };
+  } else if (o.pair !== undefined) {
+    return null; // a pool record names no swap direction
+  }
   if (typeof o.appCommit !== 'string' || o.appCommit.length > 40) return null;
   if (typeof o.supportCode !== 'string' || !/^0x[0-9a-fA-F]{8}$/.test(o.supportCode)) return null;
   return {
-    v: 1, id: o.id, network: o.network, account: o.account, kind: 'swap', createdMs: o.createdMs, updatedMs: o.updatedMs,
-    state: o.state as TxStateName, legs: [leg], amounts, pair: { from: p.from, to: p.to, kind: p.kind }, appCommit: o.appCommit, supportCode: o.supportCode,
+    v: 1, id: o.id, network: o.network, account: o.account, kind, createdMs: o.createdMs, updatedMs: o.updatedMs,
+    state: o.state as TxStateName, legs: [leg], amounts, ...(pair ? { pair } : {}), appCommit: o.appCommit, supportCode: o.supportCode,
   };
 }
 
@@ -231,6 +248,7 @@ export function detailLines(r: ActivityRecord): Array<[string, string]> {
   const leg = r.legs[0];
   const lines: Array<[string, string]> = [
     ['details.network', r.network],
+    ['details.kind', r.kind],
     ['details.account', r.account],
     ['details.supportCode', r.supportCode],
     ['details.state', r.state],

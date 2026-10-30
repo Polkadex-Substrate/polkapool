@@ -13,6 +13,7 @@ import { backoffMs } from '../chain/failover.ts';
 import { ActivityStore } from '../features/activity/store.ts';
 import { WalletController } from '../wallets/walletController.ts';
 import { SwapController } from '../features/swap/controller.ts';
+import { PoolController } from '../features/pool/controller.ts';
 import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { AppServiceFactories } from './factories.ts';
@@ -32,6 +33,8 @@ export interface AppServicesValue {
   wallet: WalletController | null;
   /** One swap controller per connection, kept across page changes so a swap in flight stays on screen. */
   swap: SwapController | null;
+  /** One pool controller per connection, kept across page changes like the swap's. */
+  pool: PoolController | null;
   activity: ActivityStore;
   factories: AppServiceFactories;
   statusAllows(): boolean;
@@ -124,20 +127,37 @@ export function AppServicesProvider(props: {
     swap.start();
     return () => swap.stop();
   }, [swap]);
+  // New deposits ask the status file ('poolAdd'); withdrawals never do (PRD Appendix A).
+  const statusAllowsAdd = useCallback(
+    () => statusGate('poolAdd', currentStatusState(net), Math.floor(factories.now() / 1000), net),
+    [net, factories],
+  );
+  const pool = useMemo(() => (session && hash ? new PoolController({
+    session, net, configOk, approvalsAllowed, statusAllowsAdd, activity,
+    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, randomId: factories.randomId, appCommit, hash,
+    startActive: false, // the Pool page shows it while mounted
+  }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllowsAdd, activity, factories, appCommit]);
+  useEffect(() => {
+    if (!pool) return undefined;
+    pool.start();
+    return () => pool.stop();
+  }, [pool]);
   // The connected account follows the wallet; the controller closes an open review when it changes.
   useEffect(() => {
     if (!swap || !wallet) return undefined;
     const sync = (): void => {
       const sel = wallet.getSnapshot().selected;
-      swap.setAccount(sel ? { address: sel.address, signer: sel.signer } : null);
+      const a = sel ? { address: sel.address, signer: sel.signer } : null;
+      swap.setAccount(a);
+      pool?.setAccount(a);
     };
     sync();
     return wallet.subscribe(sync);
-  }, [swap, wallet]);
+  }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, activity, factories, statusAllows,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, activity, factories, statusAllows]);
+    net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, pool, activity, factories, statusAllows,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, pool, activity, factories, statusAllows]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

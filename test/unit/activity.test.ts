@@ -176,3 +176,45 @@ describe('per account and copy details (FR-H4)', () => {
     expect(detailLines(rec({ legs: [{ chain: 'polkadex', kind: 'swap', state: 'signing' }] })).some(([k]) => k === 'details.txHash')).toBe(false);
   });
 });
+
+describe('pool records (M3)', () => {
+  const pool = (kind: 'poolAdd' | 'poolRemove', o: Partial<ActivityRecord> = {}): ActivityRecord => {
+    const { pair: _p, ...base } = rec();
+    void _p;
+    return {
+      ...base, kind, legs: [{ chain: 'polkadex', kind, state: 'finalized', txHash: HASH, sentBlock: 100 }],
+      amounts: { pdex: '55804710573197', usdt: '9999999', pdexMin: '55525687020332', usdtMin: '9950000', shares: '23622779938', sharesActual: '23622779938' },
+      ...o,
+    };
+  };
+  test('a deposit and a withdrawal survive a JSON round trip, with no swap direction', () => {
+    for (const k of ['poolAdd', 'poolRemove'] as const) {
+      const r = pool(k);
+      expect(validRecord(JSON.parse(JSON.stringify(r)))).toEqual(r);
+      expect('pair' in (validRecord(JSON.parse(JSON.stringify(r))) as object)).toBe(false);
+    }
+  });
+  test('refused: a pool record with a swap direction, a swap without one, a leg of another kind, an unknown kind', () => {
+    expect(validRecord({ ...pool('poolAdd'), pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' } })).toBeNull();
+    const { pair: _p, ...swapNoPair } = rec();
+    void _p;
+    expect(validRecord(swapNoPair)).toBeNull();
+    expect(validRecord({ ...pool('poolAdd'), legs: [{ chain: 'polkadex', kind: 'poolRemove', state: 'finalized' }] })).toBeNull();
+    expect(validRecord({ ...pool('poolAdd'), legs: [{ chain: 'polkadex', kind: 'move', state: 'finalized' }] })).toBeNull();
+    expect(validRecord({ ...pool('poolAdd'), kind: 'poolMove' })).toBeNull();
+    expect(validRecord({ ...rec(), legs: [{ ...rec().legs[0], kind: 'poolAdd' }] })).toBeNull();
+  });
+  test('details name the kind; pool amounts are listed like any other', () => {
+    const lines = detailLines(pool('poolRemove'));
+    expect(lines.find(([k]) => k === 'details.kind')?.[1]).toBe('poolRemove');
+    expect(lines.map(([k]) => k)).toEqual(expect.arrayContaining(['details.amount.shares', 'details.amount.pdexMin', 'details.amount.sharesActual']));
+  });
+  test('import keeps pool records next to swaps; re-checks and stuck rules apply to them too', () => {
+    const m = mergeImport([rec()], JSON.stringify([pool('poolAdd', { n: 2, id: '00000002' } as Partial<ActivityRecord>)]), 'polkadex-testnet');
+    expect(m.added).toBe(1);
+    expect(m.records.map((r) => r.kind).sort()).toEqual(['poolAdd', 'swap']);
+    expect(needsRecheck(pool('poolAdd', { state: 'inBlock' }))).toBe(true);
+    const stuck = markStuck(pool('poolRemove', { state: 'signing', legs: [{ chain: 'polkadex', kind: 'poolRemove', state: 'signing' }] }), 10_000_000, 1);
+    expect(stuck?.legs[0]).toMatchObject({ kind: 'poolRemove', state: 'unconfirmed', note: 'noHash' });
+  });
+});

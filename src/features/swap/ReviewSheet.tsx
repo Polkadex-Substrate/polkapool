@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import type { PolkadexAccount } from '../../wallets/injected.ts';
 import type { SwapController, SwapSnapshot } from './controller.ts';
 import { amountText, issueText, percentText, shortAddress, symbolOf } from './format.ts';
 import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import { useModalDialog } from '../../ui/useModalDialog.ts';
 
 /**
  * The review sheet (PRD J3 step 3, Appendix B; LLD 6.3, T9): what you pay,
@@ -12,33 +13,14 @@ import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../.
  * trade, the pool fee, the network fee, what is left after, the receiving
  * wallet named against the connected one (UX rule 7.6), and under Details the
  * decoded call and its exact call data. A modal dialog: focus moves into it,
- * Escape closes it.
+ * Escape closes it, Tab stays inside it (useModalDialog).
  */
-const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
-
 export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: SwapSnapshot; c: SwapController; account: PolkadexAccount | null }) {
   const r = s.review;
   const first = useRef<HTMLHeadingElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
-  useEffect(() => {
-    // Escape closes; Tab stays inside the dialog (it is modal).
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') { c.cancelReview(); return; }
-      if (e.key !== 'Tab' || !box.current) return;
-      // Tab stops only: [tabindex="-1"] (the heading that takes initial focus) is not one.
-      const items = Array.from(box.current.querySelectorAll<HTMLElement>(TABBABLE));
-      if (items.length === 0) return;
-      const firstItem = items[0] as HTMLElement;
-      const lastItem = items[items.length - 1] as HTMLElement;
-      const active = document.activeElement;
-      const onStop = active instanceof HTMLElement && items.includes(active);
-      if (e.shiftKey && (active === firstItem || !onStop)) { e.preventDefault(); lastItem.focus(); }
-      else if (!e.shiftKey && (active === lastItem || !onStop)) { e.preventDefault(); firstItem.focus(); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [c]);
+  const close = useCallback(() => c.cancelReview(), [c]);
+  useModalDialog(box, first, close);
   if (!r) return null;
   const net = svc.net;
   const m = r.model;

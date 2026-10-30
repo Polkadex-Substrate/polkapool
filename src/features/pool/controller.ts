@@ -1,0 +1,636 @@
+// The Pool screen's state, outside React (read through useSyncExternalStore,
+// UX rule 7.2a), tested without a DOM against the fake ChainSession
+// (test/ui/poolController.test.ts).
+//
+// It orchestrates; core decides. On each new head: the pool (reserves, total
+// pool shares and the account's shares, all at that head), balances, and the
+// cross-check (at most every 6 s). The deposit's other side and every figure
+// of a withdrawal are computed locally from that read, so typing costs no
+// network request. Before the wallet opens: a fresh read at the current head,
+// the cross-check, balances, the full pre-flight, then the REVIEWED call is
+// replayed against the fresh pool (core/pool/plan.ts poolPresign) and sent
+// byte for byte, or the review re-opens with the new figures.
+//
+// Lifecycle, results and Activity reuse the swap's: the same txMachine,
+// success only on ExtrinsicSuccess, the result from the pallet's own event
+// (LiquidityAdded / LiquidityRemoved), a by-hash check when the events could
+// not be read, and a local Activity record.
+
+import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
+import { toDecimalString } from '../../core/amounts/format.ts';
+import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
+import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
+import { initialTx, isTerminal, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
+import { integrityVerdict, quoteDeviationBps, type IntegrityVerdict } from '../../core/quotes/integrity.ts';
+import { effectiveProtection } from '../../core/swap/protectionInput.ts';
+import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
+import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
+import {
+  poolPresign, poolResult, shareAfterBps, type LiquidityPlan, type PoolSide, type PoolState,
+} from '../../core/pool/plan.ts';
+import { addRoom, preflightAdd, preflightRemove, type AddPreflight, type PoolContext, type RemovePreflight, type RemoveRequest } from '../../core/pool/preflight.ts';
+import { positionOf, type Position } from '../../core/pool/position.ts';
+import { readFeePaid, readLiquidity } from '../../chain/events.ts';
+import type { CrossCheckRun } from '../../chain/crossCheck.ts';
+import type { ConnState } from '../../chain/client.ts';
+import { CallChangedError, type CallDescription, type ChainSession, type Head } from '../../chain/swapSession.ts';
+import type { ActivityStore } from '../activity/store.ts';
+import { CROSS_CHECK_EVERY_MS, type SwapAccount } from '../swap/controller.ts';
+import type { PoolTab } from './view.ts';
+
+export interface PoolControllerDeps {
+  session: ChainSession;
+  net: Readonly<PolkadexNetworkConfig>;
+  configOk: boolean;
+  approvalsAllowed: boolean;
+  /** The status gate for new deposits ('poolAdd'). Withdrawals never ask it (PRD Appendix A). */
+  statusAllowsAdd(): boolean;
+  activity: ActivityStore;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(h: unknown): void;
+  now(): number;
+  randomId(): string;
+  appCommit: string;
+  hash: Blake2b512;
+  /**
+   * Whether the screen starts visible. The app builds the controller hidden
+   * and the Pool page shows it while mounted, so a page nobody is looking at
+   * costs no reads on every head (a change in flight is tracked either way).
+   */
+  startActive?: boolean;
+}
+
+export interface PoolForm {
+  tab: PoolTab;
+  side: PoolSide;
+  text: string;
+  /** Withdraw: a chosen percentage, or null when exact shares are typed in `sharesText`. */
+  percent: number | null;
+  sharesText: string;
+  preset: number | null;
+  custom: string;
+}
+
+export interface PoolReviewState {
+  id: number;
+  plan: LiquidityPlan;
+  call: CallDescription;
+  fee: bigint | null;
+  /** The account's shares when the review was built. */
+  held: bigint;
+  /** Deposit: share of the pool after, in basis points. */
+  shareAfterBps: number | null;
+  protectionBps: number;
+  deviationShown: boolean;
+  deviationBps: number | null;
+  singleSource: boolean;
+  notice: null | 'changed' | 'wouldFail';
+  checking: boolean;
+}
+
+export type PoolResult = ReturnType<typeof poolResult>;
+
+export interface PoolTxView {
+  state: TxState;
+  retracted: boolean;
+  record: ActivityRecord;
+  plan: LiquidityPlan;
+  result: PoolResult | null;
+  feePaid: bigint | null;
+  /** The position read after the change went through; null until then. */
+  after: Position | null;
+}
+
+export type PoolNotice = null | 'conn.upgraded' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved';
+
+export interface PoolSnapshot {
+  conn: ConnState;
+  head: Head | null;
+  form: PoolForm;
+  account: string | null;
+  protectionBps: number;
+  protectionError: string | null;
+  pool: 'unknown' | 'none' | 'empty' | 'ok';
+  state: PoolState | null;
+  fresh: boolean;
+  held: bigint | null;
+  position: Position | null;
+  balances: { native: NativeBalance; usdt: AssetBalance } | null;
+  fee: bigint | null | 'failed';
+  crossCheck: CrossCheckRun | null;
+  integrity: IntegrityVerdict | null;
+  add: AddPreflight;
+  remove: RemovePreflight;
+  review: PoolReviewState | null;
+  confirmEnabled: boolean;
+  tx: PoolTxView | null;
+  notice: PoolNotice;
+  selfCheckProblems: string[] | null;
+}
+
+interface PoolReadAt { head: Head; address: string | null; pool: 'none' | 'empty' | 'ok'; state: PoolState | null; held: bigint | null }
+
+export class PoolController {
+  private readonly d: PoolControllerDeps;
+  private listeners = new Set<() => void>();
+  private snap: PoolSnapshot;
+  private conn: ConnState;
+  private head: Head | null = null;
+  private form: PoolForm;
+  private account: SwapAccount | null = null;
+  private read: PoolReadAt | null = null;
+  private balances: { address: string; v: { native: NativeBalance; usdt: AssetBalance } } | null = null;
+  private fee: { key: string; v: bigint | 'failed' } | null = null;
+  private feeInFlight: string | null = null;
+  private crossCheck: CrossCheckRun | null = null;
+  private crossCheckAt = -Infinity;
+  private crossCheckInFlight: Promise<void> | null = null;
+  private reviewSeq = 0;
+  private review: PoolReviewState | null = null;
+  private tx: PoolTxView | null = null;
+  private verifying: string | null = null;
+  private notice: PoolNotice = null;
+  private selfCheckProblems: string[] | null = null;
+  private unsubs: Array<() => void> = [];
+  private stopped = false;
+  private active: boolean;
+
+  constructor(d: PoolControllerDeps) {
+    this.d = d;
+    this.active = d.startActive ?? true;
+    this.conn = d.session.state();
+    this.form = { tab: 'add', side: 'PDEX', text: '', percent: null, sharesText: '', preset: d.net.limits.protectionDefaultBps, custom: '' };
+    this.snap = this.derive();
+  }
+
+  // ---- React glue -------------------------------------------------------
+  subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
+  getSnapshot = (): PoolSnapshot => this.snap;
+
+  private emit(): void {
+    this.snap = this.derive();
+    for (const cb of this.listeners) { try { cb(); } catch { /* ignore */ } }
+  }
+
+  start(): void {
+    this.stopped = false;
+    const s = this.d.session;
+    this.unsubs.push(s.onState((c) => { this.conn = c; this.emit(); }));
+    this.unsubs.push(s.onRuntimeChange(() => {
+      this.fee = null;
+      if (this.review) { this.review = null; this.notice = 'conn.upgraded'; }
+      void this.runSelfCheck();
+      this.emit();
+    }));
+    this.unsubs.push(s.subscribeHeads((h) => this.onHead(h)));
+    void this.runSelfCheck();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const u of this.unsubs) { try { u(); } catch { /* ignore */ } }
+    this.unsubs = [];
+  }
+
+  // ---- inputs -------------------------------------------------------------
+  setAccount(a: SwapAccount | null): void {
+    const prev = this.account?.address ?? null;
+    this.account = a;
+    if ((a?.address ?? null) !== prev) {
+      if (this.review) this.notice = 'swap.accountChanged';
+      this.review = null;
+      this.fee = null;
+      this.balances = null;
+      if (this.head) void this.refreshAtHead(this.head);
+    }
+    this.emit();
+  }
+
+  setTab(tab: PoolTab): void {
+    if (tab === this.form.tab) return;
+    this.form = { ...this.form, tab };
+    this.review = null;
+    this.notice = null;
+    this.emit();
+    void this.maybeEstimateFee();
+  }
+
+  /** Typing in either deposit field: that side becomes the typed one, the other follows the pool ratio. */
+  setAddText(side: PoolSide, text: string): void {
+    this.form = { ...this.form, side, text };
+    this.review = null;
+    this.notice = null;
+    this.emit();
+    void this.maybeEstimateFee();
+  }
+
+  setPercent(percent: number): void {
+    this.form = { ...this.form, percent, sharesText: '' };
+    this.review = null;
+    this.notice = null;
+    this.emit();
+    void this.maybeEstimateFee();
+  }
+
+  setSharesText(text: string): void {
+    this.form = { ...this.form, percent: null, sharesText: text };
+    this.review = null;
+    this.notice = null;
+    this.emit();
+    void this.maybeEstimateFee();
+  }
+
+  setPreset(bps: number): void { this.form = { ...this.form, preset: bps, custom: '' }; this.review = null; this.emit(); }
+  setCustom(text: string): void { this.form = { ...this.form, preset: null, custom: text }; this.review = null; this.emit(); }
+
+  /** Max on a deposit field: the largest amount both balances cover (one rule with the pre-flight). */
+  useMax(side: PoolSide): void {
+    const max = this.snap.add.max[side];
+    if (max === null) return;
+    this.setAddText(side, toDecimalString(max, this.decimals(side)));
+  }
+
+  dismissNotice(): void { this.notice = null; this.emit(); }
+
+  /** The Pool page is on screen (or not). Showing it reads the pool at the current head at once. */
+  setActive(on: boolean): void {
+    if (on === this.active) return;
+    this.active = on;
+    if (on && this.head) void this.refreshAtHead(this.head);
+  }
+
+  // ---- review and approval -----------------------------------------------
+  openReview(): void {
+    const s = this.snap;
+    const check = s.form.tab === 'add' ? s.add : s.remove;
+    if (check.issues.length > 0 || !check.plan || !this.account) return;
+    this.review = this.buildReviewState(check.plan, null);
+    this.notice = null;
+    this.emit();
+  }
+
+  cancelReview(): void { this.review = null; this.emit(); }
+
+  async confirm(): Promise<void> {
+    const r = this.review;
+    const account = this.account;
+    if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
+    this.review = { ...r, checking: true };
+    this.emit();
+    const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
+    // Fresh reads at the current head (mandatory): pool and position, balances,
+    // cross-check. A head that arrives meanwhile is read too (at most three tries).
+    let read = false;
+    for (let i = 0; i < 3 && !read; i++) {
+      const h = this.head;
+      if (!h) break;
+      const ok = await this.readPool(h).catch(() => false);
+      read = ok && !!this.read && !!this.head && this.read.head.number === this.head.number;
+    }
+    await this.runCrossCheck(true);
+    const balancesRead = await this.refreshBalances();
+    if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
+    this.snap = this.derive();
+    const s = this.snap;
+    const fresh = read && s.fresh && s.state !== null;
+    const check = r.plan.kind === 'add' ? s.add : s.remove;
+    // Nothing is sent on a guess: any issue, or anything not yet known, closes the review.
+    if (!fresh || !balancesRead || check.issues.length > 0 || !this.reviewedPlanFits(r.plan)) { this.review = null; this.emit(); return; }
+    if (s.integrity?.review && !r.deviationShown) {
+      this.review = this.buildReviewState(check.plan as LiquidityPlan, 'changed');
+      this.emit();
+      return;
+    }
+    const decision = poolPresign(r.plan, s.state as PoolState, this.minBalances(), this.d.net.limits.reconfirmIfWorseBps);
+    if (decision.action === 'reReview') {
+      this.review = this.buildReviewState(check.plan as LiquidityPlan, decision.reason);
+      this.emit();
+      return;
+    }
+    // New deposits ask the status file again right before the wallet opens (fail closed).
+    if (r.plan.kind === 'add' && !this.d.statusAllowsAdd()) { this.review = null; this.emit(); return; }
+    this.startTx(r, account);
+  }
+
+  resetTx(): void {
+    if (this.tx && !isTerminal(this.tx.state) && this.tx.state.name !== 'inBlock' && this.tx.state.name !== 'unconfirmed') return;
+    this.tx = null;
+    this.form = { ...this.form, text: '', percent: null, sharesText: '' };
+    this.emit();
+  }
+
+  // ---- internals ----------------------------------------------------------
+  private decimals(a: PoolSide): number {
+    return a === 'PDEX' ? this.d.net.assets.PDEX.decimals : (this.d.net.assets.USDT?.decimals ?? 0);
+  }
+
+  private pair(): [AssetKindJson, AssetKindJson] {
+    return [this.d.net.assets.PDEX.kind, this.d.net.assets.USDT?.kind ?? 'Native'];
+  }
+
+  private minBalances(): { PDEX: bigint; USDT: bigint } {
+    return { PDEX: this.d.net.assets.PDEX.minBalance, USDT: this.d.net.assets.USDT?.minBalance ?? 1n };
+  }
+
+  private protection(): { bps: number; customError: string | null } {
+    return effectiveProtection({ preset: this.form.preset, custom: this.form.custom }, this.d.net.limits);
+  }
+
+  private onHead(h: Head): void {
+    if (this.head && h.number < this.head.number) return;
+    this.head = h;
+    this.emit(); // the shown figures may now be one block old: "Updating"
+    if (this.active) void this.refreshAtHead(h);
+  }
+
+  private async refreshAtHead(h: Head): Promise<void> {
+    await Promise.all([this.readPool(h).catch(() => null), this.refreshBalances(), this.maybeCrossCheck()]);
+    void this.maybeEstimateFee();
+  }
+
+  /**
+   * Pool, supply and the account's shares at one head. Kept unless a read of
+   * a later head already landed, or the account changed meanwhile; true when kept.
+   */
+  private async readPool(h: Head): Promise<boolean> {
+    const address = this.account?.address ?? null;
+    const r = await this.d.session.poolState(h, address);
+    if (this.stopped || (this.account?.address ?? null) !== address) return false;
+    if (this.read && this.read.address === address && this.read.head.number > h.number) return false;
+    let pool: PoolReadAt['pool'];
+    let state: PoolState | null = null;
+    if (r.reserves === 'none' || r.lpSupply === null) pool = 'none';
+    else {
+      state = { reservePdex: r.reserves[0], reserveUsdt: r.reserves[1], lpSupply: r.lpSupply };
+      pool = state.reservePdex === 0n || state.reserveUsdt === 0n || state.lpSupply === 0n ? 'empty' : 'ok';
+    }
+    this.read = { head: h, address, pool, state, held: r.held };
+    this.emit();
+    return true;
+  }
+
+  /** The position in the block that included the change itself (J4 step 5: "You now hold X% of the pool"). */
+  private async readAfter(id: string, blockHash: string): Promise<void> {
+    const address = this.tx?.record.account;
+    if (!address) return;
+    const r = await this.d.session.poolState({ number: this.head?.number ?? 0, hash: blockHash }, address).catch(() => null);
+    if (this.stopped || !r || !this.tx || this.tx.record.id !== id || r.reserves === 'none' || r.lpSupply === null || r.held === null) return;
+    const after = positionOf(r.held, { reservePdex: r.reserves[0], reserveUsdt: r.reserves[1], lpSupply: r.lpSupply });
+    this.tx = { ...this.tx, after };
+    this.emit();
+  }
+
+  private txWentThrough(): boolean {
+    const t = this.tx;
+    return !!t && (t.state.name === 'inBlock' || t.state.name === 'finalized' || (t.state.name === 'unconfirmed' && t.state.note === undefined));
+  }
+
+  private async refreshBalances(): Promise<boolean> {
+    const a = this.account;
+    if (!a) return false;
+    const v = await this.d.session.balances(a.address).catch(() => null);
+    if (this.stopped || !v || this.account?.address !== a.address) return false;
+    this.balances = { address: a.address, v };
+    this.emit();
+    return true;
+  }
+
+  private feeKey(): string | null {
+    if (!this.account) return null;
+    return `${this.account.address}:${this.form.tab}:${this.d.session.capabilities().specVersion}`;
+  }
+
+  private async maybeEstimateFee(): Promise<void> {
+    const key = this.feeKey();
+    const plan = this.form.tab === 'add' ? this.snap.add.plan : this.snap.remove.plan;
+    if (!key || !plan || !this.account || this.feeInFlight === key) return;
+    if (this.fee && this.fee.key === key && this.fee.v !== 'failed') return;
+    this.feeInFlight = key;
+    const v = await this.d.session.estimateFee(plan, this.account.address).catch(() => 'failed' as const);
+    this.feeInFlight = null;
+    if (this.stopped || key !== this.feeKey()) return;
+    this.fee = { key, v };
+    this.emit();
+  }
+
+  private async maybeCrossCheck(): Promise<void> {
+    if (this.d.now() - this.crossCheckAt < CROSS_CHECK_EVERY_MS) return;
+    await this.runCrossCheck();
+  }
+
+  private async runCrossCheck(forceNew = false): Promise<void> {
+    if (this.crossCheckInFlight) {
+      if (!forceNew) return this.crossCheckInFlight;
+      await this.crossCheckInFlight;
+    }
+    this.crossCheckInFlight = (async () => {
+      const run = await this.d.session.crossCheck().catch(() => null);
+      this.crossCheckInFlight = null;
+      if (this.stopped || !run) return;
+      this.crossCheck = run;
+      this.crossCheckAt = this.d.now();
+      this.emit();
+    })();
+    return this.crossCheckInFlight;
+  }
+
+  private async runSelfCheck(): Promise<void> {
+    const p = await this.d.session.selfCheck().catch(() => ['self-check could not be read']);
+    if (this.stopped) return;
+    this.selfCheckProblems = p;
+    this.emit();
+  }
+
+  private integrityFor(state: PoolState | null, at: Head | null): IntegrityVerdict | null {
+    if (!this.crossCheck || !state || !at) return null;
+    const ref = this.crossCheck.reference;
+    const dev = quoteDeviationBps([state.reservePdex, state.reserveUsdt], ref?.reserves ?? null);
+    return integrityVerdict({
+      consistency: 'match', crossCheck: this.crossCheck.result, deviationBps: dev, storedDeviationBps: null,
+      referenceAgeBlocks: ref ? at.number - ref.number : null,
+    }, this.d.net.limits);
+  }
+
+  /** The reviewed call itself still fits the fresh balances and holding (the form's plan may differ by rounding). */
+  private reviewedPlanFits(plan: LiquidityPlan): boolean {
+    if (plan.kind === 'remove') return this.read?.held !== null && this.read?.held !== undefined && plan.shares <= this.read.held;
+    const balances = this.currentBalances();
+    const fee = this.currentFee();
+    const room = addRoom({ balances, fee, feeBufferBps: this.d.net.limits.feeBufferBps, minBalances: this.minBalances() });
+    return !!room && plan.pdexDesired <= room.pdex && plan.usdtDesired <= room.usdt;
+  }
+
+  private currentBalances(): { native: NativeBalance; usdt: AssetBalance } | null {
+    return this.balances && this.account && this.balances.address === this.account.address ? this.balances.v : null;
+  }
+
+  private currentFee(): bigint | null | 'failed' {
+    const key = this.feeKey();
+    return this.fee && this.fee.key === key ? this.fee.v : null;
+  }
+
+  private buildReviewState(plan: LiquidityPlan, notice: PoolReviewState['notice']): PoolReviewState {
+    const call = this.d.session.describe(plan);
+    const fee = this.currentFee();
+    const held = this.read?.held ?? 0n;
+    const integrity = this.integrityFor(this.read?.state ?? null, this.read?.head ?? null);
+    return {
+      id: ++this.reviewSeq, plan, call, fee: typeof fee === 'bigint' ? fee : null, held,
+      shareAfterBps: plan.kind === 'add' && this.read?.state ? shareAfterBps(held, plan.expectedShares, this.read.state.lpSupply) : null,
+      protectionBps: this.protection().bps,
+      deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
+      singleSource: !!integrity?.singleSource, notice, checking: false,
+    };
+  }
+
+  private startTx(r: PoolReviewState, account: SwapAccount): void {
+    const now = this.d.now();
+    const id = this.d.randomId();
+    const p = r.plan;
+    const kind = p.kind === 'add' ? 'poolAdd' as const : 'poolRemove' as const;
+    const amounts: Record<string, string> = p.kind === 'add'
+      ? { pdex: p.expectedPdex.toString(), usdt: p.expectedUsdt.toString(), pdexMin: p.pdexMin.toString(), usdtMin: p.usdtMin.toString(), shares: p.expectedShares.toString() }
+      : { shares: p.shares.toString(), pdex: p.expectedPdex.toString(), usdt: p.expectedUsdt.toString(), pdexMin: p.pdexMin.toString(), usdtMin: p.usdtMin.toString() };
+    if (r.fee !== null) amounts.fee = r.fee.toString();
+    const record: ActivityRecord = {
+      v: 1, id, network: this.d.net.id, account: account.address, kind, createdMs: now, updatedMs: now,
+      state: 'built', legs: [{ chain: 'polkadex', kind, state: 'built' }], amounts,
+      appCommit: this.d.appCommit, supportCode: supportCodeOf(undefined, id),
+    };
+    this.tx = { state: initialTx(), retracted: false, record, plan: p, result: null, feePaid: null, after: null };
+    this.review = null;
+    this.save();
+    const requested = { kind: p.kind, pair: p.pair, lpTokenId: this.d.net.pool.lpTokenId };
+    const withResult = (t: PoolTxView, result: PoolResult): PoolTxView => {
+      const amounts2 = { ...t.record.amounts };
+      if (result.kind === 'amounts') {
+        amounts2.pdexActual = result.pdex.toString();
+        amounts2.usdtActual = result.usdt.toString();
+        amounts2.sharesActual = result.shares.toString();
+      }
+      return { ...t, result, record: { ...t.record, amounts: amounts2 } };
+    };
+    const update = (fn: (t: PoolTxView) => PoolTxView): void => {
+      if (!this.tx || this.tx.record.id !== id) return;
+      const before = this.txWentThrough();
+      this.tx = fn(this.tx);
+      const { note: _old, ...leg0 } = this.tx.record.legs[0];
+      const note = this.tx.state.note;
+      this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...leg0, state: this.tx.state.name, ...(note ? { note } : {}) }] } };
+      this.save();
+      this.emit();
+      // Gone through: read the position in the including block, and the screen again now (FR-P2).
+      if (!before && this.txWentThrough()) {
+        const at = this.tx.state.blockHash ?? this.tx.record.legs[0].blockHash;
+        if (at) void this.readAfter(id, at);
+        if (this.head) void this.refreshAtHead(this.head);
+      }
+      if (this.tx.state.name === 'unconfirmed' && this.tx.state.note === 'outcomeUnknown') void this.settleByHash(id, update, requested, withResult);
+    };
+    try {
+      this.d.session.send(p, r.call.callHex, account, {
+        emit: (e: TxEvent) => update((t) => {
+          const state = txStep(t.state, e);
+          const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
+          const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
+          const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+          return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
+        }),
+        onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
+        onTxHash: (hash) => update((t) => /^0x[0-9a-fA-F]{64}$/.test(hash)
+          ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
+          : t),
+        onIncluded: (info) => update((t) => {
+          const fee = readFeePaid(info.events);
+          const t2 = withResult(t, poolResult(requested, readLiquidity(info.events)));
+          if (!fee) return t2;
+          return { ...t2, feePaid: fee.fee, record: { ...t2.record, amounts: { ...t2.record.amounts, feePaid: fee.fee.toString() } } };
+        }),
+      });
+    } catch (e) {
+      if (e instanceof CallChangedError) { this.tx = null; this.notice = 'swap.callChanged'; this.emit(); return; }
+      update((t) => {
+        const state = txStep(t.state, { type: 'thrown', failure: { code: 'pool.Other' } });
+        const leg = { ...t.record.legs[0], error: { code: 'pool.Other', copyKey: mapFailureCode('pool.Other').main } };
+        return { ...t, state, record: { ...t.record, legs: [leg] } };
+      });
+    }
+    this.emit();
+  }
+
+  private async settleByHash(
+    id: string, update: (fn: (t: PoolTxView) => PoolTxView) => void,
+    requested: Parameters<typeof poolResult>[0], withResult: (t: PoolTxView, r: PoolResult) => PoolTxView,
+  ): Promise<void> {
+    const leg = this.tx?.record.legs[0];
+    if (!leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
+    this.verifying = id;
+    const v = await this.d.session.verify(leg.txHash, leg.sentBlock).catch(() => null);
+    this.verifying = null;
+    if (this.stopped || !v || !v.found || v.outcome.ok === null) return;
+    update((t) => {
+      const state = txStep(t.state, { type: 'recheck', result: { found: true, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } });
+      const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
+      const t2 = v.liquidity ? withResult(t, poolResult(requested, v.liquidity)) : t;
+      const amounts = { ...t2.record.amounts };
+      if (v.feePaid !== null) amounts.feePaid = v.feePaid.toString();
+      const leg2 = { ...t2.record.legs[0], blockHash: v.blockHash, blockNumber: v.blockNumber, ...(err ? { error: err } : {}) };
+      return { ...t2, state, feePaid: v.feePaid ?? t2.feePaid, record: { ...t2.record, amounts, legs: [leg2] } };
+    });
+  }
+
+  private save(): void {
+    if (!this.tx) return;
+    if (!this.d.activity.upsert(this.tx.record)) this.notice = 'activity.notSaved';
+  }
+
+  private derive(): PoolSnapshot {
+    const f = this.form;
+    const net = this.d.net;
+    const p = this.protection();
+    const read = this.read && this.read.address === (this.account?.address ?? null) ? this.read : (this.read ? { ...this.read, held: null } : null);
+    const state = read?.state ?? null;
+    const pool: PoolSnapshot['pool'] = read ? read.pool : 'unknown';
+    const fresh = !!read && !!this.head && read.head.number === this.head.number;
+    const balances = this.currentBalances();
+    const fee = this.currentFee();
+    const integrity = this.integrityFor(state, read?.head ?? null);
+    const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
+    const caps = this.d.session.capabilities();
+    const base: PoolContext = {
+      configOk: this.d.configOk && selfOk,
+      approvalsAllowed: this.d.approvalsAllowed,
+      poolCapability: caps.pool.ok && net.features.pool && net.pool.lpTokenId !== null,
+      connection: this.conn,
+      pool, state, fresh,
+      protection: { bps: p.bps, valid: p.customError === null },
+      account: this.account?.address ?? null,
+      recipientValid: this.account ? checkSs58(this.account.address, this.d.hash).ok : false,
+      integrity, balances,
+      minBalances: this.minBalances(),
+      fee,
+      feeBufferBps: net.limits.feeBufferBps,
+      pair: this.pair(),
+    };
+    const amount: ParseResult = parseAmount(f.text, this.decimals(f.side));
+    const add = preflightAdd({ ...base, statusAllows: this.d.statusAllowsAdd(), side: f.side, amount, typedDecimals: this.decimals(f.side) });
+    const request: RemoveRequest = f.percent !== null ? { kind: 'percent', percent: f.percent } : { kind: 'exact', amount: parseAmount(f.sharesText, 0) };
+    const remove = preflightRemove({ ...base, held: read?.held ?? null, request });
+    const held = read?.held ?? null;
+    const position = state && held !== null && pool === 'ok' ? positionOf(held, state) : null;
+    const r = this.review;
+    // While the review is open a new head makes the read one block old; that
+    // alone must not disable the button, because confirm() reads again first.
+    const issues = r ? (r.plan.kind === 'add' ? add.issues : remove.issues) : [];
+    const waitingOnly = issues.every((i) => i.code === 'updating');
+    const confirmEnabled = !!r && !r.checking && waitingOnly;
+    return {
+      conn: this.conn, head: this.head, form: f, account: this.account?.address ?? null,
+      protectionBps: p.bps, protectionError: p.customError, pool, state, fresh, held, position,
+      balances, fee, crossCheck: this.crossCheck, integrity, add, remove,
+      review: r, confirmEnabled, tx: this.tx, notice: this.notice, selfCheckProblems: this.selfCheckProblems,
+    };
+  }
+}

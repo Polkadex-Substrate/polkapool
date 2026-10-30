@@ -6,6 +6,7 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.realApp', 'help.realApp'],
   ['help.q.fees', 'help.fees'],
   ['help.q.protection', 'swap.protection.help'],
+  ['help.q.pool', 'help.pool'],
   ['help.q.minimum', 'help.minimum'],
   ['help.q.support', 'help.support'],
 ];
