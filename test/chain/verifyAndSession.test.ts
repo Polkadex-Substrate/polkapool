@@ -143,7 +143,9 @@ describe('submit hooks', () => {
 
 const plan: SwapPlan = { kind: 'exactIn', path: ['Native', { WithId: '777001' }], amountIn: 10n ** 13n, amountOutMin: 1_777_652n, amountOut: 1_786_584n, amountInMax: 0n, sendTo: 'esX', keepAlive: true };
 
-function fakeApi(o: { callHex?: () => string; chainDecimals?: number; asset?: { decimals: number; minBalance: bigint; isSufficient: boolean } | null; lp?: string | null } = {}) {
+type RuntimeConsts = { withdrawalFee?: number; mintMin?: bigint; ed?: bigint; lpFee?: number | null } | null;
+
+function fakeApi(o: { callHex?: () => string; chainDecimals?: number; asset?: { decimals: number; minBalance: bigint; isSufficient: boolean } | null; lp?: string | null; consts?: RuntimeConsts; maxConsumers?: number } = {}) {
   const heads: Array<(h: unknown) => void> = [];
   const some = (v: unknown) => ({ isNone: false, isSome: true, unwrap: () => v });
   const none = { isNone: true, isSome: false, unwrap: () => { throw new Error('none'); } };
@@ -155,6 +157,15 @@ function fakeApi(o: { callHex?: () => string; chainDecimals?: number; asset?: { 
   };
   const api = {
     registry: { chainDecimals: [o.chainDecimals ?? 12] },
+    consts: o.consts === null ? {} : {
+      assetConversion: {
+        liquidityWithdrawalFee: c(o.consts?.withdrawalFee ?? 0),
+        mintMinLiquidity: c(o.consts?.mintMin ?? 100n),
+        ...(o.consts?.lpFee === null ? {} : { lpFee: c(o.consts?.lpFee ?? 3) }),
+      },
+      balances: { existentialDeposit: c(o.consts?.ed ?? 10n ** 12n) },
+      system: o.maxConsumers === undefined ? {} : { maxConsumers: c(o.maxConsumers) },
+    },
     genesisHash: { toHex: () => TESTNET.genesisHash },
     tx: { assetConversion: { swapExactTokensForTokens: () => tx, swapTokensForExactTokens: () => tx } },
     query: {
@@ -233,6 +244,23 @@ describe('ChainSession', () => {
     expect(p).toHaveLength(5);
     expect(await createChainSession(fakeClient(fakeApi({ asset: null }).api).client, deps).selfCheck()).toEqual(['USDT asset 777001 does not exist']);
     expect(await createChainSession(fakeClient(fakeApi({ lp: null }).api).client, deps).selfCheck()).toEqual([]);
+  });
+  test('runtime constants the maths hard-codes: each mismatch is named in plain words and blocks (follow-up to M3)', async () => {
+    const run = (consts: RuntimeConsts) => createChainSession(fakeClient(fakeApi({ consts }).api).client, deps).selfCheck();
+    expect(await run({})).toEqual([]);
+    expect(await run({ withdrawalFee: 5000 })).toEqual(['pool withdrawal fee on chain is 5000 per million, the app assumes 0']);
+    expect(await run({ mintMin: 1000n })).toEqual(['pool minimum liquidity on chain is 1000, the app assumes 100']);
+    expect(await run({ ed: 5n * 10n ** 11n })).toEqual([`PDEX existential deposit on chain is ${5n * 10n ** 11n}, configured ${10n ** 12n}`]);
+    expect(await run({ lpFee: 5 })).toEqual(['pool swap fee on chain is 5 per thousand, the app assumes 3']);
+    expect(await run({ lpFee: null })).toEqual([]); // not exposed by this runtime: nothing to compare
+    expect(await run({ withdrawalFee: 1, mintMin: 1n, ed: 1n, lpFee: 1 })).toHaveLength(4);
+    // Constants that cannot be read at all fail closed, not open.
+    expect(await run(null)).toEqual(['pool withdrawal fee could not be read from the chain', 'pool minimum liquidity could not be read from the chain', 'PDEX existential deposit could not be read from the chain']);
+  });
+  test('the consumer limit follows the chain constant, else the configured 16', () => {
+    expect(createChainSession(fakeClient(fakeApi({ maxConsumers: 8 }).api).client, deps).maxConsumers()).toBe(8);
+    expect(createChainSession(fakeClient(fakeApi().api).client, deps).maxConsumers()).toBe(TESTNET.limits.maxConsumers);
+    expect(TESTNET.limits.maxConsumers).toBe(16);
   });
   test('heads: one stream for all listeners, follows a reconnect, ends with the last listener; a listener bug costs one event', async () => {
     const f = fakeApi();

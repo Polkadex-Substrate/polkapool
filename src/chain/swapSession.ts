@@ -9,8 +9,10 @@ import type { TxEvent } from '../core/lifecycle/txMachine.ts';
 import type { Capabilities } from './capabilities.ts';
 import type { ConnState, PolkadexClient } from './client.ts';
 import { apiReader, rawReader, runCrossCheck, type CrossCheckRun, type CrossCheckTimers } from './crossCheck.ts';
+import { LP_FEE_PER_MILLE } from '../core/amm/formula.ts';
+import { MINT_MIN_LIQUIDITY } from '../core/amm/liquidity.ts';
 import type { PoolReserves } from '../core/quotes/integrity.ts';
-import { readAssetBalance, readAssetInfo, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
+import { readAssetBalance, readAssetInfo, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
 import { fetchQuote, type QuoteOutcome, type QuoteRequest } from './quotes.ts';
 import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
@@ -55,6 +57,8 @@ export interface ChainSession {
   subscribeHeads(cb: (h: Head) => void): () => void;
   /** Start-up self-checks (FR-G4, T7): an empty list means the chain matches the settings. */
   selfCheck(): Promise<string[]>;
+  /** The runtime's per-account consumer limit: the chain's constant when exposed, else the configured one. */
+  maxConsumers(): number;
   /** Pool reserves in pool order [PDEX, USDT] at a head; 'none' when there is no pool. */
   reserves(at: Head): Promise<PoolReserves | 'none'>;
   quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome>;
@@ -80,6 +84,36 @@ export class CallChangedError extends Error {
     super('the call to approve differs from the one reviewed');
     this.name = 'CallChangedError';
   }
+}
+
+const readConst = (c: any): bigint | null => {
+  try { return c === undefined || c === null ? null : BigInt(c.toString()); } catch { return null; }
+};
+
+/**
+ * Runtime constants the pool maths hard-codes (the ones the swap and
+ * pool maths assume): the withdrawal fee is zero (the plans promise the whole
+ * share back), the first deposit keeps 100 shares back, the swap fee is 3 per
+ * thousand, and the existential deposit is the configured one. A constant that
+ * cannot be read counts as a mismatch for the first three (a chain without
+ * them is not the chain the maths was written for); the swap fee is compared
+ * only where the runtime exposes it.
+ */
+export function runtimeConstantProblems(api: any, configuredEd: bigint): string[] {
+  const problems: string[] = [];
+  const ac = api?.consts?.assetConversion;
+  const withdrawalFee = readConst(ac?.liquidityWithdrawalFee);
+  if (withdrawalFee === null) problems.push('pool withdrawal fee could not be read from the chain');
+  else if (withdrawalFee !== 0n) problems.push(`pool withdrawal fee on chain is ${withdrawalFee} per million, the app assumes 0`);
+  const mintMin = readConst(ac?.mintMinLiquidity);
+  if (mintMin === null) problems.push('pool minimum liquidity could not be read from the chain');
+  else if (mintMin !== MINT_MIN_LIQUIDITY) problems.push(`pool minimum liquidity on chain is ${mintMin}, the app assumes ${MINT_MIN_LIQUIDITY}`);
+  const ed = readConst(api?.consts?.balances?.existentialDeposit);
+  if (ed === null) problems.push('PDEX existential deposit could not be read from the chain');
+  else if (ed !== configuredEd) problems.push(`PDEX existential deposit on chain is ${ed}, configured ${configuredEd}`);
+  const lpFee = readConst(ac?.lpFee);
+  if (lpFee !== null && lpFee !== LP_FEE_PER_MILLE) problems.push(`pool swap fee on chain is ${lpFee} per thousand, the app assumes ${LP_FEE_PER_MILLE}`);
+  return problems;
 }
 
 export function createChainSession(client: PolkadexClient, deps: SessionDeps): ChainSession {
@@ -133,6 +167,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       const problems: string[] = [];
       const chainDecimals = api.registry?.chainDecimals?.[0];
       if (chainDecimals !== undefined && Number(chainDecimals) !== net.assets.PDEX.decimals) problems.push(`PDEX decimals on chain ${chainDecimals}, configured ${net.assets.PDEX.decimals}`);
+      problems.push(...runtimeConstantProblems(api, net.assets.PDEX.minBalance));
       if (!usdt || !usdtKind || usdt.assetsPalletId === null) { problems.push('USDT not configured'); return problems; }
       const info = await readAssetInfo(api, usdt.assetsPalletId);
       if (!info) problems.push(`USDT asset ${usdt.assetsPalletId} does not exist`);
@@ -152,6 +187,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       const r = await readReserves(client.api(), pdexKind, usdtKind, at.hash);
       return r === null ? 'none' : [r[0], r[1]];
     },
+    maxConsumers: () => readConsumerLimit(client.api(), net.limits.maxConsumers),
     quote: (req, at) => fetchQuote(client.api(), req, at, { endpoint: client.endpoint(), nowMs: deps.now() }),
     async poolState(at, address) {
       const lp = net.pool.lpTokenId;

@@ -128,6 +128,18 @@ describe('before a swap can be reviewed', () => {
     s = await ready({ selfCheck: ['USDT decimals on chain 12, configured 6'] });
     expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('config');
   });
+  test('a runtime upgrade that changes an assumed constant blocks swaps too, and a fix unblocks (self-check reruns on runtime change)', async () => {
+    s = await ready();
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).not.toBe('config');
+    s.f.setSelfCheck(['PDEX existential deposit on chain is 1, configured 1000000000000']);
+    s.f.upgrade(394);
+    await flush();
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('config');
+    s.f.setSelfCheck([]);
+    s.f.upgrade(395);
+    await flush();
+    expect(s.ctl.getSnapshot().preflight.issues[0]?.code).not.toBe('config');
+  });
   test('flip and mode reset the amount; keep-alive only applies to PDEX input', async () => {
     s = await ready();
     s.ctl.setKeepAlive(false);

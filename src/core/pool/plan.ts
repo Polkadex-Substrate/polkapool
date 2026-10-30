@@ -251,8 +251,9 @@ const sameKind = (a: AssetKindJson, b: AssetKindJson): boolean =>
 
 /**
  * The result shown is the event's amounts (FR-P2, J4 step 5). The event must
- * be the one asked for, name this pool (both tokens, either order) and this
- * pool's share token; anything else is 'unreadable' and the screen says the
+ * be the one asked for, name this pool (both tokens, in the pool id's one
+ * order: Native first, so the amounts keep the call's order) and this pool's
+ * share token; anything else is 'unreadable' and the screen says the
  * change went through without inventing numbers.
  */
 export function poolResult(
@@ -263,7 +264,7 @@ export function poolResult(
   const [x, y] = e.pool;
   const [p, u] = requested.pair;
   if (x === null || y === null) return { kind: 'unreadable' };
-  const samePool = (sameKind(x, p) && sameKind(y, u)) || (sameKind(x, u) && sameKind(y, p));
+  const samePool = sameKind(x, p) && sameKind(y, u);
   if (!samePool || requested.lpTokenId === null || e.lpToken !== requested.lpTokenId) return { kind: 'unreadable' };
   return { kind: 'amounts', pdex: e.amount1, usdt: e.amount2, shares: e.shares };
 }

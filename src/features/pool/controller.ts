@@ -613,9 +613,10 @@ export class PoolController {
       fee,
       feeBufferBps: net.limits.feeBufferBps,
       pair: this.pair(),
+      maxConsumers: this.d.session.maxConsumers(),
     };
     const amount: ParseResult = parseAmount(f.text, this.decimals(f.side));
-    const add = preflightAdd({ ...base, statusAllows: this.d.statusAllowsAdd(), side: f.side, amount, typedDecimals: this.decimals(f.side) });
+    const add = preflightAdd({ ...base, held: read?.held ?? null, statusAllows: this.d.statusAllowsAdd(), side: f.side, amount, typedDecimals: this.decimals(f.side) });
     const request: RemoveRequest = f.percent !== null ? { kind: 'percent', percent: f.percent } : { kind: 'exact', amount: parseAmount(f.sharesText, 0) };
     const remove = preflightRemove({ ...base, held: read?.held ?? null, request });
     const held = read?.held ?? null;

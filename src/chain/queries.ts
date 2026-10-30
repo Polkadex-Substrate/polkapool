@@ -10,11 +10,19 @@ export interface OptionLike<T> { isNone: boolean; isSome: boolean; unwrap(): T }
 
 const big = (x: CodecLike): bigint => BigInt(x.toString());
 
-/** api.query.system.account(addr).data */
+/** api.query.system.account(addr): data and consumers */
 export async function readNativeBalance(api: any, address: string): Promise<NativeBalance> {
   const info = await api.query.system.account(address);
   const d = info.data;
-  return { free: big(d.free), reserved: big(d.reserved), frozen: big(d.frozen) };
+  const consumers = info.consumers === undefined ? NaN : Number(info.consumers.toString());
+  return { free: big(d.free), reserved: big(d.reserved), frozen: big(d.frozen), ...(Number.isInteger(consumers) && consumers >= 0 ? { consumers } : {}) };
+}
+
+/** The runtime's per-account consumer limit: the chain constant when exposed (system.maxConsumers), else `fallback`. */
+export function readConsumerLimit(api: any, fallback: number): number {
+  const raw = api?.consts?.system?.maxConsumers;
+  const n = raw === undefined ? NaN : Number(raw.toString());
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 const STATUS: readonly AssetStatus[] = ['Liquid', 'Frozen', 'Blocked'];

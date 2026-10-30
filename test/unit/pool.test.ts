@@ -197,7 +197,8 @@ describe('results come from the event, for this pool and share token only', () =
   const req = { kind: 'add' as const, pair: PAIR, lpTokenId: '256008' };
   test('amounts in call order (PDEX, USDT)', () => {
     expect(poolResult(req, ev)).toEqual({ kind: 'amounts', pdex: 5n, usdt: 6n, shares: 7n });
-    expect(poolResult(req, { ...ev, pool: [{ WithId: '0777001' }, 'Native'] })).toEqual({ kind: 'amounts', pdex: 5n, usdt: 6n, shares: 7n }); // pool id in either order
+    expect(poolResult(req, { ...ev, pool: [{ WithId: '0777001' }, 'Native'] })).toEqual({ kind: 'unreadable' }); // the pool id has one order: Native first
+    expect(poolResult(req, { ...ev, pool: ['Native', { WithId: '0777001' }] })).toEqual({ kind: 'amounts', pdex: 5n, usdt: 6n, shares: 7n }); // ids compare by value
     expect(poolResult({ ...req, kind: 'remove' }, { ...ev, kind: 'removed' })).toEqual({ kind: 'amounts', pdex: 5n, usdt: 6n, shares: 7n });
   });
   test('anything else is unreadable, never guessed', () => {
@@ -240,10 +241,10 @@ function base() {
     configOk: true, approvalsAllowed: true, poolCapability: true, connection: 'connected' as const, pool: 'ok' as const,
     state: ST, fresh: true, protection: { bps: 50, valid: true }, account: ME, recipientValid: true, integrity: OK_INTEGRITY,
     balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } },
-    minBalances: MINS, fee: FEE as bigint | null | 'failed', feeBufferBps: 2000, pair: PAIR,
+    minBalances: MINS, fee: FEE as bigint | null | 'failed', feeBufferBps: 2000, pair: PAIR, maxConsumers: 16,
   };
 }
-const addCtx = (o: Partial<AddContext> = {}): AddContext => ({ ...base(), statusAllows: true, side: 'USDT', amount: { ok: true, value: 10_000_000n }, typedDecimals: 6, ...o });
+const addCtx = (o: Partial<AddContext> = {}): AddContext => ({ ...base(), statusAllows: true, held: 5n, side: 'USDT', amount: { ok: true, value: 10_000_000n }, typedDecimals: 6, ...o });
 const firstAdd = (o: Partial<AddContext> = {}) => preflightAdd(addCtx(o)).issues[0] ?? null;
 
 describe('deposit pre-flight', () => {
@@ -304,6 +305,29 @@ describe('deposit pre-flight', () => {
     [{ fee: 'failed' as const }, 'feeFailed', 'block'],
   ])('%o -> %s (%s)', (o, code, severity) => {
     expect(firstAdd(o as Partial<AddContext>)).toMatchObject({ code, severity });
+  });
+  describe('consumer limit: a first pool deposit gives the wallet a share token it must hold', () => {
+    const at = (consumers: number | undefined, held: bigint | null, max = 16) => ({
+      held, maxConsumers: max,
+      balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n, ...(consumers === undefined ? {} : { consumers }) }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } },
+    });
+    test('first deposit at the limit is refused with plain copy, before the amount can matter', () => {
+      expect(firstAdd(at(16, 0n))).toMatchObject({ code: 'consumerLimit', severity: 'block', copyKey: 'pool.consumerLimit' });
+      expect(firstAdd(at(17, 0n))?.code).toBe('consumerLimit');
+      expect(firstAdd(at(3, 0n, 3))?.code).toBe('consumerLimit'); // the limit comes from the chain when it says
+    });
+    test('below the limit, a deposit on top of shares already held, or an unknown count: allowed', () => {
+      expect(firstAdd(at(15, 0n))).toBeNull();
+      expect(firstAdd(at(16, 1n))).toBeNull(); // the share token is already held: nothing new is created
+      expect(firstAdd(at(undefined, 0n))).toBeNull();
+    });
+    test('at the limit with the holding not read yet: waits, never guesses', () => {
+      expect(firstAdd(at(16, null))).toMatchObject({ code: 'updating', severity: 'idle' });
+    });
+    test('a withdrawal creates no new holding and is never stopped by it', () => {
+      const r = preflightRemove(remCtx({ balances: at(16, 0n).balances, held: S / 100n, maxConsumers: 16 }));
+      expect(r.issues).toEqual([]);
+    });
   });
   test('too small names the smallest deposit on the typed side', () => {
     expect(firstAdd({ amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', vars: { min: { amount: 2n, asset: 'USDT', round: 'up' } } });

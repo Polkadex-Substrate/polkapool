@@ -148,6 +148,26 @@ describe('Pool screen', () => {
     expect((screen.getByLabelText(/You add tUSDT/) as HTMLInputElement).value).toBe('');
   });
 
+  test('settled by hash with no pool event: says it is done and where the amounts will show, instead of nothing', async () => {
+    const { user, m } = await start();
+    await user.type(screen.getByLabelText(/You add tUSDT/), '10');
+    await settle();
+    await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
+    await user.click(within(screen.getByRole('dialog', { name: COPY['pool.review.addTitle'] })).getByRole('button', { name: COPY['pool.confirmAdd'] }));
+    await settle();
+    m.f.session.verify = async () => ({ found: true, blockHash: BLOCK, blockNumber: 12, finalized: true, outcome: { ok: true }, swap: null, liquidity: null, feePaid: null });
+    const h = m.f.sent[0]!.h;
+    await act(async () => {
+      h.onSentBlock?.(10);
+      h.onTxHash?.(TX_HASH);
+      h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: null, reason: 'noEvents' } });
+      await flush();
+    });
+    expect(screen.getByText(COPY['pool.result.settled'])).toBeTruthy();
+    expect(COPY['pool.result.settled']).toBe('Done. Amounts will show in your pool position.');
+    expect(screen.queryByText(COPY['pool.result.unreadable'])).toBeNull();
+  });
+
   test('not enough PDEX: "Not enough PDEX", disabled, with the most that fits beside it; Max fills it', async () => {
     const { user, m } = await start();
     m.f.setBalances({ native: { free: 3n * 10n ** 12n, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' } });

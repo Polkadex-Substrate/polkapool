@@ -51,6 +51,7 @@ export function PoolTxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; s
         </div>
       )}
       {succeeded && r?.kind === 'unreadable' && <p>{t('pool.result.unreadable')}</p>}
+      {succeeded && !r && <p>{t('pool.result.settled')}</p>}
     </>
   );
   return (

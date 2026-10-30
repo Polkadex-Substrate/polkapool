@@ -477,6 +477,46 @@ describe('settings, Max and the rest', () => {
     s.ctl.setTab('remove');
     expect(s.ctl.getSnapshot().remove.issues[0]?.code).toBe('config');
   });
+  test('a runtime upgrade that changes a constant the maths assumes blocks both tabs; a later fix unblocks (self-check reruns on runtime change)', async () => {
+    s = await connected({ held: LP_SUPPLY / 100n });
+    s.ctl.setAddText('USDT', '10');
+    await flush();
+    expect(s.ctl.getSnapshot().add.issues).toEqual([]);
+    s.f.setSelfCheck(['pool withdrawal fee on chain is 5000 per million, the app assumes 0']);
+    s.f.upgrade(394);
+    await flush();
+    expect(s.ctl.getSnapshot().selfCheckProblems).toEqual(['pool withdrawal fee on chain is 5000 per million, the app assumes 0']);
+    expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('config');
+    s.ctl.setTab('remove');
+    s.ctl.setPercent(50);
+    expect(s.ctl.getSnapshot().remove.issues[0]?.code).toBe('config');
+    s.f.setSelfCheck([]);
+    s.f.upgrade(395);
+    await flush();
+    expect(s.ctl.getSnapshot().remove.issues[0]?.code).not.toBe('config');
+  });
+  test('first deposit by a wallet at the consumer limit is stopped before the wallet opens; a holder of shares is not', async () => {
+    const atLimit = { native: { free: 1000n * P, reserved: 0n, frozen: 0n, consumers: 16 }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } };
+    s = await readyAdd({ held: 0n, balances: atLimit });
+    expect(s.ctl.getSnapshot().add.issues[0]).toMatchObject({ code: 'consumerLimit', copyKey: 'pool.consumerLimit' });
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review).toBeNull();
+    s.ctl.stop();
+    // The count is read again at confirm: a review opened one block earlier is closed, nothing is sent.
+    s = await readyAdd({ held: 0n });
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review).not.toBeNull();
+    s.f.setBalances(atLimit);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toBeNull();
+    s.ctl.stop();
+    s = await readyAdd({ held: 5n, balances: atLimit });
+    expect(s.ctl.getSnapshot().add.issues).toEqual([]);
+    s.ctl.stop();
+    s = await readyAdd({ held: 0n, balances: atLimit, maxConsumers: 32 });
+    expect(s.ctl.getSnapshot().add.issues).toEqual([]);
+  });
   test('no share token configured (mainnet today): the pool is unavailable, not zero', async () => {
     s = await connected({ net: { ...TESTNET, pool: { lpTokenId: null, account: null } } });
     expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('capability');

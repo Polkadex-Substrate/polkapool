@@ -2,7 +2,13 @@
 
 import { bpsUp, maxBig } from './rounding.ts';
 
-export interface NativeBalance { free: bigint; reserved: bigint; frozen: bigint }
+export interface NativeBalance {
+  free: bigint;
+  reserved: bigint;
+  frozen: bigint;
+  /** System.Account consumers: what keeps this account alive and counts against the runtime's limit; absent when not read. */
+  consumers?: number;
+}
 export type AssetStatus = 'Liquid' | 'Frozen' | 'Blocked' | 'none';
 export interface AssetBalance { balance: bigint; status: AssetStatus }
 

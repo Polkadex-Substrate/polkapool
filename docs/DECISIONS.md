@@ -379,8 +379,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     `...Actual` forms. Still `v: 1`: an older build that imports a pool
     record drops it as malformed, which it already does for anything it
     cannot read. Results come from `LiquidityAdded` / `LiquidityRemoved` and
-    are shown only when the event names this pool (both tokens, either
-    order) and the configured share token; amounts follow the call's
+    are shown only when the event names this pool (both tokens, in the pool
+    id's one order, Native first) and the configured share token; amounts follow the call's
     argument order (PDEX, USDT), which is how the pallet reports them.
 67. **Shared pieces extracted, no swap behaviour changed.** The tracker body
     (`ui/TxProgress.tsx`) and the modal keyboard handling
@@ -390,5 +390,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     (FR-P1, needs an indexer); pool shares are shown as whole base units
     because the share token has no decimals. A wallet already at the
     runtime's consumer limit (16) cannot receive pool shares
-    (`assets.UnavailableConsumer`); the app maps it to "The receiving wallet
-    cannot hold this token yet" and does not check for it beforehand.
+    (`assets.UnavailableConsumer`); the app maps that error, and since the
+    follow-ups (decision 70) also refuses a first deposit beforehand.
+69. **Runtime constants the maths hard-codes are checked at start and on
+    every runtime change** (the same self-check as the asset checks, so a
+    mismatch blocks swaps and pool actions as a settings problem): the pool
+    withdrawal fee is 0, the minimum liquidity is 100, the existential deposit
+    is the configured one, and the swap fee is 3 per thousand where the
+    runtime exposes it. A constant that cannot be read fails closed.
+70. **Consumer limit before the wallet opens.** The balance read returns the
+    account's `consumers`; a first pool deposit (no shares held yet) is refused
+    when it is at the runtime's limit, with plain copy, and again at confirm
+    from a fresh read. The limit is the chain constant when the runtime
+    exposes `system.maxConsumers`, else the configured 16 (spec 393 does not
+    expose it). Only this action creates a non-sufficient holding: USDT is
+    sufficient (self-checked), so swaps and withdrawals are never stopped by it.
+71. **A change that settled by hash with no pool event** says "Done. Amounts
+    will show in your pool position." instead of showing nothing.

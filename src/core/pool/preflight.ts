@@ -9,8 +9,8 @@
 // capability, status file, pool present and not empty, price protection, the
 // amount, the pool read, the deposit size (more than 100 pool shares), wallet
 // and recipient, fresh read, price integrity, balances, fee, the network fee,
-// PDEX (the wallet keeps 1 PDEX: the pallet moves both tokens with
-// Preservation::Preserve), USDT (keeps its minimum).
+// the consumer limit (first deposit only), PDEX (the wallet keeps 1 PDEX: the
+// pallet moves both tokens with Preservation::Preserve), USDT (keeps its minimum).
 //
 // Withdrawal order: the same environment checks WITHOUT the status file (a
 // paused service never stops anyone leaving the pool, PRD Appendix A), then
@@ -37,7 +37,7 @@ export type PoolCode =
   | 'empty' | 'grammar' | 'tooManyDecimals' | 'zero' | 'tooLarge' | 'reading' | 'tooSmall'
   | 'connect' | 'badRecipient' | 'updating' | 'mismatch' | 'deviationRefuse' | 'referenceStale'
   | 'balances' | 'feeEstimating' | 'feeFailed' | 'feeShort' | 'frozen' | 'notEnough'
-  | 'noShares' | 'moreThanHeld' | 'reserveLeft' | 'removeTooSmall' | 'belowAssetMinimum';
+  | 'consumerLimit' | 'noShares' | 'moreThanHeld' | 'reserveLeft' | 'removeTooSmall' | 'belowAssetMinimum';
 
 export interface PoolIssue {
   code: PoolCode;
@@ -74,9 +74,13 @@ export interface PoolContext {
   fee: bigint | null | 'failed';
   feeBufferBps: number;
   pair: [AssetKindJson, AssetKindJson];
+  /** The runtime's per-account consumer limit (frame_system MaxConsumers). */
+  maxConsumers: number;
 }
 
 export interface AddContext extends PoolContext {
+  /** The account's pool shares at the same block as `state`; null until read. A first deposit creates the holding. */
+  held: bigint | null;
   statusAllows: boolean;
   side: PoolSide;
   amount: ParseResult;
@@ -189,6 +193,16 @@ export function preflightAdd(c: AddContext): AddPreflight {
   if (r) return result(r);
 
   const balances = c.balances as NonNullable<PoolContext['balances']>;
+  // A first deposit gives the wallet a pool share holding. Share tokens are not
+  // self-sufficient, so the holding is a consumer of the account, and the
+  // runtime refuses it (TooManyConsumers) once the account is at its limit.
+  // Withdrawals and swaps create no such holding (USDT is sufficient: checked
+  // at start), so only this action is stopped here. Refused before the wallet.
+  const consumers = balances.native.consumers;
+  if (consumers !== undefined && consumers >= c.maxConsumers) {
+    if (c.held === null) return result(idle('updating', 'value.updating'));
+    if (c.held === 0n) return result(block('consumerLimit', 'pool.consumerLimit', null));
+  }
   const short = feeShortIssue(balances.native, c.fee as bigint, c);
   if (short) return result(short);
   const room = addRoom(c) as { pdex: bigint; usdt: bigint };

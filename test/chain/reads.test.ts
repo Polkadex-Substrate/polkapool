@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  readAssetBalance, readAssetInfo, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves,
+  readAssetBalance, readAssetInfo, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves,
 } from '../../src/chain/queries.ts';
 import { fetchQuote } from '../../src/chain/quotes.ts';
 import { planSwap, PlanError } from '../../src/chain/swapTx.ts';
@@ -87,7 +87,7 @@ describe('planSwap (LLD 3.6)', () => {
 describe('queries (LLD 5.1)', () => {
   const api = {
     query: {
-      system: { account: async () => ({ data: { free: c(5n * 10n ** 12n), reserved: c(1), frozen: c(2) } }) },
+      system: { account: async () => ({ consumers: c(4), data: { free: c(5n * 10n ** 12n), reserved: c(1), frozen: c(2) } }) },
       assets: {
         account: async (id: string) => (id === '777001' ? some({ balance: c(1_786_584), status: { type: 'Liquid' } }) : id === '9' ? some({ balance: c(3), status: { type: 'Odd' } }) : none),
         asset: async (id: string) => (id === '777001' ? some({ supply: c(10), minBalance: c(1), isSufficient: { isTrue: true }, status: { type: 'Live' } }) : none),
@@ -103,10 +103,17 @@ describe('queries (LLD 5.1)', () => {
     at: async () => api,
   };
   test('balances leave as bigint; an absent asset account is "none", not an error', async () => {
-    expect(await readNativeBalance(api, 'me')).toEqual({ free: 5n * 10n ** 12n, reserved: 1n, frozen: 2n });
+    expect(await readNativeBalance(api, 'me')).toEqual({ free: 5n * 10n ** 12n, reserved: 1n, frozen: 2n, consumers: 4 });
     expect(await readAssetBalance(api, '777001', 'me')).toEqual({ balance: 1_786_584n, status: 'Liquid' });
     expect(await readAssetBalance(api, '1', 'me')).toEqual({ balance: 0n, status: 'none' });
     expect(await readAssetBalance(api, '9', 'me')).toEqual({ balance: 3n, status: 'Blocked' });
+  });
+  test('the consumer limit is the chain constant when the runtime exposes it, else the configured one', () => {
+    expect(readConsumerLimit({ consts: { system: { maxConsumers: c(32) } } }, 16)).toBe(32);
+    expect(readConsumerLimit({ consts: { system: {} } }, 16)).toBe(16);
+    expect(readConsumerLimit({ consts: {} }, 16)).toBe(16);
+    expect(readConsumerLimit({}, 16)).toBe(16);
+    expect(readConsumerLimit({ consts: { system: { maxConsumers: c('x') } } }, 16)).toBe(16);
   });
   test('asset info, pool, share token, reserves', async () => {
     expect(await readAssetInfo(api, '777001')).toEqual({ supply: 10n, minBalance: 1n, isSufficient: true, status: 'Live', decimals: 6 });

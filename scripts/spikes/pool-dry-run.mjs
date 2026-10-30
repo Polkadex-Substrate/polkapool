@@ -99,7 +99,7 @@ export async function dryRunReport(session, opts, hash) {
         configOk: problems.length === 0, approvalsAllowed: true, poolCapability: session.capabilities().pool.ok && net.pool.lpTokenId !== null,
         connection: session.state(), pool: state.reservePdex === 0n || state.reserveUsdt === 0n || state.lpSupply === 0n ? 'empty' : 'ok',
         state, fresh: true, protection: { bps: opts.protectionBps, valid: true }, account: opts.address, recipientValid: true,
-        integrity, balances, minBalances, feeBufferBps: net.limits.feeBufferBps, pair,
+        integrity, balances, minBalances, feeBufferBps: net.limits.feeBufferBps, pair, maxConsumers: session.maxConsumers(),
     };
     const verdict = (issue) => {
         if (!issue) return 'the app would open the wallet for this (status file aside: testnet keys arrive in M7)';
@@ -113,7 +113,7 @@ export async function dryRunReport(session, opts, hash) {
 
     say('');
     say(`DEPOSIT ${amountText(net, amount.value, opts.side, 'up')} at price protection ${percentText(opts.protectionBps)}%`);
-    const first = preflightAdd({ ...base, statusAllows: true, side: opts.side, amount, typedDecimals: dec(opts.side), fee: null });
+    const first = preflightAdd({ ...base, held, statusAllows: true, side: opts.side, amount, typedDecimals: dec(opts.side), fee: null });
     const addPlan = first.plan;
     let addCall = null;
     let addIssue = first.issues[0] ?? null;
@@ -126,7 +126,7 @@ export async function dryRunReport(session, opts, hash) {
         addCall = session.describe(addPlan);
         say(`  call data: ${addCall.callHex}`);
         const f = await fee(addPlan);
-        addIssue = preflightAdd({ ...base, statusAllows: true, side: opts.side, amount, typedDecimals: dec(opts.side), fee: f }).issues[0] ?? null;
+        addIssue = preflightAdd({ ...base, held, statusAllows: true, side: opts.side, amount, typedDecimals: dec(opts.side), fee: f }).issues[0] ?? null;
         say(`  pre-flight: ${verdict(addIssue)}`);
     }
 

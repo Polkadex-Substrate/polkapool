@@ -28,6 +28,7 @@ export interface FakeOptions {
   crossCheck?: Partial<CrossCheckRun>;
   quoteOffset?: bigint; // runtime quote off by this many base units (consistency mismatch)
   selfCheck?: string[];
+  maxConsumers?: number;
   lpSupply?: bigint | null;
   held?: bigint;
 }
@@ -50,6 +51,8 @@ export function fakeSession(o: FakeOptions = {}) {
   let held = o.held ?? 0n;
   let poolHold: Promise<void> | null = null;
   let currentHead = 0;
+  let selfCheckProblems: string[] = o.selfCheck ?? [];
+  let maxConsumers = o.maxConsumers ?? 16;
 
   const kindOf = (k: unknown): 'PDEX' | 'USDT' => (k === 'Native' ? 'PDEX' : 'USDT');
   const session: ChainSession = {
@@ -60,7 +63,8 @@ export function fakeSession(o: FakeOptions = {}) {
     capabilities: () => ({ specVersion: 393, swap: { ok: true }, pool: { ok: true }, hftSend: { ok: false, reason: 'cap.moveMissing' }, batchAll: { ok: true }, assetFeeExtension: 'ok' }),
     onRuntimeChange: (cb) => { runtimeCbs.add(cb); return () => { runtimeCbs.delete(cb); }; },
     subscribeHeads: (cb) => { heads.add(cb); return () => { heads.delete(cb); }; },
-    selfCheck: async () => o.selfCheck ?? [],
+    selfCheck: async () => selfCheckProblems,
+    maxConsumers: () => maxConsumers,
     reserves: async () => [reserves[0], reserves[1]],
     async quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome> {
       counts.quote++;
@@ -116,6 +120,8 @@ export function fakeSession(o: FakeOptions = {}) {
     setReserves(r: [bigint, bigint]) { reserves = r; },
     setLpSupply(v: bigint | null) { lpSupply = v; },
     setHeld(v: bigint) { held = v; },
+    setSelfCheck(p: string[]) { selfCheckProblems = p; },
+    setMaxConsumers(n: number) { maxConsumers = n; },
     holdPool() { let release!: () => void; poolHold = new Promise((r) => { release = () => { poolHold = null; r(); }; }); return release; },
     setCrossCheck(c: Partial<CrossCheckRun>) { crossCheck = { ...crossCheck, ...c }; },
     setBalances(b: typeof balances) { balances = b; },
