@@ -312,3 +312,83 @@ the same date. Each entry says what differs, why, and what follows from it.
     only where the network config names an extrinsic URL; both configs are
     null today, so the record id is shown with a Copy button instead.
 
+
+## M3 (Pool)
+
+58. **Pallet source checked, two facts corrected.** The pool arithmetic was
+    re-read from pallet-asset-conversion 27.0.0 (docs.rs source, the version
+    the runtime pins). (a) A deposit must give MORE than 100 pool shares
+    (`ensure!(lp_token_amount > MintMinLiquidity)`), not just more than 0;
+    `addLiquidityAmounts` said "more than 0" and is fixed, with tests at
+    100 and 101. (b) `ReserveLeftLessThanMinimal` compares what stays in the
+    pool with each token's minimum balance (`T::Assets::minimum_balance`),
+    not with the 100 locked shares: on testnet the pool keeps at least 1 PDEX
+    and 1 base unit of tUSDT. `maxBurnForReserveLeft` is exact (exhaustive
+    small-number test), so the sole holder of the testnet pool can withdraw
+    942,385,729,964 of 942,809,041,582 shares and is told so before the
+    wallet opens. The pallet moves both deposit tokens with
+    `Preservation::Preserve`, so a deposit always leaves 1 PDEX and the
+    token's minimum in the wallet.
+59. **Minimums from what the pallet takes, not from what was typed.** For a
+    deposit typed as 10 tUSDT the pallet takes 9.999999 tUSDT (its own
+    floor, LLD E7); minimums are `ceil(x (1 - p))` of the amounts the pallet
+    takes at the reviewed state. At 0% protection a minimum of the typed
+    amount would refuse an unchanged pool. Expected withdrawal amounts are
+    the pallet's `floor(burn R / S)`; their minimums round up.
+60. **The reviewed call is replayed before the wallet opens**
+    (`core/pool/plan.ts poolPresign`). After the fresh read at the head, the
+    reviewed arguments are run through the pallet's checks against the new
+    pool: they are sent byte for byte only if the pallet would accept them
+    and nothing the user reviewed moved by more than `reconfirmIfWorseBps`
+    (0.1%): for a deposit both amounts taken and the shares (either way:
+    taking less is also a different deal), for a withdrawal each amount
+    received (only worse counts). Otherwise the review re-opens with the new
+    figures and "The pool price changed. Review again." (or "would no longer
+    go through"). The balance check also runs against the reviewed call
+    itself, not only the form's recomputed one.
+61. **Price integrity applies to the pool too.** The swap's cross-check and
+    deviation guard are reused: the pool read's mid price against the
+    cross-checked finalized reserves (mismatch or 5% refuses, 2% shows the
+    deviation in the review, a new deviation at confirm re-opens it), and
+    the single-source label. The per-swap single-source cap is a swap rule
+    and is not applied to deposits or withdrawals (it is null on testnet
+    anyway); M9 decides whether mainnet wants a pool cap.
+62. **Withdrawals never ask the status file** (PRD Appendix A: "you can still
+    ... withdraw from the pool"); deposits ask `poolAdd`, the feature the
+    status file already names. `AppServices` adds a second gate callback for
+    it.
+63. **No first deposit, on testnet either.** LLD 3.7 allows a first deposit
+    into an empty pool on testnet behind Advanced. The Pool screen refuses
+    it on both networks ("The first deposit sets the price, so this app does
+    not offer it. See Status."): nothing in M3 needs it, and a wrong first
+    price on the shared testnet pool would break every tester's swaps.
+64. **Price protection is set per screen.** Pool has its own gear with the
+    same presets, cap and default; the swap's setting is not shared. One
+    shared store would couple the two controllers for one number.
+65. **One read per head, only while the page is on screen.** Reserves, total
+    pool shares and the account's shares are read at the same block hash
+    (`ChainSession.poolState`); the deposit's other side and every
+    withdrawal figure are computed locally, so typing costs no request. The
+    Pool controller lives for the connection like the swap's (a change in
+    flight survives a page change) but reads on each head only while the
+    Pool page is mounted. "You now hold x% of the pool" is read in the block
+    that included the deposit, not at whatever head comes next.
+66. **Activity records grow two kinds.** `kind` is `swap`, `poolAdd` or
+    `poolRemove` (record and leg must agree); pool records carry no `pair`
+    and use the amount keys pdex, usdt, pdexMin, usdtMin, shares and their
+    `...Actual` forms. Still `v: 1`: an older build that imports a pool
+    record drops it as malformed, which it already does for anything it
+    cannot read. Results come from `LiquidityAdded` / `LiquidityRemoved` and
+    are shown only when the event names this pool (both tokens, either
+    order) and the configured share token; amounts follow the call's
+    argument order (PDEX, USDT), which is how the pallet reports them.
+67. **Shared pieces extracted, no swap behaviour changed.** The tracker body
+    (`ui/TxProgress.tsx`) and the modal keyboard handling
+    (`ui/useModalDialog.ts`) are shared by Swap and Pool; `issueText` takes
+    any issue with a copy key. The swap screen tests run unchanged.
+68. **Not built in M3:** the depth line (FR-P3, Should) and 24 h volume
+    (FR-P1, needs an indexer); pool shares are shown as whole base units
+    because the share token has no decimals. A wallet already at the
+    runtime's consumer limit (16) cannot receive pool shares
+    (`assets.UnavailableConsumer`); the app maps it to "The receiving wallet
+    cannot hold this token yet" and does not check for it beforehand.

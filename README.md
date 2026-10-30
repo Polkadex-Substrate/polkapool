@@ -1,26 +1,35 @@
 # Polkapool
 
 A static web app for swapping PDEX and USDT on the Polkadex chain's built-in
-pool (pallet-asset-conversion), from the user's own wallet. No server of ours
-holds funds or sits between the wallet and the chain. Later milestones add the
-pool screens and moving USDT between Ethereum and Polkadex.
+pool (pallet-asset-conversion), and for adding to and withdrawing from that
+pool, from the user's own wallet. No server of ours holds funds or sits
+between the wallet and the chain. Later milestones add moving USDT between
+Ethereum and Polkadex.
 
-**Status: testnet only, milestone M2 (Swap).** Brand Polkadex; the public
+**Status: testnet only, milestone M3 (Pool).** Brand Polkadex; the public
 address will be https://swap.polkadex.ee/ (the testnet build has its own,
 https://swap-testnet.polkadex.ee/). On the testnet you can connect a
 polkadot.js-compatible wallet extension and swap PDEX and tUSDT both ways,
 spending an exact amount or receiving an exact amount, with price protection,
 a review that shows the exact call your wallet will approve, a live tracker,
 results read from the network's event, and a local Activity list checked
-against the network by transaction hash. Pool screens (M3), the full wallet
-picker (M4) and moving USDT to and from Ethereum (M5, M6) come later.
+against the network by transaction hash. On Pool you see the PDEX/tUSDT pool
+(reserves, price both ways, total pool shares, the 0.3% pool fee that stays
+in the pool) and your position (pool shares, share of the pool, what they are
+worth now in both tokens); you can add both tokens at the pool price (type
+either side, the other follows) and withdraw 25/50/75/100% or an exact number
+of pool shares, with the same price protection, review, tracker, results from
+the network's event and Activity. The pool can never be emptied, and the app
+says how much can leave before the wallet opens. The full wallet picker (M4)
+and moving USDT to and from Ethereum (M5, M6) come later.
 Mainnet values are deliberately empty (`null`); the app refuses to run new
 operations on mainnet until they are filled from governance output.
 
-New swaps also need the signed service status file, whose testnet keys are
-issued in M7. Until then a production build keeps new swaps off by design;
-`npm run dev` (development mode, testnet only) lets them through. See
-`docs/TESTING-M2.md` for the manual test checklist.
+New swaps and deposits also need the signed service status file, whose
+testnet keys are issued in M7. Until then a production build keeps them off
+by design (withdrawing from the pool never waits for it); `npm run dev`
+(development mode, testnet only) lets them through. See `docs/TESTING-M2.md`
+and `docs/TESTING-M3.md` for the manual test checklists.
 
 ## Run it
 
@@ -51,11 +60,11 @@ compares every output file byte for byte.
 ```
 src/config/   networks, limits, flags, contract allowlist, validation, CSP
 src/core/     import-free pure TypeScript, 100% unit tested
-src/chain/    thin polkadot.js adapters (client with failover, reads, quotes, cross-check, swap builder, submit, verify by hash, the ChainSession the Swap screen uses)
+src/chain/    thin polkadot.js adapters (client with failover, reads, quotes, cross-check, swap and pool builders, submit, verify by hash, the ChainSession the Swap and Pool screens use)
 src/copy/     every user-facing string and the banned-words list
 src/wallets/  injected-extension connection (window.injectedWeb3, no wallet library) and the wallet session (port of the explorer's)
-src/features/ screens: Swap (controller + form, review sheet, tracker), Activity, Status, Help; Pool is a placeholder until M3
-src/ui/       app services (connection with retry, wallet, Activity store, status gate) and styles
+src/features/ screens: Swap (controller + form, review sheet, tracker), Pool (controller, card, add and withdraw, review, tracker), Activity, Status, Help
+src/ui/       app services (connection with retry, wallet, Activity store, status gate), the shared tracker and dialog keys, styles
 scripts/guards/  release guards (bash 3.2)
 scripts/spikes/  read-only scripts to run against the live testnet
 test/         unit, adapter, screen (Testing Library + happy-dom) and guard tests; test/fixtures/metadata-393.json
@@ -92,6 +101,7 @@ node scripts/spikes/fetch-metadata-393.mjs
 npm test
 node --experimental-strip-types scripts/spikes/live-quote-check.mjs
 node --experimental-strip-types scripts/spikes/swap-dry-run.mjs esYOURADDRESS
+node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esYOURADDRESS
 ```
 
 The first saves `test/fixtures/metadata-393.json` and prints the pallets
@@ -102,7 +112,12 @@ any key, the exact swap the app would build (10 PDEX to tUSDT by default;
 `--usdt 5` for the other direction, `--protection 100` for 1%): quote and
 consistency, cross-check, minimum received, call data, the network fee from
 paymentInfo, balances, the app's pre-flight verdict, and a dry run when the
-node offers one. All three are read-only: nothing is approved or sent.
+node offers one. The fourth does the same for the pool: one pool read at a
+block (reserves, total pool shares, the address's shares), a deposit (1 tUSDT
+by default, `--pdex 5` for the other side) and a withdrawal (25% by default,
+`--percent` or `--shares`), each with its arguments, expected and least
+amounts, call data, paymentInfo fee and the app's pre-flight verdict. All
+four are read-only: nothing is approved or sent.
 
 ## Release pipeline
 

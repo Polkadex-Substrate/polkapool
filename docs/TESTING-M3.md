@@ -1,0 +1,211 @@
+# Manual test checklist: Pool on testnet (M3)
+
+For a tester with the polkadot.js browser extension, on a Mac, against the
+Polkadex testnet. It follows `docs/TESTING-M2.md` (same setup, same
+reporting): every step says what you should see; for anything that differs,
+copy the "Copy details" text from Activity into your report.
+
+Nothing here uses real funds. Testnet tokens have no value. The testnet
+PDEX/tUSDT pool is small (about 2,227 PDEX and 399 tUSDT at seeding), so use
+small amounts: every deposit and withdrawal moves the pool for the other
+testers.
+
+## 0. Before you start
+
+You need:
+
+- Everything from `docs/TESTING-M2.md` section 0.
+- On account A: at least 20 PDEX and 2 tUSDT.
+- Your account A address in Polkadex form (starts with `es`).
+
+Run these on your Mac, in Terminal, one block at a time:
+
+```
+cd ~/Projects/Polkadex/polkapool
+npm ci --ignore-scripts
+npm test
+```
+
+All tests should pass. Then build the exact pool calls the app would build
+for account A, without any key (replace the address with yours):
+
+```
+node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esYOURADDRESSHERE
+```
+
+- [ ] It prints the pool at one block (both reserves, total pool shares,
+      token 256008), the pool price both ways and your pool shares.
+- [ ] DEPOSIT 1 tUSDT: the `add_liquidity(...)` arguments in this order:
+      Native, the tUSDT token, amount1_desired (PDEX), amount2_desired
+      (tUSDT), amount1_min, amount2_min, mint_to (your address); the
+      expected pool shares and share after; call data starting `0x2e01`;
+      a network fee (paymentInfo); `pre-flight: the app would open the
+      wallet`.
+- [ ] WITHDRAW: with no pool shares yet it says "(illustration ...)" and the
+      pre-flight says the app would NOT open the wallet ("This wallet has no
+      pool shares to withdraw."). Its call data starts `0x2e02` and the
+      `remove_liquidity(...)` arguments are Native, the tUSDT token,
+      lp_token_burn, amount1_min_receive, amount2_min_receive, withdraw_to.
+- [ ] It ends with `OK`. Dry-run lines may say the node does not allow
+      `system_dryRun`, or `BadProof`; both are expected without a key.
+
+Options: `--pdex 5` deposits 5 PDEX instead (tUSDT follows the pool price),
+`--percent 100` or `--shares 2363` chooses the withdrawal, `--protection 100`
+sets 1%.
+
+Then start the app (development mode; see TESTING-M2 for why):
+
+```
+npm run dev
+```
+
+Open http://localhost:5173/#/pool in the browser with the extension.
+
+## 1. The pool card
+
+- [ ] Title "Pool", under it "The PDEX/USDT pool".
+- [ ] "In the pool" shows both reserves (PDEX and tUSDT), "Pool price" shows
+      1 PDEX = x tUSDT with 1 tUSDT = y PDEX under it, "Total pool shares"
+      a whole number, "Pool fee" says "0.3% of every swap, kept in the pool".
+- [ ] While the page connects nothing reads 0: it says "not known yet" or
+      shows the connecting line.
+- [ ] Cross-check the reserves with the dry-run output above (they move only
+      when someone swaps or changes the pool).
+- [ ] "Your position" says "Connect a wallet to see your pool shares." Connect
+      account A: it says "This wallet holds no pool shares yet." (or your
+      shares, share and what they are worth now).
+- [ ] "Checked against one network connection." is shown (the testnet has one
+      RPC endpoint).
+
+## 2. Disclosures
+
+- [ ] Under the deposit fields: "Pool risk" with "You add both tokens at the
+      current price. If the price moves, the value of your share changes
+      compared with holding the tokens ...". No promise of any return.
+- [ ] Under it: "Every swap pays a pool fee of 0.3%, which stays in the pool
+      ...; it is not fixed and nothing here promises a return."
+- [ ] Help has "What happens to my pool share when the price moves?" with a
+      plain answer.
+- [ ] Nowhere on Pool, its review, tracker or Activity: "liquidity pool", "LP
+      token", "liquidity provider", "impermanent loss", "slippage", "mint",
+      "burn", "sign", "block", "finalized".
+
+## 3. Add, typed in tUSDT
+
+1. The button reads "Enter an amount" (clicking it puts the cursor in a
+   field). Type `1` in the tUSDT field ("You add tUSDT").
+2. [ ] The PDEX field fills at once with the amount at the pool price, tagged
+      "At the pool price"; a line says "You receive about N pool shares, x%
+      of the pool after."
+3. [ ] The PDEX figure matches the dry run's amount1_desired for `--usdt 1`
+      at the same pool state (within one more swap by someone else).
+4. Click "Review deposit".
+5. [ ] A sheet "Review your deposit": "You add about" both amounts, "You
+      receive about N pool shares", "Your share of the pool after: about x%",
+      "Price protection 0.5%", "At least added" (both tokens, each about 0.5%
+      below) with "If the pool price moves more than your price protection
+      before this is included, nothing is added.", "At most added", the
+      network fee with its note, "Pool shares go to" naming your connected
+      wallet, and the pool risk sentence.
+6. [ ] Details shows `assetConversion.addLiquidity` and call data starting
+      `0x2e01`.
+7. Click "Confirm deposit", approve in the extension.
+8. [ ] The tracker "Your deposit": Approve in your wallet, Sending to the network, Included,
+      Final confirmation; then "You added a PDEX and b tUSDT.", "You received
+      N pool shares." and "You now hold x% of the pool." (from the network's
+      own event and a read of the block that included it).
+9. [ ] "Your position" above now shows your pool shares, share and what they
+      are worth now, without a reload.
+10. [ ] Activity lists "Added to the PDEX/USDT pool" with "Added a PDEX and b
+       tUSDT, received N pool shares" and a support code; "Copy details"
+       includes Kind poolAdd and the base-unit amounts.
+
+## 4. Add, typed in PDEX; Max; not enough
+
+- [ ] Type `5` in the PDEX field: the tUSDT field fills. Edit the tUSDT field:
+      now the PDEX field follows instead (the field you typed last leads).
+- [ ] Click Max on the tUSDT field: it fills the largest amount both your
+      balances cover (1 PDEX always stays in the wallet, plus the network
+      fee); "Review deposit" is enabled.
+- [ ] Type an amount far above your tUSDT: the button reads "Not enough
+      tUSDT", disabled, with "Not enough tUSDT for this amount plus fees." and
+      "Add at most ..." beside it.
+- [ ] Type an amount whose PDEX side is above your PDEX: "Not enough PDEX"
+      and "Add at most ...; 1 PDEX stays in your wallet ...".
+
+## 5. Withdraw
+
+1. Click "Withdraw".
+2. [ ] Choices 25%, 50%, 75%, 100% and "Or an exact number of pool shares";
+      the button reads "Choose an amount" until you pick one.
+3. Pick 50%.
+4. [ ] "Pool shares given back", "You receive about" both tokens and "You
+      receive at least" (about 0.5% below) appear; "You can withdraw up to N
+      pool shares now."
+5. Click "Review withdrawal".
+6. [ ] "Review your withdrawal": "You give back N pool shares", "You receive
+      about" both tokens, "You receive at least" with its note, "Pool shares
+      left after", the network fee, "Arrives in" your connected wallet, and
+      "A pool always keeps a minimum of each token, so it can never be
+      emptied completely." Details: `assetConversion.removeLiquidity`, call
+      data `0x2e02...`.
+7. Confirm and approve.
+8. [ ] "Your withdrawal" ends with "You received a PDEX and b tUSDT." and "You
+      gave back N pool shares."; the position updates; your wallet balances
+      rise by those amounts (minus the network fee in PDEX).
+9. [ ] Activity: "Withdrew from the PDEX/USDT pool", "Received a PDEX and b
+      tUSDT for N pool shares".
+10. Type a number of shares larger than you hold.
+11. [ ] "You hold N pool shares. Withdraw at most that."; the button is
+       disabled. Type `1.5`: "Pool shares are whole numbers: digits only."
+
+## 6. The pool is never emptied
+
+Only meaningful for a wallet holding nearly all pool shares (the seeding
+account); otherwise check it with the dry run:
+
+```
+node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS --percent 100
+```
+
+- [ ] For the seeding account the pre-flight says "You cannot withdraw that
+      much from the pool." and "The pool always keeps a minimum of each
+      token. Withdraw at most N pool shares." In the app, the button is
+      disabled with the same lines, and typing that N enables it.
+
+## 7. Price protection and a moving pool
+
+- [ ] The gear on Pool opens price protection (0.1%, 0.5%, 1%, Custom); its
+      help text speaks of deposits and withdrawals. Choose 1%: the "at least"
+      figures drop accordingly. Custom `9`: "Type a price protection from 0%
+      to 5% ..." and the button is disabled. Escape closes it and focus
+      returns to the gear.
+- [ ] Open a deposit review, and from another browser (or account B on the
+      Swap page) swap about 5 PDEX. Back in the review, confirm: either it
+      goes through (the change was within 0.1%), or the sheet stays open
+      with "The pool price changed. Review again." and new amounts; nothing
+      reaches the extension until you confirm again.
+
+## 8. Status, connection and wallet changes
+
+- [ ] With the network offline (turn Wi-Fi off), the Pool button disables
+      and says "No connection. Retrying."; turn it on: it recovers.
+- [ ] Switch account in the top bar while a review is open: the review
+      closes with "The account changed, so the review was closed. Nothing was
+      sent."
+- [ ] A production build (`npm run build && npx vite preview`) shows "New
+      swaps and moves are paused while we check the service." for a deposit
+      (no status keys until M7), while Withdraw still works: withdrawing
+      from the pool never waits for the status file.
+
+## 9. Activity checks on the network
+
+- [ ] Reload Activity while a deposit is still "Sent": it is re-checked on
+      the network by its record id and updates.
+- [ ] "Check on the network" on a finished pool record says "Found on the
+      network. Status updated."
+
+## Reporting
+
+For each unticked box: what you did, what you saw, a screenshot, and the
+"Copy details" text of the Activity item (it has no secrets).
