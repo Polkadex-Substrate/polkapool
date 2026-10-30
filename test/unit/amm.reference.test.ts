@@ -162,7 +162,12 @@ describe('pallet error semantics', () => {
     expect(addLiquidityAmounts(100n, 100n, 0n, 0n, 0n)).toEqual({ ok: false, error: 'InsufficientLiquidityMinted' });
     expect(addLiquidityAmounts(10_000n, 10_000n, 0n, 0n, 0n)).toEqual({ ok: true, amount1: 10_000n, amount2: 10_000n, lpMinted: 10_000n - MINT_MIN_LIQUIDITY });
     // second side binds: amount1 optimal from amount2
-    expect(addLiquidityAmounts(1000n, 10n, 100n, 100n, 100n)).toEqual({ ok: true, amount1: 10n, amount2: 10n, lpMinted: 10n });
+    expect(addLiquidityAmounts(1000n, 10n, 100n, 100n, 100n)).toEqual({ ok: false, error: 'InsufficientLiquidityMinted' }); // 10 shares: not more than 100 (pallet 27.0.0)
+    expect(addLiquidityAmounts(1000n, 200n, 100n, 100n, 100n)).toEqual({ ok: true, amount1: 200n, amount2: 200n, lpMinted: 200n });
+    expect(addLiquidityAmounts(101n, 101n, 100n, 100n, 100n)).toEqual({ ok: true, amount1: 101n, amount2: 101n, lpMinted: 101n });
+    expect(addLiquidityAmounts(100n, 100n, 100n, 100n, 100n)).toEqual({ ok: false, error: 'InsufficientLiquidityMinted' }); // exactly 100: refused
+    expect(addLiquidityAmounts(200n, 200n, 0n, 0n, 0n)).toEqual({ ok: false, error: 'InsufficientLiquidityMinted' }); // first deposit: 200 - 100 = 100, not more than 100
+    expect(addLiquidityAmounts(201n, 201n, 0n, 0n, 0n)).toEqual({ ok: true, amount1: 201n, amount2: 201n, lpMinted: 101n });
     expect(addLiquidityAmounts(1n, 1n, 1_000_000n, 1n, 1n)).toEqual({ ok: false, error: 'InsufficientLiquidityMinted' });
     expect(() => removeLiquidityAmounts(2n, 1n, 1n, 1n)).toThrow(RangeError);
     expect(() => quoteOtherSide(1n, 0n, 1n)).toThrow(RangeError);
