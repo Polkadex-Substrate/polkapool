@@ -52,15 +52,17 @@ export async function readPoolLpToken(api: any, a1: AssetKindJson, a2: AssetKind
   return opt.unwrap().lpToken.toString();
 }
 
-/** api.query.poolAssets.asset(lp).supply, or null when the share token does not exist. */
-export async function readLpSupply(api: any, lpTokenId: string): Promise<bigint | null> {
-  const opt = await api.query.poolAssets.asset(lpTokenId);
+/** api.query.poolAssets.asset(lp).supply (at `hash` when given), or null when the share token does not exist. */
+export async function readLpSupply(api: any, lpTokenId: string, hash?: string): Promise<bigint | null> {
+  const view = await atBlock(api, hash);
+  const opt = await view.query.poolAssets.asset(lpTokenId);
   return opt.isNone ? null : big(opt.unwrap().supply);
 }
 
-/** api.query.poolAssets.account(lp, addr).balance; 0 when the account holds no share. */
-export async function readLpBalance(api: any, lpTokenId: string, address: string): Promise<bigint> {
-  const opt = await api.query.poolAssets.account(lpTokenId, address);
+/** api.query.poolAssets.account(lp, addr).balance (at `hash` when given); 0 when the account holds no share. */
+export async function readLpBalance(api: any, lpTokenId: string, address: string, hash?: string): Promise<bigint> {
+  const view = await atBlock(api, hash);
+  const opt = await view.query.poolAssets.account(lpTokenId, address);
   return opt.isNone ? 0n : big(opt.unwrap().balance);
 }
 

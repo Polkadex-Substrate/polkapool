@@ -127,3 +127,52 @@ export function readFeePaid(events: readonly EventRecordLike[]): { fee: bigint; 
   }
   return null;
 }
+
+export interface LiquidityEvent {
+  kind: 'added' | 'removed';
+  /** amount1 / amount2 of the event: the call's asset order, PDEX then USDT. */
+  amount1: bigint;
+  amount2: bigint;
+  /** Pool shares received (added) or given back (removed). */
+  shares: bigint;
+  pool: [KindJson | null, KindJson | null];
+  lpToken: string | null;
+}
+
+function poolIdOf(x: unknown): [KindJson | null, KindJson | null] {
+  try {
+    const items: any[] = x ? Array.from(x as Iterable<any>) : [];
+    return items.length === 2 ? [assetKindOf(items[0]), assetKindOf(items[1])] : [null, null];
+  } catch {
+    return [null, null];
+  }
+}
+
+const lpTokenOf = (x: any): string | null => {
+  try { const s = x == null ? '' : String(x.toString()); return /^\d+$/.test(s) ? s : null; } catch { return null; }
+};
+
+/**
+ * Exact pool results (FR-P2, LLD 5.3), never the estimate:
+ *   LiquidityAdded { who, mint_to, pool_id, amount1_provided, amount2_provided, lp_token, lp_token_minted }
+ *   LiquidityRemoved { who, withdraw_to, pool_id, amount1, amount2, lp_token, lp_token_burned, withdrawal_fee }
+ * Field order read from the spec 393 metadata.
+ */
+export function readLiquidity(events: readonly EventRecordLike[]): LiquidityEvent | null {
+  for (const rec of events) {
+    if (rec.event.section !== 'assetConversion') continue;
+    const m = rec.event.method;
+    if (m !== 'LiquidityAdded' && m !== 'LiquidityRemoved') continue;
+    const d = rec.event.data as readonly any[];
+    const a1 = d[3];
+    const a2 = d[4];
+    const shares = d[6];
+    if (!a1 || !a2 || !shares) return null;
+    return {
+      kind: m === 'LiquidityAdded' ? 'added' : 'removed',
+      amount1: BigInt(a1.toString()), amount2: BigInt(a2.toString()), shares: BigInt(shares.toString()),
+      pool: poolIdOf(d[2]), lpToken: lpTokenOf(d[5]),
+    };
+  }
+  return null;
+}

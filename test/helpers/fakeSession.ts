@@ -8,7 +8,7 @@ import { lpFee } from '../../src/core/amm/formula.ts';
 import type { ChainSession, Head, SendHandlers } from '../../src/chain/swapSession.ts';
 import type { CrossCheckRun } from '../../src/chain/crossCheck.ts';
 import type { Quote, QuoteOutcome, QuoteRequest } from '../../src/chain/quotes.ts';
-import type { SwapPlan } from '../../src/chain/swapTx.ts';
+import type { AnyPlan } from '../../src/chain/liquidityTx.ts';
 import type { ConnState } from '../../src/chain/client.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import type { AssetBalance, NativeBalance } from '../../src/core/amounts/balances.ts';
@@ -18,6 +18,8 @@ export const R_PDEX = 2_227_222_222_222_222n;
 export const R_USDT = 399_110_075n;
 export const FEE = 19_408_000_000n;
 export const TX_HASH = `0x${'ab'.repeat(32)}`;
+/** Testnet pool share supply at seeding (LLD 6.2 E7): isqrt(2,222,222,222,222,222 x 400,000,000). */
+export const LP_SUPPLY = 942_809_041_582n;
 export const headAt = (n: number): Head => ({ number: n, hash: `0x${n.toString(16).padStart(64, '0')}` });
 
 export interface FakeOptions {
@@ -26,9 +28,11 @@ export interface FakeOptions {
   crossCheck?: Partial<CrossCheckRun>;
   quoteOffset?: bigint; // runtime quote off by this many base units (consistency mismatch)
   selfCheck?: string[];
+  lpSupply?: bigint | null;
+  held?: bigint;
 }
 
-export interface SentCall { plan: SwapPlan; callHex: string; account: { address: string; signer: unknown }; h: SendHandlers }
+export interface SentCall { plan: AnyPlan; callHex: string; account: { address: string; signer: unknown }; h: SendHandlers }
 
 export function fakeSession(o: FakeOptions = {}) {
   let reserves: [bigint, bigint] = o.reserves ?? [R_PDEX, R_USDT];
@@ -41,7 +45,10 @@ export function fakeSession(o: FakeOptions = {}) {
   const stateCbs = new Set<(s: ConnState) => void>();
   const runtimeCbs = new Set<(v: number) => void>();
   const sent: SentCall[] = [];
-  const counts = { quote: 0, crossCheck: 0, fee: 0, balances: 0 };
+  const counts = { quote: 0, crossCheck: 0, fee: 0, balances: 0, poolState: 0 };
+  let lpSupply: bigint | null = o.lpSupply === undefined ? LP_SUPPLY : o.lpSupply;
+  let held = o.held ?? 0n;
+  let poolHold: Promise<void> | null = null;
   let currentHead = 0;
 
   const kindOf = (k: unknown): 'PDEX' | 'USDT' => (k === 'Native' ? 'PDEX' : 'USDT');
@@ -73,14 +80,27 @@ export function fakeSession(o: FakeOptions = {}) {
       };
       return q;
     },
+    async poolState(_at, address) {
+      counts.poolState++;
+      if (poolHold) await poolHold;
+      return { reserves: [reserves[0], reserves[1]], lpSupply, held: address === null ? null : held };
+    },
     crossCheck: async () => { counts.crossCheck++; return crossCheck; },
     balances: async () => { counts.balances++; return balances; },
     estimateFee: async () => { counts.fee++; return FEE; },
-    describe: (plan) => ({
-      section: 'assetConversion', method: plan.kind === 'exactIn' ? 'swapExactTokensForTokens' : 'swapTokensForExactTokens',
-      callHex: `0x2e0${plan.kind === 'exactIn' ? 3 : 4}${plan.amountIn.toString(16)}${plan.amountOutMin.toString(16)}${plan.amountOut.toString(16)}${plan.amountInMax.toString(16)}${plan.keepAlive ? '01' : '00'}`,
-      args: { path: plan.path, amountIn: plan.amountIn.toString() },
-    }),
+    describe: (plan) => {
+      if (plan.kind === 'add') {
+        return { section: 'assetConversion', method: 'addLiquidity', callHex: `0x2e01${[plan.pdexDesired, plan.usdtDesired, plan.pdexMin, plan.usdtMin].map((x) => x.toString(16)).join('')}`, args: { amount1Desired: plan.pdexDesired.toString() } };
+      }
+      if (plan.kind === 'remove') {
+        return { section: 'assetConversion', method: 'removeLiquidity', callHex: `0x2e02${[plan.shares, plan.pdexMin, plan.usdtMin].map((x) => x.toString(16)).join('')}`, args: { lpTokenBurn: plan.shares.toString() } };
+      }
+      return {
+        section: 'assetConversion', method: plan.kind === 'exactIn' ? 'swapExactTokensForTokens' : 'swapTokensForExactTokens',
+        callHex: `0x2e0${plan.kind === 'exactIn' ? 3 : 4}${plan.amountIn.toString(16)}${plan.amountOutMin.toString(16)}${plan.amountOut.toString(16)}${plan.amountInMax.toString(16)}${plan.keepAlive ? '01' : '00'}`,
+        args: { path: plan.path, amountIn: plan.amountIn.toString() },
+      };
+    },
     send(plan, callHex, account, h) {
       if (sendThrows) throw sendThrows;
       sent.push({ plan, callHex, account, h });
@@ -94,6 +114,9 @@ export function fakeSession(o: FakeOptions = {}) {
     session, sent, counts,
     emitHead(n?: number) { currentHead = n ?? currentHead + 1; for (const cb of heads) cb(headAt(currentHead)); },
     setReserves(r: [bigint, bigint]) { reserves = r; },
+    setLpSupply(v: bigint | null) { lpSupply = v; },
+    setHeld(v: bigint) { held = v; },
+    holdPool() { let release!: () => void; poolHold = new Promise((r) => { release = () => { poolHold = null; r(); }; }); return release; },
     setCrossCheck(c: Partial<CrossCheckRun>) { crossCheck = { ...crossCheck, ...c }; },
     setBalances(b: typeof balances) { balances = b; },
     setState(s: ConnState) { state = s; for (const cb of stateCbs) cb(s); },

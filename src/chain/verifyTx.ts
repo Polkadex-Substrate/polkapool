@@ -1,11 +1,11 @@
-// On-chain check of one swap by its transaction hash (PRD FR-H2, LLD 3.9
+// On-chain check of one swap or pool change by its transaction hash (PRD FR-H2, LLD 3.9
 // reload rule). With no history indexer configured, the blocks from the one
 // read just before sending up to sentBlock + mortality are scanned once (at
 // most mortality + 2 block reads): the extrinsic is found by hash, its events are read
 // by ApplyExtrinsic(index) only (never "any SwapExecuted in the block"), and
 // the outcome is decided by the same rules as live tracking.
 
-import { outcomeFromEvents, readFeePaid, readSwapExecuted, type EventRecordLike, type SwapExecuted } from './events.ts';
+import { outcomeFromEvents, readFeePaid, readLiquidity, readSwapExecuted, type EventRecordLike, type LiquidityEvent, type SwapExecuted } from './events.ts';
 import type { TxOutcome } from '../core/lifecycle/txMachine.ts';
 
 export interface BlockSource {
@@ -19,7 +19,7 @@ export interface BlockSource {
 }
 
 export type VerifyResult =
-  | { found: true; blockHash: string; blockNumber: number; finalized: boolean; outcome: TxOutcome; swap: SwapExecuted | null; feePaid: bigint | null }
+  | { found: true; blockHash: string; blockNumber: number; finalized: boolean; outcome: TxOutcome; swap: SwapExecuted | null; liquidity: LiquidityEvent | null; feePaid: bigint | null }
   | { found: false; eraExpired: boolean; scannedTo: number };
 
 export async function verifyByHash(
@@ -39,7 +39,7 @@ export async function verifyByHash(
     const mine = all.filter((e) => e.index === index).map((e) => e.record);
     const { outcome } = outcomeFromEvents(mine, registry);
     const fee = readFeePaid(mine);
-    return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine), feePaid: fee ? fee.fee : null };
+    return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine), liquidity: readLiquidity(mine), feePaid: fee ? fee.fee : null };
   }
   return { found: false, eraExpired: best > sentBlock + mortalityBlocks, scannedTo: last };
 }

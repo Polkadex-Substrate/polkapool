@@ -19,6 +19,8 @@ import {
 import { base58Decode, base58Encode, checkSs58, encodeSs58, POLKADEX_SS58_PREFIX } from '../../src/core/encoding/ss58.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { buildSwapTx, planSwap } from '../../src/chain/swapTx.ts';
+import { buildLiquidityTx, buildPlanTx } from '../../src/chain/liquidityTx.ts';
+import { planAdd, planRemove } from '../../src/core/pool/plan.ts';
 
 const TUSDT = withId('777001');
 // Test account from the testnet note (LLD 5.2), public key checked below.
@@ -142,6 +144,30 @@ describe('swap call bytes (LLD 5.2)', () => {
       { protectionBps: 50, sendTo: TEST_ACCOUNT }, TESTNET.limits);
     expect(plan.amountInMax).toBe(901_142n);
     expect(buildSwapTx({ tx: decorated.tx }, plan).toHex()).toBe(EXACT_OUT_HEX);
+  });
+
+  // Pool calls (M3): argument order as the runtime declares it, amounts as u128 LE (not compact).
+  const le = (v: bigint): string => { let h = ''; for (let i = 0n; i < 16n; i++) h += ((v >> (8n * i)) & 0xffn).toString(16).padStart(2, '0'); return h; };
+  const PAIR_HEX = '00' + '0129db0b00000000000000000000000000'; // Native, WithId(777001)
+
+  test('pool call indices from metadata are pallet 46, calls 1 (add) and 2 (remove)', () => {
+    expect(callIndex('add_liquidity')).toBe('0x2e01');
+    expect(callIndex('remove_liquidity')).toBe('0x2e02');
+  });
+
+  test('add_liquidity, E7 (10 tUSDT at 0.5%): asset1, asset2, amount1_desired, amount2_desired, amount1_min, amount2_min, mint_to', () => {
+    const r = planAdd({ reservePdex: 2_227_222_222_222_222n, reserveUsdt: 399_110_075n, lpSupply: 942_809_041_582n }, 'USDT', 10_000_000n, 50, TEST_ACCOUNT, ['Native', TUSDT]);
+    if (!r.ok) throw new Error('plan');
+    const hex = '0x2e01' + PAIR_HEX + le(55_804_710_573_197n) + le(10_000_000n) + le(55_525_687_020_332n) + le(9_950_000n) + TEST_PUBKEY.slice(2);
+    expect(buildLiquidityTx({ tx: decorated.tx }, r.plan).toHex()).toBe(hex);
+    expect(buildPlanTx({ tx: decorated.tx }, r.plan).toHex()).toBe(hex);
+  });
+
+  test('remove_liquidity, E8 (1% of the supply at 0.5%): asset1, asset2, lp_token_burn, amount1_min_receive, amount2_min_receive, withdraw_to', () => {
+    const plan = planRemove({ reservePdex: 2_227_222_222_222_222n, reserveUsdt: 399_110_075n, lpSupply: 942_809_041_582n }, 9_428_090_415n, 50, TEST_ACCOUNT, ['Native', TUSDT]);
+    const hex = '0x2e02' + PAIR_HEX + le(9_428_090_415n) + le(22_160_861_109_184n) + le(3_971_145n) + TEST_PUBKEY.slice(2);
+    expect(buildLiquidityTx({ tx: decorated.tx }, plan).toHex()).toBe(hex);
+    expect(buildPlanTx({ tx: decorated.tx }, plan).toHex()).toBe(hex);
   });
 
   test('the hand encoder in core produces the same argument bytes', () => {

@@ -215,7 +215,7 @@ describe('review, approval and the result', () => {
     expect(r.model.receive.amount < 17_100_388n).toBe(true);
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(1);
-    expect(s.f.sent[0]!.plan.amountOutMin).toBe(r.plan.amountOutMin);
+    expect((s.f.sent[0]!.plan as typeof r.plan).amountOutMin).toBe(r.plan.amountOutMin);
   });
   test('a 3% move against the finalized reference: one look, then it may go', async () => {
     s = await ready({ crossCheck: { result: 'match', agreeing: 1, reference: { number: 1, reserves: [R_PDEX, (R_USDT * 97n) / 100n] } } });
@@ -407,7 +407,7 @@ describe('M2 review fixes', () => {
     s = st;
     st.f.session.verify = async () => ({
       found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 11, finalized: true, outcome: { ok: true },
-      swap: { amountIn: 100n * P, amountOut: 17_100_390n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_000_000_000n,
+      swap: { amountIn: 100n * P, amountOut: 17_100_390n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, liquidity: null, feePaid: 19_000_000_000n,
     });
     h.emit({ type: 'inBlock', blockHash: `0x${'33'.repeat(32)}`, outcome: UNKNOWN });
     let tx = st.ctl.getSnapshot().tx!;
@@ -441,7 +441,7 @@ describe('M2 review fixes', () => {
     let calls = 0;
     st.f.session.verify = async () => {
       calls++;
-      return { found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 11, finalized: true, outcome: { ok: null, reason: 'noEvents' }, swap: null, feePaid: null };
+      return { found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 11, finalized: true, outcome: { ok: null, reason: 'noEvents' }, swap: null, liquidity: null, feePaid: null };
     };
     h.emit({ type: 'inBlock', blockHash: `0x${'33'.repeat(32)}`, outcome: UNKNOWN });
     await flush(20);

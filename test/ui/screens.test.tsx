@@ -454,7 +454,7 @@ describe('Activity page', () => {
     const storage = withAlice();
     storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([record('broadcast')]));
     const m = mount({ path: '/activity', storage });
-    m.f.session.verify = async () => ({ found: true, blockHash: `0x${'22'.repeat(32)}`, blockNumber: 42, finalized: true, outcome: { ok: true }, swap: { amountIn: 10n * P, amountOut: 1_786_600n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_000_000_000n });
+    m.f.session.verify = async () => ({ found: true, blockHash: `0x${'22'.repeat(32)}`, blockNumber: 42, finalized: true, outcome: { ok: true }, swap: { amountIn: 10n * P, amountOut: 1_786_600n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, liquidity: null, feePaid: 19_000_000_000n });
     await settle();
     await settle(m.timers);
     await settle();

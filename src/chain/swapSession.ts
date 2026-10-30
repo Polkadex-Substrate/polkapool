@@ -1,6 +1,6 @@
-// Everything the Swap screen asks of the chain, behind one interface so the
-// screen is tested with a fake (test/ui). Thin: reads, builds and sends; the
-// decisions are in core. One instance per connected client.
+// Everything the Swap and Pool screens ask of the chain, behind one interface
+// so the screens are tested with a fake (test/ui). Thin: reads, builds and
+// sends; the decisions are in core. One instance per connected client.
 
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
@@ -10,11 +10,11 @@ import type { Capabilities } from './capabilities.ts';
 import type { ConnState, PolkadexClient } from './client.ts';
 import { apiReader, rawReader, runCrossCheck, type CrossCheckRun, type CrossCheckTimers } from './crossCheck.ts';
 import type { PoolReserves } from '../core/quotes/integrity.ts';
-import { readAssetBalance, readAssetInfo, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
+import { readAssetBalance, readAssetInfo, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
 import { fetchQuote, type QuoteOutcome, type QuoteRequest } from './quotes.ts';
 import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
-import { buildSwapTx, type SwapPlan } from './swapTx.ts';
+import { buildPlanTx, type AnyPlan } from './liquidityTx.ts';
 import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
 
 export interface Head { number: number; hash: string }
@@ -35,6 +35,16 @@ export interface SendHandlers {
   onIncluded?(info: IncludedInfo): void;
 }
 
+/** The pool and one account's position, read at one block. */
+export interface PoolRead {
+  /** Pool order [PDEX, USDT]; 'none' when there is no pool. */
+  reserves: PoolReserves | 'none';
+  /** Total pool shares; null when the share token does not exist (or none is configured). */
+  lpSupply: bigint | null;
+  /** The account's pool shares; null when no account was asked for (or none is configured). */
+  held: bigint | null;
+}
+
 export interface ChainSession {
   readonly network: PolkadexNetworkConfig;
   endpoint(): string;
@@ -48,12 +58,14 @@ export interface ChainSession {
   /** Pool reserves in pool order [PDEX, USDT] at a head; 'none' when there is no pool. */
   reserves(at: Head): Promise<PoolReserves | 'none'>;
   quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome>;
+  /** Reserves, total pool shares and the account's shares, all at the same head. */
+  poolState(at: Head, address: string | null): Promise<PoolRead>;
   crossCheck(): Promise<CrossCheckRun>;
   balances(address: string): Promise<{ native: NativeBalance; usdt: AssetBalance }>;
-  estimateFee(plan: SwapPlan, address: string): Promise<bigint>;
-  describe(plan: SwapPlan): CallDescription;
+  estimateFee(plan: AnyPlan, address: string): Promise<bigint>;
+  describe(plan: AnyPlan): CallDescription;
   /** Sends the plan; refuses if its call data differs from what the review showed. */
-  send(plan: SwapPlan, reviewedCallHex: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle;
+  send(plan: AnyPlan, reviewedCallHex: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle;
   verify(txHash: string, sentBlock: number): Promise<VerifyResult>;
   close(): Promise<void>;
 }
@@ -141,6 +153,17 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       return r === null ? 'none' : [r[0], r[1]];
     },
     quote: (req, at) => fetchQuote(client.api(), req, at, { endpoint: client.endpoint(), nowMs: deps.now() }),
+    async poolState(at, address) {
+      const lp = net.pool.lpTokenId;
+      if (!usdtKind) return { reserves: 'none', lpSupply: null, held: null };
+      const api = client.api();
+      const [r, lpSupply, held] = await Promise.all([
+        readReserves(api, pdexKind, usdtKind, at.hash),
+        lp === null ? Promise.resolve(null) : readLpSupply(api, lp, at.hash),
+        lp === null || address === null ? Promise.resolve(null) : readLpBalance(api, lp, address, at.hash),
+      ]);
+      return { reserves: r === null ? 'none' : [r[0], r[1]], lpSupply, held };
+    },
     async crossCheck() {
       if (!usdtKind || net.genesisHash === null) return { result: 'unavailable', reference: null, agreeing: 0, at: null, excluded: [] };
       const primary = apiReader(client.api(), client.endpoint(), pdexKind, usdtKind);
@@ -154,16 +177,16 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       return { native, usdt: asset };
     },
     async estimateFee(plan, address) {
-      const info = await buildSwapTx(client.api(), plan).paymentInfo(address);
+      const info = await buildPlanTx(client.api(), plan).paymentInfo(address);
       return BigInt(info.partialFee.toString());
     },
     describe(plan) {
-      const tx = buildSwapTx(client.api(), plan);
+      const tx = buildPlanTx(client.api(), plan);
       return { section: String(tx.method.section), method: String(tx.method.method), callHex: String(tx.method.toHex()), args: tx.method.toHuman() };
     },
     send(plan, reviewedCallHex, account, h) {
       const api: any = client.api();
-      const tx = buildSwapTx(api, plan);
+      const tx = buildPlanTx(api, plan);
       if (String(tx.method.toHex()) !== reviewedCallHex) throw new CallChangedError();
       return submit(tx, account, api.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
         currentHead: async () => Number((await api.rpc.chain.getHeader()).number.toString()),

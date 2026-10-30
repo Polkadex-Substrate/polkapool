@@ -40,7 +40,7 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
     const r = await verifyByHash(source({ at: 105 }), TX, 100, 64, {});
     expect(r).toEqual({
       found: true, blockHash: H(105), blockNumber: 105, finalized: true, outcome: { ok: true },
-      swap: { amountIn: 10n ** 13n, amountOut: 1_786_584n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, feePaid: 19_408_000_000n,
+      swap: { amountIn: 10n ** 13n, amountOut: 1_786_584n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, liquidity: null, feePaid: 19_408_000_000n,
     });
   });
   test('found, but no ExtrinsicSuccess among its own events: unknown, never success', async () => {
