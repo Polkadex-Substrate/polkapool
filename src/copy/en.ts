@@ -85,6 +85,8 @@ export const COPY = Object.freeze({
   'nav.help': 'Help',
   'nav.main': 'Main',
   'status.row.endpoint': 'Connection address',
+  'status.row.lastError': 'Last connection error',
+  'conn.failureUnknown': 'The connection could not finish. Check the browser console for details.',
   'shell.skipToContent': 'Skip to main content',
   'trade.walletControl': 'You control your funds. Each swap or pool change needs your wallet approval.',
   'trade.swapGuide': 'First time swapping?',

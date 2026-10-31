@@ -4,13 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { withRpcOverride } from '../../src/config/rpcOverride.ts';
-import { defaultCreateApi } from '../../src/chain/client.ts';
+import { browserDeps, connectPolkadex } from '../../src/chain/client.ts';
 
-let api;
+let client;
 const deadline = setTimeout(() => {
-  console.error('Connection check exceeded 30 seconds. The endpoint did not finish answering.');
+  console.error('Connection check exceeded 45 seconds. The endpoint did not finish answering.');
   process.exit(1);
-}, 30000);
+}, 45000);
 try {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const env = loadEnv(process.env.MODE ?? 'development', root, 'VITE_POLKADEX_RPC_URL');
@@ -22,7 +22,8 @@ try {
   const host = new URL(endpoint).hostname;
   try { await lookup(host); } catch (e) { throw new Error(`DNS lookup failed for ${host}: ${e.code ?? e.message}`); }
   console.log('DNS resolved. Opening the websocket and reading runtime metadata...');
-  api = await defaultCreateApi(endpoint);
+  client = await connectPolkadex(net, browserDeps((line) => console.log(line)));
+  const api = client.api();
   const genesis = api.genesisHash.toHex();
   console.log(`Chain genesis: ${genesis}\nRuntime version: ${api.runtimeVersion.specVersion}`);
   if (!net.genesisHash || genesis.toLowerCase() !== net.genesisHash.toLowerCase()) {
@@ -31,10 +32,10 @@ try {
   if (net.minSpecVersion !== null && Number(api.runtimeVersion.specVersion.toString()) < net.minSpecVersion) {
     throw new Error(`Runtime is older than the required version ${net.minSpecVersion}.`);
   }
-  console.log('Connection and chain identity verified. No transaction was sent.');
+  console.log('Connection, runtime subscription and chain identity verified. No transaction was sent.');
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));
   process.exitCode = 1;
 } finally {
-  try { await api?.disconnect(); } finally { clearTimeout(deadline); }
+  try { await client?.close(); } finally { clearTimeout(deadline); }
 }

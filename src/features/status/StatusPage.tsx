@@ -24,6 +24,12 @@ export function StatusPage({ net, build }: { net: Readonly<PolkadexNetworkConfig
           <dt>{t('status.row.endpoint')}</dt>
           <dd className="mono">{svc?.session?.endpoint() ?? net.rpc.endpoints.join(', ')}</dd>
         </div>
+        {svc?.connectionError && (
+          <div className="status-row">
+            <dt>{t('status.row.lastError')}</dt>
+            <dd>{svc.connectionError}</dd>
+          </div>
+        )}
         <div className="status-row">
           <dt>{t('status.row.checks')}</dt>
           <dd>{t(net.rpc.crossCheck.length === 0 ? 'status.checks.single' : 'status.checks.cross')}</dd>

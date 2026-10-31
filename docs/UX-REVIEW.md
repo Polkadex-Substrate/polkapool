@@ -11,16 +11,44 @@ browser acceptance still need to run on a machine with network access.
 | --- | --- | --- |
 | High | No `.env` file was present in this checkout and Vite did not read a configurable RPC. Editing an environment URL could not change the connection. | Added `.env.example` and `VITE_POLKADEX_RPC_URL` support shared by the browser and generated CSP. Local `.env.local` remains ignored. |
 | High | The startup retry timer could survive unmount/React StrictMode cleanup; an empty attempt list could be mislabeled as the wrong chain. | Cancel the retry timer on cleanup, prevent cancelled retries, and require a nonempty attempt list for wrong-network classification. |
-| High | A connection that completed after the failover deadline could remain alive. A socket that opened but never finished metadata loading also needed cleanup. | Disconnect abandoned late APIs and give metadata initialization a bounded deadline with provider cleanup. |
+| High | A connection that completed after the failover deadline could remain alive. A socket that opened but never finished metadata loading also needed cleanup. | Disconnect abandoned late APIs and bound initialization with provider cleanup. The initial eight-second metadata deadline was too short; see the follow-up below. |
 | Medium | An old quote's fees, rate and impact could remain visible during a refresh. | All quote-derived details now show Updating during a stale-quote refresh. The controller still blocks stale approvals. |
 | Medium | The quote summary's spacing could be overridden by the later shared key/value CSS; desktop loading skeletons did not match the new paired layout. | Fixed selector specificity and paired desktop loading panels. |
 | Medium | The connection address was difficult to inspect while offline. | Status shows the configured RPC; `npm run diagnose` reports the connection stage that fails. |
 
 The configured public RPC remains `wss://polkadex-testnet.polkadex.ee`.
-It matches the existing project configuration. This review did not establish
-that the hostname is wrong or that the remote service is down. The execution
-environment cannot resolve it, so the exact cause on the user's machine
-remains unconfirmed. No guessed replacement endpoint was introduced.
+It matches the existing project configuration. The execution environment
+cannot resolve it, but the user's subsequent diagnostic confirmed successful
+DNS and websocket opening. No replacement endpoint was introduced.
+
+### Follow-up: metadata startup timeout
+
+The user's diagnostic reported `runtime metadata did not finish loading
+before the connection deadline`, followed by Normal Closure and a failed
+`state_getMetadata` fallback on the closed socket. The initial review's
+eight-second metadata deadline closed a working websocket before API
+initialization could complete. The existing outer connection deadline also
+allowed only eight seconds for SDK loading, websocket opening and metadata.
+
+The full startup allowance is now 30 seconds; socket opening still has its
+own eight-second deadline. WsProvider requests have a ten-second timeout
+(checked by the library every five seconds), allowing ApiPromise to fall
+back from a stalled `Metadata_metadata_at_version` call to `state_getMetadata`
+before the outer deadline. The previous library default was 60 seconds,
+longer than the application's entire startup allowance. This request limit
+also applies to subsequent RPC calls; stalled requests now fail earlier.
+
+Status now shows the actual initial connection exception, and the browser
+console records connection attempts and startup errors. The diagnostic uses
+the app's complete connection path, including the runtime subscription,
+with a 45-second overall process deadline.
+
+Regression tests run the real WsProvider and ApiPromise against the recorded
+testnet metadata using an in-memory socket. They cover normal initialization,
+a nine-second metadata response, and a stalled versioned-metadata request
+that successfully falls back to the recorded v14 metadata. Chain identity,
+swap capabilities and the asset-fee encoding check remain verified. A live
+retest on the user's machine is still required to confirm the fix there.
 
 The override retains the configured genesis
 `0xc8e4ae0edf9fb6ce7432ea680038880d10ed34723e86f3982b1c6be911e35880`,
@@ -122,7 +150,7 @@ is run separately with:
 npm run test:coverage -- --exclude test/chain/provider.test.ts --exclude test/chain/spikes-offline.test.ts
 ```
 
-This suite passed 1,297 tests across 44 files, with two conditional tests
+This suite passed 1,303 tests across 45 files, with two conditional tests
 skipped. It includes RPC/CSP alignment, retry cancellation, abandoned API
 cleanup, metadata timeout cleanup and stale quote UI regressions, with 100%
 coverage of `src/core`. The two excluded files use real local sockets and
