@@ -39,6 +39,7 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
   const [testnetHidden, setTestnetHidden] = useState(false);
   return (
     <div className="app">
+      <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>{t('shell.skipToContent')}</a>
       {net.features.testnetBanner && !testnetHidden && (
         <div className="strip strip-testnet" role="note">
           <span className="strip-text">{t('network.testnet.banner')}</span>
@@ -71,7 +72,7 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
           </div>
         </div>
       </header>
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="footer">

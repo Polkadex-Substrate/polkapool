@@ -70,7 +70,10 @@ export function AppServicesProvider(props: {
     let live: ChainSession | null = null;
     let offState: (() => void) | null = null;
     let attempt = 0;
+    let retry: unknown = null;
     const tryOnce = (): void => {
+      if (cancelled) return;
+      retry = null;
       factories.connect(net).then((s) => {
         if (cancelled) { void s.close().catch(() => {}); return; }
         live = s;
@@ -80,14 +83,16 @@ export function AppServicesProvider(props: {
       }, (e: unknown) => {
         if (cancelled) return;
         const wrong = !!e && typeof e === 'object' && 'attempts' in e && Array.isArray((e as { attempts: unknown[] }).attempts)
+          && (e as { attempts: Array<{ result: string }> }).attempts.length > 0
           && (e as { attempts: Array<{ result: string }> }).attempts.every((a) => a.result === 'wrong-network');
         setConn(wrong ? 'wrong-network' : 'offline');
-        factories.setTimeout(tryOnce, backoffMs(attempt++, factories.random));
+        retry = factories.setTimeout(tryOnce, backoffMs(attempt++, factories.random));
       });
     };
     tryOnce();
     return () => {
       cancelled = true;
+      if (retry !== null) factories.clearTimeout(retry);
       if (offState) offState();
       if (live) void live.close().catch(() => {});
     };

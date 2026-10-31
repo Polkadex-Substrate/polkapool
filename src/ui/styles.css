@@ -107,7 +107,7 @@ body {
   margin: 0;
   min-height: 100vh;
   background-color: var(--bg);
-  background-image: radial-gradient(1100px 520px at 50% -220px, var(--glow), transparent 70%);
+  background-image: radial-gradient(900px 620px at 20% -180px, var(--glow), transparent 75%), radial-gradient(800px 520px at 100% 100px, rgba(103, 69, 210, 0.08), transparent 75%);
   background-repeat: no-repeat;
   color: var(--text);
   font-family: var(--font);
@@ -140,6 +140,12 @@ button:disabled { cursor: not-allowed; }
 /* ---- App frame ----------------------------------------------------------- */
 
 .app { min-height: 100vh; display: flex; flex-direction: column; }
+.skip-link {
+  position: fixed; top: 8px; left: 16px; z-index: 100;
+  padding: 12px 18px; border-radius: var(--radius-md);
+  background: var(--surface); color: var(--accent-text); transform: translateY(-160%);
+}
+.skip-link:focus { transform: translateY(0); }
 
 .strip {
   display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -206,7 +212,7 @@ button:disabled { cursor: not-allowed; }
 
 .blocked { margin: 48px auto; max-width: 480px; padding: 16px; text-align: center; font-weight: 600; }
 
-@media (max-width: 760px) {
+@media (max-width: 960px) {
   .topbar-inner {
     grid-template-columns: auto 1fr; grid-template-areas: "brand end" "tabs tabs";
     gap: 10px 8px; padding: 8px 16px 10px;
@@ -331,6 +337,59 @@ button:disabled { cursor: not-allowed; }
 /* ---- Swap card ------------------------------------------------------------ */
 
 .swap-card { max-width: 460px; }
+
+/* Legacy's paired token cards on desktop, with the current app's compact
+   vertical flow on phones. All values still come from the same controller. */
+.trade-workspace { width: 100%; min-width: 0; }
+.swap-workspace { max-width: 760px; }
+.pool-workspace { max-width: 600px; }
+.trade-workspace > .swap-card { max-width: none; padding: 24px; }
+.trade-workspace .card-head { align-items: flex-start; margin-bottom: 20px; }
+.trade-workspace .card-title { font-size: 28px; font-weight: 700; letter-spacing: -0.035em; }
+.card-subtitle { margin-top: 4px; color: var(--text-2); font-size: 14px; max-width: 40ch; }
+.settings-button { min-height: 44px; flex: none; }
+.amount-hint { margin-bottom: 12px; }
+.token-identity { display: flex; flex-direction: column; line-height: 1.35; }
+.token-name { font-size: 11px; font-weight: 400; color: var(--text-2); }
+.quote-summary .quote-essentials {
+  margin: 16px 0 0; padding: 14px 16px; gap: 10px;
+  border-radius: var(--radius-md); background: var(--panel);
+}
+.quote-essentials > div:first-child dd { font-weight: 600; }
+.quote-summary.is-updating .quote-essentials dd { color: var(--text-2); }
+.quote-summary .details-row { margin-top: 8px; }
+.protection-explainer { padding-bottom: 12px; }
+.review-hint { margin-top: 12px; }
+.trade-support { padding: 18px 8px 0; font-size: 13px; color: var(--text-2); }
+.wallet-note { display: flex; align-items: flex-start; justify-content: center; gap: 8px; margin-bottom: 18px; }
+.wallet-note svg { flex: none; margin-top: 1px; }
+.getting-started { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 0 4px; }
+.getting-started summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; min-height: 48px; cursor: pointer; color: var(--text); font-weight: 500;
+}
+.getting-started summary::-webkit-details-marker { display: none; }
+.getting-started > .link { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 8px; }
+.guide-steps { margin: 0; padding-left: 24px; display: grid; gap: 10px; }
+.guide-steps li { padding-left: 4px; }
+.guide-steps li::marker { color: var(--accent-text); font-weight: 600; }
+.guide-body { max-width: 65ch; }
+.trade-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; text-decoration: none; padding: 6px 4px; }
+.trade-next:hover { color: var(--accent-text); }
+.trade-next > .chev { transform: rotate(-90deg); }
+
+@media (min-width: 700px) {
+  .swap-workspace .panels { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+  .swap-workspace .token-panel { padding: 18px; min-width: 0; }
+  .swap-workspace .panel-main { flex-direction: column-reverse; align-items: stretch; gap: 18px; margin: 14px 0 8px; }
+  .swap-workspace .token-chip { align-self: flex-start; }
+  .swap-workspace .flip-wrap { height: auto; align-items: center; }
+  .swap-workspace .flip { position: static; flex: none; transform: rotate(-90deg); }
+  .swap-workspace .flip:hover { transform: rotate(90deg); }
+  .swap-workspace .cta-bar { max-width: 420px; margin: 20px auto 0; }
+  .swap-loading-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; }
+  .swap-workspace .skeleton-panel { height: 220px; }
+}
 
 .panels { display: flex; flex-direction: column; gap: 4px; }
 
@@ -539,6 +598,10 @@ pre.call {
 .section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .pool-position { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); }
 .pool-position .kv { margin-bottom: 0; }
+.pool-pair { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.pool-overview { margin-top: 20px; }
+.pool-overview > summary { justify-content: space-between; }
+.pool-overview .pool-stats { margin-bottom: 12px; }
 .pool-forms { display: grid; gap: 12px; }
 .pool-tabs { margin-bottom: 2px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pool-percents { margin: 6px 0 4px; }
@@ -600,6 +663,15 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 /* ---- Phones -------------------------------------------------------------- */
 
 @media (max-width: 520px) {
+  .trade-workspace > .swap-card { padding: 16px; }
+  .trade-workspace .card-title { font-size: 24px; }
+  .trade-workspace .card-head { gap: 8px; margin-bottom: 16px; }
+  .settings-button { padding: 0 10px; }
+  .settings-button > span { display: none; }
+  .trade-workspace .panel-main { gap: 8px; }
+  .trade-workspace .token-chip { gap: 6px; padding-right: 8px; }
+  .quote-summary .quote-essentials { padding: 12px; font-size: 13px; }
+  .trade-support { padding-left: 2px; padding-right: 2px; }
   .page-card { padding: 16px; }
   .amount-input { font-size: 28px; }
   .status-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -614,4 +686,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .flip:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) and (min-width: 700px) {
+  .swap-workspace .flip:hover { transform: rotate(-90deg); }
 }

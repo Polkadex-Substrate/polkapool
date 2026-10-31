@@ -72,8 +72,8 @@ describe('every copy key the code names exists (no raw keys or braces on screen)
     'src/features/swap/view.ts', 'src/App.tsx', 'src/features/pool/PoolPage.tsx', 'src/features/help/HelpPage.tsx',
     'src/features/activity/ActivityPage.tsx', 'src/features/status/StatusPage.tsx', 'src/core/activity/activity.ts',
     'src/core/pool/preflight.ts', 'src/features/pool/controller.ts', 'src/features/pool/view.ts', 'src/features/pool/PoolReviewSheet.tsx',
-    'src/features/pool/PoolTxTracker.tsx', 'src/ui/TxProgress.tsx'];
-  const KEY = /'((?:conn|swap|err|quote|status|shell|amount|wallet|preflight|protection|value|tx|activity|details|network|nav|help|pool)\.[A-Za-z0-9_.]+)'/g;
+    'src/features/pool/PoolTxTracker.tsx', 'src/ui/TxProgress.tsx', 'src/ui/TradeSupport.tsx'];
+  const KEY = /'((?:conn|swap|err|quote|status|shell|amount|wallet|preflight|protection|value|tx|activity|details|network|nav|help|pool|trade)\.[A-Za-z0-9_.]+)'/g;
   test.each(files)('%s', (f) => {
     const text = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
     const keys = [...text.matchAll(KEY)].map((m) => m[1]!).filter((k) => !k.startsWith('wallet.Rejected') && !/^pool\.[A-Z]/.test(k)); // pool.Dropped and the like are transaction-pool failure codes, not copy

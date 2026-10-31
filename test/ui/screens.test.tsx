@@ -63,6 +63,22 @@ async function connectFromTopBar(user: ReturnType<typeof userEvent.setup>) {
 const short = (a: string) => `${a.slice(0, 6)}...${a.slice(-4)}`;
 
 describe('Swap screen', () => {
+  test('stale quote details show Updating instead of old amounts and rates', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '100');
+    await settle(m.timers);
+    expect(screen.getByText('17.014887 tUSDT')).toBeTruthy();
+    const release = m.f.holdQuotes();
+    await act(async () => { m.f.emitHead(20); await flush(); });
+    expect(screen.queryByText('17.014887 tUSDT')).toBeNull();
+    expect(screen.queryByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeNull();
+    expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
+    await act(async () => { release(); await flush(); });
+  });
   test('connect, type, review, approve, result: the whole swap with the keyboard-reachable controls', async () => {
     const user = userEvent.setup();
     const m = mount();
@@ -273,6 +289,8 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(receive.value).toBe('5');
     expect(pay.value).toMatch(/^\d+(\.\d{1,6})?$/); // the computed amount to pay
     expect(Number(pay.value)).toBeGreaterThan(0);
+    // The spending cap stays visible before opening either details or review.
+    expect(screen.getByText(COPY['swap.maximumSold']).closest('details')).toBeNull();
     expect(screen.getByLabelText(/You pay PDEX/).getAttribute('aria-describedby')).toContain('swap-pay-tag');
     expect(screen.queryByRole('button', { name: COPY['swap.max'] })).toBeNull(); // Max spends exactly, so it belongs to exact-in
     await user.click(cta(COPY['swap.review']));
@@ -321,8 +339,9 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await user.type(screen.getByLabelText(/You pay/), '100');
     await settle(m.timers);
     expect(screen.getByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeTruthy();
-    expect(screen.getByText('17.014887 tUSDT')).toBeTruthy(); // least received at the default 0.5%
-    expect(screen.getByText(t('swap.networkFee', { fee: '0.019408 PDEX' }))).toBeTruthy();
+    // Minimum received and network fee must be outside collapsed details.
+    expect(screen.getByText('17.014887 tUSDT').closest('details')).toBeNull();
+    expect(screen.getByText(t('swap.networkFee', { fee: '0.019408 PDEX' })).closest('details')).toBeNull();
     // Settings: reachable by keyboard, Escape closes and returns focus.
     const gear = screen.getByRole('button', { name: COPY['swap.settings'] });
     gear.focus();
