@@ -188,7 +188,7 @@ working; try again a minute later.
 - [ ] Narrow the window to phone width (or use the browser's device mode at
       390 x 844): nothing is cut off, no sideways scrolling, buttons are easy
       to hit; the review opens from the bottom.
-- [ ] Switch the Mac to dark mode: the app follows it and stays readable.
+- [ ] Switch the Mac between light and dark mode: the app stays dark and readable.
 
 ## What to report
 

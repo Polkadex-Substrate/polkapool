@@ -1,9 +1,8 @@
 /* Polkapool styles. Brand tokens follow the Polkadex explorer (pdexplorer
    styles.css :root and BRAND.md): pink primary, near-black surfaces, Inter.
-   Dark is the default; the light theme follows prefers-color-scheme and
-   re-derives every colour that sits on a surface, semantics included (UX
-   rules 3.7, 3.8). Text pairs are WCAG AA (4.5:1 body, 3:1 large text and
-   focus rings) in both themes; the measured pairs are listed by token.
+   The app always uses the dark theme, independent of system appearance.
+   Text pairs are WCAG AA (4.5:1 body, 3:1 large text and focus rings);
+   the measured pairs are listed by token.
 
    No inline styles anywhere: the CSP has style-src 'self' with no
    'unsafe-inline'. Fonts are self-hosted from public/fonts (Inter, SIL OFL
@@ -56,45 +55,6 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 20px;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f4f5f8;
-    --glow: rgba(230, 0, 122, 0.07);
-    --topbar-bg: rgba(244, 245, 248, 0.85);
-    --surface: #ffffff;
-    --surface-2: #ffffff;
-    --panel: #f3f4f7;
-    --panel-2: #e9ebf0;
-    --border: rgba(14, 14, 20, 0.1);
-    --border-strong: rgba(14, 14, 20, 0.2);
-
-    --text: #0e0e14;        /* 19:1 on white */
-    --text-2: #4b5261;      /* 7.8:1 on white */
-    --text-3: #5f6675;      /* 5.2:1 on --panel */
-
-    --accent: #e6007a;      /* white label 4.5:1 */
-    --accent-hover: #c2006a;
-    --on-accent: #ffffff;
-    --accent-soft: rgba(230, 0, 122, 0.1);
-    --accent-text: #c2006a; /* 5.9:1 on white */
-    --focus: #c2006a;
-
-    --success: #066b40;     /* 6.6:1 on white, 5.2:1 on its soft tint over --panel */
-    --success-soft: rgba(6, 107, 64, 0.1);
-    --warning: #8a5a00;     /* 5.9:1 on white */
-    --warning-soft: rgba(245, 184, 65, 0.18);
-    --warning-border: rgba(138, 90, 0, 0.35);
-    --danger: #c42b2b;      /* 5.6:1 on white */
-    --danger-soft: rgba(196, 43, 43, 0.08);
-    --danger-border: rgba(196, 43, 43, 0.35);
-    --danger-bg: #c42b2b;   /* white label 5.6:1 */
-
-    --shadow: 0 16px 48px rgba(14, 14, 20, 0.12);
-    --shadow-sm: 0 4px 16px rgba(14, 14, 20, 0.08);
-  }
 }
 
 /* ---- Base ---------------------------------------------------------------- */
@@ -195,16 +155,22 @@ button:disabled { cursor: not-allowed; }
 .tabs a:hover { color: var(--text); }
 .tabs a.active { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 
-.topbar-end { justify-self: end; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar-end { justify-self: end; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; min-width: 0; }
 
-.pill {
-  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-strong);
-  font-size: 12px; font-weight: 600; color: var(--text-2);
+.network-connection {
+  display: flex; flex-direction: column; justify-content: center; gap: 3px; flex: none;
+  min-height: 44px; padding: 6px 10px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong); background: var(--panel);
+  text-decoration: none; white-space: nowrap; font-size: 12px; line-height: 1.35;
 }
-.pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
-.pill-testnet { color: var(--warning); border-color: var(--warning-border); background: var(--warning-soft); }
-.pill-testnet .pill-dot { background: var(--warning); }
+.network-connection:hover { border-color: var(--accent); background: var(--panel-2); }
+.network-label { color: var(--text-2); font-size: 11px; }
+.network-label-testnet { color: var(--warning); }
+.network-state { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.network-connection-ok .network-state { color: var(--success); }
+.network-connection-wait .network-state { color: var(--warning); }
+.network-connection-bad .network-state { color: var(--danger); }
+.connection-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
@@ -225,7 +191,7 @@ button:disabled { cursor: not-allowed; }
 }
 @media (max-width: 420px) {
   .topbar-end { gap: 6px; }
-  .pill { padding: 3px 8px; font-size: 11px; }
+  .network-connection { padding: 5px 8px; font-size: 11px; }
   .chip-button { gap: 6px; font-size: 13px; padding: 0 8px 0 5px; }
   .brand-name {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;

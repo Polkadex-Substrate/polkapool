@@ -444,7 +444,31 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(screen.queryByRole('link', { name: COPY['swap.viewRecord'] })).toBeNull();
   });
 
-  test('the testnet notice can be dismissed; the network pill stays', async () => {
+  test('the header follows the live network connection without a connected wallet and opens Status', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    const header = within(screen.getByRole('banner'));
+    expect(header.getByRole('status').textContent).toBe('Connecting');
+    await settle();
+    expect(header.getByRole('status').textContent).toBe('Connected');
+    expect(header.getByRole('button', { name: COPY['wallet.connectWallet'] })).toBeTruthy();
+    for (const [state, label] of [
+      ['reconnecting', 'Reconnecting'], ['offline', 'Offline'],
+      ['wrong-network', 'Wrong network'], ['connected', 'Connected'],
+    ] as const) {
+      await act(async () => { m.f.setState(state); await flush(); });
+      expect(header.getByRole('status').textContent).toBe(label);
+    }
+    expect(header.getByRole('status').getAttribute('aria-live')).toBe('polite');
+    await user.click(header.getByRole('link', { name: /View connection details/ }));
+    expect(screen.getByRole('heading', { name: COPY['nav.status'] })).toBeTruthy();
+    expect(header.getByRole('status').textContent).toBe('Connected');
+    await user.click(header.getByRole('link', { name: COPY['nav.pool'] }));
+    expect(screen.getByRole('heading', { name: COPY['nav.pool'] })).toBeTruthy();
+    expect(header.getByRole('status').textContent).toBe('Connected');
+  });
+
+  test('the testnet notice can be dismissed; the network indicator stays', async () => {
     const user = userEvent.setup();
     mount();
     await settle();

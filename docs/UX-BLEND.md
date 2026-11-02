@@ -22,7 +22,7 @@ Sources inspected:
 | Understand the cost | Compact price information near the action | Minimum received or maximum paid, plus estimated network fee, visible before expanding details; stale minimum/maximum reads Updating |
 | Manage the pool | Emphasis on your own holdings | Your position and Add/Withdraw controls before expandable pool statistics; position remains available during tracking |
 | Start for the first time | Simple task-focused language | Optional inline guides, contextual Help links and direct links between Swap and Pool |
-| Recognize the brand | Pink/purple palette, rounded panels, Inter | Existing accessible dark/light theme with a subtle purple background tint, local fonts and no added dependencies |
+| Recognize the brand | Pink/purple palette, rounded panels, Inter | Dark theme with a subtle purple background tint, local fonts and no added dependencies; system light mode does not change the app |
 
 ## Decisions that protect the experience
 
@@ -44,7 +44,8 @@ appears before the position while an operation is in progress.
 
 Keyboard users can skip the header without changing the hash-router route.
 Help uses native expandable sections. Existing input labels, status regions,
-modal focus handling, light theme and reduced-motion support are retained.
+modal focus handling and reduced-motion support are retained. The app always
+uses its dark theme, including when the system prefers light mode.
 
 ## Validation
 
@@ -78,8 +79,9 @@ Check these flows before accepting the visual change:
 
 1. At widths 320, 390, 699, 700, 960 and 1280px, check that navigation, settings,
    amount fields and long token balances fit without horizontal page scrolling.
-2. In dark and light mode, type either swap amount, reverse direction, use Max,
-   change protection, and check minimum/maximum and fees before review.
+2. With either system appearance, confirm the app stays dark, type either
+   swap amount, reverse direction, use Max, change protection, and check
+   minimum/maximum and fees before review.
 3. Complete, cancel and reject a testnet swap; change pages during tracking,
    then return. Confirm that Activity still shows the result.
 4. Open Pool with no wallet, an empty wallet and a wallet holding pool shares.
