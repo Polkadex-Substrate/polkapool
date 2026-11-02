@@ -32,6 +32,9 @@ export interface CallDescription {
 }
 
 export interface SendHandlers {
+  /** Synchronous last check after async preparation, before asking the wallet. */
+  beforeWallet?(): void;
+  onWalletRequest?(): void;
   emit(e: TxEvent): void;
   onSentBlock?(n: number): void;
   onTxHash?(hash: string): void;
@@ -228,6 +231,8 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       const tx = buildPlanTx(api, plan);
       if (String(tx.method.toHex()) !== reviewedCallHex) throw new CallChangedError();
       return submit(tx, account, api.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+        ...(h.beforeWallet ? { beforeWallet: h.beforeWallet } : {}),
+        ...(h.onWalletRequest ? { onWalletRequest: h.onWalletRequest } : {}),
         currentHead: async () => Number((await api.rpc.chain.getHeader()).number.toString()),
         subscribeHeads: async (cb) => api.rpc.chain.subscribeNewHeads((header: any) => cb(Number(header.number.toString()))),
         ...(h.onSentBlock ? { onSentBlock: h.onSentBlock } : {}),

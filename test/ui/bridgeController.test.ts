@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { MoveController, type MoveDeps } from '../../src/features/bridge/controller.ts';
-import { EvmBridge, type EvmQuote } from '../../src/bridge/evm.ts';
+import { EvmBridge, type Eip1193, type EvmQuote } from '../../src/bridge/evm.ts';
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import type { SendHandlers } from '../../src/chain/swapSession.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
@@ -30,7 +30,7 @@ function setup(storage = memoryStorage()) {
   vi.spyOn(evm, 'send').mockResolvedValue(TX); vi.spyOn(evm, 'sent').mockResolvedValue(null);
   vi.spyOn(evm, 'receipt').mockResolvedValue(null); vi.spyOn(evm, 'delivered').mockResolvedValue(false);
   const events = new Map<string, () => void>();
-  const provider = { request: vi.fn(async ({ method }: { method: string }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH]),
+  const provider = { request: vi.fn<Eip1193['request']>(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH]),
     on: (name: string, cb: () => void) => { events.set(name, cb); }, removeListener: (name: string) => { events.delete(name); } };
   const deps: MoveDeps = { net: TESTNET, session: { ...f.session, bridge: chain }, evm, hash, storage, now: () => 1000, randomId: () => 'record',
     allowed: () => allowed, routeAllowed: () => allowed, ...timers };
@@ -111,5 +111,65 @@ describe('move review, submission and resume', () => {
     const f = setup(); f.c.setForm({ direction: 'out' });
     vi.mocked(f.chain.fee).mockResolvedValue(10n ** 30n); await f.c.review();
     expect(f.c.getSnapshot().error).toBe('move.balance'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('a cancelled request stays retryable after reload; it never becomes a pending transaction', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review();
+    vi.mocked(f.evm.send).mockRejectedValue(Object.assign(new Error('rejected'), { code: 4001 }));
+    await f.c.confirm(); f.c.stop();
+    const resumed = new MoveController(f.deps);
+    expect(resumed.getSnapshot().record?.state).toBe('failed');
+    expect(resumed.pending()).toBe(false);
+    expect(f.evm.send).toHaveBeenCalledTimes(1);
+  });
+  test('a failure before Ethereum submission is retryable and did not open a signing request', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review();
+    vi.mocked(f.evm.send).mockRestore(); // real adapter sees wrong RPC chain before requesting a transaction
+    f.provider.request.mockClear(); await f.c.confirm();
+    expect(f.provider.request).not.toHaveBeenCalled();
+    expect(f.c.getSnapshot().record?.state).toBe('failed');
+    expect(f.c.pending()).toBe(false); f.c.stop();
+  });
+  test('Polkadex preparation failure is retryable, but a lost submission response stays pending', async () => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review(); await f.c.confirm();
+    f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
+    expect(f.c.getSnapshot().record?.state).toBe('failed');
+    await f.c.review(); await f.c.confirm(); f.handlers().onWalletRequest!();
+    f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
+    expect(f.c.getSnapshot().record?.state).toBe('unknown');
+    f.handlers().emit({ type: 'eraExpired' });
+    expect(f.c.pending()).toBe(true); f.c.stop();
+  });
+  test.each(['account', 'cancel', 'halt', 'stop'])('the final Polkadex signing guard refuses after %s', async (change) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review(); await f.c.confirm();
+    if (change === 'account') f.c.setAccount({ address: BOB, signer: {} });
+    if (change === 'cancel') f.c.closeReview();
+    if (change === 'halt') f.halt();
+    if (change === 'stop') f.c.stop();
+    expect(() => f.handlers().beforeWallet!()).toThrow(change === 'halt' ? 'move.paused' : 'move.cancelled');
+    f.c.stop();
+  });
+  test('connection uses the account selected after switching networks', async () => {
+    const f = setup(); let chain = '0x1'; const selected = `0x${'55'.repeat(20)}`;
+    f.provider.request.mockImplementation(async ({ method }) => {
+      if (method === 'eth_chainId') return chain;
+      if (method === 'wallet_switchEthereumChain') { chain = '0xaa36a7'; return null; }
+      return method === 'eth_requestAccounts' ? [ETH] : [selected];
+    });
+    await f.c.connect(f.provider);
+    expect(f.c.getSnapshot().evmAccount).toBe(selected); expect(f.events.size).toBe(2); f.c.stop();
+  });
+  test('overlapping connects use one wallet prompt and a late response after stop installs no listeners', async () => {
+    const f = setup(); let release!: (accounts: string[]) => void;
+    f.provider.request.mockImplementation(() => new Promise<string[]>((resolve) => { release = resolve; }));
+    const first = f.c.connect(f.provider); await f.c.connect(f.provider);
+    expect(f.provider.request).toHaveBeenCalledTimes(1);
+    f.c.stop(); release([ETH]); await first;
+    expect(f.events.size).toBe(0); expect(f.c.getSnapshot().evmAccount).toBeNull(); expect(f.c.getSnapshot().busy).toBe(false);
+  });
+  test('a wallet that remains on another network is not accepted as connected', async () => {
+    const f = setup();
+    f.provider.request.mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0x1' : [ETH]);
+    await f.c.connect(f.provider);
+    expect(f.c.getSnapshot().evmAccount).toBeNull(); expect(f.c.getSnapshot().error).toBe('move.wrongNetwork'); f.c.stop();
   });
 });

@@ -43,6 +43,8 @@ export interface IncludedInfo {
 }
 
 export interface SubmitDeps {
+  beforeWallet?(): void;
+  onWalletRequest?(): void;
   /** Calls back with each new best head number; returns an unsubscribe. */
   subscribeHeads?(cb: (n: number) => void): Promise<() => void>;
   currentHead?(): Promise<number>;
@@ -111,6 +113,8 @@ export function submit(
   const done = (async () => {
     try {
       if (currentHead) { sentBlock = await currentHead(); onSentBlock?.(sentBlock); }
+      deps.beforeWallet?.();
+      deps.onWalletRequest?.();
       unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o), (r) => {
         if (finished) return;
         if (!hashReported && r.txHash && onTxHash) {

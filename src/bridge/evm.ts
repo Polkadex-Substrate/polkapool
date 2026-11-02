@@ -13,6 +13,14 @@ export interface EvmQuote {
   token: string; tokenFee: bigint; value: bigint; allowance: bigint; balance: bigint;
   nativeBalance: bigint; gasFee: bigint; approvalGasFee: bigint; approval: EvmTransaction | null; send: EvmTransaction;
 }
+/** Only errors before eth_sendTransaction cross this boundary. A rejection
+ * after that request may have lost a broadcast response and stays unknown. */
+export class SubmissionNotStarted extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'move.unavailable', { cause });
+    this.name = 'SubmissionNotStarted';
+  }
+}
 export function publicRpc(url: string): Rpc {
   let id = 0;
   return async (method, params) => {
@@ -81,14 +89,23 @@ export class EvmBridge {
     return { token, tokenFee, value, balance: uint(balance), allowance: uint(allowance), nativeBalance: BigInt(nativeBalance),
       gasFee: gas * BigInt(gasPrice), approvalGasFee: approvalGas * BigInt(gasPrice), approval, send };
   }
-  async send(provider: Eip1193, tx: EvmTransaction): Promise<string> {
-    await this.identity();
-    const chain = await provider.request({ method: 'eth_chainId' });
-    const accounts = await provider.request({ method: 'eth_accounts' });
-    if (BigInt(chain) !== BigInt(this.config.chainId)) throw new Error('move.wrongNetwork');
-    if (!Array.isArray(accounts) || accounts[0]?.toLowerCase() !== tx.from.toLowerCase()) throw new Error('move.accountChanged');
-    // Simulation immediately before signing, with the exact reviewed bytes/value.
-    await this.rpc('eth_estimateGas', [tx]);
+  async send(provider: Eip1193, tx: EvmTransaction, beforeWallet: () => void = () => {}): Promise<string> {
+    const walletMatches = async (): Promise<void> => {
+      const chain = await provider.request({ method: 'eth_chainId' });
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      if (BigInt(chain) !== BigInt(this.config.chainId)) throw new Error('move.wrongNetwork');
+      if (!Array.isArray(accounts) || accounts[0]?.toLowerCase() !== tx.from.toLowerCase()) throw new Error('move.accountChanged');
+    };
+    try {
+      beforeWallet();
+      await this.identity();
+      await walletMatches();
+      // Simulation can take long enough for the user to cancel, change account
+      // or leave the page. Recheck both the wallet and the controller afterward.
+      await this.rpc('eth_estimateGas', [tx]);
+      await walletMatches();
+      beforeWallet();
+    } catch (e) { throw new SubmissionNotStarted(e); }
     const hash = await provider.request({ method: 'eth_sendTransaction', params: [{ ...tx, chainId: `0x${this.config.chainId.toString(16)}` }] });
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new Error('move.unknown');
     return hash;

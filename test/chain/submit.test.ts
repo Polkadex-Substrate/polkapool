@@ -1,7 +1,7 @@
 // submit.ts and events.ts with a fake SubmittableExtrinsic. The lifecycle
 // events it emits are fed through the core reducer, end to end.
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
 import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
@@ -131,6 +131,28 @@ describe('submit end to end through the reducer', () => {
     await h.done;
     await new Promise((r) => setTimeout(r, 0));
     expect(events.map((e) => e.type)).toEqual(['openWallet']);
+  });
+  test('the final guard runs after asynchronous head lookup and can prevent signing', async () => {
+    let release!: (head: number) => void;
+    let cancelled = false;
+    const tx = { signAndSend: vi.fn(async () => () => {}) }, onWalletRequest = vi.fn(), events: TxEvent[] = [];
+    const h = submit(tx, { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
+      currentHead: () => new Promise<number>((resolve) => { release = resolve; }),
+      beforeWallet: () => { if (cancelled) throw new Error('move.cancelled'); }, onWalletRequest,
+    });
+    cancelled = true; release(100); await h.done;
+    expect(tx.signAndSend).not.toHaveBeenCalled(); expect(onWalletRequest).not.toHaveBeenCalled();
+    expect(events.at(-1)?.type).toBe('walletRejected');
+  });
+  test('reports the wallet request before a lost signAndSend response', async () => {
+    const sequence: string[] = [];
+    const tx = { signAndSend: async () => { sequence.push('sign'); throw new Error('connection lost'); } };
+    const h = submit(tx, { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => sequence.push(e.type), {
+      currentHead: async () => 100,
+      beforeWallet: () => { sequence.push('guard'); }, onWalletRequest: () => { sequence.push('request'); },
+    });
+    await h.done;
+    expect(sequence).toEqual(['openWallet', 'guard', 'request', 'sign', 'thrown']);
   });
 });
 

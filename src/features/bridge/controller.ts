@@ -6,7 +6,7 @@ import { bridgeBudget, convertAmount } from '../../core/bridge/amount.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
 import type { MovePlan, Route } from '../../bridge/polkadex.ts';
-import { EvmBridge, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
+import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, StorageLike } from '../swap/controller.ts';
 
 export type Direction = 'in' | 'out';
@@ -47,6 +47,7 @@ export class MoveController {
   private polling = false;
   private offWallet: (() => void) | null = null;
   private offRuntime: (() => void) | null = null;
+  private connecting = false;
   private s: MoveSnapshot;
   constructor(d: MoveDeps) {
     this.d = d;
@@ -62,7 +63,7 @@ export class MoveController {
           && (r.hash === null || /^0x[0-9a-fA-F]{64}$/.test(r.hash))) {
           r.route.tokenFee = BigInt(r.route.tokenFee);
           // Storage is a hint, never proof of source success or delivery.
-          r.state = r.hash ? 'source' : 'unknown'; r.commitment = null;
+          r.state = r.hash ? 'source' : r.state === 'failed' ? 'failed' : 'unknown'; r.commitment = null;
           this.s = { ...this.s, record: r, form: r.form };
         }
       }
@@ -103,20 +104,36 @@ export class MoveController {
     return route;
   }
   async connect(provider: Eip1193 | null): Promise<void> {
+    if (this.connecting || this.s.busy || this.stopped) return;
     if (!this.d.allowed(this.s.form.direction)) { this.update({ error: 'move.paused' }); return; }
     if (!provider) { this.update({ error: 'move.noEvmWallet' }); return; }
+    this.connecting = true;
+    const version = ++this.version;
+    this.offWallet?.(); this.offWallet = null; this.provider = null;
+    this.update({ busy: true, evmAccount: null, review: null, error: null });
+    const valid = () => !this.stopped && version === this.version;
     try {
-      const accounts = await provider.request({ method: 'eth_requestAccounts' });
+      await provider.request({ method: 'eth_requestAccounts' });
+      if (!valid()) return;
       if (BigInt(await provider.request({ method: 'eth_chainId' })) !== BigInt(this.d.evm.config.chainId)) {
+        if (!valid()) return;
         await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: `0x${this.d.evm.config.chainId.toString(16)}` }] });
       }
+      // Switching networks can also switch accounts. The pre-switch response
+      // cannot be used as the connected account for a transfer review.
+      if (!valid()) return;
+      const chain = await provider.request({ method: 'eth_chainId' });
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      if (!valid()) return;
+      if (BigInt(chain) !== BigInt(this.d.evm.config.chainId)) throw new Error('move.wrongNetwork');
       const selected = address(accounts[0]);
-      this.offWallet?.(); this.provider = provider; this.version++;
+      this.provider = provider;
       const changed = () => { this.version++; this.update({ evmAccount: null, review: null, error: 'move.accountChanged' }); };
       provider.on?.('accountsChanged', changed); provider.on?.('chainChanged', changed);
       this.offWallet = () => { provider.removeListener?.('accountsChanged', changed); provider.removeListener?.('chainChanged', changed); };
       this.update({ evmAccount: selected, review: null, error: null });
-    } catch { this.update({ error: 'move.walletCancelled' }); }
+    } catch (e) { if (valid()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) }); }
+    finally { this.connecting = false; this.update({ busy: false }); }
   }
   private async prepare(): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge, form = { ...this.s.form }, account = this.account, evmAccount = this.s.evmAccount;
@@ -196,25 +213,37 @@ export class MoveController {
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
         approval: !!fresh.evm?.approval, state: 'unknown' };
       this.record(r); this.update({ review: null });
+      const beforeWallet = () => {
+        if (this.stopped || version !== this.version) throw new Error('move.cancelled');
+        if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+      };
       if (fresh.form.direction === 'in') {
-        const hash = await this.d.evm.send(this.provider!, r.evmTx!);
+        const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);
         this.record({ ...r, hash, state: 'source' });
       } else {
-        this.d.session.bridge!.send(fresh.plan!, fresh.callHex, this.account!, {
-          onSentBlock: (firstBlock) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, firstBlock }); },
-          onTxHash: (hash) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, hash, state: 'source' }); },
-          emit: (e) => {
-            if (this.s.record?.id !== r.id) return;
-            // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
-            if (e.type === 'walletRejected' || ((e.type === 'thrown' || e.type === 'eraExpired') && !this.s.record?.hash)) {
-              this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : 'move.failed' });
-            }
-          },
-        });
+        let walletRequested = false;
+        try {
+          this.d.session.bridge!.send(fresh.plan!, fresh.callHex, this.account!, {
+            beforeWallet,
+            onWalletRequest: () => { walletRequested = true; },
+            onSentBlock: (firstBlock) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, firstBlock }); },
+            onTxHash: (hash) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, hash, state: 'source' }); },
+            emit: (e) => {
+              if (this.s.record?.id !== r.id) return;
+              // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
+              if (e.type === 'walletRejected' || (e.type === 'thrown' && !walletRequested)) {
+                this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : 'move.failed' });
+              }
+            },
+          });
+        } catch (e) {
+          if (!walletRequested) throw new SubmissionNotStarted(e);
+          throw e;
+        }
       }
     } catch (e) {
       const r = this.s.record;
-      if (r?.state === 'unknown' && (e as { code?: number })?.code === 4001) this.record({ ...r, state: 'failed' });
+      if (r?.state === 'unknown' && (e instanceof SubmissionNotStarted || (e as { code?: number })?.code === 4001)) this.record({ ...r, state: 'failed' });
       this.update({ error: failure(e) });
     } finally { this.update({ busy: false }); }
   }

@@ -157,6 +157,7 @@ export const COPY = Object.freeze({
   'move.unknown': 'The outcome is not known yet. Check the sending wallet and keep its reference.',
   'move.noEvmWallet': 'An Ethereum browser wallet is needed. Open the app with an Ethereum wallet installed.',
   'move.walletCancelled': 'Wallet connection or approval was cancelled.',
+  'move.cancelled': 'The move was cancelled before asking your wallet. Review again when you are ready.',
   'move.unavailable': 'The route could not be checked. Verify the network connection, token registration and move fee settings, then try again.',
   'move.historyInvalid': 'The saved move could not be read. Check your sending wallet before making another move.',
   'move.notSaved': 'This browser could not save the move. Keep the sending and delivery references before leaving.',

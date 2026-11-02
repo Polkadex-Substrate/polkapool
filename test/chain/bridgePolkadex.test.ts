@@ -18,7 +18,7 @@ function setup() {
     runtimeVersion: { specVersion: codec(394) }, registry: { chainDecimals: [12] },
     tx: { hyperFungibleToken: { send: () => ({ method: { toHex: () => '0x4800' } }) } },
     query: { hyperFungibleToken: hft, ismpParams: params, assets: { metadata: async () => ({ decimals: codec(6) }) }, system: { events: async () => [] } },
-    rpc: { chain: { getFinalizedHead: async () => '0xfinal' }, childstate: { getStorage: vi.fn(async () => some('0x0411')) } },
+    rpc: { chain: { getFinalizedHead: async () => '0xfinal', getHeader: async () => ({ hash: codec('0xbest') }) }, childstate: { getStorage: vi.fn(async () => some('0x0411')) } },
   };
   api.at = async () => api;
   const client = { api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient;
@@ -40,6 +40,15 @@ describe('Polkadex HFT route and encoding', () => {
     await expect(f.chain.route('USDT')).rejects.toThrow('notRegistered');
     delete f.params.bridgeFees;
     await expect(f.chain.route('USDT')).rejects.toThrow('releaseRequired');
+  });
+  test('does not sign with a stale finalized fee when governance changed the latest state', async () => {
+    const f = setup();
+    f.api.at = async (block: unknown) => String(block) === '0xfinal' ? f.api : {
+      ...f.api, query: { ...f.api.query, ismpParams: { ...f.params, bridgeFees: async () => some(500) } },
+    };
+    await expect(f.chain.route('USDT')).rejects.toThrow('move.changed');
+    f.params.bridgeFees.mockResolvedValue(some(500));
+    expect((await f.chain.route('USDT')).tokenFee).toBe(500n);
   });
   test('send parameters encode with actual runtime metadata, not a guessed ABI', () => {
     const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8'));

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { EvmBridge, type EvmTransaction, type Rpc } from '../../src/bridge/evm.ts';
+import { EvmBridge, SubmissionNotStarted, type EvmTransaction, type Rpc } from '../../src/bridge/evm.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { addressWord, bytesCall, asciiHex, call, SENT_TOPIC, word } from '../../src/bridge/abi.ts';
 import type { Route } from '../../src/bridge/polkadex.ts';
@@ -88,6 +88,32 @@ describe('EVM transfer safety', () => {
     await expect(f.evm.sent(HASH, expected)).rejects.toThrow('changed');
     f.reorg(); expect(await f.evm.sent(HASH, expected)).toBeNull();
     f.unfinalized(); expect(await f.evm.sent(HASH, expected)).toBeNull();
+  });
+  test.each(['cancel', 'account', 'network'])('a %s change during final simulation never opens a signing request', async (change) => {
+    const f = setup(), tx = { from: SENDER, to: CONTRACT, data: '0xab', value: '0x0' };
+    let account = SENDER, chain = '0xaa36a7', cancelled = false;
+    const rpc = f.rpc.getMockImplementation()!;
+    f.rpc.mockImplementation(async (method, params) => {
+      if (method === 'eth_estimateGas') {
+        if (change === 'cancel') cancelled = true;
+        if (change === 'account') account = TOKEN;
+        if (change === 'network') chain = '0x1';
+      }
+      return rpc(method, params);
+    });
+    const request = vi.fn(async ({ method }: { method: string }) => method === 'eth_chainId' ? chain : method === 'eth_accounts' ? [account] : HASH);
+    await expect(f.evm.send({ request }, tx, () => { if (cancelled) throw new Error('move.cancelled'); })).rejects.toBeInstanceOf(SubmissionNotStarted);
+    expect(request.mock.calls.some(([r]) => r.method === 'eth_sendTransaction')).toBe(false);
+  });
+  test('a lost wallet response after eth_sendTransaction is never labelled as not submitted', async () => {
+    const f = setup(), lost = new Error('connection lost');
+    const request = vi.fn(async ({ method }: { method: string }) => {
+      if (method === 'eth_chainId') return '0xaa36a7';
+      if (method === 'eth_accounts') return [SENDER];
+      throw lost;
+    });
+    await expect(f.evm.send({ request }, { from: SENDER, to: CONTRACT, data: '0xab', value: '0x0' })).rejects.toBe(lost);
+    expect(request.mock.calls.filter(([r]) => r.method === 'eth_sendTransaction')).toHaveLength(1);
   });
   test('delivery uses the exact commitment at the finalized destination state', async () => {
     const f = setup(), data = call('requestReceipts(bytes32)', COMMITMENT.slice(2));

@@ -98,14 +98,22 @@ than the displayed move fee and small enough to test comfortably.
 ## Failure and recovery checks
 
 - Reject a wallet request: no source success or delivery should appear.
+  Reload and check that the cancelled move remains retryable. A failure
+  before requesting a signature must not leave an unknown, pending move.
 - Change wallet account or Ethereum network during review: the review must
-  close and the move must require a new review.
+  close and the move must require a new review. Repeat during final send
+  simulation: no stale signing request should open. Connecting twice should
+  open only one wallet prompt; after a network switch the app must use the
+  account currently selected in that network.
 - Change a fee/registration between review and confirm: confirmation must
-  refuse or show a fresh review. On-chain governance can still change fees
-  after signature submission because the underlying send ABI has no fee cap.
+  refuse or show a fresh review. The Polkadex route must agree between the
+  finalized and latest block; a newly included fee change pauses review
+  until it finalizes. On-chain governance can still change fees after
+  signature submission because the underlying send ABI has no fee cap.
 - Disconnect after sending: retain the hash and keep the result pending.
   If the wallet response was lost before the app learned the hash, paste the
-  wallet's transaction reference into the tracking field. Recovery checks
+  wallet's transaction reference into the tracking field. An error after a
+  submission request must stay unknown, even without a hash. Recovery checks
   sender and exact call data before accepting the source transaction.
 - Let a delivery run past its requested expiry: show delayed, not refunded.
   A local clock is not a timeout proof. Automatic proof construction,

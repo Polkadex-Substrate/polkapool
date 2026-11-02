@@ -45,25 +45,38 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     async route(asset) {
       const a = api();
       const final = await a.rpc.chain.getFinalizedHead();
-      const at = await a.at(final);
+      const latest = (await a.rpc.chain.getHeader()).hash;
       const assetId = asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId;
       if (!assetId || !a.tx.hyperFungibleToken?.send) throw new Error('move.notRegistered');
-      if (!at.query.ismpParams?.bridgeFees || !at.query.ismpParams?.feeCollector) throw new Error('move.releaseRequired');
-      const dest = { Evm: config!.chainId };
-      const [token, decimals, fee, collector, coprocessor] = await Promise.all([
-        at.query.hyperFungibleToken.tokenContracts(dest, assetId),
-        at.query.hyperFungibleToken.precisions(assetId, dest),
-        at.query.ismpParams.bridgeFees(assetId, dest), at.query.ismpParams.feeCollector(), at.query.ismpParams.coprocessor(),
-      ]);
-      required(coprocessor);
-      const contract = address(required(token).toHex());
-      const reverse = required(await at.query.hyperFungibleToken.contractToAsset(dest, contract)).toString();
-      if (reverse !== assetId) throw new Error('move.routeMismatch');
-      const localDecimals = asset === 'PDEX' ? Number(a.registry.chainDecimals[0]) : Number((await at.query.assets.metadata(assetId)).decimals.toString());
-      if (localDecimals !== net.assets[asset]?.decimals) throw new Error('move.routeMismatch');
-      const evmDecimals = Number(required(decimals).toString());
-      if (!Number.isInteger(evmDecimals) || evmDecimals < 0 || evmDecimals > 30) throw new Error('move.routeMismatch');
-      return { asset, assetId, contract, localDecimals, evmDecimals, tokenFee: BigInt(required(fee).toString()), collector: required(collector).toString(), spec: Number(a.runtimeVersion.specVersion.toString()) };
+      const read = async (block: unknown) => {
+        const at = await a.at(block);
+        if (!at.query.ismpParams?.bridgeFees || !at.query.ismpParams?.feeCollector) throw new Error('move.releaseRequired');
+        const dest = { Evm: config!.chainId };
+        const [token, decimals, fee, collector, coprocessor] = await Promise.all([
+          at.query.hyperFungibleToken.tokenContracts(dest, assetId),
+          at.query.hyperFungibleToken.precisions(assetId, dest),
+          at.query.ismpParams.bridgeFees(assetId, dest), at.query.ismpParams.feeCollector(), at.query.ismpParams.coprocessor(),
+        ]);
+        const peer = required(coprocessor).toString();
+        const contract = address(required(token).toHex());
+        const reverse = required(await at.query.hyperFungibleToken.contractToAsset(dest, contract)).toString();
+        if (reverse !== assetId) throw new Error('move.routeMismatch');
+        const localDecimals = asset === 'PDEX' ? Number(a.registry.chainDecimals[0]) : Number((await at.query.assets.metadata(assetId)).decimals.toString());
+        if (localDecimals !== net.assets[asset]?.decimals) throw new Error('move.routeMismatch');
+        const evmDecimals = Number(required(decimals).toString());
+        if (!Number.isInteger(evmDecimals) || evmDecimals < 0 || evmDecimals > 30) throw new Error('move.routeMismatch');
+        const route: Route = { asset, assetId, contract, localDecimals, evmDecimals, tokenFee: BigInt(required(fee).toString()), collector: required(collector).toString(), spec: Number(a.runtimeVersion.specVersion.toString()) };
+        return { route, peer };
+      };
+      const stable = await read(final);
+      if (String(final) !== String(latest)) {
+        const current = await read(latest);
+        const fingerprint = (v: typeof stable) => JSON.stringify(v, (_, x) => typeof x === 'bigint' ? x.toString() : x);
+        // A newly included governance change must not be missed just because
+        // finalization is lagging. Wait for the new configuration to settle.
+        if (fingerprint(stable) !== fingerprint(current)) throw new Error('move.changed');
+      }
+      return stable.route;
     },
     describe: (p) => String(api().tx.hyperFungibleToken.send(p).method.toHex()),
     async fee(p, sender) { return BigInt((await api().tx.hyperFungibleToken.send(p).paymentInfo(sender)).partialFee.toString()); },
@@ -71,6 +84,8 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       const a = api(), tx = a.tx.hyperFungibleToken.send(p);
       if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
       return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+        ...(h.beforeWallet ? { beforeWallet: h.beforeWallet } : {}),
+        ...(h.onWalletRequest ? { onWalletRequest: h.onWalletRequest } : {}),
         currentHead: async () => Number((await a.rpc.chain.getHeader()).number.toString()),
         subscribeHeads: async (cb) => a.rpc.chain.subscribeNewHeads((head: any) => cb(Number(head.number.toString()))),
         ...(h.onTxHash ? { onTxHash: h.onTxHash } : {}), ...(h.onSentBlock ? { onSentBlock: h.onSentBlock } : {}),
