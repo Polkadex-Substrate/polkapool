@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "diagnose": "node --experimental-strip-types scripts/spikes/check-connection.mjs",
     "build": "vite build && node scripts/release/write-version.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

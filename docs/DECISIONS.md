@@ -407,3 +407,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     sufficient (self-checked), so swaps and withdrawals are never stopped by it.
 71. **A change that settled by hash with no pool event** says "Done. Amounts
     will show in your pool position." instead of showing nothing.
+72. **Dark theme only.** At the user's request, the app keeps its dark palette
+    regardless of system appearance. The light-theme media query is removed,
+    and the HTML color-scheme declaration advertises dark only. This
+    supersedes the system-driven light theme in decision 54.
+73. **Live connection in the header.** The network badge shows the chain
+    connection state with text and a coloured dot on every page. It follows
+    the chain session independently of the wallet connection, announces
+    changes to assistive technology, and links to Status for details.

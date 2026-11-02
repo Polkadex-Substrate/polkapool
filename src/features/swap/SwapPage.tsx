@@ -11,21 +11,36 @@ import { TxTracker } from './TxTracker.tsx';
 import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
 import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
+import { TradeSupport } from '../../ui/TradeSupport.tsx';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
 export function SwapPage() {
   const svc = useAppServices();
+  return (
+    <div className="trade-workspace swap-workspace">
+      <SwapContent svc={svc} />
+      <TradeSupport kind="swap" />
+    </div>
+  );
+}
+
+function SwapContent({ svc }: { svc: AppServicesValue | null }) {
   if (!svc || !svc.swap) {
     const conn = svc?.conn ?? 'connecting';
     const key = conn === 'offline' || conn === 'reconnecting' ? 'conn.offline' : conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.connecting';
     return (
       <section className="card swap-card" aria-labelledby="swap-title">
         <div className="card-head">
-          <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+          <div>
+            <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+            <p className="card-subtitle">{t('swap.subtitle')}</p>
+          </div>
         </div>
-        <div className="skeleton-panel" aria-hidden="true" />
-        <div className="skeleton-panel" aria-hidden="true" />
+        <div className="swap-loading-panels" aria-hidden="true">
+          <div className="skeleton-panel" />
+          <div className="skeleton-panel" />
+        </div>
         <p className="conn-line" role="status" aria-live="polite">
           <span className="live-dot" aria-hidden="true" />
           {tKey(key)}
@@ -47,14 +62,18 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
   return (
     <section className="card swap-card" aria-labelledby="swap-title">
       <div className="card-head">
-        <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+        <div>
+          <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+          <p className="card-subtitle">{t('swap.subtitle')}</p>
+        </div>
         {!s.tx && (
           <div className="settings-anchor">
             <button
-              type="button" ref={gear} className="icon-button" aria-label={t('swap.settings')}
+              type="button" ref={gear} className="btn btn-ghost btn-sm settings-button" aria-label={t('swap.settings')}
               aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)}
             >
               <GearIcon />
+              <span>{t('swap.settingsLabel')}</span>
             </button>
             {settingsOpen && (
               <SettingsPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />
@@ -187,6 +206,7 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
 
   return (
     <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(); }} noValidate>
+      <p id="swap-amount-hint" className="amount-hint small muted">{t('swap.amountHint')}</p>
       <div className="panels">
         <TokenPanel
           id="swap-pay" field="pay" label={t('swap.pay')} asset={from} svc={svc} inputRef={payRef}
@@ -265,13 +285,16 @@ function TokenPanel(p: {
       <div className="panel-main">
         <input
           id={p.id} ref={p.inputRef} name={p.field} className={p.updating ? 'amount-input updating' : 'amount-input'}
-          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0"
+          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0.00"
           value={p.value} onChange={p.onChange}
-          aria-describedby={p.tag ? `${tagId} ${balanceId} swap-issue` : `${balanceId} swap-issue`}
+          aria-describedby={p.tag ? `swap-amount-hint ${tagId} ${balanceId} swap-issue` : `swap-amount-hint ${balanceId} swap-issue`}
         />
         <span className="token-chip" aria-hidden="true">
-          <TokenIcon asset={p.asset} size={24} />
-          <span>{symbol}</span>
+          <TokenIcon asset={p.asset} size={32} />
+          <span className="token-identity">
+            <span>{symbol}</span>
+            <span className="token-name">{t(p.asset === 'PDEX' ? 'swap.token.pdex' : p.svc.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')}</span>
+          </span>
         </span>
       </div>
       <div className="panel-bottom">
@@ -291,6 +314,7 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
   const from = s.form.from;
   const to: SwapAsset = from === 'PDEX' ? 'USDT' : 'PDEX';
   const rate = rateBase(q, decimalsOf(net, from));
+  const updating = s.quoteView === 'updating';
   const rateText = rate === null ? t('value.unknown') : amountText(net, rate, to, 'down');
   const level = impactLevelOf(q.impactBps, net.limits);
   const x = percentText(q.impactBps);
@@ -298,38 +322,41 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
   const fee = typeof s.fee === 'bigint' ? t('swap.networkFee', { fee: amountText(net, s.fee, 'PDEX', 'up') }) : t('value.unknown');
   const exactIn = s.form.kind === 'exactIn';
   return (
-    <details className="details-row">
-      <summary>
-        <span className="rate">{t('swap.rate', { from: symbolOf(net, from), rate: rateText })}</span>
-        {level !== 'none' && <span className={`sev sev-${level}`}>{t('swap.priceChange')} {impactText}</span>}
-        <ChevronIcon className="chev" />
-      </summary>
-      <dl className="kv">
+    <div className={s.quoteView === 'updating' ? 'quote-summary is-updating' : 'quote-summary'}>
+      <dl className="kv quote-essentials" aria-busy={s.quoteView === 'updating'}>
         <div>
           <dt>{t(exactIn ? 'swap.minimumReceived' : 'swap.maximumSold')}</dt>
-          <dd>{exactIn
+          <dd>{s.quoteView === 'updating' ? t('value.updating') : exactIn
             ? amountText(net, leastOutOf('exactIn', q, s.protectionBps), to, 'down')
             : amountText(net, spendOf('exactOut', q, s.protectionBps), from, 'up')}</dd>
         </div>
-        <div>
-          <dt>{t('swap.priceChange')}</dt>
-          <dd className={`sev sev-${level}`}>{impactText}</dd>
-        </div>
-        <div>
-          <dt>{t('swap.protection')}</dt>
-          <dd>
-            <button type="button" className="link-button" onClick={onOpenSettings}>{t('swap.percent', { x: percentText(s.protectionBps) })}</button>
-          </dd>
-        </div>
-        <div>
-          <dt>{t('swap.poolFeeLabel')}</dt>
-          <dd>{t('swap.poolFee', { amount: amountText(net, q.lpFee, from, 'up') })}</dd>
-        </div>
-        <div>
-          <dt>{t('swap.networkFeeLabel')}</dt>
-          <dd>{fee}</dd>
-        </div>
+        <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{updating ? t('value.updating') : fee}</dd></div>
       </dl>
-    </details>
+      <details className="details-row">
+        <summary>
+          <span className="rate">{updating ? t('value.updating') : t('swap.rate', { from: symbolOf(net, from), rate: rateText })}</span>
+          {!updating && level !== 'none' && <span className={`sev sev-${level}`}>{t('swap.priceChange')} {impactText}</span>}
+          <ChevronIcon className="chev" />
+        </summary>
+        <dl className="kv">
+          <div>
+            <dt>{t('swap.priceChange')}</dt>
+            <dd className={`sev sev-${level}`}>{updating ? t('value.updating') : impactText}</dd>
+          </div>
+          <div>
+            <dt>{t('swap.protection')}</dt>
+            <dd>
+              <button type="button" className="link-button" onClick={onOpenSettings}>{t('swap.percent', { x: percentText(s.protectionBps) })}</button>
+            </dd>
+          </div>
+          <div>
+            <dt>{t('swap.poolFeeLabel')}</dt>
+            <dd>{updating ? t('value.updating') : t('swap.poolFee', { amount: amountText(net, q.lpFee, from, 'up') })}</dd>
+          </div>
+        </dl>
+        <p className="muted small protection-explainer">{t('swap.protectionSummary')}</p>
+      </details>
+      <p className="muted small review-hint">{t('swap.reviewHint')}</p>
+    </div>
   );
 }

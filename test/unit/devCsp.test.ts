@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build, createServer, type Rollup } from 'vite';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import { buildCsp, buildDevCsp, cspForCommand } from '../../src/config/csp.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
+// A developer's local RPC must not change the policy expected by these tests.
+beforeEach(() => { vi.stubEnv('VITE_POLKADEX_RPC_URL', ''); });
+afterEach(() => { vi.unstubAllEnvs(); });
 const metaCsp = (html: string): string => {
   const m = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html);
   if (!m?.[1]) throw new Error('no CSP meta tag in the page');
@@ -47,6 +50,21 @@ describe('dev CSP (npm run dev) versus the strict build CSP', () => {
 });
 
 describe('the real vite pipeline', () => {
+  test('an environment RPC override reaches both the browser module and the CSP', async () => {
+    vi.stubEnv('VITE_POLKADEX_RPC_URL', 'wss://custom-testnet.example/ws');
+    let server;
+    try {
+      server = await createServer({ root: ROOT, configFile: resolve(ROOT, 'vite.config.ts'), server: { middlewareMode: true }, logLevel: 'silent' });
+      const page = await server.transformIndexHtml('/', readFileSync(resolve(ROOT, 'index.html'), 'utf8'));
+      expect(metaCsp(page)).toContain('wss://custom-testnet.example');
+      expect(server.config.define?.__POLKADEX_RPC_URL__).toBe(JSON.stringify('wss://custom-testnet.example/ws'));
+      expect(metaCsp(page)).not.toContain(TESTNET.rpc.endpoints[0]);
+    } finally {
+      await server?.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('the dev server index allows inline styles and the strict CSP is not what it serves', async () => {
     const server = await createServer({ root: ROOT, configFile: resolve(ROOT, 'vite.config.ts'), server: { middlewareMode: true }, logLevel: 'silent' });
     try {

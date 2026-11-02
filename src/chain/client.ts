@@ -59,9 +59,15 @@ export interface PolkadexClient {
   close(): Promise<void>;
 }
 
-export const DEFAULT_CONNECT_TIMEOUT_MS = 8000;
+// A cold start includes loading the SDK, WASM and the runtime metadata.
+// The socket-open budget alone is not enough for the complete API startup.
+export const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
+export const DEFAULT_SOCKET_TIMEOUT_MS = 8000;
+// WsProvider otherwise waits 60 seconds per request. That would prevent
+// ApiPromise's state_getMetadata fallback from running before startup ends.
+export const DEFAULT_RPC_TIMEOUT_MS = 10_000;
 
-function withTimeout<T>(p: Promise<T>, ms: number, deps: ClientDeps): Promise<T | 'timeout'> {
+function withTimeout<T>(p: Promise<T>, ms: number, deps: Pick<ClientDeps, 'setTimeout' | 'clearTimeout'>): Promise<T | 'timeout'> {
   const { setTimeout: later, clearTimeout: cancel } = deps;
   return new Promise((resolve, reject) => {
     const h = later(() => resolve('timeout'), ms);
@@ -77,15 +83,21 @@ export async function connectOnce(
   const attempts: ConnectAttempt[] = [];
   const ms = deps.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
   for (const url of order) {
+    deps.log?.(`[polkapool] connecting ${url}`);
     let api: ApiLike | 'timeout';
+    let expired = false;
     try {
-      api = await withTimeout(deps.createApi(url), ms, deps);
+      const pending = deps.createApi(url);
+      // The deadline can win while metadata is still loading. Never leave
+      // that late connection alive after failover has moved to another node.
+      void pending.then((late) => { if (expired) void late.disconnect().catch(() => {}); }, () => {});
+      api = await withTimeout(pending, ms, deps);
     } catch (e) {
-      if (e instanceof Error && e.name === PROVIDER_TIMEOUT) attempts.push({ url, result: 'timeout' });
+      if (e instanceof Error && e.name === PROVIDER_TIMEOUT) attempts.push({ url, result: 'timeout', detail: e.message });
       else attempts.push({ url, result: 'error', detail: e instanceof Error ? e.message : String(e) });
       continue;
     }
-    if (api === 'timeout') { attempts.push({ url, result: 'timeout' }); continue; }
+    if (api === 'timeout') { expired = true; attempts.push({ url, result: 'timeout', detail: `API startup did not finish within ${ms} ms` }); continue; }
     const genesis = api.genesisHash.toHex().toLowerCase();
     if (genesis !== net.genesisHash.toLowerCase()) {
       attempts.push({ url, result: 'wrong-network', detail: genesis });
@@ -95,7 +107,9 @@ export async function connectOnce(
     attempts.push({ url, result: 'ok' });
     return { api, url, attempts };
   }
-  throw new ConnectError(attempts);
+  const error = new ConnectError(attempts);
+  deps.log?.(`[polkapool] ${error.message}`);
+  throw error;
 }
 
 function capsFor(api: ApiLike, net: PolkadexNetworkConfig): Capabilities {
@@ -280,12 +294,21 @@ export async function defaultCreateApi(url: string, opts: CreateApiOptions = {})
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
   // autoConnect 0: this module's failover loop owns rotation, so the library
   // must not dial or redial on its own. openProvider dials explicitly.
-  const provider = new WsProvider(url, 0);
+  const provider = new WsProvider(url, 0, {}, DEFAULT_RPC_TIMEOUT_MS);
   try {
-    await openProvider(provider, opts.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
-    if (opts.finish) return await opts.finish(provider);
+    await openProvider(provider, opts.timeoutMs ?? DEFAULT_SOCKET_TIMEOUT_MS);
     // The cast only bridges a library typing quirk under exactOptionalPropertyTypes.
-    const api = await ApiPromise.create({ provider: provider as never, noInitWarn: true, throwOnConnect: true });
+    const pending = opts.finish ? opts.finish(provider)
+      : ApiPromise.create({ provider: provider as never, noInitWarn: true, throwOnConnect: true });
+    // A websocket opening is only the first step. A silent metadata request
+    // must also close the provider so retries do not accumulate live sockets.
+    const api = await withTimeout(pending, opts.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, NATIVE_TIMERS);
+    if (api === 'timeout') {
+      void pending.then((late) => late.disconnect()).catch(() => {});
+      const e = new Error('runtime metadata did not finish loading before the connection deadline');
+      e.name = PROVIDER_TIMEOUT;
+      throw e;
+    }
     return api as unknown as ApiLike;
   } catch (e) {
     try { await provider.disconnect(); } catch { /* ignore */ }

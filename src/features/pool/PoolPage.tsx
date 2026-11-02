@@ -5,7 +5,8 @@ import { poolPrices } from '../../core/pool/position.ts';
 import { shareAfterBps, type PoolSide } from '../../core/pool/plan.ts';
 import { amountText, issueText, percentText, symbolOf } from '../swap/format.ts';
 import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
-import { CloseIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import { ChevronIcon, CloseIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
 import { addFieldTexts, poolCta, REMOVE_PERCENTS, sharesOf, type PoolTab } from './view.ts';
@@ -23,13 +24,25 @@ type InputChange = ChangeEvent<HTMLInputElement>;
  */
 export function PoolPage() {
   const svc = useAppServices();
+  return (
+    <div className="trade-workspace pool-workspace">
+      <PoolContent svc={svc} />
+      <TradeSupport kind="pool" />
+    </div>
+  );
+}
+
+function PoolContent({ svc }: { svc: AppServicesValue | null }) {
   if (!svc || !svc.pool) {
     const conn = svc?.conn ?? 'connecting';
     const key = conn === 'offline' || conn === 'reconnecting' ? 'conn.offline' : conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.connecting';
     return (
       <section className="card swap-card pool-card" aria-labelledby="pool-title">
         <div className="card-head">
-          <h1 id="pool-title" className="card-title">{t('nav.pool')}</h1>
+          <div>
+            <h1 id="pool-title" className="card-title">{t('nav.pool')}</h1>
+            <p className="card-subtitle">{t('pool.intro')}</p>
+          </div>
         </div>
         <p className="muted small">{t('pool.subtitle')}</p>
         <div className="skeleton-panel" aria-hidden="true" />
@@ -58,25 +71,40 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
   return (
     <section className="card swap-card pool-card" aria-labelledby="pool-title">
       <div className="card-head">
-        <h1 id="pool-title" className="card-title">{t('nav.pool')}</h1>
+        <div>
+          <h1 id="pool-title" className="card-title">{t('nav.pool')}</h1>
+          <p className="card-subtitle">{t('pool.intro')}</p>
+        </div>
         {!s.tx && (
           <div className="settings-anchor">
             <button
-              type="button" ref={gear} className="icon-button" aria-label={t('swap.settings')}
+              type="button" ref={gear} className="btn btn-ghost btn-sm settings-button" aria-label={t('swap.settings')}
               aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)}
             >
               <GearIcon />
+              <span>{t('swap.settingsLabel')}</span>
             </button>
             {settingsOpen && <ProtectionPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />}
           </div>
         )}
       </div>
-      <p className="muted small pool-subtitle">{t('pool.subtitle')}</p>
-      <PoolStats svc={svc} s={s} />
-      <Position svc={svc} s={s} />
+      <div className="pool-pair">
+        <span className="pair-icons" aria-hidden="true"><TokenIcon asset="PDEX" size={32} /><TokenIcon asset="USDT" size={32} className="pair-second" /></span>
+        <p>{t('pool.subtitle')}</p>
+      </div>
       {s.tx
-        ? <PoolTxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} />
-        : <PoolForms svc={svc} s={s} c={controller} w={w} />}
+        ? <>
+            <PoolTxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} />
+            <Position svc={svc} s={s} />
+          </>
+        : <>
+            <Position svc={svc} s={s} />
+            <PoolForms svc={svc} s={s} c={controller} w={w} />
+          </>}
+      <details className="details-row pool-overview">
+        <summary><span>{t('pool.overview')}</span><ChevronIcon className="chev" /></summary>
+        <PoolStats svc={svc} s={s} />
+      </details>
       {s.review && !s.tx && <PoolReviewSheet svc={svc} s={s} c={controller} account={w?.selected ?? null} />}
     </section>
   );
@@ -317,13 +345,16 @@ function PoolTokenPanel(p: {
       <div className="panel-main">
         <input
           id={p.id} ref={p.inputRef} className={p.updating ? 'amount-input updating' : 'amount-input'}
-          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0"
+          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0.00"
           value={p.value} onChange={p.onChange}
           aria-describedby={p.tag ? `${tagId} ${balanceId} pool-issue` : `${balanceId} pool-issue`}
         />
         <span className="token-chip" aria-hidden="true">
-          <TokenIcon asset={p.asset} size={24} />
-          <span>{symbol}</span>
+          <TokenIcon asset={p.asset} size={32} />
+          <span className="token-identity">
+            <span>{symbol}</span>
+            <span className="token-name">{t(p.asset === 'PDEX' ? 'swap.token.pdex' : p.svc.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')}</span>
+          </span>
         </span>
       </div>
       <div className="panel-bottom">

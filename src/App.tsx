@@ -37,8 +37,19 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
 function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 'factories'>) {
   const svc = useAppServices();
   const [testnetHidden, setTestnetHidden] = useState(false);
+  const connection = svc?.conn ?? 'connecting';
+  const connectionLabel = t(({
+    connected: 'network.connection.connected',
+    connecting: 'network.connection.connecting',
+    reconnecting: 'network.connection.reconnecting',
+    offline: 'network.connection.offline',
+    'wrong-network': 'network.connection.wrongNetwork',
+  } as const)[connection]);
+  const connectionTone = connection === 'connected' ? 'ok'
+    : connection === 'connecting' || connection === 'reconnecting' ? 'wait' : 'bad';
   return (
     <div className="app">
+      <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>{t('shell.skipToContent')}</a>
       {net.features.testnetBanner && !testnetHidden && (
         <div className="strip strip-testnet" role="note">
           <span className="strip-text">{t('network.testnet.banner')}</span>
@@ -63,15 +74,25 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
             <NavLink to="/help">{t('nav.help')}</NavLink>
           </nav>
           <div className="topbar-end">
-            <span className={net.isTestnet ? 'pill pill-testnet' : 'pill'}>
-              <span className="pill-dot" aria-hidden="true" />
-              {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
-            </span>
+            <Link
+              to="/status"
+              className={`network-connection network-connection-${connectionTone}`}
+              aria-label={t('network.connection.details', { network: net.label, status: connectionLabel })}
+              title={svc?.session?.endpoint() ?? net.rpc.endpoints[0]}
+            >
+              <span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>
+                {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
+              </span>
+              <span className="network-state" role="status" aria-live="polite" aria-atomic="true">
+                <span className="connection-dot" aria-hidden="true" />
+                {connectionLabel}
+              </span>
+            </Link>
             <WalletButton wallet={svc?.wallet ?? null} />
           </div>
         </div>
       </header>
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="footer">

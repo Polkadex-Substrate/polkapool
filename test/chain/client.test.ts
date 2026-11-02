@@ -77,6 +77,19 @@ function world(behaviour: Record<string, 'ok' | 'wrong' | 'error' | 'hang'>, ove
 const net = (endpoints: string[], userSelectable: string[] = endpoints): PolkadexNetworkConfig => ({ ...TESTNET, rpc: { endpoints, crossCheck: [], userSelectable } });
 
 describe('connectOnce: failover and genesis check (FR-G1)', () => {
+  test('disconnects an API that becomes ready after its attempt has expired', async () => {
+    const late = fakeApi('wss://slow');
+    let finish!: (a: ApiLike) => void;
+    const w = world({ 'wss://good': 'ok' });
+    const create = w.deps.createApi;
+    w.deps.createApi = (url) => url === 'wss://slow' ? new Promise((r) => { finish = r; }) : create(url);
+    const attempt = connectOnce(net(['wss://slow', 'wss://good']), w.deps, ['wss://slow', 'wss://good']);
+    await w.runTimers();
+    expect((await attempt).url).toBe('wss://good');
+    finish(late);
+    await Promise.resolve();
+    expect(late.disconnected).toBe(true);
+  });
   test('first good endpoint wins; natives are called unbound', async () => {
     const w = world({ 'wss://a': 'ok', 'wss://b': 'ok' });
     const r = await connectOnce(net(['wss://a', 'wss://b']), w.deps, ['wss://a', 'wss://b']);
