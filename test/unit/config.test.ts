@@ -41,12 +41,12 @@ describe('mainnet fails closed while values are null', () => {
     ]);
     expect(MAINNET.rpc.endpoints).toEqual(['wss://rpc.polkadex.ee']);
   });
-  test('mainnet features are all off; testnet has swap and pool on, move and routes off', () => {
+  test('mainnet stays off; testnet moves and staged routes have separate approvals', () => {
     expect(Object.entries(MAINNET_FLAGS).filter(([, v]) => v === true).map(([k]) => k)).toEqual(['sellAsOneApproval']);
-    expect(TESTNET_FLAGS).toMatchObject({ swap: true, pool: true, moveIn: false, moveOut: false, routeBuy: false, routeSell: false, testnetBanner: true });
+    expect(TESTNET_FLAGS).toMatchObject({ swap: true, pool: true, moveIn: true, moveOut: true, routeBuy: true, routeSell: true, testnetBanner: true, sellAsOneApproval: false });
   });
-  test('the contract allowlist is empty in this release', () => {
-    expect(CONTRACTS).toEqual([]);
+  test('only the Sepolia host is pinned; token routes are checked against chain registration', () => {
+    expect(CONTRACTS).toEqual([{ name: 'Sepolia ISMP host', chainId: 11155111, address: TESTNET.bridge!.host }]);
   });
 });
 
@@ -126,7 +126,7 @@ describe('network lookup and CSP', () => {
     expect(parseNetworkId('kusama')).toBeNull();
   });
   test('connect-src is generated from the network config only', () => {
-    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://status.swap-testnet.polkadex.ee']);
+    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://status.swap-testnet.polkadex.ee', 'https://ethereum-sepolia-rpc.publicnode.com']);
     const csp = buildCsp(TESTNET);
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");

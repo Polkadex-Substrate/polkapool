@@ -25,6 +25,7 @@ export function connectSources(c: PolkadexNetworkConfig): string[] {
   const list = new Set<string>(["'self'"]);
   for (const u of [...c.rpc.endpoints, ...c.rpc.crossCheck, ...c.rpc.userSelectable]) list.add(origin(u));
   list.add(origin(c.status.url));
+  if (c.bridge) list.add(origin(c.bridge.rpcUrl));
   if (c.historyIndexerUrl && c.features.historyIndexer) list.add(origin(c.historyIndexerUrl));
   return [...list];
 }

@@ -69,6 +69,12 @@ sample balances, earnings and lock periods were not copied into live flows.
 
 ## Release 394: Hyperbridge integration
 
+Update, 2026-11-02: the adapters, EVM wallet flow, transfer review, receipt
+tracking and staged swaps described below are now implemented. See
+[Hyperbridge testing](TESTING-BRIDGE.md) for current deployment requirements
+and limitations. The remaining text in this section records the earlier
+pre-implementation review.
+
 The user's release target is 394. Source inspected was node branch
 `feat/bridge-fee-394`, commit
 `dc3e30fb703df641168e05466c3910cdfa480ed5`:

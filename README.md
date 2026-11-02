@@ -3,11 +3,11 @@
 A static web app for swapping PDEX and USDT on the Polkadex chain's built-in
 pool (pallet-asset-conversion), and for adding to and withdrawing from that
 pool, from the user's own wallet. No server of ours holds funds or sits
-between the wallet and the chain. Later milestones add moving USDT between
-Ethereum and Polkadex through Hyperbridge's HyperFungibleToken pallet,
-ISMP messages and a relayer, targeting the Polkadex node 394 release.
+between the wallet and the chain. The testnet network flow moves registered
+pool assets between Ethereum Sepolia and Polkadex through Hyperbridge's
+HyperFungibleToken pallet and contracts, ISMP messages and a relayer.
 
-**Status: testnet only, milestone M3 (Pool).** Brand Polkadex; the public
+**Status: testnet only, including staged Hyperbridge swaps.** Brand Polkadex; the public
 address will be https://swap.polkadex.ee/ (the testnet build has its own,
 https://swap-testnet.polkadex.ee/). On the testnet you can connect a
 polkadot.js-compatible wallet extension and swap PDEX and tUSDT both ways,
@@ -21,12 +21,16 @@ worth now in both tokens); you can add both tokens at the pool price (type
 either side, the other follows) and withdraw 25/50/75/100% or an exact number
 of pool shares, with the same price protection, review, tracker, results from
 the network's event and Activity. The pool can never be emptied, and the app
-says how much can leave before the wallet opens. The full wallet picker (M4)
-and moving USDT to and from Ethereum (M5, M6) come later.
+says how much can leave before the wallet opens. On Swap, choose **Across
+networks** to move in and then review a swap, or swap first and move the
+confirmed proceeds out. These are separate, explicitly approved transactions.
+The app checks release 394 fee interfaces, exact token registrations, both
+chain identities and destination receipts. A running relayer alone is not
+enough to enable an unregistered pool token. See [Hyperbridge testing](docs/TESTING-BRIDGE.md).
 Mainnet values are deliberately empty (`null`); the app refuses to run new
 operations on mainnet until they are filled from governance output.
 
-New swaps and deposits also need the signed service status file, whose
+New swaps, moves and deposits also need the signed service status file, whose
 testnet keys are issued in M7. Until then a production build keeps them off
 by design (withdrawing from the pool never waits for it); `npm run dev`
 (development mode, testnet only) lets them through. See `docs/TESTING-M2.md`
@@ -65,6 +69,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 |---|---|
 | `npm run dev` | Vite dev server (testnet swaps work here; see Status above) |
 | `npm run diagnose` | Read-only check of the configured RPC and chain identity |
+| `npm run diagnose:bridge` | Read-only Sepolia route, token mapping, precision and fee checks |
 | `npm run build` | Production build to `dist/` plus `dist/version.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
 | `npm run test:coverage` | The same, enforcing 100% coverage of `src/core` |
@@ -80,7 +85,8 @@ compares every output file byte for byte.
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [review and release 394 integration](docs/UX-REVIEW.md) for connection
-fixes, validation limits and the remaining Hyperbridge work.
+fixes and historical review notes. [Hyperbridge testing](docs/TESTING-BRIDGE.md)
+describes the implemented flow, deployment requirements and validation limits.
 
 ```
 src/config/   networks, limits, flags, contract allowlist, validation, CSP

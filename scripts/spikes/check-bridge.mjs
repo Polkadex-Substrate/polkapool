@@ -1,0 +1,45 @@
+// Read-only route readiness check. No wallet, signer or transaction submission.
+import { lookup } from 'node:dns/promises';
+import { fileURLToPath } from 'node:url';
+import { loadEnv } from 'vite';
+import { TESTNET } from '../../src/config/networks.ts';
+import { withRpcOverride } from '../../src/config/rpcOverride.ts';
+import { browserDeps, connectPolkadex } from '../../src/chain/client.ts';
+import { createBridgeChain } from '../../src/bridge/polkadex.ts';
+import { EvmBridge, publicRpc } from '../../src/bridge/evm.ts';
+import { asciiHex, bytesCall, call, returnedAddress, uint } from '../../src/bridge/abi.ts';
+
+let client;
+const deadline = setTimeout(() => { console.error('Bridge diagnosis exceeded 90 seconds.'); process.exit(1); }, 90_000);
+try {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const env = loadEnv('development', root, 'VITE_POLKADEX_RPC_URL');
+  const net = withRpcOverride(TESTNET, process.env.VITE_POLKADEX_RPC_URL ?? env.VITE_POLKADEX_RPC_URL);
+  console.log(`Polkadex: ${net.rpc.endpoints[0]}\nSepolia: ${net.bridge.rpcUrl}`);
+  await lookup(new URL(net.rpc.endpoints[0]).hostname);
+  client = await connectPolkadex(net, browserDeps(console.log));
+  console.log(`Genesis: ${client.api().genesisHash.toHex()}\nRuntime: ${client.api().runtimeVersion.specVersion}`);
+  const chain = createBridgeChain(client);
+  const evm = new EvmBridge(net.bridge, publicRpc(net.bridge.rpcUrl));
+  await evm.identity();
+  for (const asset of ['PDEX', 'USDT']) {
+    try {
+      const r = await chain.route(asset), token = await evm.checkRoute(r);
+      const fee = await evm.read(r.contract, bytesCall('feeOf(bytes)', asciiHex(net.bridge.stateMachine)));
+      if (uint(fee) !== 1n || uint(fee, 2) === 0n) throw new Error('Sepolia fee or amount unit is unset');
+      const collector = returnedAddress(await evm.read(r.contract, call('feeCollector()')));
+      const hostFee = uint(await evm.read(net.bridge.host, bytesCall('perByteFee(bytes)', asciiHex(net.bridge.stateMachine))));
+      console.log(JSON.stringify({ asset, localAssetId: r.assetId, localDecimals: r.localDecimals, evmDecimals: r.evmDecimals,
+        token, hft: r.contract, host: net.bridge.host, polkadexFee: r.tokenFee.toString(), polkadexCollector: r.collector,
+        sepoliaFee: uint(fee, 1).toString(), sepoliaUnit: uint(fee, 2).toString(), sepoliaCollector: collector,
+        hostPerByteFee: hostFee.toString(), configuredRelayerFee: net.bridge.relayerFee.toString() }, null, 2));
+      console.log(`${asset}: registration and fee checks passed. Wallet balances and send simulation are checked in the app.`);
+    } catch (e) {
+      process.exitCode = 1;
+      console.error(`${asset}: NOT READY: ${e instanceof Error ? e.message : String(e)}`);
+      if (asset === 'USDT') console.error(`The swap uses asset ${net.assets.USDT.assetsPalletId}; another token named USDT is not a substitute.`);
+    }
+  }
+  console.log('Read-only check complete. No transaction was sent.');
+} catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
+finally { try { await client?.close(); } finally { clearTimeout(deadline); } }

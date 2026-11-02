@@ -1,0 +1,110 @@
+import type { PolkadexClient } from '../chain/client.ts';
+import type { AssetKey } from '../config/networks.ts';
+import type { SendHandlers } from '../chain/swapSession.ts';
+import type { SubmitHandle } from '../chain/submit.ts';
+import { submit } from '../chain/submit.ts';
+import { apiBlockSource } from '../chain/verifyTx.ts';
+import { outcomeFromEvents, type EventRecordLike } from '../chain/events.ts';
+import { asciiHex, address } from './abi.ts';
+
+export interface Route {
+  asset: AssetKey; assetId: string; contract: string; localDecimals: number; evmDecimals: number;
+  tokenFee: bigint; collector: string; spec: number;
+}
+export interface MovePlan {
+  assetId: string; destination: { Evm: number }; recipient: string;
+  amount: bigint; timeout: number; relayerFee: bigint; callData: null;
+}
+export interface BridgeChain {
+  route(asset: AssetKey): Promise<Route>;
+  describe(plan: MovePlan): string;
+  fee(plan: MovePlan, sender: string): Promise<bigint>;
+  send(plan: MovePlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
+  head(): Promise<number>;
+  source(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<{ state: 'pending' | 'failed' | 'sent'; commitment?: string }>;
+  delivered(commitment: string): Promise<boolean>;
+}
+export function tokenSent(events: readonly EventRecordLike[]): string | null {
+  const found = events.filter((r) => r.event.section === 'hyperFungibleToken' && r.event.method === 'TokenSent');
+  if (found.length !== 1) return null;
+  const value = String(found[0]!.event.data[4]);
+  return /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : null;
+}
+const required = (v: any): any => {
+  if (!v || v.isNone === true || v.isSome !== true) throw new Error('move.notRegistered');
+  return v.unwrap();
+};
+
+export function createBridgeChain(client: PolkadexClient): BridgeChain {
+  const net = client.network, config = net.bridge;
+  const api = (): any => {
+    if (!config || client.state() !== 'connected') throw new Error('move.offline');
+    return client.api();
+  };
+  return {
+    async route(asset) {
+      const a = api();
+      const final = await a.rpc.chain.getFinalizedHead();
+      const at = await a.at(final);
+      const assetId = asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId;
+      if (!assetId || !a.tx.hyperFungibleToken?.send) throw new Error('move.notRegistered');
+      if (!at.query.ismpParams?.bridgeFees || !at.query.ismpParams?.feeCollector) throw new Error('move.releaseRequired');
+      const dest = { Evm: config!.chainId };
+      const [token, decimals, fee, collector, coprocessor] = await Promise.all([
+        at.query.hyperFungibleToken.tokenContracts(dest, assetId),
+        at.query.hyperFungibleToken.precisions(assetId, dest),
+        at.query.ismpParams.bridgeFees(assetId, dest), at.query.ismpParams.feeCollector(), at.query.ismpParams.coprocessor(),
+      ]);
+      required(coprocessor);
+      const contract = address(required(token).toHex());
+      const reverse = required(await at.query.hyperFungibleToken.contractToAsset(dest, contract)).toString();
+      if (reverse !== assetId) throw new Error('move.routeMismatch');
+      const localDecimals = asset === 'PDEX' ? Number(a.registry.chainDecimals[0]) : Number((await at.query.assets.metadata(assetId)).decimals.toString());
+      if (localDecimals !== net.assets[asset]?.decimals) throw new Error('move.routeMismatch');
+      const evmDecimals = Number(required(decimals).toString());
+      if (!Number.isInteger(evmDecimals) || evmDecimals < 0 || evmDecimals > 30) throw new Error('move.routeMismatch');
+      return { asset, assetId, contract, localDecimals, evmDecimals, tokenFee: BigInt(required(fee).toString()), collector: required(collector).toString(), spec: Number(a.runtimeVersion.specVersion.toString()) };
+    },
+    describe: (p) => String(api().tx.hyperFungibleToken.send(p).method.toHex()),
+    async fee(p, sender) { return BigInt((await api().tx.hyperFungibleToken.send(p).paymentInfo(sender)).partialFee.toString()); },
+    send(p, reviewed, account, h) {
+      const a = api(), tx = a.tx.hyperFungibleToken.send(p);
+      if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
+      return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+        currentHead: async () => Number((await a.rpc.chain.getHeader()).number.toString()),
+        subscribeHeads: async (cb) => a.rpc.chain.subscribeNewHeads((head: any) => cb(Number(head.number.toString()))),
+        ...(h.onTxHash ? { onTxHash: h.onTxHash } : {}), ...(h.onSentBlock ? { onSentBlock: h.onSentBlock } : {}),
+        ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
+      });
+    },
+    async head() { return Number((await api().rpc.chain.getHeader()).number.toString()); },
+    async source(hash, firstBlock, expectedCall, sender) {
+      const a = api(), src = apiBlockSource(a), final = await src.finalizedNumber();
+      let complete = true;
+      // Source success is settled only at a finalized block, including on reload.
+      for (let n = firstBlock; n <= Math.min(final, firstBlock + net.limits.mortalityBlocks + 1); n++) {
+        const block = await src.blockHash(n);
+        if (!block) { complete = false; continue; }
+        const i = (await src.extrinsicHashes(block)).findIndex((h) => h.toLowerCase() === hash.toLowerCase());
+        if (i < 0) continue;
+        const tx = (await a.rpc.chain.getBlock(block)).block.extrinsics[i];
+        if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
+        const events = (await src.events(block)).filter((e) => e.index === i).map((e) => e.record);
+        const outcome = outcomeFromEvents(events, a.registry).outcome;
+        if (outcome.ok === false) return { state: 'failed' };
+        const commitment = tokenSent(events);
+        if (outcome.ok === true && commitment) return { state: 'sent', commitment };
+        return { state: 'pending' };
+      }
+      return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'failed' : 'pending' };
+    },
+    async delivered(commitment) {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(commitment)) throw new Error('move.invalid');
+      const a = api(), final = await a.rpc.chain.getFinalizedHead();
+      const child = asciiHex(':child_storage:default:ISMPv2');
+      const key = asciiHex('RequestReceipts') + commitment.slice(2);
+      const receipt = await a.rpc.childstate.getStorage(child, key, final);
+      return receipt.isSome === true && receipt.unwrap().toHex() !== '0x';
+    },
+  };
+}

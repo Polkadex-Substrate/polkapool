@@ -89,11 +89,11 @@ describe('Swap screen', () => {
     await connectFromTopBar(user);
     const chip = within(screen.getByRole('banner')).getByRole('button', { name: short(ALICE) });
     await user.click(chip);
-    const account = screen.getByRole('button', { pressed: true });
+    const account = screen.getByRole('button', { pressed: true, name: /Alice/ });
     expect(account.textContent).toContain(ALICE); // re-encoded to a Polkadex address
     expect(account.textContent).toContain('Alice');
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+    expect(screen.queryByRole('button', { pressed: true, name: /Alice/ })).toBeNull();
     expect(document.activeElement).toBe(chip); // focus returns to the chip
 
     // Amount, debounced quote, estimate in the other field.

@@ -12,14 +12,20 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
+import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
 export function SwapPage() {
   const svc = useAppServices();
+  const [across, setAcross] = useState(false);
   return (
     <div className="trade-workspace swap-workspace">
-      <SwapContent svc={svc} />
+      {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
+        <button className="btn btn-secondary" aria-pressed={!across} onClick={() => setAcross(false)}>{t('move.local')}</button>
+        <button className="btn btn-secondary" aria-pressed={across} onClick={() => setAcross(true)}>{t('move.across')}</button>
+      </div>}
+      {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} /> : <SwapContent svc={svc} />}
       <TradeSupport kind="swap" />
     </div>
   );

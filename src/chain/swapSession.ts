@@ -18,6 +18,7 @@ import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
 import { buildPlanTx, type AnyPlan } from './liquidityTx.ts';
 import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
+import { createBridgeChain, type BridgeChain } from '../bridge/polkadex.ts';
 
 export interface Head { number: number; hash: string }
 
@@ -48,6 +49,7 @@ export interface PoolRead {
 }
 
 export interface ChainSession {
+  readonly bridge?: BridgeChain;
   readonly network: PolkadexNetworkConfig;
   endpoint(): string;
   state(): ConnState;
@@ -148,6 +150,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
   };
 
   return {
+    bridge: createBridgeChain(client),
     network: net,
     endpoint: () => client.endpoint(),
     state: () => client.state(),

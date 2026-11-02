@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite",
     "diagnose": "node --experimental-strip-types scripts/spikes/check-connection.mjs",
+    "diagnose:bridge": "node --experimental-strip-types scripts/spikes/check-bridge.mjs",
     "build": "vite build && node scripts/release/write-version.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
@@ -19,6 +20,7 @@
     "check": "npm run typecheck && npm run test:coverage && npm run build && npm run guards"
   },
   "dependencies": {
+    "@noble/hashes": "1.8.0",
     "@polkadot/api": "17.0.2",
     "@polkadot/types": "17.0.2",
     "@polkadot/util": "14.0.3",

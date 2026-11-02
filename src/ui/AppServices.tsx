@@ -18,6 +18,8 @@ import type { StorageLike as ActivityStorage } from '../core/activity/activity.t
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { AppServiceFactories } from './factories.ts';
 import { t } from '../copy/en.ts';
+import { MoveController } from '../features/bridge/controller.ts';
+import { EvmBridge, publicRpc } from '../bridge/evm.ts';
 
 export type { AppServiceFactories };
 
@@ -37,6 +39,7 @@ export interface AppServicesValue {
   swap: SwapController | null;
   /** One pool controller per connection, kept across page changes like the swap's. */
   pool: PoolController | null;
+  move: MoveController | null;
   activity: ActivityStore;
   factories: AppServiceFactories;
   statusAllows(): boolean;
@@ -152,6 +155,20 @@ export function AppServicesProvider(props: {
     pool.start();
     return () => pool.stop();
   }, [pool]);
+  const move = useMemo(() => session?.bridge && hash && net.bridge ? new MoveController({
+    net, session, hash, evm: new EvmBridge(net.bridge, publicRpc(net.bridge.rpcUrl)), storage: factories.storage,
+    now: factories.now, randomId: factories.randomId, setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
+    allowed: (direction) => configOk && approvalsAllowed && net.features[direction === 'in' ? 'moveIn' : 'moveOut']
+      && statusGate(direction === 'in' ? 'moveIn' : 'moveOut', currentStatusState(net), Math.floor(factories.now() / 1000), net),
+    routeAllowed: (direction) => configOk && approvalsAllowed && net.features[direction === 'in' ? 'routeBuy' : 'routeSell']
+      && statusGate(direction === 'in' ? 'routeBuy' : 'routeSell', currentStatusState(net), Math.floor(factories.now() / 1000), net),
+  }) : null, [session, hash, net, configOk, approvalsAllowed, factories]);
+  useEffect(() => { if (!move) return; move.start(); return () => move.stop(); }, [move]);
+  useEffect(() => {
+    if (!move || !wallet) return;
+    const sync = () => { const a = wallet.getSnapshot().selected; move.setAccount(a ? { address: a.address, signer: a.signer } : null); };
+    sync(); return wallet.subscribe(sync);
+  }, [move, wallet]);
   // The connected account follows the wallet; the controller closes an open review when it changes.
   useEffect(() => {
     if (!swap || !wallet) return undefined;
@@ -166,8 +183,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, activity, factories, statusAllows,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, activity, factories, statusAllows]);
+    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

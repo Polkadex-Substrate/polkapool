@@ -11,6 +11,7 @@ import { poolResult } from '../../core/pool/plan.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
+import { MoveProgress } from '../bridge/BridgeSwap.tsx';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
@@ -100,6 +101,7 @@ export function ActivityPage() {
         </div>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
+      {svc.move && <MoveProgress svc={svc} c={svc.move} />}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}

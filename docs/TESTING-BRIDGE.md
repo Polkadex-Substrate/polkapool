@@ -1,0 +1,138 @@
+# Hyperbridge swaps on testnet
+
+The Swap screen now offers **On Polkadex** and **Across networks**. The latter
+supports Sepolia to Polkadex followed by a separately reviewed local swap,
+and a local swap followed by moving its finalized, actual proceeds to Sepolia.
+Moving the same asset without swapping is also supported. There is no server
+custody, automatic second signature or atomic cross-chain swap promise.
+
+## Start and check readiness
+
+```sh
+cd /Users/akumar/Polkadex/polkapool
+export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+node --version
+npm ci --ignore-scripts
+npm run diagnose
+npm run diagnose:bridge
+npm run dev
+```
+
+Use Node 22.6 or newer within Node 22. `diagnose:bridge` is read-only and uses
+the same Polkadex environment override as the development app. It reports
+each asset independently and exits nonzero if either route is unavailable.
+An unavailable USDT route does not prevent a ready PDEX route from being used.
+
+The configured Polkadex URL remains `wss://polkadex-testnet.polkadex.ee`.
+The public Sepolia RPC and host are in `src/config/bridge.ts`; the host is
+also listed in `src/config/contracts.ts`. No keyed RPC or indexer is required.
+The Sepolia host was taken from the exchange frontend's testnet configuration;
+the app checks each registered HFT contract's `host()` against it before use.
+
+## Deployment requirements
+
+- The configured Polkadex genesis must match. The app checks capabilities,
+  rather than assuming a release name proves what is deployed.
+- The release 394 `IsmpParams.BridgeFees` and `FeeCollector` interfaces must
+  exist, with a fee entry and collector configured. Zero is allowed; missing
+  entries are not treated as zero. A coprocessor must be configured.
+- Both HFT registration directions must match for the exact asset: native
+  PDEX is asset `0`; the current swap pool's tUSDT is asset `777001`.
+  Another registered token with the USDT symbol cannot stand in for `777001`.
+  If a different bridged USDT is intended, a pool/configuration migration is
+  needed. Do not simply change the symbol or remove the asset checks.
+- On Sepolia, the registered HFT contract must point to the configured host
+  and `SUBSTRATE-PDEX` peer `pall_hft`. Token decimals must agree with the
+  Polkadex precision registry. USDT must expose the wrapper's `underlying()`;
+  PDEX uses the registered token contract itself.
+- Incoming sends require the release 394 EVM `feeOf(bytes)` and
+  `feeCollector()` interfaces. A configured amount unit of zero refuses
+  sends. The token and host must be unpaused.
+- This testnet config explicitly uses a zero relayer incentive. The app
+  treats delivery as free only if the host's `perByteFee(destination)` is
+  also zero. Otherwise it requires a successful native fee quote. A quote
+  failure never becomes a zero fee. Production incentive estimation and
+  arbitrary host fee-token approvals are outside this testnet integration.
+- Consensus clients and the relayer must actually deliver messages. Their
+  operation is not established by the static registration check; verify it
+  with the small transfers below.
+
+Runtime/contract reference: the node's
+[HFT pallet](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/vendor/pallet-hyper-fungible-token/src/lib.rs),
+[fee configuration](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/pallets/ismp-params/src/lib.rs),
+and [EVM contracts](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/contracts/evm/README.md).
+
+## Exercise both directions
+
+Use test tokens, a Polkadot.js-compatible wallet and an Ethereum browser
+wallet on Sepolia. Keep PDEX for local swap/send fees and the one-PDEX wallet
+minimum. Keep Sepolia ETH for Ethereum transactions. Choose an amount larger
+than the displayed move fee and small enough to test comfortably.
+
+1. Open Swap, then **Across networks**. Select Sepolia to Polkadex and a
+   registered token. Connect both wallets. The receiving Polkadex address
+   is the connected account so a later swap can spend the arrival.
+2. Review amount, token fee, delivery fee, network fee and receiving address.
+   For a wrapped token, approve only the required allowance. Existing
+   insufficient nonzero allowances require a separately reviewed reset to
+   zero. Wait for confirmation and review again before sending. No send is
+   automatic after an approval.
+3. Confirm the move. The sending reference must appear. Source confirmation
+   must progress to **Waiting for confirmation on the receiving network**,
+   not directly to received. Delivery can take around 20 minutes or longer.
+4. Navigate to Activity and reload. The latest move is retained in this
+   browser and rechecked by source transaction, then by destination receipt.
+   Rechecking must not open the wallet or send anything.
+5. After **Received**, choose **Continue to swap**. Verify the fresh local
+   price and fee, then separately approve the swap. If moving PDEX into a
+   new wallet, reduce the swap amount to retain its minimum and fee budget.
+6. Reverse direction. Select the token to move out and optionally **First
+   swap**. The route must pass readiness checks before the local swap starts.
+   After final confirmation, continue using the actual event proceeds, less
+   the move fee and the token minimum where required. Review the destination
+   and fees, then approve the separate move.
+7. Verify the Sepolia destination receipt and wallet balance. Source
+   `TokenSent` alone is not delivery. The flow does not accept an unrelated
+   balance increase as proof.
+
+## Failure and recovery checks
+
+- Reject a wallet request: no source success or delivery should appear.
+- Change wallet account or Ethereum network during review: the review must
+  close and the move must require a new review.
+- Change a fee/registration between review and confirm: confirmation must
+  refuse or show a fresh review. On-chain governance can still change fees
+  after signature submission because the underlying send ABI has no fee cap.
+- Disconnect after sending: retain the hash and keep the result pending.
+  If the wallet response was lost before the app learned the hash, paste the
+  wallet's transaction reference into the tracking field. Recovery checks
+  sender and exact call data before accepting the source transaction.
+- Let a delivery run past its requested expiry: show delayed, not refunded.
+  A local clock is not a timeout proof. Automatic proof construction,
+  self-delivery and refund submission are not implemented in this version.
+- Stop after a completed local swap: its tokens stay on Polkadex. After a
+  page reload, use its Activity result and start a same-asset outbound move;
+  do not repeat the already completed swap. The local swap and transfer are
+  intentionally separately approved steps, not an atomic batch.
+
+The move tracker currently retains the latest move in browser storage;
+existing local swap/pool history keeps its normal Activity records. Export
+of Activity currently covers local swaps/pool changes, not the move record.
+Keep the source and delivery references for older moves. A pending move
+cannot be replaced by another send from this controller.
+
+## Automated and live validation
+
+Run `npm run check` on the machine used for testing. Tests cover amount
+precision, actual runtime call encoding, fee configuration, ABI encoding,
+allowance reset/exact approval, account/network changes, rejected or lost
+wallet responses, receipt finalization/reorg checks, recovery, duplicate
+clicks and both combined flows. Pure core calculation coverage remains 100%.
+
+The implementation environment cannot resolve the testnet hostname
+(`ENOTFOUND`) or bind local sockets. Live transfers and browser visual QA have
+not been performed here. Its test run excludes only the existing
+`test/chain/provider.test.ts` and `test/chain/spikes-offline.test.ts` socket
+suites; they remain enabled in `npm run check` for your machine. No funds were
+moved during implementation. A production build still requires the existing
+signed service-status integration; use `npm run dev` for this testnet check.
