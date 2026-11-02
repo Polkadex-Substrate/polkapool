@@ -75,7 +75,12 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run test:coverage` | The same, enforcing 100% coverage of `src/core` |
 | `npm run typecheck` | `tsc --noEmit`, strict |
 | `npm run guards` | Every guard on the real tree; needs `npm run build` first |
+| `npm run audit` | Scan installed production and development dependencies; fail on moderate or higher advisories (requires registry access) |
 | `npm run check` | typecheck, tests with coverage, build, guards |
+
+CI also runs `npm run audit` after installing the exact lockfile. The
+`lockfile-audit` guard checks pinning and integrity; it does not scan for
+vulnerabilities. Run both checks when updating dependencies.
 
 Reproducible build: `bash scripts/release/repro-check.sh` builds twice and
 compares every output file byte for byte.
