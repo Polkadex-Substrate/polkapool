@@ -8,7 +8,9 @@ import { symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
 import type { Eip1193 } from '../../bridge/evm.ts';
 import type { MoveController, MoveReview } from './controller.ts';
+import type { MoveRecord } from './controller.ts';
 import type { SwapController } from '../swap/controller.ts';
+import { sameAccount } from '../../core/encoding/ss58.ts';
 
 export function BridgeSwap({ svc, localSwap }: { svc: AppServicesValue | null; localSwap: ReactNode }) {
   if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t('conn.connecting')}</p></section>;
@@ -19,14 +21,21 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
   const local = useSyncExternalStore(swap.subscribe, swap.getSnapshot, swap.getSnapshot);
   const menu = useWalletMenu();
-  const [stage, setStage] = useState<'move' | 'localIn' | 'localOut'>('move');
+  const { stage, outAsset, swapFirst } = s.workspace;
+  const setStage = (stage: typeof s.workspace.stage) => c.setWorkspace({ stage });
+  const setOutAsset = (outAsset: AssetKey | null) => c.setWorkspace({ outAsset });
+  const setSwapFirst = (swapFirst: boolean) => c.setWorkspace({ swapFirst });
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [outAsset, setOutAsset] = useState<AssetKey | null>(null);
-  const [swapFirst, setSwapFirst] = useState(false);
+  const [recoveryHash, setRecoveryHash] = useState('');
   const other: AssetKey = s.form.asset === 'PDEX' ? 'USDT' : 'PDEX';
   const pending = c.pending();
   const r = s.record;
+  const restoring = s.checkpoint !== null && local.tx?.record.id !== s.checkpoint.id;
+  const proceeds = restoring
+    ? s.checkpoint?.account === s.account && s.recovered !== null ? { asset: s.checkpoint.to, amount: s.recovered, account: s.checkpoint.account } : null
+    : local.tx?.state.name === 'finalized' && local.tx.result?.kind === 'amounts' && local.tx.to === outAsset && local.tx.record.account === s.account
+      ? { asset: local.tx.to, amount: local.tx.result.received, account: local.tx.record.account } : null;
   const beginSwap = (asset: AssetKey, amount: string) => {
     if (!c.allowsRoute(s.form.direction)) { setError('move.paused'); return false; }
     if (local.tx && local.tx.state.name !== 'finalized' && !['failed', 'rejected', 'invalid', 'dropped'].includes(local.tx.state.name)) {
@@ -44,18 +53,17 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
     } catch (e) { setError(e instanceof Error ? e.message : 'move.unavailable'); }
     finally { setChecking(false); }
   };
-  const continueOut = async () => {
+  const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
     const tx = swap.getSnapshot().tx;
-    if (!tx || tx.state.name !== 'finalized' || tx.result?.kind !== 'amounts' || tx.to !== outAsset || tx.record.account !== s.account) return;
     setChecking(true); setError(null);
     try {
-      const route = await c.checkRoute(tx.to);
-      if (c.getSnapshot().account !== tx.record.account || swap.getSnapshot().tx !== tx) throw new Error('move.accountChanged');
+      const route = await c.checkRoute(proceeds.asset);
+      if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
       const fee = route.collector === s.account ? 0n : route.tokenFee;
-      const keep = tx.to === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
-      const amount = tx.result.received - fee - keep;
+      const keep = proceeds.asset === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
+      const amount = proceeds.amount - fee - keep;
       if (amount <= 0n) throw new Error('move.smallProceeds');
-      c.setForm({ direction: 'out', asset: tx.to, text: toDecimalString(amount, route.localDecimals) });
+      c.setForm({ direction: 'out', asset: proceeds.asset, text: toDecimalString(amount, route.localDecimals) });
       setSwapFirst(false); setStage('move');
     } catch (e) { setError(e instanceof Error ? e.message : 'move.unavailable'); }
     finally { setChecking(false); }
@@ -97,25 +105,38 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet')} <code>{s.evmAccount}</code></p>}
         {!pending && <button className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed} onClick={() => { if (swapFirst && s.form.direction === 'out') void startOut(); else void c.review(); }}>{t(s.busy || checking ? 'move.checking' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {r && <MoveProgress svc={svc} c={c} />}
-        {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && <button className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
+        {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
           if (beginSwap(r.form.asset, toDecimalString(BigInt(r.received), r.route.localDecimals))) setStage('localIn');
         }}>{t('move.continueSwap')}</button>}
       </>}
       {stage !== 'move' && <>
         <p>{t(stage === 'localIn' ? 'move.arrivedForSwap' : 'move.swapThenMove')}</p>
         <button className="btn btn-secondary" onClick={() => setStage('move')}>{t('move.back')}</button>
-        {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || local.tx?.state.name !== 'finalized' || local.tx.result?.kind !== 'amounts' || local.tx.to !== outAsset || local.tx.record.account !== s.account} onClick={() => void continueOut()}>{t('move.continueMove')}</button>}
+        {restoring && <><p>{t('move.restoreSwap')}</p><button className="btn btn-secondary" disabled={s.busy || !s.checkpoint?.hash || s.checkpoint.account !== s.account} onClick={() => void c.checkPreviousSwap()}>{t('move.checkSwap')}</button></>}
+        {restoring && s.checkpointFailed && <button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.retryFailedSwap()}>{t('move.retrySwap')}</button>}
+        {restoring && !s.checkpoint?.hash && <div><label>{t('move.recoverHash')}<input className="input" value={recoveryHash} onChange={(e) => setRecoveryHash(e.target.value)} /></label><button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.recoverSwapHash(recoveryHash)}>{t('move.recover')}</button></div>}
+        {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
       </>}
       {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!)}</p>}
       {!s.saved && <p role="alert">{t('move.notSaved')}</p>}
     </section>
-    {stage !== 'move' && localSwap}
+    {stage !== 'move' && !restoring && localSwap}
     {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}
   </>;
 }
 
-export function MoveProgress({ svc, c }: { svc: AppServicesValue; c: MoveController }) {
-  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = s.record;
+export function MoveHistory({ svc, c }: { svc: AppServicesValue; c: MoveController }) {
+  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
+  const account = s.account, hash = svc.hash;
+  if (!account || !hash) return null;
+  const records = s.history.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash));
+  return <section aria-label={t('move.historyTitle')}>
+    {records.map((r) => <MoveProgress key={r.id} svc={svc} c={c} record={r} />)}
+  </section>;
+}
+
+export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord }) {
+  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   const [hash, setHash] = useState('');
   if (!r) return null;
   return <div className="move-progress" role="status" aria-live="polite">
@@ -127,8 +148,8 @@ export function MoveProgress({ svc, c }: { svc: AppServicesValue; c: MoveControl
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd className="move-address">{r.commitment}</dd></div>}
     </dl>
     {r.hash && r.form.direction === 'in' && <a href={`https://sepolia.etherscan.io/tx/${r.hash}`} target="_blank" rel="noreferrer">{t('move.viewSource')}</a>}
-    {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash)}>{t('move.recover')}</button></div>}
-    <button className="btn btn-secondary" onClick={() => void c.poll()}>{t('move.recheck')}</button>
+    {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, r.id)}>{t('move.recover')}</button></div>}
+    <button className="btn btn-secondary" onClick={() => void c.poll(r.id)}>{t('move.recheck')}</button>
   </div>;
 }
 

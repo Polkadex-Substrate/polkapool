@@ -11,13 +11,15 @@ import { poolResult } from '../../core/pool/plan.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
-import { MoveProgress } from '../bridge/BridgeSwap.tsx';
+import { MoveHistory } from '../bridge/BridgeSwap.tsx';
+import type { MoveRecord } from '../bridge/controller.ts';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
 
 const noSub = (): (() => void) => () => {};
 const empty: ActivityRecord[] = [];
+const noMoves: MoveRecord[] = [];
 
 /**
  * Activity v1 (PRD FR-H1 to FR-H4, J6): swaps and pool deposits and
@@ -33,6 +35,7 @@ const empty: ActivityRecord[] = [];
 export function ActivityPage() {
   const svc = useAppServices();
   const records = useSyncExternalStore(svc ? svc.activity.subscribe : noSub, svc ? svc.activity.getSnapshot : () => empty, svc ? svc.activity.getSnapshot : () => empty);
+  const moves = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().history ?? noMoves, () => noMoves);
   const w = useWalletSnapshot(svc?.wallet ?? null);
   const [message, setMessage] = useState<string | null>(null);
   const checked = useRef(new Set<string>());
@@ -70,7 +73,8 @@ export function ActivityPage() {
 
   const onExport = (): void => {
     try {
-      const blob = new Blob([svc.activity.exportText()], { type: 'application/json' });
+      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(svc.move?.exportHistory() ?? '[]') });
+      const blob = new Blob([text], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -83,7 +87,24 @@ export function ActivityPage() {
   };
   const onImport = async (file: File | undefined): Promise<void> => {
     if (!file) return;
-    const text = await file.text().catch(() => '');
+    let text: string;
+    try {
+      if (file.size > 2_000_000) throw new Error('size');
+      text = await file.text();
+    } catch {
+      setMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
+    }
+    let bundle: unknown;
+    try { bundle = JSON.parse(text); } catch { /* legacy parser reports the rejected input */ }
+    if (bundle && typeof bundle === 'object' && !Array.isArray(bundle)) {
+      const b = bundle as Record<string, unknown>;
+      if (b.v !== 2 || b.network !== svc.net.id || !Array.isArray(b.activity) || !Array.isArray(b.moves)) {
+        setMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
+      }
+      const local = svc.activity.importText(JSON.stringify(b.activity));
+      const moved = svc.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: b.moves.length };
+      setMessage(t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) })); return;
+    }
     const r = svc.activity.importText(text);
     setMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
   };
@@ -93,7 +114,7 @@ export function ActivityPage() {
       <div className="card-head">
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0}>{t('activity.export')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
             <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
@@ -101,7 +122,7 @@ export function ActivityPage() {
         </div>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
-      {svc.move && <MoveProgress svc={svc} c={svc.move} />}
+      {svc.move && <MoveHistory svc={svc} c={svc.move} />}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}

@@ -7,7 +7,9 @@ import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
 import type { MovePlan, Route } from '../../bridge/polkadex.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
-import type { SwapAccount, StorageLike } from '../swap/controller.ts';
+import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
+import { encodeMoves, parseMoves } from './history.ts';
+import { readJourney, type SwapCheckpoint } from './journey.ts';
 
 export type Direction = 'in' | 'out';
 export interface MoveForm { direction: Direction; asset: AssetKey; text: string; recipient: string }
@@ -24,12 +26,15 @@ export interface MoveRecord {
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
-  busy: boolean; error: string | null; record: MoveRecord | null; saved: boolean;
+  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean };
+  checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
 }
 export interface MoveDeps {
   net: Readonly<PolkadexNetworkConfig>; session: ChainSession; evm: EvmBridge; hash: Blake2b512;
   storage: StorageLike | null; now(): number; randomId(): string;
   allowed(direction: Direction): boolean;
+  refreshStatus?(direction: Direction): Promise<boolean>;
   routeAllowed(direction: Direction): boolean;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
 }
@@ -52,31 +57,87 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null,
-      review: null, busy: false, error: null, record: null, saved: true };
+      review: null, busy: false, error: null, record: null, history: [], saved: true,
+      workspace: { stage: 'move', outAsset: null, swapFirst: false }, checkpoint: null, recovered: null, checkpointFailed: false };
     try {
-      const raw = d.storage?.getItem(this.key());
+      const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(`polkapool:v1:${d.net.id}:move`);
       if (raw) {
-        const r = JSON.parse(raw) as MoveRecord;
-        if (r.network === d.net.genesisHash && (r.form.direction === 'in' || r.form.direction === 'out')
-          && (r.form.asset === 'PDEX' || r.form.asset === 'USDT') && /^\d+$/.test(r.amount) && /^\d+$/.test(r.received)
-          && /^0x[0-9a-fA-F]+$/.test(r.callHex) && Number.isSafeInteger(r.firstBlock) && r.firstBlock >= 0 && Number.isSafeInteger(r.created)
-          && (r.hash === null || /^0x[0-9a-fA-F]{64}$/.test(r.hash))) {
-          r.route.tokenFee = BigInt(r.route.tokenFee);
-          // Storage is a hint, never proof of source success or delivery.
-          r.state = r.hash ? 'source' : r.state === 'failed' ? 'failed' : 'unknown'; r.commitment = null;
-          this.s = { ...this.s, record: r, form: r.form };
-        }
+        const loaded = parseMoves(raw, d.net), r = loaded.records[0];
+        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: r.form } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.s.error = 'move.historyInvalid'; }
+    try {
+      const raw = d.storage?.getItem(this.journeyKey());
+      const journey = raw ? readJourney(raw, d.net, d.hash) : null;
+      if (journey) this.s = { ...this.s, ...journey, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true } };
+    } catch { this.s.saved = false; }
   }
-  private key() { return `polkapool:v1:${this.d.net.id}:move`; }
+  private key() { return `polkapool:v2:${this.d.net.id}:moves`; }
+  private journeyKey() { return `polkapool:v1:${this.d.net.id}:journey`; }
   getSnapshot = (): MoveSnapshot => this.s;
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   private update(p: Partial<MoveSnapshot>): void { this.s = { ...this.s, ...p }; for (const cb of this.listeners) cb(); }
-  private record(r: MoveRecord): void {
+  setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
+  private saveJourney(): void {
+    try {
+      if (!this.d.storage) throw new Error('storage');
+      this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: this.s.form }));
+    } catch { this.update({ saved: false }); }
+  }
+  observeSwap(swap: SwapSnapshot): void {
+    const tx = swap.tx, old = this.s.checkpoint;
+    const incoming = this.s.workspace.stage === 'localIn';
+    if (!tx || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
+      || (incoming ? tx.from !== this.s.record?.form.asset : tx.to !== this.s.workspace.outAsset)))) return;
+    const sourceMoveId = incoming ? this.s.record!.id : old?.sourceMoveId;
+    const leg = tx.record.legs[0];
+    const checkpoint: SwapCheckpoint = { id: tx.record.id, account: tx.record.account, from: tx.from, to: tx.to,
+      callHex: old?.id === tx.record.id ? old.callHex : this.d.session.describe(tx.plan).callHex, hash: leg.txHash ?? null, firstBlock: leg.sentBlock ?? swap.head?.number ?? 0,
+      ...(sourceMoveId ? { sourceMoveId } : {}) };
+    if (JSON.stringify(old) === JSON.stringify(checkpoint)) return;
+    this.update({ checkpoint, recovered: null, checkpointFailed: false }); this.saveJourney();
+  }
+  async checkPreviousSwap(): Promise<void> {
+    const c = this.s.checkpoint, version = this.version;
+    if (!c?.hash || this.s.busy || this.stopped || c.account !== this.s.account) return;
+    this.update({ busy: true, recovered: null, checkpointFailed: false, error: null });
+    try {
+      if (!this.d.session.bridge?.localSwap) throw new Error('move.unavailable');
+      const result = await this.d.session.bridge.localSwap(c.hash, c.firstBlock, c.callHex, c.account, c.from, c.to);
+      if (version !== this.version || this.stopped || this.s.checkpoint !== c) return;
+      this.update({ recovered: result.state === 'complete' ? result.received ?? null : null, checkpointFailed: result.state === 'failed', error: result.state === 'failed' ? 'move.failed' : null });
+    } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) }); }
+    finally { this.update({ busy: false }); }
+  }
+  retryFailedSwap(): void {
+    if (!this.s.checkpointFailed || this.stopped || this.s.busy || this.s.checkpoint?.account !== this.s.account) return;
+    this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: null,
+      workspace: { ...this.s.workspace, stage: 'move', swapFirst: this.s.form.direction === 'out' } });
+    this.saveJourney();
+  }
+  recoverSwapHash(hash: string): void {
+    const c = this.s.checkpoint;
+    if (!c || c.hash || c.account !== this.s.account || this.s.busy || this.stopped) return;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
+    this.update({ checkpoint: { ...c, hash: hash.trim() }, recovered: null }); this.saveJourney();
+    void this.checkPreviousSwap();
+  }
+  private saveHistory(history: MoveRecord[]): boolean {
     let saved = false;
-    try { if (this.d.storage) { this.d.storage.setItem(this.key(), JSON.stringify(r, (_, v) => typeof v === 'bigint' ? v.toString() : v)); saved = true; } } catch { /* user sees unsaved notice */ }
-    this.update({ record: r, saved });
+    try { if (this.d.storage) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
+    return saved;
+  }
+  private record(r: MoveRecord, activate = true): void {
+    const history = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
+    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, saved: this.saveHistory(history) });
+  }
+  exportHistory(): string { return encodeMoves(this.s.history); }
+  importHistory(text: string): { added: number; rejected: number; saved: boolean } {
+    const parsed = parseMoves(text, this.d.net);
+    const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
+    const history = [...this.s.history, ...added], saved = this.saveHistory(history);
+    this.update({ history, saved });
+    return { added: added.length, rejected: parsed.rejected, saved };
   }
   start(): void {
     this.stopped = false;
@@ -89,11 +150,12 @@ export class MoveController {
   }
   setAccount(a: SwapAccount | null): void {
     if (a?.address === this.account?.address) { this.account = a; return; }
-    this.account = a; this.version++; this.update({ account: a?.address ?? null, review: null });
+    this.account = a; this.version++; this.update({ account: a?.address ?? null, review: null, recovered: null, checkpointFailed: false });
   }
   setForm(p: Partial<MoveForm>): void {
     if (this.s.busy || this.pending()) return;
     this.version++; this.update({ form: { ...this.s.form, ...p }, review: null, error: null });
+    if (this.s.checkpoint) this.saveJourney();
   }
   pending(): boolean { return !!this.s.record && !['approved', 'failed', 'delivered'].includes(this.s.record.state); }
   allowsRoute(direction: Direction): boolean { return this.d.routeAllowed(direction); }
@@ -188,11 +250,11 @@ export class MoveController {
     finally { this.update({ busy: false }); }
   }
   closeReview(): void { this.version++; this.update({ review: null }); }
-  recoverHash(hash: string): void {
-    const r = this.s.record;
+  recoverHash(hash: string, id?: string): void {
+    const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
     if (!r || r.hash || r.state !== 'unknown') return;
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
-    this.record({ ...r, hash: hash.trim(), state: 'source' }); void this.poll();
+    this.record({ ...r, hash: hash.trim(), state: 'source' }, false); void this.poll(r.id);
   }
   async confirm(): Promise<void> {
     const review = this.s.review;
@@ -200,6 +262,7 @@ export class MoveController {
     const version = this.version; this.update({ busy: true, error: null });
     try {
       const fresh = await this.prepare();
+      if (this.d.refreshStatus && !await this.d.refreshStatus(fresh.form.direction).catch(() => false)) throw new Error('move.paused');
       if (version !== this.version || this.stopped) return;
       if (fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n) {
         this.update({ review: fresh, error: 'move.changed' }); return;
@@ -212,7 +275,7 @@ export class MoveController {
         amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
         approval: !!fresh.evm?.approval, state: 'unknown' };
-      this.record(r); this.update({ review: null });
+      this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
       const beforeWallet = () => {
         if (this.stopped || version !== this.version) throw new Error('move.cancelled');
         if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
@@ -247,13 +310,14 @@ export class MoveController {
       this.update({ error: failure(e) });
     } finally { this.update({ busy: false }); }
   }
-  async poll(): Promise<void> {
+  async poll(id?: string): Promise<void> {
     if (this.stopped || this.polling) return;
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;
-    const r = this.s.record;
+    const original = id ? this.s.history.find((v) => v.id === id) : this.s.record;
+    const r = id && original?.hash ? { ...original, state: 'source' as const, commitment: null } : original;
     try {
-      if (r?.hash && this.pending()) {
+      if (r?.hash && !['failed', 'approved', 'delivered'].includes(r.state)) {
         let next = { ...r };
         if (r.state === 'source') {
           if (r.form.direction === 'in') {
@@ -271,13 +335,13 @@ export class MoveController {
         }
         if (next.state === 'delivery' && next.commitment) {
           const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
-          if (arrived) next.state = 'delivered';
+          next.state = arrived ? 'delivered' : 'delivery';
         }
-        if (!this.stopped && this.s.record?.id === r.id) { this.record(next); this.update({ error: null }); }
+        if (!this.stopped && this.s.history.some((v) => v.id === r.id)) { this.record(next, false); this.update({ error: null }); }
       }
     } catch (e) {
-      if (!this.stopped && this.s.record?.id === r?.id) {
-        if (r && failure(e) === 'move.failed') this.record({ ...r, state: 'failed' });
+      if (!this.stopped && r && this.s.history.some((v) => v.id === r.id)) {
+        if (failure(e) === 'move.failed') this.record({ ...r, state: 'failed' }, false);
         this.update({ error: failure(e) });
       }
     } finally {

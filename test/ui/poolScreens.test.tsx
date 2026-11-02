@@ -6,7 +6,7 @@
 // percentage, the guard that keeps the pool from being emptied, and Activity.
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -61,6 +61,46 @@ async function start(o: { held?: bigint } = {}) {
 }
 
 describe('Pool screen', () => {
+  test('empty amount actions focus the relevant input, and forms do not submit a transaction', async () => {
+    const { user, m } = await start({ held: 1n });
+    expect(screen.getByText(t('pool.shareTiny'))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: t('swap.cta.enterAmount') }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/You add PDEX/));
+    await user.type(screen.getByLabelText(/You add tUSDT/), '1'); await user.clear(screen.getByLabelText(/You add tUSDT/));
+    await user.click(screen.getByRole('button', { name: t('swap.cta.enterAmount') }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/You add tUSDT/));
+    expect(fireEvent.submit(document.querySelector('form')!)).toBe(false);
+    await user.click(screen.getByRole('radio', { name: t('pool.tab.remove') }));
+    await user.click(screen.getByRole('button', { name: t('pool.cta.chooseAmount') }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }));
+    expect(fireEvent.submit(document.querySelector('form')!)).toBe(false); expect(m.f.sent).toHaveLength(0);
+  });
+  test('price protection supports presets, empty custom input, close button and outside clicks', async () => {
+    const { user } = await start(); const gear = screen.getByRole('button', { name: t('swap.settings') });
+    await user.click(gear); await user.click(screen.getByRole('radio', { name: t('swap.protection.custom') }));
+    expect(screen.getAllByText(t('protection.invalid')).length).toBeGreaterThan(0);
+    await user.type(screen.getByLabelText(t('swap.protection.customLabel')), '1');
+    await user.click(screen.getByRole('radio', { name: '0.5%' }));
+    await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(document.activeElement).toBe(gear);
+    await user.click(gear); await user.click(screen.getByRole('heading', { name: t('nav.pool'), level: 1 }));
+    expect(screen.queryByText(t('pool.settingsHelp'))).toBeNull();
+  });
+  test('missing pool data stays unknown; a missing pool is explained to a connected wallet', async () => {
+    const { user, m } = await start(); m.f.setLpSupply(null);
+    await act(async () => { m.f.emitHead(11); await flush(); });
+    expect(screen.getAllByText(t('pool.none.main')).length).toBeGreaterThan(0);
+    await user.type(screen.getByLabelText(/You add PDEX/), '1');
+    expect(screen.getAllByText(t('value.unknown')).length).toBeGreaterThan(0); expect(m.f.sent).toHaveLength(0);
+  });
+  test('the primary connect and get-wallet buttons open the wallet choices', async () => {
+    const m = mount(); const user = userEvent.setup(); await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: t('swap.cta.connect') }));
+    expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy(); cleanup();
+    mount({ extension: false }); await settle();
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: t('swap.cta.getWallet') }));
+    expect(screen.getByRole('button', { name: t('wallet.close') })).toBeTruthy();
+  });
   test('the card: reserves, price both ways, total pool shares, the fee note; position asks for a wallet first', async () => {
     const m = mount();
     await settle();

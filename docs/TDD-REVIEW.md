@@ -1,0 +1,78 @@
+# Review and TDD validation, 2026-11-02
+
+This review covers the application on `feat/hyperbridge-swap`, including the
+existing testnet HyperFungibleToken integration. Behavior changes were made
+through failing regression tests, minimal implementations, then refactoring.
+Additional characterization tests exercise existing adapter and UI behavior.
+
+## Findings fixed and functionality completed
+
+| Area | Result | Regression coverage |
+|---|---|---|
+| Connection lifecycle | Duplicate disconnect events share a retry. Late APIs and head subscriptions are disposed. A runtime-subscription failure closes its API during initial startup and reconnect. | `test/chain/client.test.ts`, `test/chain/verifyAndSession.test.ts` |
+| Signed status | Fetching, signature verification, expiry, future dates, minimum commit, authenticated rollback protection, periodic refresh and pre-approval refresh are implemented. Another tab cannot replace a signed halt with different content at the same sequence. | `test/chain/statusClient.test.ts`, `test/ui/signedStatus.test.tsx` |
+| Final signing guards | Swaps, deposits and moves stop on account changes, cancellation or a status halt before the wallet request. Withdrawals retain their separate status policy. | Controller tests under `test/ui/` |
+| Staged swaps | Navigation and reload retain a checkpoint. Recovery verifies finality, signer, exact call, token pair and recipient before using actual proceeds. Late hashes remain recoverable after returning to the move screen. | `test/ui/bridgeScreens.test.tsx`, `test/chain/bridgePolkadex.test.ts` |
+| Duplicate prevention | Completed inbound swap legs cannot be offered again after navigation or reload. Pending and mismatched transactions never authorize a retry. A verified failed swap can explicitly return to setup for a new review and approval. | `test/ui/bridgeController.test.ts`, `test/ui/bridgeScreens.test.tsx` |
+| Move history | Multiple moves persist, older records can be rechecked without replacing the active move, and Activity exports/imports both local and bridge records. Imported completion claims require chain verification. | `test/unit/bridgeHistory.test.ts`, Activity and bridge screen tests |
+| Import validation | Oversized/unreadable imports report rejection; arrays cannot masquerade as Ethereum addresses through JavaScript string coercion. | `test/ui/screens.test.tsx`, `test/unit/bridgeHistory.test.ts` |
+
+Representative observed red/green cycles:
+
+- Runtime-subscription cleanup: four new regressions failed because abandoned
+  APIs remained open; all 33 connection tests passed after the fix.
+- Cross-tab status conflict: the new regression incorrectly authorized a
+  swap before the fix; all 23 status-client tests passed afterward.
+- Failed-swap retry: four controller cases and the UI acceptance test failed
+  before implementation; all 86 tests in the two affected suites then passed.
+- Imported address types: two regressions accepted invalid arrays before the
+  fix; all 72 history/parser cases passed afterward.
+
+The tests also cover RPC failures, stale and out-of-order results, storage
+failures, wallet rejection, account/network changes, fee changes, approval
+reset, missing events, exact-output swaps, both bridge directions, and UI
+keyboard and focus behavior.
+
+## Final local validation
+
+- Node 22.23.4; strict TypeScript check passed.
+- 1,805 tests passed across 63 files; two existing fixture-dependent cases skipped.
+- Application coverage: 3,980/3,980 lines, 5,516/5,516 statements,
+  4,989/4,989 branches and 1,106/1,106 functions: all 100%.
+- Coverage includes every runtime `.ts` and `.tsx` file under `src/`, including
+  chain adapters, wallets, controllers and React screens. Only declaration
+  files are excluded. No coverage-ignore comments were introduced.
+- Production build and all 11 release guards passed.
+- `npm audit --audit-level=moderate`: zero vulnerabilities.
+- Two production builds were byte-identical across all 21 output files.
+
+The offline-capable coverage command used here is:
+
+```sh
+npm run test:coverage -- --exclude test/chain/provider.test.ts --exclude test/chain/spikes-offline.test.ts
+```
+
+The two socket integration suites require local port binding, which this
+implementation environment does not permit. They remain enabled in
+`npm run check` and must run on the other machine. This limitation does not
+exclude any application source from coverage.
+
+The configured URL is still `wss://polkadex-testnet.polkadex.ee`.
+The live diagnostic again stopped at DNS with `ENOTFOUND` here. No live
+wallet transaction or relayer delivery was performed. Mocked tests and
+metadata fixtures do not establish a working deployed bridge.
+
+## Deployment and acceptance work still required
+
+- Run `npm run check`, `npm run diagnose` and `npm run diagnose:bridge` on the
+  machine with network and socket access.
+- Run the small test-token transfers and wallet/browser checks in
+  [TESTING-BRIDGE.md](TESTING-BRIDGE.md), including reload between both legs.
+- Configure the signing public keys and publish valid signed status files
+  before production approvals can work. The client is implemented; operator
+  key issuance, offline signing tooling and hosting are separate work.
+- The node/contract fee interfaces, exact token registrations and relayer
+  must be deployed and working. Mainnet remains blocked by its missing values.
+- Automatic timeout-proof construction, self-delivery and refund submission
+  remain outside this testnet flow. The app never labels a delayed delivery
+  refunded merely because time has passed.

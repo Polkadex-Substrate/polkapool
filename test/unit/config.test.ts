@@ -22,6 +22,7 @@ describe('testnet values (testnet note, 2026-10-28)', () => {
   test('testnet validates; only the status keys (M7) are outstanding', () => {
     expect(validateConfig(TESTNET)).toEqual([]);
     expect(requiredNulls(TESTNET)).toEqual(['status.publicKeys']);
+    expect(requiredNulls({ ...TESTNET, status: { ...TESTNET.status, publicKeys: [hx('0x' + '11'.repeat(32)), hx('0x' + '22'.repeat(32)), hx('0x' + '33'.repeat(32))] } })).toEqual([]);
     expect(validateNetwork(TESTNET)).toEqual({ ok: true, problems: [] });
   });
 });
@@ -53,6 +54,24 @@ describe('mainnet fails closed while values are null', () => {
 // Bad URLs are split with + so the keyed-url guard, which scans this file
 // too, does not see a literal keyed URL in the repo.
 describe('validateConfig catches bad values', () => {
+  test.each([
+    ['rpcUrl', 'not-url', 'not a URL'], ['rpcUrl', 'http://rpc.example', 'public HTTPS'], ['rpcUrl', 'https://u:p@rpc.example', 'public HTTPS'],
+    ['rpcUrl', 'https://rpc.example?' + 'apikey=secret', 'public HTTPS'], ['rpcUrl', 'https://polkadex.api.onfinality' + '.io/public-ws', 'public HTTPS'],
+    ['chainId', 0, 'out of range'], ['chainId', 0x100000000, 'out of range'], ['chainId', 1.5, 'out of range'], ['chainId', 1, 'Sepolia'],
+    ['host', 'bad', 'host invalid'], ['host', `0x${'00'.repeat(20)}`, 'host invalid'], ['stateMachine', 'bad', 'peer invalid'], ['palletId', '0x00', 'peer invalid'],
+    ['timeoutSeconds', 1.5, 'out of range'], ['timeoutSeconds', 3599, 'out of range'], ['timeoutSeconds', 86401, 'out of range'],
+    ['relayerFee', -1n, 'out of range'], ['relayerFee', 1n << 128n, 'out of range'],
+  ] as const)('bridge configuration rejects invalid %s', (field, value, issue) => {
+    expect(validateConfig({ ...TESTNET, bridge: { ...TESTNET.bridge!, [field]: value } }).join(';')).toContain(issue);
+  });
+  test('bridge flags require configuration, mainnet cannot use testnet routes, and every preset respects the cap', () => {
+    expect(validateConfig({ ...TESTNET, bridge: null })).toContain('bridge configuration missing');
+    expect(validateConfig({ ...TESTNET, isTestnet: false })).toContain('only Sepolia testnet routes are configured');
+    expect(validateConfig({ ...TESTNET, limits: { ...TESTNET.limits, protectionPresetsBps: [50, 600] } })).toContain('a protection preset exceeds the cap');
+    const rpc = { endpoints: TESTNET.rpc.endpoints, crossCheck: ['wss://second.example'], userSelectable: ['wss://second.example'] };
+    expect(validateConfig({ ...TESTNET, rpc })).toEqual([]);
+    expect(requiredNulls({ ...MAINNET, rpc })).not.toContain('rpc.crossCheck or limits.singleSourceSwapCapUsdt');
+  });
   test.each<[string, Partial<PolkadexNetworkConfig>, RegExp]>([
     ['keyed RPC', { rpc: { endpoints: ['wss://lb.drpc' + '.org/ogws?network=x&dkey=abcdefabcdefabcdefabcdefabcdefab'], crossCheck: [], userSelectable: [] } }, /keyed URL/],
     ['token query', { rpc: { endpoints: ['wss://node.example/ws?' + 'apikey=1'], crossCheck: [], userSelectable: [] } }, /keyed URL/],

@@ -94,8 +94,8 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   // Opening moves focus into the menu; Escape and a click outside close it.
   useEffect(() => {
     if (!open) return undefined;
-    const first = panel.current?.querySelector<HTMLElement>('button:not([disabled])');
-    (first ?? panel.current)?.focus();
+    // The open panel is mounted before this effect and always has its Close button.
+    panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
     };

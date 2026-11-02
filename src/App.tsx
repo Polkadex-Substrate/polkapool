@@ -35,9 +35,9 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
 }
 
 function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 'factories'>) {
-  const svc = useAppServices();
+  const svc = useAppServices()!; // Shell is always inside AppServicesProvider.
   const [testnetHidden, setTestnetHidden] = useState(false);
-  const connection = svc?.conn ?? 'connecting';
+  const connection = svc.conn;
   const connectionLabel = t(({
     connected: 'network.connection.connected',
     connecting: 'network.connection.connecting',

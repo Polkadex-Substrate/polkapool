@@ -110,10 +110,10 @@ Call data is governed by MaxCallData, whose default is zero.
 Before enabling a route, verify the deployed metadata and genesis,
 coprocessor/consensus state, destination and asset registrations, token
 contracts and precisions, fee configuration, and a working relayer path.
-The app needs route configuration, contract allowlisting, source wallet
-support, send/review adapters, and transfer tracking. Current `bridge: null`,
-empty contract allowlist and disabled move/route flags correctly reflect
-that this work is not implemented yet.
+These requirements are now implemented for the configured Sepolia testnet
+route: contract checks, source wallets, send/review adapters, destination
+tracking, move history and staged-swap recovery. See
+[Hyperbridge testing](TESTING-BRIDGE.md) for current deployment requirements.
 
 The intended flow is choose networks/token/amount, review costs, approve on
 the source, then track Sent, Moving and Arrived. A source `TokenSent` event
@@ -126,10 +126,12 @@ completion clear; do not imply the two transactions are atomic.
 
 ## Other existing release limits
 
-Production swaps and deposits remain disabled pending the signed service
-status integration. `currentStatusState` returns `noKeys` or `notYetRead`;
-adding keys alone will not implement fetching, verification and caching.
-Development mode has the existing testnet-only missing-keys exception.
+The signed service-status client now fetches and verifies files, preserves
+an authenticated sequence floor, checks expiry and refreshes before approval.
+Production swaps, moves and deposits remain disabled until signing keys and
+signed-file hosting are deployed. `currentStatusState` is the initial state;
+it never authorizes a production operation. Development mode has the
+existing testnet-only missing-keys exception.
 Withdrawals retain their separate policy. Mainnet required values remain
 null and release guards reject a mainnet release. These are separate from
 whether the websocket connects.

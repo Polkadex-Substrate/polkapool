@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
-import { EvmBridge, SubmissionNotStarted, type EvmTransaction, type Rpc } from '../../src/bridge/evm.ts';
+import { EvmBridge, SubmissionNotStarted, publicRpc, type EvmTransaction, type Rpc } from '../../src/bridge/evm.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
-import { addressWord, bytesCall, asciiHex, call, SENT_TOPIC, word } from '../../src/bridge/abi.ts';
+import { addressWord, bytesCall, asciiHex, call, sendCall, SENT_TOPIC, word } from '../../src/bridge/abi.ts';
 import type { Route } from '../../src/bridge/polkadex.ts';
 
 const CONTRACT = `0x${'11'.repeat(20)}`, TOKEN = `0x${'22'.repeat(20)}`, SENDER = `0x${'33'.repeat(20)}`;
@@ -42,6 +42,67 @@ function setup() {
   return { evm, values, rpc, setReceipt(r: any, t: any) { receipt = r; tx = t; }, wrongChain() { chain = '0x1'; }, reorg() { canonical = 'other'; }, unfinalized() { finalized = '0x1'; } };
 }
 describe('EVM transfer safety', () => {
+  test('public RPC correlates replies and rejects HTTP errors, RPC errors and absent results', async () => {
+    const fetch = vi.fn(), rpc = publicRpc('https://rpc.example'); vi.stubGlobal('fetch', fetch);
+    try {
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 1, result: '0x1' }) });
+      expect(await rpc('eth_chainId', [])).toBe('0x1');
+      expect(JSON.parse(fetch.mock.calls[0]![1].body)).toEqual({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
+      for (const response of [{ ok: false }, { ok: true, json: async () => ({ id: 0, result: 1 }) }, { ok: true, json: async () => ({ id: 4, error: {} }) }, { ok: true, json: async () => ({ id: 5 }) }]) {
+        fetch.mockResolvedValueOnce(response); await expect(rpc('eth_call', [])).rejects.toThrow('move.rpc');
+      }
+    } finally { vi.unstubAllGlobals(); }
+    expect(new SubmissionNotStarted(null).message).toBe('move.unavailable');
+  });
+  test.each(['code', 'host', 'peer', 'paused', 'frozen'])('a %s route mismatch stops before quoting or sending', async (kind) => {
+    const f = setup();
+    if (kind === 'code') { const rpc = f.rpc.getMockImplementation()!; f.rpc.mockImplementation((m, p) => m === 'eth_getCode' ? Promise.resolve('0x') : rpc(m, p)); }
+    if (kind === 'host') f.values.set(call('host()'), `0x${addressWord(TOKEN)}`);
+    if (kind === 'peer') f.values.set(bytesCall('supportedChain(bytes)', asciiHex(SEPOLIA.stateMachine)), `0x${word(32n)}${word(1n)}${'ff'.padEnd(64, '0')}`);
+    if (kind === 'paused' || kind === 'frozen') f.values.set(call(`${kind}()`), W(1n));
+    await expect(f.evm.checkRoute(route)).rejects.toThrow(kind === 'paused' || kind === 'frozen' ? 'move.paused' : 'move.routeMismatch');
+  });
+  test.each([[0n, 1n, 100n], [1n, 0n, 100n], [1n, 3n, 100n]])('fee registration and precision units must be usable (%s, %s)', async (registered, unit, amount) => {
+    const f = setup(); f.values.set(bytesCall('feeOf(bytes)', asciiHex(SEPOLIA.stateMachine)), `0x${word(registered)}${word(0n)}${word(unit)}`);
+    await expect(f.evm.quote(route, SENDER, TO, amount)).rejects.toThrow('move.feeUnavailable');
+  });
+  test('native representations require no ERC20 approval; paid delivery requires a nonzero quote', async () => {
+    const f = setup(); expect((await f.evm.quote({ ...route, asset: 'PDEX' }, SENDER, TO, 100n)).approval).toBeNull();
+    f.values.set(bytesCall('perByteFee(bytes)', asciiHex(SEPOLIA.stateMachine)), W(1n));
+    const data = sendCall('quote', { dest: asciiHex(SEPOLIA.stateMachine), to: TO, amount: 100n, timeout: SEPOLIA.timeoutSeconds, relayerFee: SEPOLIA.relayerFee });
+    f.values.set(data, W(0n)); await expect(f.evm.quote(route, SENDER, TO, 100n)).rejects.toThrow('nativeFeeUnavailable');
+    f.values.set(data, W(10n)); expect((await f.evm.quote(route, SENDER, TO, 100n)).value).toBe(10n);
+    const paid = new EvmBridge({ ...SEPOLIA, relayerFee: 1n }, f.rpc);
+    await expect(paid.quote(route, SENDER, TO, 100n)).rejects.toThrow();
+  });
+  test('missing receipts, unavailable finality and incomplete canonical blocks remain pending', async () => {
+    const f = setup(), expected = { from: SENDER, to: CONTRACT, data: '0xab', value: '0x0' };
+    expect(await f.evm.receipt(HASH, expected)).toBeNull();
+    f.setReceipt({ blockNumber: '0x10', blockHash: 'block', status: '0x1' }, null);
+    const rpc = f.rpc.getMockImplementation()!;
+    for (const missing of ['finalized', '0x10']) {
+      f.rpc.mockImplementation((m, p) => m === 'eth_getBlockByNumber' && p[0] === missing ? Promise.resolve(null) : rpc(m, p));
+      expect(await f.evm.receipt(HASH, expected)).toBeNull();
+    }
+    f.rpc.mockImplementation(rpc);
+    for (const tx of [null, { ...expected, from: TOKEN, input: expected.data }, { ...expected, to: TOKEN, input: expected.data }, { ...expected, value: '0x1', input: expected.data }]) {
+      f.setReceipt({ blockNumber: '0x10', blockHash: 'block', status: '0x1' }, tx); await expect(f.evm.receipt(HASH, expected)).rejects.toThrow('changed');
+    }
+  });
+  test('a send event must be unique and complete; other contracts and topics cannot supply a commitment', async () => {
+    const f = setup(), tx = { from: SENDER, to: CONTRACT, data: '0xab', value: '0x0' };
+    for (const logs of [[], [{ address: TOKEN, topics: [SENT_TOPIC] }], [{ address: CONTRACT }], [{ address: CONTRACT, topics: [] }], [{ address: CONTRACT, topics: ['0x00'] }], [{ address: CONTRACT, topics: [SENT_TOPIC], data: '0x00' }]]) {
+      f.setReceipt({ blockNumber: '0x10', blockHash: 'block', status: '0x1', logs }, { ...tx, input: tx.data });
+      await expect(f.evm.sent(HASH, tx)).rejects.toThrow('unknown');
+    }
+    await expect(f.evm.delivered('bad')).rejects.toThrow('invalid');
+    const request = vi.fn(async ({ method }: { method: string }) => method === 'eth_chainId' ? '0xaa36a7' : method === 'eth_accounts' ? [SENDER] : '0x00');
+    await expect(f.evm.send({ request }, tx)).rejects.toThrow('unknown');
+    for (const accounts of [null, []]) {
+      request.mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : accounts as any);
+      await expect(f.evm.send({ request }, tx)).rejects.toThrow('accountChanged');
+    }
+  });
   test('exact approval includes token fee; nonzero allowance is reset first; approval is separate from sending', async () => {
     const f = setup();
     const q = await f.evm.quote(route, SENDER, TO, 100n);

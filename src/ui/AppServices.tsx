@@ -3,12 +3,12 @@
 // Everything that touches the network or the browser comes in through
 // `AppServiceFactories`, so tests mount the real screens with fakes.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { Blake2b512 } from '../core/encoding/ss58.ts';
 import type { ConnState } from '../chain/client.ts';
 import type { ChainSession } from '../chain/swapSession.ts';
-import { currentStatusState, statusGate } from '../chain/statusGate.ts';
+import { StatusClient, fetchStatusFile } from '../chain/statusClient.ts';
 import { backoffMs } from '../chain/failover.ts';
 import { ActivityStore } from '../features/activity/store.ts';
 import { WalletController } from '../wallets/walletController.ts';
@@ -40,6 +40,7 @@ export interface AppServicesValue {
   /** One pool controller per connection, kept across page changes like the swap's. */
   pool: PoolController | null;
   move: MoveController | null;
+  status?: StatusClient;
   activity: ActivityStore;
   factories: AppServiceFactories;
   statusAllows(): boolean;
@@ -62,6 +63,14 @@ export function AppServicesProvider(props: {
 }) {
   const { net, configOk, approvalsAllowed, appCommit, factories } = props;
   const activity = useMemo(() => new ActivityStore(factories.storage, net.id), [factories, net.id]);
+  const status = useMemo(() => new StatusClient({
+    net, appCommit, storage: factories.storage, now: factories.now,
+    load: factories.loadStatus ?? fetchStatusFile,
+    verifier: factories.statusVerifier ?? (async () => (await import('../chain/statusVerify.ts')).statusVerifier()),
+    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
+  }), [net, appCommit, factories]);
+  const statusState = useSyncExternalStore(status.subscribe, status.getSnapshot, status.getSnapshot);
+  useEffect(() => { status.start(); return () => status.stop(); }, [status]);
   const [session, setSession] = useState<ChainSession | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -128,11 +137,12 @@ export function AppServicesProvider(props: {
   // Stable identity: the swap controller is built from these and must not be
   // rebuilt (losing the form) when only the connection state changes.
   const statusAllows = useCallback(
-    () => statusGate('swap', currentStatusState(net), Math.floor(factories.now() / 1000), net),
-    [net, factories],
+    () => status.allows('swap'),
+    [status],
   );
   const swap = useMemo(() => (session && hash ? new SwapController({
     session, net, configOk, approvalsAllowed, statusAllows, activity, storage: factories.storage,
+    refreshStatus: () => status.ensure('swap'),
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, randomId: factories.randomId, appCommit, hash,
   }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllows, activity, factories, appCommit]);
   useEffect(() => {
@@ -142,11 +152,12 @@ export function AppServicesProvider(props: {
   }, [swap]);
   // New deposits ask the status file ('poolAdd'); withdrawals never do (PRD Appendix A).
   const statusAllowsAdd = useCallback(
-    () => statusGate('poolAdd', currentStatusState(net), Math.floor(factories.now() / 1000), net),
-    [net, factories],
+    () => status.allows('poolAdd'),
+    [status],
   );
   const pool = useMemo(() => (session && hash ? new PoolController({
     session, net, configOk, approvalsAllowed, statusAllowsAdd, activity,
+    refreshStatus: () => status.ensure('poolAdd'),
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, randomId: factories.randomId, appCommit, hash,
     startActive: false, // the Pool page shows it while mounted
   }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllowsAdd, activity, factories, appCommit]);
@@ -158,12 +169,18 @@ export function AppServicesProvider(props: {
   const move = useMemo(() => session?.bridge && hash && net.bridge ? new MoveController({
     net, session, hash, evm: new EvmBridge(net.bridge, publicRpc(net.bridge.rpcUrl)), storage: factories.storage,
     now: factories.now, randomId: factories.randomId, setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
+    refreshStatus: (direction) => status.ensure(direction === 'in' ? 'moveIn' : 'moveOut'),
     allowed: (direction) => configOk && approvalsAllowed && net.features[direction === 'in' ? 'moveIn' : 'moveOut']
-      && statusGate(direction === 'in' ? 'moveIn' : 'moveOut', currentStatusState(net), Math.floor(factories.now() / 1000), net),
+      && status.allows(direction === 'in' ? 'moveIn' : 'moveOut'),
     routeAllowed: (direction) => configOk && approvalsAllowed && net.features[direction === 'in' ? 'routeBuy' : 'routeSell']
-      && statusGate(direction === 'in' ? 'routeBuy' : 'routeSell', currentStatusState(net), Math.floor(factories.now() / 1000), net),
-  }) : null, [session, hash, net, configOk, approvalsAllowed, factories]);
+      && status.allows(direction === 'in' ? 'routeBuy' : 'routeSell'),
+  }) : null, [session, hash, net, configOk, approvalsAllowed, factories, status]);
   useEffect(() => { if (!move) return; move.start(); return () => move.stop(); }, [move]);
+  useEffect(() => {
+    if (!move || !swap) return;
+    const sync = () => move.observeSwap(swap.getSnapshot());
+    sync(); return swap.subscribe(sync);
+  }, [move, swap]);
   useEffect(() => {
     if (!move || !wallet) return;
     const sync = () => { const a = wallet.getSnapshot().selected; move.setAccount(a ? { address: a.address, signer: a.signer } : null); };
@@ -183,8 +200,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows]);
+    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows, status,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows, status, statusState]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

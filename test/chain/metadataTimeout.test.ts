@@ -14,7 +14,7 @@ vi.mock('@polkadot/api', () => ({
 
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
-test('metadata timeout disconnects the provider and cleans up a late api', async () => {
+test.each([false, true])('metadata timeout disconnects the provider and cleans up a late api, cleanup rejects = %s', async (reject) => {
   // Load the real registry fix before fake time, leaving only transport mocked.
   await import('@polkadot/types');
   const { defaultCreateApi, PROVIDER_TIMEOUT } = await import('../../src/chain/client.ts');
@@ -30,7 +30,7 @@ test('metadata timeout disconnects the provider and cleans up a late api', async
   expect(finish).toHaveBeenCalledOnce();
   expect((await result)?.name).toBe(PROVIDER_TIMEOUT);
   expect(mock.disconnect).toHaveBeenCalledOnce();
-  const disconnect = vi.fn(async () => {});
+  const disconnect = vi.fn(async () => { if (reject) throw new Error('already disconnected'); });
   resolveApi({ disconnect } as unknown as ApiLike);
   await vi.advanceTimersByTimeAsync(0);
   expect(disconnect).toHaveBeenCalledOnce();

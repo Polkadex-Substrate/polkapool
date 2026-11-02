@@ -130,16 +130,27 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
   let headUnsub: (() => void) | null = null;
   let headApi: unknown = null;
   let raw: RawRpc[] | null = null;
+  let headGeneration = 0, closed = false;
+  const stopHeads = (): void => {
+    headGeneration++; headApi = null;
+    if (headUnsub) { try { headUnsub(); } catch { /* already gone */ } headUnsub = null; }
+  };
 
   const subscribeApiHeads = async (): Promise<void> => {
     const api: any = client.api();
-    if (headApi === api) return;
-    if (headUnsub) { try { headUnsub(); } catch { /* ignore */ } headUnsub = null; }
+    if (closed || headApi === api) return;
+    stopHeads();
     headApi = api;
-    headUnsub = await api.rpc.chain.subscribeNewHeads((header: any) => {
-      const h: Head = { number: Number(header.number.toString()), hash: String(header.hash.toHex()) };
-      for (const cb of headListeners) { try { cb(h); } catch { /* a listener bug must not end the stream (UX rule 7.2e) */ } }
-    });
+    const generation = headGeneration;
+    try {
+      const unsubscribe = await api.rpc.chain.subscribeNewHeads((header: any) => {
+        if (generation !== headGeneration) return;
+        const h: Head = { number: Number(header.number.toString()), hash: String(header.hash.toHex()) };
+        for (const cb of headListeners) { try { cb(h); } catch { /* one listener cannot end the stream */ } }
+      });
+      if (generation !== headGeneration) { try { unsubscribe(); } catch { /* already gone */ } }
+      else headUnsub = unsubscribe;
+    } catch (e) { if (generation === headGeneration) headApi = null; throw e; }
   };
   // A reconnect brings a new api object; the head stream follows it.
   const offState = client.onState((s) => { if (s === 'connected' && headListeners.size > 0) void subscribeApiHeads().catch(() => {}); });
@@ -165,7 +176,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       if (headListeners.size === 1) void subscribeApiHeads().catch(() => {});
       return () => {
         headListeners.delete(cb);
-        if (headListeners.size === 0 && headUnsub) { try { headUnsub(); } catch { /* ignore */ } headUnsub = null; headApi = null; }
+        if (headListeners.size === 0) stopHeads();
       };
     },
     async selfCheck() {
@@ -242,8 +253,8 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
     },
     verify: (txHash, sentBlock) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry),
     async close() {
+      closed = true; headListeners.clear(); stopHeads();
       offState();
-      if (headUnsub) { try { headUnsub(); } catch { /* ignore */ } }
       for (const r of raw ?? []) r.close();
       await client.close();
     },

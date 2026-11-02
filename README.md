@@ -30,8 +30,10 @@ enough to enable an unregistered pool token. See [Hyperbridge testing](docs/TEST
 Mainnet values are deliberately empty (`null`); the app refuses to run new
 operations on mainnet until they are filled from governance output.
 
-New swaps, moves and deposits also need the signed service status file, whose
-testnet keys are issued in M7. Until then a production build keeps them off
+New swaps, moves and deposits also need a verified signed service status file.
+Fetching, signature verification, rollback protection and pre-approval refresh
+are implemented. Testnet signing keys and file hosting still need deployment.
+Until then a production build keeps them off
 by design (withdrawing from the pool never waits for it); `npm run dev`
 (development mode, testnet only) lets them through. See `docs/TESTING-M2.md`
 and `docs/TESTING-M3.md` for the manual test checklists.
@@ -72,7 +74,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run diagnose:bridge` | Read-only Sepolia route, token mapping, precision and fee checks |
 | `npm run build` | Production build to `dist/` plus `dist/version.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
-| `npm run test:coverage` | The same, enforcing 100% coverage of `src/core` |
+| `npm run test:coverage` | The same, enforcing 100% lines, statements, branches and functions across all application TypeScript, including adapters and UI |
 | `npm run typecheck` | `tsc --noEmit`, strict |
 | `npm run guards` | Every guard on the real tree; needs `npm run build` first |
 | `npm run audit` | Scan installed production and development dependencies; fail on moderate or higher advisories (requires registry access) |
@@ -85,10 +87,18 @@ vulnerabilities. Run both checks when updating dependencies.
 Reproducible build: `bash scripts/release/repro-check.sh` builds twice and
 compares every output file byte for byte.
 
+Changes follow test-driven development: add a regression or acceptance test,
+run it and confirm its failure, implement the smallest fix, then refactor
+with the tests green. Characterization tests document existing behavior.
+Coverage includes every runtime `.ts` and `.tsx` file under `src/`; only type
+declarations are excluded. Coverage reports are written to `coverage/`.
+
 ## Layout
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
+See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
+validation limits.
 See [review and release 394 integration](docs/UX-REVIEW.md) for connection
 fixes and historical review notes. [Hyperbridge testing](docs/TESTING-BRIDGE.md)
 describes the implemented flow, deployment requirements and validation limits.
@@ -158,7 +168,7 @@ four are read-only: nothing is approved or sent.
 ## Release pipeline
 
 Coming in M7: content-addressed release (CAR file), pinning, two-person CID
-check, DNSLink switch, signed release notes, and the signed status file.
+check, DNSLink switch, signed release notes, and status signing-key deployment.
 Deviations from the design document are recorded in `docs/DECISIONS.md`.
 
 ## Licence

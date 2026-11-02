@@ -9,12 +9,13 @@ export default defineConfig({
     pool: 'forks',
     isolate: true,
     testTimeout: 30_000,
-    // `npm run test:coverage` (part of `npm run check`): src/core must stay at
-    // 100% (PRD NFR-19, LLD 9.6).
+    // All shipped application code is measured, including adapters and UI.
+    // Declaration files contain no runtime code.
     coverage: {
       provider: 'v8',
-      include: ['src/core/**/*.ts'],
-      reporter: ['text-summary', 'text'],
+      include: ['src/**/*.ts', 'src/**/*.tsx'],
+      exclude: ['src/**/*.d.ts'],
+      reporter: ['text-summary', 'text', 'json', 'json-summary', 'html'],
       thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
     },
   },

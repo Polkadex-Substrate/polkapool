@@ -80,9 +80,10 @@ than the displayed move fee and small enough to test comfortably.
 3. Confirm the move. The sending reference must appear. Source confirmation
    must progress to **Waiting for confirmation on the receiving network**,
    not directly to received. Delivery can take around 20 minutes or longer.
-4. Navigate to Activity and reload. The latest move is retained in this
-   browser and rechecked by source transaction, then by destination receipt.
-   Rechecking must not open the wallet or send anything.
+4. Navigate to Activity and reload. Move history is retained in this browser.
+   The latest move is rechecked by source transaction, then by destination
+   receipt. Older moves have their own recheck controls. Rechecking must not
+   open the wallet or send anything.
 5. After **Received**, choose **Continue to swap**. Verify the fresh local
    price and fee, then separately approve the swap. If moving PDEX into a
    new wallet, reduce the swap amount to retain its minimum and fee budget.
@@ -118,16 +119,21 @@ than the displayed move fee and small enough to test comfortably.
 - Let a delivery run past its requested expiry: show delayed, not refunded.
   A local clock is not a timeout proof. Automatic proof construction,
   self-delivery and refund submission are not implemented in this version.
-- Stop after a completed local swap: its tokens stay on Polkadex. After a
-  page reload, use its Activity result and start a same-asset outbound move;
-  do not repeat the already completed swap. The local swap and transfer are
-  intentionally separately approved steps, not an atomic batch.
+- Stop after a local swap: its tokens stay on Polkadex. After reload, return
+  to Across networks and use **Check previous swap**. The app verifies the
+  finalized transaction's signer, exact call, token pair and receiving
+  account before using the actual proceeds. A missing hash can be recovered
+  from the wallet record. Pending or mismatched results never enable another
+  swap. A freshly verified failure offers **Retry failed swap**, which
+  returns to setup and still requires a new review and wallet approval.
+- Navigate away during either local swap leg, then return or reload. The
+  saved checkpoint must retain late hashes and prevent repeating a delivered
+  inbound swap. Changing accounts must invalidate recovered proceeds.
 
-The move tracker currently retains the latest move in browser storage;
-existing local swap/pool history keeps its normal Activity records. Export
-of Activity currently covers local swaps/pool changes, not the move record.
-Keep the source and delivery references for older moves. A pending move
-cannot be replaced by another send from this controller.
+Activity exports both local operations and move history in one network-bound
+backup. Import also accepts older local-only backups. Imported delivery claims
+are not trusted: source transactions and destination receipts are rechecked.
+A pending move cannot be replaced by another send from this controller.
 
 ## Automated and live validation
 
@@ -135,12 +141,14 @@ Run `npm run check` on the machine used for testing. Tests cover amount
 precision, actual runtime call encoding, fee configuration, ABI encoding,
 allowance reset/exact approval, account/network changes, rejected or lost
 wallet responses, receipt finalization/reorg checks, recovery, duplicate
-clicks and both combined flows. Pure core calculation coverage remains 100%.
+clicks and both combined flows. The coverage gate requires 100% lines,
+statements, branches and functions across all application TypeScript.
 
 The implementation environment cannot resolve the testnet hostname
 (`ENOTFOUND`) or bind local sockets. Live transfers and browser visual QA have
 not been performed here. Its test run excludes only the existing
 `test/chain/provider.test.ts` and `test/chain/spikes-offline.test.ts` socket
 suites; they remain enabled in `npm run check` for your machine. No funds were
-moved during implementation. A production build still requires the existing
-signed service-status integration; use `npm run dev` for this testnet check.
+moved during implementation. The signed service-status client is implemented;
+a production build still requires configured keys and a published signed
+status file. Use `npm run dev` for this testnet check before keys are deployed.

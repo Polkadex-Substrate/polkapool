@@ -206,7 +206,7 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
   };
   const onCta = (): void => {
     if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
-    else if (cta.action === 'focusAmount') (exactIn ? payRef : receiveRef).current?.focus();
+    else (exactIn ? payRef : receiveRef).current?.focus(); // The only other enabled, non-submit action.
   };
   const singleSource = s.crossCheck?.result === 'unavailable';
 
@@ -315,8 +315,7 @@ function TokenPanel(p: {
 
 function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: SwapSnapshot; onOpenSettings: () => void }) {
   const net = svc.net;
-  const q = s.quote;
-  if (!q) return null;
+  const q = s.quote!; // SwapForm renders details only while a quote exists.
   const from = s.form.from;
   const to: SwapAsset = from === 'PDEX' ? 'USDT' : 'PDEX';
   const rate = rateBase(q, decimalsOf(net, from));

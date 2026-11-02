@@ -2,8 +2,8 @@
 // timers are "native-like": they throw "Illegal invocation" when called with
 // a foreign `this`, exactly as browsers do (explorer native-unbound lesson).
 
-import { describe, expect, test } from 'vitest';
-import { connectOnce, connectPolkadex, ConnectError, browserDeps, type ApiLike, type ClientDeps } from '../../src/chain/client.ts';
+import { describe, expect, test, vi } from 'vitest';
+import { connectOnce, connectPolkadex, ConnectError, browserDeps, openProvider, PROVIDER_TIMEOUT, type ApiLike, type ClientDeps, type ProviderLike } from '../../src/chain/client.ts';
 import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { backoffMs, endpointOrder, BACKOFF_STEPS_MS } from '../../src/chain/failover.ts';
 import { computeCapabilities, surfaceOf } from '../../src/chain/capabilities.ts';
@@ -75,10 +75,67 @@ function world(behaviour: Record<string, 'ok' | 'wrong' | 'error' | 'hang'>, ove
 }
 
 const net = (endpoints: string[], userSelectable: string[] = endpoints): PolkadexNetworkConfig => ({ ...TESTNET, rpc: { endpoints, crossCheck: [], userSelectable } });
+test.each([false, true])('runtime subscription startup failure closes its API, even when cleanup rejects = %s', async (rejectCleanup) => {
+  const w = world({ 'wss://a': 'ok' }), create = w.deps.createApi;
+  w.deps.createApi = async (url) => {
+    const api = await create(url) as FakeApi;
+    api.rpc.state.subscribeRuntimeVersion = async () => { throw new Error('runtime subscription failed'); };
+    vi.spyOn(api, 'disconnect').mockImplementation(async () => { api.disconnected = true; api.fire('disconnected'); if (rejectCleanup) throw new Error('closed'); });
+    return api;
+  };
+  await expect(connectPolkadex(net(['wss://a']), w.deps)).rejects.toThrow('runtime subscription failed');
+  expect(w.created[0]!.disconnected).toBe(true); expect(w.timers.filter((t) => !t.cancelled)).toHaveLength(0);
+});
+test.each([false, true])('runtime subscription failure on reconnect closes that attempt before retry, cleanup rejects = %s', async (rejectCleanup) => {
+  const w = world({ 'wss://a': 'ok' }), create = w.deps.createApi;
+  w.deps.createApi = async (url) => {
+    const api = await create(url) as FakeApi;
+    if (w.created.length === 2) {
+      api.rpc.state.subscribeRuntimeVersion = async () => { throw new Error('runtime subscription failed'); };
+      vi.spyOn(api, 'disconnect').mockImplementation(async () => { api.disconnected = true; api.fire('disconnected'); if (rejectCleanup) throw new Error('closed'); });
+    }
+    return api;
+  };
+  const client = await connectPolkadex(net(['wss://a']), w.deps); w.created[0]!.fire('disconnected'); await w.runTimers();
+  expect(w.created[1]!.disconnected).toBe(true); expect(client.state()).toBe('offline');
+  await w.runTimers(); expect(client.state()).toBe('connected'); expect(w.created).toHaveLength(3); await client.close();
+});
+
+test('repeated offline retries do not repeat identical connection state notifications', async () => {
+  const behavior: Record<string, 'ok' | 'error'> = { 'wss://a': 'ok' }, w = world(behavior);
+  const client = await connectPolkadex(net(['wss://a']), w.deps), listener = vi.fn(); client.onState(listener);
+  behavior['wss://a'] = 'error'; w.created[0]!.fire('disconnected');
+  await w.runTimers(); await w.runTimers(); expect(client.state()).toBe('offline');
+  expect(listener.mock.calls.map(([v]) => v)).toEqual(['reconnecting', 'offline']); await client.close();
+});
+
+test.each(['ready', 'error', 'disconnected', 'connect', 'timeout'] as const)('provider startup handles %s without leaking listeners', async (mode) => {
+  const callbacks = new Map<string, () => void>(), off = vi.fn(() => { throw new Error('already removed'); }), disconnect = vi.fn(async () => { throw new Error('already closed'); });
+  const provider: ProviderLike = { isReady: mode === 'ready' ? Promise.resolve() : new Promise(() => {}), on: (event, cb) => { callbacks.set(event, cb); return off; }, disconnect,
+    connect: async () => { if (mode === 'connect') throw new Error('dial failed'); if (mode === 'error' || mode === 'disconnected') callbacks.get(mode)!(); } };
+  if (mode === 'ready') await expect(openProvider(provider, 1)).resolves.toBeUndefined();
+  else await expect(openProvider(provider, 1)).rejects.toThrow();
+  expect(off).toHaveBeenCalledTimes(2); expect(disconnect).toHaveBeenCalledTimes(mode === 'ready' ? 0 : 1);
+});
 
 describe('connectOnce: failover and genesis check (FR-G1)', () => {
+  test('provider deadlines and non-Error failures retain actionable connection diagnostics', async () => {
+    const log = vi.fn(); const timeout = new Error('socket deadline'); timeout.name = PROVIDER_TIMEOUT;
+    for (const error of [timeout, 'offline']) {
+      const w = world({}, { log, createApi: async () => { throw error; } });
+      await expect(connectOnce(net(['wss://a']), w.deps, ['wss://a'])).rejects.toMatchObject({ attempts: [{ url: 'wss://a', result: error === timeout ? 'timeout' : 'error', detail: error === timeout ? 'socket deadline' : 'offline' }] });
+    }
+    expect(new ConnectError([{ url: 'a', result: 'error' }]).message).toBe('no Polkadex endpoint usable: a=error');
+    expect(log).toHaveBeenCalled(); expect(browserDeps(log).log).toBe(log);
+  });
+  test('failed cleanup of a wrong-network API does not stop failover', async () => {
+    const bad = fakeApi('bad', { genesis: 'bad' }); bad.disconnect = async () => { throw new Error('gone'); };
+    const w = world({}); w.deps.createApi = async () => bad;
+    await expect(connectOnce(net(['bad']), w.deps, ['bad'])).rejects.toBeInstanceOf(ConnectError);
+  });
   test('disconnects an API that becomes ready after its attempt has expired', async () => {
     const late = fakeApi('wss://slow');
+    vi.spyOn(late, 'disconnect').mockImplementation(async () => { late.disconnected = true; throw new Error('already disconnected'); });
     let finish!: (a: ApiLike) => void;
     const w = world({ 'wss://good': 'ok' });
     const create = w.deps.createApi;
@@ -116,6 +173,42 @@ describe('connectOnce: failover and genesis check (FR-G1)', () => {
 });
 
 describe('connectPolkadex: state, runtime watch, reconnect', () => {
+  test('reconnection reports a runtime upgrade and subscriptions can be removed', async () => {
+    const w = world({ 'wss://a': 'ok' }), c = await connectPolkadex(net(['wss://a']), w.deps);
+    const listener = vi.fn(), removed = vi.fn(); c.onRuntimeChange(listener); c.onRuntimeChange(removed)(); c.onState(removed)();
+    const next = fakeApi('wss://a', { spec: 394 }); w.deps.createApi = async () => next;
+    w.created[0]!.fire('disconnected'); await w.runTimers(); expect(listener).toHaveBeenCalledWith(394, expect.objectContaining({ specVersion: 394 })); expect(removed).not.toHaveBeenCalled(); await c.close();
+  });
+  test('cleanup errors and an offline retry after close cannot restart a closed client', async () => {
+    const api = fakeApi('wss://a'); api.rpc.state.subscribeRuntimeVersion = async () => () => { throw new Error('already gone'); };
+    const w = world({}, { createApi: async () => api }); const c = await connectPolkadex(net(['wss://a']), w.deps);
+    let reject!: (e: unknown) => void; w.deps.createApi = () => new Promise((_r, no) => { reject = no; });
+    api.fire('disconnected'); await w.runTimers(); await c.close(); reject(new Error('offline')); await new Promise((r) => setTimeout(r, 0)); expect(c.state()).toBe('reconnecting');
+    const c2 = await connectPolkadex(net(['wss://a']), { ...w.deps, createApi: async () => api }); await expect(c2.close()).resolves.toBeUndefined();
+  });
+  test('closing while the new runtime subscription loads cancels that subscription when it arrives', async () => {
+    const w = world({ 'wss://a': 'ok' }), c = await connectPolkadex(net(['wss://a']), w.deps), next = fakeApi('wss://a');
+    let finish!: (off: () => void) => void;
+    next.rpc.state.subscribeRuntimeVersion = async () => new Promise((r) => { finish = r; });
+    w.deps.createApi = async () => next;
+    const states: string[] = []; c.onState((s) => states.push(s)); w.created[0]!.fire('disconnected'); await w.runTimers();
+    await c.close(); const off = vi.fn(); finish(off); await new Promise((r) => setTimeout(r, 0));
+    expect(off).toHaveBeenCalledOnce(); expect(states).toEqual(['reconnecting']);
+  });
+  test('closing during a reconnect disposes the late API and never announces a new connection', async () => {
+    const w = world({ 'wss://a': 'ok' }), c = await connectPolkadex(net(['wss://a']), w.deps);
+    let finish!: (a: ApiLike) => void;
+    w.deps.createApi = () => new Promise((r) => { finish = r; });
+    const states: string[] = []; c.onState((s) => states.push(s));
+    w.created[0]!.fire('disconnected'); await w.runTimers(); await c.close();
+    const late = fakeApi('wss://a'); finish(late); await new Promise((r) => setTimeout(r, 0));
+    expect(late.disconnected).toBe(true); expect(states).toEqual(['reconnecting']);
+  });
+  test('duplicate disconnect events schedule only one reconnect', async () => {
+    const w = world({ 'wss://a': 'ok' }), c = await connectPolkadex(net(['wss://a']), w.deps);
+    w.created[0]!.fire('disconnected'); w.created[0]!.fire('disconnected');
+    await w.runTimers(); expect(w.created).toHaveLength(2); await c.close();
+  });
   test('connects, computes capabilities, recomputes them on a runtime upgrade', async () => {
     const w = world({ 'wss://a': 'ok' });
     const c = await connectPolkadex(net(['wss://a']), w.deps);

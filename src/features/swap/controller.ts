@@ -43,6 +43,7 @@ export interface ControllerDeps {
   configOk: boolean;
   approvalsAllowed: boolean;
   statusAllows(): boolean;
+  refreshStatus?(): Promise<boolean>;
   activity: ActivityStore;
   storage: StorageLike | null;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -270,8 +271,7 @@ export class SwapController {
     // Fresh quote at the current head (mandatory, LLD 3.5).
     let fresh: Quote | null = null;
     for (let i = 0; i < 3 && !fresh; i++) {
-      const h = this.head;
-      if (!h) break;
+      const h = this.head!; // An enabled review requires a head; heads are never cleared.
       const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
       if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
     }
@@ -305,7 +305,9 @@ export class SwapController {
       return;
     }
     // The status file is read again right before the wallet opens (fail closed).
-    if (!this.d.statusAllows()) { this.review = null; this.emit(); return; }
+    const statusReady = this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
+    if (!stillThisReview()) return;
+    if (!statusReady || !this.d.statusAllows()) { this.review = null; this.emit(); return; }
     this.startTx(r, account);
   }
 
@@ -490,10 +492,11 @@ export class SwapController {
     const p = this.protection();
     const plan = planSwap(q, { protectionBps: p.bps, sendTo: account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
     const call = this.d.session.describe(plan);
-    const fee = this.fee && this.fee.v !== 'failed' ? this.fee.v : null;
+    // Both callers have passed preflight, which requires balances and a numeric fee.
+    const fee = this.fee!.v as bigint;
     const model = buildReview({
       kind: q.kind, from: this.form.from, to: other(this.form.from),
-      quote: q, protectionBps: p.bps, fee, balances: this.balances?.v ?? null, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
+      quote: q, protectionBps: p.bps, fee, balances: this.balances!.v, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
     });
     const integrity = this.integrityFor(q);
     return {
@@ -509,7 +512,7 @@ export class SwapController {
     const amounts: Record<string, string> = r.plan.kind === 'exactIn'
       ? { in: r.plan.amountIn.toString(), out: r.plan.amountOut.toString(), outMin: r.plan.amountOutMin.toString() }
       : { in: r.plan.amountIn.toString(), out: r.plan.amountOut.toString(), inMax: r.plan.amountInMax.toString() };
-    if (r.model.networkFee) amounts.fee = r.model.networkFee.amount.toString();
+    amounts.fee = r.model.networkFee!.amount.toString();
     const record: ActivityRecord = {
       v: 1, id, network: this.d.net.id, account: account.address, kind: 'swap', createdMs: now, updatedMs: now,
       state: 'built', legs: [{ chain: 'polkadex', kind: 'swap', state: 'built' }], amounts,
@@ -518,20 +521,23 @@ export class SwapController {
     this.tx = { state: initialTx(), retracted: false, record, plan: r.plan, from: this.form.from, to: other(this.form.from), result: null, feePaid: null };
     this.review = null;
     this.firstOfSession = false;
-    this.save();
+    this.save(this.tx.record);
     const update = (fn: (t: TxView) => TxView): void => {
       if (!this.tx || this.tx.record.id !== id) return;
       this.tx = fn(this.tx);
       const { note: _old, ...leg0 } = this.tx.record.legs[0];
       const note = this.tx.state.note;
       this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...leg0, state: this.tx.state.name, ...(note ? { note } : {}) }] } };
-      this.save();
+      this.save(this.tx.record);
       this.emit();
       // Included but its events could not be read: settle it by hash on the network.
       if (this.tx.state.name === 'unconfirmed' && this.tx.state.note === 'outcomeUnknown') void this.settleByHash(id, update);
     };
     try {
       this.d.session.send(r.plan, r.call.callHex, account, {
+        beforeWallet: () => {
+          if (this.stopped || this.account?.address !== account.address || !this.d.statusAllows()) throw new Error('Cancelled before wallet approval');
+        },
         emit: (e: TxEvent) => update((t) => {
           const state = txStep(t.state, e);
           const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
@@ -582,9 +588,8 @@ export class SwapController {
     });
   }
 
-  private save(): void {
-    if (!this.tx) return;
-    if (!this.d.activity.upsert(this.tx.record)) this.notice = 'activity.notSaved';
+  private save(record: ActivityRecord): void {
+    if (!this.d.activity.upsert(record)) this.notice = 'activity.notSaved';
   }
 
   /** The pre-flight rules for quote `q` against the current form, balances, fee and connection. */
@@ -633,7 +638,7 @@ export class SwapController {
     const key = this.keyFor(f);
     const q = this.quote && this.quote.key === key ? this.quote.q : null;
     const nowMs = this.d.now();
-    const view = q ? quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head?.number ?? null, nowMs, net.limits) : 'none';
+    const view = q ? quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head!.number, nowMs, net.limits) : 'none';
     const fresh = view === 'fresh';
     const balances = this.balances && this.account && this.balances.address === this.account.address ? this.balances.v : null;
     const feeKey = this.feeKey();

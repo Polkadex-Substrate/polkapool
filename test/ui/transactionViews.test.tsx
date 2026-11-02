@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { TxTracker } from '../../src/features/swap/TxTracker.tsx';
+import { PoolTxTracker } from '../../src/features/pool/PoolTxTracker.tsx';
+import { ReviewSheet } from '../../src/features/swap/ReviewSheet.tsx';
+import { PoolReviewSheet } from '../../src/features/pool/PoolReviewSheet.tsx';
+import { TxProgress } from '../../src/ui/TxProgress.tsx';
+import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { TESTNET, MAINNET } from '../../src/config/networks.ts';
+import { buildReview } from '../../src/core/swap/review.ts';
+import { amountText, decimalsOfAsset, issueText, symbolOf } from '../../src/features/swap/format.ts';
+import { t } from '../../src/copy/en.ts';
+import { MoveHistory, MoveProgress } from '../../src/features/bridge/BridgeSwap.tsx';
+import type { MoveController, MoveSnapshot } from '../../src/features/bridge/controller.ts';
+import { blake2AsU8a } from '@polkadot/util-crypto';
+import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
+
+const svc = { net: TESTNET } as AppServicesValue;
+const HASH = `0x${'ab'.repeat(32)}`;
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+test('move history shows only this wallet, explains long delivery delays and allows hash recovery', async () => {
+  const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash), user = userEvent.setup();
+  let snap = { account: null, record: null, history: [] } as unknown as MoveSnapshot;
+  const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
+  const service = { ...svc, hash, factories: { now: () => 7200000 } } as AppServicesValue;
+  const view = render(<><MoveHistory svc={service} c={c} /><MoveProgress svc={service} c={c} /></>); expect(view.container.textContent).toBe('');
+  const record: any = { id: 'first', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
+  snap = { ...snap, account: owner, record, history: [record] }; view.rerender(<MoveHistory svc={service} c={c} />);
+  expect(screen.getByText(t('move.delayed'))).toBeTruthy(); await user.click(screen.getByRole('button', { name: t('move.recheck') })); expect(c.poll).toHaveBeenCalledWith('first');
+  snap = { ...snap, record: { ...record, state: 'unknown', hash: null, commitment: null } }; view.rerender(<MoveProgress svc={service} c={c} />);
+  await user.type(screen.getByLabelText(t('move.recoverHash')), HASH); await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(c.recoverHash).toHaveBeenCalledWith(HASH, 'first');
+  view.rerender(<MoveHistory svc={{ ...service, hash: null }} c={c} />); expect(view.container.textContent).toBe('');
+});
+test.each(['signing', 'unconfirmed', 'failed', 'finalized'] as const)('swap tracker explains %s without inventing missing amounts', (name) => {
+  const snap: any = { tx: { from: 'PDEX', to: 'USDT', state: { name, ...(name === 'failed' ? { failure: { code: 'swap.slippage' } } : {}) }, retracted: false,
+    feePaid: null, record: { supportCode: '0x1234', amounts: {}, legs: [{}] }, result: name === 'finalized' ? { kind: 'unreadable' } : null }, quote: null, preflight: { max: null } };
+  const view = render(<TxTracker svc={svc} snap={snap} onAgain={() => {}} />);
+  expect(screen.getByRole('heading', { name: t('tx.title') })).toBeTruthy();
+  if (name === 'finalized') expect(screen.getByText(t('swap.result.unreadable'))).toBeTruthy();
+  view.rerender(<TxTracker svc={svc} snap={{ ...snap, tx: null }} onAgain={() => {}} />); expect(view.container.textContent).toBe('');
+});
+test.each(['add', 'remove'] as const)('pool %s tracker handles tiny positions, absent results and retained fees', (kind) => {
+  const snap: any = { state: null, form: { side: 'PDEX' }, remove: { maxShares: null }, tx: { plan: { kind }, state: { name: 'finalized' }, retracted: false,
+    feePaid: null, record: { supportCode: '0x1234', amounts: { fee: '1' }, legs: [{}] }, result: { kind: 'amounts', pdex: 1n, usdt: 1n, shares: 1n }, after: { tiny: true, shareBps: 0 } } };
+  const view = render(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />);
+  expect(screen.getByText(t(kind === 'add' ? 'pool.result.sharesReceived' : 'pool.result.sharesReturned', { shares: '1' }))).toBeTruthy();
+  if (kind === 'add') expect(screen.getByText(t('pool.result.shareNowTiny'))).toBeTruthy();
+  snap.tx.result = { kind: 'unreadable' }; snap.tx.after = null; snap.tx.record.amounts = {}; snap.tx.state.failure = { code: 'pool.Unknown' };
+  view.rerender(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />); expect(screen.getByText(t('pool.result.unreadable'))).toBeTruthy();
+  snap.tx.result = null; view.rerender(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />); expect(screen.getByText(t('pool.result.settled'))).toBeTruthy();
+  view.rerender(<PoolTxTracker svc={svc} snap={{ ...snap, tx: null }} onAgain={() => {}} />); expect(view.container.textContent).toBe('');
+});
+test('tracker links to the configured explorer and clipboard errors remain recoverable', async () => {
+  const user = userEvent.setup(), onAgain = vi.fn();
+  const props = { net: { ...TESTNET, explorer: { ...TESTNET.explorer, extrinsicUrl: 'https://explorer.example/tx/{hash}' } }, title: 'Tracking', state: { name: 'failed' as const }, retracted: true, supportCode: 'code', txHash: HASH, vars: {}, result: null, againLabel: 'Try again', onAgain };
+  const view = render(<TxProgress {...props} />); expect(screen.getByRole('link').getAttribute('href')).toBe(`https://explorer.example/tx/${HASH}`);
+  await user.click(screen.getByRole('button', { name: 'Try again' })); expect(onAgain).toHaveBeenCalledOnce();
+  view.rerender(<TxProgress {...props} net={TESTNET} />); vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+  await user.click(screen.getByRole('button', { name: t('tx.copyRecord') })); expect(screen.queryByText(t('activity.copied'))).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('tx.copyRecord') })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
+  view.rerender(<TxProgress {...props} txHash={null} />); expect(screen.queryByRole('link')).toBeNull();
+});
+test('swap review exposes the changed price, exact-output limit and explicit risk acknowledgement', async () => {
+  const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn(), setAcknowledged: vi.fn(), setRetyped: vi.fn() };
+  const model = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: false, limits: TESTNET.limits });
+  model.impactLevel = 'confirm'; model.leftAfter = [{ asset: 'PDEX', amount: null }];
+  const s: any = { confirmEnabled: true, preflight: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { model, notice: 'priceChanged', deviationBps: 10, singleSource: false, checking: true, acknowledged: false, retyped: '', typedText: '20', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
+  const view = render(<ReviewSheet svc={svc} s={s} c={c} account={null} />);
+  expect(screen.getByText(t('swap.priceChanged'))).toBeTruthy(); expect(screen.getByText(t('swap.maximumSold'))).toBeTruthy(); expect(screen.getByText(t('swap.checkingPrice'))).toBeTruthy();
+  await user.click(screen.getByRole('checkbox')); expect(c.setAcknowledged).toHaveBeenCalledWith(true);
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '20' } }); expect(c.setRetyped).toHaveBeenCalledWith('20');
+  await user.click(screen.getByRole('button', { name: t('swap.impactConfirm') })); expect(c.confirm).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole('button', { name: t('swap.cancel') })); await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(c.cancelReview).toHaveBeenCalledTimes(2);
+  model.impactLevel = 'warn'; view.rerender(<ReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.queryByRole('textbox')).toBeNull();
+  view.rerender(<ReviewSheet svc={svc} s={{ ...s, review: null }} c={c} account={null} />); expect(view.container.textContent).toBe('');
+});
+test.each(['add', 'remove'] as const)('pool %s review explains recheck failures and unknown fees', async (kind) => {
+  const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn() };
+  const p = { kind, pdexDesired: 100n, usdtDesired: 10n, expectedPdex: 100n, expectedUsdt: 10n, pdexMin: 99n, usdtMin: 9n, expectedShares: 10n, shares: 10n, mintTo: 'owner', withdrawTo: 'owner' };
+  const s: any = { confirmEnabled: true, add: { issues: [{ severity: 'warn' }, { severity: 'block', copyKey: 'move.paused', vars: {} }] }, remove: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { plan: p, held: 0n, fee: null, shareAfterBps: null, protectionBps: 50, checking: true, notice: 'wouldFail', deviationBps: 10, singleSource: false, call: { section: 'assetConversion', method: kind, args: {}, callHex: '0x2e00' } } };
+  const view = render(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.getByText(t('pool.review.wouldFail'))).toBeTruthy(); expect(screen.getByText(t('move.paused'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t(kind === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove') })); expect(c.confirm).toHaveBeenCalledOnce();
+  s.review.notice = 'changed'; view.rerender(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.getByText(t('pool.review.changed'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(c.cancelReview).toHaveBeenCalledOnce();
+  view.rerender(<PoolReviewSheet svc={svc} s={{ ...s, review: null }} c={c} account={null} />); expect(view.container.textContent).toBe('');
+});
+test('formatting has safe labels before the token configuration exists', () => {
+  expect(symbolOf(MAINNET, 'USDT')).toBe('USDT'); expect(decimalsOfAsset(MAINNET, 'USDT')).toBe(0); expect(amountText(MAINNET, 2n, 'USDT', 'down', false)).toBe('2');
+  expect(issueText(TESTNET, { copyKey: 'move.paused', secondKey: 'move.offline', vars: {} }).second).toBe(t('move.offline'));
+});

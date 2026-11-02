@@ -22,7 +22,7 @@ export interface StatusBody {
 
 export interface StatusFile { body: string; sigs: Array<{ key: string; sig: string }> }
 
-export type StatusFailure = 'schema' | 'sig' | 'expired' | 'rollback' | 'network' | 'noKeys';
+export type StatusFailure = 'schema' | 'sig' | 'expired' | 'future' | 'rollback' | 'network' | 'noKeys';
 export type VerifyResult = { ok: true; body: StatusBody } | { ok: false; reason: StatusFailure };
 export type SigVerifier = (message: Uint8Array, sigHex: string, keyHex: string) => boolean;
 
@@ -80,6 +80,8 @@ export interface VerifyParams {
 /** 2-of-3 (threshold of distinct built-in keys), unexpired, right network, seq not lower than seen. */
 export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (!p.keys || p.keys.length === 0) return { ok: false, reason: 'noKeys' };
+  if (!Number.isSafeInteger(p.threshold) || p.threshold < 1 || p.threshold > new Set(p.keys).size
+    || !isInt(p.nowS)) return { ok: false, reason: 'schema' };
   if (!file || typeof file !== 'object') return { ok: false, reason: 'schema' };
   const f = file as Partial<StatusFile>;
   if (typeof f.body !== 'string' || !Array.isArray(f.sigs) || f.sigs.length > 8) return { ok: false, reason: 'schema' };
@@ -100,6 +102,7 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   }
   if (valid.size < p.threshold) return { ok: false, reason: 'sig' };
   if (body.network !== p.network) return { ok: false, reason: 'network' };
+  if (p.nowS < body.issuedAt) return { ok: false, reason: 'future' };
   if (p.nowS >= body.expiresAt) return { ok: false, reason: 'expired' };
   if (body.seq < p.lastSeq) return { ok: false, reason: 'rollback' };
   return { ok: true, body };
@@ -108,7 +111,7 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
 /** What the app knows about the status right now. */
 export type StatusState =
   | { kind: 'verified'; body: StatusBody }
-  | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' };
+  | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' | 'updateRequired' };
 
 /**
  * Fail closed for NEW operations (FR-K2). True only with a verified,

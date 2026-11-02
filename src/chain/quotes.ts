@@ -48,8 +48,11 @@ export async function fetchQuote(
   const fromRuntime = await runtimeQuote(view, r);
   const local = localQuote(r.kind, r.amount, reserveIn, reserveOut);
   const consistency = checkConsistency(fromRuntime, local);
-  if (fromRuntime === null && !local.ok) return 'no-quote';
-  const value = fromRuntime ?? (local.ok ? local.value : 0n);
+  let value = fromRuntime;
+  if (value === null) {
+    if (!local.ok) return 'no-quote';
+    value = local.value;
+  }
   const amountIn = r.kind === 'exactIn' ? r.amount : value;
   const amountOut = r.kind === 'exactIn' ? value : r.amount;
   return {

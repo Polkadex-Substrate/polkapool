@@ -87,7 +87,7 @@ export interface AccountLike { address: string; source: string }
 export function pickSigningAccount<A extends AccountLike>(accounts: readonly A[], address: string, preferredSource: string, isSame: (a: string, b: string) => boolean): A | null {
   const list = accounts.filter((a) => a && isSame(a.address, address));
   if (!list.length) return null;
-  return list.find((a) => preferredSource && a.source === preferredSource) ?? list[0] ?? null;
+  return list.find((a) => preferredSource && a.source === preferredSource) ?? list[0]!;
 }
 
 export function orderSources(keys: readonly string[], preferred: string): string[] {

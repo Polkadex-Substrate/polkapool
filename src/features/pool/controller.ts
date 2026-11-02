@@ -47,6 +47,7 @@ export interface PoolControllerDeps {
   approvalsAllowed: boolean;
   /** The status gate for new deposits ('poolAdd'). Withdrawals never ask it (PRD Appendix A). */
   statusAllowsAdd(): boolean;
+  refreshStatus?(): Promise<boolean>;
   activity: ActivityStore;
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(h: unknown): void;
@@ -284,8 +285,7 @@ export class PoolController {
     // cross-check. A head that arrives meanwhile is read too (at most three tries).
     let read = false;
     for (let i = 0; i < 3 && !read; i++) {
-      const h = this.head;
-      if (!h) break;
+      const h = this.head!; // An enabled review requires a head; heads are never cleared.
       const ok = await this.readPool(h).catch(() => false);
       read = ok && !!this.read && !!this.head && this.read.head.number === this.head.number;
     }
@@ -310,7 +310,9 @@ export class PoolController {
       return;
     }
     // New deposits ask the status file again right before the wallet opens (fail closed).
-    if (r.plan.kind === 'add' && !this.d.statusAllowsAdd()) { this.review = null; this.emit(); return; }
+    const statusReady = r.plan.kind === 'add' && this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
+    if (!stillThisReview()) return;
+    if (r.plan.kind === 'add' && (!statusReady || !this.d.statusAllowsAdd())) { this.review = null; this.emit(); return; }
     this.startTx(r, account);
   }
 
@@ -372,10 +374,8 @@ export class PoolController {
   }
 
   /** The position in the block that included the change itself (J4 step 5: "You now hold X% of the pool"). */
-  private async readAfter(id: string, blockHash: string): Promise<void> {
-    const address = this.tx?.record.account;
-    if (!address) return;
-    const r = await this.d.session.poolState({ number: this.head?.number ?? 0, hash: blockHash }, address).catch(() => null);
+  private async readAfter(id: string, blockHash: string, address: string, number: number): Promise<void> {
+    const r = await this.d.session.poolState({ number, hash: blockHash }, address).catch(() => null);
     if (this.stopped || !r || !this.tx || this.tx.record.id !== id || r.reserves === 'none' || r.lpSupply === null || r.held === null) return;
     const after = positionOf(r.held, { reservePdex: r.reserves[0], reserveUsdt: r.reserves[1], lpSupply: r.lpSupply });
     this.tx = { ...this.tx, after };
@@ -473,11 +473,12 @@ export class PoolController {
 
   private buildReviewState(plan: LiquidityPlan, notice: PoolReviewState['notice']): PoolReviewState {
     const call = this.d.session.describe(plan);
-    const fee = this.currentFee();
-    const held = this.read?.held ?? 0n;
-    const integrity = this.integrityFor(this.read?.state ?? null, this.read?.head ?? null);
+    // Both callers have passed preflight: the pool state and numeric fee are known.
+    const fee = this.currentFee() as bigint;
+    const held = this.read!.held ?? 0n;
+    const integrity = this.integrityFor(this.read!.state, this.read!.head);
     return {
-      id: ++this.reviewSeq, plan, call, fee: typeof fee === 'bigint' ? fee : null, held,
+      id: ++this.reviewSeq, plan, call, fee, held,
       shareAfterBps: plan.kind === 'add' && this.read?.state ? shareAfterBps(held, plan.expectedShares, this.read.state.lpSupply) : null,
       protectionBps: this.protection().bps,
       deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
@@ -493,7 +494,7 @@ export class PoolController {
     const amounts: Record<string, string> = p.kind === 'add'
       ? { pdex: p.expectedPdex.toString(), usdt: p.expectedUsdt.toString(), pdexMin: p.pdexMin.toString(), usdtMin: p.usdtMin.toString(), shares: p.expectedShares.toString() }
       : { shares: p.shares.toString(), pdex: p.expectedPdex.toString(), usdt: p.expectedUsdt.toString(), pdexMin: p.pdexMin.toString(), usdtMin: p.usdtMin.toString() };
-    if (r.fee !== null) amounts.fee = r.fee.toString();
+    amounts.fee = r.fee!.toString();
     const record: ActivityRecord = {
       v: 1, id, network: this.d.net.id, account: account.address, kind, createdMs: now, updatedMs: now,
       state: 'built', legs: [{ chain: 'polkadex', kind, state: 'built' }], amounts,
@@ -501,7 +502,7 @@ export class PoolController {
     };
     this.tx = { state: initialTx(), retracted: false, record, plan: p, result: null, feePaid: null, after: null };
     this.review = null;
-    this.save();
+    this.save(this.tx.record);
     const requested = { kind: p.kind, pair: p.pair, lpTokenId: this.d.net.pool.lpTokenId };
     const withResult = (t: PoolTxView, result: PoolResult): PoolTxView => {
       const amounts2 = { ...t.record.amounts };
@@ -519,18 +520,22 @@ export class PoolController {
       const { note: _old, ...leg0 } = this.tx.record.legs[0];
       const note = this.tx.state.note;
       this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...leg0, state: this.tx.state.name, ...(note ? { note } : {}) }] } };
-      this.save();
+      this.save(this.tx.record);
       this.emit();
       // Gone through: read the position in the including block, and the screen again now (FR-P2).
       if (!before && this.txWentThrough()) {
-        const at = this.tx.state.blockHash ?? this.tx.record.legs[0].blockHash;
-        if (at) void this.readAfter(id, at);
-        if (this.head) void this.refreshAtHead(this.head);
+        const at = this.tx.state.blockHash;
+        // Submission required a head; it remains known throughout tracking.
+        if (at) void this.readAfter(id, at, this.tx.record.account, this.head!.number);
+        void this.refreshAtHead(this.head!);
       }
       if (this.tx.state.name === 'unconfirmed' && this.tx.state.note === 'outcomeUnknown') void this.settleByHash(id, update, requested, withResult);
     };
     try {
       this.d.session.send(p, r.call.callHex, account, {
+        beforeWallet: () => {
+          if (this.stopped || this.account?.address !== account.address || (p.kind === 'add' && !this.d.statusAllowsAdd())) throw new Error('Cancelled before wallet approval');
+        },
         emit: (e: TxEvent) => update((t) => {
           const state = txStep(t.state, e);
           const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
@@ -581,9 +586,8 @@ export class PoolController {
     });
   }
 
-  private save(): void {
-    if (!this.tx) return;
-    if (!this.d.activity.upsert(this.tx.record)) this.notice = 'activity.notSaved';
+  private save(record: ActivityRecord): void {
+    if (!this.d.activity.upsert(record)) this.notice = 'activity.notSaved';
   }
 
   private derive(): PoolSnapshot {

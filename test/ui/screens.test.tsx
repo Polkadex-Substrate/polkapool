@@ -4,7 +4,7 @@
 // approve, the live tracker, the result from the event, and Activity.
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -492,6 +492,63 @@ describe('Activity page', () => {
     legs: [{ chain: 'polkadex', kind: 'swap', state, txHash: TX_HASH, sentBlock: 40 }],
     amounts: { in: String(10n * P), out: '1786584', outMin: '1777652' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' },
     appCommit: 'abc1234', supportCode: TX_HASH.slice(0, 10),
+  });
+  test('unreadable saved entries are reported; incomplete recovery data does not trigger RPC', async () => {
+    const storage = withAlice(), user = userEvent.setup();
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([null, { ...record('broadcast'), amounts: { custom: '1' }, legs: [{ chain: 'polkadex', kind: 'swap', state: 'broadcast', txHash: TX_HASH }] }]));
+    const m = mount({ path: '/activity', storage }), verify = vi.spyOn(m.f.session, 'verify'); await settle(); await settle(m.timers);
+    expect(screen.getByText(t('activity.someUnreadable', { n: '1' }))).toBeTruthy(); expect(verify).not.toHaveBeenCalled();
+    expect(screen.getByText(t('activity.plannedIn', { pay: t('value.unknown'), min: t('value.unknown') }))).toBeTruthy();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied')); await user.click(screen.getByRole('button', { name: t('activity.copy') }));
+    expect(document.querySelector('pre')?.textContent).toContain('details.amount.custom: 1');
+  });
+  test.each(['found', 'pending', 'error', 'failed'] as const)('manual history check explains %s and copy details has a visible fallback', async (result) => {
+    const user = userEvent.setup(), storage = withAlice();
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([record('signing')]));
+    const m = mount({ path: '/activity', storage });
+    m.f.session.verify = async () => {
+      if (result === 'error') throw new Error('offline');
+      return result === 'pending' ? { found: false, eraExpired: false, scannedTo: 41 } : { found: true, finalized: true, blockHash: TX_HASH, blockNumber: 42, outcome: result === 'failed' ? { ok: false, failure: { code: 'assetConversion.AmountOutTooHigh' } } : { ok: true }, swap: null, liquidity: null, feePaid: null };
+    };
+    await settle(); await settle(m.timers); await user.click(screen.getByRole('button', { name: t('activity.verify') })); await settle();
+    expect(screen.getByText(t(result === 'pending' ? 'activity.notFound' : result === 'error' ? 'activity.checkFailed' : 'activity.found'))).toBeTruthy();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+    await user.click(screen.getByRole('button', { name: t('activity.copy') })); expect(document.querySelector('pre.call')?.textContent).toContain(TX_HASH);
+    await user.click(screen.getByRole('button', { name: t('activity.copy') })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
+  });
+  test.each(['poolAdd', 'poolRemove'] as const)('rechecking %s uses its pool event and displays its actual amounts', async (kind) => {
+    const storage = withAlice(), { pair: _pair, ...base } = record('broadcast');
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([{ ...base, kind, amounts: {}, legs: [{ ...base.legs[0], kind }] }]));
+    const m = mount({ path: '/activity', storage });
+    m.f.session.verify = async () => ({ found: true, finalized: true, blockHash: TX_HASH, blockNumber: 42, outcome: { ok: true }, swap: null, feePaid: null,
+      liquidity: { kind: kind === 'poolAdd' ? 'added' : 'removed', amount1: P, amount2: 1000000n, shares: 10n, pool: ['Native', { WithId: '777001' }], lpToken: '256008' } });
+    await settle(); await settle(m.timers);
+    expect(screen.getByText(t(kind === 'poolAdd' ? 'activity.poolAddActual' : 'activity.poolRemoveActual', { pdex: '1 PDEX', usdt: '1 tUSDT', shares: '10' }))).toBeTruthy();
+  });
+  test('planned operations with missing estimates stay unknown and unstamped records have no check button', async () => {
+    const storage = withAlice(), { pair: _pair, ...base } = record('finalized');
+    const rows = [
+      { ...record('finalized'), id: '00000001', amounts: {}, pair: { from: 'USDT', to: 'PDEX', kind: 'exactOut' }, legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized' }] },
+      ...(['poolAdd', 'poolRemove'] as const).map((kind, i) => ({ ...base, id: `0000000${i + 2}`, kind, state: 'unconfirmed', amounts: {}, legs: [{ chain: 'polkadex', kind, state: 'unconfirmed', note: 'noHash' }] })),
+    ];
+    storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify(rows)); const m = mount({ path: '/activity', storage }); await settle(); await settle(m.timers);
+    expect(screen.getByText(t('activity.plannedOut', { receive: t('value.unknown'), max: t('value.unknown') }))).toBeTruthy();
+    expect(screen.getByText(t('activity.poolRemovePlanned', { shares: t('value.unknown'), pdex: t('value.unknown'), usdt: t('value.unknown') }))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('activity.verify') })).toBeNull(); expect(screen.getAllByText(t('pool.tx.checkWallet'))).toHaveLength(2);
+  });
+  test('Activity import supports legacy files and rejects invalid bundles, oversized and unreadable files', async () => {
+    const storage = withAlice(), user = userEvent.setup(), m = mount({ path: '/activity', storage }); await settle(); await settle(m.timers);
+    const input = screen.getByLabelText(t('activity.import'));
+    fireEvent.change(input, { target: { files: [] } });
+    await user.upload(input, new File([JSON.stringify([record('finalized')])], 'old.json', { type: 'application/json' })); await settle();
+    expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
+    for (const contents of ['bad JSON', JSON.stringify({ v: 1 }), JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: [null] }), 'x'.repeat(2000001)]) {
+      await user.upload(input, new File([contents], 'bad.json', { type: 'application/json' })); await settle(); expect(screen.getByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeTruthy();
+    }
+    const file = new File(['[]'], 'unreadable.json', { type: 'application/json' }); vi.spyOn(file, 'text').mockRejectedValue(new Error('denied'));
+    await user.upload(input, file); await settle(); expect(screen.getByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeTruthy();
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { throw new Error('denied'); });
+    await user.click(screen.getByRole('button', { name: t('activity.export') })); expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy();
   });
   test('an in-progress record is re-checked on the network by hash when the page opens', async () => {
     const storage = withAlice();

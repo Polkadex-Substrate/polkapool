@@ -8,15 +8,17 @@ import type { SendHandlers } from '../../src/chain/swapSession.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+import type { SwapSnapshot } from '../../src/features/swap/controller.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
 const ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, TX = `0x${'33'.repeat(32)}`, COMMITMENT = `0x${'44'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100n, collector: BOB, spec: 394 };
-function setup(storage = memoryStorage()) {
+function setup(storage = memoryStorage(), refreshStatus?: () => Promise<boolean>) {
   const f = fakeSession(), timers = manualTimers();
   let handlers: SendHandlers | null = null;
   let allowed = true;
+  let sequence = 0;
   const chain: BridgeChain = {
     route: vi.fn(async () => ({ ...route })), describe: vi.fn(() => '0x4800'), fee: vi.fn(async () => 10000n), head: vi.fn(async () => 10),
     send: vi.fn((_p, _hex, _a, h) => { handlers = h; return { cancelWatch() {}, done: Promise.resolve() }; }),
@@ -32,12 +34,235 @@ function setup(storage = memoryStorage()) {
   const events = new Map<string, () => void>();
   const provider = { request: vi.fn<Eip1193['request']>(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH]),
     on: (name: string, cb: () => void) => { events.set(name, cb); }, removeListener: (name: string) => { events.delete(name); } };
-  const deps: MoveDeps = { net: TESTNET, session: { ...f.session, bridge: chain }, evm, hash, storage, now: () => 1000, randomId: () => 'record',
+  const deps: MoveDeps = { net: TESTNET, session: { ...f.session, bridge: chain }, evm, hash, storage, now: () => 1000, randomId: () => `record${++sequence}`,
+    ...(refreshStatus ? { refreshStatus } : {}),
     allowed: () => allowed, routeAllowed: () => allowed, ...timers };
   const c = new MoveController(deps); c.start(); c.setAccount({ address: ALICE, signer: {} }); c.setForm({ asset: 'USDT', text: '1', recipient: ETH });
-  return { c, chain, evm, provider, deps, storage, q, events, handlers: () => handlers!, halt() { allowed = false; } };
+  return { c, chain, evm, provider, deps, storage, q, events, f, timers, handlers: () => handlers!, halt() { allowed = false; } };
 }
 describe('move review, submission and resume', () => {
+  test.each(['pending', 'failed', 'complete', 'error'] as const)('only a freshly verified failed local swap can be reset: %s', async (state) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
+    vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
+    f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
+    f.c.retryFailedSwap(); expect(f.c.getSnapshot().checkpoint).not.toBeNull();
+    f.chain.localSwap = async () => { if (state === 'error') throw new Error('move.changed'); return { state, ...(state === 'complete' ? { received: 1n } : {}) }; };
+    await f.c.checkPreviousSwap(); f.c.retryFailedSwap();
+    expect(f.c.getSnapshot().checkpoint === null).toBe(state === 'failed'); expect(f.chain.send).not.toHaveBeenCalled();
+    if (state === 'failed') {
+      expect(f.c.getSnapshot().workspace).toMatchObject({ stage: 'move', swapFirst: true });
+      expect(JSON.parse(f.storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint).toBeNull();
+    }
+    f.c.stop();
+  });
+  test('status transport errors stop signing and missing storage remains visible', async () => {
+    const f = setup(memoryStorage(), async () => { throw new Error('offline'); }); f.c.setForm({ direction: 'out' }); await f.c.review(); await f.c.confirm();
+    expect(f.c.getSnapshot().error).toBe('move.paused'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+    expect(new MoveController({ ...f.deps, storage: null }).importHistory('[]').saved).toBe(false);
+  });
+  test('late wallet and tracking errors after stop do not overwrite the screen', async () => {
+    const f = setup(); f.provider.request.mockImplementationOnce(async () => { f.c.stop(); throw new Error('closed'); });
+    await f.c.connect(f.provider); expect(f.c.getSnapshot().error).toBeNull();
+    f.c.start(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    vi.mocked(f.evm.sent).mockImplementationOnce(async () => { f.c.stop(); throw new Error('closed'); });
+    await f.c.poll(); expect(f.c.getSnapshot().error).toBeNull();
+  });
+  test('corrupt and inaccessible saved data never prevent opening the move screen', () => {
+    const f = setup(); f.c.stop(); f.storage.setItem('polkapool:v2:polkadex-testnet:moves', '[{}]');
+    expect(new MoveController(f.deps).getSnapshot().error).toBe('move.historyInvalid');
+    vi.spyOn(f.storage, 'getItem').mockImplementation(() => { throw new Error('private mode'); });
+    const c = new MoveController(f.deps); expect(c.getSnapshot()).toMatchObject({ history: [], checkpoint: null, saved: false, error: 'move.historyInvalid' });
+    expect(c.importHistory('[]').saved).toBe(true);
+    vi.spyOn(f.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); }); expect(c.importHistory('[]').saved).toBe(false);
+  });
+  test.each(['missing', 'pending', 'failed', 'empty', 'error', 'lateError', 'lateSuccess'] as const)('saved swap verification handles %s without approving a new move', async (mode) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
+    vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
+    f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
+    expect(f.c.getSnapshot().checkpoint?.firstBlock).toBe(0);
+    if (mode !== 'missing') f.chain.localSwap = vi.fn(async () => {
+      if (mode.startsWith('late')) f.c.stop();
+      if (mode === 'error' || mode === 'lateError') throw new Error('offline');
+      return { state: mode === 'pending' ? 'pending' as const : mode === 'failed' ? 'failed' as const : 'complete' as const };
+    });
+    await f.c.checkPreviousSwap(); expect(f.c.getSnapshot().recovered).toBeNull();
+    expect(f.c.getSnapshot().error).toBe(mode === 'missing' || mode === 'error' ? 'move.unavailable' : mode === 'failed' ? 'move.failed' : null);
+    f.c.recoverSwapHash(TX); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+    const noStorage = new MoveController({ ...f.deps, storage: null }); noStorage.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
+    noStorage.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{}] } } } as unknown as SwapSnapshot);
+  });
+  test.each([2, 3, 5])('stopping during wallet RPC request %s never attaches a stale account', async (request) => {
+    const f = setup(); let count = 0, chain = '0x1';
+    f.provider.request.mockImplementation(async ({ method }) => {
+      if (++count === request) f.c.stop();
+      if (method === 'wallet_switchEthereumChain') chain = '0xaa36a7';
+      return method === 'eth_chainId' ? chain : [ETH];
+    });
+    await f.c.connect(f.provider); expect(f.c.getSnapshot().evmAccount).toBeNull(); expect(f.events.size).toBe(0); f.c.stop();
+  });
+  test.each(['success', 'error'])('a cancelled asynchronous review ignores its %s response', async (result) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); let release!: () => void;
+    vi.mocked(f.chain.route).mockImplementation(async () => { await new Promise<void>((r) => { release = r; }); if (result === 'error') throw new Error('offline'); return route; });
+    const pending = f.c.review(); await flush(); f.c.closeReview(); release(); await pending;
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: null, busy: false }); f.c.stop();
+  });
+  test('a halt after status refresh stops the wallet before even reading the submission head', async () => {
+    const f = setup(memoryStorage(), async () => { f.halt(); return true; }); f.c.setForm({ direction: 'out' });
+    await f.c.review(); await f.c.confirm(); expect(f.chain.head).not.toHaveBeenCalled(); expect(f.c.getSnapshot().error).toBe('move.paused'); f.c.stop();
+  });
+  test('a missing swap hash can be recovered without rebuilding the signed call after a runtime change', async () => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
+    const describe = vi.spyOn(f.deps.session, 'describe').mockReturnValue({ section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' });
+    const snap = { head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [] } } } as unknown as SwapSnapshot;
+    snap.tx!.record.legs = [{ chain: 'polkadex', kind: 'swap', state: 'signing' }];
+    f.c.observeSwap(snap); describe.mockImplementation(() => { throw new Error('runtime changed'); });
+    snap.tx!.record.legs[0].sentBlock = 11; expect(() => f.c.observeSwap(snap)).not.toThrow();
+    f.c.recoverSwapHash('bad'); expect(f.c.getSnapshot().error).toBe('move.invalid');
+    f.chain.localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2n }));
+    f.c.recoverSwapHash(TX); await flush();
+    expect(f.chain.localSwap).toHaveBeenCalledWith(TX, 11, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(f.c.getSnapshot().recovered).toBe(2n);
+    expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test.each([
+    ['offline', 'move.offline'], ['wallet', 'move.connectPolkadex'], ['ethereum', 'move.connectEthereum'], ['mismatch', 'move.routeMismatch'],
+    ['recipient', 'move.invalid'], ['amount', 'move.amountInvalid'], ['precision', 'move.precision'], ['nativeMinimum', 'move.receivingBalance'],
+    ['frozenToken', 'move.receivingBalance'], ['localAddress', 'move.invalid'], ['tokenBudget', 'move.balance'], ['nativeBudget', 'move.balance'],
+  ] as const)('preflight refuses %s with a useful reason', async (kind, error) => {
+    const f = setup(); await f.c.connect(f.provider);
+    if (kind === 'offline') f.f.setState('offline');
+    if (kind === 'wallet') f.c.setAccount(null);
+    if (kind === 'ethereum') f.events.get('accountsChanged')!();
+    if (kind === 'mismatch') vi.spyOn(f.deps.session, 'selfCheck').mockResolvedValue(['mismatch']);
+    if (kind === 'recipient') f.c.setForm({ direction: 'out', recipient: 'bad' });
+    if (kind === 'amount') f.c.setForm({ text: '0' });
+    if (kind === 'precision') { f.c.setForm({ text: '0.000000000001' }); vi.mocked(f.chain.route).mockResolvedValue({ ...route, evmDecimals: 12 }); }
+    if (kind === 'nativeMinimum') { f.c.setForm({ asset: 'PDEX', text: '0.000001' }); const balances = await f.deps.session.balances(ALICE); vi.spyOn(f.deps.session, 'balances').mockResolvedValue({ ...balances, native: { ...balances.native, free: 0n } }); }
+    if (kind === 'frozenToken') { const balances = await f.deps.session.balances(ALICE); vi.spyOn(f.deps.session, 'balances').mockResolvedValue({ ...balances, usdt: { ...balances.usdt, status: 'Frozen' } }); }
+    if (kind === 'localAddress') f.c.setAccount({ address: 'invalid', signer: {} });
+    if (kind === 'tokenBudget') vi.mocked(f.evm.quote).mockResolvedValue({ ...f.q, balance: 0n });
+    if (kind === 'nativeBudget') vi.mocked(f.evm.quote).mockResolvedValue({ ...f.q, nativeBalance: 0n });
+    await f.c.review(); expect(f.c.getSnapshot().error).toBe(error); expect(f.c.getSnapshot().review).toBeNull(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('missing EVM wallets and paused routes cannot connect, and a user rejection is explained', async () => {
+    const f = setup(); await f.c.connect(null); expect(f.c.getSnapshot().error).toBe('move.noEvmWallet');
+    f.provider.request.mockRejectedValueOnce(new Error('user denied')); await f.c.connect(f.provider); expect(f.c.getSnapshot().error).toBe('move.walletCancelled');
+    f.deps.routeAllowed = () => false; await expect(f.c.checkRoute('USDT', true)).rejects.toThrow('move.paused');
+    f.halt(); await f.c.connect(f.provider); expect(f.c.getSnapshot().error).toBe('move.paused'); await expect(f.c.checkRoute('USDT')).rejects.toThrow('move.paused'); f.c.stop();
+  });
+  test('an outgoing collector does not pay its own token fee and may use the connected EVM recipient', async () => {
+    const f = setup(); await f.c.connect(f.provider); f.c.setAccount({ address: BOB, signer: {} }); f.c.setForm({ direction: 'out', recipient: '' });
+    await f.c.review(); expect(f.c.getSnapshot().review).toMatchObject({ tokenFee: 0n, recipient: ETH });
+    f.events.get('accountsChanged')!(); await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.invalid'); f.c.stop();
+  });
+  test.each(['halt', 'cancel', 'stop'])('a %s while reading the submission head prevents signing', async (change) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
+    vi.mocked(f.chain.head).mockImplementation(async () => { if (change === 'halt') f.halt(); else if (change === 'cancel') f.c.closeReview(); else f.c.stop(); return 10; });
+    await f.c.confirm(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test.each(['before', 'after'])('a synchronous submit error %s the wallet request preserves certainty', async (when) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
+    vi.mocked(f.chain.send).mockImplementation((_p, _hex, _a, h) => { if (when === 'after') h.onWalletRequest!(); throw new Error('send failed'); });
+    await f.c.confirm(); expect(f.c.getSnapshot().record?.state).toBe(when === 'before' ? 'failed' : 'unknown'); f.c.stop();
+  });
+  test('outgoing tracking waits for source finality and the exact destination receipt', async () => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review(); await f.c.confirm();
+    const first = f.handlers(); first.onSentBlock!(12); first.onTxHash!(TX);
+    expect(f.c.getSnapshot().record?.firstBlock).toBe(12); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('source');
+    vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT }); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('delivery');
+    vi.mocked(f.evm.delivered).mockResolvedValue(true); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('delivered');
+    await f.c.review(); await f.c.confirm(); first.onSentBlock!(99); first.onTxHash!(TX); first.emit({ type: 'walletRejected' });
+    expect(f.c.getSnapshot().record?.firstBlock).toBe(10); expect(f.c.getSnapshot().record?.state).toBe('unknown');
+    f.handlers().onTxHash!(TX); vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed' }); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('failed'); f.c.stop();
+  });
+  test.each(['move.failed', 'move.rpc'])('polling failure %s preserves a recheckable record', async (error) => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    vi.mocked(f.evm.sent).mockRejectedValue(new Error(error)); await f.c.poll(); expect(f.c.getSnapshot().error).toBe(error);
+    expect(f.c.getSnapshot().record?.state).toBe(error === 'move.failed' ? 'failed' : 'source'); f.c.stop();
+  });
+  test('polling is deduplicated and a late delivery response after stop is ignored', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    let finish!: (value: string | null) => void; vi.mocked(f.evm.sent).mockImplementation(() => new Promise((r) => { finish = r; }));
+    const p = f.c.poll(); await f.c.poll(); f.c.stop(); finish(COMMITMENT); await p; expect(f.c.getSnapshot().record?.state).toBe('source'); await f.c.poll();
+  });
+  test('an invalid recovery hash is rejected, changes while sending are ignored and runtime changes close review', async () => {
+    const f = setup(); f.c.recoverHash(TX); f.c.setForm({ direction: 'out' }); await f.c.review(); f.f.upgrade(); expect(f.c.getSnapshot().review).toBeNull();
+    await f.c.review(); await f.c.confirm(); f.c.recoverHash('bad'); expect(f.c.getSnapshot().error).toBe('move.invalid');
+    f.c.setForm({ text: '2' }); expect(f.c.getSnapshot().form.text).toBe('1');
+    f.handlers().emit({ type: 'walletRejected' }); f.c.recoverHash(TX); expect(f.c.getSnapshot().record?.hash).toBeNull(); f.c.stop();
+  });
+  test('recovering an older unknown move updates that record without replacing the current transfer', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    const active = f.c.getSnapshot().record!;
+    const older = { ...active, id: 'older', hash: null, state: 'unknown' };
+    f.c.importHistory(JSON.stringify([older], (_, v) => typeof v === 'bigint' ? v.toString() : v));
+    f.c.recoverHash(TX, 'older'); await flush();
+    expect(f.c.getSnapshot().history.find((r) => r.id === 'older')?.hash).toBe(TX);
+    expect(f.c.getSnapshot().record?.id).toBe(active.id); expect(f.evm.send).toHaveBeenCalledOnce(); f.c.stop();
+  });
+  test('saved swap checkpoints need fresh verification and cannot continue under a different account', async () => {
+    const f = setup();
+    f.c.setForm({ direction: 'out' });
+    vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swapExactTokensForTokens', args: {} });
+    f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT', swapFirst: true });
+    f.c.observeSwap({ head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX, sentBlock: 10 }] } } } as SwapSnapshot);
+    const resumed = new MoveController(f.deps); resumed.start(); resumed.setAccount({ address: ALICE, signer: {} });
+    expect(resumed.getSnapshot().workspace.stage).toBe('localOut'); expect(resumed.getSnapshot().recovered).toBeNull();
+    const localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2000000n })); f.chain.localSwap = localSwap;
+    await resumed.checkPreviousSwap(); expect(resumed.getSnapshot().recovered).toBe(2000000n);
+    resumed.setAccount({ address: BOB, signer: {} }); expect(resumed.getSnapshot().recovered).toBeNull();
+    await resumed.checkPreviousSwap(); expect(localSwap).toHaveBeenCalledTimes(1);
+    resumed.setAccount({ address: ALICE, signer: {} });
+    let finish!: (r: { state: 'complete'; received: bigint }) => void;
+    localSwap.mockImplementation(() => new Promise((r) => { finish = r; }));
+    const pending = resumed.checkPreviousSwap(); resumed.setAccount({ address: BOB, signer: {} }); finish({ state: 'complete', received: 3n }); await pending;
+    expect(resumed.getSnapshot().recovered).toBeNull(); resumed.stop(); f.c.stop();
+  });
+  test('malformed persisted checkpoints never authorize a resumed swap', () => {
+    const f = setup();
+    for (const value of ['bad JSON', JSON.stringify({ network: 'wrong', checkpoint: {} }), JSON.stringify({ network: TESTNET.genesisHash, checkpoint: { hash: TX } })]) {
+      f.storage.setItem('polkapool:v1:polkadex-testnet:journey', value);
+      const c = new MoveController(f.deps); expect(c.getSnapshot().checkpoint).toBeNull(); expect(c.getSnapshot().workspace.stage).toBe('move');
+    }
+    f.c.stop();
+  });
+  test('history retains earlier moves, exports and imports them without sending or trusting saved delivery', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    vi.mocked(f.evm.sent).mockResolvedValue(COMMITMENT); vi.mocked(f.chain.delivered).mockResolvedValue(true);
+    await f.c.poll(); const first = f.c.getSnapshot().record!;
+    expect(first.state).toBe('delivered');
+    f.c.setForm({ text: '2' }); await f.c.review(); await f.c.confirm();
+    expect(f.c.getSnapshot().history.map((r) => r.id)).toEqual(['record2', 'record1']);
+    const text = f.c.exportHistory(); expect(JSON.parse(text)).toHaveLength(2);
+    const restored = setup(); const result = restored.c.importHistory(text);
+    expect(result).toMatchObject({ added: 2, rejected: 0 }); expect(restored.c.getSnapshot().history.every((r) => r.state === 'source')).toBe(true);
+    expect(restored.evm.send).not.toHaveBeenCalled(); expect(restored.chain.send).not.toHaveBeenCalled();
+    expect(restored.c.importHistory(text)).toMatchObject({ added: 0, rejected: 0 });
+    f.c.stop(); restored.c.stop();
+  });
+  test('malformed history is rejected field by field; old single-record storage migrates', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    const record = f.c.getSnapshot().record!; f.c.stop();
+    const legacy = memoryStorage(); legacy.setItem('polkapool:v1:polkadex-testnet:move', JSON.stringify(record, (_, v) => typeof v === 'bigint' ? v.toString() : v));
+    const c = new MoveController({ ...f.deps, storage: legacy }); expect(c.getSnapshot().history).toHaveLength(1);
+    expect(c.getSnapshot().record?.state).toBe('source');
+    for (const bad of [{ ...record, network: 'wrong' }, { ...record, route: null }, { ...record, amount: '-1' }, { ...record, state: 'invented' }, { ...record, evmTx: null }]) {
+      expect(c.importHistory(JSON.stringify([bad], (_, v) => typeof v === 'bigint' ? v.toString() : v)).rejected).toBe(1);
+    }
+    expect(c.importHistory('broken JSON').rejected).toBe(1);
+    expect(c.getSnapshot().history).toHaveLength(1);
+  });
+  test('rechecking an older move does not replace an active transfer', async () => {
+    const f = setup(); await f.c.connect(f.provider); await f.c.review(); await f.c.confirm();
+    vi.mocked(f.evm.sent).mockResolvedValue(COMMITMENT); vi.mocked(f.chain.delivered).mockResolvedValue(true); await f.c.poll();
+    f.c.setForm({ text: '2' }); await f.c.review(); await f.c.confirm(); const active = f.c.getSnapshot().record!.id;
+    await f.c.poll('record1'); expect(f.c.getSnapshot().record?.id).toBe(active); expect(f.c.pending()).toBe(true);
+    expect(f.evm.send).toHaveBeenCalledTimes(2); f.c.stop();
+  });
+  test.each(['in', 'out'] as const)('fresh status stops a %s transfer before requesting the wallet', async (direction) => {
+    const refresh = vi.fn(async () => false), f = setup(memoryStorage(), refresh);
+    await f.c.connect(f.provider); f.c.setForm({ direction }); await f.c.review(); expect(f.c.getSnapshot().review).not.toBeNull();
+    await f.c.confirm(); expect(refresh).toHaveBeenCalledOnce(); expect(f.evm.send).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
   test('outbound review uses the exact asset and fees; double clicks never send twice', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
     const r = f.c.getSnapshot().review!;
@@ -75,6 +300,7 @@ describe('move review, submission and resume', () => {
     vi.mocked(f.evm.quote).mockResolvedValue({ ...f.q, approval: { ...f.q.send, data: '0xccdd' } });
     await f.c.review(); await f.c.confirm();
     expect(f.c.getSnapshot().record?.approval).toBe(true); expect(f.evm.send).toHaveBeenCalledTimes(1);
+    await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('source');
     vi.mocked(f.evm.receipt).mockResolvedValue({ status: '0x1' }); await f.c.poll();
     expect(f.c.getSnapshot().record?.state).toBe('approved'); expect(f.evm.send).toHaveBeenCalledTimes(1);
     vi.mocked(f.evm.quote).mockResolvedValue(f.q); await f.c.review();

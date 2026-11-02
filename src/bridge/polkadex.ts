@@ -3,7 +3,8 @@ import type { AssetKey } from '../config/networks.ts';
 import type { SendHandlers } from '../chain/swapSession.ts';
 import type { SubmitHandle } from '../chain/submit.ts';
 import { submit } from '../chain/submit.ts';
-import { apiBlockSource } from '../chain/verifyTx.ts';
+import { apiBlockSource, verifyByHash } from '../chain/verifyTx.ts';
+import { swapResult } from '../core/swap/review.ts';
 import { outcomeFromEvents, type EventRecordLike } from '../chain/events.ts';
 import { asciiHex, address } from './abi.ts';
 
@@ -22,6 +23,7 @@ export interface BridgeChain {
   send(plan: MovePlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
   head(): Promise<number>;
   source(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<{ state: 'pending' | 'failed' | 'sent'; commitment?: string }>;
+  localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>;
   delivered(commitment: string): Promise<boolean>;
 }
 export function tokenSent(events: readonly EventRecordLike[]): string | null {
@@ -93,6 +95,22 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       });
     },
     async head() { return Number((await api().rpc.chain.getHeader()).number.toString()); },
+    async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
+      const a = api(), src = apiBlockSource(a);
+      const found = await verifyByHash(src, hash, firstBlock, net.limits.mortalityBlocks, a.registry);
+      if (!found.found || !found.finalized) return { state: 'pending' };
+      const txs = (await a.rpc.chain.getBlock(found.blockHash)).block.extrinsics;
+      const index = txs.findIndex((tx: any) => String(tx.hash.toHex()).toLowerCase() === hash.toLowerCase());
+      const tx = txs[index];
+      if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
+      if (found.outcome.ok === false) return { state: 'failed' };
+      if (found.outcome.ok !== true) return { state: 'pending' };
+      const swaps = (await src.events(found.blockHash)).filter((e) => e.index === index && e.record.event.section === 'assetConversion' && e.record.event.method === 'SwapExecuted');
+      if (swaps.length !== 1 || String(swaps[0]!.record.event.data[0]) !== sender || String(swaps[0]!.record.event.data[1]) !== sender) throw new Error('move.changed');
+      const result = swapResult({ requested: { from: net.assets[from]!.kind, to: net.assets[to]!.kind }, executed: found.swap });
+      if (result.kind !== 'amounts' || result.received <= 0n) throw new Error('move.changed');
+      return { state: 'complete', received: result.received };
+    },
     async source(hash, firstBlock, expectedCall, sender) {
       const a = api(), src = apiBlockSource(a), final = await src.finalizedNumber();
       let complete = true;

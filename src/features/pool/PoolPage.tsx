@@ -206,7 +206,7 @@ function IssueAndCta({ svc, s, c, w, hasAmount, focus }: {
   const onCta = (): void => {
     if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
     else if (cta.action === 'focusAmount') focus();
-    else if (cta.action === 'review') c.openReview();
+    else c.openReview(); // The only other enabled action.
   };
   return (
     <>

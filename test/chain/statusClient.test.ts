@@ -1,0 +1,135 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { StatusClient, STATUS_REFRESH_MS, fetchStatusFile, type StatusClientDeps } from '../../src/chain/statusClient.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts';
+import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
+
+const NOW = 1_800_000_000, SIG = `0x${'ab'.repeat(64)}`;
+const keyHex = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
+const keys = [keyHex(1), keyHex(2), keyHex(3)] as const;
+const key = 'polkapool:v1:polkadex-testnet:signedStatus';
+const file = (p: Partial<StatusBody> = {}): StatusFile => ({ body: JSON.stringify({ v: 1, network: TESTNET.id,
+  seq: 5, issuedAt: NOW - 1, expiresAt: NOW + 3600, mode: 'normal', off: [], messageKey: null, ...p }),
+  sigs: keys.slice(0, 2).map((key) => ({ key, sig: SIG })) });
+const clients: StatusClient[] = [];
+afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+function setup() {
+  const timers = manualTimers(), storage = memoryStorage(); let now = NOW * 1000;
+  const load = vi.fn<StatusClientDeps['load']>(async () => file());
+  const verifier = vi.fn(async () => (_m: Uint8Array, sig: string) => sig === SIG);
+  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } }, appCommit: 'abc1234deadbeef',
+    load, verifier, storage, now: () => now, ...timers };
+  const c = new StatusClient(deps); clients.push(c);
+  return { c, deps, load, verifier, storage, timers, clock: (v: number) => { now = v; } };
+}
+test('starts closed, verifies the fetched file, publishes status and caches only authenticated data', async () => {
+  const f = setup(), listener = vi.fn(), off = f.c.subscribe(listener);
+  expect(f.c.allows('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'notYetRead' });
+  f.c.start(); f.c.start(); await f.c.refresh();
+  expect(f.load).toHaveBeenCalledTimes(1); expect(f.load).toHaveBeenCalledWith(TESTNET.status.url, expect.any(AbortSignal));
+  expect(f.c.allows('swap')).toBe(true); expect(JSON.parse(f.storage.getItem(key)!)).toEqual(file());
+  expect(listener).toHaveBeenCalled(); off(); listener.mockClear(); await f.c.refresh(); expect(listener).not.toHaveBeenCalled();
+});
+test('no configured keys never fetches or silently enables production', async () => {
+  const f = setup(); const c = new StatusClient({ ...f.deps, net: TESTNET }); clients.push(c);
+  vi.stubEnv('DEV', false); c.start(); await c.refresh(); expect(c.allows('swap')).toBe(false);
+  expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'noKeys' }); expect(f.load).not.toHaveBeenCalled();
+  vi.stubEnv('DEV', true); vi.spyOn(console, 'warn').mockImplementation(() => {}); expect(await c.ensure('swap')).toBe(true);
+});
+test('each ensure rereads status; a newly signed halt stops the next approval', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); expect(await f.c.ensure('swap')).toBe(false);
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { mode: 'halt' } });
+});
+test('maintenance disables only listed operations; an unknown message is rejected', async () => {
+  const f = setup(); f.load.mockResolvedValue(file({ off: ['moveIn'], mode: 'maintenance', messageKey: 'status.message.maintenance' }));
+  f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true); expect(f.c.allows('moveIn')).toBe(false);
+  f.load.mockResolvedValue(file({ seq: 6, messageKey: 'status.message.unknown' })); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'schema' });
+});
+test.each([
+  ['expired', { expiresAt: NOW }], ['future', { issuedAt: NOW + 10 }],
+  ['network', { network: 'polkadex' }], ['updateRequired', { minCommit: 'bbbbbbb' }],
+] as const)('%s status refuses a new operation', async (reason, body) => {
+  const f = setup(); f.load.mockResolvedValue(file(body)); f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason }); expect(f.c.allows('moveOut')).toBe(false);
+});
+test('a matching commit constraint permits the app and an overlong network validity does not', async () => {
+  const f = setup(); f.load.mockResolvedValue(file({ minCommit: 'abc1234' })); f.c.start(); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true);
+  const c = new StatusClient({ ...f.deps, net: { ...f.deps.net, status: { ...f.deps.net.status, maxValiditySeconds: 100 } } });
+  clients.push(c); c.start(); await c.refresh(); expect(c.allows('swap')).toBe(false);
+});
+test('an expired signed cache still sets the rollback floor; lower and conflicting same-sequence files are refused', async () => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(file({ seq: 10, issuedAt: NOW - 100, expiresAt: NOW - 1 })));
+  f.c.start(); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  f.load.mockResolvedValue(file({ seq: 10 })); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  f.load.mockResolvedValue(file({ seq: 11 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
+test('a newer signed cache from another tab is observed before every refresh', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh();
+  f.storage.setItem(key, JSON.stringify(file({ seq: 8, mode: 'halt' })));
+  await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+test('another tab cannot replace a signed halt with different content at the same sequence', async () => {
+  const f = setup(); f.load.mockResolvedValue(file({ mode: 'halt' })); f.c.start(); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(false);
+  f.storage.setItem(key, JSON.stringify(file())); f.load.mockResolvedValue(file()); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+test.each(['broken json', '{}', 'x'.repeat(32769), JSON.stringify({ ...file({ seq: 100 }), sigs: [] })])('untrusted cache cannot authorize or impose an unsigned sequence floor', async (raw) => {
+  const f = setup(); f.storage.setItem(key, raw); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
+test('storage failures keep the rollback floor in memory', async () => {
+  const f = setup(); vi.spyOn(f.storage, 'getItem').mockImplementation(() => { throw new Error('private mode'); });
+  vi.spyOn(f.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  f.load.mockResolvedValue(file({ seq: 4 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(false);
+});
+test('null storage is supported; a bad signature, fetch failure or unavailable crypto closes the gate', async () => {
+  const f = setup(), c = new StatusClient({ ...f.deps, storage: null }); clients.push(c);
+  c.start(); await c.refresh(); expect(c.allows('swap')).toBe(true);
+  f.load.mockResolvedValue({ ...file({ seq: 6 }), sigs: [] }); await c.refresh(); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'sig' });
+  f.load.mockRejectedValue(new Error('offline')); await c.refresh(); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
+  f.verifier.mockRejectedValue(new Error('crypto')); await c.refresh(); expect(c.allows('swap')).toBe(false);
+});
+test('stale reads, expiry and a backwards clock stop authorization; the timer refreshes', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh();
+  f.clock(NOW * 1000 - 1); expect(f.c.allows('swap')).toBe(false);
+  f.clock(NOW * 1000 + STATUS_REFRESH_MS); expect(f.c.allows('swap')).toBe(false);
+  f.timers.runAll(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  f.load.mockResolvedValue(file({ seq: 6, expiresAt: NOW + 31 })); await f.c.refresh();
+  f.clock((NOW + 31) * 1000); expect(f.c.allows('swap')).toBe(false); f.timers.runAll(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'expired' });
+});
+test('concurrent refreshes share a request; stop aborts it and a late response cannot overwrite a restarted client', async () => {
+  const f = setup(); let release!: (v: unknown) => void;
+  f.load.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  f.c.start(); await flush(); const pending = f.c.refresh(); expect(f.load).toHaveBeenCalledTimes(1);
+  const signal = vi.mocked(f.load).mock.calls[0]![1];
+  f.c.stop(); expect(signal.aborted).toBe(true); expect(f.c.allows('swap')).toBe(false); await f.c.refresh();
+  f.c.start(); await f.c.refresh(); release(file({ seq: 100, mode: 'halt' })); await pending;
+  expect(f.c.allows('swap')).toBe(true); expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5 } });
+});
+test('stopping while the verifier loads does not start a fetch', async () => {
+  const f = setup(); let release!: () => void;
+  f.verifier.mockImplementation(async () => { await new Promise<void>((r) => { release = r; }); return () => true; });
+  f.c.start(); const pending = f.c.refresh(); f.c.stop(); release(); await pending;
+  expect(f.load).not.toHaveBeenCalled();
+});
+test('a rejected request after stopping cannot replace the last verified status', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh();
+  const before = f.c.getSnapshot(); let reject!: (e: Error) => void;
+  f.load.mockImplementationOnce(() => new Promise((_, r) => { reject = r; }));
+  const pending = f.c.refresh(); await flush(); f.c.stop(); reject(new Error('aborted')); await pending;
+  expect(f.c.getSnapshot()).toBe(before); expect(f.c.allows('swap')).toBe(false);
+});
+test('the HTTP adapter requires success, bounded JSON, no credentials, no redirects and a cancellation signal', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(file()))); vi.stubGlobal('fetch', fetcher);
+  const signal = new AbortController().signal;
+  expect(await fetchStatusFile(TESTNET.status.url, signal)).toEqual(file());
+  expect(fetcher).toHaveBeenCalledWith(TESTNET.status.url, expect.objectContaining({ cache: 'no-store', credentials: 'omit', redirect: 'error', signal: expect.any(AbortSignal) }));
+  fetcher.mockResolvedValue(new Response('', { status: 503 })); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow();
+  fetcher.mockResolvedValue(new Response('x'.repeat(32769))); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow('too large');
+  fetcher.mockResolvedValue(new Response('not JSON')); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow();
+});
