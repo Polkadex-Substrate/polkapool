@@ -63,9 +63,45 @@ export interface PolkadexClient {
 // The socket-open budget alone is not enough for the complete API startup.
 export const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 export const DEFAULT_SOCKET_TIMEOUT_MS = 8000;
-// WsProvider otherwise waits 60 seconds per request. That would prevent
-// ApiPromise's state_getMetadata fallback from running before startup ends.
-export const DEFAULT_RPC_TIMEOUT_MS = 10_000;
+// The live provider keeps the library's own per-request timeout (60 s): a
+// shorter one would also cut author_submitAndWatchExtrinsic, and a slow
+// submit would then look like a rejection although the transaction may have
+// been broadcast. Only the startup metadata step gets its own, shorter timer,
+// so ApiPromise's state_getMetadata fallback still runs before startup ends.
+export const METADATA_STEP_TIMEOUT_MS = 10_000;
+const METADATA_STEP_CALLS: readonly string[] = ['Metadata_metadata_versions', 'Metadata_metadata_at_version'];
+
+/** The slice of WsProvider.send that boundStartupMetadata wraps. */
+export interface SendingProvider {
+  send?(method: string, params: unknown[], isCacheable?: boolean, subscription?: unknown): Promise<unknown>;
+}
+
+/**
+ * Until the returned release() is called, a versioned metadata runtime call
+ * (state_call Metadata_metadata_versions or Metadata_metadata_at_version)
+ * fails after `ms` if the node has not answered, which makes ApiPromise fall
+ * back to state_getMetadata. Every other request, and every request after
+ * release(), goes to the provider untouched with its own timeout.
+ */
+export function boundStartupMetadata(provider: SendingProvider, ms: number, timers: OpenTimers = NATIVE_TIMERS): () => void {
+  const original = provider.send;
+  if (typeof original !== 'function') return () => {};
+  const { setTimeout: later, clearTimeout: cancel } = timers;
+  let released = false;
+  const bounded = function (this: unknown, method: string, params: unknown[], isCacheable?: boolean, subscription?: unknown): Promise<unknown> {
+    const p = original.call(provider, method, params, isCacheable, subscription);
+    if (released || method !== 'state_call' || !METADATA_STEP_CALLS.includes(String(params?.[0]))) return p;
+    return new Promise((resolve, reject) => {
+      const h = later(() => reject(new Error(`${String(params[0])} did not answer within ${ms} ms`)), ms);
+      p.then((v) => { cancel(h); resolve(v); }, (e: unknown) => { cancel(h); reject(e); });
+    });
+  };
+  provider.send = bounded;
+  return () => {
+    released = true;
+    if (provider.send === bounded) provider.send = original;
+  };
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, deps: Pick<ClientDeps, 'setTimeout' | 'clearTimeout'>): Promise<T | 'timeout'> {
   const { setTimeout: later, clearTimeout: cancel } = deps;
@@ -308,7 +344,9 @@ export async function defaultCreateApi(url: string, opts: CreateApiOptions = {})
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
   // autoConnect 0: this module's failover loop owns rotation, so the library
   // must not dial or redial on its own. openProvider dials explicitly.
-  const provider = new WsProvider(url, 0, {}, DEFAULT_RPC_TIMEOUT_MS);
+  // No timeout argument: the library default applies to every live request.
+  const provider = new WsProvider(url, 0);
+  const releaseMetadataBound = boundStartupMetadata(provider as unknown as SendingProvider, METADATA_STEP_TIMEOUT_MS);
   try {
     await openProvider(provider, opts.timeoutMs ?? DEFAULT_SOCKET_TIMEOUT_MS);
     // The cast only bridges a library typing quirk under exactOptionalPropertyTypes.
@@ -327,5 +365,7 @@ export async function defaultCreateApi(url: string, opts: CreateApiOptions = {})
   } catch (e) {
     try { await provider.disconnect(); } catch { /* ignore */ }
     throw e;
+  } finally {
+    releaseMetadataBound();
   }
 }

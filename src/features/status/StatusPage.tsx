@@ -27,7 +27,13 @@ export function StatusPage({ net, build }: { net: Readonly<PolkadexNetworkConfig
         {svc?.connectionError && (
           <div className="status-row">
             <dt>{t('status.row.lastError')}</dt>
-            <dd>{svc.connectionError}</dd>
+            <dd>
+              <p className="status-error">{t(svc.connectionError.key)}</p>
+              <details className="details tech">
+                <summary>{t('status.error.details')}</summary>
+                <pre className="call">{svc.connectionError.detail}</pre>
+              </details>
+            </dd>
           </div>
         )}
         <div className="status-row">

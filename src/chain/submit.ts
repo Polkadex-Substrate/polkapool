@@ -9,7 +9,7 @@
 // - Natives (timers, head subscriptions) are injected and called unbound.
 
 import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
-import { classifyPoolRejection, isWalletRejection } from '../core/errors/polkadexErrors.ts';
+import { classifyPoolRejection, isTransportFailure, isWalletRejection } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
 
@@ -78,17 +78,28 @@ export function eventsForResult(r: ResultLike, registry: unknown): TxEvent[] {
   return [];
 }
 
-/** Maps a throw from signAndSend (wallet or RPC) to a lifecycle event. */
-export function eventForThrow(err: unknown): TxEvent {
+/**
+ * Maps a throw from signAndSend (wallet or RPC) to a lifecycle event.
+ * `signed`: the transaction carried a signature when the throw happened, so it
+ * may have reached the node. A transport failure then means "unknown", never
+ * a rejection.
+ */
+export function eventForThrow(err: unknown, signed = false): TxEvent {
   const msg = err instanceof Error ? err.message : String(err);
   if (isWalletRejection(msg)) return { type: 'walletRejected' };
+  if (signed && isTransportFailure(msg)) return { type: 'sendUnknown' };
   return { type: 'thrown', failure: { code: `pool.${classifyPoolRejection(msg)}` } };
 }
 
 export interface SubmitHandle { cancelWatch(): void; done: Promise<void> }
 
 export function submit(
-  tx: { signAndSend(address: string, options: Record<string, unknown>, cb: (r: ResultLike) => void): Promise<() => void> },
+  tx: {
+    signAndSend(address: string, options: Record<string, unknown>, cb: (r: ResultLike) => void): Promise<() => void>;
+    /** polkadot.js signs the extrinsic in place before submitting it. */
+    readonly isSigned?: boolean;
+    readonly hash?: { toHex(): string };
+  },
   account: { address: string; signer: unknown },
   registry: unknown,
   o: SubmitOptions,
@@ -145,7 +156,17 @@ export function submit(
         });
       }
     } catch (err) {
-      if (!finished) { emit(eventForThrow(err)); stop(); }
+      if (!finished) {
+        const signed = tx.isSigned === true;
+        const event = eventForThrow(err, signed);
+        // The hash the library would have reported, so Activity and the
+        // by-hash check can find the transaction if it did go out.
+        if (event.type === 'sendUnknown' && !hashReported && onTxHash && tx.hash) {
+          try { onTxHash(tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
+        }
+        emit(event);
+        stop();
+      }
     }
   })();
   return { cancelWatch: stop, done };

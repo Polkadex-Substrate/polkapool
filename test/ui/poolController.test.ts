@@ -474,6 +474,20 @@ describe('settled by hash when the events could not be read', () => {
     await flush();
     expect(s.ctl.getSnapshot().tx?.state).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown' });
   });
+  test('send outcome unknown after a transport failure: checked on the network by hash', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    let calls = 0;
+    s.f.session.verify = async () => { calls++; return null as never; };
+    const h = s.f.sent[0]!.h;
+    h.onSentBlock?.(10);
+    h.onTxHash?.(TX_HASH);
+    h.emit({ type: 'sendUnknown' });
+    await flush();
+    expect(calls).toBe(1);
+    expect(s.ctl.getSnapshot().tx?.state).toMatchObject({ name: 'unconfirmed', note: 'sendUnknown' });
+  });
 });
 
 describe('settings, Max and the rest', () => {
