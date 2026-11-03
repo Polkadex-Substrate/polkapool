@@ -241,3 +241,40 @@ describe('capabilities (FR-G3)', () => {
     expect([...s.txSections, ...s.querySections, ...s.runtimeApis]).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('startup metadata bound (live requests keep the library timeout)', () => {
+  test('only versioned metadata calls are cut short, only until release, and their timers are cleared', async () => {
+    const { boundStartupMetadata } = await import('../../src/chain/client.ts');
+    const pending: Array<{ method: string; params: unknown[]; resolve: (v: unknown) => void }> = [];
+    const provider = {
+      send(method: string, params: unknown[]): Promise<unknown> {
+        return new Promise((resolve) => { pending.push({ method, params, resolve }); });
+      },
+    };
+    const originalSend = provider.send;
+    const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+    const release = boundStartupMetadata(provider, 10_000, {
+      setTimeout: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+      clearTimeout: (h) => { (h as { cleared: boolean }).cleared = true; },
+    });
+    const versioned = provider.send('state_call', ['Metadata_metadata_at_version', '0x10000000']).then(() => 'ok', (e: Error) => e.message);
+    const submitted = provider.send('author_submitAndWatchExtrinsic', ['0x00']);
+    const otherCall = provider.send('state_call', ['AssetConversionApi_quote_price_exact_tokens_for_tokens', '0x']);
+    expect(timers.map((t) => t.ms)).toEqual([10_000]);
+    timers[0]!.fn();
+    expect(await versioned).toMatch(/did not answer within 10000 ms/);
+    const answered = provider.send('state_call', ['Metadata_metadata_versions', '0x']);
+    pending.at(-1)!.resolve('0x04');
+    expect(await answered).toBe('0x04');
+    expect(timers[1]!.cleared).toBe(true);
+    release();
+    expect(provider.send).toBe(originalSend);
+    void provider.send('state_call', ['Metadata_metadata_at_version', '0x10000000']);
+    expect(timers).toHaveLength(2);
+    void submitted; void otherCall;
+  });
+  test('a provider without send is left alone', async () => {
+    const { boundStartupMetadata } = await import('../../src/chain/client.ts');
+    expect(() => boundStartupMetadata({}, 10)()).not.toThrow();
+  });
+});

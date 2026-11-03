@@ -185,5 +185,36 @@ describe('events (explorer tx-status rules)', () => {
     expect(eventsForResult({ status: status('Unknown'), events: [] }, registry)).toEqual([]);
     expect(eventForThrow('Rejected by user')).toEqual({ type: 'walletRejected' });
     expect(eventForThrow(new Error('Transaction has a bad signature'))).toEqual({ type: 'thrown', failure: { code: 'pool.BadProof' } });
+    // A transport timeout after signing is unknown; before signing nothing went out.
+    expect(eventForThrow(new Error('No response received from RPC endpoint in 60s'), true)).toEqual({ type: 'sendUnknown' });
+    expect(eventForThrow(new Error('No response received from RPC endpoint in 60s'), false)).toEqual({ type: 'thrown', failure: { code: 'pool.Other' } });
+    // A node refusal stays a refusal even when the transaction was signed.
+    expect(eventForThrow(new Error('1010: Invalid Transaction: Inability to pay some fees'), true)).toEqual({ type: 'thrown', failure: { code: 'pool.Payment' } });
+  });
+});
+
+describe('a signed transaction whose submit gets no answer', () => {
+  const HASH = `0x${'cd'.repeat(32)}`;
+  const noAnswer = (signed: boolean) => ({
+    isSigned: signed,
+    hash: { toHex: () => HASH },
+    async signAndSend(): Promise<() => void> { throw new Error('No response received from RPC endpoint in 60s'); },
+  });
+  test('reports the hash, then sendUnknown: unconfirmed, never "not accepted, nothing spent"', async () => {
+    const events: TxEvent[] = [];
+    const hashes: string[] = [];
+    const h = submit(noAnswer(true), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), { onTxHash: (x) => hashes.push(x) });
+    await h.done;
+    expect(hashes).toEqual([HASH]);
+    expect(events.map((e) => e.type)).toEqual(['openWallet', 'sendUnknown']);
+    expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+  });
+  test('before the signature exists the same timeout is a plain failure with no hash', async () => {
+    const events: TxEvent[] = [];
+    const hashes: string[] = [];
+    const h = submit(noAnswer(false), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), { onTxHash: (x) => hashes.push(x) });
+    await h.done;
+    expect(hashes).toEqual([]);
+    expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'pool.Other' } });
   });
 });

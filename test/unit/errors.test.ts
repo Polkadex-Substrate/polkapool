@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { Metadata, TypeRegistry } from '@polkadot/types';
 import {
   COMPLETE_SECTIONS, DROPPED, REPLACED, WALLET_REJECTED, allErrorCopyKeys, classifyPoolRejection, hasExplicitEntry,
-  isWalletRejection, mapDispatchError, mapFailureCode, mapPoolRejection,
+  isTransportFailure, isWalletRejection, mapDispatchError, SEND_UNKNOWN, mapFailureCode, mapPoolRejection,
 } from '../../src/core/errors/polkadexErrors.ts';
 import { COPY, hasCopy } from '../../src/copy/en.ts';
 
@@ -124,5 +124,29 @@ describe('nullish inputs and odd codes', () => {
     expect(classifyPoolRejection(undefined as unknown as string)).toBe('Other');
     expect(isWalletRejection(undefined as unknown as string)).toBe(false);
     expect(mapFailureCode('.x').main).toBe('err.unexpected.main');
+  });
+});
+
+describe('transport failures are not rejections', () => {
+  test('the library timeout and socket losses are transport failures', () => {
+    for (const m of ['No response received from RPC endpoint in 60s', 'No response received from RPC endpoint in 10s',
+      'disconnected from wss://testnet.polkadex.ee: 1006:: Abnormal Closure', 'WebSocket is not connected', 'Metadata_metadata_at_version did not answer within 10000 ms']) {
+      expect(isTransportFailure(m)).toBe(true);
+    }
+  });
+  test('node refusals are not transport failures', () => {
+    for (const m of ['1010: Invalid Transaction: Inability to pay some fees', 'Transaction has a bad signature', '1014: Priority is too low', 'Rejected by user']) {
+      expect(isTransportFailure(m)).toBe(false);
+    }
+    expect(isTransportFailure(undefined as unknown as string)).toBe(false);
+  });
+  test('the unknown outcome never says nothing was spent, and its copy exists', () => {
+    expect(SEND_UNKNOWN.spent).toBe('unknown');
+    expect(hasCopy(SEND_UNKNOWN.main)).toBe(true);
+    expect(hasCopy(SEND_UNKNOWN.second!)).toBe(true);
+    const copy = COPY as Readonly<Record<string, string>>;
+    expect(copy[SEND_UNKNOWN.main]).toMatch(/may still go through/);
+    expect(copy[SEND_UNKNOWN.second!]).toMatch(/Activity/);
+    expect(allErrorCopyKeys()).toContain('tx.sendUnknown');
   });
 });

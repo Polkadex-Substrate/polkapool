@@ -656,3 +656,6 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 @media (prefers-reduced-motion: reduce) and (min-width: 700px) {
   .swap-workspace .flip:hover { transform: rotate(-90deg); }
 }
+
+.status-error { margin: 0; }
+.status-row details.tech { margin-top: 4px; }

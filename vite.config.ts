@@ -53,7 +53,9 @@ function staticHead(net: Readonly<PolkadexNetworkConfig>): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, import.meta.dirname, 'VITE_POLKADEX_RPC_URL');
   const rpc = process.env.VITE_POLKADEX_RPC_URL ?? env.VITE_POLKADEX_RPC_URL ?? null;
+  // Throws for a mainnet build with the override set (testnet only).
   const net = withRpcOverride(getNetwork(networkId), rpc);
+  if (rpc?.trim()) process.stdout.write(`[polkapool] ${networkId}: RPC override VITE_POLKADEX_RPC_URL=${rpc.trim()}\n`);
   return {
   base: './',
   plugins: [react(), staticHead(net)],

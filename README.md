@@ -51,6 +51,8 @@ server after edits; production builds need rebuilding. This value is bundled
 into the app and its Content Security Policy, so use a public `wss://` URL
 without credentials or API keys. The endpoint must serve the configured
 testnet genesis; the override does not change chain identity or asset IDs.
+The override is for testnet only: a build prints the override it uses, and a
+mainnet build (`NETWORK=polkadex`) with it set fails instead of honouring it.
 The Status page shows the configured address even while offline.
 
 `npm run diagnose` checks DNS, the websocket, runtime metadata, genesis and

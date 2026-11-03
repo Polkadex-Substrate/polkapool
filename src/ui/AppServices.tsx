@@ -18,6 +18,7 @@ import type { StorageLike as ActivityStorage } from '../core/activity/activity.t
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { AppServiceFactories } from './factories.ts';
 import { t } from '../copy/en.ts';
+import { connectionErrorView, type ConnectionErrorView } from '../core/status/connectionError.ts';
 
 export type { AppServiceFactories };
 
@@ -29,7 +30,8 @@ export interface AppServicesValue {
   approvalsAllowed: boolean;
   appCommit: string;
   conn: ConnState;
-  connectionError: string | null;
+  /** The last failed connection: plain copy key plus the technical detail. */
+  connectionError: ConnectionErrorView | null;
   session: ChainSession | null;
   hash: Blake2b512 | null;
   wallet: WalletController | null;
@@ -61,7 +63,7 @@ export function AppServicesProvider(props: {
   const activity = useMemo(() => new ActivityStore(factories.storage, net.id), [factories, net.id]);
   const [session, setSession] = useState<ChainSession | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<ConnectionErrorView | null>(null);
   const [hash, setHash] = useState<Blake2b512 | null>(null);
   const [wallet, setWallet] = useState<WalletController | null>(null);
 
@@ -86,7 +88,8 @@ export function AppServicesProvider(props: {
         setSession(s);
       }, (e: unknown) => {
         if (cancelled) return;
-        setConnectionError(e instanceof Error ? e.message : t('conn.failureUnknown'));
+        const view = connectionErrorView(e);
+        setConnectionError(view.detail ? view : { ...view, detail: t('conn.failureUnknown') });
         const wrong = !!e && typeof e === 'object' && 'attempts' in e && Array.isArray((e as { attempts: unknown[] }).attempts)
           && (e as { attempts: Array<{ result: string }> }).attempts.length > 0
           && (e as { attempts: Array<{ result: string }> }).attempts.every((a) => a.result === 'wrong-network');

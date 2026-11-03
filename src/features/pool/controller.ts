@@ -527,7 +527,7 @@ export class PoolController {
         if (at) void this.readAfter(id, at);
         if (this.head) void this.refreshAtHead(this.head);
       }
-      if (this.tx.state.name === 'unconfirmed' && this.tx.state.note === 'outcomeUnknown') void this.settleByHash(id, update, requested, withResult);
+      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update, requested, withResult);
     };
     try {
       this.d.session.send(p, r.call.callHex, account, {
