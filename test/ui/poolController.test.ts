@@ -5,7 +5,7 @@
 // lifecycle, results from LiquidityAdded / LiquidityRemoved, the position
 // after, and the Activity record.
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { PoolController } from '../../src/features/pool/controller.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
@@ -23,7 +23,7 @@ const c = (v: unknown) => ({ toString: () => String(v) });
 const POOL_ID = ['Native', { WithId: '777001' }];
 const BLOCK = `0x${'11'.repeat(32)}`;
 
-function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; net?: typeof TESTNET } = {}) {
+function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; net?: typeof TESTNET; refreshStatus?: () => Promise<boolean> } = {}) {
   const f = fakeSession(o);
   const timers = manualTimers();
   const clock = { t: 1_000 };
@@ -33,6 +33,7 @@ function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storag
   let n = 0;
   const ctl = new PoolController({
     session: f.session, net: o.net ?? TESTNET, configOk: true, approvalsAllowed: true, statusAllowsAdd: () => status, activity,
+    ...(o.refreshStatus ? { refreshStatus: o.refreshStatus } : {}),
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
   });
   ctl.start();
@@ -59,7 +60,48 @@ let s: Awaited<ReturnType<typeof connected>> | null = null;
 beforeEach(() => { s = null; });
 afterEach(() => { s?.ctl.stop(); });
 
+test.each(['halt', 'unreachable'])('fresh %s status stops a pool deposit', async (mode) => {
+  const refreshStatus = vi.fn(async () => { if (mode === 'unreachable') throw new Error('offline'); return false; });
+  s = await readyAdd({ refreshStatus }); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+  await s.ctl.confirm(); expect(refreshStatus).toHaveBeenCalledOnce(); expect(s.f.sent).toHaveLength(0);
+});
+test('cancellation during the status fetch does not send a pool deposit', async () => {
+  let release!: (v: boolean) => void;
+  const refreshStatus = vi.fn(() => new Promise<boolean>((r) => { release = r; }));
+  s = await readyAdd({ refreshStatus }); s.ctl.openReview(); const pending = s.ctl.confirm(); await flush();
+  expect(refreshStatus).toHaveBeenCalledOnce(); s.ctl.cancelReview(); release(true); await pending; expect(s.f.sent).toHaveLength(0);
+  refreshStatus.mockResolvedValue(true); s.ctl.openReview(); await s.ctl.confirm(); expect(s.f.sent).toHaveLength(1);
+});
+test.each(['account', 'halt', 'stop'])('pool last wallet guard refuses a %s change', async (change) => {
+  s = await readyAdd(); s.ctl.openReview(); await s.ctl.confirm();
+  const guard = s.f.sent[0]!.h.beforeWallet; expect(guard).toBeTypeOf('function'); expect(() => guard!()).not.toThrow();
+  if (change === 'account') s.ctl.setAccount({ address: BOB, signer: {} });
+  if (change === 'halt') s.setStatus(false);
+  if (change === 'stop') s.ctl.stop();
+  expect(() => guard!()).toThrow();
+});
+
 describe('the pool read', () => {
+  test('a missing USDT configuration, failed cross-check and failed reads remain unavailable', async () => {
+    s = setup({ net: { ...TESTNET, assets: { ...TESTNET.assets, USDT: null } } }); s.ctl.setAddText('USDT', '1');
+    vi.spyOn(s.f.session, 'poolState').mockRejectedValue(new Error('offline')); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline'));
+    vi.spyOn(s.f.session, 'crossCheck').mockRejectedValue(new Error('offline')); vi.spyOn(s.f.session, 'selfCheck').mockRejectedValue(new Error('offline'));
+    s.ctl.setAccount({ address: ALICE, signer: {} }); s.f.emitHead(10); s.f.upgrade(); await flush();
+    expect(s.ctl.getSnapshot()).toMatchObject({ pool: 'unknown', balances: null, crossCheck: null, selfCheckProblems: ['self-check could not be read'] });
+  });
+  test('a late fee estimate and cross-check after stop do not change known values', async () => {
+    s = await connected(); let fee!: (v: bigint) => void, cross!: () => void;
+    vi.spyOn(s.f.session, 'estimateFee').mockImplementation(() => new Promise((r) => { fee = r; }));
+    const original = s.f.session.crossCheck; vi.spyOn(s.f.session, 'crossCheck').mockImplementation(async () => { await new Promise<void>((r) => { cross = r; }); return original(); });
+    s.clock.t = 100000; s.f.emitHead(11); s.ctl.setAddText('PDEX', '10'); await flush(); s.ctl.stop(); fee(1n); cross(); await flush();
+    expect(s.ctl.getSnapshot().fee).toBeNull();
+  });
+  test('an absent independent reserve reference can be reviewed with a missing holding as zero', async () => {
+    s = await connected(); s.f.setCrossCheck({ reference: null }); s.clock.t = 100000;
+    const original = s.f.session.poolState; vi.spyOn(s.f.session, 'poolState').mockImplementation(async (...args) => ({ ...await original(...args), held: null }));
+    s.f.emitHead(11); await flush(); s.ctl.setAddText('PDEX', '10'); await flush(); s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review?.held).toBe(0n); expect(s.ctl.getSnapshot().review?.singleSource).toBe(true);
+  });
   test('nothing is known until the first head; then reserves, supply, position at that head', async () => {
     s = setup();
     let snap = s.ctl.getSnapshot();
@@ -432,6 +474,20 @@ describe('settled by hash when the events could not be read', () => {
     await flush();
     expect(s.ctl.getSnapshot().tx?.state).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown' });
   });
+  test('send outcome unknown after a transport failure: checked on the network by hash', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    let calls = 0;
+    s.f.session.verify = async () => { calls++; return null as never; };
+    const h = s.f.sent[0]!.h;
+    h.onSentBlock?.(10);
+    h.onTxHash?.(TX_HASH);
+    h.emit({ type: 'sendUnknown' });
+    await flush();
+    expect(calls).toBe(1);
+    expect(s.ctl.getSnapshot().tx?.state).toMatchObject({ name: 'unconfirmed', note: 'sendUnknown' });
+  });
 });
 
 describe('settings, Max and the rest', () => {
@@ -581,12 +637,19 @@ describe('reads that cross', () => {
   });
   test('an older read landing after a newer one does not replace it', async () => {
     s = await connected();
-    const release = s.f.holdPool();
+    const original = s.f.session.poolState;
+    let release!: () => void;
+    vi.spyOn(s.f.session, 'poolState').mockImplementationOnce(async (...args) => {
+      const result = await original(...args); await new Promise<void>((r) => { release = r; }); return result;
+    });
     s.f.emitHead(11);
+    await flush(); s.f.setHeld(100n);
     s.f.emitHead(12);
+    await flush(); expect(s.ctl.getSnapshot().held).toBe(100n);
     release();
     await flush();
     expect(s.ctl.getSnapshot().fresh).toBe(true);
+    expect(s.ctl.getSnapshot().held).toBe(100n);
     expect(s.ctl.getSnapshot().head?.number).toBe(12);
   });
   test('the account changed while a read was out: that read is dropped', async () => {
@@ -598,5 +661,37 @@ describe('reads that cross', () => {
     await flush();
     expect(s.ctl.getSnapshot().account).toBe(BOB);
     expect(s.ctl.getSnapshot().held).toBe(0n);
+  });
+});
+
+describe('missing pool state refuses the action instead of trusting an assertion', () => {
+  test('a review with no fee or no pool read on record is refused with a clear notice', async () => {
+    for (const field of ['fee', 'read'] as const) {
+      s = await readyAdd(); (s.ctl as any)[field] = null;
+      s.ctl.openReview();
+      expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+      s.ctl.stop();
+    }
+  });
+  test('confirming without a current head refuses before any wallet request', async () => {
+    s = await readyAdd(); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    (s.ctl as any).head = null;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+  test('a reviewed change with no network fee on record is refused and leaves no Activity record', async () => {
+    s = await readyAdd(); s.ctl.openReview();
+    (s.ctl as any).review = { ...(s.ctl as any).review, fee: null };
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().tx).toBeNull(); expect(s.activity.getSnapshot()).toHaveLength(0);
+    expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+  test('tracking without a head skips the follow-up reads instead of throwing', async () => {
+    s = await readyAdd(); s.ctl.openReview(); await s.ctl.confirm();
+    const h = s.f.sent[0]!.h, reads = s.f.counts.poolState;
+    (s.ctl as any).head = null;
+    expect(() => h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: true } })).not.toThrow();
+    await flush();
+    expect(s.ctl.getSnapshot().tx?.state.name).toBe('inBlock'); expect(s.f.counts.poolState).toBe(reads);
   });
 });

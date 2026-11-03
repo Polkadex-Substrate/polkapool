@@ -38,6 +38,16 @@ jobs:
       - name: Install (exact lockfile, no install scripts)
         run: npm ci --ignore-scripts
 
+      # Moderate advisories are reported but do not fail the build: an upstream
+      # advisory alone should not block unrelated work. High and critical
+      # advisories fail it on every pull request and on main.
+      - name: Dependency vulnerabilities, moderate and above (report only)
+        run: npm run audit:report
+        continue-on-error: true
+
+      - name: Dependency vulnerabilities, high and critical (blocking)
+        run: npm run audit
+
       - name: Typecheck, tests with coverage, build, guards
         run: npm run check
 

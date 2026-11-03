@@ -12,14 +12,27 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
+import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
 export function SwapPage() {
   const svc = useAppServices();
+  const [chosen, setAcross] = useState(false);
+  const noteId = useId();
+  // Moves need the live runtime's fee settings, not just a configured bridge:
+  // without them every review would fail late, so the tab stays closed.
+  const capable = !!svc?.session?.bridge?.ready();
+  const upgrade = !!svc?.session && !capable;
+  const across = chosen && capable;
   return (
     <div className="trade-workspace swap-workspace">
-      <SwapContent svc={svc} />
+      {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
+        <button className="btn btn-secondary" aria-pressed={!across} onClick={() => setAcross(false)}>{t('move.local')}</button>
+        <button className="btn btn-secondary" aria-pressed={across} disabled={!capable} aria-describedby={upgrade ? noteId : undefined} onClick={() => setAcross(true)}>{t('move.across')}</button>
+        {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
+      </div>}
+      {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} /> : <SwapContent svc={svc} />}
       <TradeSupport kind="swap" />
     </div>
   );
@@ -200,7 +213,7 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
   };
   const onCta = (): void => {
     if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
-    else if (cta.action === 'focusAmount') (exactIn ? payRef : receiveRef).current?.focus();
+    else (exactIn ? payRef : receiveRef).current?.focus(); // The only other enabled, non-submit action.
   };
   const singleSource = s.crossCheck?.result === 'unavailable';
 
@@ -309,8 +322,7 @@ function TokenPanel(p: {
 
 function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: SwapSnapshot; onOpenSettings: () => void }) {
   const net = svc.net;
-  const q = s.quote;
-  if (!q) return null;
+  const q = s.quote!; // SwapForm renders details only while a quote exists.
   const from = s.form.from;
   const to: SwapAsset = from === 'PDEX' ? 'USDT' : 'PDEX';
   const rate = rateBase(q, decimalsOf(net, from));

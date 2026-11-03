@@ -5,9 +5,9 @@ import { STATUS_GATE_ID, currentStatusState, statusGate } from '../../chain/stat
 import { useAppServices } from '../../ui/AppServices.tsx';
 
 export function StatusPage({ net, build }: { net: Readonly<PolkadexNetworkConfig>; build: BuildInfo }) {
-  const st = currentStatusState(net);
-  const open = statusGate('swap', st, Math.floor(Date.now() / 1000), net);
   const svc = useAppServices();
+  const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
+  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, Math.floor(Date.now() / 1000), net);
   const conn = svc?.conn ?? 'connecting';
   const connKey = conn === 'connected' ? 'status.conn.connected' : conn === 'wrong-network' ? 'conn.wrongNetwork' : conn === 'connecting' ? 'conn.connecting' : 'conn.offline';
   // Words carry every state; the dot only repeats them (never colour alone).

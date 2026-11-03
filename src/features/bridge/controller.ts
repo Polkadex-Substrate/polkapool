@@ -1,0 +1,357 @@
+import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
+import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import { parseAmount } from '../../core/amounts/parse.ts';
+import { spendableAsset, spendableNative } from '../../core/amounts/balances.ts';
+import { bridgeBudget, convertAmount } from '../../core/bridge/amount.ts';
+import type { ChainSession } from '../../chain/swapSession.ts';
+import { address } from '../../bridge/abi.ts';
+import type { MovePlan, Route } from '../../bridge/polkadex.ts';
+import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
+import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
+import { encodeMoves, parseMoves } from './history.ts';
+import { readJourney, type SwapCheckpoint } from './journey.ts';
+
+export type Direction = 'in' | 'out';
+export interface MoveForm { direction: Direction; asset: AssetKey; text: string; recipient: string }
+export interface MoveReview {
+  form: MoveForm; route: Route; sender: string; recipient: string; amount: bigint; received: bigint;
+  tokenFee: bigint; networkFee: bigint; deliveryFee: bigint; callHex: string; plan: MovePlan | null;
+  evm: EvmQuote | null; created: number;
+  /** The delivery window that goes into the call; after it the transfer expires. */
+  timeoutSeconds: number;
+}
+export interface MoveRecord {
+  id: string; network: string; form: MoveForm; sender: string; recipient: string;
+  amount: string; received: string; route: Route; created: number; firstBlock: number;
+  hash: string | null; commitment: string | null; evmTx: EvmTransaction | null; callHex: string;
+  approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed';
+}
+export interface MoveSnapshot {
+  form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
+  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean };
+  checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
+}
+export interface MoveDeps {
+  net: Readonly<PolkadexNetworkConfig>; session: ChainSession; evm: EvmBridge; hash: Blake2b512;
+  storage: StorageLike | null; now(): number; randomId(): string;
+  allowed(direction: Direction): boolean;
+  refreshStatus?(direction: Direction): Promise<boolean>;
+  routeAllowed(direction: Direction): boolean;
+  setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
+}
+const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
+export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
+const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
+
+export class MoveController {
+  private d: MoveDeps;
+  private account: SwapAccount | null = null;
+  private provider: Eip1193 | null = null;
+  private version = 0;
+  private listeners = new Set<() => void>();
+  private timer: unknown = null;
+  private stopped = true;
+  private polling = false;
+  private offWallet: (() => void) | null = null;
+  private offRuntime: (() => void) | null = null;
+  private connecting = false;
+  private s: MoveSnapshot;
+  constructor(d: MoveDeps) {
+    this.d = d;
+    this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null,
+      review: null, busy: false, error: null, record: null, history: [], saved: true,
+      workspace: { stage: 'move', outAsset: null, swapFirst: false }, checkpoint: null, recovered: null, checkpointFailed: false };
+    try {
+      const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(`polkapool:v1:${d.net.id}:move`);
+      if (raw) {
+        const loaded = parseMoves(raw, d.net), r = loaded.records[0];
+        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: r.form } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+      }
+    } catch { this.s.error = 'move.historyInvalid'; }
+    try {
+      const raw = d.storage?.getItem(this.journeyKey());
+      const journey = raw ? readJourney(raw, d.net, d.hash) : null;
+      if (journey) this.s = { ...this.s, ...journey, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true } };
+    } catch { this.s.saved = false; }
+  }
+  private key() { return `polkapool:v2:${this.d.net.id}:moves`; }
+  private journeyKey() { return `polkapool:v1:${this.d.net.id}:journey`; }
+  getSnapshot = (): MoveSnapshot => this.s;
+  subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
+  private update(p: Partial<MoveSnapshot>): void { this.s = { ...this.s, ...p }; for (const cb of this.listeners) cb(); }
+  setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
+  private saveJourney(): void {
+    try {
+      if (!this.d.storage) throw new Error('storage');
+      this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: this.s.form }));
+    } catch { this.update({ saved: false }); }
+  }
+  observeSwap(swap: SwapSnapshot): void {
+    const tx = swap.tx, old = this.s.checkpoint;
+    const incoming = this.s.workspace.stage === 'localIn';
+    if (!tx || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
+      || (incoming ? tx.from !== this.s.record?.form.asset : tx.to !== this.s.workspace.outAsset)))) return;
+    const sourceMoveId = incoming ? this.s.record!.id : old?.sourceMoveId;
+    const leg = tx.record.legs[0];
+    const checkpoint: SwapCheckpoint = { id: tx.record.id, account: tx.record.account, from: tx.from, to: tx.to,
+      callHex: old?.id === tx.record.id ? old.callHex : this.d.session.describe(tx.plan).callHex, hash: leg.txHash ?? null, firstBlock: leg.sentBlock ?? swap.head?.number ?? 0,
+      ...(sourceMoveId ? { sourceMoveId } : {}) };
+    if (JSON.stringify(old) === JSON.stringify(checkpoint)) return;
+    this.update({ checkpoint, recovered: null, checkpointFailed: false }); this.saveJourney();
+  }
+  async checkPreviousSwap(): Promise<void> {
+    const c = this.s.checkpoint, version = this.version;
+    if (!c?.hash || this.s.busy || this.stopped || c.account !== this.s.account) return;
+    this.update({ busy: true, recovered: null, checkpointFailed: false, error: null });
+    try {
+      if (!this.d.session.bridge?.localSwap) throw new Error('move.unavailable');
+      const result = await this.d.session.bridge.localSwap(c.hash, c.firstBlock, c.callHex, c.account, c.from, c.to);
+      if (version !== this.version || this.stopped || this.s.checkpoint !== c) return;
+      this.update({ recovered: result.state === 'complete' ? result.received ?? null : null, checkpointFailed: result.state === 'failed', error: result.state === 'failed' ? 'move.failed' : null });
+    } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) }); }
+    finally { this.update({ busy: false }); }
+  }
+  retryFailedSwap(): void {
+    if (!this.s.checkpointFailed || this.stopped || this.s.busy || this.s.checkpoint?.account !== this.s.account) return;
+    this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: null,
+      workspace: { ...this.s.workspace, stage: 'move', swapFirst: this.s.form.direction === 'out' } });
+    this.saveJourney();
+  }
+  recoverSwapHash(hash: string): void {
+    const c = this.s.checkpoint;
+    if (!c || c.hash || c.account !== this.s.account || this.s.busy || this.stopped) return;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
+    this.update({ checkpoint: { ...c, hash: hash.trim() }, recovered: null }); this.saveJourney();
+    void this.checkPreviousSwap();
+  }
+  private saveHistory(history: MoveRecord[]): boolean {
+    let saved = false;
+    try { if (this.d.storage) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
+    return saved;
+  }
+  private record(r: MoveRecord, activate = true): void {
+    const history = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
+    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, saved: this.saveHistory(history) });
+  }
+  exportHistory(): string { return encodeMoves(this.s.history); }
+  importHistory(text: string): { added: number; rejected: number; saved: boolean } {
+    const parsed = parseMoves(text, this.d.net);
+    const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
+    const history = [...this.s.history, ...added], saved = this.saveHistory(history);
+    this.update({ history, saved });
+    return { added: added.length, rejected: parsed.rejected, saved };
+  }
+  start(): void {
+    this.stopped = false;
+    this.offRuntime = this.d.session.onRuntimeChange(() => { this.version++; this.update({ review: null, error: 'move.changed' }); });
+    void this.poll();
+  }
+  stop(): void {
+    this.stopped = true; this.version++; this.offRuntime?.(); this.offWallet?.();
+    if (this.timer !== null) this.d.clearTimeout(this.timer);
+  }
+  setAccount(a: SwapAccount | null): void {
+    if (a?.address === this.account?.address) { this.account = a; return; }
+    this.account = a; this.version++; this.update({ account: a?.address ?? null, review: null, recovered: null, checkpointFailed: false });
+  }
+  setForm(p: Partial<MoveForm>): void {
+    if (this.s.busy || this.pending()) return;
+    this.version++; this.update({ form: { ...this.s.form, ...p }, review: null, error: null });
+    if (this.s.checkpoint) this.saveJourney();
+  }
+  pending(): boolean { return !!this.s.record && !['approved', 'failed', 'delivered'].includes(this.s.record.state); }
+  allowsRoute(direction: Direction): boolean { return this.d.routeAllowed(direction); }
+  async checkRoute(asset: AssetKey, combined = false): Promise<Route> {
+    if (!this.d.allowed('out') || (combined && !this.allowsRoute('out')) || !this.d.session.bridge) throw new Error('move.paused');
+    if (!this.d.session.bridge.ready()) throw new Error('move.upgradeRequired');
+    const route = await this.d.session.bridge.route(asset);
+    await this.d.evm.checkRoute(route);
+    return route;
+  }
+  async connect(provider: Eip1193 | null): Promise<void> {
+    if (this.connecting || this.s.busy || this.stopped) return;
+    if (!this.d.allowed(this.s.form.direction)) { this.update({ error: 'move.paused' }); return; }
+    if (!provider) { this.update({ error: 'move.noEvmWallet' }); return; }
+    this.connecting = true;
+    const version = ++this.version;
+    this.offWallet?.(); this.offWallet = null; this.provider = null;
+    this.update({ busy: true, evmAccount: null, review: null, error: null });
+    const valid = () => !this.stopped && version === this.version;
+    try {
+      await provider.request({ method: 'eth_requestAccounts' });
+      if (!valid()) return;
+      if (BigInt(await provider.request({ method: 'eth_chainId' })) !== BigInt(this.d.evm.config.chainId)) {
+        if (!valid()) return;
+        await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: `0x${this.d.evm.config.chainId.toString(16)}` }] });
+      }
+      // Switching networks can also switch accounts. The pre-switch response
+      // cannot be used as the connected account for a transfer review.
+      if (!valid()) return;
+      const chain = await provider.request({ method: 'eth_chainId' });
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      if (!valid()) return;
+      if (BigInt(chain) !== BigInt(this.d.evm.config.chainId)) throw new Error('move.wrongNetwork');
+      const selected = address(accounts[0]);
+      this.provider = provider;
+      const changed = () => { this.version++; this.update({ evmAccount: null, review: null, error: 'move.accountChanged' }); };
+      provider.on?.('accountsChanged', changed); provider.on?.('chainChanged', changed);
+      this.offWallet = () => { provider.removeListener?.('accountsChanged', changed); provider.removeListener?.('chainChanged', changed); };
+      this.update({ evmAccount: selected, review: null, error: null });
+    } catch (e) { if (valid()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) }); }
+    finally { this.connecting = false; this.update({ busy: false }); }
+  }
+  private async prepare(): Promise<MoveReview> {
+    const d = this.d, chain = d.session.bridge, form = { ...this.s.form }, account = this.account, evmAccount = this.s.evmAccount;
+    if (!chain || !d.net.bridge || d.session.state() !== 'connected') throw new Error('move.offline');
+    if (!chain.ready()) throw new Error('move.upgradeRequired');
+    if (!d.allowed(form.direction)) throw new Error('move.paused');
+    if (!account) throw new Error('move.connectPolkadex');
+    if ((await d.session.selfCheck()).length) throw new Error('move.routeMismatch');
+    const route = await chain.route(form.asset);
+    const sender = form.direction === 'in' ? evmAccount : account.address;
+    if (!sender) throw new Error('move.connectEthereum');
+    let recipient: string;
+    try { recipient = form.direction === 'in' ? account.address : address(form.recipient || evmAccount || ''); }
+    catch { throw new Error('move.invalid'); }
+    const sourceDecimals = form.direction === 'in' ? route.evmDecimals : route.localDecimals;
+    const destDecimals = form.direction === 'in' ? route.localDecimals : route.evmDecimals;
+    const parsed = parseAmount(form.text, sourceDecimals);
+    if (!parsed.ok) throw new Error('move.amountInvalid');
+    let received: bigint;
+    try { received = convertAmount(parsed.value, sourceDecimals, destDecimals); } catch { throw new Error('move.precision'); }
+    let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
+    if (form.direction === 'in') {
+      const receiving = await d.session.balances(account.address);
+      if ((form.asset === 'PDEX' && receiving.native.free + received < d.net.assets.PDEX.minBalance)
+        || (form.asset === 'USDT' && ['Frozen', 'Blocked'].includes(receiving.usdt.status))) throw new Error('move.receivingBalance');
+      const decoded = checkSs58(recipient, d.hash);
+      if (!decoded.ok) throw new Error('move.invalid');
+      const to = `0x${Array.from(decoded.publicKey, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+      evm = await d.evm.quote(route, sender, to, parsed.value);
+      tokenFee = evm.tokenFee; networkFee = evm.approval ? evm.approvalGasFee : evm.gasFee; deliveryFee = evm.value;
+      const budget = bridgeBudget(parsed.value, tokenFee, deliveryFee, networkFee, false);
+      if (evm.balance < budget.token || evm.nativeBalance < budget.native) throw new Error('move.balance');
+      callHex = (evm.approval ?? evm.send).data;
+    } else {
+      await d.evm.checkRoute(route);
+      tokenFee = account.address === route.collector ? 0n : route.tokenFee;
+      deliveryFee = d.net.bridge.relayerFee;
+      plan = { assetId: route.assetId, destination: { Evm: d.net.bridge.chainId }, recipient,
+        amount: parsed.value, timeout: d.net.bridge.timeoutSeconds, relayerFee: deliveryFee, callData: null };
+      networkFee = await chain.fee(plan, account.address); callHex = chain.describe(plan);
+      const balances = await d.session.balances(account.address);
+      const budget = bridgeBudget(parsed.value, tokenFee, deliveryFee, networkFee, form.asset === 'PDEX');
+      if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < budget.native
+        || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
+    }
+    return { form, route, sender, recipient, amount: parsed.value, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(), timeoutSeconds: d.net.bridge.timeoutSeconds };
+  }
+  async review(): Promise<void> {
+    if (this.s.busy || this.pending()) return;
+    const version = ++this.version; this.update({ busy: true, review: null, error: null });
+    try { const review = await this.prepare(); if (version === this.version) this.update({ review }); }
+    catch (e) { if (version === this.version) this.update({ error: failure(e) }); }
+    finally { this.update({ busy: false }); }
+  }
+  closeReview(): void { this.version++; this.update({ review: null }); }
+  recoverHash(hash: string, id?: string): void {
+    const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
+    if (!r || r.hash || r.state !== 'unknown') return;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
+    this.record({ ...r, hash: hash.trim(), state: 'source' }, false); void this.poll(r.id);
+  }
+  async confirm(): Promise<void> {
+    const review = this.s.review;
+    if (!review || this.s.busy || this.pending()) return;
+    const version = this.version; this.update({ busy: true, error: null });
+    try {
+      const fresh = await this.prepare();
+      if (this.d.refreshStatus && !await this.d.refreshStatus(fresh.form.direction).catch(() => false)) throw new Error('move.paused');
+      if (version !== this.version || this.stopped) return;
+      if (fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n) {
+        this.update({ review: fresh, error: 'move.changed' }); return;
+      }
+      if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+      const firstBlock = await this.d.session.bridge!.head();
+      if (version !== this.version || this.stopped) return;
+      if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+      const r: MoveRecord = { id: this.d.randomId(), network: this.d.net.genesisHash!, form: fresh.form, sender: fresh.sender, recipient: fresh.recipient,
+        amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
+        hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
+        approval: !!fresh.evm?.approval, state: 'unknown' };
+      this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
+      const beforeWallet = () => {
+        if (this.stopped || version !== this.version) throw new Error('move.cancelled');
+        if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+      };
+      if (fresh.form.direction === 'in') {
+        const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);
+        this.record({ ...r, hash, state: 'source' });
+      } else {
+        let walletRequested = false;
+        try {
+          this.d.session.bridge!.send(fresh.plan!, fresh.callHex, this.account!, {
+            beforeWallet,
+            onWalletRequest: () => { walletRequested = true; },
+            onSentBlock: (firstBlock) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, firstBlock }); },
+            onTxHash: (hash) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, hash, state: 'source' }); },
+            emit: (e) => {
+              if (this.s.record?.id !== r.id) return;
+              // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
+              if (e.type === 'walletRejected' || (e.type === 'thrown' && !walletRequested)) {
+                this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : 'move.failed' });
+              }
+            },
+          });
+        } catch (e) {
+          if (!walletRequested) throw new SubmissionNotStarted(e);
+          throw e;
+        }
+      }
+    } catch (e) {
+      const r = this.s.record;
+      if (r?.state === 'unknown' && (e instanceof SubmissionNotStarted || (e as { code?: number })?.code === 4001)) this.record({ ...r, state: 'failed' });
+      this.update({ error: failure(e) });
+    } finally { this.update({ busy: false }); }
+  }
+  async poll(id?: string): Promise<void> {
+    if (this.stopped || this.polling) return;
+    if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
+    this.polling = true;
+    const original = id ? this.s.history.find((v) => v.id === id) : this.s.record;
+    const r = id && original?.hash ? { ...original, state: 'source' as const, commitment: null } : original;
+    try {
+      if (r?.hash && !['failed', 'approved', 'delivered'].includes(r.state)) {
+        let next = { ...r };
+        if (r.state === 'source') {
+          if (r.form.direction === 'in') {
+            if (r.approval) {
+              if (await this.d.evm.receipt(r.hash, r.evmTx!)) next.state = 'approved';
+            } else {
+              const commitment = await this.d.evm.sent(r.hash, r.evmTx!);
+              if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
+            }
+          } else {
+            const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender);
+            if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; }
+            else if (result.state === 'failed') next.state = 'failed';
+          }
+        }
+        if (next.state === 'delivery' && next.commitment) {
+          const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
+          next.state = arrived ? 'delivered' : 'delivery';
+        }
+        if (!this.stopped && this.s.history.some((v) => v.id === r.id)) { this.record(next, false); this.update({ error: null }); }
+      }
+    } catch (e) {
+      if (!this.stopped && r && this.s.history.some((v) => v.id === r.id)) {
+        if (failure(e) === 'move.failed') this.record({ ...r, state: 'failed' }, false);
+        this.update({ error: failure(e) });
+      }
+    } finally {
+      this.polling = false;
+      if (!this.stopped) this.timer = this.d.setTimeout(() => { void this.poll(); }, 12_000);
+    }
+  }
+}

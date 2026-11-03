@@ -14,10 +14,15 @@ import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import type { NetworkId } from '../core/status/statusFile.ts';
 import { DEFAULT_LIMITS, type Limits } from './limits.ts';
 import { MAINNET_FLAGS, TESTNET_FLAGS, type FeatureFlags } from './flags.ts';
+import { SEPOLIA, type BridgeConfig } from './bridge.ts';
 
 export type { NetworkId };
 export type Hex = `0x${string}`;
 export type AssetKey = 'PDEX' | 'USDT';
+
+// The public explorer serves mainnet. This is a general resource link, not
+// an explorer template for testnet transactions or accounts.
+export const POLKADEX_EXPLORER_URL = 'https://explorer.polkadex.ee/';
 
 export interface AssetConfig {
   key: AssetKey;
@@ -49,8 +54,8 @@ export interface PolkadexNetworkConfig {
   pool: { lpTokenId: string | null; account: string | null };
   explorer: { extrinsicUrl: string | null; accountUrl: string | null };
   historyIndexerUrl: string | null;
-  /** Ethereum side; null until Move (M5). */
-  bridge: null;
+  /** Sepolia transfer configuration; mainnet remains null. */
+  bridge: Readonly<BridgeConfig> | null;
   /**
    * Public site address: canonical link and link previews (OG tags). Brand
    * Polkadex, product address swap.polkadex.ee (decided 2026-10-29). The
@@ -105,7 +110,7 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   pool: Object.freeze({ lpTokenId: '256008', account: 'esnsVFAzp6U56mhTB6T9dQxYrkQyC8k9ajSpuXDdZWBRf6xs3' }),
   explorer: Object.freeze({ extrinsicUrl: null, accountUrl: null }),
   historyIndexerUrl: null,
-  bridge: null,
+  bridge: SEPOLIA,
   siteUrl: 'https://swap-testnet.polkadex.ee/',
   limits: DEFAULT_LIMITS,
   features: TESTNET_FLAGS,

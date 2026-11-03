@@ -1,6 +1,5 @@
-// Phase flags (P0 testnet): Swap and Pool on; Move and the combined routes off
-// until M5/M6. A flag that is on still needs its chain capability and the
-// status file's permission before an operation can start.
+// Testnet exposes Swap, Pool and staged moves. An enabled flag still needs
+// verified on-chain configuration and the status gate before signing.
 
 export interface FeatureFlags {
   swap: boolean;
@@ -36,7 +35,7 @@ const BASE: FeatureFlags = {
   lightClientOption: false,
 };
 
-export const TESTNET_FLAGS: Readonly<FeatureFlags> = Object.freeze({ ...BASE, testnetBanner: true });
+export const TESTNET_FLAGS: Readonly<FeatureFlags> = Object.freeze({ ...BASE, testnetBanner: true, moveIn: true, moveOut: true, routeBuy: true, routeSell: true, sellAsOneApproval: false });
 
 /** Mainnet: everything off until the P1 gates clear (LLD 3.2 mainnet values are null). */
 export const MAINNET_FLAGS: Readonly<FeatureFlags> = Object.freeze({ ...BASE, swap: false, pool: false });

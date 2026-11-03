@@ -3,10 +3,9 @@
 // signature valid for this key over these bytes", with @polkadot/util-crypto,
 // which is already in the bundle. sr25519 and ed25519 only.
 //
-// TODO(M7): fetch, cache with seq in localStorage, re-check before each new
-// operation, and the offline signing script (scripts/status/sign.ts) with the
-// key ceremony. Until testnet keys exist the config has publicKeys: null and
-// verifyStatus returns 'noKeys', so new operations stay off (fail closed).
+// StatusClient handles fetching, authenticated rollback protection, expiry
+// and pre-approval refreshes. Key issuance and signed-file hosting remain
+// deployment requirements; null keys keep production approvals closed.
 
 import { cryptoWaitReady, signatureVerify } from '@polkadot/util-crypto';
 import type { SigVerifier } from '../core/status/statusFile.ts';

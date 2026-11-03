@@ -74,7 +74,14 @@ balances, earnings and lock periods were not copied into live flows.
 
 ## Release 394: Hyperbridge integration
 
-Source inspected: node branch `feat/bridge-fee-394`, commit
+Update, 2026-11-02: the adapters, EVM wallet flow, transfer review, receipt
+tracking and staged swaps described below are now implemented. See
+[Hyperbridge testing](TESTING-BRIDGE.md) for current deployment requirements
+and limitations. The remaining text in this section records the earlier
+pre-implementation review.
+
+The user's release target is 394. Source inspected was node branch
+`feat/bridge-fee-394`, commit
 `dc3e30fb703df641168e05466c3910cdfa480ed5`:
 
 - [Runtime wiring](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/runtimes/mainnet/src/lib.rs)
@@ -104,12 +111,13 @@ BridgeFees and FeeCollector must both be set for an outbound route; a zero
 fee is distinct from missing configuration. Call data is limited by
 MaxCallData, default zero.
 
-Before enabling a route, verify deployed metadata and genesis, coprocessor
-and consensus state, destination and asset registrations, token contracts and
-precisions, fee configuration and a working relayer path. The app needs route
-configuration, contract allowlisting, source wallet support, send and review
-adapters, and transfer tracking. Today `bridge: null`, an empty contract
-allowlist and disabled move and route flags correctly say this is not built.
+Before enabling a route, verify the deployed metadata and genesis,
+coprocessor/consensus state, destination and asset registrations, token
+contracts and precisions, fee configuration, and a working relayer path.
+These requirements are now implemented for the configured Sepolia testnet
+route: contract checks, source wallets, send/review adapters, destination
+tracking, move history and staged-swap recovery. See
+[Hyperbridge testing](TESTING-BRIDGE.md) for current deployment requirements.
 
 Intended flow: choose networks, token and amount; review costs; approve on
 the source; track Sent, Moving, Arrived. A source `TokenSent` event and
@@ -122,13 +130,15 @@ clear; the two transactions are not atomic.
 
 ## Other release limits
 
-Production swaps and deposits stay disabled until the signed service status
-is integrated. `currentStatusState` returns `noKeys` or `notYetRead`; adding
-keys alone does not implement fetching, verification and caching. Development
-mode keeps the testnet-only missing-keys exception. Withdrawals keep their
-separate policy. Mainnet required values are null and the release guards
-reject a mainnet release. None of this depends on whether the websocket
-connects.
+The signed service-status client now fetches and verifies files, preserves
+an authenticated sequence floor, checks expiry and refreshes before approval.
+Production swaps, moves and deposits remain disabled until signing keys and
+signed-file hosting are deployed. `currentStatusState` is the initial state;
+it never authorizes a production operation. Development mode has the
+existing testnet-only missing-keys exception.
+Withdrawals retain their separate policy. Mainnet required values remain
+null and release guards reject a mainnet release. These are separate from
+whether the websocket connects.
 
 ## Validation
 

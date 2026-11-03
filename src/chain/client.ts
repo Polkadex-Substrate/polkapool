@@ -187,9 +187,10 @@ export async function connectPolkadex(
     });
   };
 
-  let attempt = 0;
+  let attempt = 0, retryPending = false;
   const reconnect = (): void => {
-    if (closed) return;
+    if (closed || retryPending) return;
+    retryPending = true;
     // After a failed attempt the state stays 'offline' or 'wrong-network'
     // while retries continue; 'reconnecting' is the first moment after a drop.
     if (state === 'connected') setState('reconnecting');
@@ -199,6 +200,7 @@ export async function connectPolkadex(
       if (closed) return;
       connectOnce(net, deps, endpointOrder(net.rpc.endpoints, net.rpc.userSelectable, opts.preferredRpc, url))
         .then(async (r) => {
+          if (closed) { await r.api.disconnect(); return; }
           api = r.api;
           url = r.url;
           attempt = 0;
@@ -206,11 +208,16 @@ export async function connectPolkadex(
           const changed = caps.specVersion !== lastSpec;
           lastSpec = caps.specVersion;
           wire();
-          await watchRuntime();
+          try { await watchRuntime(); }
+          catch (e) { await r.api.disconnect().catch(() => {}); throw e; }
+          if (closed) { unsubRuntime?.(); unsubRuntime = null; return; }
+          retryPending = false;
           setState('connected');
           if (changed) for (const cb of runtimeListeners) cb(lastSpec, caps);
         })
         .catch((e: unknown) => {
+          retryPending = false;
+          if (closed) return;
           const wrong = e instanceof ConnectError && e.attempts.length > 0 && e.attempts.every((a) => a.result === 'wrong-network');
           setState(wrong ? 'wrong-network' : 'offline');
           reconnect();
@@ -228,7 +235,14 @@ export async function connectPolkadex(
   };
 
   wire();
-  await watchRuntime();
+  try { await watchRuntime(); }
+  catch (e) {
+    // There is no client handle yet for the caller to close. Suppress reconnect
+    // during disposal; the caller owns retrying a failed initial connection.
+    closed = true;
+    await api.disconnect().catch(() => {});
+    throw e;
+  }
   setState('connected');
   deps.log?.(`[polkapool] connected ${url} spec ${caps.specVersion}`);
 

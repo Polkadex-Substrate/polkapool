@@ -1,0 +1,282 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { blake2AsU8a } from '@polkadot/util-crypto';
+import { appRoutes } from '../../src/App.tsx';
+import { TESTNET } from '../../src/config/networks.ts';
+import { t } from '../../src/copy/en.ts';
+import { EvmBridge } from '../../src/bridge/evm.ts';
+import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
+import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
+import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH, P } from '../helpers/fakeSession.ts';
+import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
+
+const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
+const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, COMMITMENT = `0x${'33'.repeat(32)}`;
+const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+test('missing Ethereum injection and unsaved history are visible on the move screen', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  m.services().factories.win = null; await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
+  vi.spyOn(m.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') })); await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  expect(await screen.findByText(t('move.notSaved'))).toBeTruthy(); expect(m.chain.send).toHaveBeenCalledOnce();
+});
+test('a restored failed swap requires an explicit return to setup, a new review and a new approval', async () => {
+  const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); }); await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.queryByRole('button', { name: 'Retry failed swap' })).toBeNull(); m.localSwap.mockResolvedValue({ state: 'failed' });
+  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  await user.click(screen.getByRole('button', { name: 'Retry failed swap' }));
+  expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy(); expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled();
+});
+test('a saved swap without a transaction hash offers read-only recovery from the wallet record', async () => {
+  const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await user.click(within(screen.getByRole('banner')).getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  m.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
+  await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.click(screen.getByRole('button', { name: t('move.recover') }));
+  expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+});
+function mount(storage = memoryStorage(), capable = true) {
+  const f = fakeSession(), timers = manualTimers();
+  const localSwap = vi.fn<(...args: unknown[]) => Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>>(async () => ({ state: 'pending' }));
+  const chain: BridgeChain = {
+    ...{ localSwap },
+    ready: () => capable, route: vi.fn(async () => route), describe: () => '0x4800', fee: async () => 1000n, head: async () => 10,
+    source: async () => ({ state: 'pending' }), delivered: vi.fn(async () => false),
+    send: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })),
+  };
+  vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(CONTRACT);
+  vi.spyOn(EvmBridge.prototype, 'quote').mockResolvedValue({ token: CONTRACT, tokenFee: 100000n, value: 0n, allowance: 1000000000n, balance: 1000000000n,
+    nativeBalance: 1000000000n, gasFee: 1000n, approvalGasFee: 0n, approval: null, send: { from: ETH, to: CONTRACT, value: '0x0', data: '0xaabb' } });
+  const sent = vi.spyOn(EvmBridge.prototype, 'sent').mockResolvedValue(null);
+  const send = vi.spyOn(EvmBridge.prototype, 'send').mockResolvedValue(TX_HASH);
+  const win = {
+    injectedWeb3: { 'polkadot-js': { enable: async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE, name: 'Alice' }] } }) } },
+    ethereum: { request: async ({ method }: { method: string }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH] },
+  };
+  let svc!: AppServicesValue;
+  function Capture() { svc = useAppServices()!; return null; }
+  const routes = appRoutes({ net: TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
+    factories: { connect: async () => ({ ...f.session, bridge: chain }), loadHash: async () => hash, win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234' } });
+  const index = routes[0]!.children![0]!; index.element = <><Capture />{index.element}</>;
+  const router = createMemoryRouter(routes, { initialEntries: ['/'] });
+  render(<RouterProvider router={router} />);
+  return { f, timers, storage, chain, router, sent, send, localSwap, services: () => svc };
+}
+async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEvent.setup>) {
+  await act(async () => { await flush(); });
+  await act(async () => { m.f.emitHead(10); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await user.click(screen.getByRole('button', { name: t('move.connectPolkadex') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+  await act(async () => { await flush(); });
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+}
+test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap handles %s without a new signing request', async (mode) => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  const { move, swap } = m.services();
+  if (mode === 'paused') vi.spyOn(move!, 'checkRoute').mockImplementation(async () => { vi.spyOn(move!, 'allowsRoute').mockReturnValue(false); return route; });
+  if (mode === 'nonError') vi.spyOn(move!, 'checkRoute').mockRejectedValue('offline');
+  if (mode === 'pending') await act(async () => { swap!.setText('10'); m.timers.runAll(); await flush(); swap!.openReview(); await swap!.confirm(); });
+  await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
+  expect(await screen.findByText(t(mode === 'paused' ? 'move.paused' : mode === 'pending' ? 'move.swapPending' : 'move.unavailable'))).toBeTruthy();
+  expect(m.f.sent).toHaveLength(mode === 'pending' ? 1 : 0); expect(m.chain.send).not.toHaveBeenCalled();
+  if (mode === 'pending') {
+    await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); });
+    await user.click(screen.getByRole('button', { name: t('move.startSwap') })); expect(await screen.findByText(t('move.swapThenMove'))).toBeTruthy();
+  }
+});
+test.each(['small', 'changed', 'nonError', 'collector', 'native'] as const)('continuing a restored swap checks %s before offering a transfer', async (mode) => {
+  const asset = mode === 'native' ? 'PDEX' : 'USDT', from = asset === 'PDEX' ? 'USDT' : 'PDEX', storage = memoryStorage();
+  storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from, to: asset, callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 }, form: { direction: 'out', asset, text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); }); await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  m.localSwap.mockResolvedValue({ state: 'complete', received: mode === 'small' ? 1n : mode === 'native' ? 2n * P : 1700000n });
+  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  const move = m.services().move!;
+  vi.spyOn(move, 'checkRoute').mockImplementation(async () => {
+    if (mode === 'nonError') throw 'offline';
+    if (mode === 'changed') move.setAccount(null);
+    return { ...route, asset, localDecimals: asset === 'PDEX' ? 12 : 6, collector: mode === 'collector' ? ALICE : route.collector };
+  });
+  await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
+  if (mode === 'collector' || mode === 'native') expect((screen.getByLabelText(t('move.amount', { asset: mode === 'native' ? 'PDEX' : 'tUSDT' })) as HTMLInputElement).value).toBe(mode === 'native' ? '1.9999999' : '1.699999');
+  else expect(await screen.findByText(t(mode === 'small' ? 'move.smallProceeds' : mode === 'changed' ? 'move.accountChanged' : 'move.unavailable'))).toBeTruthy();
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+});
+test('Ethereum approval shows its separate permission and allowance reset, and can be cancelled', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user); await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const quote = await EvmBridge.prototype.quote({} as Route, ETH, ETH, 1n);
+  vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, approval: { ...quote.send, data: '0xaaaa' }, allowance: 1n });
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(await screen.findByText(t('move.resetApproval'))).toBeTruthy(); expect(screen.getByRole('button', { name: t('move.approve') })).toBeTruthy();
+  vi.mocked(m.chain.route).mockResolvedValue({ ...route, tokenFee: 200000n });
+  await user.click(screen.getByRole('button', { name: t('move.approve') })); expect(within(screen.getByRole('dialog')).getByText(t('move.changed'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(screen.queryByRole('dialog')).toBeNull(); expect(m.send).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: t('move.local') })); expect(screen.getByLabelText(/You pay/)).toBeTruthy();
+});
+test('move in requires an explicit review, waits for destination delivery, then prefills a separately reviewed swap', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  expect(within(dialog).getByText('1.1 tUSDT')).toBeTruthy();
+  expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
+  expect(document.activeElement?.id).toBe('move-review-title');
+  await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  m.sent.mockResolvedValue(COMMITMENT);
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  vi.mocked(m.chain.delivered).mockResolvedValue(true);
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValueOnce(false);
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') })); expect(screen.getByText(t('move.paused'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');
+  expect(m.f.sent).toHaveLength(0);
+  await act(async () => { m.timers.runAll(); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('swap.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  const h = m.f.sent[0]!.h;
+  await act(async () => { h.onSentBlock?.(10); h.emit({ type: 'pool', status: 'Ready' }); });
+  await user.click(screen.getByRole('button', { name: t('move.back') }));
+  await act(async () => { h.onTxHash?.(TX_HASH); h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); });
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  await act(async () => { await m.router.navigate('/activity'); });
+  expect(screen.getByText(t('move.state.delivered'))).toBeTruthy();
+  expect(screen.getByText(COMMITMENT)).toBeTruthy();
+  cleanup(); vi.restoreAllMocks();
+  const resumed = mount(m.storage); await act(async () => { await flush(); });
+  await user.click(within(screen.getByRole('banner')).getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+  await act(async () => { await flush(); }); await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect((screen.getByRole('button', { name: t('move.checkSwap') }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.queryByRole('button', { name: t('swap.review') })).toBeNull();
+  expect(resumed.f.sent).toHaveLength(0);
+});
+test('Activity exports moves with local history and imports them for read-only source rechecking', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); await m.router.navigate('/activity'); });
+  const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  let blob!: Blob;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:test'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const button = screen.getByRole('button', { name: t('activity.export') });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  await user.click(button); expect(download).toHaveBeenCalledOnce();
+  const text = await blob.text(), backup = JSON.parse(text);
+  expect(backup.v).toBe(2); expect(backup.moves[0].hash).toBe(TX_HASH); expect(backup.activity).toEqual([]);
+  cleanup(); vi.restoreAllMocks();
+  const restored = mount(); await ready(restored, user);
+  await act(async () => { await restored.router.navigate('/activity'); });
+  await user.upload(screen.getByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.source'))).toBeTruthy();
+  expect(restored.send).not.toHaveBeenCalled(); expect(restored.chain.send).not.toHaveBeenCalled();
+});
+test('swap then move requires finalized actual proceeds; an unavailable route stops before the swap', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
+  vi.mocked(m.chain.route).mockRejectedValueOnce(new Error('move.notRegistered'));
+  await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
+  expect(await screen.findByText(t('move.notRegistered'))).toBeTruthy(); expect(m.f.sent).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
+  await screen.findByText(t('move.swapThenMove'));
+  await act(async () => { m.timers.runAll(); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('swap.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('swap.reviewTitle') });
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); }); expect(m.f.sent).toHaveLength(1);
+  const h = m.f.sent[0]!.h, blockHash = `0x${'55'.repeat(32)}`;
+  await act(async () => {
+    h.onSentBlock?.(10); h.onTxHash?.(TX_HASH);
+    h.emit({ type: 'pool', status: 'Ready' });
+    h.onIncluded?.({ blockHash, finalized: false, events: [{ event: { section: 'assetConversion', method: 'SwapExecuted', data: [ALICE, ALICE, 10n * P, 1700000n, [['Native', 1], [{ WithId: '777001' }, 2]]] } }] });
+    h.emit({ type: 'inBlock', blockHash, outcome: { ok: true } });
+  });
+  expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => { h.emit({ type: 'finalized', blockHash, outcome: { ok: true } }); });
+  await act(async () => { await m.router.navigate('/activity'); });
+  expect(screen.getByRole('heading', { name: t('nav.activity') })).toBeTruthy();
+  await act(async () => { await m.router.navigate('/'); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(false);
+  await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
+  expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe('1.599999');
+  expect(m.chain.send).not.toHaveBeenCalled(); // proceeds less move fee and one base unit retained
+  const storage = m.storage;
+  cleanup(); vi.restoreAllMocks();
+  const resumed = mount(storage);
+  await act(async () => { await flush(); });
+  await act(async () => { resumed.f.emitHead(11); await flush(); });
+  await user.click(within(screen.getByRole('banner')).getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+  await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.queryByRole('button', { name: t('swap.review') })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Check previous swap' }));
+  expect(resumed.localSwap).toHaveBeenCalledWith(TX_HASH, 10, m.f.sent[0]!.callHex, ALICE, 'PDEX', 'USDT');
+  expect(screen.queryByRole('button', { name: t('move.review') })).toBeNull();
+  resumed.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
+  await user.click(screen.getByRole('button', { name: 'Check previous swap' }));
+  await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
+  expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe('1.599999');
+  expect(resumed.f.sent).toHaveLength(0); expect(resumed.chain.send).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  expect(resumed.chain.send).toHaveBeenCalledOnce();
+  expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint).toBeNull();
+});
+test('without the release fee settings the Across tab is disabled with an upgrade note and no move can start', async () => {
+  const m = mount(memoryStorage(), false), user = userEvent.setup();
+  await act(async () => { await flush(); }); await act(async () => { m.f.emitHead(10); await flush(); });
+  const across = screen.getByRole('button', { name: t('move.across') }) as HTMLButtonElement;
+  expect(across.disabled).toBe(true); expect(screen.getByText(t('move.upgradeNote'))).toBeTruthy();
+  expect(across.getAttribute('aria-describedby')).toBe(screen.getByText(t('move.upgradeNote')).id);
+  await user.click(across); expect(screen.queryByRole('heading', { name: t('move.title') })).toBeNull();
+  expect(screen.getByLabelText(/You pay/)).toBeTruthy(); expect(m.chain.route).not.toHaveBeenCalled();
+});
+test('continue to swap prefills only the spendable part of an arrival', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); }); m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  const native = { free: 1000n * P, reserved: 0n, frozen: 0n };
+  m.f.setBalances({ native, usdt: { balance: 1n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(11); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect(screen.getByText(t('move.smallProceeds'))).toBeTruthy(); expect(screen.queryByLabelText(/You pay/)).toBeNull();
+  m.f.setBalances({ native, usdt: { balance: 1_000_000n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(12); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('0.999999'); expect(m.f.sent).toHaveLength(0);
+});

@@ -3,11 +3,11 @@
 A static web app for swapping PDEX and USDT on the Polkadex chain's built-in
 pool (pallet-asset-conversion), and for adding to and withdrawing from that
 pool, from the user's own wallet. No server of ours holds funds or sits
-between the wallet and the chain. Later milestones add moving USDT between
-Ethereum and Polkadex through Hyperbridge's HyperFungibleToken pallet,
-ISMP messages and a relayer, targeting the Polkadex node 394 release.
+between the wallet and the chain. The testnet network flow moves registered
+pool assets between Ethereum Sepolia and Polkadex through Hyperbridge's
+HyperFungibleToken pallet and contracts, ISMP messages and a relayer.
 
-**Status: testnet only, milestone M3 (Pool).** Brand Polkadex; the public
+**Status: testnet only, including staged Hyperbridge swaps.** Brand Polkadex; the public
 address will be https://swap.polkadex.ee/ (the testnet build has its own,
 https://swap-testnet.polkadex.ee/). On the testnet you can connect a
 polkadot.js-compatible wallet extension and swap PDEX and tUSDT both ways,
@@ -21,13 +21,25 @@ worth now in both tokens); you can add both tokens at the pool price (type
 either side, the other follows) and withdraw 25/50/75/100% or an exact number
 of pool shares, with the same price protection, review, tracker, results from
 the network's event and Activity. The pool can never be emptied, and the app
-says how much can leave before the wallet opens. The full wallet picker (M4)
-and moving USDT to and from Ethereum (M5, M6) come later.
+says how much can leave before the wallet opens. On Swap, choose **Across
+networks** to move in and then review a swap, or swap first and move the
+confirmed proceeds out. These are separate, explicitly approved transactions.
+The app checks release 394 fee interfaces, exact token registrations, both
+chain identities and destination receipts. A running relayer alone is not
+enough to enable an unregistered pool token. See [Hyperbridge testing](docs/TESTING-BRIDGE.md).
 Mainnet values are deliberately empty (`null`); the app refuses to run new
 operations on mainnet until they are filled from governance output.
 
-New swaps and deposits also need the signed service status file, whose
-testnet keys are issued in M7. Until then a production build keeps them off
+Every page has a footer link to [Polkadex explorer](https://explorer.polkadex.ee/),
+labeled **mainnet** and opening in a new tab. The public explorer currently serves
+mainnet, so testnet transaction records retain their copyable IDs rather than
+linking to a different chain. See [explorer integration](docs/EXPLORER-INTEGRATION.md)
+for the complementary explorer features proposed for swaps and network moves.
+
+New swaps, moves and deposits also need a verified signed service status file.
+Fetching, signature verification, rollback protection and pre-approval refresh
+are implemented. Testnet signing keys and file hosting still need deployment.
+Until then a production build keeps them off
 by design (withdrawing from the pool never waits for it); `npm run dev`
 (development mode, testnet only) lets them through. See `docs/TESTING-M2.md`
 and `docs/TESTING-M3.md` for the manual test checklists.
@@ -67,22 +79,39 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 |---|---|
 | `npm run dev` | Vite dev server (testnet swaps work here; see Status above) |
 | `npm run diagnose` | Read-only check of the configured RPC and chain identity |
+| `npm run diagnose:bridge` | Read-only Sepolia route, token mapping, precision and fee checks |
 | `npm run build` | Production build to `dist/` plus `dist/version.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
-| `npm run test:coverage` | The same, enforcing 100% coverage of `src/core` |
+| `npm run test:coverage` | The same, enforcing 100% lines, statements, branches and functions across all application TypeScript, including adapters and UI |
 | `npm run typecheck` | `tsc --noEmit`, strict |
 | `npm run guards` | Every guard on the real tree; needs `npm run build` first |
+| `npm run audit` | Scan installed production and development dependencies; fail on high or critical advisories (requires registry access) |
+| `npm run audit:report` | Same scan, reporting moderate and above |
 | `npm run check` | typecheck, tests with coverage, build, guards |
+
+CI runs `npm run audit:report` (report only) and `npm run audit`
+(blocking) after installing the exact lockfile. The
+`lockfile-audit` guard checks pinning and integrity; it does not scan for
+vulnerabilities. Run both checks when updating dependencies.
 
 Reproducible build: `bash scripts/release/repro-check.sh` builds twice and
 compares every output file byte for byte.
+
+Changes follow test-driven development: add a regression or acceptance test,
+run it and confirm its failure, implement the smallest fix, then refactor
+with the tests green. Characterization tests document existing behavior.
+Coverage includes every runtime `.ts` and `.tsx` file under `src/`; only type
+declarations are excluded. Coverage reports are written to `coverage/`.
 
 ## Layout
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
+See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
+validation limits.
 See [review and release 394 integration](docs/UX-REVIEW.md) for connection
-fixes, validation limits and the remaining Hyperbridge work.
+fixes and historical review notes. [Hyperbridge testing](docs/TESTING-BRIDGE.md)
+describes the implemented flow, deployment requirements and validation limits.
 
 ```
 src/config/   networks, limits, flags, contract allowlist, validation, CSP
@@ -149,7 +178,7 @@ four are read-only: nothing is approved or sent.
 ## Release pipeline
 
 Coming in M7: content-addressed release (CAR file), pinning, two-person CID
-check, DNSLink switch, signed release notes, and the signed status file.
+check, DNSLink switch, signed release notes, and status signing-key deployment.
 Deviations from the design document are recorded in `docs/DECISIONS.md`.
 
 ## Licence

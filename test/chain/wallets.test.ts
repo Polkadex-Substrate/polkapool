@@ -3,7 +3,7 @@
 // re-encoded to prefix 88 by key, Ethereum-type and other-network accounts
 // left out, and the controller's remember / disconnect rules.
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { enableExtension, listInjected, subscribeAccounts, toPolkadexAccounts, WalletError, type InjectedAccountLike, type InjectedWindowLike } from '../../src/wallets/injected.ts';
@@ -72,6 +72,20 @@ describe('accounts', () => {
 });
 
 describe('enableExtension', () => {
+  test('a late account notification after unsubscribe is ignored', async () => {
+    let notify!: (accounts: InjectedAccountLike[]) => void;
+    const r = await enableExtension({ injectedWeb3: { k: { enable: async () => ({ signer: {}, accounts: {
+      get: async () => [{ address: A42 }], subscribe: (cb) => { notify = cb; return () => {}; },
+    } }) } } }, 'k', rules);
+    const callback = vi.fn(), off = r.subscribe(callback); off(); notify([{ address: B0 }]); expect(callback).not.toHaveBeenCalled();
+  });
+  test('an asynchronously rejected subscription can still be safely disposed', async () => {
+    const r = await enableExtension({ injectedWeb3: { k: { enable: async () => ({ signer: {}, accounts: {
+      get: async () => [{ address: A42 }], subscribe: async () => { throw new Error('disconnected'); },
+    } }) } } }, 'k', rules);
+    const callback = vi.fn(), off = r.subscribe(callback); await new Promise((r) => setTimeout(r, 0));
+    off(); r.unsubscribe(); expect(callback).not.toHaveBeenCalled();
+  });
   test('asks with the app name, returns accounts and the signer; subscription delivers changes and stops', async () => {
     const x = ext([{ address: A42 }]);
     const r = await enableExtension({ injectedWeb3: { 'polkadot-js': x.e } }, 'polkadot-js', rules);
@@ -117,6 +131,19 @@ function memory() {
 const now = (fn: () => void) => { fn(); return 0; };
 
 describe('WalletController', () => {
+  test('expired discovery timers and invalid selections do not change the wallet', async () => {
+    const callbacks: Array<() => void> = [], win: InjectedWindowLike = {};
+    const w = new WalletController({ win, storage: memory(), hash, genesisHash: null, setTimeout: (cb) => callbacks.push(cb) });
+    w.start(); w.stop(); w.disconnect(); win.injectedWeb3 = { k: ext([{ address: A42 }]).e }; callbacks.forEach((cb) => cb());
+    expect(w.getSnapshot().extensions).toEqual([]); w.select('not-an-account'); expect(w.getSnapshot().selected).toBeNull();
+  });
+  test('account-read errors are reported and account subscriptions before a selection use the saved source', async () => {
+    const win: InjectedWindowLike = { injectedWeb3: { k: { enable: async () => ({ signer: {}, accounts: { get: async (): Promise<InjectedAccountLike[]> => { throw new Error('read failed'); } } }) } } };
+    const w = new WalletController({ win, storage: memory(), hash, genesisHash: null, setTimeout: () => 0 });
+    await w.connect('k'); expect(w.getSnapshot().error).toBe('failed');
+    const x = ext([{ address: A42 }, { address: B0 }]); win.injectedWeb3!.k = x.e;
+    await w.connect('k'); x.push([{ address: A42 }]); expect(w.getSnapshot().selected?.address).toBe(A88); w.stop();
+  });
   test('one account is used; it is remembered and reconnected on the next visit; disconnect is persistent', async () => {
     const x = ext([{ address: A42, name: 'Alice' }]);
     const storage = memory();

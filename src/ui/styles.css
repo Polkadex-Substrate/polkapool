@@ -174,7 +174,17 @@ button:disabled { cursor: not-allowed; }
 
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
-.footer { text-align: center; color: var(--text-3); font-size: 12px; padding: 16px 16px 28px; }
+.footer {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  text-align: center; color: var(--text-3); font-size: 12px; padding: 16px 16px 28px;
+}
+.footer-explorer {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 0 8px; border-radius: var(--radius-sm); color: var(--text-2); font-size: 13px;
+  text-underline-offset: 3px;
+}
+.footer-explorer:hover { color: var(--text); }
+.footer-explorer svg { flex: none; }
 
 .blocked { margin: 48px auto; max-width: 480px; padding: 16px; text-align: center; font-weight: 600; }
 
@@ -307,6 +317,20 @@ button:disabled { cursor: not-allowed; }
 /* Legacy's paired token cards on desktop, with the current app's compact
    vertical flow on phones. All values still come from the same controller. */
 .trade-workspace { width: 100%; min-width: 0; }
+.move-tabs, .move-wallets { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.move-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+.move-card { margin-bottom: 18px; max-width: none; }
+.move-card .btn-cta { margin: 16px 0; width: 100%; }
+.move-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; margin: 20px 0; min-width: 0; }
+.move-fields label { display: grid; gap: 8px; min-width: 0; }
+.move-fields label.check { display: flex; grid-column: 1 / -1; }
+.move-fields .input { width: 100%; min-width: 0; }
+.move-steps { display: flex; flex-wrap: wrap; gap: 12px 32px; padding-left: 20px; }
+.move-address { overflow-wrap: anywhere; word-break: break-word; }
+.move-progress { padding-top: 18px; margin-top: 18px; border-top: 1px solid var(--border); }
+.move-progress h2 { font-size: 18px; }
+.move-progress .btn { margin: 12px 8px 0 0; }
+@media (max-width: 520px) { .move-fields { grid-template-columns: 1fr; } }
 .swap-workspace { max-width: 760px; }
 .pool-workspace { max-width: 600px; }
 .trade-workspace > .swap-card { max-width: none; padding: 24px; }

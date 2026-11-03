@@ -41,9 +41,8 @@ export function TxProgress(p: {
   const key = (k: string): string => p.keyOverrides?.[k] ?? k;
   const explorer = p.net.explorer.extrinsicUrl && p.txHash ? p.net.explorer.extrinsicUrl.replace('{hash}', p.txHash) : null;
   const steps = trackerSteps(p.state);
-  const onCopy = async (): Promise<void> => {
-    if (!p.txHash) return;
-    try { await navigator.clipboard.writeText(p.txHash); setCopied('ok'); } catch { setCopied('failed'); }
+  const onCopy = async (hash: string): Promise<void> => {
+    try { await navigator.clipboard.writeText(hash); setCopied('ok'); } catch { setCopied('failed'); }
   };
   return (
     <div className={`tracker tone-${line.tone}`}>
@@ -70,7 +69,7 @@ export function TxProgress(p: {
         <div className="record">
           <span className="record-label">{t('details.txHash')}</span>
           <code className="mono record-hash">{p.txHash}</code>
-          <button type="button" className="pill-button" onClick={() => { void onCopy(); }}>{t('tx.copyRecord')}</button>
+          <button type="button" className="pill-button" onClick={() => { void onCopy(p.txHash!); }}>{t('tx.copyRecord')}</button>
           <span role="status" aria-live="polite" className="small">{copied === 'ok' ? t('activity.copied') : ''}</span>
         </div>
       )}

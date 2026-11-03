@@ -75,6 +75,19 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     if (c.assets.USDT.kind === 'Native') out.push('assets.USDT must not be Native');
   }
   if (c.pool.lpTokenId !== null && !isValidAssetId(c.pool.lpTokenId)) out.push('pool.lpTokenId is not a u128 decimal string');
+  if (c.bridge) {
+    const b = c.bridge;
+    try {
+      const u = new URL(b.rpcUrl);
+      if (u.protocol !== 'https:' || u.username || u.password || isKeyedUrl(b.rpcUrl) || DEAD_VENDORS.some((r) => r.test(b.rpcUrl))) out.push('bridge.rpcUrl must be a public HTTPS endpoint');
+    } catch { out.push('bridge.rpcUrl is not a URL'); }
+    if (!Number.isSafeInteger(b.chainId) || b.chainId <= 0 || b.chainId > 0xffffffff) out.push('bridge.chainId out of range');
+    if (!/^0x[0-9a-fA-F]{40}$/.test(b.host) || /^0x0+$/.test(b.host)) out.push('bridge.host invalid');
+    if (!/^SUBSTRATE-[A-Z0-9]{4}$/.test(b.stateMachine) || !/^0x[0-9a-fA-F]{16}$/.test(b.palletId)) out.push('bridge peer invalid');
+    if (!Number.isSafeInteger(b.timeoutSeconds) || b.timeoutSeconds < 3600 || b.timeoutSeconds > 86400) out.push('bridge.timeoutSeconds out of range');
+    if (b.relayerFee < 0n || b.relayerFee >= 1n << 128n) out.push('bridge.relayerFee out of range');
+    if (!c.isTestnet || b.chainId !== 11155111) out.push('only Sepolia testnet routes are configured');
+  } else if (c.features.moveIn || c.features.moveOut) out.push('bridge configuration missing');
   if (c.limits.protectionMaxBps > 500) out.push('limits.protectionMaxBps above the 5% cap (PRD FR-S2)');
   if (!c.limits.protectionPresetsBps.includes(c.limits.protectionDefaultBps)) out.push('limits.protectionDefaultBps is not a preset');
   if (c.limits.protectionPresetsBps.some((p) => p > c.limits.protectionMaxBps)) out.push('a protection preset exceeds the cap');

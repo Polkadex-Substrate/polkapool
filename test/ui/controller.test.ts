@@ -2,7 +2,7 @@
 // and on each head, preflight, review, the pre-sign rule, the call that goes
 // to the wallet, lifecycle, results from events and the Activity record.
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { STORED_REFERENCE_MAX_AGE_MS, SwapController } from '../../src/features/swap/controller.ts';
 import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
@@ -18,7 +18,7 @@ const BOB = encodeSs58(Uint8Array.from({ length: 32 }, () => 8), hash);
 const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
 const c = (v: unknown) => ({ toString: () => String(v) });
 
-function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; approvals?: boolean } = {}) {
+function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; approvals?: boolean; refreshStatus?: () => Promise<boolean> } = {}) {
   const f = fakeSession(o);
   const timers = manualTimers();
   const clock = { t: 1_000 };
@@ -28,6 +28,7 @@ function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storag
   let n = 0;
   const ctl = new SwapController({
     session: f.session, net: TESTNET, configOk: true, approvalsAllowed: o.approvals ?? true, statusAllows: () => status, activity, storage,
+    ...(o.refreshStatus ? { refreshStatus: o.refreshStatus } : {}),
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
   });
   ctl.start();
@@ -54,7 +55,93 @@ let s: ReturnType<typeof setup> | null = null;
 beforeEach(() => { s = null; });
 afterEach(() => { s?.ctl.stop(); });
 
+test.each(['halt', 'unreachable'])('fresh %s status prevents swap submission even while the cached status allows it', async (mode) => {
+  const refreshStatus = vi.fn(async () => { if (mode === 'unreachable') throw new Error('offline'); return false; });
+  s = await ready({ refreshStatus }); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+  await s.ctl.confirm(); expect(refreshStatus).toHaveBeenCalledOnce(); expect(s.f.sent).toHaveLength(0);
+});
+test('cancel during the status fetch never sends; a successful fetch allows the reviewed swap', async () => {
+  let release!: (v: boolean) => void;
+  const refreshStatus = vi.fn(() => new Promise<boolean>((r) => { release = r; }));
+  s = await ready({ refreshStatus }); s.ctl.openReview(); const pending = s.ctl.confirm(); await flush();
+  expect(refreshStatus).toHaveBeenCalledOnce(); s.ctl.cancelReview(); release(true); await pending; expect(s.f.sent).toHaveLength(0);
+  refreshStatus.mockResolvedValue(true); s.ctl.openReview(); await s.ctl.confirm(); expect(s.f.sent).toHaveLength(1);
+});
+test.each(['account', 'halt', 'stop'])('last wallet guard catches a %s change after submission preparation', async (change) => {
+  s = await ready(); s.ctl.openReview(); await s.ctl.confirm();
+  const guard = s.f.sent[0]!.h.beforeWallet; expect(guard).toBeTypeOf('function');
+  expect(() => guard!()).not.toThrow();
+  if (change === 'account') s.ctl.setAccount({ address: BOB, signer: {} });
+  if (change === 'halt') s.setStatus(false);
+  if (change === 'stop') s.ctl.stop();
+  expect(() => guard!()).toThrow();
+});
+
 describe('before a swap can be reviewed', () => {
+  test('a new independent endpoint mismatch at confirmation refuses the already reviewed quote', async () => {
+    s = await ready(); s.ctl.openReview(); s.f.setCrossCheck({ result: 'mismatch' }); await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.f.sent).toHaveLength(0);
+  });
+  test('older heads are ignored and absent or zero reserves cannot be quoted', async () => {
+    s = await ready(); s.f.emitHead(9); expect(s.ctl.getSnapshot().head?.number).toBe(10);
+    const reserves = vi.spyOn(s.f.session, 'reserves').mockResolvedValueOnce('none'); s.f.emitHead(11); await flush(); expect(s.ctl.getSnapshot().pool).toBe('none');
+    reserves.mockResolvedValueOnce([1n, 0n]); s.f.emitHead(12); await flush(); expect(s.ctl.getSnapshot().pool).toBe('empty');
+    let release!: () => void; reserves.mockImplementationOnce(async () => { await new Promise<void>((r) => { release = r; }); return [0n, 0n]; });
+    s.f.emitHead(13); s.f.emitHead(14); await flush(); release(); await flush(); expect(s.ctl.getSnapshot().head?.number).toBe(14); expect(s.ctl.getSnapshot().pool).toBe('ok');
+  });
+  test('a quote arriving before any independent check stays blocked', async () => {
+    s = setup(); vi.spyOn(s.f.session, 'crossCheck').mockRejectedValue(new Error('offline')); s.f.emitHead(10); s.ctl.setAccount({ address: ALICE, signer: {} }); await flush();
+    await typeAndQuote(s, '10'); expect(s.ctl.getSnapshot().quote).not.toBeNull(); expect(s.ctl.getSnapshot().integrity).toBeNull(); s.ctl.openReview(); expect(s.ctl.getSnapshot().review).toBeNull();
+  });
+  test('exact output approvals preserve the maximum input and record actual-event unavailability', async () => {
+    s = await ready(); s.ctl.setKind('exactOut'); await typeAndQuote(s, '1'); s.ctl.openReview(); await s.ctl.confirm();
+    expect(s.f.sent[0]?.plan.kind).toBe('exactOut'); expect(s.activity.getSnapshot()[0]?.amounts.inMax).toBeDefined();
+    s.f.sent[0]!.h.onIncluded!({ blockHash: TX_HASH, finalized: true, events: [] }); expect(s.ctl.getSnapshot().tx?.result?.kind).toBe('unreadable');
+  });
+  test('optional review edits and quoting before a head do not create an approval', async () => {
+    s = setup(); s.ctl.setAcknowledged(true); s.ctl.setRetyped('1'); await typeAndQuote(s, '1'); s.ctl.openReview();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull();
+  });
+  test.each(['error', 'no-quote', 'no-pool', 'no-liquidity'] as const)('quote failure %s is reflected without stale prices', async (failure) => {
+    s = await ready(); const spy = vi.spyOn(s.f.session, 'quote');
+    if (failure === 'error') spy.mockRejectedValue(new Error('offline')); else spy.mockResolvedValue(failure);
+    await typeAndQuote(s, '2'); expect(s.ctl.getSnapshot().quote).toBeNull();
+    expect(s.ctl.getSnapshot().pool).toBe(failure === 'no-pool' ? 'none' : failure === 'no-liquidity' ? 'empty' : 'ok');
+  });
+  test('reserve, fee, cross-check and self-check failures remain unavailable', async () => {
+    s = setup(); vi.spyOn(s.f.session, 'reserves').mockRejectedValue(new Error('offline')); vi.spyOn(s.f.session, 'crossCheck').mockRejectedValue(new Error('offline'));
+    s.f.emitHead(10); await flush(); expect(s.ctl.getSnapshot().pool).toBe('unknown'); expect(s.ctl.getSnapshot().crossCheck).toBeNull();
+    s.ctl.stop(); s = await ready(); vi.spyOn(s.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    s.ctl.flip(); await typeAndQuote(s, '2'); expect(s.ctl.getSnapshot().fee).toBe('failed');
+    vi.spyOn(s.f.session, 'selfCheck').mockRejectedValue(new Error('offline')); s.f.upgrade(); await flush();
+    expect(s.ctl.getSnapshot().selfCheckProblems).toEqual(['self-check could not be read']);
+  });
+  test('a changed call cannot open a review, and a missing fresh quote closes an old review', async () => {
+    s = await ready(); const describe = vi.spyOn(s.f.session, 'describe').mockImplementation(() => { throw new Error('metadata changed'); });
+    s.ctl.openReview(); expect(s.ctl.getSnapshot().review).toBeNull(); describe.mockRestore();
+    s.ctl.openReview(); vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline')); await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().notice).toBe('swap.noQuote'); expect(s.f.sent).toHaveLength(0);
+    s.ctl.dismissNotice(); expect(s.ctl.getSnapshot().notice).toBeNull();
+  });
+  test('failure to refresh balances closes review even if the last displayed balance was sufficient', async () => {
+    s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline'));
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.f.sent).toHaveLength(0);
+  });
+  test('late quotes, balances, fees and self-checks cannot revive a stopped controller', async () => {
+    s = setup();
+    const waiters: Array<() => void> = [];
+    for (const name of ['quote', 'balances', 'estimateFee', 'selfCheck', 'crossCheck'] as const) {
+      const original = s.f.session[name].bind(s.f.session) as (...args: any[]) => Promise<any>;
+      vi.spyOn(s.f.session, name).mockImplementation((...args: any[]) => new Promise<any>((resolve) => { waiters.push(() => { void original(...args).then(resolve); }); }) as any);
+    }
+    s.f.emitHead(10); s.ctl.setAccount({ address: ALICE, signer: {} }); s.ctl.setText('2'); s.timers.runAll(); await flush();
+    s.ctl.stop(); for (const finish of waiters) finish(); await flush(); expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().quote).toBeNull();
+  });
+  test('fee failures retry on the next quote, and a late estimate for a changed account is discarded', async () => {
+    s = await ready(); let finish!: (fee: bigint) => void;
+    vi.spyOn(s.f.session, 'estimateFee').mockImplementation(() => new Promise((r) => { finish = r; }));
+    s.ctl.flip(); await typeAndQuote(s, '2'); s.ctl.setAccount(null); finish(1n); await flush(); expect(s.ctl.getSnapshot().fee).toBeNull();
+  });
   test('connected, pool read, empty amount: "Enter an amount"; then "Connect a wallet"', async () => {
     s = setup();
     expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('poolUnknown');
@@ -533,5 +620,29 @@ describe('M2 review fixes', () => {
     s.f.emitHead(30);
     await flush();
     expect(s.ctl.getSnapshot().preflight.issues[0]).toMatchObject({ code: 'referenceStale', copyKey: 'quote.referenceStale.main' });
+  });
+});
+
+describe('missing state refuses the action instead of trusting an assertion', () => {
+  test('a review with no fee or no balances on record is refused with a clear notice', async () => {
+    for (const field of ['fee', 'balances'] as const) {
+      s = await ready(); (s.ctl as any)[field] = null;
+      s.ctl.openReview();
+      expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+      s.ctl.stop();
+    }
+  });
+  test('confirming without a current head refuses before any wallet request', async () => {
+    s = await ready(); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    (s.ctl as any).head = null;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+  test('a reviewed swap with no network fee on record is refused and leaves no Activity record', async () => {
+    s = await ready(); s.ctl.openReview();
+    const r = (s.ctl as any).review; (s.ctl as any).review = { ...r, model: { ...r.model, networkFee: null } };
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().tx).toBeNull(); expect(s.activity.getSnapshot()).toHaveLength(0);
+    expect(s.ctl.getSnapshot().notice).toBe('action.refused');
   });
 });

@@ -79,9 +79,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     Nothing was stubbed and no package is missing.
 20. `lockfile-lint` and `osv-scanner` are not used; `lockfile-audit.mjs`
     implements the registry, https, sha512 and override-coverage checks.
-    A vulnerability scan joins CI in M7.
-21. `@vitest/coverage-v8` 3.2.4 (dev only) enforces 100% coverage of
-    `src/core`. It pulls a deprecated `glob` 10.5.0, dev only, not shipped.
+    Decision 74 adds a separate vulnerability scan to CI.
+21. `@vitest/coverage-v8` enforces 100% coverage of `src/core`. The original
+    3.2.4 version pulled deprecated `glob` 10.5.0 into development tooling;
+    decision 74 upgrades the provider and removes that dependency.
 22. Overrides pin every loose spec in the resolved tree that names an
     installed package (13 entries). Loose optional peers of packages we do not
     install (sass, jsdom and similar) are counted, not pinned.
@@ -253,9 +254,9 @@ the same date. Each entry says what differs, why, and what follows from it.
 51. **Testnet metadata snapshot** refreshed by the maintainer on 2026-10-29
     (block 68,611, still spec 393) is committed on its own; all tests pass
     on it.
-52. **Open (dev only):** `npm audit` reports advisories for vitest below
-    3.2.6 (only when its UI server listens, not used here), tinypool and
-    `@vitest/mocker`; the bump goes with the vulnerability scan in M7.
+52. **Resolved by decision 74:** the earlier Vitest, Tinypool and mocker
+    advisories were deferred to M7; the tooling upgrade and CI vulnerability
+    scan are now included.
 
 ## Rename
 
@@ -415,3 +416,34 @@ the same date. Each entry says what differs, why, and what follows from it.
     connection state with text and a coloured dot on every page. It follows
     the chain session independently of the wallet connection, announces
     changes to assistive technology, and links to Status for details.
+74. **Dependency security update, 2026-11-02.** Pin Vite to 6.4.5, Vitest and
+    its V8 coverage provider to 4.1.12, and React Router DOM to 7.18.5.
+    Vitest 4 removes Tinypool, vite-node, test-exclude, glob and minimatch
+    from this dependency tree. Exact Vite and Vitest overrides prevent npm
+    from choosing a second tool version through peer dependency resolution.
+    React 18 and Node 22 remain supported. Navigation continues to use a
+    static hash router; there are no server rendering or RSC features.
+    CI now runs `npm run audit`, including development tooling, and fails
+    on moderate or higher advisories. This network-dependent scan is separate
+    from the deterministic pinning/integrity guard and `npm run check`.
+    Vitest 4 requires preserved coverage comments: the two documented,
+    unreachable pallet parity branches use `v8 ignore if -- @preserve`.
+    Only those already-excluded branches are ignored; the 100% core coverage
+    thresholds and source include pattern remain unchanged.
+    References: [Vitest 4 migration](https://v4.vitest.dev/guide/migration.html),
+    [coverage comments](https://v4.vitest.dev/guide/coverage), and
+    [React Router upgrade](https://github.com/remix-run/react-router/blob/react-router@7.18.5/docs/upgrading/v6.md).
+75. **Bridge review fixes, 2026-11-03.** The **Across networks** tab is
+    enabled only when the live runtime metadata has the HFT send call and the
+    `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor` storages;
+    otherwise it is disabled with "Coming with the next network upgrade", and
+    the move controller refuses reviews and route checks before any wallet.
+    The transfer window is 24 hours (`timeoutSeconds` 86400), shown in the
+    review before approval; an expired delivery says so and links to Help.
+    Recovery stays manual and is documented in `docs/TESTING-BRIDGE.md`.
+    Swap and pool actions check their preconditions at run time instead of
+    asserting them, and refuse with a plain notice when one is missing; the
+    100% coverage thresholds are unchanged. Continue to swap prefills only
+    the spendable part of an arrival. CI reports moderate dependency
+    advisories without failing and blocks on high or critical ones, so an
+    upstream moderate advisory alone cannot block unrelated work.

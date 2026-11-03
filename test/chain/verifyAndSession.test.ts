@@ -2,11 +2,11 @@
 // (FR-S6), SwapExecuted path and fee events, and the ChainSession facade
 // (the call that goes to the wallet must be the reviewed one, T9).
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { apiBlockSource, verifyByHash, type BlockSource } from '../../src/chain/verifyTx.ts';
 import { assetKindOf, readFeePaid, readSwapExecuted } from '../../src/chain/events.ts';
 import { submit, type ResultLike } from '../../src/chain/submit.ts';
-import { CallChangedError, createChainSession } from '../../src/chain/swapSession.ts';
+import { CallChangedError, createChainSession, browserSessionDeps, runtimeConstantProblems } from '../../src/chain/swapSession.ts';
 import type { PolkadexClient } from '../../src/chain/client.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import type { SwapPlan } from '../../src/chain/swapTx.ts';
@@ -211,6 +211,64 @@ function fakeClient(api: unknown) {
 const deps = { socket: () => { throw new Error('no sockets in this test'); }, setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), clearTimeout: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>), now: () => 1 };
 
 describe('ChainSession', () => {
+  test('session forwards runtime and state subscriptions, pre-wallet guards and cancellation', async () => {
+    const f = fakeApi(), fc = fakeClient(f.api), runtime = vi.fn(), state = vi.fn();
+    fc.client.onRuntimeChange = (cb) => { cb(394, fc.client.capabilities()); return () => {}; };
+    const s = createChainSession(fc.client, deps); s.onRuntimeChange(runtime); s.onState(state); fc.setState('reconnecting');
+    expect(runtime).toHaveBeenCalledWith(394); expect(state).toHaveBeenCalledWith('reconnecting');
+    const beforeWallet = vi.fn(), onWalletRequest = vi.fn(), emit = vi.fn();
+    const h = s.send(plan, '0x2e03aa', { address: 'esX', signer: {} }, { emit, beforeWallet, onWalletRequest }); await h.done;
+    expect(beforeWallet).toHaveBeenCalledOnce(); expect(onWalletRequest).toHaveBeenCalledOnce(); f.emitHead(51); h.cancelWatch(); await s.close();
+  });
+  test('missing pool and token configuration is represented as unavailable', async () => {
+    const f = fakeApi(), fc = fakeClient(f.api);
+    (fc.client as { network: unknown }).network = { ...TESTNET, pool: { ...TESTNET.pool, lpTokenId: null } };
+    const s = createChainSession(fc.client, deps); expect(await s.selfCheck()).toEqual([]);
+    expect(await s.poolState({ number: 1, hash: H(1) }, null)).toEqual({ reserves: [1n, 2n], lpSupply: null, held: null });
+    f.api.call.assetConversionApi.getReserves = async () => ({ isNone: true, isSome: false, unwrap: () => [] });
+    expect(await s.reserves({ number: 1, hash: H(1) })).toBe('none');
+    expect((await s.poolState({ number: 1, hash: H(1) }, null)).reserves).toBe('none');
+    const none = fakeClient(f.api); (none.client as { network: unknown }).network = { ...TESTNET, assets: { ...TESTNET.assets, USDT: null } };
+    expect(await createChainSession(none.client, deps).poolState({ number: 1, hash: H(1) }, 'esX')).toEqual({ reserves: 'none', lpSupply: null, held: null });
+  });
+  test('browser session adapters call browser natives without binding them to the dependency object', () => {
+    const socket = vi.fn(); vi.stubGlobal('WebSocket', class { constructor(url: string) { socket(url); } }); vi.useFakeTimers();
+    try { const d = browserSessionDeps(), callback = vi.fn(); d.socket('wss://node.example'); expect(socket).toHaveBeenCalledWith('wss://node.example');
+      const handle = d.setTimeout(callback, 10); d.clearTimeout(handle); vi.advanceTimersByTime(10); expect(callback).not.toHaveBeenCalled(); expect(d.now()).toBe(Date.now());
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+    expect(runtimeConstantProblems({ consts: { assetConversion: { liquidityWithdrawalFee: { toString() { throw new Error('unreadable'); } } } } }, 1n)).toContain('pool withdrawal fee could not be read from the chain');
+  });
+  test.each(['unsubscribe', 'close'] as const)('a head subscription arriving after %s is immediately disposed', async (action) => {
+    const f = fakeApi(); let finish!: (off: () => void) => void;
+    f.api.rpc.chain.subscribeNewHeads = async () => new Promise((r) => { finish = r; });
+    const s = createChainSession(fakeClient(f.api).client, deps), listener = vi.fn(), remove = s.subscribeHeads(listener);
+    if (action === 'close') await s.close(); else remove();
+    const off = vi.fn(); finish(off); await new Promise((r) => setTimeout(r, 0)); expect(off).toHaveBeenCalledOnce();
+  });
+  test('a failed head subscription can retry on the same API', async () => {
+    const f = fakeApi(), fc = fakeClient(f.api), original = f.api.rpc.chain.subscribeNewHeads;
+    const start = vi.spyOn(f.api.rpc.chain, 'subscribeNewHeads').mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(original);
+    const s = createChainSession(fc.client, deps), listener = vi.fn(); s.subscribeHeads(listener); await new Promise((r) => setTimeout(r, 0));
+    fc.setState('connected'); await new Promise((r) => setTimeout(r, 0)); f.emitHead(12); expect(start).toHaveBeenCalledTimes(2); expect(listener).toHaveBeenCalledWith({ number: 12, hash: H(12) }); await s.close();
+  });
+  test('a failed replacement head stream after reconnect is safely contained', async () => {
+    const first = fakeApi(), next = fakeApi(), fc = fakeClient(first.api); next.api.rpc.chain.subscribeNewHeads = async () => { throw new Error('closed'); };
+    const s = createChainSession(fc.client, deps), cb = vi.fn(); s.subscribeHeads(cb); await new Promise((r) => setTimeout(r, 0));
+    fc.setApi(next.api); fc.setState('connected'); await new Promise((r) => setTimeout(r, 0)); expect(cb).not.toHaveBeenCalled(); await s.close();
+  });
+  test.each(['reject', 'resolve'] as const)('an obsolete head subscription may %s without touching the new stream', async (outcome) => {
+    const old = fakeApi(), next = fakeApi(), fc = fakeClient(old.api);
+    let callback!: (header: any) => void, resolve!: (off: () => void) => void, reject!: (e: Error) => void;
+    old.api.rpc.chain.subscribeNewHeads = (cb) => { callback = cb; return new Promise((yes, no) => { resolve = yes; reject = no; }); };
+    const s = createChainSession(fc.client, deps), seen = vi.fn(); s.subscribeHeads(seen);
+    fc.setApi(next.api); fc.setState('connected'); await new Promise((r) => setTimeout(r, 0));
+    callback({ number: { toString: () => '1' }, hash: { toHex: () => H(1) } });
+    if (outcome === 'reject') reject(new Error('old socket'));
+    else resolve(() => { throw new Error('already closed'); });
+    await new Promise((r) => setTimeout(r, 0)); fc.setState('connected'); await new Promise((r) => setTimeout(r, 0));
+    next.emitHead(20); expect(seen).toHaveBeenCalledExactlyOnceWith({ number: 20, hash: H(20) }); await s.close();
+    s.subscribeHeads(seen); expect(next.heads).toHaveLength(0);
+  });
   test('reads: balances, reserves, quote, fee, call description', async () => {
     const f = fakeApi();
     const s = createChainSession(fakeClient(f.api).client, deps);

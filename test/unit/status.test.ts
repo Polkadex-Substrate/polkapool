@@ -42,6 +42,15 @@ const params = (o: Partial<Parameters<typeof verifyStatus>[1]> = {}) => ({
 });
 
 describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
+  test('a correctly signed future status cannot authorize operations before its issue time', () => {
+    expect(verifyStatus(signed(body({ issuedAt: NOW + 60 }), [0, 1]), params())).toEqual({ ok: false, reason: 'future' });
+  });
+  test.each([0, -1, 1.5, 4, NaN, Infinity])('invalid signature threshold %s cannot authorize an unsigned status', (threshold) => {
+    expect(verifyStatus(signed(body(), []), params({ threshold }))).toEqual({ ok: false, reason: 'schema' });
+  });
+  test.each([NaN, Infinity, -1, NOW + 0.5])('invalid clock %s cannot bypass status expiry', (nowS) => {
+    expect(verifyStatus(signed(body(), [0, 1]), params({ nowS }))).toEqual({ ok: false, reason: 'schema' });
+  });
   test('two of three valid signatures pass; any pair works, including the ed25519 key', () => {
     expect(verifyStatus(signed(body(), [0, 1]), params()).ok).toBe(true);
     expect(verifyStatus(signed(body(), [0, 2]), params()).ok).toBe(true);

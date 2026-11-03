@@ -44,9 +44,8 @@ export function statusGate(
 }
 
 /**
- * The status the app holds right now. M7 fetches, verifies and caches the
- * signed file; until the keys exist it is unverified, so the gate fails
- * closed (with the development-only exception above).
+ * The initial state before StatusClient fetches and verifies the signed file.
+ * It fails closed, with the development-only missing-keys exception above.
  */
 export function currentStatusState(net: Pick<PolkadexNetworkConfig, 'status'>): StatusState {
   return { kind: 'unverified', reason: net.status.publicKeys === null ? 'noKeys' : 'notYetRead' };

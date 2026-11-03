@@ -96,7 +96,7 @@ export class WalletController {
     const preferred = source ?? this.snap.selected?.source ?? this.session.source();
     let selected = remembered ? pickSigningAccount(accounts, remembered, preferred, (a, b) => sameAccount(a, b, this.d.hash)) : null;
     // One account and no explicit opt-out: use it. Several: the user picks.
-    if (!selected && accounts.length === 1 && !this.session.isDisconnected()) selected = accounts[0] ?? null;
+    if (!selected && accounts.length === 1 && !this.session.isDisconnected()) selected = accounts[0]!;
     if (selected) this.session.select(selected.address, selected.source);
     this.set({ status: 'connected', error: null, accounts, selected });
   }

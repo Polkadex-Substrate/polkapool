@@ -3,11 +3,9 @@
 
 /** T15 clickjacking: meta CSP cannot set frame-ancestors, so refuse to run framed. */
 export function isFramed(self: unknown, top: unknown): boolean {
-  try {
-    return self !== top;
-  } catch {
-    return true; // cross-origin access threw: we are framed
-  }
+  // Reading window.top can throw at the call site (main.tsx catches that).
+  // Comparing already-read values cannot invoke a getter or conversion.
+  return self !== top;
 }
 
 /**

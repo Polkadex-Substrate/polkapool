@@ -10,8 +10,11 @@ import { migrateLegacyKeys } from '../core/storage/migrateKeys.ts';
 import type { InjectedWindowLike } from '../wallets/injected.ts';
 import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
+import type { StatusClientDeps } from '../chain/statusClient.ts';
 
 export interface AppServiceFactories {
+  loadStatus?: StatusClientDeps['load'];
+  statusVerifier?: StatusClientDeps['verifier'];
   connect(net: Readonly<PolkadexNetworkConfig>): Promise<ChainSession>;
   loadHash(): Promise<Blake2b512>;
   win: InjectedWindowLike | null;

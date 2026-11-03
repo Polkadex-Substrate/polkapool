@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { buildLine, isFramed, isPathGateway } from '../../src/ui/environment.ts';
 
 describe('where the app runs', () => {
-  test('framed when self is not top; a throwing comparison counts as framed', () => {
+  test('framed when self is not top', () => {
     const w = {};
     expect(isFramed(w, w)).toBe(false);
     expect(isFramed(w, {})).toBe(true);
