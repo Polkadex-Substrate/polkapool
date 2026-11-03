@@ -1,136 +1,138 @@
-# UX and testnet connection review
+# UX and testnet connection: technical note
 
-Scope: review the legacy/current UI blend, trace testnet startup, and check
-the planned Hyperbridge integration against the node's release branch.
-This is a code and automated-test review; a live testnet session and visual
-browser acceptance still need to run on a machine with network access.
+What changed in the UI blend and the testnet connection path, and why. Also
+records what the node's release 394 branch means for a Hyperbridge
+integration. Live testnet and in-browser acceptance are tracked in
+[UX-BLEND.md](UX-BLEND.md).
 
-## Findings and changes
+## Changes
 
-| Priority | Finding | Resolution |
+| Priority | Problem | Change |
 | --- | --- | --- |
-| High | No `.env` file was present in this checkout and Vite did not read a configurable RPC. Editing an environment URL could not change the connection. | Added `.env.example` and `VITE_POLKADEX_RPC_URL` support shared by the browser and generated CSP. Local `.env.local` remains ignored. |
-| High | The startup retry timer could survive unmount/React StrictMode cleanup; an empty attempt list could be mislabeled as the wrong chain. | Cancel the retry timer on cleanup, prevent cancelled retries, and require a nonempty attempt list for wrong-network classification. |
-| High | A connection that completed after the failover deadline could remain alive. A socket that opened but never finished metadata loading also needed cleanup. | Disconnect abandoned late APIs and bound initialization with provider cleanup. The initial eight-second metadata deadline was too short; see the follow-up below. |
-| Medium | An old quote's fees, rate and impact could remain visible during a refresh. | All quote-derived details now show Updating during a stale-quote refresh. The controller still blocks stale approvals. |
-| Medium | The quote summary's spacing could be overridden by the later shared key/value CSS; desktop loading skeletons did not match the new paired layout. | Fixed selector specificity and paired desktop loading panels. |
-| Medium | The connection address was difficult to inspect while offline. | Status shows the configured RPC; `npm run diagnose` reports the connection stage that fails. |
+| High | The RPC endpoint was not configurable; editing an environment URL did not change the connection. | `VITE_POLKADEX_RPC_URL` (see `.env.example`), shared by the app and the generated CSP. `.env.local` stays ignored. Testnet only: a mainnet build with it set fails, and a testnet build prints the override it uses. |
+| High | The startup retry timer could survive unmount (React StrictMode); an empty attempt list could be labelled as the wrong network. | The retry timer is cancelled on cleanup; wrong-network needs a non-empty attempt list in which every attempt is wrong-network. |
+| High | A connection finishing after the failover deadline stayed alive; a socket that opened but never finished metadata was not closed. | Late APIs are disconnected; API initialisation is bounded and the provider is closed on timeout. |
+| High | Startup closed a working websocket before metadata finished (see below). | Separate deadlines for socket open and full startup; a dedicated timer for the versioned metadata step. |
+| Medium | An old quote's fees, rate and impact stayed visible while refreshing. | Quote-derived details show Updating during a refresh; the controller still blocks stale approvals. |
+| Medium | Quote summary spacing was overridden by later key/value CSS; desktop loading skeletons did not match the paired layout. | Selector specificity fixed; paired desktop loading panels. |
+| Medium | The connection address and the startup failure were hard to see while offline. | Status shows the configured RPC and the last connection failure in plain words, with the library text behind Details. `npm run diagnose` reports the failing stage. |
 
-The configured public RPC remains `wss://polkadex-testnet.polkadex.ee`.
-It matches the existing project configuration. The execution environment
-cannot resolve it, but the user's subsequent diagnostic confirmed successful
-DNS and websocket opening. No replacement endpoint was introduced.
+The default testnet RPC is unchanged: `wss://polkadex-testnet.polkadex.ee`.
 
-### Follow-up: metadata startup timeout
+## Startup and request timeouts
 
-The user's diagnostic reported `runtime metadata did not finish loading
-before the connection deadline`, followed by Normal Closure and a failed
-`state_getMetadata` fallback on the closed socket. The initial review's
-eight-second metadata deadline closed a working websocket before API
-initialization could complete. The existing outer connection deadline also
-allowed only eight seconds for SDK loading, websocket opening and metadata.
+Observed failure: `runtime metadata did not finish loading before the
+connection deadline`, then a Normal Closure and a failed `state_getMetadata`
+fallback on the closed socket. An eight-second deadline covered SDK loading,
+socket opening and metadata together, so a working socket was closed
+mid-initialisation.
 
-The full startup allowance is now 30 seconds; socket opening still has its
-own eight-second deadline. WsProvider requests have a ten-second timeout
-(checked by the library every five seconds), allowing ApiPromise to fall
-back from a stalled `Metadata_metadata_at_version` call to `state_getMetadata`
-before the outer deadline. The previous library default was 60 seconds,
-longer than the application's entire startup allowance. This request limit
-also applies to subsequent RPC calls; stalled requests now fail earlier.
+Current behaviour:
 
-Status now shows the actual initial connection exception, and the browser
-console records connection attempts and startup errors. The diagnostic uses
-the app's complete connection path, including the runtime subscription,
-with a 45-second overall process deadline.
+- Socket open: 8 s (`DEFAULT_SOCKET_TIMEOUT_MS`).
+- Full startup (SDK, socket, metadata, genesis): 30 s (`DEFAULT_CONNECT_TIMEOUT_MS`).
+- Versioned metadata (`Metadata_metadata_versions`, `Metadata_metadata_at_version`):
+  10 s (`METADATA_STEP_TIMEOUT_MS`), applied only while ApiPromise initialises.
+  When it fires, ApiPromise falls back to `state_getMetadata` well before the
+  30 s startup deadline.
+- Every other request, and every request after startup, keeps the library
+  default of 60 s. In particular `author_submitAndWatchExtrinsic` is never cut
+  short by the startup timer.
+
+If a signed transaction's submit gets no answer (library timeout or socket
+loss), the outcome is unknown, not rejected: the tracker says to check
+Activity before trying again, the transaction hash is recorded, and the app
+settles it by hash. Not found after the mortality window means it can never
+land; found means its own events decide.
+
+The browser console records connection attempts and startup errors. The
+diagnostic runs the app's complete connection path, including the runtime
+subscription, with a 45 s overall deadline.
 
 Regression tests run the real WsProvider and ApiPromise against the recorded
-testnet metadata using an in-memory socket. They cover normal initialization,
-a nine-second metadata response, and a stalled versioned-metadata request
-that successfully falls back to the recorded v14 metadata. Chain identity,
-swap capabilities and the asset-fee encoding check remain verified. A live
-retest on the user's machine is still required to confirm the fix there.
+testnet metadata over an in-memory socket: normal initialisation, a
+nine-second metadata response, a stalled versioned-metadata call that falls
+back to the recorded metadata, and a submit that stays silent past 10 s.
+Chain identity, swap capabilities and the asset-fee encoding check are
+verified in each.
 
-The override retains the configured genesis
+The override keeps the configured genesis
 `0xc8e4ae0edf9fb6ce7432ea680038880d10ed34723e86f3982b1c6be911e35880`,
-the minimum swap runtime of 393, and all asset IDs. Changing an RPC is not
-permission to connect to a different chain. Only public secure websocket
-URLs are accepted. The same override is compiled into the app and its CSP;
-restart Vite or rebuild after changing it.
+the minimum swap runtime 393 and all asset IDs: a different RPC is not
+permission to connect to a different chain. Only public `wss://` URLs without
+credentials are accepted. Restart Vite or rebuild after changing it.
 
-## UX retained after review
+## UX kept from the blend
 
 Desktop swap panels are paired; phones keep a vertical flow. Minimum
-received/maximum paid and network fee are visible before expanding details.
-Full token names, labeled settings, optional inline help, keyboard skip
-navigation and a position-first Pool page reuse the existing controllers.
-Pool risk remains in the Add form. Wallet review, exact amount math, fee
-estimation, chain checks and explicit approvals remain in place. Legacy
-sample balances, earnings and lock periods were not copied into live flows.
+received or maximum paid and the network fee are visible before expanding
+details. Full token names, labelled settings, optional inline help, a skip
+link and a position-first Pool page reuse the existing controllers. Pool
+risk stays in the Add form. Wallet review, exact amount maths, fee
+estimation, chain checks and explicit approvals are unchanged. Legacy sample
+balances, earnings and lock periods were not copied into live flows.
 
 ## Release 394: Hyperbridge integration
 
-The user's release target is 394. Source inspected was node branch
-`feat/bridge-fee-394`, commit
+Source inspected: node branch `feat/bridge-fee-394`, commit
 `dc3e30fb703df641168e05466c3910cdfa480ed5`:
 
 - [Runtime wiring](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/runtimes/mainnet/src/lib.rs)
 - [HyperFungibleToken pallet](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/vendor/pallet-hyper-fungible-token/src/lib.rs)
 - [ISMP configuration and bridge fees](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/pallets/ismp-params/src/lib.rs)
 
-These links follow the branch; the commit above identifies the reviewed snapshot.
+The links follow the branch; the commit identifies the reviewed snapshot.
 
-This source wires HyperFungibleToken to ISMP and uses IsmpParams for bridge
-fees and coprocessor selection. Its runtime version still reads
-`spec_version: 393`. A branch name does not prove a deployed 394 runtime.
-Do not raise the current swap requirement to 394 or enable bridge controls
-just because a pallet or version number appears.
+The branch wires HyperFungibleToken to ISMP and uses IsmpParams for bridge
+fees and coprocessor selection. Its runtime still reads `spec_version: 393`;
+a branch name does not prove a deployed 394 runtime. Do not raise the swap
+requirement to 394 or enable bridge controls because a pallet or version
+number appears.
 
-For Polkadex outbound transfers, the frontend should construct
-`hyperFungibleToken.send` from the destination state machine, recipient,
-asset, amount, timeout, relayer fee and optional call data. The pallet
-escrows native tokens or burns the foreign representation and dispatches an
-ISMP message. A relayer transports messages/proofs for destination execution.
-The frontend does not send funds to an application-owned server. Ethereum
-inbound transfers need the configured EVM contracts, EVM wallet approval,
-and the corresponding inbound message and destination receipt handling.
+Outbound from Polkadex: the frontend builds `hyperFungibleToken.send` from
+the destination state machine, recipient, asset, amount, timeout, relayer fee
+and optional call data. The pallet escrows native tokens or burns the foreign
+representation and dispatches an ISMP message; a relayer carries messages and
+proofs for destination execution. No funds go to an application-owned
+server. Ethereum inbound needs the configured EVM contracts, EVM wallet
+approval, and inbound message and destination receipt handling.
 
 Three costs need separate display and balance checks: the source network
 fee, the configured bridge fee in the asset being sent (on top of the
-amount), and the ISMP relayer fee. The inspected Polkadex runtime uses
-Balances/PDEX for ISMP fees. BridgeFees and FeeCollector must both be set
-for an outbound route; zero fee is distinct from missing configuration.
-Call data is governed by MaxCallData, whose default is zero.
+amount), and the ISMP relayer fee (Balances/PDEX in the inspected runtime).
+BridgeFees and FeeCollector must both be set for an outbound route; a zero
+fee is distinct from missing configuration. Call data is limited by
+MaxCallData, default zero.
 
-Before enabling a route, verify the deployed metadata and genesis,
-coprocessor/consensus state, destination and asset registrations, token
-contracts and precisions, fee configuration, and a working relayer path.
-The app needs route configuration, contract allowlisting, source wallet
-support, send/review adapters, and transfer tracking. Current `bridge: null`,
-empty contract allowlist and disabled move/route flags correctly reflect
-that this work is not implemented yet.
+Before enabling a route, verify deployed metadata and genesis, coprocessor
+and consensus state, destination and asset registrations, token contracts and
+precisions, fee configuration and a working relayer path. The app needs route
+configuration, contract allowlisting, source wallet support, send and review
+adapters, and transfer tracking. Today `bridge: null`, an empty contract
+allowlist and disabled move and route flags correctly say this is not built.
 
-The intended flow is choose networks/token/amount, review costs, approve on
-the source, then track Sent, Moving and Arrived. A source `TokenSent` event
-and commitment are not proof of destination delivery. Arrival needs a
-verified destination event/receipt; timeout recovery needs the applicable
-proof, not just elapsed time. Persist commitments so tracking survives a
-reload. For move-then-swap, wait for destination funds and obtain a separate
-swap review/approval. If a swap precedes an outbound move, make partial
-completion clear; do not imply the two transactions are atomic.
+Intended flow: choose networks, token and amount; review costs; approve on
+the source; track Sent, Moving, Arrived. A source `TokenSent` event and
+commitment are not proof of delivery: arrival needs a verified destination
+event or receipt, and timeout recovery needs the applicable proof, not
+elapsed time. Persist commitments so tracking survives a reload. For
+move-then-swap, wait for destination funds and take a separate swap review
+and approval. If a swap precedes an outbound move, make partial completion
+clear; the two transactions are not atomic.
 
-## Other existing release limits
+## Other release limits
 
-Production swaps and deposits remain disabled pending the signed service
-status integration. `currentStatusState` returns `noKeys` or `notYetRead`;
-adding keys alone will not implement fetching, verification and caching.
-Development mode has the existing testnet-only missing-keys exception.
-Withdrawals retain their separate policy. Mainnet required values remain
-null and release guards reject a mainnet release. These are separate from
-whether the websocket connects.
+Production swaps and deposits stay disabled until the signed service status
+is integrated. `currentStatusState` returns `noKeys` or `notYetRead`; adding
+keys alone does not implement fetching, verification and caching. Development
+mode keeps the testnet-only missing-keys exception. Withdrawals keep their
+separate policy. Mainnet required values are null and the release guards
+reject a mainnet release. None of this depends on whether the websocket
+connects.
 
-## Validation and handoff
+## Validation
 
-Run with Node 22.6 or newer within major version 22:
+Node 22.6 or newer within major 22:
 
 ```bash
 npm ci --ignore-scripts
@@ -140,23 +142,13 @@ npm run diagnose
 npm run dev
 ```
 
-TypeScript, the production build and all 11 release guards passed here.
-The bundle guard reports sizes only: its budget has not yet been set.
-The unrestricted full `npm run check` could not complete because this
-sandbox denies binding local sockets (`EPERM`). The offline-capable suite
-is run separately with:
+`test/chain/provider.test.ts` and `test/chain/spikes-offline.test.ts` bind
+local sockets; where that is not permitted, run the rest with:
 
 ```bash
 npm run test:coverage -- --exclude test/chain/provider.test.ts --exclude test/chain/spikes-offline.test.ts
 ```
 
-This suite passed 1,303 tests across 45 files, with two conditional tests
-skipped. It includes RPC/CSP alignment, retry cancellation, abandoned API
-cleanup, metadata timeout cleanup and stale quote UI regressions, with 100%
-coverage of `src/core`. The two excluded files use real local sockets and
-must be run on the other machine as part of `npm run check`.
-
-`npm run diagnose` stopped at DNS (`ENOTFOUND`) in this environment. Browser
-access was denied, so the responsive/keyboard/wallet acceptance checklist
-in [UX-BLEND.md](UX-BLEND.md) remains pending. No wallet transaction was
-submitted during this review.
+and run the full `npm run check` on a machine that allows it. The bundle
+guard reports sizes only; its budget is not set yet. The responsive,
+keyboard and wallet acceptance checklist is in [UX-BLEND.md](UX-BLEND.md).
