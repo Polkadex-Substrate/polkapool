@@ -98,6 +98,14 @@ describe('several extensions, grouped', () => {
     expect(w.getSnapshot()).toMatchObject({ selected: null, missing: true });
     expect(tab.storage.getItem(WALLET_KEYS.address)).toBe(A);
   });
+  test('a remembered address with no remembered extension matches nothing (no signer from a guessed extension)', async () => {
+    const tab = sharedStorage().tab();
+    tab.storage.setItem(WALLET_KEYS.address, A);
+    const x = ext([{ address: A }]);
+    const w = mk({ injectedWeb3: { k: x.e } }, tab.storage);
+    await w.connect('k');
+    expect(w.getSnapshot()).toMatchObject({ selected: null, missing: true });
+  });
   test('select without a source takes the first match; unknown pairs change nothing', async () => {
     const pjs = ext([{ address: A }, { address: B }]);
     const w = mk({ injectedWeb3: { k: pjs.e } }); await w.connect('k');
