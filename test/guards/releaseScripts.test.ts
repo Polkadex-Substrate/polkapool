@@ -4,7 +4,7 @@
 // happen before anything is built or any network is touched.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,10 +109,10 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'acc', STATUS_FILE: join(TMP, 'nope.json') }).out).toMatch(/does not exist/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
   });
-  test('wrangler config: two environments on the two hosts, static assets from .deploy/site, SPA fallback, no workers.dev', () => {
+  test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const c = JSON.parse(text);
-    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'single-page-application', html_handling: 'auto-trailing-slash' });
+    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash' });
     expect(c.main).toBeUndefined();
     expect(c.workers_dev).toBe(false);
     expect(c.env.testnet.routes).toEqual([{ pattern: 'swap-testnet.polkadex.ee', custom_domain: true }]);
@@ -120,5 +120,76 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(c.routes).toBeUndefined();
     const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
     expect(pkg.devDependencies.wrangler).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
+
+describe('M7 review fixes: build order, previous status, missing assets, exec bits', () => {
+  test('npm run check builds before anything that reads dist; deploy builds before it tests and runs guards', () => {
+    const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
+    const steps = (pkg.scripts.check as string).split(' && ');
+    const at = (name: string) => steps.findIndex((s) => s === `npm run ${name}`);
+    expect(at('build')).toBeGreaterThanOrEqual(0);
+    expect(at('build')).toBeLessThan(at('test:coverage'));
+    expect(at('build')).toBeLessThan(at('guards'));
+    const deploy = readFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), 'utf8');
+    const pos = (needle: string) => deploy.indexOf(needle);
+    expect(pos('repro-check.sh')).toBeGreaterThan(0);
+    expect(pos('repro-check.sh')).toBeLessThan(pos('npm test >'));
+    expect(pos('repro-check.sh')).toBeLessThan(pos('npm run guards'));
+  });
+  test('the guard tests never read the repository dist; postbuild can write to DIST_DIR', () => {
+    const src = readFileSync(join(REPO, 'test/guards/guards.test.ts'), 'utf8');
+    expect(src).not.toMatch(/run\('(release-files|no-secrets)'\)/);
+    const dir = join(TMP, 'pb');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet' } });
+    expect(r.status).toBe(0);
+    for (const f of ['version.json', '_headers', 'release-manifest.json']) expect(existsSync(join(dir, f))).toBe(true);
+  });
+  test('verify-live checks that a missing asset is a 404 and is not immutable', () => {
+    const t = readFileSync(join(REPO, 'scripts/release/verify-live.sh'), 'utf8');
+    expect(t).toMatch(/assets\/does-not-exist/);
+    expect(t).toMatch(/missing asset is a 404/);
+  });
+  describe('previous-status.sh: the rollback floor is what is live, else the local history', () => {
+    const stubDir = join(TMP, 'stub');
+    const prev = (live: string | null, local: string | null, name: string) => {
+      const work = join(TMP, `prev-${name}`);
+      mkdirSync(join(work, 'history'), { recursive: true });
+      mkdirSync(stubDir, { recursive: true });
+      const body = live === null ? 'exit 22' : `printf '%s' '${live}' > "$OUT"; exit 0`;
+      writeFileSync(join(stubDir, 'curl'), `#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; ARGS="$ARGS $1"; shift; done\necho "$ARGS" > "${work}/curl.args"\n${body}\n`);
+      chmodSync(join(stubDir, 'curl'), 0o755);
+      if (local !== null) writeFileSync(join(work, 'history/testnet-status.json'), local);
+      const r = spawnSync('bash', [join(REPO, 'scripts/release/previous-status.sh'), 'testnet', 'swap-testnet.polkadex.ee', work], { encoding: 'utf8', env: { ...process.env, PATH: `${stubDir}:${process.env.PATH}` } });
+      return { work, code: r.status ?? -1, out: r.stdout.trim(), err: r.stderr };
+    };
+    test('uses the live file when it is fetched and looks like a status file', () => {
+      const r = prev('{"body":"{}","sigs":[]}', '{"local":1}', 'live');
+      expect(r.code).toBe(0);
+      expect(r.out).toBe(join(r.work, 'live-status.json'));
+      expect(readFileSync(r.out, 'utf8')).toMatch(/"sigs"/);
+      expect(readFileSync(join(r.work, 'curl.args'), 'utf8')).toMatch(/https:\/\/swap-testnet\.polkadex\.ee\/status\.json/);
+      expect(r.err).toMatch(/live status\.json/);
+    });
+    test('falls back to local history when the fetch fails or the answer is not a status file (an HTML page)', () => {
+      const down = prev(null, '{"local":1}', 'down');
+      expect(down.out).toBe(join(down.work, 'history/testnet-status.json'));
+      expect(down.err).toMatch(/could not read the live status\.json/);
+      const html = prev('<html>index</html>', '{"local":1}', 'html');
+      expect(html.out).toBe(join(html.work, 'history/testnet-status.json'));
+      expect(existsSync(join(html.work, 'live-status.json'))).toBe(false);
+    });
+    test('prints a path that does not exist when there is nothing at all (first deploy): the verifier then skips the floor', () => {
+      const r = prev(null, null, 'none');
+      expect(r.code).toBe(0);
+      expect(existsSync(r.out)).toBe(false);
+    });
+  });
+  test('every shell script in scripts/ is executable', () => {
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith('.sh') ? [join(d, e.name)] : []));
+    const bad = walk(join(REPO, 'scripts')).filter((f) => (statSync(f).mode & 0o111) === 0).map((f) => f.slice(REPO.length + 1));
+    expect(bad).toEqual([]);
   });
 });
