@@ -355,10 +355,13 @@ describe('before the wallet opens', () => {
     expect(s.ctl.getSnapshot().tx?.state.name).toBe('failed');
     expect(s.activity.getSnapshot()[0]?.legs[0].error?.code).toBe('pool.Other');
   });
-  test('the same account from another extension (a new signer) closes an open review', async () => {
+  test('a new signer object from the same extension keeps an open review; another extension for the same address closes it', async () => {
     s = await readyAdd();
+    s.ctl.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'first enable' } }); await flush(); s.ctl.dismissNotice();
     s.ctl.openReview();
-    s.ctl.setAccount({ address: ALICE, signer: { tag: 'another extension' } });
+    s.ctl.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'second enable' } });
+    expect(s.ctl.getSnapshot().review).not.toBeNull();
+    s.ctl.setAccount({ address: ALICE, source: 'subwallet-js', signer: { tag: 'another extension' } });
     expect(s.ctl.getSnapshot().review).toBeNull();
     expect(s.ctl.getSnapshot().notice).toBe('swap.accountChanged');
     await flush();

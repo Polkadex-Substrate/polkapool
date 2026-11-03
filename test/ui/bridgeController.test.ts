@@ -514,10 +514,13 @@ describe('Ethereum wallet changes (M4)', () => {
     f.c.stop();
     const after = f.c.getSnapshot(); liveAccounts([OTHER]); liveChain('0x1'); expect(f.c.getSnapshot()).toBe(after);
   });
-  test('a new Polkadex signer for the same address closes the move review', async () => {
-    const f = setup(); await f.c.connect(f.provider); f.c.setForm({ direction: 'out' }); await f.c.review();
+  test('a new signer object from the same extension keeps the move review; another extension for the same address closes it', async () => {
+    const f = setup(); await f.c.connect(f.provider); f.c.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'first enable' } });
+    f.c.setForm({ direction: 'out' }); await f.c.review();
     expect(f.c.getSnapshot().review).not.toBeNull();
-    f.c.setAccount({ address: ALICE, signer: { tag: 'another extension' } });
+    f.c.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'second enable' } });
+    expect(f.c.getSnapshot().review).not.toBeNull();
+    f.c.setAccount({ address: ALICE, source: 'subwallet-js', signer: { tag: 'another extension' } });
     expect(f.c.getSnapshot().review).toBeNull(); f.c.stop();
   });
 });

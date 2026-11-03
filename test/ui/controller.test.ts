@@ -372,14 +372,14 @@ describe('review, approval and the result', () => {
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(1);
   });
-  test('the same account from another extension (a new signer) closes the review; the same signer again does not', async () => {
+  test('refresh() with the same extension (a new signer object) keeps the review; another extension for the same address closes it', async () => {
     s = await ready();
-    const signer = { tag: 'extension signer' };
-    s.ctl.setAccount({ address: ALICE, signer }); await flush(); s.ctl.dismissNotice();
+    s.ctl.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'first enable' } }); await flush(); s.ctl.dismissNotice();
     s.ctl.openReview();
-    s.ctl.setAccount({ address: ALICE, signer }); // a new account object from a subscription, same signer
+    s.ctl.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'second enable' } });
     expect(s.ctl.getSnapshot().review).not.toBeNull();
-    s.ctl.setAccount({ address: ALICE, signer: { tag: 'another extension' } });
+    expect(s.ctl.getSnapshot().notice).toBeNull();
+    s.ctl.setAccount({ address: ALICE, source: 'subwallet-js', signer: { tag: 'another extension' } });
     expect(s.ctl.getSnapshot()).toMatchObject({ review: null, notice: 'swap.accountChanged' });
     expect(s.f.sent).toHaveLength(0);
   });
