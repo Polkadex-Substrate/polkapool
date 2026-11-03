@@ -6,7 +6,7 @@
 # Checks: version.json and release-manifest.json match dist; the served
 # index.html is byte-identical to dist/index.html (so Cloudflare injected
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
-# security headers present; hashed assets immutable; status.json served
+# security headers present; hashed assets immutable; a missing asset is a 404; status.json served
 # (and identical to .deploy/site/status.json when that exists).
 # Exit 0 = all OK, 1 = something differs (each problem printed).
 cd "$(dirname "$0")/../.." || exit 1
@@ -65,6 +65,12 @@ if [ -n "$ASSET" ] && curl -fsS -o /dev/null -D "$TMP/asset.headers" "$BASE/$ASS
 else
   bad "could not fetch the entry script $ASSET"
 fi
+
+# A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback)
+# and never immutable: only real hashed files are.
+MISS="assets/does-not-exist-$$.js"
+CODE="$(curl -sS -o /dev/null -D "$TMP/miss.headers" -w '%{http_code}' "$BASE/$MISS" 2>/dev/null)"
+if [ "$CODE" = "404" ] && ! grep -qi '^cache-control:.*immutable' "$TMP/miss.headers"; then ok "a missing asset is a 404 and not immutable"; else bad "/$MISS answered $CODE (want 404) $(grep -i '^cache-control' "$TMP/miss.headers" 2>/dev/null | tr -d '\r')"; fi
 
 if curl -fsS "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" 2>/dev/null && grep -q '"sigs"' "$TMP/status.json"; then
   if [ -f .deploy/site/status.json ] && ! cmp -s "$TMP/status.json" .deploy/site/status.json; then

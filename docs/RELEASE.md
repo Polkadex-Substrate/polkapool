@@ -187,10 +187,13 @@ and says so), use `NO_STATUS=1` instead of `STATUS_FILE=...` (testnet only):
 NO_STATUS=1 bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
-The script refuses unless: the tree is clean; the unit tests pass; two builds
-are byte-identical; every guard passes; the build names this network and
+The script refuses unless: the tree is clean; two builds are byte-identical
+(this also leaves `dist/` for the steps after it); the unit tests pass; every guard passes; the build names this network and
 commit; the status file is accepted by the app's own rules for at least 24 h
-more and its sequence is higher than the one this Mac last deployed; nothing
+more and its sequence is higher than the one live at the target (the script
+fetches `https://HOST/status.json`, read-only, and falls back to the file this
+Mac last deployed if that cannot be read, so a deploy from a different Mac or
+a fresh clone is still held to the live sequence); nothing
 secret-looking is in the upload. It then shows the target, commit,
 `filesDigest` and status file hash, and waits for you to type `DEPLOY`.
 
@@ -212,7 +215,8 @@ bash scripts/release/verify-live.sh testnet
 
 It checks that `version.json` and `release-manifest.json` match the build,
 that `index.html` is byte-identical (Cloudflare changed nothing), that the
-security headers are present, that hashed files are cached as immutable, and
+security headers are present, that hashed files are cached as immutable, that a missing file is a 404 (never
+`index.html`, never immutable), and
 that `status.json` is served. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
@@ -237,11 +241,14 @@ operations off by itself. That is the intended direction.
 Preferred, keeps the current status file: check out the previous release and
 deploy it with the current `STATUS_FILE` (in a window with the token set, as
 in section 5; this works for any release made with this pipeline). Use the
-real previous tag or commit in place of `v0.1.0`:
+real previous tag or commit in place of `v0.1.0`. Run `npm ci` after the
+checkout: an old tag can pin different dependencies, and the build and tests
+must use those, not the ones left from the newer release:
 
 ```
 cd ~/Projects/Polkadex/polkapool
 git checkout v0.1.0
+npm ci --ignore-scripts
 STATUS_FILE=~/polkapool-status.json bash scripts/release/deploy-cloudflare.sh testnet
 git checkout -
 ```

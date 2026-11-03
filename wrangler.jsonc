@@ -13,8 +13,10 @@
   "preview_urls": false,
   "assets": {
     "directory": "./.deploy/site",
-    // Hash routing (#/swap, #/pool): any other path serves index.html.
-    "not_found_handling": "single-page-application",
+    // Hash routing (#/swap, #/pool) needs no fallback: the browser only ever
+    // requests "/". "none" makes a missing file a real 404, so a typo under
+    // /assets/ is never answered with index.html under an immutable header.
+    "not_found_handling": "none",
     "html_handling": "auto-trailing-slash"
   },
   "env": {

@@ -31,6 +31,23 @@ function run(guard: string, root?: string, env: Record<string, string> = {}): { 
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
+let builtRoot: string | undefined;
+/** A real production build in a temp dir (never the repo's dist, which a clean clone does not have). */
+function realBuild(): string {
+  if (builtRoot) return builtRoot;
+  const root = mkdtempSync(join(tmpdir(), 'polkapool-realbuild-'));
+  made.push(root);
+  const dist = join(root, 'dist');
+  const vite = join(REPO, 'node_modules/vite/bin/vite.js');
+  const env = { ...process.env, NODE_ENV: 'production', DIST_DIR: dist };
+  const b = spawnSync('node', [vite, 'build', '--mode', 'production', '--outDir', dist, '--emptyOutDir'], { cwd: REPO, encoding: 'utf8', env });
+  expect(b.status, b.stdout + b.stderr).toBe(0);
+  const p = spawnSync('node', ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { cwd: REPO, encoding: 'utf8', env });
+  expect(p.status, p.stdout + p.stderr).toBe(0);
+  builtRoot = root;
+  return root;
+}
+
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
 const GOOD_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://polkadex-testnet.polkadex.ee; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -394,7 +411,8 @@ describe('release-files', () => {
     const r = run('release-files', tree(await releaseDist()));
     expect(r.out).toMatch(/OK   release-files/);
     expect(r.code).toBe(0);
-    expect(run('release-files').code).toBe(0);
+    const built = realBuild();
+    expect(run('release-files', built).code).toBe(0);
   });
   test('FAILS on a CSP that differs from the meta tag, a missing security header, and wrong cache rules', async () => {
     const files = await releaseDist((f) => {
@@ -452,6 +470,6 @@ describe('no-secrets', () => {
     expect(run('no-secrets', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
   });
   test('the real build passes', () => {
-    expect(run('no-secrets').code).toBe(0);
+    expect(run('no-secrets', realBuild()).code).toBe(0);
   });
 });

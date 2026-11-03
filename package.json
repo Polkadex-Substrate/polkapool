@@ -19,7 +19,7 @@
     "guards": "bash scripts/guards/run-all.sh",
     "audit": "npm audit --audit-level=high",
     "audit:report": "npm audit --audit-level=moderate",
-    "check": "npm run typecheck && npm run test:coverage && npm run build && npm run guards",
+    "check": "npm run typecheck && npm run build && npm run test:coverage && npm run guards",
     "release:build": "bash scripts/release/build.sh",
     "release:deploy": "bash scripts/release/deploy-cloudflare.sh",
     "status:keygen": "node --no-warnings --experimental-strip-types scripts/release/status-keygen.mjs",

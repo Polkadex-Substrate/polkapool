@@ -7,13 +7,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { headersFileText, HEADERS_FILE } from './lib/headers.ts';
 import { buildManifest, manifestText, readTree, MANIFEST_FILE } from './lib/manifest.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const dist = join(root, 'dist');
+// DIST_DIR (tests only) builds the release files somewhere other than ./dist.
+const dist = process.env.DIST_DIR ? resolve(process.env.DIST_DIR) : join(root, 'dist');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 let commit = process.env.APP_COMMIT;
 if (!commit) {

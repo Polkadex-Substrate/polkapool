@@ -13,11 +13,12 @@
 #                          without status.json (new swaps stay off)
 #   EXPECT_SHA             optional: the commit the release notes name
 #
-# Refuses unless: the tree is clean; mainnet HEAD carries a v* tag; the unit
-# tests pass; two builds are byte-identical (repro-check); every guard
-# passes; dist names this network and commit; the status file is accepted by
-# the app's own rules for 24 h more and its sequence is higher than the last
-# one this machine deployed; the upload directory has nothing secret-looking.
+# Refuses unless: the tree is clean; mainnet HEAD carries a v* tag; two builds
+# are byte-identical (repro-check, it also leaves dist/ for what follows); the
+# unit tests pass; every guard passes; dist names this network and commit; the status file is accepted by
+# the app's own rules for 24 h more and its sequence is higher than the one
+# live at the target (fetched read-only; this machine's last deploy if that
+# fetch fails); the upload directory has nothing secret-looking.
 # Then it shows a summary, asks you to type DEPLOY, runs wrangler deploy,
 # prints the version id and filesDigest, and checks the live site.
 set -o pipefail
@@ -56,13 +57,7 @@ fi
 if [ "$ENV_NAME" = "mainnet" ] && [ -z "$TAG" ]; then die "mainnet deploys need a v* tag on HEAD ($SHORT)"; fi
 echo "commit $SHA_FULL ${TAG:-(no tag; testnet only)}"
 
-step "3/9 unit tests"
-check=0
-npm test > .deploy/logs/test.log 2>&1 || check=$?
-[ "$check" -eq 0 ] || { tail -20 .deploy/logs/test.log; die "unit tests failed (full log: .deploy/logs/test.log)"; }
-echo "tests passed"
-
-step "4/9 reproducible build ($NETWORK)"
+step "3/9 reproducible build ($NETWORK)"
 check=0
 RELEASE_NETWORK="$NETWORK" bash scripts/guards/mainnet-nulls.sh || check=$?
 [ "$check" -eq 0 ] || die "the $NETWORK configuration is not releasable"
@@ -70,6 +65,12 @@ check=0
 NETWORK="$NETWORK" bash scripts/release/repro-check.sh > .deploy/logs/repro.log 2>&1 || check=$?
 [ "$check" -eq 0 ] || { tail -20 .deploy/logs/repro.log; die "repro-check failed (log: .deploy/logs/repro.log)"; }
 grep -E '^(OK|FAIL)' .deploy/logs/repro.log
+
+step "4/9 unit tests"
+check=0
+npm test > .deploy/logs/test.log 2>&1 || check=$?
+[ "$check" -eq 0 ] || { tail -20 .deploy/logs/test.log; die "unit tests failed (full log: .deploy/logs/test.log)"; }
+echo "tests passed"
 
 step "5/9 guards"
 check=0
@@ -87,8 +88,11 @@ step "6/9 status file"
 STATUS_SHA="none"
 if [ -n "${STATUS_FILE:-}" ]; then
   check=0
+  # The rollback floor is the sequence that is LIVE (read-only fetch from the
+  # target host), falling back to this machine's history (docs/RELEASE.md, 5).
+  PREVIOUS="$(bash scripts/release/previous-status.sh "$ENV_NAME" "$HOST" .deploy)"
   node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 \
-    --previous ".deploy/history/$ENV_NAME-status.json" "$STATUS_FILE" || check=$?
+    --previous "$PREVIOUS" "$STATUS_FILE" || check=$?
   [ "$check" -eq 0 ] || die "the status file is not publishable (reason above)"
   STATUS_SHA="$($SHA "$STATUS_FILE" | cut -d' ' -f1)"
 fi
