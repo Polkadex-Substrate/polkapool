@@ -189,7 +189,7 @@ export class WalletController {
     const addr = this.session.connected();
     if (!addr) return null;
     const src = this.session.source();
-    return accounts.find((a) => this.same(a.address, addr) && (!src || a.source === src)) ?? null;
+    return accounts.find((a) => this.same(a.address, addr) && a.source === src) ?? null;
   }
 
   /** An explicit pick: the only way past a Disconnect. `source` picks between the same key in two extensions. */
