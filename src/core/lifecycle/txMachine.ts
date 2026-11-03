@@ -27,8 +27,10 @@ export type TxOutcome = { ok: true } | { ok: false; failure: TxFailure } | { ok:
  * "included with clean events, final confirmation not seen":
  *   outcomeUnknown  included, but its events could not be read yet
  *   noHash          the wallet never reported a transaction (Activity only)
+ *   sendUnknown     signed and handed to the node, but the node never answered:
+ *                   it may or may not have been broadcast (settled by hash)
  */
-export type TxNote = 'outcomeUnknown' | 'noHash';
+export type TxNote = 'outcomeUnknown' | 'noHash' | 'sendUnknown';
 
 export type PoolStatus = 'Future' | 'Ready' | 'Broadcast' | 'Retracted' | 'Dropped' | 'Usurped' | 'Invalid' | 'FinalityTimeout';
 
@@ -36,6 +38,7 @@ export type TxEvent =
   | { type: 'openWallet' }
   | { type: 'walletRejected' }
   | { type: 'thrown'; failure: TxFailure }
+  | { type: 'sendUnknown' }
   | { type: 'pool'; status: PoolStatus; detail?: string }
   | { type: 'inBlock'; blockHash: string; outcome: TxOutcome }
   | { type: 'finalized'; blockHash: string; outcome: TxOutcome }
@@ -86,6 +89,9 @@ export function txStep(s: TxState, e: TxEvent): TxState {
       // A throw while building or signing; after sending, a transport error is
       // 'disconnected', never a failure of the transaction itself.
       return s.name === 'built' || s.name === 'signing' ? next('failed', { failure: e.failure }) : ignore(s);
+    case 'sendUnknown':
+      // Signed and sent, no answer: never a failure, never "nothing spent".
+      return PRE_INCLUSION.includes(s.name) ? next('unconfirmed', { note: 'sendUnknown' }) : ignore(s);
     case 'pool': {
       const st = e.status;
       if (st === 'Future' || st === 'Ready' || st === 'Broadcast') {
@@ -121,7 +127,8 @@ export function txStep(s: TxState, e: TxEvent): TxState {
       if (s.name !== 'broadcast' && s.name !== 'inBlock' && s.name !== 'unconfirmed') return ignore(s);
       const r = e.result;
       if (r.found) return applyOutcome(r.blockHash, r.outcome, r.finalized ? 'finalized' : 'inBlock');
-      if (r.eraExpired && s.name === 'broadcast') return next('dropped', { failure: { code: 'era.Expired' } });
+      // Not found after the era: it can never land, so nothing was spent.
+      if (r.eraExpired && (s.name === 'broadcast' || (s.name === 'unconfirmed' && s.note === 'sendUnknown'))) return next('dropped', { failure: { code: 'era.Expired' } });
       return ignore(s);
     }
   }

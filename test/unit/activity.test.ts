@@ -218,3 +218,13 @@ describe('pool records (M3)', () => {
     expect(stuck?.legs[0]).toMatchObject({ kind: 'poolRemove', state: 'unconfirmed', note: 'noHash' });
   });
 });
+
+describe('sendUnknown records', () => {
+  test('a stored leg with note sendUnknown is valid and is rechecked', () => {
+    const r = rec({ state: 'unconfirmed', legs: [{ chain: 'polkadex', kind: 'swap', state: 'unconfirmed', note: 'sendUnknown', txHash: HASH, sentBlock: 10 }] });
+    const v = validRecord(JSON.parse(JSON.stringify(r)));
+    expect(v?.legs[0].note).toBe('sendUnknown');
+    expect(needsRecheck(v!)).toBe(true);
+    expect(dismissible(v!)).toBe(false);
+  });
+});

@@ -527,8 +527,8 @@ export class SwapController {
       this.tx = { ...this.tx, record: { ...this.tx.record, updatedMs: this.d.now(), state: this.tx.state.name, legs: [{ ...leg0, state: this.tx.state.name, ...(note ? { note } : {}) }] } };
       this.save();
       this.emit();
-      // Included but its events could not be read: settle it by hash on the network.
-      if (this.tx.state.name === 'unconfirmed' && this.tx.state.note === 'outcomeUnknown') void this.settleByHash(id, update);
+      // Included but its events could not be read, or sent with no answer: settle it by hash on the network.
+      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update);
     };
     try {
       this.d.session.send(r.plan, r.call.callHex, account, {

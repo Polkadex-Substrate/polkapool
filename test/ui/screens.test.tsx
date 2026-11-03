@@ -63,6 +63,22 @@ async function connectFromTopBar(user: ReturnType<typeof userEvent.setup>) {
 const short = (a: string) => `${a.slice(0, 6)}...${a.slice(-4)}`;
 
 describe('Swap screen', () => {
+  test('stale quote details show Updating instead of old amounts and rates', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '100');
+    await settle(m.timers);
+    expect(screen.getByText('17.014887 tUSDT')).toBeTruthy();
+    const release = m.f.holdQuotes();
+    await act(async () => { m.f.emitHead(20); await flush(); });
+    expect(screen.queryByText('17.014887 tUSDT')).toBeNull();
+    expect(screen.queryByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeNull();
+    expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
+    await act(async () => { release(); await flush(); });
+  });
   test('connect, type, review, approve, result: the whole swap with the keyboard-reachable controls', async () => {
     const user = userEvent.setup();
     const m = mount();
@@ -273,6 +289,8 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(receive.value).toBe('5');
     expect(pay.value).toMatch(/^\d+(\.\d{1,6})?$/); // the computed amount to pay
     expect(Number(pay.value)).toBeGreaterThan(0);
+    // The spending cap stays visible before opening either details or review.
+    expect(screen.getByText(COPY['swap.maximumSold']).closest('details')).toBeNull();
     expect(screen.getByLabelText(/You pay PDEX/).getAttribute('aria-describedby')).toContain('swap-pay-tag');
     expect(screen.queryByRole('button', { name: COPY['swap.max'] })).toBeNull(); // Max spends exactly, so it belongs to exact-in
     await user.click(cta(COPY['swap.review']));
@@ -321,8 +339,9 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await user.type(screen.getByLabelText(/You pay/), '100');
     await settle(m.timers);
     expect(screen.getByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeTruthy();
-    expect(screen.getByText('17.014887 tUSDT')).toBeTruthy(); // least received at the default 0.5%
-    expect(screen.getByText(t('swap.networkFee', { fee: '0.019408 PDEX' }))).toBeTruthy();
+    // Minimum received and network fee must be outside collapsed details.
+    expect(screen.getByText('17.014887 tUSDT').closest('details')).toBeNull();
+    expect(screen.getByText(t('swap.networkFee', { fee: '0.019408 PDEX' })).closest('details')).toBeNull();
     // Settings: reachable by keyboard, Escape closes and returns focus.
     const gear = screen.getByRole('button', { name: COPY['swap.settings'] });
     gear.focus();
@@ -425,7 +444,31 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(screen.queryByRole('link', { name: COPY['swap.viewRecord'] })).toBeNull();
   });
 
-  test('the testnet notice can be dismissed; the network pill stays', async () => {
+  test('the header follows the live network connection without a connected wallet and opens Status', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    const header = within(screen.getByRole('banner'));
+    expect(header.getByRole('status').textContent).toBe('Connecting');
+    await settle();
+    expect(header.getByRole('status').textContent).toBe('Connected');
+    expect(header.getByRole('button', { name: COPY['wallet.connectWallet'] })).toBeTruthy();
+    for (const [state, label] of [
+      ['reconnecting', 'Reconnecting'], ['offline', 'Offline'],
+      ['wrong-network', 'Wrong network'], ['connected', 'Connected'],
+    ] as const) {
+      await act(async () => { m.f.setState(state); await flush(); });
+      expect(header.getByRole('status').textContent).toBe(label);
+    }
+    expect(header.getByRole('status').getAttribute('aria-live')).toBe('polite');
+    await user.click(header.getByRole('link', { name: /View connection details/ }));
+    expect(screen.getByRole('heading', { name: COPY['nav.status'] })).toBeTruthy();
+    expect(header.getByRole('status').textContent).toBe('Connected');
+    await user.click(header.getByRole('link', { name: COPY['nav.pool'] }));
+    expect(screen.getByRole('heading', { name: COPY['nav.pool'] })).toBeTruthy();
+    expect(header.getByRole('status').textContent).toBe('Connected');
+  });
+
+  test('the testnet notice can be dismissed; the network indicator stays', async () => {
     const user = userEvent.setup();
     mount();
     await settle();

@@ -30,7 +30,8 @@ export function browserFactories(): AppServiceFactories {
   return {
     async connect(net) {
       const { connectPolkadex, browserDeps } = await import('../chain/client.ts');
-      const client = await connectPolkadex(net as PolkadexNetworkConfig, browserDeps((l) => console.log(l)));
+      const client = await connectPolkadex(net as PolkadexNetworkConfig, browserDeps((l) => console.log(l)))
+        .catch((error: unknown) => { console.error('[polkapool] connection startup failed', error); throw error; });
       return createChainSession(client, browserSessionDeps());
     },
     async loadHash() {

@@ -17,6 +17,8 @@ import { PoolController } from '../features/pool/controller.ts';
 import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { AppServiceFactories } from './factories.ts';
+import { t } from '../copy/en.ts';
+import { connectionErrorView, type ConnectionErrorView } from '../core/status/connectionError.ts';
 
 export type { AppServiceFactories };
 
@@ -28,6 +30,8 @@ export interface AppServicesValue {
   approvalsAllowed: boolean;
   appCommit: string;
   conn: ConnState;
+  /** The last failed connection: plain copy key plus the technical detail. */
+  connectionError: ConnectionErrorView | null;
   session: ChainSession | null;
   hash: Blake2b512 | null;
   wallet: WalletController | null;
@@ -59,6 +63,7 @@ export function AppServicesProvider(props: {
   const activity = useMemo(() => new ActivityStore(factories.storage, net.id), [factories, net.id]);
   const [session, setSession] = useState<ChainSession | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
+  const [connectionError, setConnectionError] = useState<ConnectionErrorView | null>(null);
   const [hash, setHash] = useState<Blake2b512 | null>(null);
   const [wallet, setWallet] = useState<WalletController | null>(null);
 
@@ -70,24 +75,32 @@ export function AppServicesProvider(props: {
     let live: ChainSession | null = null;
     let offState: (() => void) | null = null;
     let attempt = 0;
+    let retry: unknown = null;
     const tryOnce = (): void => {
+      if (cancelled) return;
+      retry = null;
       factories.connect(net).then((s) => {
         if (cancelled) { void s.close().catch(() => {}); return; }
         live = s;
+        setConnectionError(null);
         offState = s.onState((c) => setConn(c));
         setConn(s.state());
         setSession(s);
       }, (e: unknown) => {
         if (cancelled) return;
+        const view = connectionErrorView(e);
+        setConnectionError(view.detail ? view : { ...view, detail: t('conn.failureUnknown') });
         const wrong = !!e && typeof e === 'object' && 'attempts' in e && Array.isArray((e as { attempts: unknown[] }).attempts)
+          && (e as { attempts: Array<{ result: string }> }).attempts.length > 0
           && (e as { attempts: Array<{ result: string }> }).attempts.every((a) => a.result === 'wrong-network');
         setConn(wrong ? 'wrong-network' : 'offline');
-        factories.setTimeout(tryOnce, backoffMs(attempt++, factories.random));
+        retry = factories.setTimeout(tryOnce, backoffMs(attempt++, factories.random));
       });
     };
     tryOnce();
     return () => {
       cancelled = true;
+      if (retry !== null) factories.clearTimeout(retry);
       if (offState) offState();
       if (live) void live.close().catch(() => {});
     };
@@ -156,8 +169,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, pool, activity, factories, statusAllows,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, session, hash, wallet, swap, pool, activity, factories, statusAllows]);
+    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, activity, factories, statusAllows,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, activity, factories, statusAllows]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

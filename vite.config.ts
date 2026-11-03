@@ -1,8 +1,9 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { getNetwork, parseNetworkId } from './src/config/networks.ts';
+import { getNetwork, parseNetworkId, type PolkadexNetworkConfig } from './src/config/networks.ts';
+import { withRpcOverride } from './src/config/rpcOverride.ts';
 import { cspForCommand } from './src/config/csp.ts';
 import { COPY } from './src/copy/en.ts';
 
@@ -11,7 +12,6 @@ import { COPY } from './src/copy/en.ts';
 // values are null, and which scripts/guards/mainnet-nulls.sh refuses to release.
 const networkId = parseNetworkId(process.env.NETWORK ?? 'polkadex-testnet');
 if (!networkId) throw new Error(`NETWORK must be polkadex or polkadex-testnet, got ${process.env.NETWORK}`);
-const net = getNetwork(networkId);
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -32,7 +32,7 @@ function escapeAttr(s: string): string {
 // strict for every build, relaxed for styles, the refresh preamble and HMR in
 // `npm run dev` only, see src/config/csp.ts) and static link-preview tags (UX rule 9.8: a runtime title is invisible to
 // previews).
-function staticHead(): Plugin {
+function staticHead(net: Readonly<PolkadexNetworkConfig>): Plugin {
   let command: 'build' | 'serve' = 'build';
   return {
     name: 'polkapool-static-head',
@@ -50,13 +50,20 @@ function staticHead(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, import.meta.dirname, 'VITE_POLKADEX_RPC_URL');
+  const rpc = process.env.VITE_POLKADEX_RPC_URL ?? env.VITE_POLKADEX_RPC_URL ?? null;
+  // Throws for a mainnet build with the override set (testnet only).
+  const net = withRpcOverride(getNetwork(networkId), rpc);
+  if (rpc?.trim()) process.stdout.write(`[polkapool] ${networkId}: RPC override VITE_POLKADEX_RPC_URL=${rpc.trim()}\n`);
+  return {
   base: './',
-  plugins: [react(), staticHead()],
+  plugins: [react(), staticHead(net)],
   define: {
     __NETWORK_ID__: JSON.stringify(networkId),
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(commit),
+    __POLKADEX_RPC_URL__: JSON.stringify(rpc),
   },
   build: {
     outDir: 'dist',
@@ -73,4 +80,5 @@ export default defineConfig({
     },
   },
   server: { port: 5173, strictPort: true },
+  };
 });

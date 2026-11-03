@@ -122,3 +122,20 @@ describe('recheck outside the re-checkable states', () => {
     expect(txStep({ name: 'signing' }, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x', outcome: { ok: true } } })).toEqual({ name: 'signing', ignored: true });
   });
 });
+
+describe('signed but the node never answered (sendUnknown)', () => {
+  test('from signing or sent it is unconfirmed with its note, never failed', () => {
+    expect(replay([{ type: 'openWallet' }, { type: 'sendUnknown' }])).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'sendUnknown' }])).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(txStep(at('inBlock', { blockHash: '0xb' }), { type: 'sendUnknown' }).ignored).toBe(true);
+    expect(txStep(at('built'), { type: 'sendUnknown' }).ignored).toBe(true);
+  });
+  test('settled by hash: found decides, not found after the era is dropped, not found inside the era keeps checking', () => {
+    const s = at('unconfirmed', { note: 'sendUnknown' });
+    expect(txStep(s, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0xb', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0xb' });
+    expect(txStep(s, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
+    expect(txStep(s, { type: 'recheck', result: { found: false, eraExpired: false } }).ignored).toBe(true);
+    // An included transaction whose final confirmation was not seen is never dropped by an era check.
+    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: true } }).ignored).toBe(true);
+  });
+});

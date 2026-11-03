@@ -4,7 +4,8 @@ A static web app for swapping PDEX and USDT on the Polkadex chain's built-in
 pool (pallet-asset-conversion), and for adding to and withdrawing from that
 pool, from the user's own wallet. No server of ours holds funds or sits
 between the wallet and the chain. Later milestones add moving USDT between
-Ethereum and Polkadex.
+Ethereum and Polkadex through Hyperbridge's HyperFungibleToken pallet,
+ISMP messages and a relayer, targeting the Polkadex node 394 release.
 
 **Status: testnet only, milestone M3 (Pool).** Brand Polkadex; the public
 address will be https://swap.polkadex.ee/ (the testnet build has its own,
@@ -37,14 +38,35 @@ Node 22 (22.6 or newer), npm 10.
 
 ```
 npm ci --ignore-scripts
+cp -n .env.example .env.local
+npm run diagnose
 npm run dev
 ```
 
 Open the printed address. The build targets testnet unless `NETWORK=polkadex`.
 
+The public testnet RPC is `wss://polkadex-testnet.polkadex.ee`.
+Set `VITE_POLKADEX_RPC_URL` in `.env.local` to override it. Restart the dev
+server after edits; production builds need rebuilding. This value is bundled
+into the app and its Content Security Policy, so use a public `wss://` URL
+without credentials or API keys. The endpoint must serve the configured
+testnet genesis; the override does not change chain identity or asset IDs.
+The override is for testnet only: a build prints the override it uses, and a
+mainnet build (`NETWORK=polkadex`) with it set fails instead of honouring it.
+The Status page shows the configured address even while offline.
+
+`npm run diagnose` checks DNS, the websocket, runtime metadata, genesis and
+minimum runtime version without sending a transaction. Use its output to
+distinguish a network problem from a wrong-chain endpoint. It reads the same
+development environment files as `npm run dev`; use `MODE=production` to
+check production environment files. Do not change the genesis check to make
+an unrelated endpoint connect. If the diagnostic succeeds but the page does
+not connect, restart Vite and inspect the browser's websocket and CSP errors.
+
 | Script | What it does |
 |---|---|
 | `npm run dev` | Vite dev server (testnet swaps work here; see Status above) |
+| `npm run diagnose` | Read-only check of the configured RPC and chain identity |
 | `npm run build` | Production build to `dist/` plus `dist/version.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
 | `npm run test:coverage` | The same, enforcing 100% coverage of `src/core` |
@@ -56,6 +78,11 @@ Reproducible build: `bash scripts/release/repro-check.sh` builds twice and
 compares every output file byte for byte.
 
 ## Layout
+
+See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
+presentation changes and validation checklist.
+See [review and release 394 integration](docs/UX-REVIEW.md) for connection
+fixes, validation limits and the remaining Hyperbridge work.
 
 ```
 src/config/   networks, limits, flags, contract allowlist, validation, CSP
