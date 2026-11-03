@@ -153,6 +153,13 @@ function errorCode(e: unknown): number | null {
   return typeof c === 'number' ? c : null;
 }
 
+/** Some wallets wrap the 4902 in a generic error: the real code is in data.originalError.code. */
+function isUnknownChain(e: unknown): boolean {
+  if (errorCode(e) === 4902) return true;
+  const data = (e as { data?: unknown } | null)?.data;
+  return typeof data === 'object' && data !== null && errorCode((data as { originalError?: unknown }).originalError) === 4902;
+}
+
 /**
  * Puts the wallet on the configured chain: switch, or add it when the wallet
  * does not know it (error 4902), then read the chain again. Throws
@@ -167,7 +174,7 @@ export async function ensureChain(p: Eip1193, c: ChainParams, isCurrent: () => b
     await p.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
   } catch (e) {
     if (errorCode(e) === 4001) throw new Error('move.switchRejected');
-    if (errorCode(e) !== 4902) throw new Error('move.wrongNetwork');
+    if (!isUnknownChain(e)) throw new Error('move.wrongNetwork');
     if (!isCurrent()) throw new Error('move.cancelled');
     try {
       await p.request({ method: 'wallet_addEthereumChain', params: [{
