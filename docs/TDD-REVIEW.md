@@ -7,6 +7,15 @@ tests, two fixture-dependent skips and 100% application coverage in all four
 metrics. This includes the two socket suites that were blocked during the
 original review below. It does not establish live testnet or relayer delivery.
 
+Follow-up, 2026-11-03 (M4 wallet review fixes): each item has a red commit
+(failing tests) followed by a green commit. Open reviews are now closed only when
+the (address, source) pair changes, not when an extension hands back a new
+signer object (refresh, cross-tab reconnect). A remembered address with no
+remembered extension matches no account. Ethereum wallets that announce after
+the request win over `window.ethereum`. Both pickers are listboxes with arrow,
+Home and End keys and focus on the list when opened. A 4902 nested in
+`data.originalError.code` triggers add-chain.
+
 This review covers the application on `feat/hyperbridge-swap`, including the
 existing testnet HyperFungibleToken integration. Behavior changes were made
 through failing regression tests, minimal implementations, then refactoring.

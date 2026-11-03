@@ -10,6 +10,7 @@ import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmT
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
 import { encodeMoves, parseMoves } from './history.ts';
 import { readJourney, type SwapCheckpoint } from './journey.ts';
+import { ensureChain } from '../../wallets/eip6963.ts';
 
 export type Direction = 'in' | 'out';
 export interface MoveForm { direction: Direction; asset: AssetKey; text: string; recipient: string }
@@ -28,6 +29,10 @@ export interface MoveRecord {
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
+  /** The Ethereum wallet's name as the picker showed it ('' for an unnamed browser wallet). */
+  evmWallet: string | null;
+  /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
+  evmWrongChain: boolean;
   busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
   workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean };
   checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
@@ -59,7 +64,7 @@ export class MoveController {
   private s: MoveSnapshot;
   constructor(d: MoveDeps) {
     this.d = d;
-    this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null,
+    this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
       review: null, busy: false, error: null, record: null, history: [], saved: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false }, checkpoint: null, recovered: null, checkpointFailed: false };
     try {
@@ -152,7 +157,7 @@ export class MoveController {
     if (this.timer !== null) this.d.clearTimeout(this.timer);
   }
   setAccount(a: SwapAccount | null): void {
-    if (a?.address === this.account?.address) { this.account = a; return; }
+    if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
     this.account = a; this.version++; this.update({ account: a?.address ?? null, review: null, recovered: null, checkpointFailed: false });
   }
   setForm(p: Partial<MoveForm>): void {
@@ -169,37 +174,85 @@ export class MoveController {
     await this.d.evm.checkRoute(route);
     return route;
   }
-  async connect(provider: Eip1193 | null): Promise<void> {
+  private chainParams() {
+    const b = this.d.evm.config;
+    return { chainId: b.chainId, chainName: b.chainName, rpcUrl: b.rpcUrl, explorerUrl: b.explorerUrl };
+  }
+  /**
+   * Connects one Ethereum wallet (chosen in the EIP-6963 picker): access, then
+   * the configured chain (switch, or add when the wallet does not know it),
+   * then the account read AFTER the switch, because switching can change it.
+   */
+  async connect(provider: Eip1193 | null, name = ''): Promise<void> {
     if (this.connecting || this.s.busy || this.stopped) return;
     if (!this.d.allowed(this.s.form.direction)) { this.update({ error: 'move.paused' }); return; }
     if (!provider) { this.update({ error: 'move.noEvmWallet' }); return; }
     this.connecting = true;
     const version = ++this.version;
     this.offWallet?.(); this.offWallet = null; this.provider = null;
-    this.update({ busy: true, evmAccount: null, review: null, error: null });
+    this.update({ busy: true, evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error: null });
     const valid = () => !this.stopped && version === this.version;
     try {
       await provider.request({ method: 'eth_requestAccounts' });
       if (!valid()) return;
-      if (BigInt(await provider.request({ method: 'eth_chainId' })) !== BigInt(this.d.evm.config.chainId)) {
-        if (!valid()) return;
-        await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: `0x${this.d.evm.config.chainId.toString(16)}` }] });
-      }
-      // Switching networks can also switch accounts. The pre-switch response
-      // cannot be used as the connected account for a transfer review.
+      await ensureChain(provider, this.chainParams(), valid);
       if (!valid()) return;
-      const chain = await provider.request({ method: 'eth_chainId' });
       const accounts = await provider.request({ method: 'eth_accounts' });
       if (!valid()) return;
-      if (BigInt(chain) !== BigInt(this.d.evm.config.chainId)) throw new Error('move.wrongNetwork');
       const selected = address(accounts[0]);
       this.provider = provider;
-      const changed = () => { this.version++; this.update({ evmAccount: null, review: null, error: 'move.accountChanged' }); };
-      provider.on?.('accountsChanged', changed); provider.on?.('chainChanged', changed);
-      this.offWallet = () => { provider.removeListener?.('accountsChanged', changed); provider.removeListener?.('chainChanged', changed); };
-      this.update({ evmAccount: selected, review: null, error: null });
-    } catch (e) { if (valid()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) }); }
+      const onAccounts = (list: unknown) => { void this.followAccounts(provider, list); };
+      const onChain = (id: unknown) => { void this.followChain(provider, id); };
+      provider.on?.('accountsChanged', onAccounts); provider.on?.('chainChanged', onChain);
+      this.offWallet = () => { provider.removeListener?.('accountsChanged', onAccounts); provider.removeListener?.('chainChanged', onChain); };
+      this.update({ evmAccount: selected, evmWallet: name, review: null, error: null });
+    } catch (e) {
+      if (valid()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) });
+    }
     finally { this.connecting = false; this.update({ busy: false }); }
+  }
+  /** The wallet changed account: the open review is closed; in-flight records keep the account that sent them. */
+  private followAccounts(provider: Eip1193, list: unknown): void {
+    if (this.provider !== provider || this.stopped) return;
+    let next: string | null = null;
+    try { next = Array.isArray(list) && list.length ? address(list[0]) : null; } catch { next = null; }
+    if (next === this.s.evmAccount) return;
+    this.version++;
+    if (!next) { this.disconnectEvm('move.evmDisconnected'); return; }
+    this.update({ evmAccount: next, review: null, error: 'move.evmAccountChanged' });
+  }
+  /** The wallet changed network: no review until it is back on the configured one. */
+  private async followChain(provider: Eip1193, id: unknown): Promise<void> {
+    if (this.provider !== provider || this.stopped) return;
+    let ok = false;
+    try { ok = BigInt(id as string) === BigInt(this.d.evm.config.chainId); } catch { ok = false; }
+    this.version++;
+    if (!ok) { this.update({ evmWrongChain: true, review: null, error: 'move.wrongNetwork' }); return; }
+    const version = this.version;
+    try {
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      if (version !== this.version || this.provider !== provider || this.stopped) return;
+      this.update({ evmWrongChain: false, evmAccount: address(accounts[0]), review: null, error: null });
+    } catch { if (version === this.version && this.provider === provider) this.disconnectEvm('move.evmDisconnected'); }
+  }
+  /** "Switch to Sepolia" after the wallet moved away. */
+  async switchEvmChain(): Promise<void> {
+    const provider = this.provider;
+    if (!provider || this.s.busy || this.stopped) return;
+    const version = ++this.version;
+    this.update({ busy: true, error: null });
+    try {
+      await ensureChain(provider, this.chainParams(), () => version === this.version && !this.stopped);
+      const accounts = await provider.request({ method: 'eth_accounts' });
+      if (version !== this.version || this.stopped) return;
+      this.update({ evmWrongChain: false, evmAccount: address(accounts[0]), review: null, error: null });
+    } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) === 'move.unavailable' ? 'move.wrongNetwork' : failure(e) }); }
+    finally { this.update({ busy: false }); }
+  }
+  /** Forget the Ethereum wallet here (the wallet keeps its own site permission). */
+  disconnectEvm(error: string | null = null): void {
+    this.offWallet?.(); this.offWallet = null; this.provider = null; this.version++;
+    this.update({ evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error });
   }
   private async prepare(): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge, form = { ...this.s.form }, account = this.account, evmAccount = this.s.evmAccount;
@@ -211,6 +264,7 @@ export class MoveController {
     const route = await chain.route(form.asset);
     const sender = form.direction === 'in' ? evmAccount : account.address;
     if (!sender) throw new Error('move.connectEthereum');
+    if (form.direction === 'in' && this.s.evmWrongChain) throw new Error('move.wrongNetwork');
     let recipient: string;
     try { recipient = form.direction === 'in' ? account.address : address(form.recipient || evmAccount || ''); }
     catch { throw new Error('move.invalid'); }

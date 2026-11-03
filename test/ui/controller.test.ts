@@ -372,6 +372,17 @@ describe('review, approval and the result', () => {
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(1);
   });
+  test('refresh() with the same extension (a new signer object) keeps the review; another extension for the same address closes it', async () => {
+    s = await ready();
+    s.ctl.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'first enable' } }); await flush(); s.ctl.dismissNotice();
+    s.ctl.openReview();
+    s.ctl.setAccount({ address: ALICE, source: 'talisman', signer: { tag: 'second enable' } });
+    expect(s.ctl.getSnapshot().review).not.toBeNull();
+    expect(s.ctl.getSnapshot().notice).toBeNull();
+    s.ctl.setAccount({ address: ALICE, source: 'subwallet-js', signer: { tag: 'another extension' } });
+    expect(s.ctl.getSnapshot()).toMatchObject({ review: null, notice: 'swap.accountChanged' });
+    expect(s.f.sent).toHaveLength(0);
+  });
   test('account change and runtime upgrade close the review; nothing is sent', async () => {
     s = await ready();
     s.ctl.openReview();

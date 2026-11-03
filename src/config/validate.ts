@@ -87,7 +87,11 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     if (!Number.isSafeInteger(b.timeoutSeconds) || b.timeoutSeconds < 3600 || b.timeoutSeconds > 86400) out.push('bridge.timeoutSeconds out of range');
     if (b.relayerFee < 0n || b.relayerFee >= 1n << 128n) out.push('bridge.relayerFee out of range');
     if (!c.isTestnet || b.chainId !== 11155111) out.push('only Sepolia testnet routes are configured');
+    if (!b.chainName.trim() || b.chainName.length > 40) out.push('bridge.chainName invalid');
+    try { if (new URL(b.explorerUrl).protocol !== 'https:') out.push('bridge.explorerUrl must be https://'); } catch { out.push('bridge.explorerUrl is not a URL'); }
   } else if (c.features.moveIn || c.features.moveOut) out.push('bridge configuration missing');
+  // Spike S7 has not passed (src/wallets/walletconnect.ts): no build may turn WalletConnect on.
+  if (c.features.walletConnect) out.push('features.walletConnect is not available in this build (spike S7)');
   if (c.limits.protectionMaxBps > 500) out.push('limits.protectionMaxBps above the 5% cap (PRD FR-S2)');
   if (!c.limits.protectionPresetsBps.includes(c.limits.protectionDefaultBps)) out.push('limits.protectionDefaultBps is not a preset');
   if (c.limits.protectionPresetsBps.some((p) => p > c.limits.protectionMaxBps)) out.push('a protection preset exceeds the cap');

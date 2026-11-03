@@ -34,7 +34,7 @@ import type { ActivityStore } from '../activity/store.ts';
 
 export const CROSS_CHECK_EVERY_MS = 6000;
 
-export interface SwapAccount { address: string; signer: unknown }
+export interface SwapAccount { address: string; source?: string; signer: unknown }
 
 export interface StorageLike { getItem(k: string): string | null; setItem(k: string, v: string): void }
 
@@ -196,8 +196,11 @@ export class SwapController {
   // ---- inputs -------------------------------------------------------------
   setAccount(a: SwapAccount | null): void {
     const prev = this.account?.address ?? null;
+    const prevSource = this.account?.source;
     this.account = a;
-    if ((a?.address ?? null) !== prev) {
+    // The same key from another extension was not checked in the open review. A fresh signer object
+    // from the same extension (refresh, cross-tab reconnect) is the same signer, so compare the source.
+    if ((a?.address ?? null) !== prev || a?.source !== prevSource) {
       if (this.review) this.notice = 'swap.accountChanged';
       this.review = null;
       this.fee = null;
