@@ -10,6 +10,7 @@ import type { WalletController, WalletSnapshot } from '../wallets/walletControll
 import { shortAddress } from '../features/swap/format.ts';
 import type { WalletPhase } from '../features/swap/view.ts';
 import { AccountDot, CheckIcon, ChevronIcon, CloseIcon, WalletIcon } from './icons.tsx';
+import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 
 const noSub = (): (() => void) => () => {};
 const noSnap = (): null => null;
@@ -19,13 +20,13 @@ export function useWalletSnapshot(w: WalletController | null): WalletSnapshot | 
 }
 
 /** Extension keys as people know them; unknown keys are shown as given. */
-const NAMES: Record<string, string> = { 'polkadot-js': 'polkadot.js', talisman: 'Talisman', 'subwallet-js': 'SubWallet', nova: 'Nova' };
-export const extensionName = (k: string): string => NAMES[k] ?? k;
+export const extensionName = (k: string, env?: WalletEnvironment): string => extensionLabel(k, env);
 
 /** Where the wallet stands, for the primary button and the top bar. */
 export function walletPhase(s: WalletSnapshot | null): WalletPhase {
   if (!s) return 'loading';
-  if (s.status === 'connected' && s.accounts.length > 0) return 'connected';
+  // Asking a second extension while accounts are shared keeps the wallet connected.
+  if ((s.status === 'connected' || s.status === 'connecting') && s.accounts.length > 0) return 'connected';
   if (s.extensions.length === 0) return 'none';
   return 'disconnected';
 }
@@ -42,11 +43,33 @@ export function useWalletMenu(): MenuState {
   return useContext(MenuCtx);
 }
 
-/** The installed wallets as connect buttons, or what to install when there are none. */
-export function WalletConnectOptions({ wallet, snapshot }: { wallet: WalletController | null; snapshot: WalletSnapshot | null }) {
+async function copyPageLink(): Promise<boolean> {
+  try { await navigator.clipboard.writeText(window.location.href); return true; } catch { return false; }
+}
+
+/** J7: a phone browser with no Polkadex wallet gets told where the wallet is. */
+function PhoneGuidance({ kind }: { kind: 'openInApp' | 'evmOnly' }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="connect-none phone-guidance">
+      <p>{t(kind === 'evmOnly' ? 'wallet.mobile.evmOnly' : 'wallet.mobile.openInApp')}</p>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => { void copyPageLink().then(setCopied); }}>{t('wallet.copyLink')}</button>
+      <p role="status" className="muted small">{copied ? t('wallet.copied') : ''}</p>
+    </div>
+  );
+}
+
+/**
+ * The wallet picker (FR-W1, explorer wallet-picker.js): every extension in this
+ * browser as a group, its accounts once it shares them, the connected account
+ * marked, and a way out when the wanted account is not listed.
+ */
+export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
   if (!wallet || !snapshot) return <p className="muted" role="status">{t('wallet.loading')}</p>;
   const s = snapshot;
   if (s.extensions.length === 0) {
+    const guidance = polkadexGuidance(s.env, false);
+    if (guidance) return <PhoneGuidance kind={guidance} />;
     return (
       <div className="connect-none">
         <p>{t('wallet.none')}</p>
@@ -54,22 +77,62 @@ export function WalletConnectOptions({ wallet, snapshot }: { wallet: WalletContr
       </div>
     );
   }
+  const selected = s.selected;
+  const emptyGroupError = s.error === 'noAccounts' && s.errorSource !== null && s.enabled.includes(s.errorSource);
   return (
     <div className="connect-options">
-      <ul className="option-list">
-        {s.extensions.map((k) => (
-          <li key={k}>
-            <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => { void wallet.connect(k); }}>
-              <WalletIcon className="option-icon" />
-              <span>{t('wallet.connectWith', { name: extensionName(k) })}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {selected && <p className="small">{t('wallet.currentAs', { address: shortAddress(selected.address), name: extensionLabel(selected.source, s.env) })}</p>}
+      {s.missing && <p className="issue issue-block small">{t('wallet.missingAccount')}</p>}
+      {s.extensions.map((k) => {
+        const label = extensionLabel(k, s.env);
+        const list = s.accounts.filter((a) => a.source === k);
+        return (
+          <section key={k} className="wallet-group" aria-label={label}>
+            <h3 className="wallet-group-title">{label}</h3>
+            {!s.enabled.includes(k) ? (
+              <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => { void wallet.connect(k); }}>
+                <WalletIcon className="option-icon" />
+                <span>{t('wallet.connectWith', { name: label })}</span>
+              </button>
+            ) : list.length === 0 ? (
+              <p className="muted small">{t('wallet.groupEmpty', { name: label })}</p>
+            ) : (
+              <ul className="option-list">
+                {list.map((a) => {
+                  const on = !!selected && selected.address === a.address && selected.source === a.source;
+                  return (
+                    <li key={`${a.source}:${a.address}`}>
+                      <button type="button" className="option account-option" aria-pressed={on} onClick={() => { wallet.select(a.address, a.source); onDone?.(); }}>
+                        <AccountDot address={a.address} size={24} />
+                        <span className="account-text">
+                          <span className="account-name">{a.name ?? t('wallet.unnamed')}{on && <span className="badge">{t('wallet.connected')}</span>}</span>
+                          <span className="mono account-address">{a.address}</span>
+                        </span>
+                        {on && <CheckIcon className="text-accent" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
       <div role="status" aria-live="polite" className="small">
         {s.status === 'connecting' && <p className="muted">{t('wallet.connecting')}</p>}
-        {s.error && <p className="text-danger">{tKey(`wallet.error.${s.error}`)}</p>}
+        {s.error && !emptyGroupError && <p className="text-danger">{tKey(`wallet.error.${s.error}`)}</p>}
       </div>
+      {s.enabled.length > 0 && (
+        <div className="wallet-help">
+          <p className="muted small">{t('wallet.notListed')}</p>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => wallet.refresh()}>{t('wallet.refresh')}</button>
+        </div>
+      )}
+      {(s.enabled.length > 0 || selected) && (
+        <button type="button" className="btn btn-ghost btn-block" onClick={() => { wallet.disconnect(); onDone?.(); }}>
+          {t('wallet.disconnect')}
+        </button>
+      )}
     </div>
   );
 }
@@ -84,12 +147,13 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   const panelId = useId();
   const titleId = useId();
 
-  // Close once a connection is made from the menu.
-  const wasConnected = useRef(phase === 'connected');
+  // Close once an account is in use; with several accounts the menu stays open for the pick.
+  const inUse = phase === 'connected' && !!s?.selected;
+  const wasInUse = useRef(inUse);
   useEffect(() => {
-    if (phase === 'connected' && !wasConnected.current) setOpen(false);
-    wasConnected.current = phase === 'connected';
-  }, [phase, setOpen]);
+    if (inUse && !wasInUse.current) setOpen(false);
+    wasInUse.current = inUse;
+  }, [inUse, setOpen]);
 
   // Opening moves focus into the menu; Escape and a click outside close it.
   useEffect(() => {
@@ -130,32 +194,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
               <CloseIcon />
             </button>
           </div>
-          {phase === 'connected' && s && wallet ? (
-            <>
-              <ul className="option-list">
-                {s.accounts.map((a) => {
-                  const on = selected?.address === a.address;
-                  return (
-                    <li key={`${a.source}:${a.address}`}>
-                      <button type="button" className="option account-option" aria-pressed={on} onClick={() => { wallet.select(a.address); setOpen(false); trigger.current?.focus(); }}>
-                        <AccountDot address={a.address} size={24} />
-                        <span className="account-text">
-                          <span className="account-name">{a.name ?? t('wallet.unnamed')}</span>
-                          <span className="mono account-address">{a.address}</span>
-                        </span>
-                        {on && <CheckIcon className="text-accent" />}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <button type="button" className="btn btn-ghost btn-block" onClick={() => { wallet.disconnect(); setOpen(false); trigger.current?.focus(); }}>
-                {t('wallet.disconnect')}
-              </button>
-            </>
-          ) : (
-            <WalletConnectOptions wallet={wallet} snapshot={s} />
-          )}
+          <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
         </div>
       )}
     </div>

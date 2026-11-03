@@ -355,6 +355,14 @@ describe('before the wallet opens', () => {
     expect(s.ctl.getSnapshot().tx?.state.name).toBe('failed');
     expect(s.activity.getSnapshot()[0]?.legs[0].error?.code).toBe('pool.Other');
   });
+  test('the same account from another extension (a new signer) closes an open review', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'another extension' } });
+    expect(s.ctl.getSnapshot().review).toBeNull();
+    expect(s.ctl.getSnapshot().notice).toBe('swap.accountChanged');
+    await flush();
+  });
   test('an account change or a runtime upgrade closes an open review', async () => {
     s = await readyAdd();
     s.ctl.openReview();

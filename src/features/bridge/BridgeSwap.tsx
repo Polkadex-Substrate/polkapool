@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { useWalletMenu } from '../../ui/WalletMenu.tsx';
@@ -6,7 +6,8 @@ import { useModalDialog } from '../../ui/useModalDialog.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
-import type { Eip1193 } from '../../bridge/evm.ts';
+import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from '../../wallets/eip6963.ts';
+import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
 import { moveExpired, type MoveController, type MoveReview } from './controller.ts';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
 import { Link } from 'react-router-dom';
@@ -70,9 +71,21 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
     } catch (e) { setError(e instanceof Error ? e.message : 'move.unavailable'); }
     finally { setChecking(false); }
   };
+  // EIP-6963 discovery runs only while this screen is open (FR-W2).
+  const factories = svc.factories;
+  const store = useMemo(() => new EvmWalletStore({ win: () => factories.win as unknown as EvmWindowLike | null, makeEvent: factories.makeEvent ?? browserEvent }), [factories]);
+  useEffect(() => { store.start(); return () => store.stop(); }, [store]);
+  const evmWallets = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const [picking, setPicking] = useState(false);
+  const chain = svc.net.bridge!.chainName; // this screen exists only with a bridge configuration
+  const phone = detectEnvironment(factories.win as unknown as EnvWindowLike | null).mobile;
+  const evmName = (w: EvmWallet) => w.name || t('move.browserWallet');
+  const connectWith = (w: EvmWallet | null) => { setPicking(false); void c.connect(w?.provider ?? null, w ? evmName(w) : ''); };
   const connectEvm = () => {
-    const provider = (svc.factories.win as unknown as { ethereum?: Eip1193 } | null)?.ethereum ?? null;
-    void c.connect(provider);
+    store.request();
+    const list = store.getSnapshot();
+    if (list.length > 1) { setPicking(true); return; }
+    connectWith(list[0] ?? null);
   };
   return <>
     <section className="card move-card" aria-labelledby="move-title">
@@ -102,7 +115,18 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
         <div className="move-wallets">
           <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => menu.setOpen(true)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
           <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
+          {s.evmAccount && <button className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
+        {picking && <div role="group" aria-label={t('move.chooseEthereum')}>
+          <p className="small">{t('move.chooseEthereum')}</p>
+          <ul className="evm-picker">{evmWallets.map((w) => <li key={w.id}>
+            <button type="button" className="option" onClick={() => connectWith(w)}>
+              {w.icon ? <img className="evm-icon" src={w.icon} alt="" /> : <span className="evm-icon" aria-hidden="true" />}<span>{evmName(w)}</span>
+            </button></li>)}</ul>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(false)}>{t('wallet.close')}</button>
+        </div>}
+        {s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>}
+        {s.evmWrongChain && <button className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <p className="small move-address">{t('move.receivingWallet')} <code>{s.account}</code></p>}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet')} <code>{s.evmAccount}</code></p>}
         {!pending && <button className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed} onClick={() => { if (swapFirst && s.form.direction === 'out') void startOut(); else void c.review(); }}>{t(s.busy || checking ? 'move.checking' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
@@ -122,7 +146,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
         {restoring && !s.checkpoint?.hash && <div><label>{t('move.recoverHash')}<input className="input" value={recoveryHash} onChange={(e) => setRecoveryHash(e.target.value)} /></label><button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.recoverSwapHash(recoveryHash)}>{t('move.recover')}</button></div>}
         {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
       </>}
-      {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!)}</p>}
+      {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain })}</p>}
+      {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
       {!s.saved && <p role="alert">{t('move.notSaved')}</p>}
     </section>
     {stage !== 'move' && !restoring && localSwap}

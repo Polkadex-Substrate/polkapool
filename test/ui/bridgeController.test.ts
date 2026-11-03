@@ -6,6 +6,7 @@ import { EvmBridge, type Eip1193, type EvmQuote } from '../../src/bridge/evm.ts'
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import type { SendHandlers } from '../../src/chain/swapSession.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
+import { address } from '../../src/bridge/abi.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import type { SwapSnapshot } from '../../src/features/swap/controller.ts';
@@ -412,5 +413,111 @@ describe('move capability', () => {
   test('a move review states the 24 hour delivery window that goes into the call', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
     expect(f.c.getSnapshot().review?.timeoutSeconds).toBe(86400); expect(SEPOLIA.timeoutSeconds).toBe(86400);
+  });
+});
+describe('Ethereum wallet changes (M4)', () => {
+  const OTHER = `0x${'ab'.repeat(20)}`;
+  const fire = (f: ReturnType<typeof setup>, name: string, arg: unknown) => (f.events.get(name) as unknown as (x: unknown) => void)(arg);
+  function onChain(f: ReturnType<typeof setup>, start = '0xaa36a7', o: { switchError?: unknown; accountsError?: boolean } = {}) {
+    let chain = start;
+    f.provider.request.mockImplementation(async ({ method }) => {
+      if (method === 'eth_chainId') return chain;
+      if (method === 'wallet_switchEthereumChain') { if (o.switchError) throw o.switchError; chain = '0xaa36a7'; return null; }
+      if (method === 'eth_accounts' && o.accountsError) throw new Error('locked');
+      return [ETH];
+    });
+    return { set: (c: string) => { chain = c; } };
+  }
+  test('an account change mid-review closes the review and adopts the new account; the same account changes nothing', async () => {
+    const f = setup(); await f.c.connect(f.provider, 'MetaMask');
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: ETH, evmWallet: 'MetaMask' });
+    await f.c.review(); expect(f.c.getSnapshot().review).not.toBeNull();
+    const before = f.c.getSnapshot(); fire(f, 'accountsChanged', [ETH]); expect(f.c.getSnapshot()).toBe(before);
+    fire(f, 'accountsChanged', [OTHER]);
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, evmAccount: address(OTHER), error: 'move.evmAccountChanged' });
+    fire(f, 'accountsChanged', ['not an address']);
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, error: 'move.evmDisconnected' });
+    expect(f.events.size).toBe(0); f.c.stop();
+  });
+  test('a network change blocks review until the wallet is back; then the account is read again', async () => {
+    const f = setup(); onChain(f); await f.c.connect(f.provider); await f.c.review();
+    fire(f, 'chainChanged', '0x1');
+    expect(f.c.getSnapshot()).toMatchObject({ evmWrongChain: true, review: null, error: 'move.wrongNetwork' });
+    await f.c.review(); expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.wrongNetwork' });
+    fire(f, 'chainChanged', 'garbage'); expect(f.c.getSnapshot().evmWrongChain).toBe(true);
+    fire(f, 'chainChanged', '0xaa36a7'); await flush();
+    expect(f.c.getSnapshot()).toMatchObject({ evmWrongChain: false, evmAccount: ETH, error: null });
+    await f.c.review(); expect(f.c.getSnapshot().review).not.toBeNull(); f.c.stop();
+  });
+  test('back on the right network but the account cannot be read: disconnected; a newer change wins over a late read', async () => {
+    const f = setup(); onChain(f, '0xaa36a7', { accountsError: false }); await f.c.connect(f.provider);
+    onChain(f, '0xaa36a7', { accountsError: true });
+    fire(f, 'chainChanged', '0xaa36a7'); await flush();
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmDisconnected' });
+    const g = setup(); await g.c.connect(g.provider);
+    let release!: (v: string[]) => void;
+    g.provider.request.mockImplementation(() => new Promise((r) => { release = r; }));
+    fire(g, 'chainChanged', '0xaa36a7'); fire(g, 'chainChanged', '0x1'); release([OTHER]); await flush();
+    expect(g.c.getSnapshot()).toMatchObject({ evmWrongChain: true, evmAccount: ETH });
+    const h = setup(); await h.c.connect(h.provider);
+    let fail!: (e: Error) => void;
+    h.provider.request.mockImplementation(() => new Promise((_r, rej) => { fail = rej; }));
+    fire(h, 'chainChanged', '0xaa36a7'); fire(h, 'chainChanged', '0x1'); fail(new Error('late')); await flush();
+    expect(h.c.getSnapshot()).toMatchObject({ evmWrongChain: true, evmAccount: ETH });
+    f.c.stop(); g.c.stop(); h.c.stop();
+  });
+  test('"Switch to Sepolia": switches, reads the account; a refusal says so; other failures say wrong network', async () => {
+    const f = setup(); const w = onChain(f); await f.c.connect(f.provider);
+    w.set('0x1'); fire(f, 'chainChanged', '0x1');
+    await f.c.switchEvmChain();
+    expect(f.c.getSnapshot()).toMatchObject({ evmWrongChain: false, evmAccount: ETH, error: null, busy: false });
+    onChain(f, '0x1', { switchError: { code: 4001 } }); fire(f, 'chainChanged', '0x1');
+    await f.c.switchEvmChain(); expect(f.c.getSnapshot()).toMatchObject({ evmWrongChain: true, error: 'move.switchRejected' });
+    f.provider.request.mockRejectedValue(new Error('wallet gone'));
+    await f.c.switchEvmChain(); expect(f.c.getSnapshot().error).toBe('move.wrongNetwork');
+    f.c.stop();
+  });
+  test('switching does nothing without a wallet, while busy, or after stop', async () => {
+    const f = setup(); await f.c.switchEvmChain(); expect(f.provider.request).not.toHaveBeenCalled();
+    await f.c.connect(f.provider); f.provider.request.mockClear();
+    let release!: (v: unknown) => void;
+    f.provider.request.mockImplementation(() => new Promise((r) => { release = r; }));
+    const first = f.c.switchEvmChain(); await f.c.switchEvmChain();
+    expect(f.provider.request).toHaveBeenCalledTimes(1);
+    f.c.stop(); release('0xaa36a7'); await flush(); release([OTHER]); await first;
+    expect(f.c.getSnapshot().evmWrongChain).toBe(false);
+    const g = setup(); await g.c.connect(g.provider); g.provider.request.mockImplementation(async () => { g.c.stop(); throw new Error('closed'); });
+    await g.c.switchEvmChain(); expect(g.c.getSnapshot().error).toBeNull();
+    const h = setup(); await h.c.connect(h.provider);
+    h.provider.request.mockImplementation(async ({ method }) => { if (method === 'eth_accounts') h.c.stop(); return method === 'eth_chainId' ? '0xaa36a7' : [OTHER]; });
+    await h.c.switchEvmChain(); expect(h.c.getSnapshot().evmAccount).toBe(ETH);
+  });
+  test('stopped while reading the network of a wallet already on Sepolia: nothing attached', async () => {
+    const f = setup(); f.provider.request.mockImplementation(async ({ method }) => { if (method === 'eth_chainId') f.c.stop(); return method === 'eth_chainId' ? '0xaa36a7' : [ETH]; });
+    await f.c.connect(f.provider); expect(f.c.getSnapshot().evmAccount).toBeNull(); expect(f.events.size).toBe(0);
+  });
+  test('a declined network switch while connecting is reported as declined', async () => {
+    const f = setup(); onChain(f, '0x1', { switchError: { code: 4001 } });
+    await f.c.connect(f.provider); expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.switchRejected' }); f.c.stop();
+  });
+  test('Disconnect forgets the Ethereum wallet here; events from it or from a replaced wallet are ignored', async () => {
+    const f = setup(); await f.c.connect(f.provider, 'Rabby');
+    const oldAccounts = f.events.get('accountsChanged') as unknown as (x: unknown) => void;
+    const oldChain = f.events.get('chainChanged') as unknown as (x: unknown) => void;
+    f.c.disconnectEvm();
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, evmWrongChain: false, error: null });
+    expect(f.events.size).toBe(0);
+    const before = f.c.getSnapshot(); oldAccounts([OTHER]); oldChain('0x1'); expect(f.c.getSnapshot()).toBe(before);
+    await f.c.connect(f.provider);
+    const liveAccounts = f.events.get('accountsChanged') as unknown as (x: unknown) => void;
+    const liveChain = f.events.get('chainChanged') as unknown as (x: unknown) => void;
+    f.c.stop();
+    const after = f.c.getSnapshot(); liveAccounts([OTHER]); liveChain('0x1'); expect(f.c.getSnapshot()).toBe(after);
+  });
+  test('a new Polkadex signer for the same address closes the move review', async () => {
+    const f = setup(); await f.c.connect(f.provider); f.c.setForm({ direction: 'out' }); await f.c.review();
+    expect(f.c.getSnapshot().review).not.toBeNull();
+    f.c.setAccount({ address: ALICE, signer: { tag: 'another extension' } });
+    expect(f.c.getSnapshot().review).toBeNull(); f.c.stop();
   });
 });

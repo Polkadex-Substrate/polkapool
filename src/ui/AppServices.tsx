@@ -128,7 +128,7 @@ export function AppServicesProvider(props: {
     if (!hash) return undefined;
     const w = new WalletController({
       win: factories.win, storage: factories.storage ?? memoryStorage(), hash, genesisHash: net.genesisHash,
-      setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
+      setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, events: factories.events ?? null,
     });
     w.start();
     setWallet(w);

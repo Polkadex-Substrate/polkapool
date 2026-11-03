@@ -199,8 +199,10 @@ export class PoolController {
   // ---- inputs -------------------------------------------------------------
   setAccount(a: SwapAccount | null): void {
     const prev = this.account?.address ?? null;
+    const prevSigner = this.account?.signer;
     this.account = a;
-    if ((a?.address ?? null) !== prev) {
+    // A new extension for the same key is a new signer: the open review was not checked against it.
+    if ((a?.address ?? null) !== prev || a?.signer !== prevSigner) {
       if (this.review) this.notice = 'swap.accountChanged';
       this.review = null;
       this.fee = null;

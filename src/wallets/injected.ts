@@ -1,7 +1,7 @@
 // Minimal Polkadex wallet connection through the injected-extension
 // interface (LLD 3.11), read directly from window.injectedWeb3 so no wallet
-// library is in the bundle. The full picker with grouping by extension is M4;
-// these signatures are the ones M4 keeps.
+// library is in the bundle. The grouped picker (M4) is built on these in
+// walletController.ts; the signatures are the LLD's.
 //
 // - Absent and empty mean the same thing (UX rule 7.1): a missing
 //   window.injectedWeb3 is treated as "no extensions", locally, without ever

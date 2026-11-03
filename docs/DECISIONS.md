@@ -447,3 +447,65 @@ the same date. Each entry says what differs, why, and what follows from it.
     the spendable part of an arrival. CI reports moderate dependency
     advisories without failing and blocks on high or critical ones, so an
     upstream moderate advisory alone cannot block unrelated work.
+
+## M4 (Wallets)
+
+76. **Several Polkadex extensions at once, grouped.** The picker lists every
+    extension in the browser as a group (FR-W1, explorer `wallet-picker.js`);
+    connecting one shows its accounts, the connected account is marked, and
+    an extension that shares nothing explains how to allow an account, with
+    "Refresh accounts" asking every connected extension again. The selection
+    is an (address, extension) pair: the same key in two extensions is two
+    rows, and the signer always comes from the picked extension. If that
+    extension stops sharing the account, the app shows "not shared right now"
+    instead of taking the key from the other extension, and a remembered
+    account is never silently replaced by another single account (the
+    trading-account lesson: apps list accounts they cannot sign with).
+77. **Stale answers and cross-tab.** Each extension request carries a
+    generation; Disconnect, unmount, or a newer request for the same
+    extension make an older answer arrive into nothing. Another tab's
+    connect, switch or disconnect arrives as a `storage` event and is
+    followed without writing storage back, so tabs never echo each other.
+    Disconnect stays a persistent opt-out (explorer `wallet-session.js`).
+78. **A new signer is an account change.** Swap, Pool and Move close an open
+    review when the signer changes for the same address (the same key picked
+    in another extension), not only when the address changes.
+79. **Ethereum wallets by EIP-6963.** The Move screen asks wallets to
+    announce themselves while it is open and lists them by name; the chosen
+    wallet's own provider is used, so MetaMask, Rabby, Talisman and SubWallet
+    side by side no longer race over `window.ethereum`. `window.ethereum` is
+    used only when nothing announces (older wallets, phone app browsers), as
+    one entry. Icons are kept only as `data:` images (the CSP allows no image
+    origin). Connecting switches to the configured chain (Sepolia on testnet)
+    and adds it when the wallet does not know it (error 4902); a declined
+    switch says so. If the wallet moves to another network mid-flow, the open
+    review closes and a "Switch to Sepolia" button appears; an account change
+    closes the review and adopts the new account; in-flight records keep the
+    account that sent them.
+80. **WalletConnect (spike S7): not shipped; the flag is refused.** The
+    constraints (no hosted modal, no third-party scripts, images or wallet
+    lists, the relay as the only extra `connect-src` origin) could not be
+    proved in this environment. The official provider is a large new
+    dependency tree that the dependency policy requires to be pinned and
+    diffed, and recent versions of its core also contact a verification
+    service and an events endpoint besides the relay, which would widen
+    `connect-src`. Proving otherwise needs a real project id with the
+    published domain on its allowlist and a phone wallet. The interface the
+    Move screen would use is fixed in `src/wallets/walletconnect.ts`;
+    `validateConfig` rejects `features.walletConnect: true`, so no build can
+    turn it on by accident, and the CSP carries no relay origin. J7 Buy on a
+    phone uses the fallback (open the app in the Ethereum wallet's own
+    browser for the move-in leg). To revisit: run S7 on the real origin, then
+    replace `walletConnectAvailability` and the validation line together.
+81. **Phones (J7).** A phone browser with no Polkadex wallet shows "open this
+    page in the browser inside Nova Wallet or SubWallet" with a copy-link
+    button, and an Ethereum-only app browser says it has an Ethereum wallet
+    only; install advice is kept for computers. Inside Nova's browser the
+    accounts injected under the polkadot-js key are labelled Nova Wallet
+    (Nova marks itself with `window.walletExtension.isNovaWallet`). On a
+    phone with no Ethereum wallet, Move says where to open the page. The
+    wallet panel scrolls inside itself and long names wrap, so nothing widens
+    the page at 360 px. Not done here: the app-switch notice before each
+    WalletConnect approval (needs S7), and a pasted Polkadex address for the
+    move-in leg in the split fallback (Move still needs a connected Polkadex
+    wallet as the recipient).
