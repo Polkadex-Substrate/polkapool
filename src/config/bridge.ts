@@ -18,6 +18,6 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   host: '0x2EdB74C269948b60ec1000040E104cef0eABaae8',
   stateMachine: 'SUBSTRATE-PDEX',
   palletId: '0x70616c6c5f686674',
-  timeoutSeconds: 3600,
+  timeoutSeconds: 86400,
   relayerFee: 0n,
 });

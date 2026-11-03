@@ -17,6 +17,8 @@ export interface MovePlan {
   amount: bigint; timeout: number; relayerFee: bigint; callData: null;
 }
 export interface BridgeChain {
+  /** The live runtime exposes the send call and every fee setting a move needs (release 394). */
+  ready(): boolean;
   route(asset: AssetKey): Promise<Route>;
   describe(plan: MovePlan): string;
   fee(plan: MovePlan, sender: string): Promise<bigint>;
@@ -44,6 +46,12 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     return client.api();
   };
   return {
+    ready() {
+      if (!config || client.state() !== 'connected') return false;
+      const a: any = client.api();
+      const params = a.query.ismpParams;
+      return !!(a.tx.hyperFungibleToken?.send && params?.bridgeFees && params.feeCollector && params.coprocessor);
+    },
     async route(asset) {
       const a = api();
       const final = await a.rpc.chain.getFinalizedHead();

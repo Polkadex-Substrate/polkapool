@@ -433,3 +433,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     References: [Vitest 4 migration](https://v4.vitest.dev/guide/migration.html),
     [coverage comments](https://v4.vitest.dev/guide/coverage), and
     [React Router upgrade](https://github.com/remix-run/react-router/blob/react-router@7.18.5/docs/upgrading/v6.md).
+75. **Bridge review fixes, 2026-11-03.** The **Across networks** tab is
+    enabled only when the live runtime metadata has the HFT send call and the
+    `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor` storages;
+    otherwise it is disabled with "Coming with the next network upgrade", and
+    the move controller refuses reviews and route checks before any wallet.
+    The transfer window is 24 hours (`timeoutSeconds` 86400), shown in the
+    review before approval; an expired delivery says so and links to Help.
+    Recovery stays manual and is documented in `docs/TESTING-BRIDGE.md`.
+    Swap and pool actions check their preconditions at run time instead of
+    asserting them, and refuse with a plain notice when one is missing; the
+    100% coverage thresholds are unchanged. Continue to swap prefills only
+    the spendable part of an arrival. CI reports moderate dependency
+    advisories without failing and blocks on high or critical ones, so an
+    upstream moderate advisory alone cannot block unrelated work.

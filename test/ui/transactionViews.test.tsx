@@ -13,6 +13,8 @@ import { buildReview } from '../../src/core/swap/review.ts';
 import { amountText, decimalsOfAsset, issueText, symbolOf } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
 import { MoveHistory, MoveProgress } from '../../src/features/bridge/BridgeSwap.tsx';
+import { HelpPage } from '../../src/features/help/HelpPage.tsx';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import type { MoveController, MoveSnapshot } from '../../src/features/bridge/controller.ts';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -89,4 +91,23 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
 test('formatting has safe labels before the token configuration exists', () => {
   expect(symbolOf(MAINNET, 'USDT')).toBe('USDT'); expect(decimalsOfAsset(MAINNET, 'USDT')).toBe(0); expect(amountText(MAINNET, 2n, 'USDT', 'down', false)).toBe('2');
   expect(issueText(TESTNET, { copyKey: 'move.paused', secondKey: 'move.offline', vars: {} }).second).toBe(t('move.offline'));
+});
+test('a delivery past its window says it expired, links to recovery help, and stays delayed without a configured window', async () => {
+  const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
+  const record: any = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
+  const snap = { account: owner, record, history: [record] } as unknown as MoveSnapshot;
+  const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
+  const service = { ...svc, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
+  const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={service} c={c} /> }, { path: '/help', element: <p>help page</p> }]);
+  const view = render(<RouterProvider router={router} />);
+  expect(screen.getByText(t('move.expired', { hours: '24' }))).toBeTruthy(); expect(screen.queryByText(t('move.delayed'))).toBeNull();
+  expect(screen.getByRole('link', { name: t('help.q.expired') }).getAttribute('href')).toBe('/help');
+  view.unmount();
+  const noBridge = { ...service, net: { ...TESTNET, bridge: null } } as AppServicesValue;
+  render(<MoveProgress svc={noBridge} c={c} />);
+  expect(screen.getByText(t('move.delayed'))).toBeTruthy(); expect(screen.queryByText(t('move.expired', { hours: '24' }))).toBeNull();
+});
+test('Help answers how to recover an expired transfer', () => {
+  render(<HelpPage />);
+  expect(screen.getByText(t('help.q.expired'))).toBeTruthy(); expect(screen.getByText(t('help.expired'))).toBeTruthy();
 });

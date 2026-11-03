@@ -9,6 +9,7 @@
 // cross-check, preflight and the pre-sign rule (core/quotes/refresh.ts). The
 // call that goes to the wallet is the one the review showed, byte for byte.
 
+import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
@@ -84,7 +85,7 @@ export interface TxView {
   feePaid: bigint | null;
 }
 
-export type Notice = null | 'conn.upgraded' | 'swap.noQuote' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved';
+export type Notice = null | 'conn.upgraded' | 'swap.noQuote' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved' | 'action.refused';
 
 export interface SwapSnapshot {
   conn: ConnState;
@@ -250,10 +251,12 @@ export class SwapController {
     if (s.preflight.issues.length > 0 || !s.quote || !this.account) return;
     try {
       this.review = this.buildReviewState(s.quote, null);
+      this.notice = null;
     } catch {
+      // A missing figure or an unbuildable call: refuse plainly, nothing is sent.
       this.review = null;
+      this.notice = 'action.refused';
     }
-    this.notice = null;
     this.emit();
   }
 
@@ -265,50 +268,57 @@ export class SwapController {
     const r = this.review;
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
-    this.review = { ...r, checking: true };
-    this.emit();
-    const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
-    // Fresh quote at the current head (mandatory, LLD 3.5).
-    let fresh: Quote | null = null;
-    for (let i = 0; i < 3 && !fresh; i++) {
-      const h = this.head!; // An enabled review requires a head; heads are never cleared.
-      const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
-      if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
-    }
-    // The cross-check and the balances are read again for every re-quote,
-    // whatever their age: nothing is sent on figures from before the review.
-    await this.runCrossCheck(true);
-    const balancesRead = await this.refreshBalances();
-    if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
-    if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
-    const integrity = fresh ? this.integrityFor(fresh) : null;
-    const decision = presignDecision(
-      { kind: r.plan.kind, amountIn: r.quote.amountIn, amountOut: r.quote.amountOut, deviationShown: r.deviationShown },
-      fresh, integrity, this.d.net.limits.reconfirmIfWorseBps,
-    );
-    this.snap = this.derive();
-    if (decision.action === 'refuse') {
+    try {
+      this.review = { ...r, checking: true };
+      this.emit();
+      const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
+      // Fresh quote at the current head (mandatory, LLD 3.5).
+      let fresh: Quote | null = null;
+      for (let i = 0; i < 3 && !fresh; i++) {
+        const h = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+        const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
+        if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
+      }
+      // The cross-check and the balances are read again for every re-quote,
+      // whatever their age: nothing is sent on figures from before the review.
+      await this.runCrossCheck(true);
+      const balancesRead = await this.refreshBalances();
+      if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
+      if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
+      const integrity = fresh ? this.integrityFor(fresh) : null;
+      const decision = presignDecision(
+        { kind: r.plan.kind, amountIn: r.quote.amountIn, amountOut: r.quote.amountOut, deviationShown: r.deviationShown },
+        fresh, integrity, this.d.net.limits.reconfirmIfWorseBps,
+      );
+      this.snap = this.derive();
+      if (decision.action === 'refuse') {
+        this.review = null;
+        if (decision.reason === 'noQuote') this.notice = 'swap.noQuote';
+        this.emit();
+        return;
+      }
+      // The full pre-flight again on the fresh quote (balance, fee, minimum,
+      // cap), with nothing skipped as "updating": any issue, or anything not
+      // yet known, stops it. Nothing is sent on a guess.
+      if (!fresh || !balancesRead) { this.review = null; this.emit(); return; }
+      const check = this.preflightFor(fresh, true, integrity);
+      if (check.issues.length > 0) { this.review = null; this.emit(); return; }
+      if (decision.action === 'reReview') {
+        this.review = this.buildReviewState(fresh, decision.reason);
+        this.emit();
+        return;
+      }
+      // The status file is read again right before the wallet opens (fail closed).
+      const statusReady = this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
+      if (!stillThisReview()) return;
+      if (!statusReady || !this.d.statusAllows()) { this.review = null; this.emit(); return; }
+      this.startTx(r, account);
+    } catch {
+      // An invariant failed (a required figure is missing): refuse, never send on a guess.
       this.review = null;
-      if (decision.reason === 'noQuote') this.notice = 'swap.noQuote';
+      this.notice = 'action.refused';
       this.emit();
-      return;
     }
-    // The full pre-flight again on the fresh quote (balance, fee, minimum,
-    // cap), with nothing skipped as "updating": any issue, or anything not
-    // yet known, stops it. Nothing is sent on a guess.
-    if (!fresh || !balancesRead) { this.review = null; this.emit(); return; }
-    const check = this.preflightFor(fresh, true, integrity);
-    if (check.issues.length > 0) { this.review = null; this.emit(); return; }
-    if (decision.action === 'reReview') {
-      this.review = this.buildReviewState(fresh, decision.reason);
-      this.emit();
-      return;
-    }
-    // The status file is read again right before the wallet opens (fail closed).
-    const statusReady = this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
-    if (!stillThisReview()) return;
-    if (!statusReady || !this.d.statusAllows()) { this.review = null; this.emit(); return; }
-    this.startTx(r, account);
   }
 
   resetTx(): void {
@@ -488,15 +498,15 @@ export class SwapController {
   }
 
   private buildReviewState(q: Quote, notice: ReviewState['notice']): ReviewState {
-    const account = this.account as SwapAccount;
+    const account = must(this.account, 'account');
     const p = this.protection();
     const plan = planSwap(q, { protectionBps: p.bps, sendTo: account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
     const call = this.d.session.describe(plan);
     // Both callers have passed preflight, which requires balances and a numeric fee.
-    const fee = this.fee!.v as bigint;
+    const fee = mustAmount(this.fee?.v, 'fee');
     const model = buildReview({
       kind: q.kind, from: this.form.from, to: other(this.form.from),
-      quote: q, protectionBps: p.bps, fee, balances: this.balances!.v, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
+      quote: q, protectionBps: p.bps, fee, balances: must(this.balances, 'balances').v, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
     });
     const integrity = this.integrityFor(q);
     return {
@@ -512,7 +522,7 @@ export class SwapController {
     const amounts: Record<string, string> = r.plan.kind === 'exactIn'
       ? { in: r.plan.amountIn.toString(), out: r.plan.amountOut.toString(), outMin: r.plan.amountOutMin.toString() }
       : { in: r.plan.amountIn.toString(), out: r.plan.amountOut.toString(), inMax: r.plan.amountInMax.toString() };
-    amounts.fee = r.model.networkFee!.amount.toString();
+    amounts.fee = must(r.model.networkFee, 'fee').amount.toString();
     const record: ActivityRecord = {
       v: 1, id, network: this.d.net.id, account: account.address, kind: 'swap', createdMs: now, updatedMs: now,
       state: 'built', legs: [{ chain: 'polkadex', kind: 'swap', state: 'built' }], amounts,
@@ -638,7 +648,7 @@ export class SwapController {
     const key = this.keyFor(f);
     const q = this.quote && this.quote.key === key ? this.quote.q : null;
     const nowMs = this.d.now();
-    const view = q ? quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head!.number, nowMs, net.limits) : 'none';
+    const view = q && this.head ? quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head.number, nowMs, net.limits) : 'none';
     const fresh = view === 'fresh';
     const balances = this.balances && this.account && this.balances.address === this.account.address ? this.balances.v : null;
     const feeKey = this.feeKey();

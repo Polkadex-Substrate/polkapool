@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { bridgeBudget, convertAmount } from '../../src/core/bridge/amount.ts';
+import { arrivalSpend, bridgeBudget, convertAmount } from '../../src/core/bridge/amount.ts';
 import { address, addressWord, asciiHex, bytesCall, call, hex, returnedAddress, returnedBytes, selector, sendCall, uint, word } from '../../src/bridge/abi.ts';
 
 describe('exact cross-network amounts', () => {
@@ -58,5 +58,18 @@ describe('HFT narrow Ethereum ABI', () => {
     expect(() => returnedAddress(`0x${word(1n << 160n)}`)).toThrow('ABI address');
     expect(() => returnedBytes(`0x${word(64n)}${word(0n)}`)).toThrow('ABI offset');
     expect(() => returnedBytes(`0x${word(32n)}${word(200n)}`)).toThrow('ABI length');
+  });
+});
+describe('spendable part of an arrival', () => {
+  const native = (free: bigint) => ({ free, reserved: 0n, frozen: 0n });
+  const b = (pdex: bigint, usdt: bigint, status: 'Liquid' | 'Frozen' = 'Liquid') => ({ native: native(pdex), usdt: { balance: usdt, status } });
+  test('never more than arrived, never the wallet minimum, never the PDEX kept for the swap fee', () => {
+    expect(arrivalSpend(10n, 'USDT', b(0n, 100n), 1n, 5n, 2000)).toBe(10n);
+    expect(arrivalSpend(10n, 'USDT', b(0n, 10n), 1n, 5n, 2000)).toBe(9n);
+    expect(arrivalSpend(10n, 'USDT', b(0n, 10n, 'Frozen'), 1n, null, 2000)).toBe(0n);
+    expect(arrivalSpend(2000n, 'PDEX', b(2000n, 0n), 1000n, 100n, 2000)).toBe(880n);
+    expect(arrivalSpend(2000n, 'PDEX', b(9000n, 0n), 1000n, 'failed', 2000)).toBe(2000n);
+    expect(arrivalSpend(2000n, 'PDEX', null, 1000n, null, 2000)).toBe(1000n);
+    expect(arrivalSpend(10n, 'PDEX', null, 1000n, 100n, 2000)).toBe(0n);
   });
 });

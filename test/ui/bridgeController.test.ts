@@ -20,7 +20,7 @@ function setup(storage = memoryStorage(), refreshStatus?: () => Promise<boolean>
   let allowed = true;
   let sequence = 0;
   const chain: BridgeChain = {
-    route: vi.fn(async () => ({ ...route })), describe: vi.fn(() => '0x4800'), fee: vi.fn(async () => 10000n), head: vi.fn(async () => 10),
+    ready: vi.fn(() => true), route: vi.fn(async () => ({ ...route })), describe: vi.fn(() => '0x4800'), fee: vi.fn(async () => 10000n), head: vi.fn(async () => 10),
     send: vi.fn((_p, _hex, _a, h) => { handlers = h; return { cancelWatch() {}, done: Promise.resolve() }; }),
     source: vi.fn(async () => ({ state: 'pending' as const })), delivered: vi.fn(async () => false),
   };
@@ -397,5 +397,20 @@ describe('move review, submission and resume', () => {
     f.provider.request.mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0x1' : [ETH]);
     await f.c.connect(f.provider);
     expect(f.c.getSnapshot().evmAccount).toBeNull(); expect(f.c.getSnapshot().error).toBe('move.wrongNetwork'); f.c.stop();
+  });
+});
+describe('move capability', () => {
+  test('without the release fee settings, review and route checks refuse before any wallet or route read', async () => {
+    const f = setup(); vi.mocked(f.chain.ready).mockReturnValue(false);
+    for (const direction of ['in', 'out'] as const) {
+      f.c.setForm({ direction }); await f.c.review();
+      expect(f.c.getSnapshot().review).toBeNull(); expect(f.c.getSnapshot().error).toBe('move.upgradeRequired');
+    }
+    await expect(f.c.checkRoute('USDT')).rejects.toThrow('move.upgradeRequired');
+    expect(f.chain.route).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled();
+  });
+  test('a move review states the 24 hour delivery window that goes into the call', async () => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
+    expect(f.c.getSnapshot().review?.timeoutSeconds).toBe(86400); expect(SEPOLIA.timeoutSeconds).toBe(86400);
   });
 });

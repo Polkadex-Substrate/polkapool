@@ -622,3 +622,27 @@ describe('M2 review fixes', () => {
     expect(s.ctl.getSnapshot().preflight.issues[0]).toMatchObject({ code: 'referenceStale', copyKey: 'quote.referenceStale.main' });
   });
 });
+
+describe('missing state refuses the action instead of trusting an assertion', () => {
+  test('a review with no fee or no balances on record is refused with a clear notice', async () => {
+    for (const field of ['fee', 'balances'] as const) {
+      s = await ready(); (s.ctl as any)[field] = null;
+      s.ctl.openReview();
+      expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+      s.ctl.stop();
+    }
+  });
+  test('confirming without a current head refuses before any wallet request', async () => {
+    s = await ready(); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    (s.ctl as any).head = null;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+  test('a reviewed swap with no network fee on record is refused and leaves no Activity record', async () => {
+    s = await ready(); s.ctl.openReview();
+    const r = (s.ctl as any).review; (s.ctl as any).review = { ...r, model: { ...r.model, networkFee: null } };
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().tx).toBeNull(); expect(s.activity.getSnapshot()).toHaveLength(0);
+    expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+});

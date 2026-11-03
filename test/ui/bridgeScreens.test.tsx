@@ -48,12 +48,12 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.click(screen.getByRole('button', { name: t('move.recover') }));
   expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });
-function mount(storage = memoryStorage()) {
+function mount(storage = memoryStorage(), capable = true) {
   const f = fakeSession(), timers = manualTimers();
   const localSwap = vi.fn<(...args: unknown[]) => Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>>(async () => ({ state: 'pending' }));
   const chain: BridgeChain = {
     ...{ localSwap },
-    route: vi.fn(async () => route), describe: () => '0x4800', fee: async () => 1000n, head: async () => 10,
+    ready: () => capable, route: vi.fn(async () => route), describe: () => '0x4800', fee: async () => 1000n, head: async () => 10,
     source: async () => ({ state: 'pending' }), delivered: vi.fn(async () => false),
     send: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })),
   };
@@ -137,6 +137,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
   expect(within(dialog).getByText('1.1 tUSDT')).toBeTruthy();
+  expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
   expect(document.activeElement?.id).toBe('move-review-title');
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledTimes(1);
@@ -252,4 +253,30 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   expect(resumed.chain.send).toHaveBeenCalledOnce();
   expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint).toBeNull();
+});
+test('without the release fee settings the Across tab is disabled with an upgrade note and no move can start', async () => {
+  const m = mount(memoryStorage(), false), user = userEvent.setup();
+  await act(async () => { await flush(); }); await act(async () => { m.f.emitHead(10); await flush(); });
+  const across = screen.getByRole('button', { name: t('move.across') }) as HTMLButtonElement;
+  expect(across.disabled).toBe(true); expect(screen.getByText(t('move.upgradeNote'))).toBeTruthy();
+  expect(across.getAttribute('aria-describedby')).toBe(screen.getByText(t('move.upgradeNote')).id);
+  await user.click(across); expect(screen.queryByRole('heading', { name: t('move.title') })).toBeNull();
+  expect(screen.getByLabelText(/You pay/)).toBeTruthy(); expect(m.chain.route).not.toHaveBeenCalled();
+});
+test('continue to swap prefills only the spendable part of an arrival', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); }); m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  const native = { free: 1000n * P, reserved: 0n, frozen: 0n };
+  m.f.setBalances({ native, usdt: { balance: 1n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(11); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect(screen.getByText(t('move.smallProceeds'))).toBeTruthy(); expect(screen.queryByLabelText(/You pay/)).toBeNull();
+  m.f.setBalances({ native, usdt: { balance: 1_000_000n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(12); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('0.999999'); expect(m.f.sent).toHaveLength(0);
 });

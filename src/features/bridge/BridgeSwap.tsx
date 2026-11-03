@@ -7,7 +7,9 @@ import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
 import type { Eip1193 } from '../../bridge/evm.ts';
-import type { MoveController, MoveReview } from './controller.ts';
+import { moveExpired, type MoveController, type MoveReview } from './controller.ts';
+import { arrivalSpend } from '../../core/bridge/amount.ts';
+import { Link } from 'react-router-dom';
 import type { MoveRecord } from './controller.ts';
 import type { SwapController } from '../swap/controller.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
@@ -106,7 +108,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
         {!pending && <button className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed} onClick={() => { if (swapFirst && s.form.direction === 'out') void startOut(); else void c.review(); }}>{t(s.busy || checking ? 'move.checking' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {r && <MoveProgress svc={svc} c={c} />}
         {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
-          if (beginSwap(r.form.asset, toDecimalString(BigInt(r.received), r.route.localDecimals))) setStage('localIn');
+          // Only what the arrival can spend: the wallet minimum and the fee reserve stay.
+          const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
+          if (spend <= 0n) { setError('move.smallProceeds'); return; }
+          if (beginSwap(r.form.asset, toDecimalString(spend, r.route.localDecimals))) setStage('localIn');
         }}>{t('move.continueSwap')}</button>}
       </>}
       {stage !== 'move' && <>
@@ -139,10 +144,14 @@ export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: Mov
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   const [hash, setHash] = useState('');
   if (!r) return null;
+  const windowSeconds = svc.net.bridge?.timeoutSeconds ?? 0;
+  const expired = windowSeconds > 0 && moveExpired(r, svc.factories.now(), windowSeconds);
   return <div className="move-progress" role="status" aria-live="polite">
     <h2>{t('move.progressTitle')}</h2>
     <p>{tKey(`move.state.${r.state}`)}</p>
-    {r.state === 'delivery' && <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>}
+    {r.state === 'delivery' && (expired
+      ? <><p className="issue issue-block">{t('move.expired', { hours: String(windowSeconds / 3600) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
+      : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
     <dl className="kv"><div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
       <div><dt>{t('move.reference')}</dt><dd className="move-address">{r.hash ?? t('value.unknown')}</dd></div>
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd className="move-address">{r.commitment}</dd></div>}
@@ -173,7 +182,9 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
       <div><dt>{t('move.receiveAmount')}</dt><dd>{toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals)} {symbol}</dd></div>
       <div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
+      <div><dt>{t('move.expiryLabel')}</dt><dd>{t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
     </dl>
+    <p className="note">{t('move.expiryNote')}</p>
     <p className="note">{t(r.evm?.approval ? 'move.approvalNote' : 'move.reviewNote')}</p>
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}
     <details><summary>{t('move.details')}</summary><dl className="kv">

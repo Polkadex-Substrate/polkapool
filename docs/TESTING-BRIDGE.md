@@ -8,9 +8,9 @@ custody, automatic second signature or atomic cross-chain swap promise.
 
 ## Start and check readiness
 
+Run from the repository root (the `polkapool` checkout):
+
 ```sh
-cd /Users/akumar/Polkadex/polkapool
-export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
 node --version
 npm ci --ignore-scripts
 npm run diagnose
@@ -18,7 +18,8 @@ npm run diagnose:bridge
 npm run dev
 ```
 
-Use Node 22.6 or newer within Node 22. `diagnose:bridge` is read-only and uses
+Use Node 22.6 or newer within Node 22 (on macOS with Homebrew, put
+`node@22` first on `PATH` if another version is the default). `diagnose:bridge` is read-only and uses
 the same Polkadex environment override as the development app. It reports
 each asset independently and exits nonzero if either route is unavailable.
 An unavailable USDT route does not prevent a ready PDEX route from being used.
@@ -36,11 +37,22 @@ the app checks each registered HFT contract's `host()` against it before use.
 - The release 394 `IsmpParams.BridgeFees` and `FeeCollector` interfaces must
   exist, with a fee entry and collector configured. Zero is allowed; missing
   entries are not treated as zero. A coprocessor must be configured.
+  The app checks these storages in the live metadata. While they are absent
+  (testnet spec 393 has only `Coprocessor`), **Across networks** is disabled
+  with the note "Coming with the next network upgrade", and the controller
+  refuses any review or route check before a wallet opens.
 - Both HFT registration directions must match for the exact asset: native
   PDEX is asset `0`; the current swap pool's tUSDT is asset `777001`.
   Another registered token with the USDT symbol cannot stand in for `777001`.
   If a different bridged USDT is intended, a pool/configuration migration is
   needed. Do not simply change the symbol or remove the asset checks.
+- Chain-side prerequisite for USDT moves (no app change): testnet's bridged
+  USDT is registered as asset `6`, while the pool uses `777001`. One of these
+  must happen on chain first: register `777001` with the HFT pallet
+  (`register_token` for `777001` and its Sepolia contract, both directions),
+  or recreate the PDEX/USDT pool on asset `6` and point the network config at
+  it. Until then the USDT route fails its registration check and only PDEX
+  moves are available.
 - On Sepolia, the registered HFT contract must point to the configured host
   and `SUBSTRATE-PDEX` peer `pall_hft`. Token decimals must agree with the
   Polkadex precision registry. USDT must expose the wrapper's `underlying()`;
@@ -85,8 +97,9 @@ than the displayed move fee and small enough to test comfortably.
    receipt. Older moves have their own recheck controls. Rechecking must not
    open the wallet or send anything.
 5. After **Received**, choose **Continue to swap**. Verify the fresh local
-   price and fee, then separately approve the swap. If moving PDEX into a
-   new wallet, reduce the swap amount to retain its minimum and fee budget.
+   price and fee, then separately approve the swap. The prefilled amount is
+   only the spendable part of the arrival: the wallet minimum and, for PDEX,
+   the buffered swap fee estimate stay in the wallet.
 6. Reverse direction. Select the token to move out and optionally **First
    swap**. The route must pass readiness checks before the local swap starts.
    After final confirmation, continue using the actual event proceeds, less
@@ -116,9 +129,15 @@ than the displayed move fee and small enough to test comfortably.
   wallet's transaction reference into the tracking field. An error after a
   submission request must stay unknown, even without a hash. Recovery checks
   sender and exact call data before accepting the source transaction.
-- Let a delivery run past its requested expiry: show delayed, not refunded.
-  A local clock is not a timeout proof. Automatic proof construction,
-  self-delivery and refund submission are not implemented in this version.
+- Let a delivery run past its requested expiry: after one hour the move
+  shows delayed; after the 24 hour window (`timeoutSeconds` 86400 in
+  `src/config/bridge.ts`, shown in the review before approval) it shows
+  expired with a link to Help, "Transfer expired: how to recover". It is
+  never shown as refunded: a local clock is not a timeout proof. Automatic
+  proof construction and refund submission are not implemented in this
+  version; use the manual route below. Moves recorded before this change
+  carried a one hour window in their call but are judged against the
+  current 24 hour setting in the app.
 - Stop after a local swap: its tokens stay on Polkadex. After reload, return
   to Across networks and use **Check previous swap**. The app verifies the
   finalized transaction's signer, exact call, token pair and receiving
@@ -129,6 +148,41 @@ than the displayed move fee and small enough to test comfortably.
 - Navigate away during either local swap leg, then return or reload. The
   saved checkpoint must retain late hashes and prevent repeating a delivered
   inbound swap. Changing accounts must invalidate recovered proceeds.
+
+## Manual recovery of an expired transfer
+
+The sending side has already taken the tokens (escrowed for PDEX, burnt or
+escrowed for a wrapped token) when the source transaction succeeds. If the
+destination never records the request before its timeout, nothing returns
+them automatically. Recovery is a timeout message submitted to the sending
+chain with a proof that the destination did not receive the request.
+
+1. Confirm expiry, do not guess it. From Activity, take the source
+   transaction reference and the delivery reference (the request
+   commitment). On the destination, check that no receipt exists for that
+   commitment (Polkadex: the `RequestReceipts` entry in the ISMP child trie;
+   Sepolia: the host's request receipt for the commitment). Check that the
+   destination's finalized state, as known to the sending chain, has a
+   timestamp past the request's timeout.
+2. Polkadex to Sepolia (outbound): submit a post-request timeout to the
+   Polkadex `ismp` pallet (`handle_unsigned` with a `Timeout` message for the
+   request) carrying a non-membership proof of the request receipt in
+   Sepolia state at a height past the timeout. On success the HFT pallet's
+   `on_timeout` returns the amount to the original sender and emits
+   `hyperFungibleToken.TokenRefunded`.
+3. Sepolia to Polkadex (inbound): call the host handler's
+   `handlePostRequestTimeouts` on Sepolia with the request and a
+   non-membership proof from Polkadex state past the timeout. The HFT token
+   contract's timeout callback returns the tokens to the sender.
+4. The Hyperbridge SDK and relayer tooling can build these proofs and
+   messages; use the version that matches the deployed ISMP release. Verify
+   the procedure with a deliberately expired small testnet transfer before
+   relying on it, and record the exact commands here once verified.
+5. The token fee and delivery fee are not part of the returned amount unless
+   the release says otherwise. Confirm on testnet.
+
+Users see the same guidance, without technical detail, in Help: they keep
+the reference, do not send again and contact support.
 
 Activity exports both local operations and move history in one network-bound
 backup. Import also accepts older local-only backups. Imported delivery claims

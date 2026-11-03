@@ -17,6 +17,8 @@ export interface MoveReview {
   form: MoveForm; route: Route; sender: string; recipient: string; amount: bigint; received: bigint;
   tokenFee: bigint; networkFee: bigint; deliveryFee: bigint; callHex: string; plan: MovePlan | null;
   evm: EvmQuote | null; created: number;
+  /** The delivery window that goes into the call; after it the transfer expires. */
+  timeoutSeconds: number;
 }
 export interface MoveRecord {
   id: string; network: string; form: MoveForm; sender: string; recipient: string;
@@ -39,6 +41,7 @@ export interface MoveDeps {
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
 }
 const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
+export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
@@ -161,6 +164,7 @@ export class MoveController {
   allowsRoute(direction: Direction): boolean { return this.d.routeAllowed(direction); }
   async checkRoute(asset: AssetKey, combined = false): Promise<Route> {
     if (!this.d.allowed('out') || (combined && !this.allowsRoute('out')) || !this.d.session.bridge) throw new Error('move.paused');
+    if (!this.d.session.bridge.ready()) throw new Error('move.upgradeRequired');
     const route = await this.d.session.bridge.route(asset);
     await this.d.evm.checkRoute(route);
     return route;
@@ -200,6 +204,7 @@ export class MoveController {
   private async prepare(): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge, form = { ...this.s.form }, account = this.account, evmAccount = this.s.evmAccount;
     if (!chain || !d.net.bridge || d.session.state() !== 'connected') throw new Error('move.offline');
+    if (!chain.ready()) throw new Error('move.upgradeRequired');
     if (!d.allowed(form.direction)) throw new Error('move.paused');
     if (!account) throw new Error('move.connectPolkadex');
     if ((await d.session.selfCheck()).length) throw new Error('move.routeMismatch');
@@ -240,7 +245,7 @@ export class MoveController {
       if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < budget.native
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
-    return { form, route, sender, recipient, amount: parsed.value, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now() };
+    return { form, route, sender, recipient, amount: parsed.value, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(), timeoutSeconds: d.net.bridge.timeoutSeconds };
   }
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;

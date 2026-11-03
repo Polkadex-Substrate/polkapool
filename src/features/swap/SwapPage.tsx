@@ -18,12 +18,19 @@ type InputChange = ChangeEvent<HTMLInputElement>;
 
 export function SwapPage() {
   const svc = useAppServices();
-  const [across, setAcross] = useState(false);
+  const [chosen, setAcross] = useState(false);
+  const noteId = useId();
+  // Moves need the live runtime's fee settings, not just a configured bridge:
+  // without them every review would fail late, so the tab stays closed.
+  const capable = !!svc?.session?.bridge?.ready();
+  const upgrade = !!svc?.session && !capable;
+  const across = chosen && capable;
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
         <button className="btn btn-secondary" aria-pressed={!across} onClick={() => setAcross(false)}>{t('move.local')}</button>
-        <button className="btn btn-secondary" aria-pressed={across} onClick={() => setAcross(true)}>{t('move.across')}</button>
+        <button className="btn btn-secondary" aria-pressed={across} disabled={!capable} aria-describedby={upgrade ? noteId : undefined} onClick={() => setAcross(true)}>{t('move.across')}</button>
+        {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
       {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} /> : <SwapContent svc={svc} />}
       <TradeSupport kind="swap" />

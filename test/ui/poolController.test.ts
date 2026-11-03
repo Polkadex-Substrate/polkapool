@@ -663,3 +663,35 @@ describe('reads that cross', () => {
     expect(s.ctl.getSnapshot().held).toBe(0n);
   });
 });
+
+describe('missing pool state refuses the action instead of trusting an assertion', () => {
+  test('a review with no fee or no pool read on record is refused with a clear notice', async () => {
+    for (const field of ['fee', 'read'] as const) {
+      s = await readyAdd(); (s.ctl as any)[field] = null;
+      s.ctl.openReview();
+      expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+      s.ctl.stop();
+    }
+  });
+  test('confirming without a current head refuses before any wallet request', async () => {
+    s = await readyAdd(); s.ctl.openReview(); expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+    (s.ctl as any).head = null;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+  test('a reviewed change with no network fee on record is refused and leaves no Activity record', async () => {
+    s = await readyAdd(); s.ctl.openReview();
+    (s.ctl as any).review = { ...(s.ctl as any).review, fee: null };
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().tx).toBeNull(); expect(s.activity.getSnapshot()).toHaveLength(0);
+    expect(s.ctl.getSnapshot().notice).toBe('action.refused');
+  });
+  test('tracking without a head skips the follow-up reads instead of throwing', async () => {
+    s = await readyAdd(); s.ctl.openReview(); await s.ctl.confirm();
+    const h = s.f.sent[0]!.h, reads = s.f.counts.poolState;
+    (s.ctl as any).head = null;
+    expect(() => h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: true } })).not.toThrow();
+    await flush();
+    expect(s.ctl.getSnapshot().tx?.state.name).toBe('inBlock'); expect(s.f.counts.poolState).toBe(reads);
+  });
+});

@@ -164,3 +164,26 @@ describe('Polkadex HFT route and encoding', () => {
     expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
   });
 });
+describe('move capability from live metadata', () => {
+  test('spec 393 metadata lacks the fee storages, so moves are not offered', () => {
+    const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8'));
+    const registry = new TypeRegistry(), md = new Metadata(registry, fx.metadata);
+    registry.setMetadata(md); const decorated = expandMetadata(registry, md);
+    expect(decorated.query.ismpParams?.coprocessor).toBeTruthy(); expect(decorated.query.ismpParams?.bridgeFees).toBeUndefined();
+    const api = { tx: decorated.tx, query: decorated.query };
+    const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
+    expect(chain.ready()).toBe(false);
+  });
+  test('ready only with the send call and every fee storage, while connected and configured', () => {
+    expect(setup().chain.ready()).toBe(true);
+    const variants: Array<(api: any) => void> = [
+      (api) => { delete api.tx.hyperFungibleToken; }, (api) => { api.tx.hyperFungibleToken = {}; },
+      (api) => { delete api.query.ismpParams; }, (api) => { delete api.query.ismpParams.bridgeFees; },
+      (api) => { delete api.query.ismpParams.feeCollector; }, (api) => { delete api.query.ismpParams.coprocessor; },
+    ];
+    for (const change of variants) { const f = setup(); change(f.api); expect(f.chain.ready()).toBe(false); }
+    const f = setup();
+    expect(createBridgeChain({ api: () => f.api, network: TESTNET, state: () => 'connecting' } as unknown as PolkadexClient).ready()).toBe(false);
+    expect(createBridgeChain({ api: () => f.api, network: { ...TESTNET, bridge: null }, state: () => 'connected' } as unknown as PolkadexClient).ready()).toBe(false);
+  });
+});

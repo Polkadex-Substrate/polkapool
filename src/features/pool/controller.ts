@@ -16,6 +16,7 @@
 // (LiquidityAdded / LiquidityRemoved), a by-hash check when the events could
 // not be read, and a local Activity record.
 
+import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
@@ -104,7 +105,7 @@ export interface PoolTxView {
   after: Position | null;
 }
 
-export type PoolNotice = null | 'conn.upgraded' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved';
+export type PoolNotice = null | 'conn.upgraded' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved' | 'action.refused';
 
 export interface PoolSnapshot {
   conn: ConnState;
@@ -267,8 +268,14 @@ export class PoolController {
     const s = this.snap;
     const check = s.form.tab === 'add' ? s.add : s.remove;
     if (check.issues.length > 0 || !check.plan || !this.account) return;
-    this.review = this.buildReviewState(check.plan, null);
-    this.notice = null;
+    try {
+      this.review = this.buildReviewState(check.plan, null);
+      this.notice = null;
+    } catch {
+      // A required figure is missing: refuse plainly, nothing is sent.
+      this.review = null;
+      this.notice = 'action.refused';
+    }
     this.emit();
   }
 
@@ -278,42 +285,49 @@ export class PoolController {
     const r = this.review;
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
-    this.review = { ...r, checking: true };
-    this.emit();
-    const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
-    // Fresh reads at the current head (mandatory): pool and position, balances,
-    // cross-check. A head that arrives meanwhile is read too (at most three tries).
-    let read = false;
-    for (let i = 0; i < 3 && !read; i++) {
-      const h = this.head!; // An enabled review requires a head; heads are never cleared.
-      const ok = await this.readPool(h).catch(() => false);
-      read = ok && !!this.read && !!this.head && this.read.head.number === this.head.number;
-    }
-    await this.runCrossCheck(true);
-    const balancesRead = await this.refreshBalances();
-    if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
-    this.snap = this.derive();
-    const s = this.snap;
-    const fresh = read && s.fresh && s.state !== null;
-    const check = r.plan.kind === 'add' ? s.add : s.remove;
-    // Nothing is sent on a guess: any issue, or anything not yet known, closes the review.
-    if (!fresh || !balancesRead || check.issues.length > 0 || !this.reviewedPlanFits(r.plan)) { this.review = null; this.emit(); return; }
-    if (s.integrity?.review && !r.deviationShown) {
-      this.review = this.buildReviewState(check.plan as LiquidityPlan, 'changed');
+    try {
+      this.review = { ...r, checking: true };
       this.emit();
-      return;
-    }
-    const decision = poolPresign(r.plan, s.state as PoolState, this.minBalances(), this.d.net.limits.reconfirmIfWorseBps);
-    if (decision.action === 'reReview') {
-      this.review = this.buildReviewState(check.plan as LiquidityPlan, decision.reason);
+      const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
+      // Fresh reads at the current head (mandatory): pool and position, balances,
+      // cross-check. A head that arrives meanwhile is read too (at most three tries).
+      let read = false;
+      for (let i = 0; i < 3 && !read; i++) {
+        const h = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+        const ok = await this.readPool(h).catch(() => false);
+        read = ok && !!this.read && !!this.head && this.read.head.number === this.head.number;
+      }
+      await this.runCrossCheck(true);
+      const balancesRead = await this.refreshBalances();
+      if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
+      this.snap = this.derive();
+      const s = this.snap;
+      const fresh = read && s.fresh && s.state !== null;
+      const check = r.plan.kind === 'add' ? s.add : s.remove;
+      // Nothing is sent on a guess: any issue, or anything not yet known, closes the review.
+      if (!fresh || !balancesRead || check.issues.length > 0 || !this.reviewedPlanFits(r.plan)) { this.review = null; this.emit(); return; }
+      if (s.integrity?.review && !r.deviationShown) {
+        this.review = this.buildReviewState(check.plan as LiquidityPlan, 'changed');
+        this.emit();
+        return;
+      }
+      const decision = poolPresign(r.plan, s.state as PoolState, this.minBalances(), this.d.net.limits.reconfirmIfWorseBps);
+      if (decision.action === 'reReview') {
+        this.review = this.buildReviewState(check.plan as LiquidityPlan, decision.reason);
+        this.emit();
+        return;
+      }
+      // New deposits ask the status file again right before the wallet opens (fail closed).
+      const statusReady = r.plan.kind === 'add' && this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
+      if (!stillThisReview()) return;
+      if (r.plan.kind === 'add' && (!statusReady || !this.d.statusAllowsAdd())) { this.review = null; this.emit(); return; }
+      this.startTx(r, account);
+    } catch {
+      // An invariant failed (a required figure is missing): refuse, never send on a guess.
+      this.review = null;
+      this.notice = 'action.refused';
       this.emit();
-      return;
     }
-    // New deposits ask the status file again right before the wallet opens (fail closed).
-    const statusReady = r.plan.kind === 'add' && this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
-    if (!stillThisReview()) return;
-    if (r.plan.kind === 'add' && (!statusReady || !this.d.statusAllowsAdd())) { this.review = null; this.emit(); return; }
-    this.startTx(r, account);
   }
 
   resetTx(): void {
@@ -473,13 +487,14 @@ export class PoolController {
 
   private buildReviewState(plan: LiquidityPlan, notice: PoolReviewState['notice']): PoolReviewState {
     const call = this.d.session.describe(plan);
-    // Both callers have passed preflight: the pool state and numeric fee are known.
-    const fee = this.currentFee() as bigint;
-    const held = this.read!.held ?? 0n;
-    const integrity = this.integrityFor(this.read!.state, this.read!.head);
+    // Both callers have passed preflight: the pool state and numeric fee are known. Checked anyway.
+    const fee = mustAmount(this.currentFee(), 'fee');
+    const read = must(this.read, 'pool read');
+    const held = read.held ?? 0n;
+    const integrity = this.integrityFor(read.state, read.head);
     return {
       id: ++this.reviewSeq, plan, call, fee, held,
-      shareAfterBps: plan.kind === 'add' && this.read?.state ? shareAfterBps(held, plan.expectedShares, this.read.state.lpSupply) : null,
+      shareAfterBps: plan.kind === 'add' && read.state ? shareAfterBps(held, plan.expectedShares, read.state.lpSupply) : null,
       protectionBps: this.protection().bps,
       deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
       singleSource: !!integrity?.singleSource, notice, checking: false,
@@ -494,7 +509,7 @@ export class PoolController {
     const amounts: Record<string, string> = p.kind === 'add'
       ? { pdex: p.expectedPdex.toString(), usdt: p.expectedUsdt.toString(), pdexMin: p.pdexMin.toString(), usdtMin: p.usdtMin.toString(), shares: p.expectedShares.toString() }
       : { shares: p.shares.toString(), pdex: p.expectedPdex.toString(), usdt: p.expectedUsdt.toString(), pdexMin: p.pdexMin.toString(), usdtMin: p.usdtMin.toString() };
-    amounts.fee = r.fee!.toString();
+    amounts.fee = must(r.fee, 'fee').toString();
     const record: ActivityRecord = {
       v: 1, id, network: this.d.net.id, account: account.address, kind, createdMs: now, updatedMs: now,
       state: 'built', legs: [{ chain: 'polkadex', kind, state: 'built' }], amounts,
@@ -525,9 +540,13 @@ export class PoolController {
       // Gone through: read the position in the including block, and the screen again now (FR-P2).
       if (!before && this.txWentThrough()) {
         const at = this.tx.state.blockHash;
-        // Submission required a head; it remains known throughout tracking.
-        if (at) void this.readAfter(id, at, this.tx.record.account, this.head!.number);
-        void this.refreshAtHead(this.head!);
+        // Submission required a head and heads are never cleared; checked anyway,
+        // and without one the follow-up reads are skipped rather than thrown.
+        const head = this.head;
+        if (head) {
+          if (at) void this.readAfter(id, at, this.tx.record.account, head.number);
+          void this.refreshAtHead(head);
+        }
       }
       if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update, requested, withResult);
     };
