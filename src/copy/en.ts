@@ -170,6 +170,8 @@ export const COPY = Object.freeze({
   'tx.done': 'Done',
   'tx.unconfirmed': 'Included; confirmation not seen yet.',
   'tx.checkingChain': 'We could not confirm this yet; checking on chain.',
+  'tx.sendUnknown': 'You approved this in your wallet, but the network did not answer. It may still go through.',
+  'tx.sendUnknownSecond': 'Check Activity before you try again. We are checking on chain.',
   'tx.checkWallet': 'This swap was not seen on the network. Check your wallet for its status.',
   'err.walletRejected.main': 'Approval cancelled. Nothing was sent.',
   'err.priceMoved.main': 'The price moved more than your price protection. Nothing was swapped.',

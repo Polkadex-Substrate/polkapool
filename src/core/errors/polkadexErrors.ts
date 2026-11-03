@@ -180,6 +180,22 @@ export function mapPoolRejection(r: PoolRejection): UserError {
   }
 }
 
+/**
+ * True when an error text is the transport giving up (no answer, socket gone),
+ * not the node refusing the transaction. After the transaction was signed and
+ * handed to the node this says nothing about whether it was broadcast, so it
+ * must never be read as "not accepted, nothing spent".
+ */
+export function isTransportFailure(message: string): boolean {
+  return /No response received from RPC endpoint|did not answer within|socket is not connected|Not connected|disconnected from|socket (?:closed|hang up)|abnormal closure|\b1006\b|ECONNRESET|ETIMEDOUT|timed? ?out/i.test(String(message ?? ''));
+}
+
+/**
+ * A signed transaction whose submit got no answer: it may or may not be on
+ * the network. The person checks Activity; the app settles it by hash.
+ */
+export const SEND_UNKNOWN: UserError = Object.freeze({ main: 'tx.sendUnknown', second: 'tx.sendUnknownSecond', spent: 'unknown', action: 'wait', code: 'rpc.NoResponse' });
+
 /** Reads the pool rejection out of an RPC or wallet error text (explorer THROWN patterns). */
 export function classifyPoolRejection(message: string): PoolRejection {
   const m = String(message ?? '');
@@ -230,6 +246,6 @@ export function allErrorCopyKeys(): string[] {
   const add = (u: { main: string; second?: string }): void => { keys.add(u.main); if (u.second) keys.add(u.second); };
   Object.values(DISPATCH_ERROR_TABLE).forEach(add);
   (['Payment', 'BadProof', 'Stale', 'Future', 'ExhaustsResources', 'Other'] as PoolRejection[]).forEach((r) => add(mapPoolRejection(r)));
-  [WALLET_REJECTED, DROPPED, REPLACED, UNEXPECTED].forEach(add);
+  [WALLET_REJECTED, DROPPED, REPLACED, UNEXPECTED, SEND_UNKNOWN].forEach(add);
   return [...keys].sort();
 }
