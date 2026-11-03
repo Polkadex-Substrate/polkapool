@@ -30,6 +30,12 @@ enough to enable an unregistered pool token. See [Hyperbridge testing](docs/TEST
 Mainnet values are deliberately empty (`null`); the app refuses to run new
 operations on mainnet until they are filled from governance output.
 
+Every page has a footer link to [Polkadex explorer](https://explorer.polkadex.ee/),
+labeled **mainnet** and opening in a new tab. The public explorer currently serves
+mainnet, so testnet transaction records retain their copyable IDs rather than
+linking to a different chain. See [explorer integration](docs/EXPLORER-INTEGRATION.md)
+for the complementary explorer features proposed for swaps and network moves.
+
 New swaps, moves and deposits also need a verified signed service status file.
 Fetching, signature verification, rollback protection and pre-approval refresh
 are implemented. Testnet signing keys and file hosting still need deployment.

@@ -174,7 +174,17 @@ button:disabled { cursor: not-allowed; }
 
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
-.footer { text-align: center; color: var(--text-3); font-size: 12px; padding: 16px 16px 28px; }
+.footer {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  text-align: center; color: var(--text-3); font-size: 12px; padding: 16px 16px 28px;
+}
+.footer-explorer {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 0 8px; border-radius: var(--radius-sm); color: var(--text-2); font-size: 13px;
+  text-underline-offset: 3px;
+}
+.footer-explorer:hover { color: var(--text); }
+.footer-explorer svg { flex: none; }
 
 .blocked { margin: 48px auto; max-width: 480px; padding: 16px; text-align: center; font-weight: 600; }
 

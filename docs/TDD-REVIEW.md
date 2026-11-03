@@ -1,5 +1,12 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-03: the [explorer footer link](EXPLORER-INTEGRATION.md)
+was added through six failing acceptance tests, then implementation.
+The full, unfiltered `npm run check` now passes here: 65 files, 1,824 passed
+tests, two fixture-dependent skips and 100% application coverage in all four
+metrics. This includes the two socket suites that were blocked during the
+original review below. It does not establish live testnet or relayer delivery.
+
 This review covers the application on `feat/hyperbridge-swap`, including the
 existing testnet HyperFungibleToken integration. Behavior changes were made
 through failing regression tests, minimal implementations, then refactoring.

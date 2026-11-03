@@ -62,6 +62,24 @@ async function connectFromTopBar(user: ReturnType<typeof userEvent.setup>) {
 
 const short = (a: string) => `${a.slice(0, 6)}...${a.slice(-4)}`;
 
+describe('Explorer access', () => {
+  test.each(['/', '/pool', '/activity', '/status', '/help', '/missing-page'])('the footer links to the mainnet explorer from %s without a wallet', async (path) => {
+    const m = mount({ path, extension: false });
+    await settle();
+    const footer = within(screen.getByRole('contentinfo'));
+    const link = footer.getByRole('link', { name: 'Polkadex explorer (mainnet) (opens in a new tab)' });
+    expect(link.getAttribute('href')).toBe('https://explorer.polkadex.ee/');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')?.split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
+    expect(link.tabIndex).toBe(0);
+    expect(footer.getByText('Version 0.2.0 (abc1234)')).toBeTruthy();
+    expect(m.f.sent).toHaveLength(0);
+    // The public explorer is mainnet; testnet records must keep their copy fallback.
+    expect(TESTNET.explorer.extrinsicUrl).toBeNull();
+    expect(TESTNET.explorer.accountUrl).toBeNull();
+  });
+});
+
 describe('Swap screen', () => {
   test('stale quote details show Updating instead of old amounts and rates', async () => {
     const user = userEvent.setup();

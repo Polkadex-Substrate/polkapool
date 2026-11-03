@@ -20,6 +20,10 @@ export type { NetworkId };
 export type Hex = `0x${string}`;
 export type AssetKey = 'PDEX' | 'USDT';
 
+// The public explorer serves mainnet. This is a general resource link, not
+// an explorer template for testnet transactions or accounts.
+export const POLKADEX_EXPLORER_URL = 'https://explorer.polkadex.ee/';
+
 export interface AssetConfig {
   key: AssetKey;
   symbol: string; // display name; never used to find a token (FR-G2)

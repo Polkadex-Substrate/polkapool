@@ -214,6 +214,8 @@ export const COPY = Object.freeze({
   'shell.notFound': 'This page does not exist.',
   'shell.backToSwap': 'Back to Swap',
   'shell.version': 'Version {version} ({commit})',
+  'shell.explorer': 'Polkadex explorer (mainnet)',
+  'shell.newTab': '(opens in a new tab)',
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',
   'shell.pathGateway': 'Open this app at its own address. Approvals are turned off on this link.',
   'shell.configProblem': 'This app’s settings do not match the network. Do not use it; check Status.',

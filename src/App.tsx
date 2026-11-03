@@ -1,6 +1,6 @@
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, type RouteObject } from 'react-router-dom';
 import { useMemo, useState } from 'react';
-import type { PolkadexNetworkConfig } from './config/networks.ts';
+import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t } from './copy/en.ts';
 import { SwapPage } from './features/swap/SwapPage.tsx';
@@ -96,7 +96,13 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
         <Outlet />
       </main>
       <footer className="footer">
-        {t('shell.version', { version: build.version, commit: build.commit })}
+        <a className="footer-explorer" href={POLKADEX_EXPLORER_URL} target="_blank" rel="noopener noreferrer">
+          <span>{t('shell.explorer')} <span className="sr-only">{t('shell.newTab')}</span></span>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
+            <path d="M14 3h7v7M21 3 10 14M10 3H3v18h18v-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </a>
+        <span>{t('shell.version', { version: build.version, commit: build.commit })}</span>
       </footer>
     </div>
   );
