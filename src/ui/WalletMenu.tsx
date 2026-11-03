@@ -10,6 +10,7 @@ import type { WalletController, WalletSnapshot } from '../wallets/walletControll
 import { shortAddress } from '../features/swap/format.ts';
 import type { WalletPhase } from '../features/swap/view.ts';
 import { AccountDot, CheckIcon, ChevronIcon, CloseIcon, WalletIcon } from './icons.tsx';
+import { Listbox, focusListbox } from './Listbox.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 
 const noSub = (): (() => void) => () => {};
@@ -97,12 +98,12 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
             ) : list.length === 0 ? (
               <p className="muted small">{t('wallet.groupEmpty', { name: label })}</p>
             ) : (
-              <ul className="option-list">
+              <Listbox label={label} className="option-list">
                 {list.map((a) => {
                   const on = !!selected && selected.address === a.address && selected.source === a.source;
                   return (
-                    <li key={`${a.source}:${a.address}`}>
-                      <button type="button" className="option account-option" aria-pressed={on} onClick={() => { wallet.select(a.address, a.source); onDone?.(); }}>
+                    <li key={`${a.source}:${a.address}`} role="presentation">
+                      <button type="button" role="option" className="option account-option" aria-selected={on} onClick={() => { wallet.select(a.address, a.source); onDone?.(); }}>
                         <AccountDot address={a.address} size={24} />
                         <span className="account-text">
                           <span className="account-name">{a.name ?? t('wallet.unnamed')}{on && <span className="badge">{t('wallet.connected')}</span>}</span>
@@ -113,7 +114,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
                     </li>
                   );
                 })}
-              </ul>
+              </Listbox>
             )}
           </section>
         );
@@ -158,8 +159,9 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   // Opening moves focus into the menu; Escape and a click outside close it.
   useEffect(() => {
     if (!open) return undefined;
-    // The open panel is mounted before this effect and always has its Close button.
-    panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
+    // The open panel is mounted before this effect and always has its Close button. Focus goes to
+    // the account list (the connected account, else the first) when there is one.
+    if (!focusListbox(panel.current!)) panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
     };

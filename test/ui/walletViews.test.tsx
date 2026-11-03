@@ -18,7 +18,7 @@ test('account menu switches, closes by Escape or outside click, and disconnects 
   render(<WalletMenuProvider><WalletButton wallet={wallet} /></WalletMenuProvider>);
   await user.click(screen.getByRole('button', { name: /firstAddress/ }));
   await user.tab(); expect(screen.getByRole('group')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: /Bob/ })); expect(wallet.select).toHaveBeenCalledWith('otherAddress', 'custom');
+  await user.click(screen.getByRole('option', { name: /Bob/ })); expect(wallet.select).toHaveBeenCalledWith('otherAddress', 'custom');
   expect(screen.queryByRole('group')).toBeNull();
   await user.click(screen.getByRole('button', { name: /firstAddress/ })); await user.keyboard('{Escape}'); expect(screen.queryByRole('group')).toBeNull();
   await user.click(screen.getByRole('button', { name: /firstAddress/ })); fireEvent.pointerDown(document.body); expect(screen.queryByRole('group')).toBeNull();

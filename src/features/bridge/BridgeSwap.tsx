@@ -3,6 +3,7 @@ import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { useWalletMenu } from '../../ui/WalletMenu.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
+import { Listbox, focusListbox } from '../../ui/Listbox.tsx';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
@@ -81,12 +82,18 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
   const phone = detectEnvironment(factories.win as unknown as EnvWindowLike | null).mobile;
   const evmName = (w: EvmWallet) => w.name || t('move.browserWallet');
   const connectWith = (w: EvmWallet | null) => { setPicking(false); void c.connect(w?.provider ?? null, w ? evmName(w) : ''); };
+  // Wallets answer the request a moment later; reading the snapshot on the next tick lets the
+  // announcers win over the legacy window.ethereum entry that is shown until they do.
   const connectEvm = () => {
     store.request();
-    const list = store.getSnapshot();
-    if (list.length > 1) { setPicking(true); return; }
-    connectWith(list[0] ?? null);
+    setTimeout(() => {
+      const list = store.getSnapshot();
+      if (list.length > 1) { setPicking(true); return; }
+      connectWith(list[0] ?? null);
+    }, 0);
   };
+  const pickerBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (picking) focusListbox(pickerBox.current!); }, [picking]);
   return <>
     <section className="card move-card" aria-labelledby="move-title">
       <h1 id="move-title" className="card-title">{t('move.title')}</h1>
@@ -117,12 +124,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
           <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
-        {picking && <div role="group" aria-label={t('move.chooseEthereum')}>
+        {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox}>
           <p className="small">{t('move.chooseEthereum')}</p>
-          <ul className="evm-picker">{evmWallets.map((w) => <li key={w.id}>
-            <button type="button" className="option" onClick={() => connectWith(w)}>
+          <Listbox label={t('move.chooseEthereum')} className="evm-picker">{evmWallets.map((w) => <li key={w.id} role="presentation">
+            <button type="button" role="option" aria-selected={false} className="option" onClick={() => connectWith(w)}>
               {w.icon ? <img className="evm-icon" src={w.icon} alt="" /> : <span className="evm-icon" aria-hidden="true" />}<span>{evmName(w)}</span>
-            </button></li>)}</ul>
+            </button></li>)}</Listbox>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(false)}>{t('wallet.close')}</button>
         </div>}
         {s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>}

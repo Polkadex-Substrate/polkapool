@@ -139,6 +139,7 @@ describe('Swap screen', () => {
     const status = screen.getByText(COPY['tx.waitingWallet']);
     expect(status.closest('[aria-live="polite"]')).toBeTruthy(); // announced through the live region
 
+    expect(m.f.sent[0]!.account).toMatchObject({ source: 'polkadot-js', signer: { tag: 'ext-signer' } }); // the app passes the extension source on
     const h = m.f.sent[0]!.h;
     await act(async () => {
       h.onSentBlock?.(10);

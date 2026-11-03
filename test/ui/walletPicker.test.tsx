@@ -129,7 +129,7 @@ test('the accounts are a listbox: focus lands on the connected account when the 
   const user = userEvent.setup();
   const { wallet } = mount({ injectedWeb3: { 'polkadot-js': ext([{ address: A, name: 'Alice' }, { address: B, name: 'Bob' }]) } });
   await act(async () => { await wallet.connect('polkadot-js'); });
-  wallet.select(B, 'polkadot-js');
+  act(() => { wallet.select(B, 'polkadot-js'); });
   await user.click(screen.getByRole('button', { name: shortAddress(B) }));
   const list = screen.getByRole('listbox', { name: 'polkadot.js' });
   const [alice, bob] = within(list).getAllByRole('option');
