@@ -186,7 +186,7 @@ export function AppServicesProvider(props: {
   }, [move, swap]);
   useEffect(() => {
     if (!move || !wallet) return;
-    const sync = () => { const a = wallet.getSnapshot().selected; move.setAccount(a ? { address: a.address, signer: a.signer } : null); };
+    const sync = () => { const a = wallet.getSnapshot().selected; move.setAccount(a ? { address: a.address, source: a.source, signer: a.signer } : null); };
     sync(); return wallet.subscribe(sync);
   }, [move, wallet]);
   // The connected account follows the wallet; the controller closes an open review when it changes.
@@ -194,7 +194,7 @@ export function AppServicesProvider(props: {
     if (!swap || !wallet) return undefined;
     const sync = (): void => {
       const sel = wallet.getSnapshot().selected;
-      const a = sel ? { address: sel.address, signer: sel.signer } : null;
+      const a = sel ? { address: sel.address, source: sel.source, signer: sel.signer } : null;
       swap.setAccount(a);
       pool?.setAccount(a);
     };

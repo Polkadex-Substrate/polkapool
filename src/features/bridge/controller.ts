@@ -157,7 +157,7 @@ export class MoveController {
     if (this.timer !== null) this.d.clearTimeout(this.timer);
   }
   setAccount(a: SwapAccount | null): void {
-    if (a?.address === this.account?.address && a?.signer === this.account?.signer) { this.account = a; return; }
+    if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
     this.account = a; this.version++; this.update({ account: a?.address ?? null, review: null, recovered: null, checkpointFailed: false });
   }
   setForm(p: Partial<MoveForm>): void {
