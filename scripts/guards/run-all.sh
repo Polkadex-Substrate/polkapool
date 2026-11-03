@@ -3,7 +3,7 @@
 # run on the tree; dist guards need `npm run build` first and FAIL (never
 # skip) when dist/ is missing, so a green run always means they looked.
 cd "$(dirname "$0")/../.." || exit 1
-GUARDS="keyed-url banned-words dashes core-purity lockfile-audit mainnet-nulls sdk-confinement csp-present no-test-signer no-dev-bypass bundle-budget"
+GUARDS="keyed-url banned-words dashes core-purity lockfile-audit mainnet-nulls sdk-confinement csp-present release-files no-secrets no-test-signer no-dev-bypass bundle-budget"
 FAILED=""
 for g in $GUARDS; do
   check=0

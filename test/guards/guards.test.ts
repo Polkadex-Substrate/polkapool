@@ -362,3 +362,96 @@ describe('bundle-budget', () => {
     expect(run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '5000' }).code).toBe(0);
   });
 });
+
+describe('no-test-signer catches a status test key', () => {
+  test('a throwaway status key file copied into dist FAILS the build', async () => {
+    const { generateKeyPair } = await import('../../scripts/release/lib/status.ts');
+    const r = run('no-test-signer', tree({ ...goodDist(), 'dist/key.pem': generateKeyPair(null).pem }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL no-test-signer: dist\/key\.pem:1:POLKAPOOL_TEST_SIGNER/);
+  });
+});
+
+describe('release-files', () => {
+  async function releaseDist(edit: (files: Record<string, string>) => void = () => {}) {
+    const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
+    const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
+    const { buildCsp } = await import('../../src/config/csp.ts');
+    const { TESTNET } = await import('../../src/config/networks.ts');
+    const csp = buildCsp(TESTNET).replace(/'/g, '&#39;');
+    const files: Record<string, string> = {
+      'dist/index.html': html(csp),
+      'dist/assets/index-abc.js': 'console.log(1)',
+      'dist/_headers': headersFileText(TESTNET),
+      'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
+    };
+    edit(files);
+    const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
+    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }));
+    return files;
+  }
+  test('passes on consistent release files, and on the real build', async () => {
+    const r = run('release-files', tree(await releaseDist()));
+    expect(r.out).toMatch(/OK   release-files/);
+    expect(r.code).toBe(0);
+    expect(run('release-files').code).toBe(0);
+  });
+  test('FAILS on a CSP that differs from the meta tag, a missing security header, and wrong cache rules', async () => {
+    const files = await releaseDist((f) => {
+      f['dist/_headers'] = f['dist/_headers']!
+        .replace("frame-ancestors 'none'", "frame-ancestors *")
+        .replace('  X-Frame-Options: DENY\n', '')
+        .replace('/*\n', '/*\n  Cache-Control: no-cache\n')
+        .replace('public, max-age=31536000, immutable', 'no-cache')
+        .replace('  Access-Control-Allow-Origin: *\n', '');
+    });
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/_headers CSP is not the index.html meta CSP/);
+    expect(r.out).toMatch(/must set X-Frame-Options: DENY/);
+    expect(r.out).toMatch(/\/\* must not set Cache-Control/);
+    expect(r.out).toMatch(/\/assets\/\* must be Cache-Control: public, max-age=31536000, immutable/);
+    expect(r.out).toMatch(/status.json must allow cross-origin reads/);
+  });
+  test('FAILS when a file changed after the manifest was written, and when files are missing', async () => {
+    const files = await releaseDist();
+    files['dist/assets/index-abc.js'] = 'console.log(2)';
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/does not list the files in dist with their real sha256/);
+    expect(r.out).toMatch(/filesDigest does not recompute/);
+    const bare = run('release-files', tree(goodDist()));
+    expect(bare.out).toMatch(/dist\/_headers is missing/);
+    expect(bare.out).toMatch(/release-manifest.json is missing/);
+    expect(bare.out).toMatch(/version.json is missing/);
+    expect(run('release-files', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
+  });
+});
+
+describe('no-secrets', () => {
+  const secrets: Array<[string, string]> = [
+    ['dist/a.pem', '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEI\n'],
+    ['dist/assets/x.js', 'const e="CLOUDFLARE_API_TOKEN";'],
+    ['dist/assets/y.js', 'var c={apiKey:"abcdefghijklmnopqrstuvwxyz012345"}'],
+    ['dist/assets/z.js', 'x="ghp_' + 'a'.repeat(36) + '"'],
+  ];
+  test('FAILS on a private key, the token variable, a secret-named value and a known token format', () => {
+    const r = run('no-secrets', tree({ ...goodDist(), ...Object.fromEntries(secrets) }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/a\.pem:1:-----BEGIN PRIVATE KEY-----/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/x\.js:1:CLOUDFLARE_API_TOKEN/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/y\.js:1:apiKey:"abcdefghij.*secret-named value/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/z\.js:1:ghp_/);
+    expect(r.out).toMatch(/4 problem\(s\)/);
+  });
+  test('public keys and signatures in status.json are not secrets; NO_SECRETS_DIR scans the deploy folder', () => {
+    const status = JSON.stringify({ body: '{"v":1}', sigs: [{ key: `0x${'a'.repeat(64)}`, sig: `0x${'b'.repeat(128)}` }] });
+    const root = tree({ ...goodDist(), '.deploy/site/index.html': '<html>', '.deploy/site/status.json': status });
+    expect(run('no-secrets', root, { NO_SECRETS_DIR: '.deploy/site' }).out).toMatch(/OK   no-secrets: no secret-looking string in \.deploy\/site \(2 files\)/);
+    expect(run('no-secrets', root, { NO_SECRETS_DIR: 'nope' }).out).toMatch(/FAIL no-secrets: nope not found/);
+    expect(run('no-secrets', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
+  });
+  test('the real build passes', () => {
+    expect(run('no-secrets').code).toBe(0);
+  });
+});

@@ -21,5 +21,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "test/**/*.ts", "test/**/*.tsx", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "scripts/release/lib/**/*.ts", "scripts/guards/*.mts", "test/**/*.ts", "test/**/*.tsx", "vite.config.ts", "vitest.config.ts"]
 }

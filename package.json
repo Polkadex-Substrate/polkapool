@@ -12,14 +12,20 @@
     "dev": "vite",
     "diagnose": "node --experimental-strip-types scripts/spikes/check-connection.mjs",
     "diagnose:bridge": "node --experimental-strip-types scripts/spikes/check-bridge.mjs",
-    "build": "vite build && node scripts/release/write-version.mjs",
+    "build": "vite build && node --no-warnings --experimental-strip-types scripts/release/postbuild.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "guards": "bash scripts/guards/run-all.sh",
     "audit": "npm audit --audit-level=high",
     "audit:report": "npm audit --audit-level=moderate",
-    "check": "npm run typecheck && npm run test:coverage && npm run build && npm run guards"
+    "check": "npm run typecheck && npm run test:coverage && npm run build && npm run guards",
+    "release:build": "bash scripts/release/build.sh",
+    "release:deploy": "bash scripts/release/deploy-cloudflare.sh",
+    "status:keygen": "node --no-warnings --experimental-strip-types scripts/release/status-keygen.mjs",
+    "status:sign": "node --no-warnings --experimental-strip-types scripts/release/status-sign.mjs",
+    "status:combine": "node --no-warnings --experimental-strip-types scripts/release/status-combine.mjs",
+    "status:verify": "node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
@@ -45,7 +51,8 @@
     "happy-dom": "21.0.4",
     "typescript": "5.9.3",
     "vite": "6.4.5",
-    "vitest": "5.1.0"
+    "vitest": "5.1.0",
+    "wrangler": "4.153.0"
   },
   "overrides": {
     "@polkadot/util": "14.0.3",

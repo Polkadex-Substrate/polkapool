@@ -145,7 +145,7 @@ describe('network lookup and CSP', () => {
     expect(parseNetworkId('kusama')).toBeNull();
   });
   test('connect-src is generated from the network config only', () => {
-    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://status.swap-testnet.polkadex.ee', 'https://ethereum-sepolia-rpc.publicnode.com']);
+    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://swap-testnet.polkadex.ee', 'https://ethereum-sepolia-rpc.publicnode.com']);
     const csp = buildCsp(TESTNET);
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");

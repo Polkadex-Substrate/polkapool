@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Release build for ONE network (LLD 8.1). bash 3.2 safe (macOS /bin/bash).
+#   NETWORK=polkadex-testnet bash scripts/release/build.sh
+#   NETWORK=polkadex bash scripts/release/build.sh   (refused while mainnet config has nulls)
+# Writes dist/ with version.json, _headers and release-manifest.json, and
+# prints the manifest's filesDigest. Exit 0 = built, 1 = refused or failed.
+#
+# IPFS backup address (later, not part of the Cloudflare deploy): pack the
+# SAME dist into a CAR and pin it; the CID is then quoted next to filesDigest.
+#   npx --yes ipfs-car@3.1.0 pack dist --output release.car
+# See docs/RELEASE.md, "IPFS backup (later)".
+cd "$(dirname "$0")/../.." || exit 1
+NETWORK="${NETWORK:-}"
+case "$NETWORK" in
+  polkadex-testnet|polkadex) ;;
+  *) echo "FAIL build: set NETWORK=polkadex-testnet or NETWORK=polkadex (got '${NETWORK}')"; exit 1 ;;
+esac
+check=0
+RELEASE_NETWORK="$NETWORK" bash scripts/guards/mainnet-nulls.sh || check=$?
+if [ "$check" -ne 0 ]; then
+  echo "FAIL build: the $NETWORK configuration is not releasable (reasons above); nothing was built"
+  exit 1
+fi
+export NETWORK
+check=0
+npm run build || check=$?
+if [ "$check" -ne 0 ]; then echo "FAIL build: npm run build failed for $NETWORK"; exit 1; fi
+BUILT="$(sed -n 's/.*"network": "\([^"]*\)".*/\1/p' dist/version.json)"
+if [ "$BUILT" != "$NETWORK" ]; then echo "FAIL build: dist/version.json says '$BUILT', expected '$NETWORK'"; exit 1; fi
+DIGEST="$(sed -n 's/.*"filesDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json)"
+COMMIT="$(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json)"
+echo "OK   build: $NETWORK commit $COMMIT filesDigest $DIGEST"

@@ -15,6 +15,7 @@ import type { NetworkId } from '../core/status/statusFile.ts';
 import { DEFAULT_LIMITS, type Limits } from './limits.ts';
 import { MAINNET_FLAGS, TESTNET_FLAGS, type FeatureFlags } from './flags.ts';
 import { SEPOLIA, type BridgeConfig } from './bridge.ts';
+import { STATUS_KEY_SLOTS, statusKeysFrom } from './statusKeys.ts';
 
 export type { NetworkId };
 export type Hex = `0x${string}`;
@@ -35,6 +36,14 @@ export interface AssetConfig {
 }
 
 export interface StatusConfig {
+  /**
+   * Absolute address of the signed status file. It is served by the same
+   * Cloudflare Worker as the app (deploy copies the signed file next to
+   * index.html), so on the app's own origin it is a same-origin read; an IPFS
+   * copy of the app reads the same address cross-origin (CORS in _headers).
+   * Fallback if that host is down: the app fails closed for new operations
+   * and recovery keeps working (docs/RELEASE.md, Status file fallback).
+   */
   url: string;
   publicKeys: readonly [Hex, Hex, Hex] | null; // issued at the key ceremony (M7)
   threshold: 2;
@@ -89,8 +98,8 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     userSelectable: Object.freeze(['wss://polkadex-testnet.polkadex.ee']),
   }),
   status: Object.freeze({
-    url: 'https://status.swap-testnet.polkadex.ee/status.json',
-    publicKeys: null,
+    url: 'https://swap-testnet.polkadex.ee/status.json',
+    publicKeys: statusKeysFrom(STATUS_KEY_SLOTS['polkadex-testnet']),
     threshold: 2,
     maxValiditySeconds: 604_800,
   }),
@@ -128,8 +137,8 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     userSelectable: Object.freeze(['wss://rpc.polkadex.ee']),
   }),
   status: Object.freeze({
-    url: 'https://status.swap.polkadex.ee/status.json',
-    publicKeys: null,
+    url: 'https://swap.polkadex.ee/status.json',
+    publicKeys: statusKeysFrom(STATUS_KEY_SLOTS.polkadex),
     threshold: 2,
     maxValiditySeconds: 604_800,
   }),

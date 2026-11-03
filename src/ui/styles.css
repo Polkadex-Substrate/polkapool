@@ -93,6 +93,7 @@ button:disabled { cursor: not-allowed; }
 .small { font-size: 13px; }
 .center { text-align: center; }
 .mono { font-family: var(--mono); }
+.release-digest { font-size: 12px; overflow-wrap: anywhere; margin: 0 0 4px; }
 .text-danger { color: var(--danger); }
 .text-accent { color: var(--accent-text); }
 .link { color: var(--accent-text); font-weight: 600; }
