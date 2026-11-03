@@ -138,6 +138,7 @@ describe('transport failures are not rejections', () => {
     for (const m of ['1010: Invalid Transaction: Inability to pay some fees', 'Transaction has a bad signature', '1014: Priority is too low', 'Rejected by user']) {
       expect(isTransportFailure(m)).toBe(false);
     }
+    expect(isTransportFailure(undefined as unknown as string)).toBe(false);
   });
   test('the unknown outcome never says nothing was spent, and its copy exists', () => {
     expect(SEND_UNKNOWN.spent).toBe('unknown');
