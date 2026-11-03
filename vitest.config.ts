@@ -9,11 +9,12 @@ export default defineConfig({
     pool: 'forks',
     isolate: true,
     testTimeout: 30_000,
-    // All shipped application code is measured, including adapters and UI.
+    // All shipped application code is measured, including adapters and UI,
+    // and the pure release logic (status signing, manifest, headers).
     // Declaration files contain no runtime code.
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts', 'src/**/*.tsx'],
+      include: ['src/**/*.ts', 'src/**/*.tsx', 'scripts/release/lib/**/*.ts'],
       exclude: ['src/**/*.d.ts'],
       reporter: ['text-summary', 'text', 'json', 'json-summary', 'html'],
       thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },

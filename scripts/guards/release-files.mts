@@ -1,0 +1,59 @@
+// Used by release-files.sh. Run with: node --experimental-strip-types
+// The checked tree is argv[2] (GUARD_ROOT in the self-tests); the checking
+// code is always this repo's own release library.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseHeadersFile, IMMUTABLE, NO_CACHE, NO_STORE } from '../release/lib/headers.ts';
+import { buildManifest, readTree, MANIFEST_FILE } from '../release/lib/manifest.ts';
+
+const root = process.argv[2] ?? '.';
+const dist = join(root, 'dist');
+
+const problems: string[] = [];
+const say = (p: string) => problems.push(p);
+const read = (f: string): string | null => (existsSync(join(dist, f)) ? readFileSync(join(dist, f), 'utf8') : null);
+
+const html = read('index.html') ?? '';
+const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1]?.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&') ?? null;
+if (!meta) say('dist/index.html has no CSP meta tag');
+
+const headersText = read('_headers');
+if (headersText === null) say('dist/_headers is missing (postbuild writes it)');
+else {
+  let rules: Map<string, Map<string, string>> = new Map();
+  try { rules = parseHeadersFile(headersText); } catch (e) { say(`dist/_headers: ${(e as Error).message}`); }
+  const get = (path: string, name: string) => rules.get(path)?.get(name.toLowerCase());
+  const all = rules.get('/*');
+  if (!all) say('dist/_headers has no /* rule');
+  if (meta && get('/*', 'Content-Security-Policy') !== `${meta}; frame-ancestors 'none'`) say("dist/_headers CSP is not the index.html meta CSP plus \"; frame-ancestors 'none'\"");
+  const fixed: Array<[string, string]> = [['X-Frame-Options', 'DENY'], ['X-Content-Type-Options', 'nosniff'], ['Referrer-Policy', 'no-referrer'], ['Cross-Origin-Opener-Policy', 'same-origin']];
+  for (const [k, v] of fixed) if (get('/*', k) !== v) say(`dist/_headers /* must set ${k}: ${v}`);
+  if (!/^max-age=\d{8,}/.test(get('/*', 'Strict-Transport-Security') ?? '')) say('dist/_headers /* must set Strict-Transport-Security with max-age of at least 8 digits');
+  if (!/camera=\(\)/.test(get('/*', 'Permissions-Policy') ?? '')) say('dist/_headers /* must set a Permissions-Policy that turns features off');
+  if (all?.has('cache-control')) say('dist/_headers /* must not set Cache-Control (Cloudflare would join it with the per-path value)');
+  if (get('/assets/*', 'Cache-Control') !== IMMUTABLE) say(`dist/_headers /assets/* must be Cache-Control: ${IMMUTABLE}`);
+  for (const p of ['/', '/index.html', '/version.json', '/release-manifest.json']) if (get(p, 'Cache-Control') !== NO_CACHE) say(`dist/_headers ${p} must be Cache-Control: ${NO_CACHE}`);
+  if (get('/status.json', 'Cache-Control') !== NO_STORE) say(`dist/_headers /status.json must be Cache-Control: ${NO_STORE}`);
+  if (get('/status.json', 'Access-Control-Allow-Origin') !== '*') say('dist/_headers /status.json must allow cross-origin reads (a backup copy of the app reads it)');
+}
+
+const manifestText = read(MANIFEST_FILE);
+const versionText = read('version.json');
+if (manifestText === null) say(`dist/${MANIFEST_FILE} is missing (postbuild writes it)`);
+if (versionText === null) say('dist/version.json is missing (postbuild writes it)');
+if (manifestText !== null && versionText !== null) {
+  try {
+    const m = JSON.parse(manifestText), v = JSON.parse(versionText);
+    const fresh = buildManifest(readTree(dist), { name: v.name, version: v.version, commit: v.commit, network: v.network });
+    if (m.commit !== v.commit || m.network !== v.network) say(`dist/${MANIFEST_FILE} commit or network differs from version.json`);
+    if (JSON.stringify(m.files) !== JSON.stringify(fresh.files)) say(`dist/${MANIFEST_FILE} does not list the files in dist with their real sha256 (rebuild; never edit dist by hand)`);
+    if (m.filesDigest !== fresh.filesDigest) say(`dist/${MANIFEST_FILE} filesDigest does not recompute`);
+  } catch (e) { say(`dist/${MANIFEST_FILE} or version.json is unreadable: ${(e as Error).message}`); }
+}
+
+for (const p of problems) console.log(`FAIL release-files: ${p}`);
+if (problems.length) {
+  console.log(`FAIL release-files: ${problems.length} problem(s). Run npm run build; postbuild writes these files.`);
+  process.exit(1);
+}
+console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist');

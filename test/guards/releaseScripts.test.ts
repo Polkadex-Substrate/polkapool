@@ -1,0 +1,195 @@
+// The release command line scripts, run as a key holder and the release
+// person would run them, with throwaway test keys made in a temp dir (never
+// committed). Also the refusals of build.sh and deploy-cloudflare.sh that
+// happen before anything is built or any network is touched.
+import { afterAll, describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TMP = mkdtempSync(join(tmpdir(), 'polkapool-status-'));
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+
+function node(script: string, args: string[]) {
+  const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO });
+  return { code: r.status ?? -1, out: r.stdout, err: r.stderr };
+}
+function bash(script: string, args: string[], env: Record<string, string>) {
+  const clean = { ...process.env };
+  delete clean.CLOUDFLARE_API_TOKEN; delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
+  const r = spawnSync('bash', [join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO, env: { ...clean, ...env } });
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+}
+
+describe('status key ceremony and signing, end to end with test keys', () => {
+  const pubs: string[] = [];
+  test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
+    for (const n of ['a', 'b', 'c']) {
+      const r = node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${n}.pem`), '--test-key']);
+      expect(r.code).toBe(0);
+      expect(r.out).toMatch(/^0x[0-9a-f]{64}\n$/);
+      pubs.push(r.out.trim());
+    }
+    expect(statSync(join(TMP, 'a.pem')).mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(TMP, 'a.pem'), 'utf8')).toMatch(/^POLKAPOOL_TEST_SIGNER/);
+    const again = node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, 'a.pem'), '--test-key']);
+    expect(again.code).toBe(1);
+    expect(again.err).toMatch(/already exists/);
+    expect(again.out).toBe('');
+    const inRepo = node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(REPO, 'k.pem'), '--test-key']);
+    expect(inRepo.err).toMatch(/inside a git repository/);
+    expect(node('status-keygen.mjs', ['--network', 'kusama', '--out', join(TMP, 'x.pem')]).err).toMatch(/--network must be/);
+    expect(node('status-keygen.mjs', ['--network', 'polkadex-testnet']).err).toMatch(/--out <file> is required/);
+    expect(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, 'real.pem')]).err).toMatch(/not an interactive terminal/);
+  });
+
+  test('two holders sign one intent; combine and verify accept it; the configured (empty) keys give the fill-after-ceremony error', () => {
+    const keys = pubs.join(',');
+    const now = Math.floor(Date.now() / 1000);
+    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
+    for (const n of ['a', 'b']) {
+      const r = node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, `${n}.pem`), '--keys', keys, '--yes', '--out', join(TMP, `sig-${n}.json`)]);
+      expect(r.code, r.err).toBe(0);
+      expect(r.err).toMatch(/moves:      CLOSED/);
+      expect(r.err).toMatch(/TEST KEY/);
+      expect(readFileSync(join(TMP, `sig-${n}.json`), 'utf8')).not.toMatch(/PRIVATE/);
+    }
+    const noConfirm = node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, 'c.pem'), '--keys', keys]);
+    expect(noConfirm.err).toMatch(/not an interactive terminal/);
+    const combined = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--out', join(TMP, 'status.json'), join(TMP, 'sig-a.json'), join(TMP, 'sig-b.json')]);
+    expect(combined.code, combined.err).toBe(0);
+    expect(combined.err).toMatch(/Signed by 2 of 3 keys/);
+    const ok = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--min-hours', '24', join(TMP, 'status.json')]);
+    expect(ok.code, ok.err).toBe(0);
+    expect(ok.out).toMatch(/^OK   .*the app accepts this status file for polkadex-testnet/);
+    expect(node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--min-hours', '200', join(TMP, 'status.json')]).err).toMatch(/sooner than the 200 h minimum/);
+    expect(node('status-verify.mjs', ['--network', 'polkadex', '--keys', keys, join(TMP, 'status.json')]).err).toMatch(/different network/);
+    expect(node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'sig-a.json')]).err).toMatch(/at least two/);
+    expect(node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'sig-a.json'), join(TMP, 'sig-a.json')]).err).toMatch(/appears twice/);
+    for (const [script, args] of [
+      ['status-verify.mjs', ['--network', 'polkadex-testnet', join(TMP, 'status.json')]],
+      ['status-combine.mjs', ['--network', 'polkadex-testnet', join(TMP, 'sig-a.json'), join(TMP, 'sig-b.json')]],
+      ['status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, 'a.pem'), '--yes']],
+    ] as const) {
+      const r = node(script, [...args]);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/status public keys for polkadex-testnet are empty; fill after ceremony/);
+    }
+  });
+
+  test('a key that is not configured cannot sign, and a bad intent is explained', () => {
+    const others = [pubs[1], pubs[2], `0x${'1'.repeat(64)}`].join(',');
+    expect(node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, 'a.pem'), '--keys', others, '--yes']).err).toMatch(/is not one of the configured status keys/);
+    writeFileSync(join(TMP, 'bad.json'), '{"network":"polkadex-testnet"}');
+    expect(node('status-sign.mjs', ['--intent', join(TMP, 'bad.json'), '--key', join(TMP, 'a.pem'), '--yes']).err).toMatch(/intent file: sequence/);
+    expect(node('status-sign.mjs', ['--key', join(TMP, 'a.pem')]).err).toMatch(/--intent <file> and --key <file> are required/);
+    expect(node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, 'a.pem'), '--keys', 'x,y', '--yes']).err).toMatch(/exactly three/);
+    expect(node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, 'a.pem'), '--keys', `${pubs[0]},${pubs[0]},${pubs[1]}`, '--yes']).err).toMatch(/three different keys/);
+  });
+});
+
+describe('build.sh and deploy-cloudflare.sh refuse early', () => {
+  test('build.sh needs NETWORK and refuses a mainnet build while mainnet config has nulls', () => {
+    expect(bash('build.sh', [], {}).out).toMatch(/FAIL build: set NETWORK=polkadex-testnet or NETWORK=polkadex/);
+    const main = bash('build.sh', [], { NETWORK: 'polkadex' });
+    expect(main.code).toBe(1);
+    expect(main.out).toMatch(/mainnet value genesisHash is null/);
+    expect(main.out).toMatch(/FAIL build: the polkadex configuration is not releasable/);
+  });
+  test('deploy needs an environment name, the token, the account and a status decision; no token is ever printed', () => {
+    expect(bash('deploy-cloudflare.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/deploy-cloudflare.sh testnet\|mainnet/);
+    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN is not set/);
+    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 'fake-token-value-123' }).out).toMatch(/CLOUDFLARE_ACCOUNT_ID is not set/);
+    const noStatus = bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_API_TOKEN: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc', NO_STATUS: '1' });
+    expect(noStatus.out).toMatch(/set STATUS_FILE=/);
+    expect(noStatus.out).not.toMatch(/fake-token-value-123/);
+    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'acc', STATUS_FILE: join(TMP, 'nope.json') }).out).toMatch(/does not exist/);
+    expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
+  });
+  test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {
+    const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    const c = JSON.parse(text);
+    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash' });
+    expect(c.main).toBeUndefined();
+    expect(c.workers_dev).toBe(false);
+    expect(c.env.testnet.routes).toEqual([{ pattern: 'swap-testnet.polkadex.ee', custom_domain: true }]);
+    expect(c.env.mainnet.routes).toEqual([{ pattern: 'swap.polkadex.ee', custom_domain: true }]);
+    expect(c.routes).toBeUndefined();
+    const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
+    expect(pkg.devDependencies.wrangler).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
+
+describe('M7 review fixes: build order, previous status, missing assets, exec bits', () => {
+  test('npm run check builds before anything that reads dist; deploy builds before it tests and runs guards', () => {
+    const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
+    const steps = (pkg.scripts.check as string).split(' && ');
+    const at = (name: string) => steps.findIndex((s) => s === `npm run ${name}`);
+    expect(at('build')).toBeGreaterThanOrEqual(0);
+    expect(at('build')).toBeLessThan(at('test:coverage'));
+    expect(at('build')).toBeLessThan(at('guards'));
+    const deploy = readFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), 'utf8');
+    const pos = (needle: string) => deploy.indexOf(needle);
+    expect(pos('repro-check.sh')).toBeGreaterThan(0);
+    expect(pos('repro-check.sh')).toBeLessThan(pos('npm test >'));
+    expect(pos('repro-check.sh')).toBeLessThan(pos('npm run guards'));
+  });
+  test('the guard tests never read the repository dist; postbuild can write to DIST_DIR', () => {
+    const src = readFileSync(join(REPO, 'test/guards/guards.test.ts'), 'utf8');
+    expect(src).not.toMatch(/run\('(release-files|no-secrets)'\)/);
+    const dir = join(TMP, 'pb');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet' } });
+    expect(r.status).toBe(0);
+    for (const f of ['version.json', '_headers', 'release-manifest.json']) expect(existsSync(join(dir, f))).toBe(true);
+  });
+  test('verify-live checks that a missing asset is a 404 and is not immutable', () => {
+    const t = readFileSync(join(REPO, 'scripts/release/verify-live.sh'), 'utf8');
+    expect(t).toMatch(/assets\/does-not-exist/);
+    expect(t).toMatch(/missing asset is a 404/);
+  });
+  describe('previous-status.sh: the rollback floor is what is live, else the local history', () => {
+    const stubDir = join(TMP, 'stub');
+    const prev = (live: string | null, local: string | null, name: string) => {
+      const work = join(TMP, `prev-${name}`);
+      mkdirSync(join(work, 'history'), { recursive: true });
+      mkdirSync(stubDir, { recursive: true });
+      const body = live === null ? 'exit 22' : `printf '%s' '${live}' > "$OUT"; exit 0`;
+      writeFileSync(join(stubDir, 'curl'), `#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; ARGS="$ARGS $1"; shift; done\necho "$ARGS" > "${work}/curl.args"\n${body}\n`);
+      chmodSync(join(stubDir, 'curl'), 0o755);
+      if (local !== null) writeFileSync(join(work, 'history/testnet-status.json'), local);
+      const r = spawnSync('bash', [join(REPO, 'scripts/release/previous-status.sh'), 'testnet', 'swap-testnet.polkadex.ee', work], { encoding: 'utf8', env: { ...process.env, PATH: `${stubDir}:${process.env.PATH}` } });
+      return { work, code: r.status ?? -1, out: r.stdout.trim(), err: r.stderr };
+    };
+    test('uses the live file when it is fetched and looks like a status file', () => {
+      const r = prev('{"body":"{}","sigs":[]}', '{"local":1}', 'live');
+      expect(r.code).toBe(0);
+      expect(r.out).toBe(join(r.work, 'live-status.json'));
+      expect(readFileSync(r.out, 'utf8')).toMatch(/"sigs"/);
+      expect(readFileSync(join(r.work, 'curl.args'), 'utf8')).toMatch(/https:\/\/swap-testnet\.polkadex\.ee\/status\.json/);
+      expect(r.err).toMatch(/live status\.json/);
+    });
+    test('falls back to local history when the fetch fails or the answer is not a status file (an HTML page)', () => {
+      const down = prev(null, '{"local":1}', 'down');
+      expect(down.out).toBe(join(down.work, 'history/testnet-status.json'));
+      expect(down.err).toMatch(/could not read the live status\.json/);
+      const html = prev('<html>index</html>', '{"local":1}', 'html');
+      expect(html.out).toBe(join(html.work, 'history/testnet-status.json'));
+      expect(existsSync(join(html.work, 'live-status.json'))).toBe(false);
+    });
+    test('prints a path that does not exist when there is nothing at all (first deploy): the verifier then skips the floor', () => {
+      const r = prev(null, null, 'none');
+      expect(r.code).toBe(0);
+      expect(existsSync(r.out)).toBe(false);
+    });
+  });
+  test('every shell script in scripts/ is executable', () => {
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith('.sh') ? [join(d, e.name)] : []));
+    const bad = walk(join(REPO, 'scripts')).filter((f) => (statSync(f).mode & 0o111) === 0).map((f) => f.slice(REPO.length + 1));
+    expect(bad).toEqual([]);
+  });
+});

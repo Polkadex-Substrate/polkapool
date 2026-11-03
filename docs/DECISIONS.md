@@ -447,7 +447,6 @@ the same date. Each entry says what differs, why, and what follows from it.
     the spendable part of an arrival. CI reports moderate dependency
     advisories without failing and blocks on high or critical ones, so an
     upstream moderate advisory alone cannot block unrelated work.
-
 ## M4 (Wallets)
 
 76. **Several Polkadex extensions at once, grouped.** The picker lists every
@@ -509,3 +508,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     WalletConnect approval (needs S7), and a pasted Polkadex address for the
     move-in leg in the split fallback (Move still needs a connected Polkadex
     wallet as the recipient).
+
+## M7 (Release)
+
+82. **M7 review fixes, 2026-11-03.** `npm run check` and the deploy script
+    build before anything that reads `dist/`; the guard tests build into a
+    temp dir (`DIST_DIR` for postbuild) so a clean clone passes with no
+    `dist/`. `wrangler.jsonc` uses `not_found_handling: "none"`: hash routing
+    never requests another path, and a missing file must be a 404, not
+    `index.html` under an immutable header (`verify-live.sh` checks it). The
+    deploy's rollback floor is the live `status.json` (read-only fetch), with
+    this machine's history as the fallback. **wrangler 4.153.0 is kept
+    although it was published 2026-10-26, under 14 days before this review.**
+    It is a dev-time deploy tool only (never in the shipped bundle), and it
+    resolves `undici@7.30.1` through miniflare, the version the M7 pin was
+    chosen for (the advisory text itself was not re-read in this fix).
+    Trade-off: a very new release could carry a regression nobody has seen
+    yet, against the undici advisory on an older wrangler. The exposure is
+    limited to the release person's Mac, the lockfile pins the tree, and the
+    deploy dry run and `verify-live.sh` check the result. Revisit once a
+    release at least 14 days old exists that also resolves a fixed `undici`.

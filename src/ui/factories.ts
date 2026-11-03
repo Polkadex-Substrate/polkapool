@@ -11,11 +11,15 @@ import type { InjectedWindowLike } from '../wallets/injected.ts';
 import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { StatusClientDeps } from '../chain/statusClient.ts';
+import { fetchReleaseInfo } from '../chain/releaseInfo.ts';
+import type { ReleaseLoader } from '../core/release/manifest.ts';
 import type { WalletEventTarget } from '../wallets/walletController.ts';
 
 export interface AppServiceFactories {
   loadStatus?: StatusClientDeps['load'];
   statusVerifier?: StatusClientDeps['verifier'];
+  /** Reads ./release-manifest.json for the Status page; absent in tests means "not available". */
+  loadRelease?: ReleaseLoader;
   connect(net: Readonly<PolkadexNetworkConfig>): Promise<ChainSession>;
   loadHash(): Promise<Blake2b512>;
   win: InjectedWindowLike | null;
@@ -47,6 +51,7 @@ export function browserFactories(): AppServiceFactories {
       await m.cryptoWaitReady();
       return (d: Uint8Array) => m.blake2AsU8a(d, 512);
     },
+    loadRelease: (signal) => fetchReleaseInfo(signal),
     win: typeof window === 'undefined' ? null : (window as unknown as InjectedWindowLike),
     events: typeof window === 'undefined' ? null : (window as unknown as WalletEventTarget),
     storage: storage as (ActivityStorage & WalletStorage) | null,

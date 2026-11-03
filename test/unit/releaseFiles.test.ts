@@ -1,0 +1,91 @@
+// Release manifest and _headers (scripts/release/lib/manifest.ts, headers.ts).
+import { afterAll, describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildManifest, digestInput, manifestText, MANIFEST_FILE, readTree, sha256Hex } from '../../scripts/release/lib/manifest.ts';
+import { headerCsp, headerRules, headersFileText, IMMUTABLE, NO_CACHE, NO_STORE, parseHeadersFile } from '../../scripts/release/lib/headers.ts';
+import { buildCsp } from '../../src/config/csp.ts';
+import { MAINNET, TESTNET } from '../../src/config/networks.ts';
+
+const made: string[] = [];
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+function dir(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'polkapool-release-'));
+  made.push(root);
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(join(root, rel, '..'), { recursive: true });
+    writeFileSync(join(root, rel), body);
+  }
+  return root;
+}
+const META = { name: 'polkapool', version: '0.1.0', commit: 'abcdef012345', network: 'polkadex-testnet' };
+const enc = (s: string) => new TextEncoder().encode(s);
+
+describe('manifest', () => {
+  test('hashes every file, sorts bytewise, leaves itself out, and has no timestamp', () => {
+    const m = buildManifest([
+      { path: 'index.html', bytes: enc('<html>') }, { path: 'assets/b.js', bytes: enc('b') },
+      { path: 'B.txt', bytes: enc('B') }, { path: MANIFEST_FILE, bytes: enc('old') },
+    ], META);
+    expect(m.files.map((f) => f.path)).toEqual(['B.txt', 'assets/b.js', 'index.html']);
+    expect(m.files[0]).toEqual({ path: 'B.txt', sha256: sha256Hex('B'), size: 1 });
+    expect(m.filesDigest).toBe(sha256Hex(digestInput(m.files)));
+    expect(digestInput(m.files).split('\n')[0]).toBe(`${sha256Hex('B')}  ./B.txt`);
+    expect(m).toMatchObject({ v: 1, ...META, algorithm: 'sha256' });
+    expect(manifestText(m).endsWith('}\n')).toBe(true);
+    expect(manifestText(m)).not.toMatch(/time|date/i);
+  });
+  test.each(['', '/abs', 'a/../b', 'a//b', './a', 'a\\b', 'a\nb'])('refuses unsafe path %j', (p) => {
+    expect(() => buildManifest([{ path: p, bytes: enc('x') }], META)).toThrow(/unsafe path/);
+  });
+  test('refuses duplicates and an empty release', () => {
+    expect(() => buildManifest([{ path: 'a', bytes: enc('1') }, { path: 'a', bytes: enc('2') }], META)).toThrow(/duplicate/);
+    expect(() => buildManifest([{ path: MANIFEST_FILE, bytes: enc('1') }], META)).toThrow(/nothing/);
+  });
+  test('filesDigest equals the documented shell recipe (find, LC_ALL=C sort, sha256 of the sha256 lines)', () => {
+    const d = dir({ 'index.html': 'i', 'assets/x-1.js': 'x', 'assets/Y.css': 'y', '_headers': 'h', 'fonts/f.woff2': 'f', [MANIFEST_FILE]: 'ignored' });
+    const m = buildManifest(readTree(d), META);
+    const sha = spawnSync('bash', ['-c', 'command -v sha256sum >/dev/null && echo sha256sum || echo "shasum -a 256"'], { encoding: 'utf8' }).stdout.trim();
+    const recipe = `cd "${d}" && find . -type f ! -name ${MANIFEST_FILE} | LC_ALL=C sort | while IFS= read -r f; do ${sha} "$f"; done | ${sha} | cut -d' ' -f1`;
+    expect(spawnSync('bash', ['-c', recipe], { encoding: 'utf8' }).stdout.trim()).toBe(m.filesDigest);
+    expect(m.files.map((f) => f.path)).toEqual(['_headers', 'assets/Y.css', 'assets/x-1.js', 'fonts/f.woff2', 'index.html']);
+  });
+  test('readTree refuses a symbolic link', () => {
+    const d = dir({ 'a.txt': 'a' });
+    symlinkSync(join(d, 'a.txt'), join(d, 'link.txt'));
+    expect(() => readTree(d)).toThrow(/symbolic link in release: link.txt/);
+  });
+});
+
+describe('_headers', () => {
+  test('CSP header is the meta CSP plus frame-ancestors, for each network', () => {
+    expect(headerCsp(TESTNET)).toBe(`${buildCsp(TESTNET)}; frame-ancestors 'none'`);
+    expect(headerCsp(MAINNET)).toContain('https://swap.polkadex.ee');
+    expect(headerCsp(TESTNET)).toContain('connect-src \'self\' wss://polkadex-testnet.polkadex.ee https://swap-testnet.polkadex.ee');
+  });
+  test('the file sets security headers once and cache per path, never Cache-Control under /*', () => {
+    const rules = parseHeadersFile(headersFileText(TESTNET));
+    const all = rules.get('/*')!;
+    expect(all.get('x-frame-options')).toBe('DENY');
+    expect(all.get('x-content-type-options')).toBe('nosniff');
+    expect(all.get('referrer-policy')).toBe('no-referrer');
+    expect(all.get('strict-transport-security')).toBe('max-age=31536000; includeSubDomains');
+    expect(all.get('cross-origin-opener-policy')).toBe('same-origin');
+    expect(all.get('permissions-policy')).toContain('camera=()');
+    expect(all.get('content-security-policy')).toBe(headerCsp(TESTNET));
+    expect(all.has('cache-control')).toBe(false);
+    expect(rules.get('/assets/*')!.get('cache-control')).toBe(IMMUTABLE);
+    for (const p of ['/', '/index.html', '/version.json', '/release-manifest.json']) expect(rules.get(p)!.get('cache-control')).toBe(NO_CACHE);
+    expect(rules.get('/status.json')!.get('cache-control')).toBe(NO_STORE);
+    expect(rules.get('/status.json')!.get('access-control-allow-origin')).toBe('*');
+    expect([...rules.keys()]).toEqual(headerRules(TESTNET).map(([p]) => p));
+    expect(headersFileText(TESTNET).startsWith('# Generated by scripts/release/postbuild.mjs')).toBe(true);
+  });
+  test('parser refuses a header line before any path and a line without a colon', () => {
+    expect(() => parseHeadersFile('  X-A: 1\n')).toThrow(/malformed _headers line: X-A: 1/);
+    expect(() => parseHeadersFile('/*\n  nocolon\n')).toThrow(/malformed/);
+    expect(parseHeadersFile('# c\n\n/a\n  K: v: w\n').get('/a')!.get('k')).toBe('v: w');
+  });
+});

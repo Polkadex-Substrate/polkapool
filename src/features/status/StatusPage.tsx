@@ -3,9 +3,21 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import { STATUS_GATE_ID, currentStatusState, statusGate } from '../../chain/statusGate.ts';
 import { useAppServices } from '../../ui/AppServices.tsx';
+import { useEffect, useState } from 'react';
+import { releaseView, type ReleaseInfo, type ReleaseLoader } from '../../core/release/manifest.ts';
 
-export function StatusPage({ net, build }: { net: Readonly<PolkadexNetworkConfig>; build: BuildInfo }) {
+const noRelease: ReleaseLoader = async () => null;
+
+export function StatusPage({ net, build, loadRelease }: { net: Readonly<PolkadexNetworkConfig>; build: BuildInfo; loadRelease?: ReleaseLoader }) {
   const svc = useAppServices();
+  const loader = loadRelease ?? svc?.factories.loadRelease ?? noRelease;
+  const [release, setRelease] = useState<ReleaseInfo | null | undefined>(undefined);
+  useEffect(() => {
+    const ac = new AbortController();
+    void loader(ac.signal).then((r) => { if (!ac.signal.aborted) setRelease(r); });
+    return () => ac.abort();
+  }, [loader]);
+  const rv = releaseView(release, build.commit, build.network);
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
   const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, Math.floor(Date.now() / 1000), net);
   const conn = svc?.conn ?? 'connecting';
@@ -51,6 +63,13 @@ export function StatusPage({ net, build }: { net: Readonly<PolkadexNetworkConfig
         <div className="status-row">
           <dt>{t('details.appCommit')}</dt>
           <dd className="mono">{t('shell.version', { version: build.version, commit: build.commit })}</dd>
+        </div>
+        <div className="status-row">
+          <dt>{t('status.row.release')}</dt>
+          <dd data-release={rv.kind}>
+            {(rv.kind === 'match' || rv.kind === 'mismatch') && <p className="mono release-digest">{rv.filesDigest}</p>}
+            <p>{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}</p>
+          </dd>
         </div>
       </dl>
     </section>

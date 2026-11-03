@@ -80,7 +80,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run dev` | Vite dev server (testnet swaps work here; see Status above) |
 | `npm run diagnose` | Read-only check of the configured RPC and chain identity |
 | `npm run diagnose:bridge` | Read-only Sepolia route, token mapping, precision and fee checks |
-| `npm run build` | Production build to `dist/` plus `dist/version.json` |
+| `npm run build` | Production build to `dist/` plus `dist/version.json`, `dist/_headers` and `dist/release-manifest.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
 | `npm run test:coverage` | The same, enforcing 100% lines, statements, branches and functions across all application TypeScript, including adapters and UI |
 | `npm run typecheck` | `tsc --noEmit`, strict |
@@ -96,6 +96,10 @@ vulnerabilities. Run both checks when updating dependencies.
 
 Reproducible build: `bash scripts/release/repro-check.sh` builds twice and
 compares every output file byte for byte.
+
+Releases (Cloudflare Workers static assets at swap-testnet.polkadex.ee, later
+swap.polkadex.ee), the status key ceremony, signing the status file, rollback
+and the version check: see [docs/RELEASE.md](docs/RELEASE.md).
 
 Changes follow test-driven development: add a regression or acceptance test,
 run it and confirm its failure, implement the smallest fix, then refactor
