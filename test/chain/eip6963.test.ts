@@ -130,6 +130,17 @@ describe('ensureChain', () => {
     expect(vi.mocked(w.p.request).mock.calls[2]![0]).toEqual({ method: 'wallet_addEthereumChain', params: [{ chainId: '0xaa36a7', chainName: 'Sepolia',
       rpcUrls: ['https://rpc.example'], blockExplorerUrls: ['https://scan.example'], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 } }] });
   });
+  test('unknown chain reported as a wrapped error (4902 in data.originalError.code): added too', async () => {
+    const w = wallet({ switchError: { code: -32603, data: { originalError: { code: 4902 } } } }); await ensureChain(w.p, C);
+    expect(w.calls).toEqual(['eth_chainId', 'wallet_switchEthereumChain', 'wallet_addEthereumChain', 'eth_chainId']);
+  });
+  test('a wrapped error with another nested code, or a malformed data field, is not an add-chain request', async () => {
+    for (const e of [{ code: -32603, data: { originalError: { code: 1 } } }, { code: -32603, data: 'x' }, { code: -32603, data: { originalError: null } }]) {
+      const w = wallet({ switchError: e });
+      await expect(ensureChain(w.p, C)).rejects.toThrow('move.wrongNetwork');
+      expect(w.calls).not.toContain('wallet_addEthereumChain');
+    }
+  });
   test.each([
     ['switch declined', { switchError: { code: 4001 } }, 'move.switchRejected'],
     ['switch failed', { switchError: new Error('boom') }, 'move.wrongNetwork'],
