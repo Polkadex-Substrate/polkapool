@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+// The Move screen's Ethereum wallet (M4): EIP-6963 picker with several
+// wallets each signing with its own provider, the switch prompt, a wallet
+// that moves to another network mid-flow, Disconnect, and the phone message
+// when the app browser has no Ethereum wallet (J7).
+
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { blake2AsU8a } from '@polkadot/util-crypto';
+import { appRoutes } from '../../src/App.tsx';
+import { TESTNET } from '../../src/config/networks.ts';
+import { t } from '../../src/copy/en.ts';
+import { EvmBridge } from '../../src/bridge/evm.ts';
+import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
+import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
+import { ANNOUNCE } from '../../src/wallets/eip6963.ts';
+import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+
+const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
+const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, ETH2 = `0x${'12'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`;
+const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148';
+const SVG = 'data:image/svg+xml;base64,PHN2Zy8+';
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+function evmProvider(account: string, start = '0xaa36a7') {
+  let chain = start;
+  const handlers = new Map<string, (x: unknown) => void>();
+  const p = {
+    request: vi.fn(async ({ method }: { method: string; params?: unknown[] }) => {
+      if (method === 'eth_chainId') return chain;
+      if (method === 'wallet_switchEthereumChain') { chain = '0xaa36a7'; return null; }
+      return [account];
+    }),
+    on: (n: string, cb: (x: unknown) => void) => { handlers.set(n, cb); },
+    removeListener: (n: string) => { handlers.delete(n); },
+    move: (c: string) => { chain = c; handlers.get('chainChanged')?.(c); },
+    handlers,
+  };
+  return p;
+}
+
+function mount(o: { announce?: Array<{ uuid: string; name: string; rdns: string; icon?: string; provider: unknown }>; late?: boolean; ethereum?: unknown; ua?: string } = {}) {
+  const f = fakeSession(), timers = manualTimers(), storage = memoryStorage();
+  const chain: BridgeChain = {
+    ready: () => true, route: vi.fn(async () => route), describe: () => '0x4800', fee: async () => 1000n, head: async () => 10,
+    source: async () => ({ state: 'pending' }), delivered: vi.fn(async () => false), send: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })),
+  };
+  vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(CONTRACT);
+  vi.spyOn(EvmBridge.prototype, 'sent').mockResolvedValue(null);
+  const listeners = new Set<(e: unknown) => void>();
+  const requested: string[] = [];
+  const win = {
+    injectedWeb3: { 'polkadot-js': { enable: async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE, name: 'Alice' }] } }) } },
+    ...(o.ethereum ? { ethereum: o.ethereum } : {}),
+    ...(o.ua ? { navigator: { userAgent: o.ua, maxTouchPoints: 5 } } : {}),
+    addEventListener: (type: string, fn: (e: unknown) => void) => { if (type === ANNOUNCE) listeners.add(fn); },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => { if (type === ANNOUNCE) listeners.delete(fn); },
+    dispatchEvent: (e: { type: string }) => {
+      requested.push(e.type);
+      const announce = () => { for (const a of o.announce ?? []) for (const fn of listeners) fn({ detail: { info: { uuid: a.uuid, name: a.name, rdns: a.rdns, icon: a.icon ?? '' }, provider: a.provider } }); };
+      if (o.late) void Promise.resolve().then(announce); else announce(); // some wallets answer a moment after the request
+      return true;
+    },
+  };
+  const routes = appRoutes({ net: TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
+    factories: { connect: async () => ({ ...f.session, bridge: chain }), loadHash: async () => hash, win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234',
+      makeEvent: (type: string) => ({ type }) } });
+  const router = createMemoryRouter(routes, { initialEntries: ['/'] });
+  render(<RouterProvider router={router} />);
+  return { f, listeners, requested };
+}
+async function openMove(m: ReturnType<typeof mount>, user: ReturnType<typeof userEvent.setup>) {
+  await act(async () => { await flush(); });
+  await act(async () => { m.f.emitHead(10); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+}
+
+test('two announced wallets: a picker with their names and icons; the chosen one is asked, the other is not', async () => {
+  const mm = evmProvider(ETH), rabby = evmProvider(ETH2);
+  const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby, icon: SVG }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }],
+    ethereum: evmProvider('0xdead') });
+  const user = userEvent.setup(); await openMove(m, user);
+  expect(m.requested).toContain('eip6963:requestProvider');
+  expect(screen.getByText(t('move.chainPrompt', { chain: 'Sepolia' }))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const picker = screen.getByRole('group', { name: t('move.chooseEthereum') });
+  const list = within(picker).getByRole('listbox', { name: t('move.chooseEthereum') });
+  const names = within(list).getAllByRole('option').map((b) => b.textContent);
+  expect(names).toEqual(['MetaMask', 'Rabby']);
+  expect(within(picker).getByRole('button', { name: t('wallet.close') })).toBeTruthy();
+  expect(document.activeElement).toBe(within(list).getAllByRole('option')[0]); // focus moves to the list
+  await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(within(list).getAllByRole('option')[1]);
+  await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(within(list).getAllByRole('option')[0]); // wraps
+  expect(picker.querySelectorAll('img')).toHaveLength(1);
+  await user.click(within(picker).getByRole('option', { name: 'Rabby' })); await act(async () => { await flush(); });
+  expect(rabby.request).toHaveBeenCalledWith({ method: 'eth_requestAccounts' });
+  expect(mm.request).not.toHaveBeenCalled();
+  expect(screen.getByText(ETH2)).toBeTruthy();
+  expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
+  // The picker can also be closed without choosing.
+  await user.click(screen.getByRole('button', { name: t('move.ethereumConnected') }));
+  await user.click(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('button', { name: t('wallet.close') }));
+  expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
+});
+
+test('wallets that announce a moment after the request win over window.ethereum: the picker opens, the legacy wallet is not used', async () => {
+  const mm = evmProvider(ETH), rabby = evmProvider(ETH2), legacy = evmProvider('0xdead');
+  const m = mount({ late: true, announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }], ethereum: legacy });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const list = await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
+  expect(within(list).getAllByRole('option').map((b) => b.textContent)).toEqual(['MetaMask', 'Rabby']);
+  expect(legacy.request).not.toHaveBeenCalledWith({ method: 'eth_requestAccounts' });
+});
+
+test('a wallet on another network mid-flow: the switch button puts it back; Disconnect forgets it', async () => {
+  const mm = evmProvider(ETH);
+  const m = mount({ announce: [{ uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
+  expect(screen.getByRole('button', { name: t('move.ethereumConnected') })).toBeTruthy();
+  await act(async () => { mm.move('0x1'); await flush(); });
+  expect(screen.getByText(t('move.wrongNetwork'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) })); await act(async () => { await flush(); });
+  expect(mm.request).toHaveBeenCalledWith({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] });
+  expect(screen.queryByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) })).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('move.disconnectEthereum') }));
+  expect(screen.getByRole('button', { name: t('move.connectEthereum') })).toBeTruthy();
+  expect(mm.handlers.size).toBe(0);
+});
+
+test('an unnamed legacy wallet is shown as a browser wallet; a declined switch names the network', async () => {
+  const legacy = evmProvider(ETH, '0x1');
+  legacy.request.mockImplementation(async ({ method }) => {
+    if (method === 'eth_chainId') return '0x1';
+    if (method === 'wallet_switchEthereumChain') throw { code: 4001 };
+    return [ETH];
+  });
+  const other = evmProvider(ETH2);
+  const m = mount({ ethereum: legacy });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
+  expect(screen.getByText(t('move.switchRejected', { chain: 'Sepolia' }))).toBeTruthy();
+  // A wallet announcing later joins the list; with two, the picker opens and the unnamed one is "Browser wallet".
+  m.listeners.forEach((fn) => fn({ detail: { info: { uuid: 'o', name: 'Other', rdns: 'x.other', icon: '' }, provider: other } }));
+  m.listeners.forEach((fn) => fn({ detail: { info: { uuid: 'l', name: 'Legacy', rdns: 'x.legacy', icon: '' }, provider: legacy } }));
+  await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  expect(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('option', { name: 'Other' })).toBeTruthy();
+});
+
+test('on a phone with no Ethereum wallet in the app browser, the message says where to open the page', async () => {
+  const m = mount({ ua: IPHONE });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
+  expect(screen.getByText(t('move.noEvmWalletPhone'))).toBeTruthy();
+});
+
+test('on a computer with no Ethereum wallet, no phone advice is shown', async () => {
+  const m = mount();
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
+  expect(screen.queryByText(t('move.noEvmWalletPhone'))).toBeNull();
+});

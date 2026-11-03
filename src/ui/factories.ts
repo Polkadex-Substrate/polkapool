@@ -11,6 +11,7 @@ import type { InjectedWindowLike } from '../wallets/injected.ts';
 import type { StorageLike as ActivityStorage } from '../core/activity/activity.ts';
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { StatusClientDeps } from '../chain/statusClient.ts';
+import type { WalletEventTarget } from '../wallets/walletController.ts';
 
 export interface AppServiceFactories {
   loadStatus?: StatusClientDeps['load'];
@@ -18,6 +19,10 @@ export interface AppServiceFactories {
   connect(net: Readonly<PolkadexNetworkConfig>): Promise<ChainSession>;
   loadHash(): Promise<Blake2b512>;
   win: InjectedWindowLike | null;
+  /** Cross-tab wallet changes arrive here as storage events (window); absent in tests that do not need it. */
+  events?: WalletEventTarget | null;
+  /** Builds the EIP-6963 request event; tests without DOM events pass their own. */
+  makeEvent?(type: string): unknown;
   storage: (ActivityStorage & WalletStorage) | null;
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(h: unknown): void;
@@ -43,6 +48,7 @@ export function browserFactories(): AppServiceFactories {
       return (d: Uint8Array) => m.blake2AsU8a(d, 512);
     },
     win: typeof window === 'undefined' ? null : (window as unknown as InjectedWindowLike),
+    events: typeof window === 'undefined' ? null : (window as unknown as WalletEventTarget),
     storage: storage as (ActivityStorage & WalletStorage) | null,
     setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
     clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),

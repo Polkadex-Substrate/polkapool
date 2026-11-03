@@ -107,11 +107,11 @@ describe('Swap screen', () => {
     await connectFromTopBar(user);
     const chip = within(screen.getByRole('banner')).getByRole('button', { name: short(ALICE) });
     await user.click(chip);
-    const account = screen.getByRole('button', { pressed: true, name: /Alice/ });
+    const account = screen.getByRole('option', { selected: true, name: /Alice/ });
     expect(account.textContent).toContain(ALICE); // re-encoded to a Polkadex address
     expect(account.textContent).toContain('Alice');
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('button', { pressed: true, name: /Alice/ })).toBeNull();
+    expect(screen.queryByRole('option', { selected: true, name: /Alice/ })).toBeNull();
     expect(document.activeElement).toBe(chip); // focus returns to the chip
 
     // Amount, debounced quote, estimate in the other field.
@@ -139,6 +139,7 @@ describe('Swap screen', () => {
     const status = screen.getByText(COPY['tx.waitingWallet']);
     expect(status.closest('[aria-live="polite"]')).toBeTruthy(); // announced through the live region
 
+    expect(m.f.sent[0]!.account).toMatchObject({ source: 'polkadot-js', signer: { tag: 'ext-signer' } }); // the app passes the extension source on
     const h = m.f.sent[0]!.h;
     await act(async () => {
       h.onSentBlock?.(10);

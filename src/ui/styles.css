@@ -309,6 +309,17 @@ button:disabled { cursor: not-allowed; }
 .account-name { font-weight: 600; }
 .account-address { font-size: 11px; color: var(--text-3); word-break: break-all; }
 .connect-none p, .connect-options p { margin: 4px 0; }
+/* M4 picker: one group per extension; long lists scroll inside the panel, never the page (360 px phones). */
+.wallet-panel { max-height: calc(100vh - 80px); overflow-y: auto; overflow-x: hidden; }
+.wallet-group { margin: 10px 0 4px; min-width: 0; }
+.wallet-group-title { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; overflow-wrap: anywhere; }
+/* Unknown extension keys and wallet names can be one long word: let them wrap instead of widening the panel. */
+.option > span { min-width: 0; overflow-wrap: anywhere; }
+.account-name .badge { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--accent-text); }
+.wallet-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.phone-guidance { overflow-wrap: anywhere; }
+.evm-picker { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.evm-icon { width: 24px; height: 24px; flex: none; border-radius: 6px; }
 
 /* ---- Swap card ------------------------------------------------------------ */
 

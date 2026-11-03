@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { fieldTexts, kindForField, rateBase, swapCta, switchForInput, trackerSteps, type CtaInput } from '../../src/features/swap/view.ts';
 import { walletPhase } from '../../src/ui/WalletMenu.tsx';
+import { DESKTOP } from '../../src/wallets/environment.ts';
 import type { PreflightIssue } from '../../src/core/swap/preflight.ts';
 import type { TxStateName } from '../../src/core/lifecycle/txMachine.ts';
 import { COPY } from '../../src/copy/en.ts';
@@ -156,7 +157,8 @@ describe('trackerSteps', () => {
 });
 
 describe('walletPhase', () => {
-  const base = { extensions: ['polkadot-js'], status: 'idle' as const, error: null, accounts: [], selected: null };
+  const base = { extensions: ['polkadot-js'], status: 'idle' as const, error: null, accounts: [], selected: null,
+    enabled: [], pending: null, errorSource: null, missing: false, env: DESKTOP };
   const acct = { address: '5x', name: 'A', source: 'polkadot-js', signer: {} } as never;
   test('loading, none, disconnected, connected', () => {
     expect(walletPhase(null)).toBe('loading');
@@ -165,6 +167,7 @@ describe('walletPhase', () => {
     expect(walletPhase({ ...base, status: 'connecting' })).toBe('disconnected');
     expect(walletPhase({ ...base, status: 'error', error: 'noAccounts' })).toBe('disconnected');
     expect(walletPhase({ ...base, status: 'connected', accounts: [acct], selected: acct })).toBe('connected');
+    expect(walletPhase({ ...base, status: 'connecting', accounts: [acct], selected: acct })).toBe('connected'); // asking a second extension
     // "connected" with no usable account is not connected.
     expect(walletPhase({ ...base, status: 'connected', accounts: [] })).toBe('disconnected');
   });
