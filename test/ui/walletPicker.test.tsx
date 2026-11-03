@@ -41,14 +41,14 @@ test('groups by extension, connects one, marks the connected account and switche
   expect(within(tal).getByRole('button', { name: t('wallet.connectWith', { name: 'Talisman' }) })).toBeTruthy();
   await user.click(within(pjs).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
   await act(async () => { await Promise.resolve(); });
-  expect(within(pjs).getAllByRole('button')).toHaveLength(2); // two accounts, nobody picked yet
-  await user.click(within(pjs).getByRole('button', { name: /Bob/ }));
+  expect(within(pjs).getAllByRole('option')).toHaveLength(2); // two accounts, nobody picked yet
+  await user.click(within(pjs).getByRole('option', { name: /Bob/ }));
   expect(wallet.getSnapshot().selected?.address).toBe(B);
   expect(screen.queryByRole('group')).toBeNull(); // picking closes the menu
   await user.click(screen.getByRole('button', { name: shortAddress(B) }));
   expect(screen.getByText(t('wallet.currentAs', { address: shortAddress(B), name: 'polkadot.js' }))).toBeTruthy();
-  const bob = screen.getByRole('button', { name: /Bob/ });
-  expect(bob.getAttribute('aria-pressed')).toBe('true');
+  const bob = screen.getByRole('option', { name: /Bob/ });
+  expect(bob.getAttribute('aria-selected')).toBe('true');
   expect(within(bob).getByText(t('wallet.connected'))).toBeTruthy();
   // Talisman shares nothing: explained in its group, not as a red error.
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'Talisman' }) }));
@@ -123,4 +123,38 @@ test('a computer with no wallet still gets the install advice', async () => {
   mount({});
   await user.click(screen.getByRole('button', { name: t('wallet.getWallet') }));
   expect(screen.getByText(t('wallet.get'))).toBeTruthy();
+});
+
+test('the accounts are a listbox: focus lands on the connected account when the menu opens, arrows move between accounts', async () => {
+  const user = userEvent.setup();
+  const { wallet } = mount({ injectedWeb3: { 'polkadot-js': ext([{ address: A, name: 'Alice' }, { address: B, name: 'Bob' }]) } });
+  await act(async () => { await wallet.connect('polkadot-js'); });
+  wallet.select(B, 'polkadot-js');
+  await user.click(screen.getByRole('button', { name: shortAddress(B) }));
+  const list = screen.getByRole('listbox', { name: 'polkadot.js' });
+  const [alice, bob] = within(list).getAllByRole('option');
+  expect(document.activeElement).toBe(bob); // the connected one, not the Close button
+  expect(bob!.getAttribute('aria-selected')).toBe('true');
+  expect(alice!.getAttribute('aria-selected')).toBe('false');
+  expect([alice!.tabIndex, bob!.tabIndex]).toEqual([-1, 0]); // one tab stop
+  await user.keyboard('{ArrowUp}'); expect(document.activeElement).toBe(alice);
+  expect([alice!.tabIndex, bob!.tabIndex]).toEqual([0, -1]);
+  await user.keyboard('{ArrowUp}'); expect(document.activeElement).toBe(bob); // wraps
+  await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(alice);
+  await user.keyboard('{End}'); expect(document.activeElement).toBe(bob);
+  await user.keyboard('{Home}'); expect(document.activeElement).toBe(alice);
+  await user.keyboard('x'); expect(document.activeElement).toBe(alice); // other keys do nothing here
+  await user.keyboard('{Enter}');
+  expect(wallet.getSnapshot().selected?.address).toBe(A);
+});
+
+test('with nobody connected yet, the first account is the tab stop and takes focus on open', async () => {
+  const user = userEvent.setup();
+  const { wallet } = mount({ injectedWeb3: { 'polkadot-js': ext([{ address: A, name: 'Alice' }, { address: B, name: 'Bob' }]) } });
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+  await act(async () => { await Promise.resolve(); });
+  const [alice, bob] = within(screen.getByRole('listbox', { name: 'polkadot.js' })).getAllByRole('option');
+  expect([alice!.tabIndex, bob!.tabIndex]).toEqual([0, -1]);
+  expect(wallet.getSnapshot().selected).toBeNull();
 });

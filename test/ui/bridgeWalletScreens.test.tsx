@@ -42,7 +42,7 @@ function evmProvider(account: string, start = '0xaa36a7') {
   return p;
 }
 
-function mount(o: { announce?: Array<{ uuid: string; name: string; rdns: string; icon?: string; provider: unknown }>; ethereum?: unknown; ua?: string } = {}) {
+function mount(o: { announce?: Array<{ uuid: string; name: string; rdns: string; icon?: string; provider: unknown }>; late?: boolean; ethereum?: unknown; ua?: string } = {}) {
   const f = fakeSession(), timers = manualTimers(), storage = memoryStorage();
   const chain: BridgeChain = {
     ready: () => true, route: vi.fn(async () => route), describe: () => '0x4800', fee: async () => 1000n, head: async () => 10,
@@ -60,7 +60,8 @@ function mount(o: { announce?: Array<{ uuid: string; name: string; rdns: string;
     removeEventListener: (type: string, fn: (e: unknown) => void) => { if (type === ANNOUNCE) listeners.delete(fn); },
     dispatchEvent: (e: { type: string }) => {
       requested.push(e.type);
-      for (const a of o.announce ?? []) for (const fn of listeners) fn({ detail: { info: { uuid: a.uuid, name: a.name, rdns: a.rdns, icon: a.icon ?? '' }, provider: a.provider } });
+      const announce = () => { for (const a of o.announce ?? []) for (const fn of listeners) fn({ detail: { info: { uuid: a.uuid, name: a.name, rdns: a.rdns, icon: a.icon ?? '' }, provider: a.provider } }); };
+      if (o.late) void Promise.resolve().then(announce); else announce(); // some wallets answer a moment after the request
       return true;
     },
   };
@@ -86,10 +87,15 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   expect(screen.getByText(t('move.chainPrompt', { chain: 'Sepolia' }))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   const picker = screen.getByRole('group', { name: t('move.chooseEthereum') });
-  const names = within(picker).getAllByRole('button').map((b) => b.textContent);
-  expect(names).toEqual(['MetaMask', 'Rabby', t('wallet.close')]);
+  const list = within(picker).getByRole('listbox', { name: t('move.chooseEthereum') });
+  const names = within(list).getAllByRole('option').map((b) => b.textContent);
+  expect(names).toEqual(['MetaMask', 'Rabby']);
+  expect(within(picker).getByRole('button', { name: t('wallet.close') })).toBeTruthy();
+  expect(document.activeElement).toBe(within(list).getAllByRole('option')[0]); // focus moves to the list
+  await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(within(list).getAllByRole('option')[1]);
+  await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(within(list).getAllByRole('option')[0]); // wraps
   expect(picker.querySelectorAll('img')).toHaveLength(1);
-  await user.click(within(picker).getByRole('button', { name: 'Rabby' })); await act(async () => { await flush(); });
+  await user.click(within(picker).getByRole('option', { name: 'Rabby' })); await act(async () => { await flush(); });
   expect(rabby.request).toHaveBeenCalledWith({ method: 'eth_requestAccounts' });
   expect(mm.request).not.toHaveBeenCalled();
   expect(screen.getByText(ETH2)).toBeTruthy();
@@ -98,6 +104,16 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   await user.click(screen.getByRole('button', { name: t('move.ethereumConnected') }));
   await user.click(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('button', { name: t('wallet.close') }));
   expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
+});
+
+test('wallets that announce a moment after the request win over window.ethereum: the picker opens, the legacy wallet is not used', async () => {
+  const mm = evmProvider(ETH), rabby = evmProvider(ETH2), legacy = evmProvider('0xdead');
+  const m = mount({ late: true, announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }], ethereum: legacy });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const list = await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
+  expect(within(list).getAllByRole('option').map((b) => b.textContent)).toEqual(['MetaMask', 'Rabby']);
+  expect(legacy.request).not.toHaveBeenCalledWith({ method: 'eth_requestAccounts' });
 });
 
 test('a wallet on another network mid-flow: the switch button puts it back; Disconnect forgets it', async () => {
@@ -133,7 +149,7 @@ test('an unnamed legacy wallet is shown as a browser wallet; a declined switch n
   m.listeners.forEach((fn) => fn({ detail: { info: { uuid: 'l', name: 'Legacy', rdns: 'x.legacy', icon: '' }, provider: legacy } }));
   await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-  expect(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('button', { name: 'Other' })).toBeTruthy();
+  expect(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('option', { name: 'Other' })).toBeTruthy();
 });
 
 test('on a phone with no Ethereum wallet in the app browser, the message says where to open the page', async () => {
