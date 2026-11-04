@@ -329,6 +329,15 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     expect(await session.balances(account.address)).toMatchObject({ native: { free: 0n, consumers: 0 }, usdt: { balance: 0n, status: 'none' } });
   });
 
+  test('the api keep-alive ping (system_health) is answered like a node, and is not an unknown call', () => {
+    const got: string[] = [];
+    const conn = node.connect((m) => got.push(m));
+    conn.message(JSON.stringify({ jsonrpc: '2.0', id: 9001, method: 'system_health', params: [] }));
+    conn.close();
+    expect(got.map((m) => JSON.parse(m))).toEqual([{ jsonrpc: '2.0', id: 9001, result: { peers: 1, isSyncing: false, shouldHavePeers: true } }]);
+    expect(node.unknownCalls).toEqual([]);
+  });
+
   test('every method the app called was served: none unknown', () => {
     expect(node.unknownCalls).toEqual([]);
     for (const m of ['state_queryStorageAt', 'chain_subscribeNewHead', 'state_call:AssetConversionApi_quote_price_exact_tokens_for_tokens', 'state_call:TransactionPaymentApi_query_info', 'author_submitAndWatchExtrinsic', 'chain_getBlock']) {

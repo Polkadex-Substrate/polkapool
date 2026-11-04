@@ -111,7 +111,7 @@ interface Connection {
 export interface Served { message(text: string): void; close(): void }
 
 const RPC_METHODS = [
-  'rpc_methods', 'system_chain', 'system_properties', 'system_accountNextIndex',
+  'rpc_methods', 'system_chain', 'system_health', 'system_properties', 'system_accountNextIndex',
   'chain_getBlockHash', 'chain_getHeader', 'chain_getBlock', 'chain_getFinalizedHead',
   'chain_subscribeNewHead', 'chain_unsubscribeNewHead', 'chain_subscribeNewHeads', 'chain_unsubscribeNewHeads',
   'chain_subscribeFinalizedHeads', 'chain_unsubscribeFinalizedHeads', 'chain_subscribeAllHeads', 'chain_unsubscribeAllHeads',
@@ -243,6 +243,8 @@ export class FakeNode {
     };
     switch (method) {
       case 'rpc_methods': reply({ methods: RPC_METHODS }); return;
+      // The api's keep-alive ping (every 15 s): a run slower than that must not count it as an unknown call.
+      case 'system_health': reply({ peers: 1, isSyncing: false, shouldHavePeers: true }); return;
       case 'chain_getBlockHash': {
         if (p[0] === undefined || p[0] === null) { reply(this.best().hash); return; }
         const n = typeof p[0] === 'string' ? Number.parseInt(p[0], p[0].startsWith('0x') ? 16 : 10) : Number(p[0]);
