@@ -53,6 +53,11 @@ describe('normalizeSbom', () => {
     const a = JSON.stringify(normalizeSbom(RAW, 'polkapool'));
     expect(JSON.stringify(normalizeSbom(JSON.parse(a), 'polkapool'))).toBe(a);
   });
+  test('a bill with no dependency graph normalises to an empty one', () => {
+    const { dependencies: _drop, ...noGraph } = RAW;
+    void _drop;
+    expect((normalizeSbom(noGraph, 'polkapool') as { dependencies: unknown[] }).dependencies).toEqual([]);
+  });
   test('refuses anything that is not a CycloneDX bill with components', () => {
     for (const bad of [null, 'x', [], {}, { bomFormat: 'SPDX' }, { bomFormat: 'CycloneDX' }, { bomFormat: 'CycloneDX', components: [], metadata: {} },
       { bomFormat: 'CycloneDX', components: 'x', metadata: { component: {} } },
@@ -73,6 +78,9 @@ describe('generateSbom (real npm, lockfile only, offline)', () => {
     for (const n of ['react', 'react-dom', '@polkadot/api', '@noble/hashes']) expect(bom.components.some((c) => c.name === n), n).toBe(true);
     expect(bom.metadata.component.name).toBe('polkapool');
     expect(a).not.toMatch(/serialNumber|"timestamp"/);
+  });
+  test('reports a failure that has no npm message (the folder is not there) with the system error', () => {
+    expect(() => generateSbom(join(TMP, 'no-such-folder'), 'x')).toThrow(/npm sbom failed: .*ENOENT/);
   });
   test('says why when npm cannot read a lockfile', () => {
     const empty = join(TMP, 'nolock');
