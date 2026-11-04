@@ -1,0 +1,130 @@
+// Test fixtures: the fake chain, the signed status host, and a watcher that
+// records what a user would call a broken page (console errors, uncaught
+// errors, requests to hosts the app has no business calling); CSP violations
+// are read with cspViolations(page).
+import { test as base, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { createRpcHandler, loadFixture, type HandlerOptions } from './fakeChain.ts';
+import { statusResponse, type StatusScenario } from './status.ts';
+import { PEMS_ENV } from './constants.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const FIXTURE = loadFixture(ROOT);
+
+/** The testnet RPC origin the app is allowed to open (its CSP connect-src lists it). */
+export const RPC_WS_URL = TESTNET.rpc.endpoints[0]!;
+const STATUS_URL = TESTNET.status.url;
+const APP_HOST = '127.0.0.1';
+
+export type ChainMode = 'ok' | 'refuse' | 'silent' | 'wrongGenesis';
+
+export class ChainControl {
+  mode: ChainMode = 'ok';
+  connections = 0;
+  readonly sockets = new Set<WebSocketRoute>();
+  /** Closes every open socket from the server side, like a dropped connection. */
+  drop(): void {
+    for (const ws of [...this.sockets]) ws.close({ code: 1006, reason: 'e2e dropped' });
+    this.sockets.clear();
+  }
+}
+
+export class StatusControl {
+  scenario: StatusScenario = 'valid';
+  requests = 0;
+}
+
+export interface Watch {
+  consoleErrors: string[];
+  pageErrors: string[];
+  /** Hostnames of HTTP requests that were not for the app itself or the status file. */
+  strayRequests: string[];
+  /** WebSocket URLs the page opened. */
+  sockets: string[];
+}
+
+interface Fixtures {
+  chain: ChainControl;
+  statusHost: StatusControl;
+  watch: Watch;
+}
+
+function testPems(): string[] {
+  const raw = process.env[PEMS_ENV];
+  if (!raw) throw new Error(`${PEMS_ENV} is not set; the e2e global setup did not run`);
+  return JSON.parse(raw) as string[];
+}
+
+async function wire(page: Page, chain: ChainControl, statusHost: StatusControl, watch: Watch): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) => {
+      (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} blocked ${e.blockedURI}`);
+    });
+  });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const url = m.location().url;
+    // A request this harness refused (stray host) is reported by strayRequests, once, not here as well.
+    if (/Failed to load resource/.test(m.text()) && url && !url.startsWith(`http://${APP_HOST}`)) return;
+    watch.consoleErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => watch.pageErrors.push(String(e)));
+
+  await page.routeWebSocket(/.*/, (ws) => {
+    watch.sockets.push(ws.url());
+    chain.connections += 1;
+    if (chain.mode === 'refuse') { ws.close({ code: 1006, reason: 'e2e refused' }); return; }
+    chain.sockets.add(ws);
+    ws.onClose(() => chain.sockets.delete(ws));
+    const handle = createRpcHandler(FIXTURE, chain.mode === 'wrongGenesis' ? { wrongGenesis: true } satisfies HandlerOptions : {});
+    ws.onMessage((message) => {
+      if (chain.mode === 'silent') return;
+      for (const out of handle(String(message))) ws.send(out);
+    });
+  });
+
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === APP_HOST) { await route.continue(); return; }
+    if (route.request().url() === STATUS_URL) {
+      statusHost.requests += 1;
+      const res = statusResponse(statusHost.scenario, testPems(), TESTNET.id, Math.floor(Date.now() / 1000));
+      const cors = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+      if (res.kind === 'abort') { await route.abort('failed'); return; }
+      if (res.kind === 'http') { await route.fulfill({ status: res.status, headers: cors, body: '' }); return; }
+      await route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: res.text });
+      return;
+    }
+    watch.strayRequests.push(url.hostname);
+    await route.abort('blockedbyclient');
+  });
+}
+
+export const test = base.extend<Fixtures>({
+  chain: async ({}, use) => { await use(new ChainControl()); },
+  statusHost: async ({}, use) => { await use(new StatusControl()); },
+  watch: async ({}, use) => { await use({ consoleErrors: [], pageErrors: [], strayRequests: [], sockets: [] }); },
+  page: async ({ page, chain, statusHost, watch }, use) => {
+    await wire(page, chain, statusHost, watch);
+    await use(page);
+  },
+});
+
+export { expect };
+
+/** Opens a hash route and waits for the page heading. */
+export async function open(page: Page, hash: string, heading: string): Promise<void> {
+  await page.goto(`/#${hash}`);
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+}
+
+/** The connection indicator in the top bar (a link whose name carries the state word). */
+export function connection(page: Page, word: string) {
+  return page.getByRole('link', { name: new RegExp(`: ${word}\\. View connection details\\.$`) });
+}
+
+export async function cspViolations(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
+}

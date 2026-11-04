@@ -1,0 +1,217 @@
+// The Playwright suite (e2e/) cannot run without a Chromium, so everything it
+// stands on is proved here, in the normal test run: the fake chain brings the
+// REAL connection code up (and is refused for a wrong genesis), every status
+// scenario is accepted or refused by the app's own verifier for the intended
+// reason, the test-key variant build is production-shaped and leaves the
+// repository's key slots empty, and `vite preview` serves it.
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { readFileSync, mkdtempSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TESTNET } from '../../src/config/networks.ts';
+import { validateNetwork } from '../../src/config/validate.ts';
+import { mayStart, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
+import { statusVerifier } from '../../src/chain/statusVerify.ts';
+import { createRpcHandler, loadFixture, WRONG_GENESIS } from '../../e2e/support/fakeChain.ts';
+import { statusResponse, type StatusScenario } from '../../e2e/support/status.ts';
+import { buildVariant, patchStatusKeys, type Variant } from '../../e2e/support/buildVariant.ts';
+import { startPreview } from '../../e2e/support/preview.ts';
+import { generateKeyPair } from '../../scripts/release/lib/status.ts';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const FIX = loadFixture(REPO);
+let mode: { wrongGenesis: boolean } = { wrongGenesis: false };
+const sockets: MemorySocket[] = [];
+
+class MemorySocket {
+  onopen: (() => void) | null = null;
+  onclose: ((event: { code: number; reason: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  readyState = 0;
+  constructor() { sockets.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
+  close() { this.readyState = 3; queueMicrotask(() => this.onclose?.({ code: 1000, reason: '' })); }
+  send(body: string) {
+    for (const out of createRpcHandler(FIX, mode)(body)) queueMicrotask(() => this.onmessage?.({ data: out }));
+  }
+}
+
+describe('the fake chain, driven by the real connection code', () => {
+  beforeAll(() => { vi.stubGlobal('WebSocket', MemorySocket); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+
+  test('brings the real client up on spec 393 with the swap capability found', async () => {
+    mode = { wrongGenesis: false };
+    const { connectPolkadex, browserDeps } = await import('../../src/chain/client.ts');
+    const client = await connectPolkadex(TESTNET, browserDeps());
+    try {
+      expect(client.state()).toBe('connected');
+      expect(client.api().genesisHash.toHex()).toBe(TESTNET.genesisHash);
+      expect(client.capabilities().specVersion).toBe(393);
+      expect(client.capabilities().swap.ok).toBe(true);
+    } finally { await client.close(); }
+  });
+
+  test('answers another chain genesis hash for the wrong-genesis drill, which the client refuses', async () => {
+    mode = { wrongGenesis: true };
+    const { connectOnce, browserDeps, ConnectError } = await import('../../src/chain/client.ts');
+    const err = await connectOnce(TESTNET, browserDeps(), [TESTNET.rpc.endpoints[0]!]).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ConnectError);
+    expect((err as InstanceType<typeof ConnectError>).attempts.map((a) => [a.result, a.detail])).toEqual([['wrong-network', WRONG_GENESIS]]);
+    mode = { wrongGenesis: false };
+  });
+
+  test('every method it does not serve is a JSON-RPC error, never silence', () => {
+    const h = createRpcHandler(FIX);
+    for (const method of ['state_getStorage', 'state_queryStorageAt', 'chain_getBlock']) {
+      const [out] = h(JSON.stringify({ jsonrpc: '2.0', id: 7, method, params: [] }));
+      expect(JSON.parse(out!)).toMatchObject({ id: 7, error: { code: -32601 } });
+    }
+    const [call] = h(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'state_call', params: ['AssetConversionApi_quote', '0x'] }));
+    expect(JSON.parse(call!)).toMatchObject({ id: 8, error: { code: -32000 } });
+    const [sub, note] = h(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'state_subscribeStorage', params: [['0xab']] }));
+    expect(JSON.parse(sub!).result).toBe('storage9');
+    expect(JSON.parse(note!).params.result.changes).toEqual([['0xab', null]]);
+    expect(JSON.parse(h(JSON.stringify({ id: 1, method: 'chain_getBlockHash', params: [5] }))[0]!).result).toMatch(/^0x5555/);
+    expect(JSON.parse(h(JSON.stringify({ id: 1, method: 'chain_getBlockHash' }))[0]!).result).toBe(FIX.genesisHash);
+    for (const m of ['state_unsubscribeRuntimeVersion', 'state_unsubscribeStorage', 'author_unwatchExtrinsic']) {
+      expect(JSON.parse(h(JSON.stringify({ id: 2, method: m, params: [] }))[0]!).result).toBe(true);
+    }
+    expect(JSON.parse(h(JSON.stringify({ id: 3, method: 'system_accountNextIndex', params: [] }))[0]!).result).toBe(0);
+    expect(JSON.parse(h(JSON.stringify({ id: 3, method: 'chain_getFinalizedHead', params: [] }))[0]!).result).toMatch(/^0x4444/);
+    expect(JSON.parse(h(JSON.stringify({ id: 3, method: 'chain_getHeader', params: [] }))[0]!).result.number).toBe('0x64');
+  });
+});
+
+describe('status scenarios are accepted or refused by the app verifier for the intended reason', () => {
+  const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
+  const keys = pairs.map((p) => p.publicKey);
+  const pems = pairs.map((p) => p.pem);
+  const nowS = Math.floor(Date.now() / 1000);
+  async function check(scenario: StatusScenario) {
+    const res = statusResponse(scenario, pems, 'polkadex-testnet', nowS);
+    if (res.kind !== 'file') return res;
+    const verify = await statusVerifier();
+    const file = JSON.parse(res.text) as StatusFile;
+    return { res, result: verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: -1, verify }) };
+  }
+  test('valid is accepted, normal, and opens swaps; halt is accepted and opens nothing', async () => {
+    const v = await check('valid');
+    expect(v).toMatchObject({ result: { ok: true, body: { mode: 'normal', seq: 1 } } });
+    const ok = (v as { result: { ok: true; body: import('../../src/core/status/statusFile.ts').StatusBody } }).result;
+    expect(mayStart('swap', { kind: 'verified', body: ok.body }, nowS)).toBe(true);
+    const h = await check('halt');
+    expect(h).toMatchObject({ result: { ok: true, body: { mode: 'halt' } } });
+    const hb = (h as { result: { ok: true; body: import('../../src/core/status/statusFile.ts').StatusBody } }).result;
+    expect(mayStart('swap', { kind: 'verified', body: hb.body }, nowS)).toBe(false);
+  });
+  test.each([
+    ['expired', 'expired'], ['badSignature', 'sig'], ['oneSignature', 'sig'], ['wrongNetwork', 'network'],
+  ] as const)('%s is refused as %s', async (scenario, reason) => {
+    expect(await check(scenario)).toMatchObject({ result: { ok: false, reason } });
+  });
+  test('missing and unreachable are not files at all; only the first two keys sign a normal file', async () => {
+    expect(statusResponse('missing', pems, 'polkadex-testnet', nowS)).toEqual({ kind: 'http', status: 404 });
+    expect(statusResponse('unreachable', pems, 'polkadex-testnet', nowS)).toEqual({ kind: 'abort' });
+    const f = JSON.parse((statusResponse('valid', pems, 'polkadex-testnet', nowS) as { text: string }).text) as StatusFile;
+    expect(f.sigs.map((s) => s.key).sort()).toEqual([keys[0], keys[1]].sort());
+    expect(JSON.parse((statusResponse('oneSignature', pems, 'polkadex-testnet', nowS) as { text: string }).text).sigs).toHaveLength(1);
+  });
+  test('a key that cannot be read is reported, not swallowed', () => {
+    expect(() => statusResponse('valid', ['not a key', 'x', 'y'], 'polkadex-testnet', nowS)).toThrow(/test key unreadable/);
+  });
+});
+
+describe('patchStatusKeys', () => {
+  const SRC = readFileSync(join(REPO, 'src/config/statusKeys.ts'), 'utf8');
+  const K = ['0x' + '11'.repeat(32), '0x' + '22'.repeat(32), '0x' + '33'.repeat(32)];
+  test('fills only the testnet slots, leaving mainnet empty', () => {
+    const out = patchStatusKeys(SRC, K);
+    expect(out).toContain(`'polkadex-testnet': Object.freeze(['${K[0]}', '${K[1]}', '${K[2]}'] as const),`);
+    expect(out).toContain("polkadex: Object.freeze(['', '', ''] as const),");
+  });
+  test('refuses when the slot line is gone, doubled, or the key count is wrong (so a source change cannot pass silently)', () => {
+    expect(() => patchStatusKeys('nothing here', K)).toThrow(/exactly one empty polkadex-testnet slot line/);
+    const line = "'polkadex-testnet': Object.freeze(['', '', ''] as const),";
+    expect(() => patchStatusKeys(`${line}\n${line}`, K)).toThrow(/exactly one/);
+    expect(() => patchStatusKeys(SRC, K.slice(0, 2))).toThrow(/three status keys/);
+  });
+  test('the repository still has every testnet slot empty (nothing issued yet, nothing patched in place)', () => {
+    expect(SRC).toContain("'polkadex-testnet': Object.freeze(['', '', ''] as const),");
+  });
+});
+
+describe('the production-shaped e2e variant', () => {
+  const work = mkdtempSync(join(tmpdir(), 'polkapool-e2e-test-'));
+  let variant: Variant;
+  const before = readFileSync(join(REPO, 'src/config/statusKeys.ts'), 'utf8');
+  beforeAll(() => { variant = buildVariant(REPO, work, 'e2etestcommit'); }, 120_000);
+  afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+  test('is a real release-shaped build: index.html, headers, manifest and SBOM, commit and network recorded', () => {
+    for (const f of ['index.html', '_headers', 'release-manifest.json', 'sbom.cdx.json', 'version.json']) expect(statSync(join(variant.distDir, f)).isFile(), f).toBe(true);
+    expect(JSON.parse(readFileSync(join(variant.distDir, 'version.json'), 'utf8'))).toMatchObject({ commit: 'e2etestcommit', network: 'polkadex-testnet' });
+    expect(readFileSync(join(variant.distDir, 'index.html'), 'utf8')).toMatch(/<meta http-equiv="Content-Security-Policy"/);
+  });
+  test('ships the three throwaway public keys and no private key material', () => {
+    const assets = readdirSync(join(variant.distDir, 'assets')).filter((f) => f.endsWith('.js'));
+    const all = assets.map((f) => readFileSync(join(variant.distDir, 'assets', f), 'utf8')).join('\n');
+    for (const k of variant.publicKeys) expect(all).toContain(k);
+    expect(all).not.toMatch(/BEGIN [A-Z ]*PRIVATE KEY|POLKAPOOL_TEST_SIGNER/);
+    expect(new Set(variant.publicKeys).size).toBe(3);
+  });
+  test('the keys make a valid configuration (the app is not blocked), and the repository was not touched', () => {
+    const net = { ...TESTNET, status: { ...TESTNET.status, publicKeys: variant.publicKeys as unknown as readonly [`0x${string}`, `0x${string}`, `0x${string}`] } };
+    expect(validateNetwork(net)).toEqual({ ok: true, problems: [] });
+    expect(readFileSync(join(REPO, 'src/config/statusKeys.ts'), 'utf8')).toBe(before);
+  });
+  test('vite preview serves it, and stops cleanly', async () => {
+    const preview = await startPreview(REPO, variant.root, variant.distDir, 4311);
+    try {
+      const r = await fetch(preview.url);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toContain('<div id="root">');
+      expect((await fetch(`${preview.url}version.json`)).status).toBe(200);
+    } finally { await preview.stop(); }
+    await expect(fetch(preview.url)).rejects.toThrow();
+  }, 60_000);
+  test('a port already in use is reported by name, not served by the wrong process', async () => {
+    const first = await startPreview(REPO, variant.root, variant.distDir, 4312);
+    try {
+      await expect(startPreview(REPO, variant.root, variant.distDir, 4312)).rejects.toThrow(/port 4312 is already in use/);
+    } finally { await first.stop(); }
+  }, 60_000);
+  test('a failing build step reports the tool output', () => {
+    expect(() => buildVariant(join(tmpdir(), 'no-such-repo'), join(work, 'x'), 'c')).toThrow();
+  });
+});
+
+describe('how the suite is wired', () => {
+  const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
+  test('a separate script runs it, `check` does not, Playwright and axe are pinned exactly', () => {
+    expect(pkg.scripts['test:e2e']).toBe('playwright test');
+    expect(pkg.scripts.check).not.toMatch(/e2e|playwright/);
+    expect(pkg.scripts.test).toBe('vitest run');
+    expect(pkg.devDependencies['@playwright/test']).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.devDependencies['@axe-core/playwright']).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+  test('vitest cannot pick up e2e specs and coverage does not measure them', () => {
+    const cfg = readFileSync(join(REPO, 'vitest.config.ts'), 'utf8');
+    expect(cfg).toMatch(/include: \['test\/\*\*\/\*\.test\.ts'/);
+    expect(cfg).not.toMatch(/e2e/);
+    expect(cfg).toMatch(/coverage: \{[^}]*include: \['src\/\*\*\/\*\.ts'/s);
+  });
+  test('the browser tests are type-checked with the rest, and none is focused or skipped', () => {
+    expect(JSON.parse(readFileSync(join(REPO, 'tsconfig.json'), 'utf8')).include).toEqual(expect.arrayContaining(['e2e/**/*.ts', 'playwright.config.ts']));
+    for (const f of readdirSync(join(REPO, 'e2e')).filter((x) => x.endsWith('.spec.ts'))) {
+      expect(readFileSync(join(REPO, 'e2e', f), 'utf8'), f).not.toMatch(/\.only\(|\.skip\(|test\.fixme|test\.fail\(/);
+    }
+  });
+  test('CI installs a browser and runs the suite as its own job', () => {
+    const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
+    expect(ci).toMatch(/^  e2e:/m);
+    expect(ci).toMatch(/npx playwright install --with-deps chromium/);
+    expect(ci).toMatch(/npm run test:e2e/);
+  });
+});

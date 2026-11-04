@@ -70,6 +70,20 @@ describe('keyed-url', () => {
     expect(r.out).toMatch(/FAIL keyed-url: src\/b\.ts:2: dead RPC vendor/);
     expect(r.out).toMatch(/FAIL keyed-url: src\/c\.ts:1: https:\/\/eth-mainnet/);
   });
+  test('the SBOM lists npm tarball URLs whose package names are 32+ characters; those are not keys, but a keyed URL in it still is', () => {
+    const registry = 'https://registry.npmjs.org/@babel/plugin-transform-react-jsx-source/-/plugin-transform-react-jsx-source-7.29.7.tgz';
+    const ok = run('keyed-url', tree({ 'dist/sbom.cdx.json': `{"url": "${registry}"}\n` }));
+    expect(ok.out).toMatch(/OK   keyed-url/);
+    expect(ok.code).toBe(0);
+    const bad = run('keyed-url', tree({ 'dist/sbom.cdx.json': `{"a": "${registry}",\n"b": "wss://lb.drpc.org/ogws?network=eth&dkey=0123456789abcdef0123456789abcdef"}\n` }));
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/FAIL keyed-url: dist\/sbom\.cdx\.json:2: wss:\/\/lb\.drpc\.org/);
+    expect(bad.out).not.toMatch(/registry\.npmjs\.org/);
+    // The exception is for the SBOM only: the same URL in a built script is still reported.
+    const elsewhere = run('keyed-url', tree({ 'dist/assets/a.js': `var u = "${registry}";\n` }));
+    expect(elsewhere.code).toBe(1);
+    expect(elsewhere.out).toMatch(/FAIL keyed-url: dist\/assets\/a\.js:1: https:\/\/registry\.npmjs\.org/);
+  });
   test('passes on a free endpoint, and on the real tree', () => {
     expect(run('keyed-url', tree({ 'src/a.ts': "export const u = 'wss://polkadex-testnet.polkadex.ee';\n" })).code).toBe(0);
     expect(run('keyed-url').code).toBe(0);
@@ -365,18 +379,42 @@ describe('no-test-signer', () => {
 });
 
 describe('bundle-budget', () => {
+  const noConf = join(tmpdir(), 'polkapool-no-such-budget.conf');
   test('FAILS over an explicit budget and when index.html points at a missing file', () => {
-    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '10' });
+    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '10', BUNDLE_BUDGET_CONF: noConf });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/first load is 1000 bytes, over the budget of 10 bytes/);
-    const missing = run('bundle-budget', tree({ 'dist/index.html': html(GOOD_CSP) }));
+    const missing = run('bundle-budget', tree({ 'dist/index.html': html(GOOD_CSP) }), { BUNDLE_BUDGET_CONF: noConf });
     expect(missing.out).toMatch(/references assets\/index-abc\.js but the file is missing/);
   });
-  test('prints sizes and passes while the budget is not set; passes within a budget', () => {
-    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))));
+  test('FAILS over the gzip budget even when the raw budget is met, naming both numbers', () => {
+    // Pseudo-random text does not compress, so gzip is close to the raw size.
+    const noise = Array.from({ length: 3000 }, (_, i) => ((i * 2654435761) >>> 0).toString(36)).join('');
+    const r = run('bundle-budget', tree(goodDist(noise)), { BUNDLE_BUDGET_BYTES: '1000000', BUNDLE_BUDGET_GZIP_BYTES: '100', BUNDLE_BUDGET_CONF: noConf });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL bundle-budget: first load is \d+ bytes gzip, over the gzip budget of 100 bytes/);
+    expect(r.out).not.toMatch(/over the budget of/);
+  });
+  test('prints sizes and passes while no budget is set; passes within both budgets and says how much room is left', () => {
+    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_CONF: noConf });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/budget not set yet \(spike S1 sets it\); measured first load 1000 bytes/);
-    expect(run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '5000' }).code).toBe(0);
+    expect(r.out).toMatch(/budget not set; measured first load 1000 bytes/);
+    const ok = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '5000', BUNDLE_BUDGET_GZIP_BYTES: '5000', BUNDLE_BUDGET_CONF: noConf });
+    expect(ok.code).toBe(0);
+    expect(ok.out).toMatch(/first load 1000 bytes within budget 5000 \(gzip \d+ within 5000\)/);
+  });
+  test('the repository budget is set from a measurement (measured + 10%) and the real build is within it', () => {
+    const conf = readFileSync(join(REPO, 'scripts/guards/bundle-budget.conf'), 'utf8');
+    const raw = Number(/^BUDGET_FIRST_LOAD_BYTES="(\d+)"$/m.exec(conf)?.[1]);
+    const gz = Number(/^BUDGET_FIRST_LOAD_GZIP_BYTES="(\d+)"$/m.exec(conf)?.[1]);
+    expect(raw).toBeGreaterThan(100_000);
+    expect(gz).toBeGreaterThan(30_000);
+    expect(conf).toMatch(/measured \+ 10%/);
+    const r = run('bundle-budget', realBuild());
+    expect(r.out).toMatch(/OK   bundle-budget: first load \d+ bytes within budget \d+/);
+    const measured = Number(/first-load JS\+CSS: (\d+) bytes/.exec(r.out)?.[1]);
+    expect(measured).toBeLessThanOrEqual(raw);
+    expect(raw / measured).toBeLessThan(1.5);
   });
 });
 
@@ -401,10 +439,12 @@ describe('release-files', () => {
       'dist/assets/index-abc.js': 'console.log(1)',
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
+      'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
-    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }));
+    const withSbom = entries.some((e) => e.path === 'sbom.cdx.json');
+    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, withSbom ? 'sbom.cdx.json' : undefined));
     return files;
   }
   test('passes on consistent release files, and on the real build', async () => {
@@ -443,6 +483,52 @@ describe('release-files', () => {
     expect(bare.out).toMatch(/release-manifest.json is missing/);
     expect(bare.out).toMatch(/version.json is missing/);
     expect(run('release-files', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
+  });
+});
+
+describe('release-files: software bill of materials', () => {
+  async function dist(edit: (f: Record<string, string>) => void = () => {}) {
+    const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
+    const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
+    const { buildCsp } = await import('../../src/config/csp.ts');
+    const { TESTNET } = await import('../../src/config/networks.ts');
+    const files: Record<string, string> = {
+      'dist/index.html': html(buildCsp(TESTNET).replace(/'/g, '&#39;')),
+      'dist/assets/index-abc.js': 'console.log(1)',
+      'dist/_headers': headersFileText(TESTNET),
+      'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
+      'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+    };
+    edit(files);
+    const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
+    const m = JSON.parse(manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, files['dist/sbom.cdx.json'] === undefined ? undefined : 'sbom.cdx.json')));
+    files['dist/release-manifest.json'] = JSON.stringify(m, null, 2) + '\n';
+    return { files, manifest: m as Record<string, unknown> };
+  }
+  test('passes with a SBOM that the manifest hashes', async () => {
+    const r = run('release-files', tree((await dist()).files));
+    expect(r.out).toMatch(/OK   release-files/);
+    expect(r.out).toMatch(/SBOM/);
+  });
+  test('FAILS when there is no SBOM file and no hash for it in the manifest', async () => {
+    const { files } = await dist((f) => { delete f['dist/sbom.cdx.json']; });
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/sbom\.cdx\.json is missing \(postbuild writes it\)/);
+  });
+  test('FAILS when the manifest has no sbom field, or its hash does not match the file, or the file is not CycloneDX', async () => {
+    const a = await dist();
+    delete a.manifest.sbom;
+    a.files['dist/release-manifest.json'] = JSON.stringify(a.manifest);
+    expect(run('release-files', tree(a.files)).out).toMatch(/FAIL release-files: dist\/release-manifest\.json has no sbom hash for dist\/sbom\.cdx\.json/);
+    const b = await dist();
+    (b.manifest.sbom as { sha256: string }).sha256 = 'f'.repeat(64);
+    b.files['dist/release-manifest.json'] = JSON.stringify(b.manifest);
+    expect(run('release-files', tree(b.files)).out).toMatch(/FAIL release-files: dist\/release-manifest\.json sbom hash does not match dist\/sbom\.cdx\.json/);
+    const c = await dist((f) => { f['dist/sbom.cdx.json'] = '{"bomFormat":"SPDX"}\n'; });
+    expect(run('release-files', tree(c.files)).out).toMatch(/FAIL release-files: dist\/sbom\.cdx\.json is not a CycloneDX bill of materials with components/);
+    const d = await dist((f) => { f['dist/sbom.cdx.json'] = 'not json'; });
+    expect(run('release-files', tree(d.files)).out).toMatch(/FAIL release-files: dist\/sbom\.cdx\.json is not a CycloneDX bill of materials with components/);
   });
 });
 

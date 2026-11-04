@@ -1,0 +1,81 @@
+// An in-memory Polkadex testnet for the e2e suite: a JSON-RPC responder built
+// on the committed spec 393 metadata fixture, so no test needs a live chain.
+// It only knows what the app's connection start-up needs (genesis, runtime
+// version, metadata, runtime-version subscription); every other method is
+// answered with a JSON-RPC error, which the app shows as "unavailable".
+// No Playwright import here: test/e2eSupport runs the real WsProvider and
+// ApiPromise against this same handler, so the fake is proved sufficient for
+// the connection even on a machine with no browser.
+import { readFileSync } from 'node:fs';
+import { bytesToHex, concatBytes, encodeCompact, hexToBytes } from '../../src/core/encoding/scale.ts';
+
+export interface ChainFixture {
+  genesisHash: string;
+  metadata: string;
+  metadataAtVersion: Record<string, string>;
+  specVersion: number;
+}
+
+export function loadFixture(root: string): ChainFixture {
+  const raw = JSON.parse(readFileSync(`${root}/test/fixtures/metadata-393.json`, 'utf8')) as ChainFixture;
+  return { genesisHash: raw.genesisHash, metadata: raw.metadata, metadataAtVersion: raw.metadataAtVersion, specVersion: raw.specVersion };
+}
+
+const RUNTIME = {
+  specName: 'node', implName: 'node', specVersion: 393, implVersion: 1,
+  authoringVersion: 1, transactionVersion: 3, stateVersion: 1,
+  apis: [['0x37e397fc7c91f5e4', 2], ['0x8a8047a53a8277ec', 1]],
+};
+const METHODS = ['chain_getBlockHash', 'state_getRuntimeVersion', 'system_chain', 'system_properties',
+  'rpc_methods', 'state_call', 'state_getMetadata', 'state_subscribeRuntimeVersion', 'state_unsubscribeRuntimeVersion',
+  'chain_getHeader', 'chain_getFinalizedHead', 'system_accountNextIndex', 'author_submitAndWatchExtrinsic', 'author_unwatchExtrinsic',
+  'state_subscribeStorage', 'state_unsubscribeStorage'];
+const HEADER = {
+  parentHash: `0x${'11'.repeat(32)}`, number: '0x64', stateRoot: `0x${'22'.repeat(32)}`,
+  extrinsicsRoot: `0x${'33'.repeat(32)}`, digest: { logs: [] },
+};
+export const WRONG_GENESIS = `0x${'99'.repeat(32)}`;
+
+export interface HandlerOptions {
+  /** Answer chain_getBlockHash(0) with another chain's genesis hash. */
+  wrongGenesis?: boolean;
+}
+
+/** One request text in, the messages to send back (responses and notifications) out. */
+export function createRpcHandler(fx: ChainFixture, opts: HandlerOptions = {}): (request: string) => string[] {
+  return (request) => {
+    const { id, method, params } = JSON.parse(request) as { id: number; method: string; params?: unknown[] };
+    const p = params ?? [];
+    const reply = (result: unknown) => JSON.stringify({ jsonrpc: '2.0', id, result });
+    const note = (name: string, subscription: string, result: unknown) => JSON.stringify({ jsonrpc: '2.0', method: name, params: { subscription, result } });
+    const error = (code: number, message: string) => JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } });
+    switch (method) {
+      case 'chain_getBlockHash': return [reply(p[0] === undefined || p[0] === 0 ? (opts.wrongGenesis ? WRONG_GENESIS : fx.genesisHash) : `0x${'55'.repeat(32)}`)];
+      case 'state_getRuntimeVersion': return [reply(RUNTIME)];
+      case 'system_chain': return [reply('Polkadex Testnet')];
+      case 'system_properties': return [reply({ ss58Format: 88, tokenDecimals: 12, tokenSymbol: 'PDEX' })];
+      case 'rpc_methods': return [reply({ methods: METHODS })];
+      case 'state_getMetadata': return [reply(fx.metadata)];
+      case 'state_call': {
+        if (p[0] === 'Metadata_metadata_versions') return [reply('0x0410000000')];
+        if (p[0] === 'Metadata_metadata_at_version') {
+          const md = hexToBytes(fx.metadataAtVersion['16']!);
+          return [reply(bytesToHex(concatBytes(Uint8Array.of(1), encodeCompact(md.length), md)))];
+        }
+        return [error(-32000, `e2e fake chain does not serve ${String(p[0])}`)];
+      }
+      case 'state_subscribeRuntimeVersion': return [reply('runtime'), note('state_runtimeVersion', 'runtime', RUNTIME)];
+      case 'state_unsubscribeRuntimeVersion': return [reply(true)];
+      case 'chain_getHeader': return [reply(HEADER)];
+      case 'chain_getFinalizedHead': return [reply(`0x${'44'.repeat(32)}`)];
+      case 'system_accountNextIndex': return [reply(0)];
+      case 'author_unwatchExtrinsic': return [reply(true)];
+      case 'state_subscribeStorage': {
+        const keys = (p[0] ?? []) as string[];
+        return [reply(`storage${id}`), note('state_storage', `storage${id}`, { block: `0x${'55'.repeat(32)}`, changes: keys.map((k) => [k, null]) })];
+      }
+      case 'state_unsubscribeStorage': return [reply(true)];
+      default: return [error(-32601, `e2e fake chain: method not found: ${method}`)];
+    }
+  };
+}
