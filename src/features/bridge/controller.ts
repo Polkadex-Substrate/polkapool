@@ -79,7 +79,7 @@ export interface MoveSnapshot {
   evmWallet: string | null;
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
-  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; /** Saved rows the parser rejected at start; they are not in `history` and a later save drops them from storage. */ historyRejected: number; saved: boolean;
   /** Values for the error line (the smallest amount, a limit); cleared whenever the error changes. */
   errorVars: Record<string, string> | null;
   workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean; route: RouteKind | null };
@@ -135,13 +135,13 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true,
+      review: null, busy: false, error: null, errorVars: null, record: null, history: [], historyRejected: 0, saved: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
     try {
       const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
       if (loaded.records.length || loaded.rejected) {
-        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+        this.s = { ...this.s, history: loaded.records, historyRejected: loaded.rejected, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.s.error = 'move.historyInvalid'; }
     try {

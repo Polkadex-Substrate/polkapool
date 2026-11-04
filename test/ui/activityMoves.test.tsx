@@ -212,3 +212,11 @@ test('N2: with no connection the page says it is connecting, not that move histo
   expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
   expect(screen.getByText(t('activity.movesConnecting'))).toBeTruthy();
 });
+
+test('N1 after the chunk failed: the failure line also stops claiming the export is complete while unreadable rows exist', async () => {
+  vi.spyOn(loaders, 'controller').mockImplementation(() => Promise.reject(new Error('Failed to fetch dynamically imported module')));
+  const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
+  expect(await screen.findByText(t('activity.movesLoadFailedPartial'))).toBeTruthy();
+  expect(screen.queryByText(t('activity.movesLoadFailed'))).toBeNull();
+  expect(screen.getByText(t('activity.movesLeftOut', { n: '2' }))).toBeTruthy();
+});

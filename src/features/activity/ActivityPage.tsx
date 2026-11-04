@@ -46,12 +46,18 @@ export function ActivityPage() {
   // from this browser, so the page never presents a partial history as complete (review H1).
   const movesPending = hasBridge && !svc?.move;
   const storage = svc?.factories.storage ?? null, net = svc?.net;
-  // How many saved moves Export would carry without the controller; null when they cannot be read
+  // What this browser holds: how many saved moves Export can carry without the controller and how many
+  // rows the parser rejects (left out of Export, review N1); null when the storage cannot be read
   // (Export then stays enabled so a click says why it stops instead of writing a file without them).
-  const storedCount = useMemo((): number | null => {
-    if (!movesPending) return 0;
-    try { return readStoredMoves(storage, net as Readonly<typeof svc.net>).records.length; } catch { return null; }
-  }, [movesPending, storage, net]);
+  const stored = useMemo((): { count: number; rejected: number } | null => {
+    if (!net) return { count: 0, rejected: 0 };
+    try { const r = readStoredMoves(storage, net); return { count: r.records.length, rejected: r.rejected }; } catch { return null; }
+  }, [storage, net, moves]);
+  const storedCount = movesPending ? (stored ? stored.count : null) : 0;
+  // The controller remembers how many rows it dropped at start: its first save writes the readable ones
+  // back over the store, so the count read here alone would fall to 0 (the rows are gone from storage).
+  const dropped = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().historyRejected ?? 0, () => 0);
+  const leftOut = Math.max(stored?.rejected ?? 0, dropped);
   const [message, setMessage] = useState<string | null>(null);
   const checked = useRef(new Set<string>());
 
@@ -93,7 +99,7 @@ export function ActivityPage() {
       try { movesText = encodeMoves(readStoredMoves(storage, svc.net).records); } catch { setMessage(t('activity.movesUnreadable')); return; }
     }
     try {
-      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(movesText) });
+      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(movesText), ...(leftOut > 0 ? { movesLeftOut: leftOut } : {}) });
       const blob = new Blob([text], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -101,6 +107,7 @@ export function ActivityPage() {
       a.download = `polkapool-activity-${svc.net.id}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      if (leftOut > 0) setMessage(t('activity.exportLeftOut', { n: String(leftOut) }));
     } catch {
       setMessage(t('activity.exportFailed'));
     }
@@ -138,7 +145,7 @@ export function ActivityPage() {
       <div className="card-head">
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0}>{t('activity.export')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0 && leftOut === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
             <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
@@ -148,8 +155,9 @@ export function ActivityPage() {
       <p className="muted small">{t('activity.localOnly')}</p>
       {svc.move && <MoveHistory svc={svc} c={svc.move} />}
       {movesPending && (svc.moveLoadFailed
-        ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button></div>
-        : <p className="muted small" role="status">{t('activity.movesLoading')}</p>)}
+        ? <div className="note note-warn"><p role="alert">{t(leftOut > 0 ? 'activity.movesLoadFailedPartial' : 'activity.movesLoadFailed')}</p><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button></div>
+        : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : leftOut > 0 ? 'activity.movesLoadingPartial' : 'activity.movesLoading')}</p>)}
+      {leftOut > 0 && <p className="note note-warn" role="alert">{t('activity.movesLeftOut', { n: String(leftOut) })}</p>}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}

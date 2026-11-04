@@ -495,7 +495,7 @@ export const COPY = Object.freeze({
   'activity.movesLoadingPartial': 'Loading move history. Export includes the readable moves saved in this browser, not the ones that could not be read.',
   'activity.movesLoadFailedPartial': 'Move history could not load. Check your connection and try again. Export includes the readable moves saved in this browser, not the ones that could not be read.',
   'activity.exportLeftOut': 'Export written without {n} saved moves the app could not read. The file records that count; the moves themselves are not in it.',
-  'activity.movesConnecting': 'Move history needs a connection to the Polkadex network. Export still includes the moves saved in this browser.',
+  'activity.movesConnecting': 'Move history needs a connection to the Polkadex network. It will load once connected.',
   'activity.imported': 'Added {added}. Skipped {skipped}.',
   'activity.swapLine': '{from} to {to}',
   'activity.plannedIn': 'Pay {pay}, receive at least {min}',

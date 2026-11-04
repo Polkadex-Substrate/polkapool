@@ -1128,3 +1128,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     on history that is already reviewed and merged into this branch; it is
     not rewritten. Every behaviour fix of this round is a red commit then a
     green one; L3 and these entries are documentation only.
+125. **Unreadable saved moves: Export says it left them out, it does not keep
+    them.** Review N1. Rows the move parser rejects (a newer build's row, a
+    damaged one) cannot be shown or restored by this build, so Export writes
+    the readable moves, adds `movesLeftOut: N` to the file, and the page shows
+    a warning with N before and after the click; the "Export already
+    includes" lines are replaced by "readable moves" lines while N is above 0.
+    Raw rows are not copied into the file: they could be anything a future
+    build wrote, and a backup that carries unvalidated rows is not one this
+    build can promise to import. The count comes from the controller's
+    `historyRejected` once it is loaded, because its first save writes only
+    the readable rows back over the store (an unreadable row is overwritten
+    at the next move save; that is unchanged and is why the count must be
+    kept). N2: with no connection the page says move history needs one,
+    instead of "Loading" for as long as it is open.
