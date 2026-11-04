@@ -43,9 +43,17 @@ curl -s https://{{HOST}}/release-manifest.json | grep filesDigest
 
 Recompute the digest from the published files: in `dist`, list every file
 except `release-manifest.json`, sort with `LC_ALL=C sort`, run `shasum -a 256`
-on each, and take the `shasum -a 256` of that output. It must equal the
-filesDigest above. The same build on a second machine (`scripts/release/repro-check.sh`,
-or a second person's build of the commit) must give the same value.
+on each; then, from the repository root, run `shasum -a 256` on
+`./worker/index.ts`, `./worker/notFound.ts` and `./wrangler.jsonc` in that
+order; take the `shasum -a 256` of all those lines together:
+
+```
+{ (cd dist && find . -type f ! -name release-manifest.json | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done); for f in worker/index.ts worker/notFound.ts wrangler.jsonc; do shasum -a 256 "./$f"; done; } | shasum -a 256
+```
+
+It must equal the filesDigest above. The same build on a second machine
+(`scripts/release/repro-check.sh`, or a second person's build of the commit)
+must give the same value.
 
 ## Known limits of this release
 

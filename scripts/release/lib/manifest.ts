@@ -3,11 +3,12 @@
 // dist/release-manifest.json by scripts/release/postbuild.mjs, shown on the
 // app's Status page, printed by deploy, and quoted in the release notes.
 //
-// filesDigest is defined so anyone can recompute it with stock tools:
+// The dist part of filesDigest can be recomputed with stock tools:
 //   cd dist
 //   find . -type f ! -name release-manifest.json | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done | shasum -a 256
-// that is: sha256 over the lines "<sha256 hex>  ./<path>\n", paths sorted
+// that is, for the dist part: sha256 over the lines "<sha256 hex>  ./<path>\n", paths sorted
 // bytewise, the manifest file itself left out (it cannot hash itself).
+// This alone is NOT filesDigest; the full definition follows.
 //
 // The not-found Worker (worker/index.ts, imported worker/notFound.ts, and
 // wrangler.jsonc, which names it as "main" and sets its compatibility flag)
