@@ -5,7 +5,9 @@ import type { SubmitHandle } from '../chain/submit.ts';
 import { submit } from '../chain/submit.ts';
 import { apiBlockSource, verifyByHash } from '../chain/verifyTx.ts';
 import { swapResult } from '../core/swap/review.ts';
-import { outcomeFromEvents, type EventRecordLike } from '../chain/events.ts';
+import { outcomeFromEvents, readSwapExecuted, type EventRecordLike } from '../chain/events.ts';
+import { buildSwapTx, type SwapPlan } from '../chain/swapTx.ts';
+import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { asciiHex, address } from './abi.ts';
 
 export interface Route {
@@ -16,6 +18,13 @@ export interface MovePlan {
   assetId: string; destination: { Evm: number }; recipient: string;
   amount: bigint; timeout: number; relayerFee: bigint; callData: null;
 }
+/** One approval: utility.batch_all([swap exact-in, hyperFungibleToken.send]) (PRD FR-R4). */
+export interface SellPlan { swap: SwapPlan; move: MovePlan }
+export interface SourceResult {
+  state: 'pending' | 'failed' | 'sent'; commitment?: string;
+  /** Sell batches only: the executed swap's amount out and the amount the move took. */
+  swapOut?: bigint; sentAmount?: bigint;
+}
 export interface BridgeChain {
   /** The live runtime exposes the send call and every fee setting a move needs (release 394). */
   ready(): boolean;
@@ -24,7 +33,11 @@ export interface BridgeChain {
   fee(plan: MovePlan, sender: string): Promise<bigint>;
   send(plan: MovePlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
   head(): Promise<number>;
-  source(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<{ state: 'pending' | 'failed' | 'sent'; commitment?: string }>;
+  /** `withSwap`: also read the sell batch's SwapExecuted and TokenSent amounts. */
+  source(hash: string, firstBlock: number, expectedCall: string, sender: string, withSwap?: boolean): Promise<SourceResult>;
+  describeSell?(plan: SellPlan): string;
+  sellFee?(plan: SellPlan, sender: string): Promise<bigint>;
+  sendSell?(plan: SellPlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
   localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>;
   delivered(commitment: string): Promise<boolean>;
 }
@@ -33,6 +46,22 @@ export function tokenSent(events: readonly EventRecordLike[]): string | null {
   if (found.length !== 1) return null;
   const value = String(found[0]!.event.data[4]);
   return /^0x[0-9a-fA-F]{64}$/.test(value) ? value.toLowerCase() : null;
+}
+/**
+ * The sell batch's own events: exactly one SwapExecuted by and to the sender
+ * ending in the configured USDT, and exactly one TokenSent. Each figure is
+ * reported only when it is unambiguous; a missing one leaves the leftover unknown.
+ */
+export function sellFacts(events: readonly EventRecordLike[], sender: string, net: Readonly<PolkadexNetworkConfig>): { swapOut?: bigint; sentAmount?: bigint } {
+  const out: { swapOut?: bigint; sentAmount?: bigint } = {};
+  const swaps = events.filter((r) => r.event.section === 'assetConversion' && r.event.method === 'SwapExecuted');
+  if (swaps.length === 1 && String(swaps[0]!.event.data[0]) === sender && String(swaps[0]!.event.data[1]) === sender) {
+    const executed = readSwapExecuted(swaps);
+    if (executed && JSON.stringify(executed.pathLast) === JSON.stringify(net.assets.USDT?.kind)) out.swapOut = executed.amountOut;
+  }
+  const sent = events.filter((r) => r.event.section === 'hyperFungibleToken' && r.event.method === 'TokenSent');
+  if (sent.length === 1) { try { out.sentAmount = BigInt(String(sent[0]!.event.data[2])); } catch { /* unreadable: unknown */ } }
+  return out;
 }
 const required = (v: any): any => {
   if (!v || v.isNone === true || v.isSome !== true) throw new Error('move.notRegistered');
@@ -44,6 +73,18 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
   const api = (): any => {
     if (!config || client.state() !== 'connected') throw new Error('move.offline');
     return client.api();
+  };
+  const sellTx = (a: any, p: SellPlan): any => a.tx.utility.batchAll([buildSwapTx(a, p.swap), a.tx.hyperFungibleToken.send(p.move)]);
+  const submitReviewed = (a: any, tx: any, reviewed: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle => {
+    if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
+    return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+      ...(h.beforeWallet ? { beforeWallet: h.beforeWallet } : {}),
+      ...(h.onWalletRequest ? { onWalletRequest: h.onWalletRequest } : {}),
+      currentHead: async () => Number((await a.rpc.chain.getHeader()).number.toString()),
+      subscribeHeads: async (cb) => a.rpc.chain.subscribeNewHeads((head: any) => cb(Number(head.number.toString()))),
+      ...(h.onTxHash ? { onTxHash: h.onTxHash } : {}), ...(h.onSentBlock ? { onSentBlock: h.onSentBlock } : {}),
+      ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
+    });
   };
   return {
     ready() {
@@ -90,18 +131,10 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     },
     describe: (p) => String(api().tx.hyperFungibleToken.send(p).method.toHex()),
     async fee(p, sender) { return BigInt((await api().tx.hyperFungibleToken.send(p).paymentInfo(sender)).partialFee.toString()); },
-    send(p, reviewed, account, h) {
-      const a = api(), tx = a.tx.hyperFungibleToken.send(p);
-      if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
-      return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
-        ...(h.beforeWallet ? { beforeWallet: h.beforeWallet } : {}),
-        ...(h.onWalletRequest ? { onWalletRequest: h.onWalletRequest } : {}),
-        currentHead: async () => Number((await a.rpc.chain.getHeader()).number.toString()),
-        subscribeHeads: async (cb) => a.rpc.chain.subscribeNewHeads((head: any) => cb(Number(head.number.toString()))),
-        ...(h.onTxHash ? { onTxHash: h.onTxHash } : {}), ...(h.onSentBlock ? { onSentBlock: h.onSentBlock } : {}),
-        ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
-      });
-    },
+    send(p, reviewed, account, h) { const a = api(); return submitReviewed(a, a.tx.hyperFungibleToken.send(p), reviewed, account, h); },
+    describeSell: (p) => String(sellTx(api(), p).method.toHex()),
+    async sellFee(p, sender) { return BigInt((await sellTx(api(), p).paymentInfo(sender)).partialFee.toString()); },
+    sendSell(p, reviewed, account, h) { const a = api(); return submitReviewed(a, sellTx(a, p), reviewed, account, h); },
     async head() { return Number((await api().rpc.chain.getHeader()).number.toString()); },
     async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
       const a = api(), src = apiBlockSource(a);
@@ -119,7 +152,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       if (result.kind !== 'amounts' || result.received <= 0n) throw new Error('move.changed');
       return { state: 'complete', received: result.received };
     },
-    async source(hash, firstBlock, expectedCall, sender) {
+    async source(hash, firstBlock, expectedCall, sender, withSwap = false) {
       const a = api(), src = apiBlockSource(a), final = await src.finalizedNumber();
       let complete = true;
       // Source success is settled only at a finalized block, including on reload.
@@ -134,7 +167,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         const outcome = outcomeFromEvents(events, a.registry).outcome;
         if (outcome.ok === false) return { state: 'failed' };
         const commitment = tokenSent(events);
-        if (outcome.ok === true && commitment) return { state: 'sent', commitment };
+        if (outcome.ok === true && commitment) return { state: 'sent', commitment, ...(withSwap ? sellFacts(events, sender, net) : {}) };
         return { state: 'pending' };
       }
       return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'failed' : 'pending' };

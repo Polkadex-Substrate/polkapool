@@ -32,7 +32,7 @@ export function SwapPage() {
         <button className="btn btn-secondary" aria-pressed={across} disabled={!capable} aria-describedby={upgrade ? noteId : undefined} onClick={() => setAcross(true)}>{t('move.across')}</button>
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
-      {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} /> : <SwapContent svc={svc} />}
+      {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} onLocal={() => setAcross(false)} /> : <SwapContent svc={svc} />}
       <TradeSupport kind="swap" />
     </div>
   );

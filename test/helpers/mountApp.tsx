@@ -42,6 +42,7 @@ export function mountApp(o: MountOptions = {}) {
   vi.spyOn(EvmBridge.prototype, 'quote').mockResolvedValue({ token: CONTRACT, tokenFee: 100000n, value: 0n, allowance: 1000000000n, balance: 1000000000n,
     nativeBalance: 1000000000n, gasFee: 1000n, approvalGasFee: 0n, approval: null, send: { from: ETH, to: CONTRACT, value: '0x0', data: '0xaabb' } });
   const sent = vi.spyOn(EvmBridge.prototype, 'sent').mockResolvedValue(null);
+  const evmDelivered = vi.spyOn(EvmBridge.prototype, 'delivered').mockResolvedValue(false);
   const send = vi.spyOn(EvmBridge.prototype, 'send').mockResolvedValue(TX_HASH);
   const win: Record<string, unknown> = {
     ethereum: { request: async ({ method }: { method: string }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH] },
@@ -54,7 +55,7 @@ export function mountApp(o: MountOptions = {}) {
   const index = routes[0]!.children![0]!; index.element = <><Capture />{index.element}</>;
   const router = createMemoryRouter(routes, { initialEntries: ['/'] });
   render(<RouterProvider router={router} />);
-  return { f, timers, storage, chain, router, sent, send, services: () => svc };
+  return { f, timers, storage, chain, router, sent, send, evmDelivered, services: () => svc };
 }
 
 export async function settle(m: ReturnType<typeof mountApp>): Promise<void> {

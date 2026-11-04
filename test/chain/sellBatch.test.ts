@@ -26,7 +26,8 @@ function decorated() {
 describe('one-approval sell batch (FR-R4)', () => {
   test('encodes utility.batch_all of the exact-in swap then the move, with the runtime metadata', () => {
     const { registry, d } = decorated();
-    const api: any = { tx: d.tx };
+    // Decorated calls stand in for api.tx; the outer call is wrapped like a submittable.
+    const api: any = { tx: { assetConversion: d.tx.assetConversion, hyperFungibleToken: d.tx.hyperFungibleToken, utility: { batchAll: (calls: unknown[]) => ({ method: d.tx.utility!.batchAll!(calls) }) } } };
     const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
     const bytes = chain.describeSell!({ ...plan, swap: { ...swap, sendTo: '5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM' } });
     const call = registry.createType('Call', bytes);

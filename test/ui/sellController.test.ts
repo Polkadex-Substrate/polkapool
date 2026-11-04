@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { MoveController } from '../../src/features/bridge/controller.ts';
 import { getAmountOut } from '../../src/core/amm/formula.ts';
 import { minReceived } from '../../src/core/amm/protection.ts';
-import { P, R_PDEX, R_USDT, headAt } from '../helpers/fakeSession.ts';
+import { P, R_PDEX, R_USDT, flush, headAt } from '../helpers/fakeSession.ts';
 import { ALICE, BOB, COMMITMENT, ETH, TX, market, moveSetup } from '../helpers/moveSetup.ts';
 import { parseMoves, encodeMoves } from '../../src/features/bridge/history.ts';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -131,7 +131,7 @@ describe('sell approval and tracking (FR-R4)', () => {
   });
   test('reload mid-batch: the saved record resumes tracking and recomputes the leftover from the chain', async () => {
     const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm(); f.sellHandlers().onTxHash!(TX); f.c.stop();
-    const g = moveSetup({ sell: true, storage: f.storage });
+    const g = moveSetup({ sell: true, storage: f.storage }); await flush();
     expect(g.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX, sell: { minOut: min10.toString(), actualOut: null } });
     vi.mocked(g.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, swapOut: q10, sentAmount: send10 });
     await g.c.poll(); expect(g.c.getSnapshot().record?.sell?.leftover).toBe((q10 - send10 - 100n).toString());

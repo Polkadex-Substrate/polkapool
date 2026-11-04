@@ -8,7 +8,14 @@ import { capVerdict } from '../../core/bridge/caps.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
-import type { MovePlan, Route } from '../../bridge/polkadex.ts';
+import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
+import type { Head, SendHandlers } from '../../chain/swapSession.ts';
+import type { CrossCheckRun } from '../../chain/crossCheck.ts';
+import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
+import { planSell, sellLeftover } from '../../core/bridge/sell.ts';
+import { minReceived } from '../../core/amm/protection.ts';
+import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quotes/integrity.ts';
+import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
 import { encodeMoves, parseMoves } from './history.ts';
@@ -29,12 +36,32 @@ export interface MoveReview {
   cap: bigint | null;
   /** The delivery window that goes into the call; after it the transfer expires. */
   timeoutSeconds: number;
+  /** Set when this is the one-approval sell (FR-R4): the swap half of the batch and what stays behind. */
+  sell?: SellReview;
+}
+export interface SellReview {
+  /** PDEX sold (exact in). */
+  amountIn: bigint;
+  quoteOut: bigint;
+  minOut: bigint;
+  /** USDT that stays on Polkadex at the quoted price. */
+  leftover: bigint;
+  impactBps: number;
+  protectionBps: number;
+  swap: SwapPlan;
+}
+/** What a sell record keeps: the reviewed figures, and the executed ones once read from the finalized events. */
+export interface SellFacts {
+  amountIn: string; minOut: string; quoteOut: string; tokenFee: string;
+  actualOut: string | null; leftover: string | null;
 }
 export interface MoveRecord {
   id: string; network: string; form: MoveForm; sender: string; recipient: string;
   amount: string; received: string; route: Route; created: number; firstBlock: number;
   hash: string | null; commitment: string | null; evmTx: EvmTransaction | null; callHex: string;
   approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed';
+  /** One-approval sell records only (FR-R4). */
+  sell?: SellFacts | null;
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
@@ -55,6 +82,13 @@ export interface MoveDeps {
   refreshStatus?(direction: Direction): Promise<boolean>;
   routeAllowed(direction: Direction): boolean;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
+}
+/** The leftover from the executed amounts; unknown (null) when the events do not match what was reviewed. */
+function settleSell(r: MoveRecord, result: SourceResult): SellFacts {
+  const sell = r.sell!;
+  if (result.swapOut === undefined || result.sentAmount !== BigInt(r.amount)) return { ...sell, actualOut: null, leftover: null };
+  const left = sellLeftover(result.swapOut, result.sentAmount, BigInt(sell.tokenFee));
+  return { ...sell, actualOut: result.swapOut.toString(), leftover: left === null ? null : left.toString() };
 }
 /** A refusal whose copy needs a value (the smallest amount, a limit). */
 export class MoveError extends Error {
@@ -79,6 +113,8 @@ export class MoveController {
   private offRuntime: (() => void) | null = null;
   private connecting = false;
   private s: MoveSnapshot;
+  /** What the swap screen knows: the head, the price protection and the cross-check (read for the sell). */
+  private market: { head: Head | null; protectionBps: number | null; crossCheck: CrossCheckRun | null } = { head: null, protectionBps: null, crossCheck: null };
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
@@ -113,6 +149,7 @@ export class MoveController {
     } catch { this.update({ saved: false }); }
   }
   observeSwap(swap: SwapSnapshot): void {
+    this.market = { head: swap.head ?? null, protectionBps: swap.protectionError === null && Number.isInteger(swap.protectionBps) ? swap.protectionBps : null, crossCheck: swap.crossCheck ?? null };
     const tx = swap.tx, old = this.s.checkpoint;
     const incoming = this.s.workspace.stage === 'localIn';
     if (!tx || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
@@ -186,6 +223,22 @@ export class MoveController {
     if (this.s.checkpoint) this.saveJourney();
   }
   pending(): boolean { return !!this.s.record && !['approved', 'failed', 'delivered'].includes(this.s.record.state); }
+  /**
+   * The one-approval sell (FR-R4) is offered only behind its flag, the sell
+   * route flag, the batch and move calls in the live runtime, the move fee
+   * settings (release 394) and the batch adapter. Otherwise the staged
+   * two-approval path is used.
+   */
+  sellAsOneApproval(): boolean {
+    const d = this.d, caps = d.session.capabilities(), chain = d.session.bridge;
+    return d.net.features.sellAsOneApproval && d.net.features.routeSell && caps.batchAll.ok && caps.hftSend.ok
+      && !!chain?.ready() && !!chain.sendSell && !!chain.describeSell && !!chain.sellFee;
+  }
+  /** "Swap first" towards USDT out of Polkadex, with the one approval available. */
+  sellMode(): boolean {
+    const f = this.s.form;
+    return this.s.workspace.swapFirst && f.direction === 'out' && f.asset === 'USDT' && this.sellAsOneApproval();
+  }
   allowsRoute(direction: Direction): boolean { return this.d.routeAllowed(direction); }
   async checkRoute(asset: AssetKey, combined = false): Promise<Route> {
     if (!this.d.allowed('out') || (combined && !this.allowsRoute('out')) || !this.d.session.bridge) throw new Error('move.paused');
@@ -274,8 +327,16 @@ export class MoveController {
     this.offWallet?.(); this.offWallet = null; this.provider = null; this.version++;
     this.update({ evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error });
   }
-  private async prepare(): Promise<MoveReview> {
+  private async listed(asset: AssetKey, token: string, who: string, key: string): Promise<'clear' | 'notChecked'> {
+    const supported = this.d.net.bridge!.blockListCheck[asset];
+    const answer = await this.d.evm.blockList(token, who, supported);
+    if (answer === 'listed') throw new Error(key);
+    if (supported && answer !== 'clear') throw new Error('move.blockListUnavailable');
+    return answer;
+  }
+  private async prepare(pin?: MoveReview): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge, form = { ...this.s.form }, account = this.account, evmAccount = this.s.evmAccount;
+    const sell = this.sellMode();
     if (!chain || !d.net.bridge || d.session.state() !== 'connected') throw new Error('move.offline');
     if (!chain.ready()) throw new Error('move.upgradeRequired');
     if (!d.allowed(form.direction)) throw new Error('move.paused');
@@ -288,6 +349,7 @@ export class MoveController {
     let recipient: string;
     try { recipient = form.direction === 'in' ? account.address : address(form.recipient || evmAccount || ''); }
     catch { throw new Error('move.invalid'); }
+    if (sell) return this.prepareSell(form, route, account, recipient, pin?.sell ? pin : undefined);
     const sourceDecimals = form.direction === 'in' ? route.evmDecimals : route.localDecimals;
     const destDecimals = form.direction === 'in' ? route.localDecimals : route.evmDecimals;
     const parsed = parseAmount(form.text, sourceDecimals);
@@ -306,14 +368,7 @@ export class MoveController {
     if (capVerdict(form.direction === 'in' ? received : amount, cap) === 'over') {
       throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbol}` });
     }
-    const listCheck = d.net.bridge.blockListCheck[form.asset];
-    let blockList: MoveReview['blockList'] = 'notChecked';
-    const checkList = async (token: string, who: string, listed: string): Promise<void> => {
-      const answer = await d.evm.blockList(token, who, listCheck);
-      if (answer === 'listed') throw new Error(listed);
-      if (listCheck && answer !== 'clear') throw new Error('move.blockListUnavailable');
-      blockList = answer;
-    };
+    let blockList: MoveReview['blockList'];
     let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
     if (form.direction === 'in') {
       const receiving = await d.session.balances(account.address);
@@ -324,7 +379,7 @@ export class MoveController {
       const to = `0x${Array.from(decoded.publicKey, (b) => b.toString(16).padStart(2, '0')).join('')}`;
       evm = await d.evm.quote(route, sender, to, parsed.value);
       // The issuer refuses transfers from a listed sender: say so before any token permission.
-      await checkList(evm.token, sender, 'move.senderListed');
+      blockList = await this.listed(form.asset, evm.token, sender, 'move.senderListed');
       tokenFee = evm.tokenFee; networkFee = evm.approval ? evm.approvalGasFee : evm.gasFee; deliveryFee = evm.value;
       const budget = bridgeBudget(parsed.value, tokenFee, deliveryFee, networkFee, false);
       if (evm.balance < budget.token || evm.nativeBalance < budget.native) throw new Error('move.balance');
@@ -332,8 +387,8 @@ export class MoveController {
     } else {
       const token = await d.evm.checkRoute(route);
       // A listed bridge contract could never pay out; a listed recipient could never receive.
-      await checkList(token, route.contract, 'move.contractListed');
-      await checkList(token, recipient, 'move.recipientListed');
+      await this.listed(form.asset, token, route.contract, 'move.contractListed');
+      blockList = await this.listed(form.asset, token, recipient, 'move.recipientListed');
       tokenFee = account.address === route.collector ? 0n : route.tokenFee;
       deliveryFee = d.net.bridge.relayerFee;
       plan = { assetId: route.assetId, destination: { Evm: d.net.bridge.chainId }, recipient,
@@ -346,6 +401,56 @@ export class MoveController {
     }
     return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(),
       timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap };
+  }
+  /**
+   * The one-approval sell (FR-R4): a fresh exact-in quote at the swap screen's
+   * head with its price checks, then utility.batch_all(swap, move of the
+   * protected minimum less the move fee, rounded down per FR-B10). With `pin`
+   * (the open review, at approval time) the reviewed amounts are kept when
+   * the fresh minimum is at least the reviewed one, so the same call is
+   * approved; a worse price produces new figures and a new review.
+   */
+  private async prepareSell(form: MoveForm, route: Route, account: SwapAccount, recipient: string, pin?: MoveReview): Promise<MoveReview> {
+    const d = this.d, chain = d.session.bridge!, bridge = d.net.bridge!, usdt = d.net.assets.USDT!;
+    if (!d.routeAllowed('out')) throw new Error('move.paused');
+    const parsed = parseAmount(form.text, d.net.assets.PDEX.decimals);
+    if (!parsed.ok) throw new Error('move.amountInvalid');
+    const m = this.market, bps = m.protectionBps;
+    if (!m.head || bps === null || !m.crossCheck) throw new Error('move.priceCheck');
+    const q = await d.session.quote({ kind: 'exactIn', from: d.net.assets.PDEX.kind, to: usdt.kind, amount: parsed.value }, m.head);
+    if (typeof q !== 'object' || q.consistency !== 'match') throw new Error('move.priceCheck');
+    const ref = m.crossCheck.reference;
+    const verdict = integrityVerdict({ consistency: q.consistency, crossCheck: m.crossCheck.result,
+      deviationBps: quoteDeviationBps(toPoolOrder(true, q.reserveIn, q.reserveOut), ref?.reserves ?? null),
+      storedDeviationBps: null, referenceAgeBlocks: ref ? q.at.number - ref.number : null }, d.net.limits);
+    // A sell has no deviation step of its own: anything the swap screen would question is refused here.
+    if (verdict.block || verdict.review) throw new Error('move.priceCheck');
+    const singleCap = d.net.limits.singleSourceSwapCapUsdt;
+    if (verdict.singleSource && singleCap !== null && q.amountOut > singleCap) throw new Error('move.priceCheck');
+    const tokenFee = account.address === route.collector ? 0n : route.tokenFee;
+    const keep = pin?.sell && pin.sell.amountIn === parsed.value && pin.sell.protectionBps === bps && pin.tokenFee === tokenFee
+      && minReceived(q.amountOut, bps) >= pin.sell.minOut ? pin : null;
+    let amounts: { minOut: bigint; send: bigint; arrives: bigint; leftover: bigint };
+    try { amounts = keep ? { minOut: keep.sell!.minOut, send: keep.amount, arrives: keep.received, leftover: keep.sell!.leftover } : planSell(q.amountOut, bps, tokenFee, route.localDecimals, route.evmDecimals); }
+    catch { throw new Error('move.sellTooSmall'); }
+    if (impactLevel(q.impactBps, d.net.limits) !== 'none') throw new Error('move.sellImpact');
+    const cap = bridge.advisoryCaps.out.USDT;
+    if (capVerdict(amounts.send, cap) === 'over') throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbolOf(d.net, 'USDT')}` });
+    const token = await d.evm.checkRoute(route);
+    await this.listed('USDT', token, route.contract, 'move.contractListed');
+    const blockList = await this.listed('USDT', token, recipient, 'move.recipientListed');
+    const quoteOut = keep ? keep.sell!.quoteOut : q.amountOut, impactBps = keep ? keep.sell!.impactBps : q.impactBps;
+    const swap: SwapPlan = { ...planSwap(q, { protectionBps: bps, sendTo: account.address, keepAlive: true }, d.net.limits), amountOutMin: amounts.minOut, amountOut: quoteOut };
+    const deliveryFee = bridge.relayerFee;
+    const plan: MovePlan = { assetId: route.assetId, destination: { Evm: bridge.chainId }, recipient, amount: amounts.send, timeout: bridge.timeoutSeconds, relayerFee: deliveryFee, callData: null };
+    const networkFee = await chain.sellFee!({ swap, move: plan }, account.address), callHex = chain.describeSell!({ swap, move: plan });
+    const balances = await d.session.balances(account.address);
+    if (['Frozen', 'Blocked'].includes(balances.usdt.status)) throw new Error('move.receivingBalance');
+    // PDEX: the amount sold, the delivery fee and the buffered network fee, keeping the wallet minimum.
+    if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < bridgeBudget(parsed.value, 0n, deliveryFee, networkFee, true).native) throw new Error('move.balance');
+    return { form, route, sender: account.address, recipient, amount: amounts.send, received: amounts.arrives, tokenFee, networkFee, deliveryFee, callHex, plan, evm: null,
+      created: d.now(), timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
+      sell: { amountIn: parsed.value, quoteOut, minOut: amounts.minOut, leftover: amounts.leftover, impactBps, protectionBps: bps, swap } };
   }
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;
@@ -366,7 +471,7 @@ export class MoveController {
     if (!review || this.s.busy || this.pending()) return;
     const version = this.version; this.update({ busy: true, error: null });
     try {
-      const fresh = await this.prepare();
+      const fresh = await this.prepare(review);
       if (this.d.refreshStatus && !await this.d.refreshStatus(fresh.form.direction).catch(() => false)) throw new Error('move.paused');
       if (version !== this.version || this.stopped) return;
       if (fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n) {
@@ -379,7 +484,9 @@ export class MoveController {
       const r: MoveRecord = { id: this.d.randomId(), network: this.d.net.genesisHash!, form: fresh.form, sender: fresh.sender, recipient: fresh.recipient,
         amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
-        approval: !!fresh.evm?.approval, state: 'unknown' };
+        approval: !!fresh.evm?.approval, state: 'unknown',
+        sell: fresh.sell ? { amountIn: fresh.sell.amountIn.toString(), minOut: fresh.sell.minOut.toString(), quoteOut: fresh.sell.quoteOut.toString(),
+          tokenFee: fresh.tokenFee.toString(), actualOut: null, leftover: null } : null };
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
       const beforeWallet = () => {
         if (this.stopped || version !== this.version) throw new Error('move.cancelled');
@@ -391,7 +498,7 @@ export class MoveController {
       } else {
         let walletRequested = false;
         try {
-          this.d.session.bridge!.send(fresh.plan!, fresh.callHex, this.account!, {
+          const handlers: SendHandlers = {
             beforeWallet,
             onWalletRequest: () => { walletRequested = true; },
             onSentBlock: (firstBlock) => { if (this.s.record?.id === r.id) this.record({ ...this.s.record, firstBlock }); },
@@ -403,7 +510,9 @@ export class MoveController {
                 this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : 'move.failed' });
               }
             },
-          });
+          };
+          if (fresh.sell) this.d.session.bridge!.sendSell!({ swap: fresh.sell.swap, move: fresh.plan! }, fresh.callHex, this.account!, handlers);
+          else this.d.session.bridge!.send(fresh.plan!, fresh.callHex, this.account!, handlers);
         } catch (e) {
           if (!walletRequested) throw new SubmissionNotStarted(e);
           throw e;
@@ -433,8 +542,8 @@ export class MoveController {
               if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
             }
           } else {
-            const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender);
-            if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; }
+            const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
+            if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
             else if (result.state === 'failed') next.state = 'failed';
           }
         }

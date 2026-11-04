@@ -7,6 +7,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { getAmountOut } from '../../src/core/amm/formula.ts';
 import { minReceived } from '../../src/core/amm/protection.ts';
 import { toDecimalString } from '../../src/core/amounts/format.ts';
+import { percentText } from '../../src/features/swap/format.ts';
 import { COMMITMENT, ETH } from '../helpers/moveSetup.ts';
 import { P, R_PDEX, R_USDT, TX_HASH, flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
@@ -40,7 +41,7 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   expect(within(dialog).getByText('10 PDEX')).toBeTruthy();
   expect(within(dialog).getByText(`${toDecimalString(send, 6)} tUSDT`, { selector: 'dd' })).toBeTruthy();
   expect(within(dialog).getByText(t('move.sell.note'))).toBeTruthy();
-  expect(within(dialog).getByText('0.5%')).toBeTruthy();
+  expect(within(dialog).getByText(percentText(50))).toBeTruthy();
   await user.click(within(dialog).getByRole('button', { name: t('move.sell.confirm') }));
   await act(async () => { await flush(); });
   expect(chain.sendSell).toHaveBeenCalledOnce(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
@@ -65,7 +66,7 @@ test('the leftover from the events offers "Move it too" (after delivery) and "Sw
   const moveToo = screen.getByRole('button', { name: t('move.sell.moveToo') }) as HTMLButtonElement;
   expect(moveToo.disabled).toBe(true); expect(screen.getByText(t('move.sell.moveTooLater'))).toBeTruthy();
   vi.mocked(m.chain.delivered).mockResolvedValue(true);
-  const evm = await import('../../src/bridge/evm.ts'); vi.spyOn(evm.EvmBridge.prototype, 'delivered').mockResolvedValue(true);
+  m.evmDelivered.mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.sell.moveToo') }));
   expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe(toDecimalString(leftover - 100000n - 1n, 6));
@@ -88,4 +89,23 @@ test('an unknown leftover says to check the wallet instead of showing a number',
   expect(screen.queryByRole('button', { name: t('move.sell.moveToo') })).toBeNull();
   await act(async () => { await m.router.navigate('/activity'); });
   expect(screen.getByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
+});
+
+test('"Swap it back" refuses when nothing is spendable or another swap is still open', async () => {
+  const chain = sellChain(), m = mountApp({ net: sellNet, chain }), user = userEvent.setup(); await settle(m);
+  await openSell(user);
+  await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.sell.confirm') }));
+  vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, swapOut: quote + 2_000_000n, sentAmount: send });
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  const swap = m.services().swap!;
+  m.f.setBalances({ native: { free: 1000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'Frozen' } });
+  await act(async () => { m.f.emitHead(11); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.sell.swapBack') }));
+  expect(screen.getByText(t('move.smallProceeds'))).toBeTruthy();
+  m.f.setBalances({ native: { free: 1000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' } });
+  await act(async () => { m.f.emitHead(12); await flush(); swap.setText('10'); m.timers.runAll(); await flush(); swap.openReview(); await swap.confirm(); });
+  await user.click(screen.getByRole('button', { name: t('move.sell.swapBack') }));
+  expect(screen.getByText(t('move.swapPending'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('move.across') }).getAttribute('aria-pressed')).toBe('true');
 });
