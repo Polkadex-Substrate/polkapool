@@ -16,7 +16,7 @@ describe('M8 documents', () => {
       for (const m of text.matchAll(/scripts\/(?:release|guards)\/[A-Za-z0-9._-]+\.(?:sh|mjs|mts|conf)/g)) {
         expect(existsSync(join(REPO, m[0])), `${doc} names ${m[0]}`).toBe(true);
       }
-      for (const m of text.matchAll(/npm run ([a-z:]+)/g)) {
+      for (const m of text.matchAll(/npm run ([a-z0-9:]+)/g)) {
         expect(pkg.scripts[m[1]!], `${doc} says npm run ${m[1]}`).toBeDefined();
       }
     }
