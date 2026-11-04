@@ -487,6 +487,23 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(header.getByRole('status').textContent).toBe('Connected');
   });
 
+  test('the network indicator accessible name contains its visible text and keeps the spoken detail (WCAG 2.5.3, axe label-content-name-mismatch)', async () => {
+    const m = mount();
+    await settle();
+    const header = within(screen.getByRole('banner'));
+    const squash = (x: string) => x.replace(/\s+/g, ' ').trim().toLowerCase();
+    for (const [state, word] of [['connected', 'Connected'], ['offline', 'Offline'], ['wrong-network', 'Wrong network']] as const) {
+      await act(async () => { m.f.setState(state); await flush(); });
+      const link = header.getByRole('link', { name: /View connection details/ });
+      const visible = squash(link.textContent ?? '');
+      expect(visible).toBe(squash(`${t('network.testnet.badge')} ${word}`));
+      const name = squash(link.getAttribute('aria-label') ?? '');
+      expect(name.startsWith(visible)).toBe(true);
+      expect(name).toContain(squash(TESTNET.label));
+      expect(name).toContain('view connection details');
+    }
+  });
+
   test('the testnet notice can be dismissed; the network indicator stays', async () => {
     const user = userEvent.setup();
     mount();

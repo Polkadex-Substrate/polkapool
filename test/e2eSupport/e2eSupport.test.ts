@@ -62,9 +62,37 @@ describe('the fake chain, driven by the real connection code', () => {
     mode = { wrongGenesis: false };
   });
 
+  test('state_queryStorageAt answers one change set holding every asked key, from the same storage the subscription serves', () => {
+    const h = createRpcHandler(FIX);
+    const at = `0x${'66'.repeat(32)}`;
+    const keys = ['0xab', '0xcd'];
+    const [out, ...rest] = h(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'state_queryStorageAt', params: [keys, at] }));
+    expect(rest).toEqual([]);
+    expect(JSON.parse(out!)).toEqual({ jsonrpc: '2.0', id: 11, result: [{ block: at, changes: [['0xab', null], ['0xcd', null]] }] });
+    const [head] = h(JSON.stringify({ jsonrpc: '2.0', id: 12, method: 'state_queryStorageAt', params: [keys] }));
+    expect(JSON.parse(head!).result).toEqual([{ block: `0x${'55'.repeat(32)}`, changes: [['0xab', null], ['0xcd', null]] }]);
+    const [none] = h(JSON.stringify({ jsonrpc: '2.0', id: 13, method: 'state_queryStorageAt', params: [] }));
+    expect(JSON.parse(none!).result).toEqual([{ block: `0x${'55'.repeat(32)}`, changes: [] }]);
+    const [list] = h(JSON.stringify({ jsonrpc: '2.0', id: 14, method: 'rpc_methods', params: [] }));
+    expect(JSON.parse(list!).result.methods).toContain('state_queryStorageAt');
+  });
+
+  test('a plain storage read through the real client (which batches into state_queryStorageAt) succeeds with no RPC error', async () => {
+    mode = { wrongGenesis: false };
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ')); });
+    const { connectPolkadex, browserDeps } = await import('../../src/chain/client.ts');
+    const client = await connectPolkadex(TESTNET, browserDeps());
+    try {
+      const n = await client.api().query.system.number();
+      expect(n.toNumber()).toBe(0);
+      expect(errors.filter((e) => e.includes('RPC-CORE'))).toEqual([]);
+    } finally { await client.close(); spy.mockRestore(); }
+  });
+
   test('every method it does not serve is a JSON-RPC error, never silence', () => {
     const h = createRpcHandler(FIX);
-    for (const method of ['state_getStorage', 'state_queryStorageAt', 'chain_getBlock']) {
+    for (const method of ['state_getStorage', 'chain_getBlock']) {
       const [out] = h(JSON.stringify({ jsonrpc: '2.0', id: 7, method, params: [] }));
       expect(JSON.parse(out!)).toMatchObject({ id: 7, error: { code: -32601 } });
     }
