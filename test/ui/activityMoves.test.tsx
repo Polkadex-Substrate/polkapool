@@ -112,14 +112,14 @@ test('without the controller, saved moves that cannot be read stop Export with a
 });
 
 test('readStoredMoves reads what the controller reads at start: the current key, else the older single record, through the same parser', () => {
-  expect(readStoredMoves(null, TESTNET)).toEqual({ records: [], rejected: 0 });
-  expect(readStoredMoves(memoryStorage(), TESTNET)).toEqual({ records: [], rejected: 0 });
+  expect(readStoredMoves(null, TESTNET)).toEqual({ records: [], rejected: 0, unreadable: [] });
+  expect(readStoredMoves(memoryStorage(), TESTNET)).toEqual({ records: [], rejected: 0, unreadable: [] });
   const legacy = memoryStorage(); legacy.setItem('polkapool:v1:polkadex-testnet:move', JSON.stringify(savedMove));
   expect(readStoredMoves(legacy, TESTNET)).toMatchObject({ rejected: 0, records: [{ id: 'record1' }] });
   const both = storageWithMove(); both.setItem('polkapool:v1:polkadex-testnet:move', JSON.stringify({ ...savedMove, id: 'old' }));
   expect(readStoredMoves(both, TESTNET).records.map((r) => r.id)).toEqual(['record1']);
   const bad = memoryStorage(); bad.setItem(MOVES, JSON.stringify([savedMove, { id: 'x' }]));
-  expect(readStoredMoves(bad, TESTNET)).toMatchObject({ rejected: 1, records: [{ id: 'record1' }] });
+  expect(readStoredMoves(bad, TESTNET)).toMatchObject({ rejected: 1, records: [{ id: 'record1' }], unreadable: [{ key: MOVES, raw: '{"id":"x"}', reason: 'invalid' }] });
   expect(() => readStoredMoves({ getItem: () => { throw new Error('denied'); } }, TESTNET)).toThrow('denied');
 });
 
@@ -155,28 +155,28 @@ test('a network without a bridge: no move history line, Export writes no moves, 
   expect(screen.queryByText(t('activity.importMovesWait'))).toBeNull();
 });
 
-// M10 review N1: rows the parser rejects are not in Export, so the page says how many, the file says
-// it too, and the "Export already includes" copy is only used when nothing was left out.
+// M10 review N1, then "N1 fix check 2026-11-04": rows the parser rejects are kept as they are and
+// Export carries them raw under movesUnreadable, so the page counts them and the complete-export copy is true.
 const unreadableStorage = () => {
   const storage = memoryStorage(); storage.setItem(MOVES, JSON.stringify([savedMove, { id: 'from-a-newer-build' }, 'junk']));
   return storage;
 };
 
-test('N1 pending: saved moves that cannot be read are counted on Activity, named in the file and on screen, and the complete-export copy is not shown', async () => {
+test('N1 pending: saved moves that cannot be read are counted on Activity and carried raw in the file', async () => {
   vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
   const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
-  expect(screen.getByText(t('activity.movesLeftOut', { n: '2' }))).toBeTruthy();
-  expect(screen.getByText(t('activity.movesLoadingPartial'))).toBeTruthy();
-  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  expect(screen.getByText(t('activity.unreadable', { n: '2' }))).toBeTruthy();
+  expect(screen.getByText(t('activity.movesLoading'))).toBeTruthy();
   const cap = captureExport(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('activity.export') }));
   const backup = await cap.read();
   expect(backup.moves).toHaveLength(1);
-  expect(backup.movesLeftOut).toBe(2);
-  expect(screen.getByText(t('activity.exportLeftOut', { n: '2' }))).toBeTruthy();
+  expect(backup.movesUnreadable.map((r: { raw: string }) => r.raw)).toEqual(['{"id":"from-a-newer-build"}', '"junk"']);
+  expect('movesLeftOut' in backup).toBe(false);
+  expect(screen.getByText(t('activity.exportUnreadable', { n: '2' }))).toBeTruthy();
 });
 
-test('N1 pending: a store holding only unreadable rows still allows a click, and the file says all of them were left out', async () => {
+test('N1 pending: a store holding only unreadable rows still allows a click, and the file carries them', async () => {
   vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
   const storage = memoryStorage(); storage.setItem(MOVES, JSON.stringify([{ id: 'x' }]));
   const m = mountApp({ storage }); await openActivity(m);
@@ -184,25 +184,26 @@ test('N1 pending: a store holding only unreadable rows still allows a click, and
   const button = screen.getByRole('button', { name: t('activity.export') }) as HTMLButtonElement;
   expect(button.disabled).toBe(false);
   await user.click(button);
-  expect((await cap.read())).toMatchObject({ moves: [], movesLeftOut: 1 });
-  expect(screen.getByText(t('activity.exportLeftOut', { n: '1' }))).toBeTruthy();
+  expect((await cap.read())).toMatchObject({ moves: [], movesUnreadable: [{ key: MOVES, raw: '{"id":"x"}', reason: 'invalid' }] });
+  expect(screen.getByText(t('activity.exportUnreadable', { n: '1' }))).toBeTruthy();
 });
 
-test('N1 with the controller loaded: the same warning and the same note in the file, and a clean store has neither', async () => {
+test('N1 with the controller loaded: the same warning and the same rows in the file, and a clean store has neither', async () => {
   const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
   await act(async () => { await flush(); });
-  expect(screen.getByText(t('activity.movesLeftOut', { n: '2' }))).toBeTruthy();
+  expect(screen.getByText(t('activity.unreadable', { n: '2' }))).toBeTruthy();
   const cap = captureExport(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('activity.export') }));
   const backup = await cap.read();
-  expect(backup.moves).toHaveLength(1); expect(backup.movesLeftOut).toBe(2);
+  expect(backup.moves).toHaveLength(1); expect(backup.movesUnreadable).toHaveLength(2);
   cleanup();
   const clean = mountApp({ storage: storageWithMove() }); await openActivity(clean);
   await act(async () => { await flush(); });
-  expect(screen.queryByText(/leaves out of Export/)).toBeNull();
+  expect(screen.queryByText(/cannot read/)).toBeNull();
   const cap2 = captureExport();
   await user.click(screen.getByRole('button', { name: t('activity.export') }));
-  expect('movesLeftOut' in (await cap2.read())).toBe(false);
+  const file = await cap2.read();
+  expect('movesUnreadable' in file || 'journeysUnreadable' in file || 'activityUnreadable' in file).toBe(false);
 });
 
 test('N2: with no connection the page says it is connecting, not that move history is loading', async () => {
@@ -213,10 +214,9 @@ test('N2: with no connection the page says it is connecting, not that move histo
   expect(screen.getByText(t('activity.movesConnecting'))).toBeTruthy();
 });
 
-test('N1 after the chunk failed: the failure line also stops claiming the export is complete while unreadable rows exist', async () => {
+test('N1 after the chunk failed: the failure line still says Export includes the saved moves, and the count is shown', async () => {
   vi.spyOn(loaders, 'controller').mockImplementation(() => Promise.reject(new Error('Failed to fetch dynamically imported module')));
   const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
-  expect(await screen.findByText(t('activity.movesLoadFailedPartial'))).toBeTruthy();
-  expect(screen.queryByText(t('activity.movesLoadFailed'))).toBeNull();
-  expect(screen.getByText(t('activity.movesLeftOut', { n: '2' }))).toBeTruthy();
+  expect(await screen.findByText(t('activity.movesLoadFailed'))).toBeTruthy();
+  expect(screen.getByText(t('activity.unreadable', { n: '2' }))).toBeTruthy();
 });
