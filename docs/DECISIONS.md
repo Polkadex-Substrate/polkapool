@@ -914,4 +914,27 @@ the same date. Each entry says what differs, why, and what follows from it.
     separate status line, not a change of the button's text, which would break
     that rule. External links carry `rel="noopener noreferrer"`. The three
     copy-and-link strings live in the `m10-polish` block of the copy file.
+119. **A signed release tag with the facts in its message (NFR-4, gap audit).**
+    The release had a manifest and a filesDigest but no tag a reader could
+    verify. `scripts/release/tag-release.sh vX.Y.Z-testnet|-mainnet
+    <cloudflare-version-id>` (run on the release person's Mac after the
+    deploy, which prints the version id) makes one annotated tag on the
+    commit `dist/` was built from. Its message carries the commit, network,
+    filesDigest, SBOM sha256 and the version id. It is signed (`git tag -s`)
+    when `user.signingkey` is set; without a key it still tags, with a plain
+    warning that the tag is unsigned and how to fix that, because a release
+    must not be blocked by a missing key on a testnet Mac. A configured key
+    that fails to sign stops the script: falling back to unsigned there
+    would turn a broken setup into a quiet downgrade. It refuses a name that
+    is not `vX.Y.Z` plus the network the build is for, a dirty tree, a
+    `dist/` from another commit, a version id that is not letters, digits and
+    hyphens, and a tag that already exists (a release tag is never moved). It
+    never pushes; it prints `git push origin <tag>`. Tested in a throwaway git
+    repo with a stub gpg and a recording `git` on `PATH` that shows no push
+    was attempted. `docs/RELEASE-NOTES-TEMPLATE.md` is the notes page to fill
+    per release, and RELEASE.md section 6a describes the steps. What this does
+    not do: it cannot make the signing key trusted. Publishing the signer's
+    public key where readers can get it, and a second person's reproduction
+    of the filesDigest on another machine (DECISIONS 27), remain release-person
+    work and are still open.
 

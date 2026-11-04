@@ -230,6 +230,44 @@ its exit code and the HTTP status (`000` means no response), so "it works from
 elsewhere" can be told apart from a certificate, proxy or DNS problem on your
 side; paste the whole output when you ask for help.
 
+## 6a. Tag the release
+
+After the deploy and the live check, make the release tag on your Mac, from the
+clean checkout the release was built from. The deploy printed the Cloudflare
+version id; the script takes it as its second argument:
+
+```
+cd ~/Projects/Polkadex/polkapool
+bash scripts/release/tag-release.sh v0.1.0-testnet <cloudflare-version-id>
+```
+
+The name is `vX.Y.Z-testnet` or `vX.Y.Z-mainnet` and must match the network
+`dist/` was built for. The script refuses a dirty tree, a `dist/` built from
+another commit than HEAD, a tag that already exists and a bad version id, and it
+never moves a tag. The tag message holds the commit, the network, the
+`filesDigest`, the SBOM sha256 and the Cloudflare version id, read from
+`dist/release-manifest.json` and `dist/version.json`.
+
+Signing: with `git config user.signingkey` set, the script makes a signed tag
+(`git tag -s`). Set that up once (a GPG key, or an SSH key with
+`git config gpg.format ssh`) and keep the public key where readers can get it.
+Without a key it still makes an annotated tag, but prints a plain warning that
+the tag is NOT signed: delete it with `git tag -d <tag>` if it has not been
+pushed, set up the key, and run it again. A configured key that cannot sign
+stops the script rather than falling back to an unsigned tag.
+
+The script never pushes. It prints the command; run it when you have looked at
+the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one):
+
+```
+git push origin v0.1.0-testnet
+```
+
+Then fill `docs/RELEASE-NOTES-TEMPLATE.md` for the release (copy it, fill every
+`{{...}}`) and publish it with the tag. The same `filesDigest` is what the
+Status page shows under "Release fingerprint" and what a second person's build
+must reproduce (section 10).
+
 ## 7. Weekly re-sign, and switching new swaps off
 
 The status file expires. Before it does (at least 24 h before; the deploy

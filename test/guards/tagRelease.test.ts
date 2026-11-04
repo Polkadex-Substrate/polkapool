@@ -54,7 +54,7 @@ function repo(o: Opts = {}) {
     const gpg = join(bin, 'gpg-stub');
     writeFileSync(gpg, o.gpgFails
       ? `#!/usr/bin/env bash\ncat >/dev/null\necho "gpg: no secret key" >&2\nexit 2\n`
-      : `#!/usr/bin/env bash\ncat >/dev/null\necho "[GNUPG:] SIG_CREATED D 1 8 00 1700000000 ABCDEF" >&2\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nSTUBSIGNATURE\\n-----END PGP SIGNATURE-----\\n'\n`);
+      : `#!/usr/bin/env bash\ncat >/dev/null\necho >&2\necho "[GNUPG:] SIG_CREATED D 1 8 00 1700000000 ABCDEF" >&2\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nSTUBSIGNATURE\\n-----END PGP SIGNATURE-----\\n'\n`);
     chmodSync(gpg, 0o755);
     git('config', 'gpg.program', gpg);
   }
@@ -169,7 +169,7 @@ describe('tag-release.sh refuses, and creates no tag', () => {
     const res = r.run(['v0.1.0-testnet', VERSION_ID]);
     expect(res.code).toBe(1);
     expect(res.out).toMatch(/FAIL tag-release: git could not sign the tag/);
-    expect(res.out).toMatch(/no secret key/);
+    expect(res.out).toMatch(/error: gpg failed to sign the data/);
     none(r);
   });
   test('outside a git repository', () => {
