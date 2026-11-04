@@ -4,7 +4,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseHeadersFile, IMMUTABLE, NO_CACHE, NO_STORE } from '../release/lib/headers.ts';
-import { buildManifest, readTree, MANIFEST_FILE } from '../release/lib/manifest.ts';
+import { buildManifest, readTree, sha256Hex, MANIFEST_FILE } from '../release/lib/manifest.ts';
+import { SBOM_FILE } from '../release/lib/sbom.ts';
 
 const root = process.argv[2] ?? '.';
 const dist = join(root, 'dist');
@@ -51,9 +52,29 @@ if (manifestText !== null && versionText !== null) {
   } catch (e) { say(`dist/${MANIFEST_FILE} or version.json is unreadable: ${(e as Error).message}`); }
 }
 
+// Software bill of materials (PRD NFR-10): present, CycloneDX with components,
+// and hashed in the manifest so a swapped file shows.
+const sbomText = read(SBOM_FILE);
+if (sbomText === null) say(`dist/${SBOM_FILE} is missing (postbuild writes it)`);
+else {
+  let ok = false;
+  try {
+    const b = JSON.parse(sbomText);
+    ok = b?.bomFormat === 'CycloneDX' && Array.isArray(b.components) && b.components.length > 0;
+  } catch { /* reported below */ }
+  if (!ok) say(`dist/${SBOM_FILE} is not a CycloneDX bill of materials with components`);
+  if (manifestText !== null) {
+    try {
+      const m = JSON.parse(manifestText);
+      if (m.sbom?.path !== SBOM_FILE) say(`dist/${MANIFEST_FILE} has no sbom hash for dist/${SBOM_FILE}`);
+      else if (m.sbom.sha256 !== sha256Hex(sbomText)) say(`dist/${MANIFEST_FILE} sbom hash does not match dist/${SBOM_FILE}`);
+    } catch { /* unreadable manifest is reported above */ }
+  }
+}
+
 for (const p of problems) console.log(`FAIL release-files: ${p}`);
 if (problems.length) {
   console.log(`FAIL release-files: ${problems.length} problem(s). Run npm run build; postbuild writes these files.`);
   process.exit(1);
 }
-console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist');
+console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist; the SBOM is CycloneDX and hashed in the manifest');
