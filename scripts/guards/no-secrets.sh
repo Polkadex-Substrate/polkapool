@@ -8,7 +8,7 @@
 # and are not matched.
 GUARD_NAME=no-secrets
 . "$(dirname "$0")/lib.sh"
-TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/guard.XXXXXX")"
+make_tmp TMP_OUT "$GUARD_NAME" file guard || exit 1
 trap 'rm -f "$TMP_OUT"' EXIT
 DIR="${NO_SECRETS_DIR:-dist}"
 if [ "$DIR" = "dist" ]; then

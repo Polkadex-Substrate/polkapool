@@ -14,6 +14,9 @@ else
 fi
 FAILS=0
 
+# make_tmp: temporary files that survive a TMPDIR pointing nowhere.
+. "$(dirname "$0")/../release/lib/tmp.sh"
+
 fail() {
   FAILS=$((FAILS + 1))
   printf 'FAIL %s: %s\n' "$GUARD_NAME" "$1"

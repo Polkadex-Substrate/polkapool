@@ -23,6 +23,7 @@ function repo(o: Opts = {}) {
   mkdirSync(join(dir, 'repo/scripts/release'), { recursive: true }); mkdirSync(bin, { recursive: true });
   const root = join(dir, 'repo');
   copyFileSync(join(REPO, 'scripts/release/tag-release.sh'), join(root, 'scripts/release/tag-release.sh'));
+  mkdirSync(join(root, 'scripts/release/lib')); copyFileSync(join(REPO, 'scripts/release/lib/tmp.sh'), join(root, 'scripts/release/lib/tmp.sh'));
   const git = (...a: string[]) => { const r = spawnSync(GIT, a, { cwd: root, encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr); return r.stdout.trim(); };
   git('init', '-q'); git('config', 'user.name', 'Release Person'); git('config', 'user.email', 'release@example.invalid'); git('config', 'commit.gpgsign', 'false');
   writeFileSync(join(root, 'README.md'), 'x\n');
@@ -185,6 +186,7 @@ describe('tag-release.sh refuses, and creates no tag', () => {
   test('outside a git repository', () => {
     const dir = join(TMP, 'nogit'); mkdirSync(join(dir, 'scripts/release'), { recursive: true });
     copyFileSync(join(REPO, 'scripts/release/tag-release.sh'), join(dir, 'scripts/release/tag-release.sh'));
+    mkdirSync(join(dir, 'scripts/release/lib')); copyFileSync(join(REPO, 'scripts/release/lib/tmp.sh'), join(dir, 'scripts/release/lib/tmp.sh'));
     const r = spawnSync('bash', [join(dir, 'scripts/release/tag-release.sh'), 'v0.1.0-testnet', VERSION_ID], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: TMP } });
     expect(r.status).toBe(1);
     expect(`${r.stdout}${r.stderr}`).toMatch(/FAIL tag-release: not inside a git repository/);

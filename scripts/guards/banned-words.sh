@@ -32,7 +32,7 @@ fi
 # POSIX awk refuse a newline inside a -v value ("newline in string").
 # An awk that cannot run must FAIL the guard with its own message, never
 # leave an empty report that reads as "clean".
-AWK_ERR="$(mktemp "${TMPDIR:-/tmp}/guard.XXXXXX")"
+make_tmp AWK_ERR "$GUARD_NAME" file guard || exit 1
 trap 'rm -f "$AWK_ERR"' EXIT
 check=0
 REPORT="$(BANNED_WORDS="$WORDS" BANNED_EXACT="$EXACT" awk -v q="'" -f "$(dirname "$0")/banned-words.awk" "$COPY_FILE" 2>"$AWK_ERR")" || check=$?

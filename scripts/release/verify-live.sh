@@ -24,7 +24,8 @@ case "${1:-}" in
 esac
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 BASE="https://$HOST"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/polkapool-live.XXXXXX")"
+. scripts/release/lib/tmp.sh
+make_tmp TMP verify-live dir polkapool-live || exit 1
 trap 'rm -rf "$TMP"' EXIT
 FAILS=0
 bad() { FAILS=$((FAILS + 1)); echo "FAIL verify-live: $1"; }

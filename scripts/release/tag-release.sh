@@ -52,7 +52,8 @@ esac
 [ -z "$(git status --porcelain)" ] || die "the working tree is not clean; the tag must name exactly the released commit"
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then die "tag $TAG already exists; a release tag is never moved or replaced"; fi
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/polkapool-tag.XXXXXX")"
+. scripts/release/lib/tmp.sh
+make_tmp TMP tag-release dir polkapool-tag || exit 1
 trap 'rm -rf "$TMP"' EXIT
 {
   echo "polkapool $TAG"

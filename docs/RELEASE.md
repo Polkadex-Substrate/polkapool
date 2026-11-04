@@ -230,6 +230,12 @@ its exit code and the HTTP status (`000` means no response), so "it works from
 elsewhere" can be told apart from a certificate, proxy or DNS problem on your
 side; paste the whole output when you ask for help.
 
+If `TMPDIR` points at a directory that is missing or cannot be written, the
+check (like every release script and guard) prints one line saying so and uses
+`/tmp` instead; if it cannot make a temporary directory at all it stops with
+one `FAIL` line that names `TMPDIR`. `TMPDIR=/tmp bash scripts/release/verify-live.sh testnet`
+works around a broken setting for one run.
+
 ## 6a. Tag the release
 
 After the deploy and the live check, make the release tag on your Mac, from the

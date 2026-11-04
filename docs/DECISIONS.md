@@ -1190,3 +1190,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     confirmation, if support asks for one. Not changed: a store that cannot
     be read at all (getItem throws) is still written over by a later save,
     as before; that storage normally refuses writes too.
+127. **Temporary files come from one checked helper; a TMPDIR that points
+    nowhere is named, not obeyed.** On the release Mac, `verify-live.sh`
+    failed every check with "could not fetch" while `curl` by hand worked:
+    `TMPDIR` named a missing or unwritable directory, `mktemp -d` printed
+    nothing, and every curl wrote to `/`. The same setting made five guards
+    (banned-words, csp-present, no-secrets, no-test-signer, sdk-confinement)
+    write their findings nowhere and say `OK` on a tree with a planted
+    problem. Every release script and guard now gets its temporary file or
+    directory from `make_tmp` in `scripts/release/lib/tmp.sh` (guards through
+    `scripts/guards/lib.sh`): it uses `TMPDIR` only when that is a writable
+    directory, otherwise prints one note naming it and uses `/tmp`, checks
+    that mktemp really made a writable file or directory, and when nothing
+    can be made prints one `FAIL` line naming `TMPDIR` and the fix, and the
+    script stops. A test fails if any script under `scripts/release` or
+    `scripts/guards` calls `mktemp` itself. Alternatives: stop with an error
+    whenever `TMPDIR` is unusable (rejected: the fallback is safe because the
+    files are made with mktemp's private permissions, and the note says what
+    happened); ignore `TMPDIR` and always use `/tmp` (rejected: a person who
+    set a working `TMPDIR` on purpose should keep it).
