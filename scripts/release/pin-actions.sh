@@ -54,7 +54,7 @@ while IFS= read -r ref; do
   repo="$(printf '%s' "$spec" | cut -d/ -f1-2)"
   url="https://github.com/$repo.git"
   check=0
-  found="$(git ls-remote "$url" "refs/tags/$tag" "refs/tags/$tag^{}" 2>"$TMP/err")" || check=$?
+  found="$(git ls-remote "$url" "refs/tags/$tag" "refs/tags/$tag^{}" 2>"$TMP/err" </dev/null)" || check=$?
   [ "$check" -eq 0 ] || die "git ls-remote failed for $url: $(head -n 1 "$TMP/err")"
   sha="$(printf '%s\n' "$found" | grep -F '^{}' | head -n 1 | cut -f1)"
   [ -n "$sha" ] || sha="$(printf '%s\n' "$found" | grep -v '^$' | head -n 1 | cut -f1)"
