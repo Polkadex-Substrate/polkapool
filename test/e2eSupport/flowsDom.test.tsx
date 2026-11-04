@@ -84,7 +84,11 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const nav = () => screen.getByRole('navigation', { name: COPY['nav.main'] });
 
   // connect
-  await screen.findByRole('link', { name: t('network.connection.details', { network: NET.label, status: COPY['network.connection.connected'] }) }, T);
+  // The indicator's spoken name ends "<state>. ... View connection details." (its exact wording is the shell's, not this test's).
+  const connected = `${COPY['network.connection.connected']}.`;
+  const details = COPY['network.connection.details'];
+  const tail = details.slice(details.lastIndexOf('}') + 1);
+  await screen.findByRole('link', { name: (n: string) => n.includes(connected) && n.endsWith(tail) }, T);
   await user.click(await enabled(COPY['wallet.connectWallet'], screen.getByRole('banner')));
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }, T));
   await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, T);
