@@ -8,6 +8,8 @@ import { createRpcHandler, loadFixture, type HandlerOptions } from './fakeChain.
 import { statusResponse, type StatusScenario } from './status.ts';
 import { PEMS_ENV } from './constants.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { connectionPattern } from './connectionPattern.ts';
+import { COPY } from '../../src/copy/en.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const FIXTURE = loadFixture(ROOT);
@@ -135,9 +137,9 @@ export async function open(page: Page, hash: string, heading: string): Promise<v
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word). */
+/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word; the whole name is pinned). */
 export function connection(page: Page, word: string) {
-  return page.getByRole('link', { name: new RegExp(` ${word}\\. .*View connection details\\.$`) });
+  return page.getByRole('link', { name: connectionPattern(COPY['network.testnet.badge'], word, TESTNET.label) });
 }
 
 export async function cspViolations(page: Page): Promise<string[]> {
