@@ -244,3 +244,11 @@ describe('how the suite is wired', () => {
     expect(ci).toMatch(/npm run test:e2e/);
   });
 });
+
+describe('fakeChain.ts header (M9 review L9)', () => {
+  test('does not claim the fake only knows start-up methods', () => {
+    const head = readFileSync(join(REPO, 'e2e/support/fakeChain.ts'), 'utf8').split('\n').slice(0, 8).join('\n');
+    expect(head).not.toMatch(/only knows what the app's connection start-up needs/);
+    expect(head).toMatch(/storage/i);
+  });
+});
