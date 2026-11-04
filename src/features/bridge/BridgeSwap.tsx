@@ -190,6 +190,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain, ...(error ? {} : s.errorVars) })}</p>}
       {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
       {!s.saved && <p role="alert">{t('move.notSaved')}</p>}
+      {!s.unreadableKept && s.error !== 'move.unreadableNotKept' && <p role="alert">{t('move.unreadableNotKept')}</p>}
     </section>
     {stage !== 'move' && !restoring && localSwap}
     {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}

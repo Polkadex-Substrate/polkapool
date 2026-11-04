@@ -76,7 +76,7 @@ export function AppServicesProvider(props: {
   net: Readonly<PolkadexNetworkConfig>; configOk: boolean; approvalsAllowed: boolean; appCommit: string; factories: AppServiceFactories; children: ReactNode;
 }) {
   const { net, configOk, approvalsAllowed, appCommit, factories } = props;
-  const activity = useMemo(() => new ActivityStore(factories.storage, net.id), [factories, net.id]);
+  const activity = useMemo(() => new ActivityStore(factories.storage, net.id, factories.now), [factories, net.id]);
   const status = useMemo(() => new StatusClient({
     net, appCommit, storage: factories.storage, now: factories.now,
     load: factories.loadStatus ?? fetchStatusFile,

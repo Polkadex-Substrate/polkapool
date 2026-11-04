@@ -89,7 +89,9 @@ test('quota error while setting rows aside: it is shown, and neither the moves n
   vi.spyOn(storage, 'setItem').mockImplementation((k: string, v: string) => { if (k === UNREADABLE) throw new Error('QuotaExceededError'); real(k, v); });
   const f = moveSetup({ storage });
   await flush();
-  expect(f.c.getSnapshot()).toMatchObject({ unreadableKept: false, error: 'move.unreadableNotKept' });
+  // The error line says it at start; unreadableKept keeps saying it after other errors replace that line.
+  expect(new MoveController({ ...f.deps, storage }).getSnapshot()).toMatchObject({ unreadableKept: false, error: 'move.unreadableNotKept' });
+  expect(f.c.getSnapshot().unreadableKept).toBe(false);
   expect(storage.getItem(MOVES)).toBe(storeText);
   expect(f.c.importHistory(JSON.stringify([{ ...savedMove, id: 'record3' }])).saved).toBe(false);
   expect(storage.getItem(MOVES)).toBe(storeText);
@@ -198,4 +200,31 @@ test('the page says so when rows could not be set aside', async () => {
   const m = mountApp({ storage }); await openActivity(m); await act(async () => { await flush(); });
   expect(screen.getByText(t('activity.unreadableNotKept'))).toBeTruthy();
   expect(storage.getItem(MOVES)).toBe(storeText);
+  // The Move screen says it too, for as long as it holds.
+  await act(async () => { await m.router.navigate('/'); await flush(); });
+  await userEvent.setup().click(screen.getByRole('button', { name: t('move.across') }));
+  expect(await screen.findByText(t('move.unreadableNotKept'))).toBeTruthy();
+});
+
+test('a whole Activity store that is damaged or not a list is kept as one row, stamped with the clock when none is given', () => {
+  for (const [text, reason] of [['[{"v":1', 'notJson'], ['{"v":1}', 'invalid']] as const) {
+    const storage = memoryStorage(); storage.setItem(ACTIVITY, text);
+    const a = new ActivityStore(storage, 'polkadex-testnet');
+    expect(a.unreadableOnLoad).toEqual([{ key: ACTIVITY, raw: text, reason }]);
+    const [row] = kept(storage);
+    expect(row).toMatchObject({ key: ACTIVITY, raw: text, reason });
+    expect(row!.firstSeen).toBeGreaterThan(0);
+  }
+});
+
+test('Import says so when the rows a file carries cannot be kept, and the file is still imported', async () => {
+  const storage = memoryStorage(); const real = storage.setItem.bind(storage);
+  vi.spyOn(storage, 'setItem').mockImplementation((k: string, v: string) => { if (k === UNREADABLE) throw new Error('QuotaExceededError'); real(k, v); });
+  const m = mountApp({ storage }); await openActivity(m); await act(async () => { await flush(); });
+  const file = JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: [savedMove], movesUnreadable: [{ key: MOVES, raw: NEWER, reason: 'invalid', firstSeen: 3 }] });
+  await userEvent.setup().upload(screen.getByLabelText(t('activity.import')), new File([file], 'a.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('activity.importUnreadableFailed'))).toBeTruthy();
+  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
+  expect(storage.getItem(UNREADABLE)).toBeNull();
 });

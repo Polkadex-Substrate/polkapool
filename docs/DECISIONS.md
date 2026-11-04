@@ -1138,7 +1138,55 @@ the same date. Each entry says what differs, why, and what follows from it.
     build wrote, and a backup that carries unvalidated rows is not one this
     build can promise to import. The count comes from the controller's
     `historyRejected` once it is loaded, because its first save writes only
-    the readable rows back over the store (an unreadable row is overwritten
-    at the next move save; that is unchanged and is why the count must be
-    kept). N2: with no connection the page says move history needs one,
+    the readable rows back over the store. Corrected after the review's "N1
+    fix check": that first save is not a later move save but the first
+    automatic poll after a reload (it re-records any tracked move with a
+    hash), so unreadable rows were gone seconds after the page loaded, and
+    an unreadable journey (swap checkpoint) was dropped the same way at the
+    next journey save without being counted at all; after the overwrite the
+    count fell to 0 on the next visit. The "raw rows" reasoning above was a
+    false choice: Import already skips rows it cannot read. Superseded by
+    126. N2: with no connection the page says move history needs one,
     instead of "Loading" for as long as it is open.
+126. **Unreadable saved rows are set aside verbatim and never deleted.**
+    Review "N1 fix check 2026-11-04" (High, present since 34be32b). Any row
+    a parser refuses (a newer build's move, a damaged store, a row saved
+    before a chain reset, an unreadable journey or Activity row) is copied,
+    before anything can write its store again, to
+    `polkapool:v2:<network>:unreadable`: the stored text exactly as written
+    (for an array store, each refused item as it appears in the text; for a
+    store that no longer parses, the whole text), the key it came from, why
+    it was refused (`notJson`, `tooLarge`, `otherChain` by genesis hash,
+    `invalid`) and when it was first seen. One store per network, as the
+    move, journey and Activity keys are per network, not per account.
+    Append-only and de-duplicated by exact content (same key and same text),
+    which is what a content hash would approximate, without the chance of a
+    collision merging two different rows. A damaged copy of this store is
+    itself kept as a row. When the copy cannot be written (full quota, or the
+    store cannot be read), the source store is not written at all: the Move
+    controller refuses every move and journey save (the "not saved" notice
+    shows, and a line on the Move screen and on Activity says why), and the
+    Activity list refuses its writes; nothing is saved over rows that exist
+    only in their original key. Activity counts every set-aside row (and any
+    still only in its own store, counted once) with an explanation, on every
+    visit, not only the one in which the rows were refused. Export carries
+    them raw under `movesUnreadable`, `journeysUnreadable`,
+    `activityUnreadable` and `otherUnreadable` (a field with no rows is left
+    out; `movesLeftOut` is gone), so the "Export includes the moves saved in
+    this browser" lines are true again and the "readable moves" variants
+    are removed. Import takes those fields back into the same store without
+    loss or doubles (anything malformed in them is kept as its JSON text),
+    and says so if they cannot be kept; refused rows in a file's `moves`
+    stay reported as skipped and are not set aside, because the file the
+    person imported still holds them. The rows leave their original key at
+    that key's next save, so a newer build opened later finds them here and
+    in Export, not in place; reading them back from here is that build's
+    job. Export stops with the existing "could not be read" line whenever
+    the browser storage cannot be read, now also with the Move controller
+    loaded, since the file could then miss rows. Clearing: none in this
+    build. The store only grows when a new unreadable row appears, and a person who
+    wants it gone can clear the site's data in the browser after exporting.
+    A Clear button is left for a later change, behind an explicit
+    confirmation, if support asks for one. Not changed: a store that cannot
+    be read at all (getItem throws) is still written over by a later save,
+    as before; that storage normally refuses writes too.

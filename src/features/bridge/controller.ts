@@ -1,4 +1,5 @@
 import { journeyKey, moveExpired, movesKey, readStoredMoves } from './shared.ts';
+import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -20,7 +21,7 @@ import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
 import { encodeMoves, parseMoves } from './history.ts';
-import { readJourney, type SwapCheckpoint } from './journey.ts';
+import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
 
@@ -79,7 +80,13 @@ export interface MoveSnapshot {
   evmWallet: string | null;
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
-  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; /** Saved rows the parser rejected at start; they are not in `history` and a later save drops them from storage. */ historyRejected: number; saved: boolean;
+  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  /**
+   * False when saved rows this build cannot read could not be set aside at start
+   * (full or unreadable storage). The move and journey keys are then never written,
+   * so those rows are not lost (review N1 fix check, DECISIONS 126).
+   */
+  unreadableKept: boolean;
   /** Values for the error line (the smallest amount, a limit); cleared whenever the error changes. */
   errorVars: Record<string, string> | null;
   workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean; route: RouteKind | null };
@@ -135,20 +142,28 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorVars: null, record: null, history: [], historyRejected: 0, saved: true,
+      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
+    // Rows this build cannot read are set aside verbatim before anything here can write their key.
+    const aside: NewUnreadableRow[] = [];
     try {
       const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
+      aside.push(...loaded.unreadable);
       if (loaded.records.length || loaded.rejected) {
-        this.s = { ...this.s, history: loaded.records, historyRejected: loaded.rejected, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.s.error = 'move.historyInvalid'; }
     try {
       const raw = d.storage?.getItem(this.journeyKey());
       const journey = raw ? readJourney(raw, d.net, d.hash) : null;
+      if (raw && !journey) aside.push({ key: this.journeyKey(), raw, reason: reasonOf(raw, d.net.genesisHash, JOURNEY_MAX) });
       if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
     } catch { this.s.saved = false; }
+    if (aside.length) {
+      try { keepUnreadable(d.storage!, d.net.id, aside, d.now()); }
+      catch { this.s = { ...this.s, unreadableKept: false, error: 'move.unreadableNotKept' }; }
+    }
   }
   private key() { return movesKey(this.d.net.id); }
   private journeyKey() { return journeyKey(this.d.net.id); }
@@ -181,7 +196,7 @@ export class MoveController {
   confirmRecipient(on: boolean): void { this.update({ recipientConfirmed: on }); }
   private saveJourney(): void {
     try {
-      if (!this.d.storage) throw new Error('storage');
+      if (!this.d.storage || !this.s.unreadableKept) throw new Error('storage');
       this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }));
     } catch { this.update({ saved: false }); }
   }
@@ -226,7 +241,8 @@ export class MoveController {
   }
   private saveHistory(history: MoveRecord[]): boolean {
     let saved = false;
-    try { if (this.d.storage) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
+    // Never over rows that could not be set aside (unreadableKept false): the unsaved notice shows instead.
+    try { if (this.d.storage && this.s.unreadableKept) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
     return saved;
   }
   private record(r: MoveRecord, activate = true): void {

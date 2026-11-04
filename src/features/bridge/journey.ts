@@ -7,9 +7,11 @@ export interface SwapCheckpoint {
   hash: string | null; firstBlock: number;
   sourceMoveId?: string;
 }
+/** The longest saved journey text that is read; a longer one is refused. */
+export const JOURNEY_MAX = 20000;
 export function readJourney(text: string, net: Readonly<PolkadexNetworkConfig>, hash: Blake2b512): { checkpoint: SwapCheckpoint; form: MoveForm } | null {
   try {
-    if (text.length > 20000) return null;
+    if (text.length > JOURNEY_MAX) return null;
     const v = JSON.parse(text), c = v?.checkpoint, f = v?.form;
     const incoming = f?.direction === 'in';
     if (v?.network !== net.genesisHash || !c || !f || typeof c.id !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(c.id)
