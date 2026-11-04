@@ -3,7 +3,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
-import { ETH } from '../helpers/moveSetup.ts';
+import { CONTRACT, ETH } from '../helpers/moveSetup.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { EvmBridge } from '../../src/bridge/evm.ts';
 import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -34,4 +36,17 @@ test('an amount too small to arrive names the smallest amount on screen', async 
   await user.type(screen.getByLabelText(t('move.recipient')), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   expect(await screen.findByText(t('move.roundsToZero', { min: '0.000001 tUSDT', chain: 'Sepolia' }))).toBeTruthy();
+});
+
+test('a token that offers the issuer check shows the answer in the review', async () => {
+  const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, blockListCheck: { PDEX: false, USDT: true } } };
+  const m = mountApp({ net }), user = userEvent.setup(); await settle(m);
+  const list = vi.spyOn(EvmBridge.prototype, 'blockList').mockResolvedValue('clear');
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(within(await screen.findByRole('dialog')).getByText(t('move.blockList.clear'))).toBeTruthy();
+  expect(list).toHaveBeenCalledWith(CONTRACT, ETH, true);
 });

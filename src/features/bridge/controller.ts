@@ -2,7 +2,9 @@ import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
 import { spendableAsset, spendableNative } from '../../core/amounts/balances.ts';
-import { bridgeBudget, convertAmount } from '../../core/bridge/amount.ts';
+import { bridgeBudget, convertAmount, roundDownForDestination, smallestMove } from '../../core/bridge/amount.ts';
+import { toDecimalString } from '../../core/amounts/format.ts';
+import { symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
 import type { MovePlan, Route } from '../../bridge/polkadex.ts';
@@ -18,6 +20,10 @@ export interface MoveReview {
   form: MoveForm; route: Route; sender: string; recipient: string; amount: bigint; received: bigint;
   tokenFee: bigint; networkFee: bigint; deliveryFee: bigint; callHex: string; plan: MovePlan | null;
   evm: EvmQuote | null; created: number;
+  /** What was typed, in sending units; differs from `amount` when an outbound amount was rounded down (FR-B10). */
+  typed: bigint;
+  /** The issuer block list answer for the Ethereum address of this move; a listed address never reaches a review. */
+  blockList: 'clear' | 'notChecked';
   /** The delivery window that goes into the call; after it the transfer expires. */
   timeoutSeconds: number;
 }
@@ -34,6 +40,8 @@ export interface MoveSnapshot {
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
   busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  /** Values for the error line (the smallest amount, a limit); cleared whenever the error changes. */
+  errorVars: Record<string, string> | null;
   workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean };
   checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
 }
@@ -45,7 +53,13 @@ export interface MoveDeps {
   routeAllowed(direction: Direction): boolean;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
 }
+/** A refusal whose copy needs a value (the smallest amount, a limit). */
+export class MoveError extends Error {
+  readonly vars: Record<string, string>;
+  constructor(key: string, vars: Record<string, string>) { super(key); this.name = 'MoveError'; this.vars = vars; }
+}
 const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
+const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
 export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
@@ -65,7 +79,7 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, record: null, history: [], saved: true,
+      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false }, checkpoint: null, recovered: null, checkpointFailed: false };
     try {
       const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(`polkapool:v1:${d.net.id}:move`);
@@ -84,7 +98,10 @@ export class MoveController {
   private journeyKey() { return `polkapool:v1:${this.d.net.id}:journey`; }
   getSnapshot = (): MoveSnapshot => this.s;
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
-  private update(p: Partial<MoveSnapshot>): void { this.s = { ...this.s, ...p }; for (const cb of this.listeners) cb(); }
+  private update(p: Partial<MoveSnapshot>): void {
+    const vars = 'error' in p && !('errorVars' in p) ? { errorVars: null } : {};
+    this.s = { ...this.s, ...p, ...vars }; for (const cb of this.listeners) cb();
+  }
   setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
   private saveJourney(): void {
     try {
@@ -272,8 +289,23 @@ export class MoveController {
     const destDecimals = form.direction === 'in' ? route.localDecimals : route.evmDecimals;
     const parsed = parseAmount(form.text, sourceDecimals);
     if (!parsed.ok) throw new Error('move.amountInvalid');
-    let received: bigint;
-    try { received = convertAmount(parsed.value, sourceDecimals, destDecimals); } catch { throw new Error('move.precision'); }
+    const symbol = symbolOf(d.net, form.asset);
+    let received: bigint, amount = parsed.value;
+    if (form.direction === 'out') {
+      // FR-B10: round down to what Ethereum can hold, never send a remainder that would be lost.
+      try { ({ sent: amount, received } = roundDownForDestination(parsed.value, sourceDecimals, destDecimals)); }
+      catch { throw new MoveError('move.roundsToZero', { min: `${toDecimalString(smallestMove(sourceDecimals, destDecimals), sourceDecimals)} ${symbol}` }); }
+    } else {
+      try { received = convertAmount(parsed.value, sourceDecimals, destDecimals); } catch { throw new Error('move.precision'); }
+    }
+    const listCheck = d.net.bridge.blockListCheck[form.asset];
+    let blockList: MoveReview['blockList'] = 'notChecked';
+    const checkList = async (token: string, who: string, listed: string): Promise<void> => {
+      const answer = await d.evm.blockList(token, who, listCheck);
+      if (answer === 'listed') throw new Error(listed);
+      if (listCheck && answer !== 'clear') throw new Error('move.blockListUnavailable');
+      blockList = answer;
+    };
     let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
     if (form.direction === 'in') {
       const receiving = await d.session.balances(account.address);
@@ -283,29 +315,35 @@ export class MoveController {
       if (!decoded.ok) throw new Error('move.invalid');
       const to = `0x${Array.from(decoded.publicKey, (b) => b.toString(16).padStart(2, '0')).join('')}`;
       evm = await d.evm.quote(route, sender, to, parsed.value);
+      // The issuer refuses transfers from a listed sender: say so before any token permission.
+      await checkList(evm.token, sender, 'move.senderListed');
       tokenFee = evm.tokenFee; networkFee = evm.approval ? evm.approvalGasFee : evm.gasFee; deliveryFee = evm.value;
       const budget = bridgeBudget(parsed.value, tokenFee, deliveryFee, networkFee, false);
       if (evm.balance < budget.token || evm.nativeBalance < budget.native) throw new Error('move.balance');
       callHex = (evm.approval ?? evm.send).data;
     } else {
-      await d.evm.checkRoute(route);
+      const token = await d.evm.checkRoute(route);
+      // A listed bridge contract could never pay out; a listed recipient could never receive.
+      await checkList(token, route.contract, 'move.contractListed');
+      await checkList(token, recipient, 'move.recipientListed');
       tokenFee = account.address === route.collector ? 0n : route.tokenFee;
       deliveryFee = d.net.bridge.relayerFee;
       plan = { assetId: route.assetId, destination: { Evm: d.net.bridge.chainId }, recipient,
-        amount: parsed.value, timeout: d.net.bridge.timeoutSeconds, relayerFee: deliveryFee, callData: null };
+        amount, timeout: d.net.bridge.timeoutSeconds, relayerFee: deliveryFee, callData: null };
       networkFee = await chain.fee(plan, account.address); callHex = chain.describe(plan);
       const balances = await d.session.balances(account.address);
-      const budget = bridgeBudget(parsed.value, tokenFee, deliveryFee, networkFee, form.asset === 'PDEX');
+      const budget = bridgeBudget(amount, tokenFee, deliveryFee, networkFee, form.asset === 'PDEX');
       if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < budget.native
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
-    return { form, route, sender, recipient, amount: parsed.value, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(), timeoutSeconds: d.net.bridge.timeoutSeconds };
+    return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(),
+      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList };
   }
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;
     const version = ++this.version; this.update({ busy: true, review: null, error: null });
     try { const review = await this.prepare(); if (version === this.version) this.update({ review }); }
-    catch (e) { if (version === this.version) this.update({ error: failure(e) }); }
+    catch (e) { if (version === this.version) this.update({ error: failure(e), errorVars: failureVars(e) }); }
     finally { this.update({ busy: false }); }
   }
   closeReview(): void { this.version++; this.update({ review: null }); }
@@ -366,7 +404,7 @@ export class MoveController {
     } catch (e) {
       const r = this.s.record;
       if (r?.state === 'unknown' && (e instanceof SubmissionNotStarted || (e as { code?: number })?.code === 4001)) this.record({ ...r, state: 'failed' });
-      this.update({ error: failure(e) });
+      this.update({ error: failure(e), errorVars: failureVars(e) });
     } finally { this.update({ busy: false }); }
   }
   async poll(id?: string): Promise<void> {

@@ -182,6 +182,17 @@ export const COPY = Object.freeze({
   'move.swapPending': 'Finish checking your current swap before starting another.',
   'move.retrySwap': 'Retry failed swap',
   'move.smallProceeds': 'The swap proceeds do not cover the move fee and wallet minimum. They remain in your Polkadex wallet.',
+  // m5-routes start
+  'move.roundsToZero': 'This amount is too small to arrive on {chain}. Move at least {min}. Nothing was sent.',
+  'move.roundedFrom': 'Rounded down from {typed}: the receiving network holds fewer decimal places. The rest stays in your wallet.',
+  'move.blockListLabel': 'Token issuer check',
+  'move.blockList.clear': 'The token issuer allows this address',
+  'move.blockList.notChecked': 'Not checked: this token does not offer the check',
+  'move.senderListed': 'The token issuer does not allow transfers from this Ethereum address. Nothing was sent.',
+  'move.recipientListed': 'This address cannot receive this token on {chain}. Choose another address. Nothing was sent.',
+  'move.contractListed': 'Moves to {chain} are paused: the token issuer does not allow the receiving contract. Nothing was sent.',
+  'move.blockListUnavailable': 'Could not check whether the token issuer allows this address. Nothing was sent. Check again in a moment.',
+  // m5-routes end
   'app.name': 'Polkapool',
   'app.tagline': 'Swap PDEX and USDT on the Polkadex network, and add to the PDEX/USDT pool.',
   'app.description': 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',

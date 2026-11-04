@@ -57,6 +57,19 @@ export class EvmBridge {
     if (Number(uint(await this.read(token, call('decimals()')))) !== route.evmDecimals) throw new Error('move.routeMismatch');
     return token;
   }
+  /**
+   * The token issuer's block list (Tether's `isBlackListed(address)`, PRD
+   * FR-B10, LLD 3.8). Never a pass on doubt: a token the configuration does
+   * not mark as supported is not asked, and a revert or an answer that is not
+   * a boolean is 'notChecked'.
+   */
+  async blockList(token: string, who: string, supported: boolean): Promise<'clear' | 'listed' | 'notChecked'> {
+    if (!supported) return 'notChecked';
+    try {
+      const v = uint(await this.read(token, call('isBlackListed(address)', addressWord(who))));
+      return v === 0n ? 'clear' : v === 1n ? 'listed' : 'notChecked';
+    } catch { return 'notChecked'; }
+  }
   async quote(route: Route, sender: string, recipient: string, amount: bigint): Promise<EvmQuote> {
     const token = await this.checkRoute(route);
     const dest = asciiHex(this.config.stateMachine);

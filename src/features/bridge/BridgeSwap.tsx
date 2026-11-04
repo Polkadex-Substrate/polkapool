@@ -153,7 +153,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap }: { svc: AppServicesValue; c
         {restoring && !s.checkpoint?.hash && <div><label>{t('move.recoverHash')}<input className="input" value={recoveryHash} onChange={(e) => setRecoveryHash(e.target.value)} /></label><button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.recoverSwapHash(recoveryHash)}>{t('move.recover')}</button></div>}
         {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
       </>}
-      {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain })}</p>}
+      {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain, ...(error ? {} : s.errorVars) })}</p>}
       {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
       {!s.saved && <p role="alert">{t('move.notSaved')}</p>}
     </section>
@@ -214,8 +214,10 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
       <div><dt>{t('move.receiveAmount')}</dt><dd>{toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals)} {symbol}</dd></div>
       <div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
+      <div><dt>{t('move.blockListLabel')}</dt><dd>{t(r.blockList === 'clear' ? 'move.blockList.clear' : 'move.blockList.notChecked')}</dd></div>
       <div><dt>{t('move.expiryLabel')}</dt><dd>{t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
     </dl>
+    {r.typed !== r.amount && <p className="note">{t('move.roundedFrom', { typed: fmt(r.typed) })}</p>}
     <p className="note">{t('move.expiryNote')}</p>
     <p className="note">{t(r.evm?.approval ? 'move.approvalNote' : 'move.reviewNote')}</p>
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}
@@ -223,7 +225,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('move.contract')}</dt><dd className="move-address">{r.route.contract}</dd></div>
       <div><dt>{t('move.sourceWallet')}</dt><dd className="move-address">{r.sender}</dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
-    {s.error && <p role="alert">{tKey(s.error)}</p>}
+    {s.error && <p role="alert">{tKey(s.error, { chain: svc.net.bridge!.chainName, ...s.errorVars })}</p>}
     <button className="btn btn-cta" disabled={s.busy} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : r.evm?.approval ? 'move.approve' : 'move.confirm')}</button>
   </div></div>;
 }

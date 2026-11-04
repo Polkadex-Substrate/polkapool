@@ -69,7 +69,7 @@ describe('issuer block list before any approval (FR-B10)', () => {
   });
   test('the confirm step re-reads the list and stops if the answer changed', async () => {
     const f = moveSetup({ bridge: supported }); const spy = vi.spyOn(f.evm, 'blockList').mockResolvedValue('clear');
-    f.c.setForm({ direction: 'out' }); await f.c.review(); spy.mockResolvedValue('listed');
+    f.c.setForm({ direction: 'out' }); await f.c.review(); spy.mockImplementation(async (_token, who) => who === ETH ? 'listed' : 'clear');
     await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.recipientListed'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
 });

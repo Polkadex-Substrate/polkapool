@@ -13,6 +13,12 @@ export interface BridgeConfig {
   timeoutSeconds: number;
   /** Subsidised testnet delivery. PDEX units outbound; host fee-token units inbound. */
   relayerFee: bigint;
+  /**
+   * Tokens whose Ethereum contract exposes the issuer block list getter
+   * `isBlackListed(address)` (PRD FR-B10). Only a token marked true is asked;
+   * any other shows "not checked" in the review, never a pass.
+   */
+  blockListCheck: Readonly<{ PDEX: boolean; USDT: boolean }>;
 }
 
 export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
@@ -25,4 +31,6 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   palletId: '0x70616c6c5f686674',
   timeoutSeconds: 86400,
   relayerFee: 0n,
+  // The Sepolia test token is not Tether's contract; the getter is not assumed.
+  blockListCheck: Object.freeze({ PDEX: false, USDT: false }),
 });
