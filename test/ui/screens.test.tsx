@@ -251,6 +251,25 @@ describe('Swap screen', () => {
     expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('');
     expect(screen.getByLabelText(/You pay tUSDT/)).toBeTruthy();
   });
+
+  test('Max is enabled on an empty field once connected, and while the fee is unknown the card says why, with a retry', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    const est = vi.spyOn(m.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await settle(m.timers);
+    const max = screen.getByRole('button', { name: COPY['swap.max'] }) as HTMLButtonElement;
+    expect(max.disabled).toBe(true);
+    expect(screen.getByText(COPY['preflight.feeFailed'])).toBeTruthy();
+    est.mockResolvedValue(19_000_000_000n);
+    await user.click(screen.getByRole('button', { name: COPY['swap.feeRetry'] }));
+    await settle(m.timers);
+    expect((screen.getByRole('button', { name: COPY['swap.max'] }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(COPY['preflight.feeFailed'])).toBeNull();
+    expect(screen.queryByText(COPY['swap.feeWorking'])).toBeNull();
+  });
 });
 
 describe('Swap card: primary button, field-driven mode, settings, tracker', () => {
