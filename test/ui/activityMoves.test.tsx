@@ -132,3 +132,25 @@ test('once the controller is loaded the loading line is gone and Export and Impo
   await user.click(screen.getByRole('button', { name: t('activity.export') }));
   expect((await cap.read()).moves).toHaveLength(1);
 });
+
+test('a network without a bridge: no move history line, Export writes no moves, and a file\'s moves count as skipped', async () => {
+  const storage = memoryStorage();
+  storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([{
+    v: 1, id: '0000000abeef', network: 'polkadex-testnet', account: ALICE, kind: 'swap', createdMs: 5, updatedMs: 5, state: 'finalized',
+    legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', txHash: TX_HASH, sentBlock: 40 }],
+    amounts: { in: '10000000000000', out: '1786584', outMin: '1777652' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' },
+    appCommit: 'abc1234', supportCode: TX_HASH.slice(0, 10),
+  }]));
+  const load = vi.spyOn(loaders, 'controller');
+  const m = mountApp({ storage, net: { ...TESTNET, bridge: null } }); await openActivity(m);
+  expect(load).not.toHaveBeenCalled();
+  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  const cap = captureExport(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('activity.export') }));
+  const backup = await cap.read();
+  expect(backup.activity).toHaveLength(1); expect(backup.moves).toEqual([]);
+  await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle([savedMove])], 'a.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeTruthy();
+  expect(screen.queryByText(t('activity.importMovesWait'))).toBeNull();
+});
