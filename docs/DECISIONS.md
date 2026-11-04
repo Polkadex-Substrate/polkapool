@@ -1096,7 +1096,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     on the refused deposit's `amount1Min`.
 123. **The fake chain's keep_alive = false follows pallet_balances (M10
     review M2).** It used to let PDEX `free` drop under the existential
-    deposit and keep the account. Now, under `Expendable`, the ED stays
+    deposit and keep the account. Now (following the review's reading of
+    `reducible_balance` and `can_dec_provider`; the crates are not on this
+    machine to check line by line), under `Expendable`, the ED stays
     untouchable while the account has a consumer (the non-sufficient pool
     share token, or a lock or reserve), so such a swap fails with
     `token.FundsUnavailable`; without a consumer a balance left under the ED
