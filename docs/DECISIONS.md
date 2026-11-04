@@ -834,3 +834,91 @@ the same date. Each entry says what differs, why, and what follows from it.
     measured + 10% rounded up: 646971 raw, 191202 gzip. This is growth being
     recorded, not a claim that NFR-16 is met (see 101); the first chunk is
     still the place to look when it is next raised.
+
+## M10 (browser flows)
+
+109. **The flows run on a stateful fake chain, kept apart from the start-up
+    fake.** `e2e/support/fakeNode.ts` holds one ledger (PDEX, tUSDT 777001,
+    the PDEX/tUSDT pool and share token 256008, accounts) and serves every
+    read from it: `state_getStorage`, `state_queryStorageAt` and
+    `state_subscribeStorage` at any block (each block keeps its own state),
+    the AssetConversion runtime API (`get_reserves`, both quotes) and
+    `TransactionPaymentApi_query_info` through `state_call`, heads, blocks
+    and nonces. Values are encoded with the committed spec 393 metadata, so
+    the real `@polkadot/api` decodes them. A signed extrinsic is decoded, its
+    signature checked against a payload rebuilt from the extrinsic's own bytes
+    (not with the library class the wallet used), its era and nonce checked,
+    the fee taken, the call applied, and the block carries the pallet's events
+    (`SwapExecuted`, `LiquidityAdded`, `LiquidityRemoved`,
+    `TransactionFeePaid`, `ExtrinsicSuccess` or `ExtrinsicFailed` with the
+    module or token error); the watcher gets ready, inBlock, finalized. A
+    method it does not know is an error and is recorded (`unknownCalls`), and
+    the tests insist on none. The start-up fake (`fakeChain.ts`) is unchanged
+    and still serves `app.spec.ts` and `chaos.spec.ts`; the flows plug in
+    through `ChainControl.attach`. A price move between the quote and
+    inclusion is `armFrontRun`: the next block with a transaction first
+    applies a large swap by a fixed other account.
+110. **The fake's pool maths is a separate reference implementation.**
+    `e2e/support/amm.ts` is written from pallet-asset-conversion 27.0.0
+    (`get_amount_out`, `get_amount_in`, `quote`, `do_add_liquidity`,
+    `do_remove_liquidity`, LPFee 3 per mille, no withdrawal fee,
+    MintMinLiquidity 100), not imported from `src/core/amm`: a fake built on
+    the app's own maths would agree with any mistake in it, and the app's
+    "runtime quote equals the local recompute" check could never fail against
+    it. The two are compared on 3000 random cases (they agree to the base
+    unit, errors included), and the pallet checks the app does not model
+    (deposit minimums, the first deposit, reserve left) are tested on their
+    own. The network fee in the fake is one fixed amount (`FEE`) for every
+    extrinsic, and `query_info` answers the same, so the expected balances
+    are exact; a live chain's fee varies with weight and length.
+111. **The e2e wallet's key stays in the test process.** `e2e/support/
+    wallet.ts` injects one extension under the `polkadot-js` key with one
+    account (`page.addInitScript`); its signer calls a function exposed by
+    the test (`page.exposeFunction`), which signs in Node with a key derived
+    from the public development phrase and a junction that carries the
+    `POLKAPOOL_TEST_SIGNER` marker. The page never holds the key and no build
+    contains it. Guard `no-test-signer` already fails on that marker in
+    `src/` or `dist/`, so it was not changed (another change to the guards is
+    in flight); `test/e2eSupport/walletLeak.test.ts` proves it on a real
+    production build with the e2e signer planted in `src/main.tsx` (FAIL,
+    naming the bundle file and the marker), passes the same build without the
+    plant, and checks that nothing in `src/` imports from `e2e/` or `test/`,
+    the only road into a build. The key is worthless by construction (anyone
+    can derive it from the development phrase); what must not ship is the
+    signer.
+112. **The e2e status host signs its file once per test.** The M9 fixture
+    signed a fresh file on every request. The app reads the status file
+    again right before every wallet request, and a file with the same
+    sequence number but a new body is refused as a rollback, so every flow
+    would have stopped at its first confirmation with "paused". The host now
+    signs with `StatusControl.signedAtS`, fixed when the test starts, as a
+    real host serves one signed file until it is re-signed.
+    `test/e2eSupport/statusHost.test.ts` shows both behaviours on the app's
+    own status client. Found by the DOM rehearsal (113), not by a browser.
+113. **A DOM rehearsal of the flows runs in the normal test suite.**
+    `test/e2eSupport/flowsDom.test.tsx` mounts the real app (routes,
+    controllers, chain session, `@polkadot/api`) in happy-dom against the
+    fake node, with the wallet injected exactly as the init script injects
+    it, and walks the spec's steps with the same accessible names and
+    expectations: connect, swap exact in, Activity, swap exact out, the
+    price-protection failure, add and remove liquidity, Max with the 1 PDEX
+    minimum. It also fails on any `console.error` and any unknown RPC call,
+    as the start-up spec does in a browser. `fakeNode.test.ts` drives the
+    app's chain session and the real api with signed extrinsics from the
+    e2e wallet (both swaps, both pool calls, the min-out and max-in
+    failures, NotExpendable, a bad signature and a stale nonce refused, a
+    storage subscription following a balance). Neither replaces the browser:
+    layout, axe, real focus and real event timing are only in the spec.
+114. **What is still not verified.** No browser has run `e2e/flows.spec.ts`
+    (11 tests: connect, swap exact in with Activity, exact out, price
+    protection, Max and the minimum, add, remove, and Swap and Pool with a
+    connected wallet at 320x700 and 768x1024 under the reflow and axe
+    checks); they type-check and list (37 in all), and their steps pass in
+    the DOM rehearsal. Expect the first run to find something in the new
+    layout and axe checks (the review sheet and the pool forms were never
+    under axe before); those are findings. Simplifications of the fake that
+    a live chain does not share: a fixed fee, a front-run that is an
+    unsigned extrinsic placed by the fake, nonces ahead of the account
+    refused rather than queued, no forks or retractions, one node. The
+    wallet approves without a prompt, so cancelling in the wallet is still
+    covered only by the vitest screens.
