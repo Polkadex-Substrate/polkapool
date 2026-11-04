@@ -251,10 +251,13 @@ never moves a tag. The tag message holds the commit, the network, the
 Signing: with `git config user.signingkey` set, the script makes a signed tag
 (`git tag -s`). Set that up once (a GPG key, or an SSH key with
 `git config gpg.format ssh`) and keep the public key where readers can get it.
-Without a key it still makes an annotated tag, but prints a plain warning that
-the tag is NOT signed: delete it with `git tag -d <tag>` if it has not been
-pushed, set up the key, and run it again. A configured key that cannot sign
-stops the script rather than falling back to an unsigned tag.
+Without a key it still makes an annotated tag (git signs it anyway when
+`tag.gpgSign` is true). The script reads the tag it made to say which it is:
+a signed tag ends with an `OK` line and exit 0; an unsigned one ends with a
+`WARN tag-release:` line and exit 2, so a checklist or script that checks
+either does not treat it as done. Delete it with `git tag -d <tag>` if it has
+not been pushed, set up the key, and run it again. A configured key that
+cannot sign stops the script rather than falling back to an unsigned tag.
 
 The script never pushes. It prints the command; run it when you have looked at
 the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one):

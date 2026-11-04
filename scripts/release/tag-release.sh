@@ -6,9 +6,12 @@
 #   bash scripts/release/tag-release.sh v0.1.0-testnet <cloudflare-version-id>
 # The tag message carries the commit, network, filesDigest, the SBOM sha256 and
 # the version id, read from dist/release-manifest.json and dist/version.json.
-# With git config user.signingkey set it runs `git tag -s`; without a key it
-# makes an annotated tag with a plain warning that it is not signed. A key that
-# is configured but fails to sign stops the script (no silent unsigned tag).
+# With git config user.signingkey set it runs `git tag -s`; otherwise
+# `git tag -a`, which git still signs when tag.gpgSign is true. Whether the tag
+# is signed is then read from the tag object itself, not guessed from the
+# config: a signed tag ends with OK and exit 0, an unsigned one with a WARN line
+# and exit 2 (the tag exists; the line says how to delete it). A key that is
+# configured but fails to sign stops the script (no silent unsigned tag).
 # It never pushes: it prints the push command for you to run.
 cd "$(dirname "$0")/../.." || exit 1
 die() { echo "FAIL tag-release: $1" >&2; exit 1; }
@@ -69,17 +72,24 @@ if [ -n "$KEY" ]; then
     cat "$TMP/err" >&2
     die "git could not sign the tag with the configured key; nothing was created. Fix the key (gpg --list-secret-keys, or the ssh signing setup) and run this again"
   fi
-  echo "OK   tag-release: signed tag $TAG created on $(echo "$HEAD_FULL" | cut -c1-12)"
-  echo "     verify it:   git tag -v $TAG"
 else
   git tag -a -F "$TMP/message" "$TAG" || die "git could not create the tag"
-  echo "WARNING: no signing key is configured (git config user.signingkey): $TAG is an UNSIGNED annotated tag."
-  echo "         Anyone can make such a tag. Set up a signing key (docs/RELEASE.md section 6a), delete this tag with"
-  echo "         'git tag -d $TAG' if it has not been pushed, and run this again."
-  echo "OK   tag-release: annotated tag $TAG created on $(echo "$HEAD_FULL" | cut -c1-12) (not signed)"
 fi
+SHORT="$(echo "$HEAD_FULL" | cut -c1-12)"
+# What git made, read from the tag object: a PGP, SSH or X.509 signature block.
+SIGNED=0
+git cat-file tag "$TAG" 2>/dev/null | grep -Eq '^-----BEGIN (PGP|SSH|SIGNED) ' && SIGNED=1
 echo
 git show --no-patch --format=fuller "$TAG" 2>/dev/null | sed -n '1,14p'
 echo
-echo "This script does not push. When you have checked the tag, run:"
-echo "  git push origin $TAG"
+if [ "$SIGNED" -eq 1 ]; then
+  echo "This script does not push. When you have checked the tag, run:"
+  echo "  git push origin $TAG"
+  echo "OK   tag-release: signed tag $TAG created on $SHORT"
+  echo "     verify it:   git tag -v $TAG"
+  exit 0
+fi
+echo "Anyone can make an unsigned tag. Set up a signing key (docs/RELEASE.md section 6a), delete this tag with"
+echo "'git tag -d $TAG' if it has not been pushed, and run this again. To publish it unsigned anyway: git push origin $TAG"
+echo "WARN tag-release: $TAG is an UNSIGNED annotated tag on $SHORT (no signing key configured: git config user.signingkey)"
+exit 2

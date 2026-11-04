@@ -101,7 +101,7 @@ describe('tag-release.sh creates the tag', () => {
     expect(res.out).not.toMatch(/UNSIGNED|WARN/);
   });
   test('a mainnet tag on a mainnet build; a release without an SBOM line says so in the message', () => {
-    const r = repo({ network: 'polkadex', noSbom: true });
+    const r = repo({ network: 'polkadex', noSbom: true, signingKey: true });
     const res = r.run(['v1.0.0-mainnet', VERSION_ID]);
     expect(res.code, res.out).toBe(0);
     const body = r.git('cat-file', '-p', 'v1.0.0-mainnet');
