@@ -1194,10 +1194,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     nowhere is named, not obeyed.** On the release Mac, `verify-live.sh`
     failed every check with "could not fetch" while `curl` by hand worked:
     `TMPDIR` named a missing or unwritable directory, `mktemp -d` printed
-    nothing, and every curl wrote to `/`. The same setting made five guards
+    nothing, and every curl wrote to `/`. The same setting broke five guards
     (banned-words, csp-present, no-secrets, no-test-signer, sdk-confinement)
-    write their findings nowhere and say `OK` on a tree with a planted
-    problem. Every release script and guard now gets its temporary file or
+    by making them write their findings nowhere: four of them (csp-present
+    for an inline script tag, no-secrets, no-test-signer, sdk-confinement)
+    said `OK` on a tree with a planted problem, and banned-words failed on
+    every tree, clean or not, with the unreadable line `awk could not check
+    the copy (exit 1): `. The tests plant a problem that the old scripts
+    missed under the broken setting (for csp-present an inline `<script>`,
+    not `unsafe-inline` in the CSP, which the old guard also caught). Every release script and guard now gets its temporary file or
     directory from `make_tmp` in `scripts/release/lib/tmp.sh` (guards through
     `scripts/guards/lib.sh`): it uses `TMPDIR` only when that is a writable
     directory, otherwise prints one note naming it and uses `/tmp`, checks

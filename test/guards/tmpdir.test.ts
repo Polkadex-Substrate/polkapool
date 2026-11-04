@@ -109,7 +109,9 @@ const goodDist = (js = 'console.log(1)') => ({ 'dist/index.html': html(GOOD_CSP)
 const EN = readFileSync(join(REPO, 'src/copy/en.ts'), 'utf8');
 const CASES: Array<{ name: string; bad: Record<string, string>; good: Record<string, string>; says: RegExp }> = [
   { name: 'banned-words', bad: { 'src/copy/en.ts': EN.replace("'nav.pool': 'Pool',", "'nav.pool': 'Pool slippage',") }, good: { 'src/copy/en.ts': EN }, says: /uses banned word\(s\) "slippage"/ },
-  { name: 'csp-present', bad: { 'dist/index.html': html(GOOD_CSP.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' 'unsafe-inline'")) }, good: goodDist(), says: /allows unsafe-inline/ },
+  // An inline <script> is the problem the OLD guard missed under a broken TMPDIR: it is found through the scratch file. ('unsafe-inline' in the CSP is
+  // caught before the scratch file is used, so planting that would pass on the old guard too and prove nothing.)
+  { name: 'csp-present', bad: { 'dist/index.html': html(GOOD_CSP).replace('</head>', '<script>alert(1)</script></head>') }, good: goodDist(), says: /inline or foreign script tag: <script>/ },
   { name: 'no-secrets', bad: { ...goodDist(), 'dist/assets/x.js': 'const e="CLOUDFLARE_API_TOKEN";' }, good: goodDist(), says: /dist\/assets\/x\.js:1:CLOUDFLARE_API_TOKEN/ },
   { name: 'no-test-signer', bad: goodDist('const m = "POLKAPOOL_TEST_SIGNER";'), good: goodDist(), says: /dist\/assets\/index-abc\.js:1:POLKAPOOL_TEST_SIGNER/ },
   { name: 'sdk-confinement', bad: { 'package.json': '{}', 'src/x.ts': "import { IsmpClient } from '@hyperbridge/sdk';\n" }, good: { 'package.json': '{}' }, says: /imports @hyperbridge\/sdk/ },
