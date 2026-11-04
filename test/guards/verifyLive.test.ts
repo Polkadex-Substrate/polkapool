@@ -72,7 +72,7 @@ const VERSION = '{"commit": "abc1234"}\n';
 const MANIFEST = '{"filesDigest": "0123abcd"}\n';
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
+interface Setup { proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -98,7 +98,7 @@ function run(setup: Setup = {}) {
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
   const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), 'testnet'], {
-    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: dir, VERIFY_LIVE_RETRY_SLEEP: '0' },
+    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: dir, VERIFY_LIVE_RETRY_SLEEP: '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '' };
 }
@@ -120,6 +120,13 @@ describe('verify-live.sh: resolution diagnostics', () => {
     expect(r.out.match(/FAIL/g)).toHaveLength(1);
     expect(r.out).not.toMatch(/could not fetch|answered 000/);
     expect(r.calls).toBe('');
+  });
+  test('a name that does not resolve locally is not fatal when a proxy variable is set (the proxy resolves it); only the variable name is printed, never its value', () => {
+    const r = run({ resolvers: { dig: 'exit 0' }, proxy: 'http://user:secret@proxy.example:3128' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/does not resolve on this machine \(tried: dig\), but https_proxy is set, so curl may reach it through the proxy/);
+    expect(r.out).not.toMatch(/secret|proxy\.example/);
+    expect(r.calls).not.toBe('');
   });
   test('without dig it reads the macOS dscacheutil format (ip_address and ipv6_address lines)', () => {
     const r = run({ resolvers: { dscacheutil: 'printf "name: swap-testnet.polkadex.ee\\nip_address: 104.21.9.9\\n\\nname: swap-testnet.polkadex.ee\\nipv6_address: 2606:4700::6810:1\\n"' } });

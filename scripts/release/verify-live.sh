@@ -67,6 +67,10 @@ for tool in dig dscacheutil getent; do
 done
 if [ -n "$ADDRS" ]; then
   echo "     verify-live: $HOST resolves to ($VIA): $ADDRS"
+elif [ -n "$TRIED" ] && PROXY_VAR="$(for v in https_proxy HTTPS_PROXY all_proxy ALL_PROXY; do eval "[ -n \"\${$v:-}\" ]" && { echo "$v"; break; }; done)" && [ -n "$PROXY_VAR" ]; then
+  # curl follows these variables and the proxy resolves the name, so a local miss proves nothing.
+  # Only the variable's name is printed: its value can carry a password.
+  echo "     verify-live: $HOST does not resolve on this machine (tried: $TRIED), but $PROXY_VAR is set, so curl may reach it through the proxy; the checks go on"
 elif [ -n "$TRIED" ]; then
   echo "FAIL verify-live: $HOST does not resolve to any address on this machine (tried: $TRIED). This is DNS on this machine or network (VPN, filter, offline), not the release. Nothing else was checked."
   exit 1
