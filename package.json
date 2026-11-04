@@ -15,6 +15,7 @@
     "build": "vite build && node --no-warnings --experimental-strip-types scripts/release/postbuild.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "guards": "bash scripts/guards/run-all.sh",
     "audit": "npm audit --audit-level=high",
