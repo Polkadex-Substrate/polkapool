@@ -1,0 +1,35 @@
+// @vitest-environment happy-dom
+// FR-P3 on the Pool screen: the depth line in its four states.
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { PoolPage } from '../../src/features/pool/PoolPage.tsx';
+import { DEPTH_BPS } from '../../src/core/pool/depth.ts';
+import { sellSizeForImpactBps } from '../../src/core/amm/impact.ts';
+import { amountText, percentText } from '../../src/features/swap/format.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { t } from '../../src/copy/en.ts';
+import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
+
+afterEach(() => { cleanup(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
+const depth = () => document.querySelector('.pool-depth');
+
+test('a read pool shows the three sale sizes with their price change', async () => {
+  const m = await setupM6(); const st = m.pool.getSnapshot().state!;
+  render(<MemoryRouter><PoolPage /></MemoryRouter>);
+  expect(screen.getByText(t('pool.depth.label'))).toBeTruthy();
+  const items = [...depth()!.querySelectorAll('li')].map((li) => li.textContent);
+  expect(items).toEqual(DEPTH_BPS.map((bps) => t('pool.depth.line', {
+    amount: amountText(TESTNET, sellSizeForImpactBps(st.reservePdex, bps), 'PDEX', 'down'), x: t('swap.percent', { x: percentText(bps) }),
+  })));
+  expect(items[0]).toMatch(/1%/); expect(items[2]).toMatch(/5%/);
+});
+test.each([
+  ['loading', { pool: 'unknown', state: null, head: null }, 'pool.depth.loading'],
+  ['unknown', { pool: 'unknown', state: null }, 'value.unknown'],
+  ['none', { pool: 'none', state: null }, 'value.none'],
+] as const)('%s pool read says so and shows no numbers', async (_n, patch, key) => {
+  const m = await setupM6(); vi.spyOn(m.pool, 'getSnapshot').mockReturnValue({ ...m.pool.getSnapshot(), ...patch } as never);
+  render(<MemoryRouter><PoolPage /></MemoryRouter>);
+  expect(depth()!.textContent).toContain(t(key)); expect(depth()!.querySelector('li')).toBeNull();
+});
