@@ -72,7 +72,7 @@ const VERSION = '{"commit": "abc1234"}\n';
 const MANIFEST = '{"filesDigest": "0123abcd"}\n';
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[] }
+interface Setup { resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -88,6 +88,7 @@ function run(setup: Setup = {}) {
     writeFileSync(join(d, d === repo ? 'dist/version.json' : 'version.json'), VERSION);
     writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), MANIFEST);
   }
+  if (setup.noEntry) writeFileSync(join(repo, 'dist/index.html'), '<!doctype html>'), writeFileSync(join(fake, 'site/index.html'), '<!doctype html>');
   writeFileSync(join(fake, 'site/assets/index-abc.js'), 'x');
   writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
   writeFileSync(join(fake, 'h-asset'), 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n');
@@ -167,6 +168,11 @@ describe('verify-live.sh: every failure says what curl said', () => {
     const r = run({ resolvers: DIG_OK, fail: 'release-manifest.json|22|curl: (22) The requested URL returned error: 503\n' });
     expect(r.out).toMatch(/FAIL verify-live: release-manifest\.json served differs from dist or is missing \(curl exit 22, HTTP 000: curl: \(22\) The requested URL returned error: 503\)/);
     expect(r.out.match(/FAIL verify-live: (?!1 problem)/g)).toHaveLength(1);
+  });
+  test('a dist/index.html with no entry script is named as that, not as a fetch failure', () => {
+    const r = run({ resolvers: DIG_OK, noEntry: true });
+    expect(r.out).toMatch(/FAIL verify-live: dist\/index\.html names no entry script/);
+    expect(r.out).not.toMatch(/could not fetch the entry script/);
   });
   test('the retry pause can be shortened (VERIFY_LIVE_RETRY_SLEEP) and the six tries are all made', () => {
     const r = run({ resolvers: DIG_OK, fail: 'version.json|6|curl: (6) Could not resolve host: swap-testnet.polkadex.ee\n' });
