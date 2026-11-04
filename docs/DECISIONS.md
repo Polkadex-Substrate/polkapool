@@ -1252,3 +1252,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     Cost: a miss now uses a Worker request (100,000 a day on the free plan);
     requests for real files stay free and unlimited and never reach the
     Worker, so a flood of misses cannot stop the site being served.
+129. **A chunk that could not load also offers Reload page.** After a deploy
+    an open tab still runs the old `index.html`, whose lazy chunk names (the
+    Move screen, the Move controller) are no longer served; with 128 the
+    browser no longer keeps that 404, but "Try again" still asks for the same
+    missing name. The three places that say a chunk could not load (the Move
+    screen, the Move controller on the Move screen, Move history on
+    Activity) now show a "Reload page" button next to "Try again", and their
+    text says to reload if the site was updated since the page was opened.
+    A reload fetches the current `index.html` (served `no-cache`) and the
+    chunk names it lists; saved moves, journeys and pending swaps survive it
+    (reload recovery). The button only reloads when pressed: an automatic
+    reload was rejected because a chunk can also fail on a flaky connection,
+    where reloading in a loop would be worse than the message, and because a
+    reload the person did not ask for discards what they were typing.
+    Detecting "a newer release is live" (comparing `version.json`) was left
+    out as more than this needs.

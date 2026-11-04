@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
+import { ReloadPageButton } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
@@ -171,7 +172,7 @@ export function ActivityPage() {
       <p className="muted small">{t('activity.localOnly')}</p>
       {svc.move && <MoveHistory svc={svc} c={svc.move} />}
       {movesPending && (svc.moveLoadFailed
-        ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button></div>
+        ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
         : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : 'activity.movesLoading')}</p>)}
       {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
       {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
