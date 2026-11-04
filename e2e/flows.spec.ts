@@ -84,7 +84,24 @@ test.describe('swap', () => {
     await expect(item).toHaveCount(1);
     await expect(item.getByText(t('activity.actual', { paid: pdex(amountIn, 'up'), received: usdt(out) }), { exact: true })).toBeVisible();
     await expect(item.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+    // Activity starts the lazy Move chunk and controller (swap-first-load guard); wait for them to
+    // settle so an error they raise, or a chain call the fake does not know, fails this test.
+    await page.waitForLoadState('networkidle');
     expect(watch.pageErrors).toEqual([]);
+    expect(watch.consoleErrors).toEqual([]);
+    expect(node.unknownCalls).toEqual([]);
+  });
+
+  test('the lazy Move screen: the Across tab stays closed with the upgrade note while the chain has no fee settings, and the swap form is untouched', async ({ page, wallet, node, watch }) => {
+    await startConnected(page, wallet);
+    const tabs = page.getByRole('group', { name: COPY['move.mode'] });
+    await expect(tabs.getByRole('button', { name: COPY['move.across'] })).toBeDisabled();
+    await expect(tabs.getByText(COPY['move.upgradeNote'])).toBeVisible();
+    await expect(tabs.getByRole('button', { name: COPY['move.local'] })).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForLoadState('networkidle');
+    await expect(payBox(page, 'PDEX')).toBeVisible();
+    expect(watch.pageErrors).toEqual([]);
+    expect(watch.consoleErrors).toEqual([]);
     expect(node.unknownCalls).toEqual([]);
   });
 
