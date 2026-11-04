@@ -82,6 +82,25 @@ afterAll(() => { cleanup(); node?.stop(); vi.unstubAllGlobals(); vi.unstubAllEnv
 
 const last = (): Included => node.included.at(-1)!;
 const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+/**
+ * Presses a Review button and returns the review dialog. A head that lands
+ * between seeing the button enabled and the click makes the figures one block
+ * old ("Updating") and disables it for that moment, so the click can land on a
+ * disabled button; press again once it is enabled (a slow runner showed this).
+ */
+async function openReview(user: ReturnType<typeof userEvent.setup>, cta: string, title: string): Promise<HTMLElement> {
+  let dialog: HTMLElement | null = null;
+  await waitFor(async () => {
+    dialog = screen.queryByRole('dialog', { name: title });
+    if (!dialog) {
+      const b = screen.getByRole('button', { name: cta }) as HTMLButtonElement;
+      if (!b.disabled) await user.click(b);
+      dialog = screen.queryByRole('dialog', { name: title });
+    }
+    expect(dialog).not.toBeNull();
+  }, T);
+  return dialog!;
+}
 async function enabled(name: string, scope: HTMLElement = document.body): Promise<HTMLElement> {
   let b!: HTMLElement;
   await waitFor(() => { b = within(scope).getByRole('button', { name }); expect((b as HTMLButtonElement).disabled).toBe(false); }, T);
@@ -120,8 +139,7 @@ test('heads landing on every read during confirm: the reviewed swap and deposit 
   const out = must(ref.amountOut(10n * PDEX_UNIT, rP, rU));
   await user.type(box(`${COPY['swap.pay']} PDEX`), '10');
   await waitFor(() => expect(box(`${COPY['swap.receive']} tUSDT`).value).not.toBe(''), T);
-  await user.click(await enabled(COPY['swap.review']));
-  let dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  let dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
   expect(await confirmInStorm(user, dialog, COPY['swap.confirm'])).toBeGreaterThanOrEqual(3);
   expect(last()).toMatchObject({ call: 'assetConversion.swapExactTokensForTokens', ok: true, args: { amountIn: 10n * PDEX_UNIT, amountOutMin: atLeast(out, BPS) } });
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
@@ -135,8 +153,7 @@ test('heads landing on every read during confirm: the reviewed swap and deposit 
   await user.type(box(`${COPY['pool.add.label']} PDEX`), '0.1');
   await waitFor(() => expect(box(`${COPY['pool.add.label']} tUSDT`).value).not.toBe(''), T);
   const linked = must(ref.quote(pdexIn, rP, rU));
-  await user.click(await enabled(COPY['pool.cta.reviewAdd']));
-  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.addTitle'] }, T);
+  dialog = await openReview(user, COPY['pool.cta.reviewAdd'], COPY['pool.review.addTitle']);
   expect(await confirmInStorm(user, dialog, COPY['pool.confirmAdd'])).toBeGreaterThanOrEqual(3);
   const planned = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
   expect(last()).toMatchObject({ call: 'assetConversion.addLiquidity', ok: true,

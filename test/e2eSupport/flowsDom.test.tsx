@@ -68,6 +68,25 @@ const last = (): Included => node.included.at(-1)!;
 const data = (inc: Included, method: string) => inc.events.find((e) => e.method === method)!.data;
 const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
 const valueOf = async (name: string, want: string) => waitFor(() => expect(box(name).value).toBe(want), T);
+/**
+ * Presses a Review button and returns the review dialog. A head that lands
+ * between seeing the button enabled and the click makes the figures one block
+ * old ("Updating") and disables it for that moment, so the click can land on a
+ * disabled button; press again once it is enabled (a slow runner showed this).
+ */
+async function openReview(user: ReturnType<typeof userEvent.setup>, cta: string, title: string): Promise<HTMLElement> {
+  let dialog: HTMLElement | null = null;
+  await waitFor(async () => {
+    dialog = screen.queryByRole('dialog', { name: title });
+    if (!dialog) {
+      const b = screen.getByRole('button', { name: cta }) as HTMLButtonElement;
+      if (!b.disabled) await user.click(b);
+      dialog = screen.queryByRole('dialog', { name: title });
+    }
+    expect(dialog).not.toBeNull();
+  }, T);
+  return dialog!;
+}
 async function enabled(name: string, scope: HTMLElement = document.body): Promise<HTMLElement> {
   let b!: HTMLElement;
   await waitFor(() => { b = within(scope).getByRole('button', { name }); expect((b as HTMLButtonElement).disabled).toBe(false); }, T);
@@ -104,8 +123,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const out = must(ref.amountOut(10n * PDEX_UNIT, rP, rU));
   await user.type(box(`${COPY['swap.pay']} PDEX`), '10');
   await valueOf(`${COPY['swap.receive']} tUSDT`, fieldText(out, 6, 'down'));
-  await user.click(await enabled(COPY['swap.review']));
-  let dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  let dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
   within(dialog).getByText(usdt(atLeast(out, BPS)), { exact: true });
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
@@ -135,8 +153,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const inNeeded = must(ref.amountIn(4n * PDEX_UNIT, rU, rP));
   await user.type(box(`${COPY['swap.receive']} PDEX`), '4');
   await valueOf(`${COPY['swap.pay']} tUSDT`, fieldText(inNeeded, 6, 'up'));
-  await user.click(await enabled(COPY['swap.review']));
-  dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
   within(dialog).getByText(usdt(atMost(inNeeded, BPS), 'up'), { exact: true });
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
@@ -150,8 +167,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   a = node.account(wallet.publicKey);
   await user.type(box(`${COPY['swap.pay']} PDEX`), '10');
   await waitFor(() => expect(box(`${COPY['swap.receive']} tUSDT`).value).not.toBe(''), T);
-  await user.click(await enabled(COPY['swap.review']));
-  dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
   node.armFrontRun('PDEX', 50_000n * PDEX_UNIT);
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['err.priceMoved.main'], { exact: true }, T);
@@ -170,8 +186,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   [rP, rU] = node.reserves()!;
   await user.type(box(`${COPY['pool.add.label']} PDEX`), '0.1');
   await valueOf(`${COPY['pool.add.label']} tUSDT`, fieldText(must(ref.quote(pdexIn, rP, rU)), 6, 'up'));
-  await user.click(await enabled(COPY['pool.cta.reviewAdd']));
-  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.addTitle'] }, T);
+  dialog = await openReview(user, COPY['pool.cta.reviewAdd'], COPY['pool.review.addTitle']);
   node.armFrontRun('PDEX', 50_000n * PDEX_UNIT);
   await user.click(await enabled(COPY['pool.confirmAdd'], dialog));
   await screen.findByText(COPY['err.addPriceMoved.main'], { exact: true }, T);
@@ -191,8 +206,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.clear(box(`${COPY['pool.add.label']} PDEX`));
   await user.type(box(`${COPY['pool.add.label']} PDEX`), '0.1');
   await valueOf(`${COPY['pool.add.label']} tUSDT`, fieldText(linked, 6, 'up'));
-  await user.click(await enabled(COPY['pool.cta.reviewAdd']));
-  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.addTitle'] }, T);
+  dialog = await openReview(user, COPY['pool.cta.reviewAdd'], COPY['pool.review.addTitle']);
   await user.click(await enabled(COPY['pool.confirmAdd'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   const added = last();
@@ -212,8 +226,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const back = must(ref.removeLiquidity({ burn: a.lp / 2n, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply: node.lpSupply(), minBalance1: ED, minBalance2: 1n }));
   await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
   await user.click(await screen.findByRole('radio', { name: t('pool.remove.percentOf', { x: '50' }) }, T));
-  await user.click(await enabled(COPY['pool.cta.reviewRemove']));
-  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.removeTitle'] }, T);
+  dialog = await openReview(user, COPY['pool.cta.reviewRemove'], COPY['pool.review.removeTitle']);
   await user.click(await enabled(COPY['pool.confirmRemove'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   expect(last()).toMatchObject({ call: 'assetConversion.removeLiquidity', ok: true,
@@ -231,8 +244,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const max = units(box(`${COPY['swap.pay']} PDEX`).value, 12);
   expect(a.free - max - FEE).toBeGreaterThanOrEqual(ED);
   expect(max).toBeGreaterThan(a.free - ED - 2n * FEE);
-  await user.click(await enabled(COPY['swap.review']));
-  dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   expect(last()).toMatchObject({ ok: true, args: { amountIn: max, keepAlive: true } });
