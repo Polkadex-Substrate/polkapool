@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { t } from '../../src/copy/en.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
+import { COMMITMENT, hash } from '../helpers/moveSetup.ts';
+import { flush } from '../helpers/fakeSession.ts';
+import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const PASTED = encodeSs58(new Uint8Array(32).fill(9), hash);
+const tracker = () => within(screen.getByRole('list', { name: t('route.tracker') })).getAllByRole('listitem').map((li) => li.textContent);
+const leg = (key: string, state: string, chain = 'Sepolia') => `${t(key as never, { chain })}${t(`route.state.${state}` as never)}`;
+
+test('the Swap screen names both routes; without the move capability they are disabled with the existing reason', async () => {
+  const m = mountApp({ capable: false }); await settle(m);
+  for (const name of [t('route.buy'), t('route.sell')]) {
+    const b = screen.getByRole('button', { name }) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe(t('move.upgradeNote'));
+  }
+  expect(screen.getByLabelText(/You pay/)).toBeTruthy();
+});
+
+test('route buttons follow their flags and need a configured bridge', async () => {
+  const m = mountApp({ net: { ...TESTNET, features: { ...TESTNET.features, routeBuy: false } } }); await settle(m);
+  expect(screen.queryByRole('button', { name: t('route.buy') })).toBeNull(); expect(screen.getByRole('button', { name: t('route.sell') })).toBeTruthy();
+  cleanup();
+  const n = mountApp({ net: { ...TESTNET, bridge: null, features: { ...TESTNET.features, moveIn: false, moveOut: false } } }); await settle(n);
+  expect(screen.queryByRole('button', { name: t('route.sell') })).toBeNull(); expect(screen.queryByRole('button', { name: t('move.across') })).toBeNull();
+});
+
+test('Buy runs the staged journey with one tracker: move in, then a separately reviewed swap', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  await user.click(screen.getByRole('button', { name: t('route.buy') }));
+  expect(screen.getByRole('heading', { name: t('route.buy') })).toBeTruthy();
+  expect(screen.getByText(t('route.buyIntro', { chain: 'Sepolia' }))).toBeTruthy();
+  expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(t('move.token'))).toBeNull();
+  expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
+  await connectPolkadex(user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledOnce();
+  m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'active')]);
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');
+  await act(async () => { m.timers.runAll(); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('swap.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  const h = m.f.sent[0]!.h;
+  await act(async () => { h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type: 'finalized', blockHash: '0x01', outcome: { ok: true } }); await flush(); });
+  expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'done')]);
+  await user.click(screen.getByRole('button', { name: t('move.local') }));
+  expect(screen.getByRole('button', { name: t('route.buy') }).getAttribute('aria-pressed')).toBe('false');
+});
+
+test('Sell on testnet today is the two-approval staged path; with the one approval it is one batch then delivery', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  await user.click(screen.getByRole('button', { name: t('route.sell') }));
+  expect(screen.getByText(t('route.sellIntro', { chain: 'Sepolia' }))).toBeTruthy();
+  expect(tracker()).toEqual([leg('route.leg.swapOut', 'active'), leg('route.leg.moveOut', 'todo')]);
+  expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
+  expect(screen.getByLabelText(t('move.amount', { asset: 'PDEX' }))).toBeTruthy();
+  cleanup();
+  const sellNet = { ...TESTNET, features: { ...TESTNET.features, sellAsOneApproval: true } };
+  const n = mountApp({ net: sellNet, chain: { describeSell: () => '0x01', sellFee: async () => 1n, sendSell: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })) } });
+  await settle(n);
+  await user.click(screen.getByRole('button', { name: t('route.sell') }));
+  expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), leg('route.leg.delivery', 'todo')]);
+  expect(screen.getByRole('button', { name: t('move.sell.review') })).toBeTruthy();
+});
+
+test('J7: with no Polkadex wallet, Buy accepts a pasted address after an explicit "this is my address"', async () => {
+  const m = mountApp({ polkadexWallet: false }), user = userEvent.setup(); await settle(m);
+  await user.click(screen.getByRole('button', { name: t('route.buy') }));
+  expect(screen.getByText(t('move.pasteHint'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.pasteRecipient')), 'es123');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(await screen.findByText(t('move.pastedInvalid'))).toBeTruthy();
+  await user.clear(screen.getByLabelText(t('move.pasteRecipient'))); await user.type(screen.getByLabelText(t('move.pasteRecipient')), PASTED);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(PASTED)).toBeTruthy(); expect(within(dialog).getByText(t('move.pastedLabel'))).toBeTruthy();
+  const confirm = within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  await user.click(within(dialog).getByRole('checkbox', { name: t('move.confirmAddressCheck') }));
+  expect(confirm.disabled).toBe(false);
+  await user.click(confirm); await act(async () => { await flush(); });
+  expect(m.send).toHaveBeenCalledOnce();
+  expect(screen.getByText(PASTED)).toBeTruthy();
+});
