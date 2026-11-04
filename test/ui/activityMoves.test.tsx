@@ -154,3 +154,61 @@ test('a network without a bridge: no move history line, Export writes no moves, 
   expect(screen.getByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeTruthy();
   expect(screen.queryByText(t('activity.importMovesWait'))).toBeNull();
 });
+
+// M10 review N1: rows the parser rejects are not in Export, so the page says how many, the file says
+// it too, and the "Export already includes" copy is only used when nothing was left out.
+const unreadableStorage = () => {
+  const storage = memoryStorage(); storage.setItem(MOVES, JSON.stringify([savedMove, { id: 'from-a-newer-build' }, 'junk']));
+  return storage;
+};
+
+test('N1 pending: saved moves that cannot be read are counted on Activity, named in the file and on screen, and the complete-export copy is not shown', async () => {
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
+  const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
+  expect(screen.getByText(t('activity.movesLeftOut', { n: '2' }))).toBeTruthy();
+  expect(screen.getByText(t('activity.movesLoadingPartial'))).toBeTruthy();
+  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  const cap = captureExport(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('activity.export') }));
+  const backup = await cap.read();
+  expect(backup.moves).toHaveLength(1);
+  expect(backup.movesLeftOut).toBe(2);
+  expect(screen.getByText(t('activity.exportLeftOut', { n: '2' }))).toBeTruthy();
+});
+
+test('N1 pending: a store holding only unreadable rows still allows a click, and the file says all of them were left out', async () => {
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
+  const storage = memoryStorage(); storage.setItem(MOVES, JSON.stringify([{ id: 'x' }]));
+  const m = mountApp({ storage }); await openActivity(m);
+  const cap = captureExport(), user = userEvent.setup();
+  const button = screen.getByRole('button', { name: t('activity.export') }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  await user.click(button);
+  expect((await cap.read())).toMatchObject({ moves: [], movesLeftOut: 1 });
+  expect(screen.getByText(t('activity.exportLeftOut', { n: '1' }))).toBeTruthy();
+});
+
+test('N1 with the controller loaded: the same warning and the same note in the file, and a clean store has neither', async () => {
+  const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('activity.movesLeftOut', { n: '2' }))).toBeTruthy();
+  const cap = captureExport(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('activity.export') }));
+  const backup = await cap.read();
+  expect(backup.moves).toHaveLength(1); expect(backup.movesLeftOut).toBe(2);
+  cleanup();
+  const clean = mountApp({ storage: storageWithMove() }); await openActivity(clean);
+  await act(async () => { await flush(); });
+  expect(screen.queryByText(/leaves out of Export/)).toBeNull();
+  const cap2 = captureExport();
+  await user.click(screen.getByRole('button', { name: t('activity.export') }));
+  expect('movesLeftOut' in (await cap2.read())).toBe(false);
+});
+
+test('N2: with no connection the page says it is connecting, not that move history is loading', async () => {
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
+  const m = mountApp({ storage: storageWithMove(), connect: () => new Promise(() => {}) });
+  await act(async () => { await m.router.navigate('/activity'); await flush(); });
+  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  expect(screen.getByText(t('activity.movesConnecting'))).toBeTruthy();
+});
