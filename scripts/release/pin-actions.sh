@@ -69,7 +69,7 @@ if [ "$DRY" -eq 1 ]; then echo "     dry run: no file was changed"; exit 0; fi
 
 cat > "$TMP/rewrite.awk" <<'AWK'
 BEGIN {
-  while ((getline l < MAP) > 0) { n = split(l, p, "\t"); if (n == 3) { to[p[1]] = p[2]; tg[p[1]] = p[3] } }
+  while ((getline l < ENVIRON["MAP"]) > 0) { n = split(l, p, "\t"); if (n == 3) { to[p[1]] = p[2]; tg[p[1]] = p[3] } }
 }
 {
   if (match($0, /^[ \t]*(-[ \t]+)?uses:[ \t]*/)) {
@@ -85,7 +85,7 @@ AWK
 FILECOUNT=0
 for f in $FILES; do
   check=0
-  awk -v MAP="$TMP/map" -f "$TMP/rewrite.awk" "$f" > "$TMP/out.yml" || check=$?
+  MAP="$TMP/map" awk -f "$TMP/rewrite.awk" "$f" > "$TMP/out.yml" || check=$?
   [ "$check" -eq 0 ] || die "could not rewrite $f"
   if ! cmp -s "$f" "$TMP/out.yml"; then
     cat "$TMP/out.yml" > "$f" || die "could not write $f"
