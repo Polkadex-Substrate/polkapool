@@ -602,8 +602,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     Ethereum wallet is connected, is reviewed as typed. The review labels the
     row "Typed or pasted address, not a connected wallet" with the tick "This
     is my address on {chain}", or "Your connected wallet" with no tick; the
-    controller refuses `confirm()` without the tick and the button stays
-    disabled. The tick belongs to one review: a new review, a closed review,
+    controller refuses `confirm()` without the tick, reads the tick again
+    after the last checks and before the record and the wallet request, and
+    the button stays disabled. The tick belongs to one review: a new review, a closed review,
     a changed address, a changed or disconnected Ethereum wallet or a changed
     runtime clears it. The recipient is not restored after a reload, neither
     from the move history (the record keeps it, the form does not) nor from

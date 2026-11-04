@@ -111,6 +111,7 @@ export class MoveError extends Error {
 const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
 export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
+const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
@@ -518,7 +519,7 @@ export class MoveController {
   async confirm(): Promise<void> {
     const review = this.s.review;
     if (!review || this.s.busy || this.pending()) return;
-    if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: review.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress' }); return; }
+    if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: confirmKey(review) }); return; }
     const version = this.version, routed = this.s.workspace.route !== null; this.update({ busy: true, error: null });
     try {
       const fresh = await this.prepare(review);
@@ -531,6 +532,8 @@ export class MoveController {
       const firstBlock = await this.d.session.bridge!.head();
       if (version !== this.version || this.stopped) return;
       if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) throw new Error('move.paused');
+      // The tick is read again here: it can be cleared while the checks above run.
+      if (fresh.pasted && !this.s.recipientConfirmed) { this.update({ error: confirmKey(fresh) }); return; }
       const r: MoveRecord = { id: this.d.randomId(), network: this.d.net.genesisHash!, form: fresh.form, sender: fresh.sender, recipient: fresh.recipient,
         amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
