@@ -19,7 +19,8 @@ import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
   if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><button type="button" className="btn btn-secondary" onClick={svc.loadMove}>{t('move.retryLoad')}</button></section>;
-  if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t('conn.connecting')}</p></section>;
+  // No swap controller means no connection yet; no Move controller (with a connection) means its chunk is still loading (M10 review L1).
+  if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t(svc?.swap ? 'move.loading' : 'conn.connecting')}</p></section>;
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 

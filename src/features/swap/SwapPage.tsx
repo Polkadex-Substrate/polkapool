@@ -73,7 +73,7 @@ function MoveScreen(props: { svc: AppServicesValue | null; route: RouteKind | nu
   const [attempt, setAttempt] = useState(0);
   const Screen = useMemo(() => lazy(async () => ({ default: (await loaders.screen()).BridgeSwap })), [attempt]);
   return <ChunkBoundary onRetry={() => setAttempt((n) => n + 1)}>
-    <Suspense fallback={<section className="card"><h1>{t('move.title')}</h1><p role="status">{t('conn.connecting')}</p></section>}>
+    <Suspense fallback={<section className="card"><h1>{t('move.title')}</h1><p role="status">{t('move.loading')}</p></section>}>
       <Screen {...props} />
     </Suspense>
   </ChunkBoundary>;
