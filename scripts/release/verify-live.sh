@@ -6,7 +6,7 @@
 # Checks: version.json and release-manifest.json match dist; the served
 # index.html is byte-identical to dist/index.html (so Cloudflare injected
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
-# security headers present; hashed assets immutable; a missing asset is a 404; status.json served
+# security headers present; hashed assets immutable; a missing asset is a 404 with no-store; status.json served
 # (and identical to .deploy/site/status.json when that exists).
 # Before any check it prints which addresses the host resolves to on THIS
 # machine (dig, then macOS dscacheutil, then getent: the first that answers),
@@ -120,12 +120,16 @@ else
   if [ -z "$ASSET" ]; then bad "dist/index.html names no entry script (./assets/*.js)"; else bad "could not fetch the entry script $ASSET ($(why))"; fi
 fi
 
-# A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback)
-# and never immutable: only real hashed files are.
+# A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback),
+# and no browser may keep it: Cache-Control no-store, set by the not-found Worker
+# (worker/index.ts). The asset layer would send it under the /assets/* immutable rule.
 MISS="assets/does-not-exist-$$.js"
 fetch -o /dev/null -D "$TMP/miss.headers" "$BASE/$MISS"; MISS_RC=$CURL_RC; CODE="$CURL_CODE"
+MISS_CC="$(grep -i '^cache-control:' "$TMP/miss.headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[Cc][Aa][Cc][Hh][Ee]-[Cc][Oo][Nn][Tt][Rr][Oo][Ll]: */cache-control: /')"
 if [ "$MISS_RC" -ne 0 ]; then bad "answered nothing for /$MISS ($(why))"
-elif [ "$CODE" = "404" ] && ! grep -qi '^cache-control:.*immutable' "$TMP/miss.headers"; then ok "a missing asset is a 404 and not immutable"; else bad "/$MISS answered $CODE (want 404) $(grep -i '^cache-control' "$TMP/miss.headers" 2>/dev/null | tr -d '\r')"; fi
+elif [ "$CODE" != "404" ]; then bad "/$MISS answered HTTP $CODE, want 404 (a missing file must never be index.html or any other file)"
+elif printf '%s' "$MISS_CC" | grep -qi 'no-store' && ! printf '%s' "$MISS_CC" | grep -qi 'immutable'; then ok "a missing asset is a 404 with Cache-Control no-store (the not-found Worker answered)"
+else bad "/$MISS is a 404 that browsers may keep (${MISS_CC:-no Cache-Control header}); want no-store. The not-found Worker (worker/index.ts, wrangler.jsonc \"main\") did not answer it: check that this deploy included it (docs/RELEASE.md section 6)"; fi
 
 if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" && grep -q '"sigs"' "$TMP/status.json"; then
   if [ -f .deploy/site/status.json ] && ! cmp -s "$TMP/status.json" .deploy/site/status.json; then

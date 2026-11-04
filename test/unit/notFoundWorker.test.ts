@@ -1,4 +1,5 @@
-// The not-found Worker (worker/index.ts, wrangler.jsonc "main"). Cloudflare
+// The not-found Worker (worker/index.ts, wrangler.jsonc "main", and
+// worker/notFound.ts). Cloudflare
 // applied the dist/_headers rule for /assets/* to the 404 of a missing file,
 // so a 404 went out as "public, max-age=31536000, immutable": a browser that
 // asked an old or not yet deployed chunk name could keep that 404 for a year,
@@ -10,7 +11,8 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import worker, { NOT_FOUND_HEADERS, notFound } from '../../worker/index.ts';
+import worker from '../../worker/index.ts';
+import { NOT_FOUND_HEADERS, notFound } from '../../worker/notFound.ts';
 import { headerRules, NO_STORE } from '../../scripts/release/lib/headers.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 
@@ -43,9 +45,13 @@ describe('worker/index.ts: every request that matches no file', () => {
     }
     expect(r.headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");
   });
-  test('the Worker is standalone: it imports nothing, so the uploaded script is these few lines and no app code', () => {
-    const src = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
-    expect(src).not.toMatch(/^\s*import\s/m);
-    expect(src).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(/);
+  test('the Worker is standalone: notFound.ts imports nothing, the entry imports only it and exports only the handler, so the uploaded script carries no app code', () => {
+    const body = readFileSync(join(REPO, 'worker/notFound.ts'), 'utf8');
+    expect(body).not.toMatch(/^\s*import\s/m);
+    expect(body).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(/);
+    const entry = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
+    expect(entry.match(/^import\s.*$/gm)).toEqual(["import { notFound } from './notFound.ts';"]);
+    expect(entry.match(/^export\s.*$/gm)).toEqual(['export default { fetch: notFound };']);
+    expect(Object.keys(worker)).toEqual(['fetch']);
   });
 });

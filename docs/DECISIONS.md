@@ -1209,3 +1209,46 @@ the same date. Each entry says what differs, why, and what follows from it.
     files are made with mktemp's private permissions, and the note says what
     happened); ignore `TMPDIR` and always use `/tmp` (rejected: a person who
     set a working `TMPDIR` on purpose should keep it).
+128. **A missing file is a 404 that nothing may keep, answered by a Worker
+    that runs only on a miss.** Live on testnet (Workers static assets,
+    `not_found_handling` "none"), `verify-live.sh` found that
+    `/assets/does-not-exist-9049.js` was a 404 sent with
+    `public, max-age=31536000, immutable`: Cloudflare applies the `_headers`
+    rule for `/assets/*` by path, to the 404 as well. A browser that asks a
+    chunk name that is not deployed (an old tab after a deploy asking for the
+    lazy Move chunk, or any name a later rollback serves again with the same
+    bytes) could keep that 404 for a year. Chosen: `worker/index.ts` as the
+    `main` of `wrangler.jsonc`, with no `run_worker_first` and no assets
+    binding. Workers static assets run Worker code only when no file
+    matches, and `_headers` is not applied to a Worker's response, so every
+    miss gets exactly the Worker's headers: 404, `no-store, max-age=0`, the
+    fixed security headers of the `/*` rule (a unit test compares them with
+    `scripts/release/lib/headers.ts`) and a CSP of `default-src 'none';
+    frame-ancestors 'none'` for the one line of plain text. The compatibility
+    flag `assets_navigation_has_no_effect` sends navigations to a missing
+    file to the Worker too (otherwise the asset layer would answer them). Real
+    files are untouched: still served by the asset layer with `_headers`,
+    `index.html` still byte-identical, hashed files still immutable, and no
+    Worker request is used for them. The Worker imports nothing (about 1 KiB
+    uploaded, checked with `wrangler deploy --dry-run`), and its entry exports
+    only the handler. `verify-live.sh` now wants a 404 with `no-store` and
+    names a cacheable 404 with its cause and the fix, instead of "answered
+    404 (want 404)". Alternatives: (a) a Worker with `run_worker_first`
+    `["/assets/*"]` that passes through `env.ASSETS.fetch` and sets the
+    immutable header only on a 200 (rejected: every asset request becomes a
+    Worker request, so past the free plan's 100,000 a day every asset
+    request would get a 429 instead of the file (Cloudflare's static assets
+    billing page says so for `run_worker_first`), and the Worker would have
+    to rebuild every header of a real file, because the docs do not say whether `_headers` reaches a
+    response fetched through the binding, so a mistake there would change the
+    headers of real files; the miss-only Worker never touches them); (b) a
+    purely static fix (rejected: `_headers` matches paths, not status codes,
+    and has no way to detach a header from a 404 only; `not_found_handling`
+    "404-page" serves `404.html` at the requested path, and nothing in the
+    docs says the `/assets/*` rule would then stop applying, and "single-page-application" would answer a
+    missing chunk with `index.html`, which is worse); (c) a shorter max-age
+    without `immutable` for `/assets/*` (rejected: still caches a 404 for that
+    long, and real hashed files lose `immutable` and revalidate for no gain).
+    Cost: a miss now uses a Worker request (100,000 a day on the free plan);
+    requests for real files stay free and unlimited and never reach the
+    Worker, so a flood of misses cannot stop the site being served.

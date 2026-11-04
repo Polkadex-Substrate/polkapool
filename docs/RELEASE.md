@@ -215,8 +215,8 @@ bash scripts/release/verify-live.sh testnet
 
 It checks that `version.json` and `release-manifest.json` match the build,
 that `index.html` is byte-identical (Cloudflare changed nothing), that the
-security headers are present, that hashed files are cached as immutable, that a missing file is a 404 (never
-`index.html`, never immutable), and
+security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
+`Cache-Control: no-store` (never `index.html`, never immutable), and
 that `status.json` is served. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
@@ -229,6 +229,19 @@ offline), not the release. Every later failure prints curl's own error line,
 its exit code and the HTTP status (`000` means no response), so "it works from
 elsewhere" can be told apart from a certificate, proxy or DNS problem on your
 side; paste the whole output when you ask for help.
+
+The missing-file 404 comes from `worker/index.ts`, the only Worker code of
+the deploy. Cloudflare runs it only when no file matches a request (there is
+no `run_worker_first`), so every real file, `index.html` included, is still
+served by the static asset layer with `dist/_headers` and costs no Worker
+request. Without it Cloudflare answered a missing `/assets/` file under the
+`/assets/*` rule of `_headers` (`immutable`, one year), so a browser could keep
+a 404 for a chunk name and not see the file after a later deploy or a
+rollback. If the check says a missing asset "is a 404 that browsers may keep",
+the deploy went out without the Worker: check `wrangler.jsonc` (`main`,
+`compatibility_flags`) and the wrangler log. A bot asking for many missing
+paths uses Worker requests (the free plan allows 100,000 a day); real files
+never do, so they keep being served.
 
 If `TMPDIR` points at a directory that is missing or cannot be written, the
 check (like every release script and guard) prints one line saying so and uses
@@ -472,6 +485,7 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
   SHA (run it on your Mac, where GitHub is reachable; `--dry-run` first), then
   set `ACTIONS_PINNED_MODE="fail"` in `scripts/guards/actions-pinned.conf`.
 - Browser tests and Lighthouse: `docs/QUALITY.md`.
-- `wrangler.jsonc`: the two environments; wrangler is pinned in
-  `package.json` (4.153.0).
+- `wrangler.jsonc`: the two environments and the not-found Worker
+  (`main`: `worker/index.ts`, run only on a miss; section 6); wrangler is
+  pinned in `package.json` (4.153.0).
 - Deploy history on this Mac: `.deploy/history/` (not committed).
