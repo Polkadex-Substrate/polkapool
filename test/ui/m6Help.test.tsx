@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+// FR-C1 (Help answers) and FR-C4 (the "Is this the real app?" panel).
+import { afterEach, expect, test } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { HelpPage } from '../../src/features/help/HelpPage.tsx';
+import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import type { ReleaseInfo, ReleaseLoader } from '../../src/core/release/manifest.ts';
+import { t, type CopyKey } from '../../src/copy/en.ts';
+
+afterEach(() => cleanup());
+const D = 'c'.repeat(64);
+const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
+const panel = () => document.querySelector('[data-panel="real-app"]') as HTMLElement;
+async function show(loaded: ReleaseInfo | null, net: Readonly<PolkadexNetworkConfig> = TESTNET) {
+  let resolve!: (v: ReleaseInfo | null) => void;
+  const loadRelease: ReleaseLoader = () => new Promise((r) => { resolve = r; });
+  render(<HelpPage net={net} build={build} loadRelease={loadRelease} />);
+  expect(panel().textContent).toContain(t('status.release.loading'));
+  await act(async () => { resolve(loaded); await Promise.resolve(); });
+}
+
+test.each([
+  ['help.q.wallets', 'help.wallets'], ['help.q.times', 'help.times'], ['help.q.usdtBack', 'help.usdtBack'], ['help.q.usdtLeft', 'help.usdtLeft'],
+] as Array<[CopyKey, CopyKey]>)('Help answers %s', (q, a) => {
+  render(<HelpPage />);
+  const summary = screen.getByText(t(q)); const item = summary.closest('details')!;
+  expect(within(item).getByText(t(a))).toBeTruthy();
+});
+test('the answers say what is not available on the testnet yet', () => {
+  expect(t('help.wallets')).toMatch(/WalletConnect is not available yet/);
+  expect(t('help.usdtBack')).toMatch(/next network upgrade/); expect(t('help.usdtBack')).toMatch(/Status/);
+  expect(t('help.times')).toMatch(/24 hours/);
+  expect(t('help.usdtLeft')).toMatch(/stays in your Polkadex wallet/);
+});
+test('without a network the panel is not drawn, so the page still works inside tests and fallbacks', () => {
+  render(<HelpPage />); expect(panel()).toBeNull();
+});
+test('the panel shows the official address from config, the fingerprint and where releases are published; it never shows a content address', async () => {
+  await show({ commit: 'abc1234', network: TESTNET.id, filesDigest: D });
+  const p = panel();
+  expect(within(p).getByText(t('help.real.title'))).toBeTruthy();
+  expect(within(p).getByText(TESTNET.siteUrl)).toBeTruthy();
+  expect(within(p).getByText(D)).toBeTruthy(); expect(within(p).getByText(t('status.release.match'))).toBeTruthy();
+  expect(p.textContent).toContain(t('help.real.publishNone'));
+  expect(p.textContent).not.toMatch(/\bcid\b|ipfs/i);
+});
+test('another build, or no manifest, is said plainly', async () => {
+  await show({ commit: 'fff9999', network: TESTNET.id, filesDigest: D });
+  expect(panel().textContent).toContain(t('status.release.mismatch', { commit: 'fff9999' }));
+  cleanup(); await show(null);
+  expect(panel().textContent).toContain(t('status.release.missing')); expect(within(panel()).queryByText(D)).toBeNull();
+});
+test('the published-releases location is a link only when config has one', async () => {
+  await show(null, { ...TESTNET, release: { notesUrl: null, publishUrl: 'https://example.org/releases' } });
+  const link = within(panel()).getByRole('link', { name: 'https://example.org/releases' });
+  expect(link.getAttribute('href')).toBe('https://example.org/releases'); expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+});
+test('the panel is also reachable from the real-app question', () => {
+  render(<HelpPage net={TESTNET} build={build} loadRelease={async () => null} />);
+  expect(screen.getByText(t('help.q.realApp'))).toBeTruthy();
+});
