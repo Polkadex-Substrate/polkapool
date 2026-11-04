@@ -89,7 +89,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
           </div>
         </dl>
 
-        {!m.keepAlive && <p className="note note-warn">{t('swap.keepMinToggleNote')}</p>}
+        {!m.keepAlive && <p className="note note-warn">{t('swap.keepMinWarn')}</p>}
         {r.singleSource && <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>}
 
         {m.impactLevel !== 'none' && (

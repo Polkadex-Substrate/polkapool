@@ -168,7 +168,9 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
             <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
             <span>{t('swap.keepMinToggle')}</span>
           </label>
-          <p className="muted small">{t('swap.keepMinToggleNote')}</p>
+          {s.form.keepAlive
+            ? <p className="muted small">{t('swap.keepMinOff')}</p>
+            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn')}</p>}
         </div>
       )}
     </div>

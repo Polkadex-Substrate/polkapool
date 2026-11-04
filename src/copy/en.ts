@@ -257,7 +257,6 @@ export const COPY = Object.freeze({
   'swap.impactWarn': 'This trade changes the price by {x}%. Check the amount.',
   'swap.impactConfirm': 'Swap anyway',
   'swap.keepMinToggle': 'Allow my wallet to go below 1 PDEX',
-  'swap.keepMinToggleNote': 'Your remaining PDEX below 1 PDEX is removed by the network.',
   'swap.spendAtLeast': 'Spend at least {amount}; a Polkadex wallet must keep at least 1 PDEX.',
   'swap.maxAtOnce': 'Swap at most {limit} at a time.',
   'swap.priceChanged': 'The price changed. Review again.',
@@ -616,6 +615,10 @@ export const COPY = Object.freeze({
   'pool.result.settled': 'Done. Amounts will show in your pool position.',
   'pool.result.unreadable': 'This went through. The exact amounts could not be read here; see Activity.',
   'pool.again': 'Back to the pool',
+// m6-status-pool start
+  'swap.keepMinOff': 'Off: at least 1 PDEX always stays in your wallet.',
+  'swap.keepMinWarn': 'Your wallet can be removed by the network if it ends below 1 PDEX, and the PDEX left in it can be lost. Turn this on only to sell everything.',
+// m6-status-pool end
   'activity.poolAddLine': 'Added to the PDEX/USDT pool',
   'activity.poolRemoveLine': 'Withdrew from the PDEX/USDT pool',
   'activity.poolAddPlanned': 'Add about {pdex} and {usdt}',
