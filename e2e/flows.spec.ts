@@ -9,14 +9,17 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
-import { maxSold, minReceived } from '../src/core/amm/protection.ts';
+import { TESTNET } from '../src/config/networks.ts';
 import { sharesOf } from '../src/features/pool/view.ts';
 import * as ref from './support/amm.ts';
+import { atLeast, atMost } from './support/protection.ts';
 import { ED, FEE, PDEX_UNIT, type Included } from './support/fakeNode.ts';
 import { connection, open } from './support/fixtures.ts';
 import { balanceLine, connectWallet, expect, pdex, test, usdt } from './support/flowFixtures.ts';
 import { fieldText as field6, units } from './support/text.ts';
 
+/** The default price protection the build ships with, read from config; the expected limits come from e2e/support/protection.ts, not the app (review M1). */
+const BPS = TESTNET.limits.protectionDefaultBps;
 const must = <T>(r: ref.Res<T>): T => { if (!r.ok) throw new Error(`reference maths refused: ${r.e}`); return r.v; };
 const nav = (page: Page) => page.getByRole('navigation', { name: COPY['nav.main'] });
 const eventData = (inc: Included, method: string) => {
@@ -58,14 +61,14 @@ test.describe('swap', () => {
     await expect(receiveBox(page, 'tUSDT')).toHaveValue(field6(out, 6, 'down'));
     await page.getByRole('button', { name: COPY['swap.review'] }).click();
     const review = page.getByRole('dialog', { name: COPY['swap.reviewTitle'] });
-    await expect(review.getByText(usdt(minReceived(out, 50)), { exact: true })).toBeVisible();
+    await expect(review.getByText(usdt(atLeast(out, BPS)), { exact: true })).toBeVisible();
     await review.getByRole('button', { name: COPY['swap.confirm'] }).click();
 
     await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
     const inc = node.included.at(-1)!;
     expect(inc).toMatchObject({
       call: 'assetConversion.swapExactTokensForTokens', ok: true, who: wallet.publicKey,
-      args: { path: ['PDEX', 'USDT'], amountIn, amountOutMin: minReceived(out, 50), sendTo: wallet.publicKey, keepAlive: true },
+      args: { path: ['PDEX', 'USDT'], amountIn, amountOutMin: atLeast(out, BPS), sendTo: wallet.publicKey, keepAlive: true },
     });
     expect(wallet.signed).toHaveLength(1);
     const executed = eventData(inc, 'SwapExecuted');
@@ -120,14 +123,14 @@ test.describe('swap', () => {
     await expect(payBox(page, 'tUSDT')).toHaveValue(field6(inNeeded, 6, 'up'));
     await page.getByRole('button', { name: COPY['swap.review'] }).click();
     const review = page.getByRole('dialog', { name: COPY['swap.reviewTitle'] });
-    await expect(review.getByText(usdt(maxSold(inNeeded, 50), 'up'), { exact: true })).toBeVisible();
+    await expect(review.getByText(usdt(atMost(inNeeded, BPS), 'up'), { exact: true })).toBeVisible();
     await review.getByRole('button', { name: COPY['swap.confirm'] }).click();
 
     await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
     const inc = node.included.at(-1)!;
     expect(inc).toMatchObject({
       call: 'assetConversion.swapTokensForExactTokens', ok: true,
-      args: { path: ['USDT', 'PDEX'], amountOut, amountInMax: maxSold(inNeeded, 50), keepAlive: true },
+      args: { path: ['USDT', 'PDEX'], amountOut, amountInMax: atMost(inNeeded, BPS), keepAlive: true },
     });
     expect(eventData(inc, 'SwapExecuted')).toMatchObject({ amountIn: inNeeded, amountOut });
     await expect(page.getByText(t('swap.result.received', { amount: pdex(amountOut) }), { exact: true })).toBeVisible();
@@ -197,9 +200,13 @@ test.describe('pool', () => {
 
     await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
     const inc = node.included.at(-1)!;
-    expect(inc).toMatchObject({ call: 'assetConversion.addLiquidity', ok: true, args: { asset1: 'PDEX', asset2: 'USDT', amount1Desired: pdexIn, amount2Desired: linked, mintTo: wallet.publicKey } });
+    // The minimums the call must carry, from the reference maths and the configured protection (not read back from the call).
+    const planned = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
+    const min1 = atLeast(planned.amount1, BPS), min2 = atLeast(planned.amount2, BPS);
+    expect(inc).toMatchObject({ call: 'assetConversion.addLiquidity', ok: true,
+      args: { asset1: 'PDEX', asset2: 'USDT', amount1Desired: pdexIn, amount2Desired: linked, amount1Min: min1, amount2Min: min2, mintTo: wallet.publicKey } });
     const expected = must(ref.addLiquidity({
-      desired1: pdexIn, desired2: linked, min1: inc.args.amount1Min as bigint, min2: inc.args.amount2Min as bigint,
+      desired1: pdexIn, desired2: linked, min1, min2,
       reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n,
     }));
     expect(eventData(inc, 'LiquidityAdded')).toMatchObject({ amount1Provided: expected.amount1, amount2Provided: expected.amount2, lpTokenMinted: expected.minted });
@@ -208,6 +215,26 @@ test.describe('pool', () => {
     expect(after).toMatchObject({ lp: before.lp + expected.minted, free: before.free - expected.amount1 - FEE, usdt: before.usdt - expected.amount2 });
     await page.getByRole('button', { name: COPY['pool.again'] }).click();
     await expect(position.getByText(sharesOf(after.lp), { exact: true })).toBeVisible();
+  });
+
+  test('add liquidity, price moved: a sale lands first, the chain refuses the deposit on the app\'s minimum, only the fee is spent', async ({ page, wallet, node }) => {
+    await startConnected(page, wallet, '/pool', COPY['nav.pool']);
+    const before = node.account(wallet.publicKey);
+    const [rP, rU] = node.reserves()!;
+    const pdexIn = 20n * PDEX_UNIT;
+    const linked = must(ref.quote(pdexIn, rP, rU));
+    const planned = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply: node.lpSupply(), minBalance1: ED, minBalance2: 1n }));
+    await page.getByRole('textbox', { name: `${COPY['pool.add.label']} PDEX` }).fill('20');
+    await expect(page.getByRole('textbox', { name: `${COPY['pool.add.label']} tUSDT` })).toHaveValue(field6(linked, 6, 'up'));
+    await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }).click();
+    const review = page.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
+    node.armFrontRun('PDEX', 50_000n * PDEX_UNIT); // about 2.5% of the pool, more than the protection allows
+    await review.getByRole('button', { name: COPY['pool.confirmAdd'] }).click();
+
+    await expect(page.getByText(COPY['err.addPriceMoved.main'], { exact: true })).toBeVisible();
+    expect(node.included.at(-1)).toMatchObject({ call: 'assetConversion.addLiquidity', who: wallet.publicKey, ok: false, error: 'assetConversion.AssetTwoDepositDidNotMeetMinimum', fee: FEE,
+      args: { amount1Min: atLeast(planned.amount1, BPS), amount2Min: atLeast(planned.amount2, BPS) } });
+    expect(node.account(wallet.publicKey)).toEqual({ ...before, free: before.free - FEE, nonce: before.nonce + 1 });
   });
 
   test('remove liquidity: half the shares back for both tokens, the position shrinks', async ({ page, wallet, node }) => {
@@ -226,7 +253,8 @@ test.describe('pool', () => {
     const burn = before.lp / 2n;
     const back = must(ref.removeLiquidity({ burn, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
     const inc = node.included.at(-1)!;
-    expect(inc).toMatchObject({ call: 'assetConversion.removeLiquidity', ok: true, args: { lpTokenBurn: burn, withdrawTo: wallet.publicKey } });
+    expect(inc).toMatchObject({ call: 'assetConversion.removeLiquidity', ok: true,
+      args: { lpTokenBurn: burn, amount1MinReceive: atLeast(back.amount1, BPS), amount2MinReceive: atLeast(back.amount2, BPS), withdrawTo: wallet.publicKey } });
     expect(eventData(inc, 'LiquidityRemoved')).toMatchObject({ amount1: back.amount1, amount2: back.amount2, lpTokenBurned: burn });
     await expect(page.getByText(t('pool.result.sharesReturned', { shares: sharesOf(burn) }), { exact: true })).toBeVisible();
     const after = node.account(wallet.publicKey);

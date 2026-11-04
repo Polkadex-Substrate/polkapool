@@ -16,13 +16,13 @@ import { fileURLToPath } from 'node:url';
 import { appRoutes } from '../../src/App.tsx';
 import { TESTNET } from '../../src/config/networks.ts';
 import { COPY, t } from '../../src/copy/en.ts';
-import { maxSold, minReceived } from '../../src/core/amm/protection.ts';
 import { amountText, shortAddress } from '../../src/features/swap/format.ts';
 import { sharesOf } from '../../src/features/pool/view.ts';
 import { browserFactories } from '../../src/ui/factories.ts';
 import { generateKeyPair } from '../../scripts/release/lib/status.ts';
 import { loadFixture } from '../../e2e/support/fakeChain.ts';
 import * as ref from '../../e2e/support/amm.ts';
+import { atLeast, atMost } from '../../e2e/support/protection.ts';
 import { defaultSeed, ED, FakeNode, FEE, PDEX_UNIT, type Included } from '../../e2e/support/fakeNode.ts';
 import { statusResponse } from '../../e2e/support/status.ts';
 import { fieldText, units } from '../../e2e/support/text.ts';
@@ -36,6 +36,8 @@ const pdex = (v: bigint, round: 'down' | 'up' = 'down') => amountText(NET, v, 'P
 const usdt = (v: bigint, round: 'down' | 'up' = 'down') => amountText(NET, v, 'USDT', round);
 const must = <T,>(r: ref.Res<T>): T => { if (!r.ok) throw new Error(r.e); return r.v; };
 const T = { timeout: 15_000 };
+/** The configured default price protection, read from the network config, not typed here (review M1). */
+const BPS = NET.limits.protectionDefaultBps;
 
 let node: FakeNode;
 let wallet: E2eWallet;
@@ -103,10 +105,10 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await valueOf(`${COPY['swap.receive']} tUSDT`, fieldText(out, 6, 'down'));
   await user.click(await enabled(COPY['swap.review']));
   let dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
-  within(dialog).getByText(usdt(minReceived(out, 50)), { exact: true });
+  within(dialog).getByText(usdt(atLeast(out, BPS)), { exact: true });
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
-  expect(last()).toMatchObject({ call: 'assetConversion.swapExactTokensForTokens', ok: true, args: { amountIn: 10n * PDEX_UNIT, amountOutMin: minReceived(out, 50) } });
+  expect(last()).toMatchObject({ call: 'assetConversion.swapExactTokensForTokens', ok: true, args: { amountIn: 10n * PDEX_UNIT, amountOutMin: atLeast(out, BPS) } });
   screen.getByText(t('swap.result.received', { amount: usdt(out) }), { exact: true });
   screen.getByText(t('swap.result.paid', { amount: pdex(10n * PDEX_UNIT, 'up') }), { exact: true });
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
@@ -134,10 +136,10 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await valueOf(`${COPY['swap.pay']} tUSDT`, fieldText(inNeeded, 6, 'up'));
   await user.click(await enabled(COPY['swap.review']));
   dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
-  within(dialog).getByText(usdt(maxSold(inNeeded, 50), 'up'), { exact: true });
+  within(dialog).getByText(usdt(atMost(inNeeded, BPS), 'up'), { exact: true });
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
-  expect(last()).toMatchObject({ call: 'assetConversion.swapTokensForExactTokens', ok: true, args: { path: ['USDT', 'PDEX'], amountOut: 4n * PDEX_UNIT, amountInMax: maxSold(inNeeded, 50) } });
+  expect(last()).toMatchObject({ call: 'assetConversion.swapTokensForExactTokens', ok: true, args: { path: ['USDT', 'PDEX'], amountOut: 4n * PDEX_UNIT, amountInMax: atMost(inNeeded, BPS) } });
   screen.getByText(t('swap.result.paid', { amount: usdt(inNeeded, 'up') }), { exact: true });
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
   expect(node.account(wallet.publicKey)).toMatchObject({ free: a.free + 4n * PDEX_UNIT - FEE, usdt: a.usdt - inNeeded });
@@ -158,15 +160,34 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
   await screen.findByText(t('swap.balance', { amount: pdex(a.free - FEE) }), {}, T);
 
-  // pool: add
+  // pool: a deposit whose price moves past the protection is refused by the chain on the app's minimum
   await user.click(within(nav()).getByRole('link', { name: COPY['nav.pool'] }));
   const position = await screen.findByRole('region', { name: COPY['pool.position.title'] }, T);
   a = node.account(wallet.publicKey);
   await within(position).findByText(sharesOf(a.lp), { exact: true }, T);
+  const pdexIn = PDEX_UNIT / 10n;
+  [rP, rU] = node.reserves()!;
+  await user.type(box(`${COPY['pool.add.label']} PDEX`), '0.1');
+  await valueOf(`${COPY['pool.add.label']} tUSDT`, fieldText(must(ref.quote(pdexIn, rP, rU)), 6, 'up'));
+  await user.click(await enabled(COPY['pool.cta.reviewAdd']));
+  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.addTitle'] }, T);
+  node.armFrontRun('PDEX', 50_000n * PDEX_UNIT);
+  await user.click(await enabled(COPY['pool.confirmAdd'], dialog));
+  await screen.findByText(COPY['err.addPriceMoved.main'], { exact: true }, T);
+  const refused = last();
+  const refusedLinked = must(ref.quote(pdexIn, rP, rU));
+  const planned = must(ref.addLiquidity({ desired1: pdexIn, desired2: refusedLinked, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply: node.lpSupply(), minBalance1: ED, minBalance2: 1n }));
+  expect(refused).toMatchObject({ call: 'assetConversion.addLiquidity', ok: false, error: 'assetConversion.AssetTwoDepositDidNotMeetMinimum', fee: FEE,
+    args: { amount1Min: atLeast(planned.amount1, BPS), amount2Min: atLeast(planned.amount2, BPS) } });
+  expect(node.account(wallet.publicKey)).toEqual({ ...a, free: a.free - FEE, nonce: a.nonce + 1 });
+  await user.click(screen.getByRole('button', { name: COPY['pool.again'] }));
+
+  // pool: add
+  a = node.account(wallet.publicKey);
   [rP, rU] = node.reserves()!;
   const supply = node.lpSupply();
-  const pdexIn = PDEX_UNIT / 10n;
   const linked = must(ref.quote(pdexIn, rP, rU));
+  await user.clear(box(`${COPY['pool.add.label']} PDEX`));
   await user.type(box(`${COPY['pool.add.label']} PDEX`), '0.1');
   await valueOf(`${COPY['pool.add.label']} tUSDT`, fieldText(linked, 6, 'up'));
   await user.click(await enabled(COPY['pool.cta.reviewAdd']));
@@ -174,22 +195,29 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(await enabled(COPY['pool.confirmAdd'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   const added = last();
-  expect(added).toMatchObject({ call: 'assetConversion.addLiquidity', ok: true, args: { amount1Desired: pdexIn, amount2Desired: linked } });
-  const exp = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1: added.args.amount1Min as bigint, min2: added.args.amount2Min as bigint, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
-  expect(data(added, 'LiquidityAdded')).toMatchObject({ lpTokenMinted: exp.minted });
+  // The minimums are computed here from the reference maths and the configured protection, not read back from the call (review M1).
+  const plannedAdd = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
+  const min1 = atLeast(plannedAdd.amount1, BPS), min2 = atLeast(plannedAdd.amount2, BPS);
+  expect(added).toMatchObject({ call: 'assetConversion.addLiquidity', ok: true, args: { amount1Desired: pdexIn, amount2Desired: linked, amount1Min: min1, amount2Min: min2 } });
+  const exp = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1, min2, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
+  expect(data(added, 'LiquidityAdded')).toMatchObject({ amount1Provided: exp.amount1, amount2Provided: exp.amount2, lpTokenMinted: exp.minted });
   screen.getByText(t('pool.result.sharesReceived', { shares: sharesOf(exp.minted) }), { exact: true });
   await user.click(screen.getByRole('button', { name: COPY['pool.again'] }));
   await within(screen.getByRole('region', { name: COPY['pool.position.title'] })).findByText(sharesOf(a.lp + exp.minted), { exact: true }, T);
 
   // pool: remove half
   a = node.account(wallet.publicKey);
+  [rP, rU] = node.reserves()!;
+  const back = must(ref.removeLiquidity({ burn: a.lp / 2n, min1: 0n, min2: 0n, reserve1: rP, reserve2: rU, supply: node.lpSupply(), minBalance1: ED, minBalance2: 1n }));
   await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
   await user.click(await screen.findByRole('radio', { name: t('pool.remove.percentOf', { x: '50' }) }, T));
   await user.click(await enabled(COPY['pool.cta.reviewRemove']));
   dialog = await screen.findByRole('dialog', { name: COPY['pool.review.removeTitle'] }, T);
   await user.click(await enabled(COPY['pool.confirmRemove'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
-  expect(last()).toMatchObject({ call: 'assetConversion.removeLiquidity', ok: true, args: { lpTokenBurn: a.lp / 2n } });
+  expect(last()).toMatchObject({ call: 'assetConversion.removeLiquidity', ok: true,
+    args: { lpTokenBurn: a.lp / 2n, amount1MinReceive: atLeast(back.amount1, BPS), amount2MinReceive: atLeast(back.amount2, BPS) } });
+  expect(data(last(), 'LiquidityRemoved')).toMatchObject({ amount1: back.amount1, amount2: back.amount2 });
   screen.getByText(t('pool.result.sharesReturned', { shares: sharesOf(a.lp / 2n) }), { exact: true });
   await user.click(screen.getByRole('button', { name: COPY['pool.again'] }));
   await within(screen.getByRole('region', { name: COPY['pool.position.title'] })).findByText(sharesOf(a.lp - a.lp / 2n), { exact: true }, T);
@@ -211,7 +239,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
 
   expect(node.unknownCalls).toEqual([]);
-  expect(wallet.signed).toHaveLength(6);
+  expect(wallet.signed).toHaveLength(7);
   // The browser run fails on any console error (start-up spec); the same calls log none here.
   expect(errors.mock.calls.map((c) => c.map(String).join(' '))).toEqual([]);
   await act(async () => { cleanup(); });
