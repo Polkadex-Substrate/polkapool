@@ -765,6 +765,7 @@ export const COPY = Object.freeze({
   'move.retryLoad': 'Try again',
   'move.loading': 'Loading the Move screen.',
   'move.detailsToken': 'Ethereum token contract',
+  'move.detailsTokenSame': 'Same as the token gateway contract',
   'move.detailsHost': 'Network host contract',
   'move.explorerLink': 'View {address} on {explorer}',
   'move.copy': 'Copy',

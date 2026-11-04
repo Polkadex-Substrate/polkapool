@@ -31,11 +31,11 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const MAINNET_LIKE = { ...TESTNET, bridge: { ...SEPOLIA, explorerUrl: 'https://etherscan.io', explorerName: 'Etherscan' } };
 
-async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in') {
+async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: string = TOKEN) {
   const m = mountApp({ net }); await settle(m); const user = setup();
-  vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(TOKEN);
+  vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(token);
   const quote = await EvmBridge.prototype.quote({} as never, ETH, ETH, 1n);
-  vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, token: TOKEN });
+  vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, token });
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   if (direction === 'out') {
@@ -143,4 +143,13 @@ test('the explorer name is required config for a network with a bridge', () => {
   expect(validateConfig(TESTNET)).toEqual([]);
   expect(validateConfig({ ...TESTNET, bridge: { ...SEPOLIA, explorerName: ' ' } })).toContain('bridge.explorerName invalid');
   expect(SEPOLIA.explorerName).toBe('Sepolia Etherscan');
+});
+
+test('when the Ethereum token address is the gateway itself (as for a PDEX move), Details lists that address once and says the token is the same contract (M10 review L6)', async () => {
+  const { dialog } = await openReview(TESTNET, 'in', CONTRACT);
+  const details = detailsOf(dialog), d = within(details);
+  expect(d.getAllByRole('link', { name: t('move.explorerLink', { address: CONTRACT, explorer: 'Sepolia Etherscan' }) })).toHaveLength(1);
+  const row = d.getByText(t('move.detailsToken')).closest('div')!;
+  expect(within(row).getByText(t('move.detailsTokenSame'))).toBeTruthy();
+  expect(row.textContent).not.toContain(CONTRACT);
 });
