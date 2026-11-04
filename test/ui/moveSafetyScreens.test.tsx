@@ -1,0 +1,37 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { t } from '../../src/copy/en.ts';
+import { ETH } from '../helpers/moveSetup.ts';
+import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+test('an outbound review shows the rounded amount, what it was rounded from, and an unchecked block list honestly', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  vi.mocked(m.chain.route).mockResolvedValue({ ...screenRoute, localDecimals: 12, evmDecimals: 6 });
+  m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 18n, status: 'Liquid' } });
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1.0000001');
+  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(t('move.roundedFrom', { typed: '1.0000001 tUSDT' }))).toBeTruthy();
+  expect(within(dialog).getAllByText('1 tUSDT').length).toBeGreaterThan(0);
+  expect(within(dialog).getByText(t('move.blockList.notChecked'))).toBeTruthy();
+});
+
+test('an amount too small to arrive names the smallest amount on screen', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  vi.mocked(m.chain.route).mockResolvedValue({ ...screenRoute, localDecimals: 12, evmDecimals: 6 });
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '0.0000001');
+  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(await screen.findByText(t('move.roundsToZero', { min: '0.000001 tUSDT', chain: 'Sepolia' }))).toBeTruthy();
+});
