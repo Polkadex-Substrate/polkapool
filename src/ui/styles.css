@@ -612,6 +612,7 @@ pre.call {
 .pool-notes strong { color: var(--text); }
 .pool-out { margin-top: 10px; }
 .kv dd.updating { color: var(--text-2); }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 
 /* ---- Pages --------------------------------------------------------------- */
 

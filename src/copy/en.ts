@@ -618,6 +618,9 @@ export const COPY = Object.freeze({
 // m6-status-pool start
   'swap.keepMinOff': 'Off: at least 1 PDEX always stays in your wallet.',
   'swap.keepMinWarn': 'Your wallet can be removed by the network if it ends below 1 PDEX, and the PDEX left in it can be lost. Turn this on only to sell everything.',
+  'pool.depth.label': 'Selling PDEX',
+  'pool.depth.line': 'Selling {amount} moves the price by {x}',
+  'pool.depth.loading': 'Reading the pool',
 // m6-status-pool end
   'activity.poolAddLine': 'Added to the PDEX/USDT pool',
   'activity.poolRemoveLine': 'Withdrew from the PDEX/USDT pool',
