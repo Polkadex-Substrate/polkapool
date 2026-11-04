@@ -528,3 +528,105 @@ the same date. Each entry says what differs, why, and what follows from it.
     limited to the release person's Mac, the lockfile pins the tree, and the
     deploy dry run and `verify-live.sh` check the result. Revisit once a
     release at least 14 days old exists that also resolves a fixed `undici`.
+
+## M8 (Quality gates)
+
+97. **Browser tests: Playwright against a production build, chain faked in
+    memory.** `@playwright/test` 1.64.1 and `@axe-core/playwright` 4.14.0 are
+    exact devDependencies (`playwright-core` pinned by override, which the
+    lockfile guard requires); both were published more than 14 days before
+    this change. `npm run test:e2e` is separate from `npm test` and from
+    `npm run check`: vitest only includes `test/**` and coverage measures
+    `src/` and the release library, so e2e code is neither run nor counted
+    there; CI runs it as its own `e2e` job (installs Chromium). The app under
+    test is the real vite build plus postbuild of the current tree, served by
+    `vite preview`, with ONE difference: three throwaway status public keys
+    patched into a temp copy of `src/config/statusKeys.ts`. Without that the
+    signed-status drills are impossible (empty keys keep new swaps off
+    whatever the file says). The repository's slots stay empty, the private
+    halves live in the test run's memory only, and a test proves both. The
+    chain is `page.routeWebSocket` plus a JSON-RPC responder on the committed
+    spec 393 metadata. **Not executed where this was written: there was no
+    Chromium and none was downloaded.** The evidence is the typecheck, the
+    26 listed tests (`playwright test --list`), and `test/e2eSupport/`, which
+    proves the pieces without a browser: the fake chain brings the real
+    `connectPolkadex` up on spec 393 and a wrong genesis is refused, every
+    status scenario is accepted or refused by the app's own verifier for the
+    intended reason, the variant build is production-shaped, vite preview
+    serves it. Expect the first real run to need small fixes (selectors, a
+    console warning treated as an error, an axe or 320 px finding on a
+    screen); those are findings, not noise. The suite asserts console
+    `error` messages only, not warnings from the Polkadot library.
+98. **SBOM: `npm sbom`, normalised, in dist and hashed in the manifest.**
+    `scripts/release/lib/sbom.ts` runs `npm sbom --sbom-format cyclonedx
+    --package-lock-only` (reads only `package-lock.json`: offline, no
+    install, no new dependency) and removes what varies per run or machine
+    (random `serialNumber`, timestamp, the npm version, the checkout folder
+    name used as the root name), then sorts, so two builds of one commit are
+    byte-identical and the file can live in `dist/` under the manifest.
+    `release-manifest.json` gains `sbom: { path, sha256 }` (the hash is also
+    in `files`); the `release-files` guard requires the file, CycloneDX with
+    components, and a matching hash. It covers the whole lockfile, build tools
+    included, because `npm sbom --omit dev` was found to drop direct runtime
+    dependencies (react, @polkadot/util) on this tree; dev-only components
+    carry `cdx:npm:package:development=true`. The shape of npm's output is
+    npm 10's; another npm major could change it, in which case
+    `normalizeSbom` refuses rather than guessing.
+99. **Workflow actions: a pin script for a Mac and a guard that warns first.**
+    `scripts/release/pin-actions.sh` rewrites `uses: owner/repo@tag` to the
+    commit SHA with the tag as a trailing comment using `git ls-remote`
+    (peeled tag for annotated tags), all-or-nothing, `--dry-run` first. It was
+    tested only against a stub `git`; the real network step was not run (the
+    build sandbox cannot reach GitHub). `docker://` references are not
+    rewritten (pin by hand with a digest). Guard `actions-pinned` is in
+    `run-all.sh` at warning level (`WARN` lines, `::warning` annotations in
+    CI, exit 0) because failing now would fail the repository on something
+    only a Mac can fix; the switch to failing is one line
+    (`ACTIONS_PINNED_MODE="fail"` in `scripts/guards/actions-pinned.conf`),
+    documented in the conf and in RELEASE.md, to be made in the commit that
+    pins. Both guard modes are proved on planted workflows.
+100. **IPFS pack: pinned devDependency, CID recorded beside the CAR.**
+    `ipfs-car` 3.1.0 is an exact devDependency (not `npx`, which would run an
+    unlocked tree at release time; +69 locked packages, dev only, audit
+    clean). `scripts/release/ipfs-pack.sh` packs `dist/` twice offline and
+    refuses on different CARs, on a CAR whose root is not the printed CID, or
+    on a tool version that is not the pinned one. The same files give the same
+    CID wherever the folder lives. The CID is recorded in
+    `.release/polkapool-<network>-<commit>.pack.json` (with `filesDigest`,
+    `sbomSha256`, `carSha256`), not in `release-manifest.json`: the CID covers
+    the manifest, so the manifest cannot contain it. RELEASE.md section 10 now
+    has the two-pinner steps and says DNSLink needs its own hostname (a
+    Workers Custom Domain name cannot also be a DNSLink name); nothing in the
+    build assumes DNSLink.
+101. **First-load budget set from a measurement.** Measured on the M7 release
+    build: 557,194 bytes raw (165,540 gzip) for the files `index.html` names.
+    Budgets are measured + 10%, rounded up: 612,914 raw, 182,094 gzip, both
+    enforced (the gzip one is new; transfer size is what a phone pays).
+    DECISIONS 46 recorded 329,479 bytes at M2; the first chunk has grown about
+    70% since (not investigated here). `ApiPromise` is still only in lazy
+    chunks, so the code split holds; the hand-written first-price read path
+    (LLD `liteRead.ts`, DECISIONS 17) is still not built. The budget guards
+    against growth from today and does not claim the NFR-16 aim is met. Any
+    later feature merge that grows the first load past the budget fails the
+    guard on purpose: raise it in `bundle-budget.conf` with the reason here.
+    Lighthouse is a documented hand procedure (`docs/QUALITY.md`), not a
+    dependency: its tree is large and the number that matters comes from a
+    real phone.
+102. **Private design documents were corrected, not copied here.** The LLD
+    section 3.14 named a status host on IPFS and DNSLink that was never built;
+    it now names the file the app actually reads (same Worker origin, then
+    the app's own hostname for a backup copy). Runbooks RB-1 to RB-9 and a
+    list of proposed PRD amendments were written outside this repository, for
+    the Cloudflare Workers hosting that exists. The deviations listed there
+    (dark theme only, 24 h transfer timeout, Workers instead of IPFS plus
+    DNSLink, network fixed per origin, no network chooser in Settings) are
+    proposals until the product owner accepts them; the PRD itself is not
+    edited.
+103. **What the quality gates still do not prove.** No browser has run the e2e
+    suite yet (97). Nothing here exercised a real wallet, a live chain or a
+    phone; Lighthouse has not been run on a mid-range Android phone; the SBOM
+    and the CID have not been reproduced on a second machine; the real
+    `pin-actions.sh` network step has not run. Each is a hand step with a
+    procedure in RELEASE.md or QUALITY.md; none should be reported as done
+    before its record exists.
+
