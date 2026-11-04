@@ -401,10 +401,12 @@ describe('release-files', () => {
       'dist/assets/index-abc.js': 'console.log(1)',
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
+      'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
-    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }));
+    const withSbom = entries.some((e) => e.path === 'sbom.cdx.json');
+    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, withSbom ? 'sbom.cdx.json' : undefined));
     return files;
   }
   test('passes on consistent release files, and on the real build', async () => {
@@ -443,6 +445,52 @@ describe('release-files', () => {
     expect(bare.out).toMatch(/release-manifest.json is missing/);
     expect(bare.out).toMatch(/version.json is missing/);
     expect(run('release-files', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
+  });
+});
+
+describe('release-files: software bill of materials', () => {
+  async function dist(edit: (f: Record<string, string>) => void = () => {}) {
+    const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
+    const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
+    const { buildCsp } = await import('../../src/config/csp.ts');
+    const { TESTNET } = await import('../../src/config/networks.ts');
+    const files: Record<string, string> = {
+      'dist/index.html': html(buildCsp(TESTNET).replace(/'/g, '&#39;')),
+      'dist/assets/index-abc.js': 'console.log(1)',
+      'dist/_headers': headersFileText(TESTNET),
+      'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
+      'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+    };
+    edit(files);
+    const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
+    const m = JSON.parse(manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, files['dist/sbom.cdx.json'] === undefined ? undefined : 'sbom.cdx.json')));
+    files['dist/release-manifest.json'] = JSON.stringify(m, null, 2) + '\n';
+    return { files, manifest: m as Record<string, unknown> };
+  }
+  test('passes with a SBOM that the manifest hashes', async () => {
+    const r = run('release-files', tree((await dist()).files));
+    expect(r.out).toMatch(/OK   release-files/);
+    expect(r.out).toMatch(/SBOM/);
+  });
+  test('FAILS when there is no SBOM file and no hash for it in the manifest', async () => {
+    const { files } = await dist((f) => { delete f['dist/sbom.cdx.json']; });
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/sbom\.cdx\.json is missing \(postbuild writes it\)/);
+  });
+  test('FAILS when the manifest has no sbom field, or its hash does not match the file, or the file is not CycloneDX', async () => {
+    const a = await dist();
+    delete a.manifest.sbom;
+    a.files['dist/release-manifest.json'] = JSON.stringify(a.manifest);
+    expect(run('release-files', tree(a.files)).out).toMatch(/FAIL release-files: dist\/release-manifest\.json has no sbom hash for dist\/sbom\.cdx\.json/);
+    const b = await dist();
+    (b.manifest.sbom as { sha256: string }).sha256 = 'f'.repeat(64);
+    b.files['dist/release-manifest.json'] = JSON.stringify(b.manifest);
+    expect(run('release-files', tree(b.files)).out).toMatch(/FAIL release-files: dist\/release-manifest\.json sbom hash does not match dist\/sbom\.cdx\.json/);
+    const c = await dist((f) => { f['dist/sbom.cdx.json'] = '{"bomFormat":"SPDX"}\n'; });
+    expect(run('release-files', tree(c.files)).out).toMatch(/FAIL release-files: dist\/sbom\.cdx\.json is not a CycloneDX bill of materials with components/);
+    const d = await dist((f) => { f['dist/sbom.cdx.json'] = 'not json'; });
+    expect(run('release-files', tree(d.files)).out).toMatch(/FAIL release-files: dist\/sbom\.cdx\.json is not a CycloneDX bill of materials with components/);
   });
 });
 
