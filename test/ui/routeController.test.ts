@@ -17,7 +17,7 @@ describe('guided routes preset the staged journey (FR-R1)', () => {
     f.c.startRoute(null); expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { route: null, swapFirst: true } }); f.c.stop();
   });
   test('a move in flight or a saved swap is never replaced by a route preset', async () => {
-    const f = moveSetup(); f.c.setForm({ direction: 'out' }); await f.c.review(); await f.c.confirm();
+    const f = moveSetup(); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     f.c.startRoute('buy'); expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { route: 'buy' } });
     const g = moveSetup(); g.c.setForm({ direction: 'out' }); g.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT', swapFirst: true });
     vi.spyOn(g.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });

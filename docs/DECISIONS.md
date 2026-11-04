@@ -590,10 +590,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     each leg still resumes on its own. Moving in with no Polkadex wallet
     connected accepts a pasted address (prefix 88, checksum) and requires
     "This is my Polkadex address" before the Ethereum wallet opens; a
-    connected wallet always wins over a pasted address. Not done: the same
-    confirmation for a pasted Ethereum address on a move out (PRD J2 step 3),
-    the copy button in the Polkadex view, and the app-switch notices (need
-    WalletConnect, DECISIONS 80).
+    connected wallet always wins over a pasted address. Amended after the M9
+    review (PRD J2 step 3): on a move out and on the one-approval sell, an
+    Ethereum recipient that is not the connected Ethereum wallet (compared
+    after normalising the letter case), or any typed recipient while no
+    Ethereum wallet is connected, is reviewed as typed. The review labels the
+    row "Typed or pasted address, not a connected wallet" with the tick "This
+    is my address on {chain}", or "Your connected wallet" with no tick; the
+    controller refuses `confirm()` without the tick and the button stays
+    disabled. The tick belongs to one review: a new review, a closed review,
+    a changed address, a changed or disconnected Ethereum wallet or a changed
+    runtime clears it. The recipient is not restored after a reload, neither
+    from the move history (the record keeps it, the form does not) nor from
+    the saved journey, and the journey file no longer stores it. EIP-55
+    catches a typo only in a mixed-case address, so the tick is the only
+    guard for an all-lower-case one. Not done: the copy button in the
+    Polkadex view and the app-switch notices (need WalletConnect, DECISIONS
+    80).
 
 ## M6 (Status and pool)
 

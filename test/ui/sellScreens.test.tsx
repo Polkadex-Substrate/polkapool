@@ -8,7 +8,7 @@ import { getAmountOut } from '../../src/core/amm/formula.ts';
 import { minReceived } from '../../src/core/amm/protection.ts';
 import { toDecimalString } from '../../src/core/amounts/format.ts';
 import { percentText } from '../../src/features/swap/format.ts';
-import { COMMITMENT, ETH } from '../helpers/moveSetup.ts';
+import { COMMITMENT } from '../helpers/moveSetup.ts';
 import { P, R_PDEX, R_USDT, TX_HASH, flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 
@@ -29,7 +29,8 @@ async function openSell(user: ReturnType<typeof userEvent.setup>) {
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
-  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  // The connected Ethereum wallet receives, so no "this is my address" tick is asked (J2 step 3).
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
 }
 
 test('with the flag and capabilities, "swap first" becomes one reviewed approval with the minimum and the leftover stated', async () => {

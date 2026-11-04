@@ -85,7 +85,7 @@ describe('sell review: one batch of the exact-in swap and a move of the minimum 
 describe('sell approval and tracking (FR-R4)', () => {
   test('one approval of the reviewed batch; the record keeps what the leftover is computed from', async () => {
     const f = moveSetup({ sell: true }); await f.c.review(); const reviewed = f.c.getSnapshot().review!;
-    await f.c.confirm();
+    f.c.confirmRecipient(true); await f.c.confirm();
     expect(f.chain.sendSell).toHaveBeenCalledOnce(); expect(f.chain.send).not.toHaveBeenCalled();
     const [plan, hex] = vi.mocked(f.chain.sendSell!).mock.calls[0]!;
     expect(hex).toBe(reviewed.callHex); expect(plan.swap.amountOutMin).toBe(min10); expect(plan.move.amount).toBe(send10);
@@ -94,15 +94,15 @@ describe('sell approval and tracking (FR-R4)', () => {
   });
   test('a better price at approval keeps the reviewed call; a worse one asks for a new review and sends nothing', async () => {
     const f = moveSetup({ sell: true }); await f.c.review(); const reviewed = f.c.getSnapshot().review!;
-    f.f.setReserves([R_PDEX, R_USDT + 1_000_000n]); await f.c.confirm();
+    f.f.setReserves([R_PDEX, R_USDT + 1_000_000n]); f.c.confirmRecipient(true); await f.c.confirm();
     expect(vi.mocked(f.chain.sendSell!).mock.calls[0]![1]).toBe(reviewed.callHex);
     const g = moveSetup({ sell: true }); await g.c.review();
-    g.f.setReserves([R_PDEX, R_USDT - 1_000_000n]); await g.c.confirm();
+    g.f.setReserves([R_PDEX, R_USDT - 1_000_000n]); g.c.confirmRecipient(true); await g.c.confirm();
     expect(g.chain.sendSell).not.toHaveBeenCalled(); expect(g.c.getSnapshot().error).toBe('move.changed');
     expect(g.c.getSnapshot().review!.sell!.minOut).toBeLessThan(min10); f.c.stop(); g.c.stop();
   });
   test('the leftover is the executed swap minus what was sent minus the move fee, read from the finalized events', async () => {
-    const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm();
+    const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     f.sellHandlers().onTxHash!(TX);
     vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, swapOut: q10 + 5n, sentAmount: send10 });
     await f.c.poll();
@@ -114,37 +114,37 @@ describe('sell approval and tracking (FR-R4)', () => {
     ['the swap amount is missing', { sentAmount: send10 }],
     ['the result would be negative', { swapOut: send10, sentAmount: send10 }],
   ])('the leftover is unknown, never guessed, when %s', async (_name, facts) => {
-    const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm(); f.sellHandlers().onTxHash!(TX);
+    const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.sellHandlers().onTxHash!(TX);
     vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, ...facts });
     await f.c.poll(); expect(f.c.getSnapshot().record).toMatchObject({ state: 'delivery', sell: { leftover: null } }); f.c.stop();
   });
   test('a failed batch (interrupted or a failed item) is a failed sell: nothing was sold or moved', async () => {
-    const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm(); f.sellHandlers().onTxHash!(TX);
+    const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.sellHandlers().onTxHash!(TX);
     vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed' }); await f.c.poll();
     expect(f.c.getSnapshot().record).toMatchObject({ state: 'failed', sell: { leftover: null } }); f.c.stop();
   });
   test('a wallet rejection fails it; an interrupted broadcast after the wallet stays unknown', async () => {
-    const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm();
+    const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     f.sellHandlers().emit({ type: 'walletRejected' }); expect(f.c.getSnapshot()).toMatchObject({ record: { state: 'failed' }, error: 'move.walletCancelled' });
     const g = moveSetup({ sell: true }); await g.c.review();
     vi.mocked(g.chain.sendSell!).mockImplementation((_p, _hex, _a, h) => { h.onWalletRequest!(); throw new Error('lost'); });
-    await g.c.confirm(); expect(g.c.getSnapshot().record?.state).toBe('unknown'); f.c.stop(); g.c.stop();
+    g.c.confirmRecipient(true); await g.c.confirm(); expect(g.c.getSnapshot().record?.state).toBe('unknown'); f.c.stop(); g.c.stop();
   });
   test('reload mid-batch: the saved record resumes tracking and recomputes the leftover from the chain', async () => {
-    const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm(); f.sellHandlers().onTxHash!(TX); f.c.stop();
+    const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.sellHandlers().onTxHash!(TX); f.c.stop();
     const g = moveSetup({ sell: true, storage: f.storage }); await flush();
     expect(g.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX, sell: { minOut: min10.toString(), actualOut: null } });
     vi.mocked(g.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, swapOut: q10, sentAmount: send10 });
     await g.c.poll(); expect(g.c.getSnapshot().record?.sell?.leftover).toBe((q10 - send10 - 100n).toString());
     expect(g.chain.sendSell).not.toHaveBeenCalled(); g.c.stop();
-    const before = moveSetup({ sell: true }); await before.c.review(); await before.c.confirm(); before.c.stop();
+    const before = moveSetup({ sell: true }); await before.c.review(); before.c.confirmRecipient(true); await before.c.confirm(); before.c.stop();
     const after = new MoveController(before.deps);
     expect(after.getSnapshot().record).toMatchObject({ state: 'unknown', hash: null, sell: { leftover: null } });
   });
 });
 
 describe('saved sell records (FR-R4)', () => {
-  const base = async () => { const f = moveSetup({ sell: true }); await f.c.review(); await f.c.confirm(); f.sellHandlers().onTxHash!(TX);
+  const base = async () => { const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.sellHandlers().onTxHash!(TX);
     vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, swapOut: q10, sentAmount: send10 }); await f.c.poll(); f.c.stop();
     return JSON.parse(encodeMoves([f.c.getSnapshot().record!]))[0]; };
   test('import keeps what the sale was but recomputes what happened', async () => {
@@ -169,19 +169,19 @@ describe('sell review fixes: last checks before the wallet (FR-R4)', () => {
   test('the sell route kill switch is read again right before the wallet opens', async () => {
     const f = moveSetup({ sell: true }); await f.c.review();
     vi.mocked(f.chain.head).mockImplementation(async () => { f.routeHalt(); return 10; });
-    await f.c.confirm(); expect(f.chain.sendSell).not.toHaveBeenCalled(); expect(f.c.getSnapshot().error).toBe('move.paused'); f.c.stop();
+    f.c.confirmRecipient(true); await f.c.confirm(); expect(f.chain.sendSell).not.toHaveBeenCalled(); expect(f.c.getSnapshot().error).toBe('move.paused'); f.c.stop();
   });
   test('approval runs a fresh price cross-check, like the swap screen does', async () => {
     const f = moveSetup({ sell: true }); await f.c.review();
-    f.f.setCrossCheck({ result: 'mismatch' }); await f.c.confirm();
+    f.f.setCrossCheck({ result: 'mismatch' }); f.c.confirmRecipient(true); await f.c.confirm();
     expect(f.chain.sendSell).not.toHaveBeenCalled(); expect(f.c.getSnapshot().error).toBe('move.priceCheck');
     const g = moveSetup({ sell: true }); await g.c.review();
-    vi.spyOn(g.deps.session, 'crossCheck').mockRejectedValue(new Error('offline')); await g.c.confirm();
+    vi.spyOn(g.deps.session, 'crossCheck').mockRejectedValue(new Error('offline')); g.c.confirmRecipient(true); await g.c.confirm();
     expect(g.chain.sendSell).not.toHaveBeenCalled(); expect(g.c.getSnapshot().error).toBe('move.priceCheck'); f.c.stop(); g.c.stop();
   });
 });
 test('the last synchronous check inside the wallet request also reads the sell route switch', async () => {
   const f = moveSetup({ sell: true }); await f.c.review();
   vi.mocked(f.chain.sendSell!).mockImplementation((_p, _hex, _a, h) => { f.routeHalt(); h.beforeWallet!(); return { cancelWatch() {}, done: Promise.resolve() }; });
-  await f.c.confirm(); expect(f.c.getSnapshot()).toMatchObject({ error: 'move.paused', record: { state: 'failed' } }); f.c.stop();
+  f.c.confirmRecipient(true); await f.c.confirm(); expect(f.c.getSnapshot()).toMatchObject({ error: 'move.paused', record: { state: 'failed' } }); f.c.stop();
 });

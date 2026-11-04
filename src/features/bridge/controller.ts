@@ -39,7 +39,11 @@ export interface MoveReview {
   timeoutSeconds: number;
   /** Set when this is the one-approval sell (FR-R4): the swap half of the batch and what stays behind. */
   sell?: SellReview;
-  /** J7: the recipient is a pasted Polkadex address, not a connected wallet; it must be confirmed. */
+  /**
+   * The recipient is not a connected wallet and must be confirmed: a pasted
+   * Polkadex address (J7), or an Ethereum address typed for a move out or a
+   * sell that is not the connected Ethereum wallet (J2 step 3).
+   */
   pasted: boolean;
 }
 export interface SellReview {
@@ -78,7 +82,7 @@ export interface MoveSnapshot {
   workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean; route: RouteKind | null };
   /** J7: a Polkadex address pasted for moving in when no Polkadex wallet is connected. */
   pastedRecipient: string;
-  /** The user ticked "this is my Polkadex address" for the open review. */
+  /** The user ticked "this is my address" for the open review; any other review clears it. */
   recipientConfirmed: boolean;
   /** When the current guided route was opened (records started before it belong to an earlier journey). */
   routeSince: number;
@@ -134,13 +138,13 @@ export class MoveController {
       const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(`polkapool:v1:${d.net.id}:move`);
       if (raw) {
         const loaded = parseMoves(raw, d.net), r = loaded.records[0];
-        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: r.form } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.s.error = 'move.historyInvalid'; }
     try {
       const raw = d.storage?.getItem(this.journeyKey());
       const journey = raw ? readJourney(raw, d.net, d.hash) : null;
-      if (journey) this.s = { ...this.s, ...journey, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
+      if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
     } catch { this.s.saved = false; }
   }
   private key() { return `polkapool:v2:${this.d.net.id}:moves`; }
@@ -149,7 +153,9 @@ export class MoveController {
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   private update(p: Partial<MoveSnapshot>): void {
     const vars = 'error' in p && !('errorVars' in p) ? { errorVars: null } : {};
-    this.s = { ...this.s, ...p, ...vars }; for (const cb of this.listeners) cb();
+    // A tick belongs to one review: closing, replacing or clearing it clears the tick.
+    const tick = 'review' in p && p.review !== this.s.review && !('recipientConfirmed' in p) ? { recipientConfirmed: false } : {};
+    this.s = { ...this.s, ...p, ...vars, ...tick }; for (const cb of this.listeners) cb();
   }
   setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
   /**
@@ -173,7 +179,7 @@ export class MoveController {
   private saveJourney(): void {
     try {
       if (!this.d.storage) throw new Error('storage');
-      this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: this.s.form }));
+      this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }));
     } catch { this.update({ saved: false }); }
   }
   observeSwap(swap: SwapSnapshot): void {
@@ -381,7 +387,9 @@ export class MoveController {
     let recipient: string;
     try { recipient = form.direction === 'in' ? account?.address ?? pastedText : address(form.recipient || evmAccount || ''); }
     catch { throw new Error('move.invalid'); }
-    if (sell) return this.prepareSell(form, route, account!, recipient, pin?.sell ? pin : undefined);
+    // J2 step 3: an Ethereum address that is not the connected wallet is confirmed like a pasted one.
+    const typed = pasted || (form.direction === 'out' && recipient !== evmAccount);
+    if (sell) return this.prepareSell(form, route, account!, recipient, typed, pin?.sell ? pin : undefined);
     const sourceDecimals = form.direction === 'in' ? route.evmDecimals : route.localDecimals;
     const destDecimals = form.direction === 'in' ? route.localDecimals : route.evmDecimals;
     const parsed = parseAmount(form.text, sourceDecimals);
@@ -433,7 +441,7 @@ export class MoveController {
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
     return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(),
-      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap, pasted };
+      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap, pasted: typed };
   }
   /**
    * The one-approval sell (FR-R4): a fresh exact-in quote at the swap screen's
@@ -443,7 +451,7 @@ export class MoveController {
    * the fresh minimum is at least the reviewed one, so the same call is
    * approved; a worse price produces new figures and a new review.
    */
-  private async prepareSell(form: MoveForm, route: Route, account: SwapAccount, recipient: string, pin?: MoveReview): Promise<MoveReview> {
+  private async prepareSell(form: MoveForm, route: Route, account: SwapAccount, recipient: string, pasted: boolean, pin?: MoveReview): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge!, bridge = d.net.bridge!, usdt = d.net.assets.USDT!;
     if (!d.routeAllowed('out')) throw new Error('move.paused');
     const parsed = parseAmount(form.text, d.net.assets.PDEX.decimals);
@@ -486,7 +494,7 @@ export class MoveController {
     if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < bridgeBudget(parsed.value, 0n, deliveryFee, networkFee, true).native) throw new Error('move.balance');
     return { form, route, sender: account.address, recipient, amount: amounts.send, received: amounts.arrives, tokenFee, networkFee, deliveryFee, callHex, plan, evm: null,
       created: d.now(), timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
-      sell: { amountIn: parsed.value, quoteOut, minOut: amounts.minOut, leftover: amounts.leftover, impactBps, protectionBps: bps, swap }, pasted: false };
+      sell: { amountIn: parsed.value, quoteOut, minOut: amounts.minOut, leftover: amounts.leftover, impactBps, protectionBps: bps, swap }, pasted };
   }
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;
@@ -505,7 +513,7 @@ export class MoveController {
   async confirm(): Promise<void> {
     const review = this.s.review;
     if (!review || this.s.busy || this.pending()) return;
-    if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: 'move.confirmAddress' }); return; }
+    if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: review.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress' }); return; }
     const version = this.version; this.update({ busy: true, error: null });
     try {
       const fresh = await this.prepare(review);

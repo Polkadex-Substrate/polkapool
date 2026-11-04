@@ -48,14 +48,14 @@ describe('a typed Ethereum recipient must be confirmed (J2 step 3)', () => {
     const f = await outbound(); await f.c.connect(f.provider); f.c.setForm({ recipient: OTHER }); await f.c.review(); f.c.confirmRecipient(true);
     f.c.setForm({ recipient: `0x${'cd'.repeat(20)}` }); expect(f.c.getSnapshot()).toMatchObject({ review: null, recipientConfirmed: false });
     await f.c.review(); f.c.confirmRecipient(true);
-    f.events.get('accountsChanged')!([`0x${'ef'.repeat(20)}`] as never); expect(f.c.getSnapshot()).toMatchObject({ review: null, recipientConfirmed: false });
+    (f.events.get('accountsChanged') as unknown as (list: unknown) => void)([`0x${'ef'.repeat(20)}`]); expect(f.c.getSnapshot()).toMatchObject({ review: null, recipientConfirmed: false });
     await f.c.review(); f.c.confirmRecipient(true); f.c.closeReview(); expect(f.c.getSnapshot().recipientConfirmed).toBe(false);
     await f.c.review(); f.c.confirmRecipient(true); f.c.disconnectEvm(); expect(f.c.getSnapshot().recipientConfirmed).toBe(false);
     f.c.stop();
   });
   test('typing the connected wallet then switching the wallet makes the same text a typed address', async () => {
     const f = await outbound(); await f.c.connect(f.provider); await f.c.review(); expect(f.c.getSnapshot().review!.pasted).toBe(false);
-    f.events.get('accountsChanged')!([OTHER] as never); await f.c.review();
+    (f.events.get('accountsChanged') as unknown as (list: unknown) => void)([OTHER]); await f.c.review();
     expect(f.c.getSnapshot().review).toMatchObject({ recipient: ETH, pasted: true });
     await f.c.confirm(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });

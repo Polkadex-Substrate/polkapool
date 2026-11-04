@@ -259,7 +259,8 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
       {!sale && <div><dt>{t('move.receiveAmount')}</dt><dd>{arrives}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
-      {r.pasted && <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{t('move.confirmAddressCheck')}</label></dd></div>}
+      {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>
+        : <div><dt>{t('move.recipientKind')}</dt><dd>{t('move.recipientConnected')}</dd></div>}
       <div><dt>{t('move.blockListLabel')}</dt><dd>{t(r.blockList === 'clear' ? 'move.blockList.clear' : 'move.blockList.notChecked')}</dd></div>
       <div><dt>{t('move.expiryLabel')}</dt><dd>{t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
     </dl>

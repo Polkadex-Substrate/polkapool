@@ -13,7 +13,7 @@ describe('outbound amounts are rounded down to what Ethereum can receive (FR-B10
     expect(r).toMatchObject({ amount: 1_000_000_000_000n, received: 1_000_000n, typed: 1_000_000_100_000n });
     expect(r.plan?.amount).toBe(1_000_000_000_000n);
     expect(vi.mocked(f.chain.fee).mock.calls[0]![0].amount).toBe(1_000_000_000_000n);
-    await f.c.confirm(); expect(f.c.getSnapshot().record).toMatchObject({ amount: '1000000000000', received: '1000000' });
+    f.c.confirmRecipient(true); await f.c.confirm(); expect(f.c.getSnapshot().record).toMatchObject({ amount: '1000000000000', received: '1000000' });
     expect(vi.mocked(f.chain.send).mock.calls[0]![0].amount).toBe(1_000_000_000_000n); f.c.stop();
   });
   test('an exact amount is not marked as rounded', async () => {
@@ -72,6 +72,6 @@ describe('issuer block list before any approval (FR-B10)', () => {
   test('the confirm step re-reads the list and stops if the answer changed', async () => {
     const f = moveSetup({ bridge: supported }); const spy = vi.spyOn(f.evm, 'blockList').mockResolvedValue('clear');
     f.c.setForm({ direction: 'out' }); await f.c.review(); spy.mockImplementation(async (_token, who) => who === ETH ? 'listed' : 'clear');
-    await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.recipientListed'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+    f.c.confirmRecipient(true); await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.recipientListed'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
 });
