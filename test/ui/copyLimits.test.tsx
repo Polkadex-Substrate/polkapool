@@ -38,3 +38,7 @@ test('the sell refusal for a large price change names the configured limit', asy
   expect(tKey(s.error!, s.errorVars!)).toContain('0.01% or more'); expect(tKey(s.error!, s.errorVars!)).not.toMatch(/5%|\{/);
   f.c.stop();
 });
+
+test('an unmarked token says it was not checked, not that the token cannot be checked (M9 review L5)', () => {
+  expect(tKey('move.blockList.notChecked')).toBe('Not checked for this token');
+});
