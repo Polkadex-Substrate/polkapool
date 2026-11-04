@@ -187,7 +187,7 @@ export const COPY = Object.freeze({
   'move.roundedFrom': 'Rounded down from {typed}: the receiving network holds fewer decimal places. The rest stays in your wallet.',
   'move.blockListLabel': 'Token issuer check',
   'move.blockList.clear': 'The token issuer allows this address',
-  'move.blockList.notChecked': 'Not checked: this token does not offer the check',
+  'move.blockList.notChecked': 'Not checked for this token',
   'move.senderListed': 'The token issuer does not allow transfers from this Ethereum address. Nothing was sent.',
   'move.recipientListed': 'This address cannot receive this token on {chain}. Choose another address. Nothing was sent.',
   'move.contractListed': 'Moves to {chain} are paused: the token issuer does not allow the receiving contract. Nothing was sent.',
