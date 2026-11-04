@@ -213,6 +213,21 @@ describe('before a swap can be reviewed', () => {
     expect(s.ctl.getSnapshot().fee).toBe(FEE); expect(s.ctl.getSnapshot().preflight.max).not.toBeNull();
     s.ctl.retryFee(); await flush(); expect(spy).toHaveBeenCalledTimes(2); // a good fee is not asked for again
   });
+  test('the probe quote: a failing quote is a failed fee, no quote leaves the fee unknown, and exact-out or an unknown pool never probe', async () => {
+    s = setup(); const quote = vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline'));
+    s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed');
+    s.ctl.stop(); s = setup(); const q2 = vi.spyOn(s.f.session, 'quote').mockResolvedValue('no-quote');
+    s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBeNull();
+    s.ctl.stop(); s = setup(); const q3 = vi.spyOn(s.f.session, 'quote');
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush(); // no head and no pool yet
+    expect(q3).not.toHaveBeenCalled(); expect(s.ctl.getSnapshot().fee).toBeNull();
+    s.ctl.setKind('exactOut'); s.f.emitHead(10); await flush();
+    expect(s.ctl.getSnapshot().fee).toBeNull(); expect(quote).toHaveBeenCalled(); expect(q2).toHaveBeenCalled();
+  });
   test('status file, approvals off, consistency mismatch, cross-check mismatch and a 6% move all block', async () => {
     s = await ready({ status: false });
     expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('status');

@@ -410,6 +410,8 @@ export const COPY = Object.freeze({
   'swap.receiveAbout': 'You receive about',
   'swap.balance': 'In your wallet: {amount}',
   'swap.max': 'Max',
+  'swap.feeWorking': 'Working out the network fee.',
+  'swap.feeRetry': 'Try again',
   'swap.flip': 'Switch direction',
   'swap.flipShort': '{from} to {to}. Switch direction',
   'swap.protection.help': 'If the price moves against you by more than this before the swap is included, nothing is swapped. At most {max}.',

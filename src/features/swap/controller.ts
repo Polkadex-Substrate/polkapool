@@ -365,7 +365,7 @@ export class SwapController {
     if (r === 'none') { this.reserves = null; this.pool = 'none'; }
     else if (r) { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
     this.emit();
-    await Promise.all([this.requote(h), this.refreshBalances(), this.maybeCrossCheck()]);
+    await Promise.all([this.requote(h), this.refreshBalances(), this.maybeCrossCheck(), this.maybeEstimateFee()]);
   }
 
   private async requote(h: Head): Promise<void> {
@@ -404,21 +404,53 @@ export class SwapController {
 
   private async maybeEstimateFee(): Promise<void> {
     const key = this.feeKey();
-    const q = this.quote?.q;
-    if (!key || !q || !this.account || this.feeInFlight === key) return;
+    if (!key || !this.account || this.feeInFlight === key) return;
     if (this.fee && this.fee.key === key && this.fee.v !== 'failed') return;
-    let plan: SwapPlan;
-    try {
-      plan = planSwap(q, { protectionBps: this.protection().bps, sendTo: this.account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
-    } catch {
-      return; // an inconsistent quote cannot be planned; preflight says why
-    }
+    const account = this.account;
+    const q = this.quote?.q ?? null;
     this.feeInFlight = key;
-    const v = await this.d.session.estimateFee(plan, this.account.address).catch(() => 'failed' as const);
+    let v: bigint | 'failed' | null;
+    if (q) {
+      v = await this.estimateFor(q, account.address);
+    } else {
+      // Nothing typed yet: the fee of a swap this size does not depend on the amount, and Max needs it
+      // before any amount exists. A one-token probe quote stands in; it is never shown as a price.
+      v = await this.probeFee(account.address);
+    }
     this.feeInFlight = null;
-    if (this.stopped || key !== this.feeKey()) return;
+    if (v === null || this.stopped || key !== this.feeKey()) return;
     this.fee = { key, v };
     this.emit();
+  }
+
+  /** The fee of the swap that quote `q` plans; null when no plan can be made (preflight says why). */
+  private async estimateFor(q: Quote, address: string): Promise<bigint | 'failed' | null> {
+    let plan: SwapPlan;
+    try {
+      plan = planSwap(q, { protectionBps: this.protection().bps, sendTo: address, keepAlive: this.form.keepAlive }, this.d.net.limits);
+    } catch {
+      return null; // an inconsistent quote cannot be planned; preflight says why
+    }
+    return this.d.session.estimateFee(plan, address).catch(() => 'failed' as const);
+  }
+
+  private async probeFee(address: string): Promise<bigint | 'failed' | null> {
+    const f = this.form;
+    const h = this.head;
+    if (f.kind !== 'exactIn' || this.pool !== 'ok' || !h) return null;
+    const amount = 10n ** BigInt(decimalsOf(this.d.net, f.from));
+    const out = await this.d.session.quote(
+      { kind: 'exactIn', from: ASSET_KIND(this.d.net, f.from), to: ASSET_KIND(this.d.net, other(f.from)), amount }, h,
+    ).catch(() => 'error' as const);
+    if (out === 'error') return 'failed';
+    if (typeof out !== 'object') return null; // no pool or no quote: preflight says so
+    return this.estimateFor(out, address);
+  }
+
+  /** The fee estimate failed: ask again now (also tried at every new block). */
+  retryFee(): void {
+    if (this.fee && this.fee.v !== 'failed') return;
+    void this.maybeEstimateFee();
   }
 
   private async maybeCrossCheck(): Promise<void> {

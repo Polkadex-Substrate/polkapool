@@ -1301,3 +1301,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     (rejected: it would be served publicly as files and would change
     `dist`, for no gain); a separate manifest for the Worker (rejected: a
     second number to quote, compare and forget).
+
+131. **Max does not wait for a typed amount: the network fee is estimated
+    from a one-token probe quote when the field is empty.**
+    The fee estimate used to need a quote, a quote needs an amount, and Max
+    needs the fee, so on an empty field Max was off with no reason (found by
+    the real-browser e2e, keep-alive spec). Now an empty exact-in field
+    plans a swap of one whole token only to ask the node for the fee; the
+    probe is never shown as a price and the fee still gets the usual buffer,
+    so Max still leaves the minimum after the fee. While the fee is unknown
+    the card says "Working out the network fee."; if it failed it shows the
+    existing error line with Try again, and the estimate is also retried at
+    each new block.
+    (rejected: a fixed fee constant, which would drift from the runtime; a
+    hidden Max, which hides the reason instead of fixing it.)

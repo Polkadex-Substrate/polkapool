@@ -167,6 +167,8 @@ test.describe('swap', () => {
   test('keep-alive: Max leaves 1 PDEX after the fee, and swapping it all keeps the account alive', async ({ page, wallet, node }) => {
     await startConnected(page, wallet);
     const before = node.account(wallet.publicKey);
+    // Max needs the network fee; if that estimate never arrives the button stays off, and this says so at once.
+    await expect(page.getByRole('button', { name: COPY['swap.max'] }), 'Max must be enabled once connected (the fee estimate arrived)').toBeEnabled({ timeout: 15_000 });
     await page.getByRole('button', { name: COPY['swap.max'] }).click();
     const box = payBox(page, 'PDEX');
     await expect(box).not.toHaveValue('');
