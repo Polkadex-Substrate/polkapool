@@ -46,7 +46,7 @@ and `docs/TESTING-M3.md` for the manual test checklists.
 
 ## Run it
 
-Node 22 (22.6 or newer), npm 10.
+Node 22 (22.6 or newer), npm 10.9 (the npm Node 22 ships; the build refuses another npm line because the SBOM bytes depend on it).
 
 ```
 npm ci --ignore-scripts

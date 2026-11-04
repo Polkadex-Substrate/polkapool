@@ -12,6 +12,11 @@
 //
 // The bill covers the whole lockfile, build tools included: components with
 // property cdx:npm:package:development=true are not in the shipped bundle.
+//
+// What npm writes (specVersion, the field set) follows the npm release, not
+// the lockfile, so the bytes are reproducible only on one npm line. That line
+// is package.json engines.npm (the npm Node 22 ships); generateSbom refuses
+// any other before it runs, and the manifest records it (DECISIONS 105).
 
 import { execFileSync } from 'node:child_process';
 
@@ -58,14 +63,38 @@ export function normalizeSbom(raw: unknown, packageName: string): Json {
   };
 }
 
-/** Runs npm in `root` and returns the normalised bill as file text. Throws with npm's own message. */
-export function generateSbom(root: string, packageName: string): string {
+/** The npm minor line ("10.9") from an engines.npm range of exactly the form ">=A.B.0 <A.(B+1).0". */
+export function sbomNpmLine(range: unknown): string {
+  const m = typeof range === 'string' ? /^>=(\d+)\.(\d+)\.0 <(\d+)\.(\d+)\.0$/.exec(range) : null;
+  if (!m || m[1] !== m[3] || Number(m[4]) !== Number(m[2]) + 1) {
+    throw new Error(`package.json engines.npm must name one npm minor line, like ">=10.9.0 <10.10.0"; got ${JSON.stringify(range)}`);
+  }
+  return `${m[1]}.${m[2]}`;
+}
+
+/** Refuses an npm whose major.minor is not `line`: another npm writes other SBOM bytes, so another release hash. */
+export function checkSbomNpm(version: string, line: string): void {
+  const v = version.trim();
+  if (!v.startsWith(`${line}.`) || !/^\d+\.\d+\.\d+/.test(v)) {
+    throw new Error(`the SBOM is made with npm ${line} (package.json engines.npm) and this npm is ${v}; another npm writes different SBOM bytes, so the manifest and the CID would differ. Use the npm that ships with Node 22, or run: npm install -g npm@${line}`);
+  }
+}
+
+function runNpm(root: string, args: string[]): string {
+  return execFileSync('npm', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+}
+
+/**
+ * Runs npm in `root` and returns the normalised bill as file text. Refuses an
+ * npm that is not on `line` (from sbomNpmLine). Throws with npm's own message.
+ */
+export function generateSbom(root: string, packageName: string, line: string): string {
   let out: string;
   try {
-    out = execFileSync('npm', ['sbom', '--sbom-format', 'cyclonedx', '--package-lock-only'], {
-      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024,
-    });
+    checkSbomNpm(runNpm(root, ['--version']), line);
+    out = runNpm(root, ['sbom', '--sbom-format', 'cyclonedx', '--package-lock-only']);
   } catch (e) {
+    if (e instanceof Error && e.message.startsWith('the SBOM is made with')) throw e;
     const err = e as { stderr?: string; message: string };
     throw new Error(`npm sbom failed: ${(err.stderr || err.message).trim().split('\n').slice(0, 3).join(' | ')}`);
   }

@@ -13,7 +13,7 @@
 # Output (OUT_DIR, default .release/, not committed):
 #   polkapool-<network>-<commit>.car        the archive to upload to a pinner
 #   polkapool-<network>-<commit>.pack.json  the release record: network, commit,
-#     filesDigest, sbomSha256, cid, carSha256, carBytes, tool
+#     filesDigest, sbomSha256, sbomGenerator, cid, carSha256, carBytes, tool
 # The CID is recorded here and not in dist/release-manifest.json on purpose:
 # the CID covers every file in dist, the manifest included, so the manifest
 # cannot contain it. Quote the record in the release notes.
@@ -59,7 +59,7 @@ const fs = require("fs");
 const [dist, cid, carSha, carBytes, tool, out] = process.argv.slice(1);
 const m = JSON.parse(fs.readFileSync(dist + "/release-manifest.json", "utf8"));
 const rec = { v: 1, network: m.network, commit: m.commit, filesDigest: m.filesDigest,
-  sbomSha256: m.sbom ? m.sbom.sha256 : null, cid, carSha256: carSha, carBytes: Number(carBytes), tool };
+  sbomSha256: m.sbom ? m.sbom.sha256 : null, sbomGenerator: m.sbom && m.sbom.generator ? m.sbom.generator : null, cid, carSha256: carSha, carBytes: Number(carBytes), tool };
 fs.writeFileSync(out, JSON.stringify(rec, null, 2) + "\n");
 ' "$DIST" "$CID" "$CARSHA" "$CARBYTES" "ipfs-car@$HAVE" "$BASE.pack.json" || die "cannot write $BASE.pack.json"
 echo "OK   ipfs-pack: root CID $CID"

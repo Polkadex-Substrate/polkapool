@@ -292,11 +292,19 @@ Offline and deterministic: `ipfs-car` is a pinned dev dependency (see
 `package.json`), installed by `npm ci`; nothing is downloaded at pack time and
 nothing is uploaded by the script.
 
-1. On your Mac, build the release from a clean, committed tree and pack it:
+1. On your Mac, build the release from a clean, committed tree and pack it.
+The build needs Node 22 and npm 10.9 (the npm that ships with Node 22): the
+SBOM in `dist/` is written by `npm sbom`, whose output changes between npm
+releases, and its hash is in the manifest and so in the CID. `npm run build`
+stops with "the SBOM is made with npm 10.9 ..." on any other npm line; if
+`npm --version` does not start with `10.9.`, run `npm install -g npm@10.9`
+and build again. The manifest records the line as `sbom.generator`.
 
 ```
 cd ~/Projects/Polkadex/polkapool
 git status
+node --version
+npm --version
 npm ci --ignore-scripts
 NETWORK=polkadex-testnet bash scripts/release/build.sh
 bash scripts/release/ipfs-pack.sh
@@ -308,7 +316,8 @@ under `.release/` (not committed):
 
 - `polkapool-<network>-<commit>.car`, the archive to pin;
 - `polkapool-<network>-<commit>.pack.json`, the release record: network,
-  commit, `filesDigest`, `sbomSha256`, `cid`, `carSha256`, `carBytes`, tool.
+  commit, `filesDigest`, `sbomSha256`, `sbomGenerator`, `cid`, `carSha256`,
+  `carBytes`, tool.
 
 The CID is in this record and not in `dist/release-manifest.json` on purpose:
 the CID covers every file in `dist/`, the manifest included, so the manifest
@@ -388,7 +397,9 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
   `shasum -a 256` of that output.
 - `dist/sbom.cdx.json`: the software bill of materials (CycloneDX 1.5 JSON,
   from `package-lock.json` through `npm sbom`, made deterministic by
-  `scripts/release/lib/sbom.ts`). Its sha256 is in `dist/release-manifest.json`
+  `scripts/release/lib/sbom.ts`, and written only by the npm line in
+  `package.json` `engines.npm`, 10.9 today; the manifest says which under
+  `sbom.generator`). Its sha256 is in `dist/release-manifest.json`
   under `sbom` and the `release-files` guard checks both. It lists the whole
   lockfile, build tools included; components marked
   `cdx:npm:package:development=true` are not in the shipped bundle. Publish it

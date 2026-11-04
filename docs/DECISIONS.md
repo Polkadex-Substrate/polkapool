@@ -789,3 +789,21 @@ the same date. Each entry says what differs, why, and what follows from it.
     hand-written `TokenSent` fixture with one decoded from the 394 metadata
     (`docs/TESTING-BRIDGE.md`, Deployment requirements). That metadata does
     not exist yet, so the decoded fixture is still to do.
+105. **The SBOM is written by one pinned npm line.** `npm sbom` output (its
+    `specVersion` and field set) follows the npm release, not the lockfile,
+    and the SBOM is in `dist/`, hashed in the manifest and inside the CAR, so
+    a Mac on npm 11 and CI on npm 10.9 would get different `filesDigest` and
+    CID for the same commit (M9 review). Chosen: pin, rather than writing a
+    generator of our own from `package-lock.json`, because the bill stays
+    npm's own format and nothing new has to be audited. `package.json`
+    `engines.npm` is `>=10.9.0 <10.10.0` (the line Node 22 ships, and what CI
+    gets from setup-node 22); `generateSbom` reads `npm --version` first and
+    refuses any other major.minor with the fix in the message, so
+    `npm run build` stops instead of producing a release that cannot be
+    reproduced elsewhere. Patch releases within the line are accepted; if one
+    ever changes the bytes, the second-person CID comparison in RELEASE.md
+    section 10 shows it. The manifest's `sbom` object and the pack record
+    carry the line as `generator` / `sbomGenerator` ("npm 10.9"), not the
+    full version, so a patch difference does not change the manifest bytes.
+    Moving to a new npm line is a deliberate change to `engines.npm` in its
+    own commit.
