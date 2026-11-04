@@ -49,10 +49,10 @@ describe('ipfs-pack.sh', () => {
     const cid = /root CID (bafy[a-z2-7]+)/.exec(r.out)![1]!;
     const car = join(out, 'polkapool-polkadex-testnet-abcdef123456.car');
     const rec = JSON.parse(readFileSync(join(out, 'polkapool-polkadex-testnet-abcdef123456.pack.json'), 'utf8')) as Record<string, unknown>;
-    const manifest = JSON.parse(readFileSync(join(distA, 'release-manifest.json'), 'utf8')) as { filesDigest: string; sbom: { sha256: string } };
+    const manifest = JSON.parse(readFileSync(join(distA, 'release-manifest.json'), 'utf8')) as { filesDigest: string; sbom: { sha256: string; generator: string } };
     expect(rec).toMatchObject({
       v: 1, network: 'polkadex-testnet', commit: 'abcdef123456', cid, tool: 'ipfs-car@3.1.0',
-      filesDigest: manifest.filesDigest, sbomSha256: manifest.sbom.sha256,
+      filesDigest: manifest.filesDigest, sbomSha256: manifest.sbom.sha256, sbomGenerator: 'npm 10.9',
       carSha256: createHash('sha256').update(readFileSync(car)).digest('hex'),
     });
     expect(rec.carBytes).toBe(readFileSync(car).length);

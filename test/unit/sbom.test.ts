@@ -3,17 +3,19 @@
 // byte-identical, written next to release-manifest.json, hash in the manifest.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, sha256Hex } from '../../scripts/release/lib/manifest.ts';
-import { generateSbom, normalizeSbom, SBOM_FILE } from '../../scripts/release/lib/sbom.ts';
+import { checkSbomNpm, generateSbom, normalizeSbom, SBOM_FILE, sbomNpmLine } from '../../scripts/release/lib/sbom.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-sbom-'));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 const enc = (s: string) => new TextEncoder().encode(s);
+const PKG = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { engines: { npm?: string } };
+const LINE = sbomNpmLine(PKG.engines.npm);
 
 const RAW = {
   $schema: 'http://cyclonedx.org/schema/bom-1.5.schema.json',
@@ -70,8 +72,8 @@ describe('normalizeSbom', () => {
 
 describe('generateSbom (real npm, lockfile only, offline)', () => {
   test('lists the locked packages including the ones the app ships, and is byte-identical across runs', () => {
-    const a = generateSbom(REPO, 'polkapool');
-    const b = generateSbom(REPO, 'polkapool');
+    const a = generateSbom(REPO, 'polkapool', LINE);
+    const b = generateSbom(REPO, 'polkapool', LINE);
     expect(a).toBe(b);
     expect(a.endsWith('\n')).toBe(true);
     const bom = JSON.parse(a) as { components: Array<{ name: string; version: string }>; metadata: { component: { name: string } } };
@@ -80,13 +82,39 @@ describe('generateSbom (real npm, lockfile only, offline)', () => {
     expect(a).not.toMatch(/serialNumber|"timestamp"/);
   });
   test('reports a failure that has no npm message (the folder is not there) with the system error', () => {
-    expect(() => generateSbom(join(TMP, 'no-such-folder'), 'x')).toThrow(/npm sbom failed: .*ENOENT/);
+    expect(() => generateSbom(join(TMP, 'no-such-folder'), 'x', LINE)).toThrow(/npm sbom failed: .*ENOENT/);
   });
   test('says why when npm cannot read a lockfile', () => {
     const empty = join(TMP, 'nolock');
     mkdirSync(empty);
     writeFileSync(join(empty, 'package.json'), '{"name":"x","version":"1.0.0"}');
-    expect(() => generateSbom(empty, 'x')).toThrow(/npm sbom failed/);
+    expect(() => generateSbom(empty, 'x', LINE)).toThrow(/npm sbom failed/);
+  });
+});
+
+// npm sbom's field set and specVersion follow the npm release, not the lockfile,
+// so the bill (hashed in the manifest and the CID) is only reproducible on one
+// npm line. package.json engines.npm names it and postbuild refuses any other.
+describe('the SBOM generator is pinned to one npm line (M9 review M2)', () => {
+  test('package.json names exactly one npm minor line, the one Node 22 ships', () => {
+    expect(PKG.engines.npm).toBe('>=10.9.0 <10.10.0');
+    expect(LINE).toBe('10.9');
+  });
+  test('only a ">=A.B.0 <A.(B+1).0" range is accepted as the line', () => {
+    expect(sbomNpmLine('>=11.2.0 <11.3.0')).toBe('11.2');
+    for (const bad of [undefined, 42, '', '10.9', '^10.9.0', '>=10.9.0 <11.0.0', '>=10.9.1 <10.10.0', '>=10.9.0 <10.11.0', '>=10.9.0  <10.10.0']) {
+      expect(() => sbomNpmLine(bad), String(bad)).toThrow(/engines\.npm must name one npm minor line/);
+    }
+  });
+  test('an npm from another line is refused with what to do; the same line with any patch passes', () => {
+    expect(() => checkSbomNpm('10.9.0', '10.9')).not.toThrow();
+    expect(() => checkSbomNpm('10.9.9\n', '10.9')).not.toThrow();
+    for (const other of ['11.0.0', '10.8.2', '10.10.0', '1.9.9', 'x']) {
+      expect(() => checkSbomNpm(other, '10.9'), other).toThrow(/the SBOM is made with npm 10\.9 .*this npm is .*npm install -g npm@10\.9/);
+    }
+  });
+  test('generateSbom refuses before running npm sbom when the installed npm is on another line', () => {
+    expect(() => generateSbom(REPO, 'polkapool', '9.1')).toThrow(/the SBOM is made with npm 9\.1/);
   });
 });
 
@@ -96,6 +124,7 @@ describe('manifest carries the SBOM hash', () => {
     const text = '{"bomFormat":"CycloneDX"}\n';
     const m = buildManifest([{ path: 'index.html', bytes: enc('x') }, { path: SBOM_FILE, bytes: enc(text) }], META, SBOM_FILE);
     expect(m.sbom).toEqual({ path: SBOM_FILE, sha256: sha256Hex(text) });
+    expect(buildManifest([{ path: SBOM_FILE, bytes: enc(text) }], META, SBOM_FILE, 'npm 10.9').sbom).toEqual({ path: SBOM_FILE, sha256: sha256Hex(text), generator: 'npm 10.9' });
     expect(m.files.find((f) => f.path === SBOM_FILE)?.sha256).toBe(m.sbom?.sha256);
   });
   test('absent when not asked for; refuses a named file that is not in the tree', () => {
@@ -105,12 +134,15 @@ describe('manifest carries the SBOM hash', () => {
 });
 
 describe('postbuild writes the SBOM next to the manifest', () => {
-  function post(dir: string) {
+  function run(dir: string, env: Record<string, string> = {}) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'index.html'), '<html></html>');
-    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], {
-      encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet', APP_COMMIT: 'abcdef123456' },
+    return spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], {
+      encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet', APP_COMMIT: 'abcdef123456', ...env },
     });
+  }
+  function post(dir: string) {
+    const r = run(dir);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     return r.stdout;
   }
@@ -123,5 +155,17 @@ describe('postbuild writes the SBOM next to the manifest', () => {
     expect(m.sbom.sha256).toBe(sha256Hex(readFileSync(join(one, SBOM_FILE))));
     expect(readFileSync(join(one, 'release-manifest.json'), 'utf8')).toBe(readFileSync(join(two, 'release-manifest.json'), 'utf8'));
     expect(out).toMatch(/sbom [0-9a-f]{12}/);
+    expect((m as unknown as { sbom: { generator: string } }).sbom.generator).toBe('npm 10.9');
+  });
+  test('an npm from another line stops the build with the reason, and writes no manifest (planted npm 11)', () => {
+    const bin = join(TMP, 'npm11'), dir = join(TMP, 'pb-npm11');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'npm'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 11.0.0; exit 0; fi\necho should-not-run >&2; exit 3\n');
+    chmodSync(join(bin, 'npm'), 0o755);
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^postbuild: the SBOM is made with npm 10\.9 .*this npm is 11\.0\.0/m);
+    expect(r.stderr).not.toMatch(/should-not-run|at generateSbom/);
+    expect(() => readFileSync(join(dir, 'release-manifest.json'))).toThrow(/ENOENT/);
   });
 });
