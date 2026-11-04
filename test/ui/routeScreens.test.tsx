@@ -8,6 +8,7 @@ import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { COMMITMENT, hash } from '../helpers/moveSetup.ts';
 import { flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+import { MoveController } from '../../src/features/bridge/controller.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const PASTED = encodeSs58(new Uint8Array(32).fill(9), hash);
@@ -98,4 +99,13 @@ test('J7: with no Polkadex wallet, Buy accepts a pasted address after an explici
   await user.click(confirm); await act(async () => { await flush(); });
   expect(m.send).toHaveBeenCalledOnce();
   expect(screen.getByText(PASTED)).toBeTruthy();
+});
+
+test('a route paused by its own switch is disabled and points to Status; the other route and the Move tab stay open (M9 review M4)', async () => {
+  vi.spyOn(MoveController.prototype, 'allowsRoute').mockImplementation((direction) => direction !== 'in');
+  const m = mountApp(); await settle(m);
+  expect((screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: t('route.sell') }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: t('move.across') }) as HTMLButtonElement).disabled).toBe(false);
+  expect(within(screen.getByRole('group', { name: t('route.group') })).getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
 });

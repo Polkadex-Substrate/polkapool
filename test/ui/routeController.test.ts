@@ -63,3 +63,25 @@ describe('moving in to a pasted Polkadex address when no Polkadex wallet is conn
     f.c.setPastedRecipient(''); expect(f.c.getSnapshot().pastedRecipient).toBe(PASTED); f.c.stop();
   });
 });
+
+describe('the route switch covers every leg of its route (M9 review M4)', () => {
+  test('with Buy paused, the move-in leg of the Buy route is refused before any wallet; a plain move in is not', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider); f.c.startRoute('buy'); f.c.setForm({ text: '1' }); f.routeHalt();
+    await f.c.review(); expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.paused' }); expect(f.evm.quote).not.toHaveBeenCalled();
+    f.c.startRoute(null); await f.c.review(); expect(f.c.getSnapshot().review).not.toBeNull(); f.c.stop();
+  });
+  test('with Sell paused, the staged move-out leg of the Sell route is refused', async () => {
+    const f = moveSetup(); f.c.startRoute('sell'); f.c.setWorkspace({ swapFirst: false }); f.c.setForm({ text: '1' }); f.routeHalt();
+    await f.c.review(); expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.paused' }); expect(f.chain.fee).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('a route paused after the review stops its leg right before the wallet', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider); f.c.startRoute('buy'); f.c.setForm({ text: '1' }); await f.c.review();
+    vi.mocked(f.chain.head).mockImplementation(async () => { f.routeHalt(); return 10; });
+    await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.paused'); expect(f.evm.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('the move switch and the route switch are read separately', () => {
+    const f = moveSetup(); expect(f.c.allows('in')).toBe(true); expect(f.c.allowsRoute('in')).toBe(true);
+    f.routeHalt(); expect(f.c.allows('in')).toBe(true); expect(f.c.allowsRoute('in')).toBe(false);
+    f.halt(); expect(f.c.allows('out')).toBe(false); f.c.stop();
+  });
+});

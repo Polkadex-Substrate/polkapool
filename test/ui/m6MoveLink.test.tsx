@@ -49,8 +49,20 @@ test('no link while moves are open; local swaps never show it', async () => {
 });
 test('a direction the signed status or flags closed shows the Status link beside the message', async () => {
   const { m, user } = await acrossScreen();
+  vi.spyOn(m.services().move!, 'allows').mockReturnValue(false);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  expect(link()!.getAttribute('href')).toBe('/status');
+});
+test('on the plain Move tab a paused route alone does not claim the move is closed (M9 review M4)', async () => {
+  const { m, user } = await acrossScreen();
   vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValue(false);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  expect(link()).toBeNull();
+});
+test('on a route, a paused route shows the Status link even while plain moves are open', async () => {
+  const { m, user } = await acrossScreen();
+  vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValue(false);
+  await user.click(screen.getByRole('button', { name: t('route.buy') }));
   expect(link()!.getAttribute('href')).toBe('/status');
 });
 test('the Ethereum contract being paused (move.paused from the route check) also links to Status', async () => {
