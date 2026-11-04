@@ -11,7 +11,7 @@ import { poolResult } from '../../core/pool/plan.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
-import { MoveHistory } from '../bridge/BridgeSwap.tsx';
+import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
@@ -37,6 +37,9 @@ export function ActivityPage() {
   const records = useSyncExternalStore(svc ? svc.activity.subscribe : noSub, svc ? svc.activity.getSnapshot : () => empty, svc ? svc.activity.getSnapshot : () => empty);
   const moves = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().history ?? noMoves, () => noMoves);
   const w = useWalletSnapshot(svc?.wallet ?? null);
+  // This page lists and exports moves, so it needs the Move controller (loaded on demand, FR-W2).
+  const loadMove = svc?.loadMove, hasBridge = !!svc?.net.bridge;
+  useEffect(() => { if (hasBridge) loadMove?.(); }, [hasBridge, loadMove]);
   const [message, setMessage] = useState<string | null>(null);
   const checked = useRef(new Set<string>());
 

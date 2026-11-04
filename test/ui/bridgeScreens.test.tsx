@@ -81,7 +81,7 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
   await act(async () => { await flush(); });
   await act(async () => { m.f.emitHead(10); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  await user.click(screen.getByRole('button', { name: t('move.connectPolkadex') }));
+  await user.click(await screen.findByRole('button', { name: t('move.connectPolkadex') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
   await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');

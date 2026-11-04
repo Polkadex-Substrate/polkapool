@@ -8,6 +8,13 @@
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
 # security headers present; hashed assets immutable; a missing asset is a 404; status.json served
 # (and identical to .deploy/site/status.json when that exists).
+# Before any check it prints which addresses the host resolves to on THIS
+# machine (dig, then macOS dscacheutil, then getent: the first that answers),
+# and if none does it stops with that one reason. Every failed request prints
+# curl's own error line, its exit code and the HTTP code (000 = no response),
+# so "works from elsewhere, fails on my Mac" shows where it breaks.
+# VERIFY_LIVE_RETRY_SLEEP (seconds, default 10) is the pause between the six
+# tries for version.json; tests set it to 0.
 # Exit 0 = all OK, 1 = something differs (each problem printed).
 cd "$(dirname "$0")/../.." || exit 1
 case "${1:-}" in
@@ -25,22 +32,68 @@ ok() { echo "OK   verify-live: $1"; }
 sha_of() { $SHA "$1" | cut -d' ' -f1; }
 [ -f dist/index.html ] || { echo "FAIL verify-live: dist/ not found; build the release first (scripts/release/build.sh)"; exit 1; }
 
+# fetch CURL_ARGS...: curl with its stderr kept. Sets CURL_RC (curl's exit code)
+# and CURL_CODE (HTTP status, 000 when there was no response); returns CURL_RC.
+CURL_RC=0; CURL_CODE=000
+fetch() {
+  CURL_RC=0
+  CURL_CODE="$(curl -sS "$@" -w '%{http_code}' 2>"$TMP/curl.err")" || CURL_RC=$?
+  case "$CURL_CODE" in [0-9][0-9][0-9]) ;; *) CURL_CODE=000 ;; esac
+  return "$CURL_RC"
+}
+# why: one line saying what the last fetch did, with curl's own error text.
+why() {
+  local msg
+  msg="$(tr '\r\n' '  ' < "$TMP/curl.err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//' | cut -c1-300)"
+  if [ "$CURL_RC" -eq 0 ]; then echo "curl ok, HTTP $CURL_CODE; the served file differs from dist"; return 0; fi
+  echo "curl exit $CURL_RC, HTTP $CURL_CODE: ${msg:-no error text from curl}"
+}
+
+# Diagnostics first: what this machine resolves the host to, and the curl in use.
+echo "     verify-live: $(uname -s 2>/dev/null) $(curl --version 2>/dev/null | head -1)"
+addrs_from() { grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$|^[0-9A-Fa-f]*:[0-9A-Fa-f:.]*$' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
+TRIED=""; ADDRS=""; VIA=""
+for tool in dig dscacheutil getent; do
+  command -v "$tool" >/dev/null 2>&1 || continue
+  TRIED="${TRIED:+$TRIED, }$tool"
+  case "$tool" in
+    dig) out="$(dig +short +time=3 +tries=1 "$HOST" A "$HOST" AAAA 2>/dev/null)" ;;
+    dscacheutil) out="$(dscacheutil -q host -a name "$HOST" 2>/dev/null | sed -n -e 's/^ip_address: *//p' -e 's/^ipv6_address: *//p')" ;;
+    getent) out="$(getent ahosts "$HOST" 2>/dev/null | awk '{print $1}')" ;;
+  esac
+  found="$(printf '%s\n' "$out" | addrs_from)"
+  if [ -n "$found" ]; then ADDRS="$found"; VIA="$tool"; break; fi
+  echo "     verify-live: $tool: no address for $HOST"
+done
+if [ -n "$ADDRS" ]; then
+  echo "     verify-live: $HOST resolves to ($VIA): $ADDRS"
+elif [ -n "$TRIED" ] && PROXY_VAR="$(for v in https_proxy HTTPS_PROXY all_proxy ALL_PROXY; do eval "[ -n \"\${$v:-}\" ]" && { echo "$v"; break; }; done)" && [ -n "$PROXY_VAR" ]; then
+  # curl follows these variables and the proxy resolves the name, so a local miss proves nothing.
+  # Only the variable's name is printed: its value can carry a password.
+  echo "     verify-live: $HOST does not resolve on this machine (tried: $TRIED), but $PROXY_VAR is set, so curl may reach it through the proxy; the checks go on"
+elif [ -n "$TRIED" ]; then
+  echo "FAIL verify-live: $HOST does not resolve to any address on this machine (tried: $TRIED). This is DNS on this machine or network (VPN, filter, offline), not the release. Nothing else was checked."
+  exit 1
+else
+  echo "     verify-live: no resolver tool found (dig, dscacheutil, getent); the address check is skipped"
+fi
+
 tries=0
 while :; do
-  curl -fsS -H 'Cache-Control: no-cache' "$BASE/version.json" -o "$TMP/version.json" 2>/dev/null && cmp -s "$TMP/version.json" dist/version.json && break
+  fetch -f -H 'Cache-Control: no-cache' "$BASE/version.json" -o "$TMP/version.json" && cmp -s "$TMP/version.json" dist/version.json && break
   tries=$((tries + 1))
-  if [ "$tries" -ge 6 ]; then bad "$BASE/version.json does not match dist/version.json after 6 tries"; break; fi
-  sleep 10
+  if [ "$tries" -ge 6 ]; then bad "$BASE/version.json does not match dist/version.json after 6 tries ($(why))"; break; fi
+  sleep "${VERIFY_LIVE_RETRY_SLEEP:-10}"
 done
 [ "$tries" -lt 6 ] && ok "version.json matches ($(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json))"
 
-if curl -fsS "$BASE/release-manifest.json" -o "$TMP/manifest.json" 2>/dev/null && cmp -s "$TMP/manifest.json" dist/release-manifest.json; then
+if fetch -f "$BASE/release-manifest.json" -o "$TMP/manifest.json" && cmp -s "$TMP/manifest.json" dist/release-manifest.json; then
   ok "release-manifest.json matches (filesDigest $(sed -n 's/.*"filesDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json))"
 else
-  bad "release-manifest.json served differs from dist or is missing"
+  bad "release-manifest.json served differs from dist or is missing ($(why))"
 fi
 
-if curl -fsS "$BASE/" -o "$TMP/index.html" -D "$TMP/index.headers" 2>/dev/null; then
+if fetch -f "$BASE/" -o "$TMP/index.html" -D "$TMP/index.headers"; then
   if [ "$(sha_of "$TMP/index.html")" = "$(sha_of dist/index.html)" ]; then
     ok "index.html is byte-identical to dist (nothing injected)"
   else
@@ -56,23 +109,24 @@ if curl -fsS "$BASE/" -o "$TMP/index.html" -D "$TMP/index.headers" 2>/dev/null; 
   grep -qi '^strict-transport-security: *max-age=' "$H" && ok "HSTS" || bad "Strict-Transport-Security missing"
   grep -qi '^cache-control:.*no-cache' "$H" && ok "index.html no-cache" || bad "index.html is not served with no-cache"
 else
-  bad "could not fetch $BASE/"
+  bad "could not fetch $BASE/ ($(why))"
 fi
 
 ASSET="$(grep -oE 'src="\./assets/[^"]+\.js"' dist/index.html | head -1 | sed -E 's/src="\.\/(.*)"/\1/')"
-if [ -n "$ASSET" ] && curl -fsS -o /dev/null -D "$TMP/asset.headers" "$BASE/$ASSET" 2>/dev/null; then
+if [ -n "$ASSET" ] && fetch -f -o /dev/null -D "$TMP/asset.headers" "$BASE/$ASSET"; then
   grep -qi '^cache-control:.*immutable' "$TMP/asset.headers" && ok "hashed assets immutable" || bad "$ASSET is not served immutable: $(grep -i '^cache-control' "$TMP/asset.headers" | tr -d '\r')"
 else
-  bad "could not fetch the entry script $ASSET"
+  if [ -z "$ASSET" ]; then bad "dist/index.html names no entry script (./assets/*.js)"; else bad "could not fetch the entry script $ASSET ($(why))"; fi
 fi
 
 # A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback)
 # and never immutable: only real hashed files are.
 MISS="assets/does-not-exist-$$.js"
-CODE="$(curl -sS -o /dev/null -D "$TMP/miss.headers" -w '%{http_code}' "$BASE/$MISS" 2>/dev/null)"
-if [ "$CODE" = "404" ] && ! grep -qi '^cache-control:.*immutable' "$TMP/miss.headers"; then ok "a missing asset is a 404 and not immutable"; else bad "/$MISS answered $CODE (want 404) $(grep -i '^cache-control' "$TMP/miss.headers" 2>/dev/null | tr -d '\r')"; fi
+fetch -o /dev/null -D "$TMP/miss.headers" "$BASE/$MISS"; MISS_RC=$CURL_RC; CODE="$CURL_CODE"
+if [ "$MISS_RC" -ne 0 ]; then bad "answered nothing for /$MISS ($(why))"
+elif [ "$CODE" = "404" ] && ! grep -qi '^cache-control:.*immutable' "$TMP/miss.headers"; then ok "a missing asset is a 404 and not immutable"; else bad "/$MISS answered $CODE (want 404) $(grep -i '^cache-control' "$TMP/miss.headers" 2>/dev/null | tr -d '\r')"; fi
 
-if curl -fsS "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" 2>/dev/null && grep -q '"sigs"' "$TMP/status.json"; then
+if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" && grep -q '"sigs"' "$TMP/status.json"; then
   if [ -f .deploy/site/status.json ] && ! cmp -s "$TMP/status.json" .deploy/site/status.json; then
     bad "status.json served differs from .deploy/site/status.json"
   else
@@ -80,7 +134,8 @@ if curl -fsS "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" 
   fi
   grep -qi '^access-control-allow-origin: *\*' "$TMP/status.headers" || bad "status.json is not readable cross-origin"
 else
-  echo "     verify-live: no signed status.json is served; new swaps stay off until one is deployed (expected before the key ceremony)"
+  SNOTE=""; [ "$CURL_CODE" = "000" ] && SNOTE=" ($(why))"
+  echo "     verify-live: no signed status.json is served; new swaps stay off until one is deployed (expected before the key ceremony)$SNOTE"
 fi
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL verify-live: $FAILS problem(s) on $HOST"; exit 1; fi

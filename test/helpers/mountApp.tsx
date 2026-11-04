@@ -64,7 +64,7 @@ export async function settle(m: ReturnType<typeof mountApp>): Promise<void> {
 }
 
 export async function connectPolkadex(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.click(screen.getByRole('button', { name: t('move.connectPolkadex') }));
+  await user.click(await screen.findByRole('button', { name: t('move.connectPolkadex') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
   await act(async () => { await flush(); });
 }

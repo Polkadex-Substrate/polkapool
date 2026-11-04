@@ -18,7 +18,7 @@ npm run diagnose:bridge
 npm run dev
 ```
 
-Use Node 22.6 or newer within Node 22 (on macOS with Homebrew, put
+Use Node 22.10 or newer within Node 22 (on macOS with Homebrew, put
 `node@22` first on `PATH` if another version is the default). `diagnose:bridge` is read-only and uses
 the same Polkadex environment override as the development app. It reports
 each asset independently and exits nonzero if either route is unavailable.

@@ -70,7 +70,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 18. Source imports use explicit `.ts` extensions and `erasableSyntaxOnly`, so
     Node 22.6+ can run config and core directly with `--experimental-strip-types`.
     The `mainnet-nulls` guard and the live quote check rely on this; engines
-    is `>=22.6.0 <23`.
+    is `>=22.6.0 <23` (raised to `>=22.10.0 <23` by decision 115).
 
 ## Dependencies
 
@@ -806,7 +806,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     gets from setup-node 22); `generateSbom` reads `npm --version` first and
     refuses any other major.minor with the fix in the message, so
     `npm run build` stops instead of producing a release that cannot be
-    reproduced elsewhere. Patch releases within the line are accepted; if one
+    reproduced elsewhere. It is the second gate: `.npmrc` has `engine-strict`,
+    so `npm ci` stops first with `EBADENGINE`, and the fix is the same
+    command, `npm install -g npm@10.9` (M10, decision 115). Patch releases within the line are accepted; if one
     ever changes the bytes, the second-person CID comparison in RELEASE.md
     section 10 shows it. The manifest's `sbom` object and the pack record
     carry the line as `generator` / `sbomGenerator` ("npm 10.9"), not the
@@ -933,3 +935,125 @@ the same date. Each entry says what differs, why, and what follows from it.
     refused rather than queued, no forks or retractions, one node. The
     wallet approves without a prompt, so cancelling in the wallet is still
     covered only by the vitest screens.
+
+115. **The toolchain floor is Node 22.10 and npm 10.9, and `npm ci` is the
+    first gate (M9 review L7, L8).** Node 22.6 to 22.9 ship npm 10.8, which
+    decision 105 refuses, so `engines.node` was allowing a Node that its own
+    `engines.npm` rejected. It is now `>=22.10.0 <23` (the first Node 22 with
+    npm 10.9), and every statement of the floor follows it: README, RELEASE.md,
+    the testing notes, and the CI `setup-node` steps, which now carry the same
+    range string instead of a bare `22` (a test compares them with
+    `package.json`). The docs also said "`npm run build` stops" on a wrong
+    npm; with `engine-strict=true` in `.npmrc` it is `npm ci` that stops first
+    with `EBADENGINE`, and the build is the second gate. README, RELEASE.md and
+    decision 105 now say that, with the one fix, `npm install -g npm@10.9`.
+    Left to the e2e work: L9 to L11 of that review concern
+    `test/e2eSupport/fakeChain.ts`, the connection link's spoken name and the
+    e2e regex, none of which is on this base (the e2e fix round is on another
+    branch) and all of which sit in files that other work owns.
+116. **verify-live says what curl said, and checks the name resolves first
+    (M10).** On the release person's Mac every check printed only "could not
+    fetch" or "answered 000" while the site was served correctly from
+    elsewhere, because curl's error was sent to `/dev/null`. Now every failed
+    request prints curl's own error line, its exit code and the HTTP status
+    (`000` means no response at all), and a served file that differs says so
+    separately. Before any check the script prints the addresses the host
+    resolves to on that machine and the curl in use. It asks `dig`, then
+    macOS `dscacheutil`, then `getent`, and takes the first that answers
+    (not only the first that exists: `dig` queries DNS directly and can fail
+    where the system resolver, which follows VPN and split DNS, works). If none
+    returns an address it stops with that one reason and fetches nothing,
+    instead of six misleading failures; but not when `https_proxy`,
+    `HTTPS_PROXY`, `all_proxy` or `ALL_PROXY` is set, because curl then lets the
+    proxy resolve the name (only the variable's name is printed, its value can
+    hold a password). With no resolver tool at all it says so and carries on. The pause between the six `version.json` tries is
+    `VERIFY_LIVE_RETRY_SLEEP` (default 10 s) so the tests run in no time.
+    Tested with a fake `curl` and fake resolvers on `PATH`
+    (`test/guards/verifyLive.test.ts`), including the `dscacheutil` output
+    format (`ip_address:` and `ipv6_address:` lines) and curl's LibreSSL error
+    text; nothing touches the network.
+117. **Ethereum wallet and bridge code left the Swap first load (FR-W2, gap
+    audit).** The new `swap-first-load` guard read the real build and found
+    all of it, the EIP-6963 discovery, the Ethereum JSON-RPC reader, the Move
+    controller and the Move screen, in the one entry chunk: the requirement
+    "loaded only on Move and route screens" had never been true. Now
+    `src/features/bridge/loaders.ts` holds the only dynamic imports. The Move
+    screen is a `React.lazy` chunk behind an error boundary with a retry; the
+    Move controller and `EvmBridge` load into `AppServices` on demand
+    (`svc.loadMove()`), called when Across or a route is opened and when the
+    Activity page mounts (it lists and exports moves). Reload recovery is
+    unchanged by construction: if the browser holds a saved move, an older
+    move record or a saved swap-then-move journey, the controller loads at
+    start (`hasStoredMoves`), so a transfer in flight is still tracked without
+    the person opening Move. The route buttons used to ask the controller
+    whether their switch was on; they now ask `svc.moveGate`, the same
+    flag-and-status-file test the controller is given, so they are right
+    before the controller exists. `MoveHistory` and `MoveProgress` moved to
+    `MoveRecords.tsx` (no Ethereum code) so Activity can show them from the
+    first load. The guard reads strings, not module ids, because a minified
+    chunk keeps literals only and a module map in `dist/` would ship; each
+    marker must also be found in some chunk so a renamed literal fails
+    instead of blinding it, and it is proved failing on a planted static
+    import in fixtures and in a copy of the real build. First load fell from
+    588155 to 540152 bytes (173820 to 160932 gzip); the budget in
+    `bundle-budget.conf` is re-set to measured + 10%: 594168 raw, 177026 gzip.
+118. **Contract addresses, explorer links and Copy in the move review
+    (NFR-12, gap audit).** The review's Details already held the token
+    contract and the sending wallet but not the Ethereum token or the network
+    host, had no links and no way to copy. Now Details lists the token
+    gateway contract, the Ethereum token contract (`MoveReview.token`, set for
+    a move in, a move out and the one-approval sell), the network host and
+    the sending wallet, each with a link to the block explorer. The explorer
+    comes from the network's bridge config (`explorerUrl`, and the new
+    `explorerName`: Sepolia Etherscan today, Etherscan for a mainnet config;
+    `validateConfig` requires the name), through `features/bridge/explorer.ts`,
+    which links only a well-formed address or hash; the transfer link in the
+    progress view used a hard-coded Sepolia address before and now uses the
+    same helper. Every address the review and the progress view show (also
+    the recipient) has a Copy button: visible text "Copy", accessible name
+    "Copy address 0x...", so the name contains the visible text and says which
+    address it copies. The result ("Copied." or the manual-copy message) is a
+    separate status line, not a change of the button's text, which would break
+    that rule. External links carry `rel="noopener noreferrer"`. The three
+    copy-and-link strings live in the `m10-polish` block of the copy file.
+119. **A signed release tag with the facts in its message (NFR-4, gap audit).**
+    The release had a manifest and a filesDigest but no tag a reader could
+    verify. `scripts/release/tag-release.sh vX.Y.Z-testnet|-mainnet
+    <cloudflare-version-id>` (run on the release person's Mac after the
+    deploy, which prints the version id) makes one annotated tag on the
+    commit `dist/` was built from. Its message carries the commit, network,
+    filesDigest, SBOM sha256 and the version id. It is signed (`git tag -s`)
+    when `user.signingkey` is set; without a key it still tags, with a plain
+    warning that the tag is unsigned and how to fix that, because a release
+    must not be blocked by a missing key on a testnet Mac. A configured key
+    that fails to sign stops the script: falling back to unsigned there
+    would turn a broken setup into a quiet downgrade. It refuses a name that
+    is not `vX.Y.Z` plus the network the build is for, a dirty tree, a
+    `dist/` from another commit, a version id that is not letters, digits and
+    hyphens, and a tag that already exists (a release tag is never moved). It
+    never pushes; it prints `git push origin <tag>`. Tested in a throwaway git
+    repo with a stub gpg and a recording `git` on `PATH` that shows no push
+    was attempted. `docs/RELEASE-NOTES-TEMPLATE.md` is the notes page to fill
+    per release, and RELEASE.md section 6a describes the steps. What this does
+    not do: it cannot make the signing key trusted. Publishing the signer's
+    public key where readers can get it, and a second person's reproduction
+    of the filesDigest on another machine (DECISIONS 27), remain release-person
+    work and are still open.
+120. **What M10 polish leaves open.** Not done here, with the reason. (1) M9
+    review L9 (the fake chain's header comment), L10 (the mainnet connection
+    link says "Polkadex" twice) and L11 (anchoring the e2e regex): all three
+    belong to the e2e fix round (`829735d`), which is on another branch and
+    not on this base, and they sit in `test/e2eSupport/`, `e2e/` and the
+    connection link's spoken name, which other work edits; they are to be done
+    after that branch is merged. (2) Entries 108 to 114 are not in this
+    branch (other work owns them), so the DECISIONS numbering test now checks
+    ascending and unique from 97, not a gap-free run. (3) The Move controller
+    now loads on demand, so the first Move screen on a slow connection shows
+    "Connecting" a moment longer; nothing is prefetched on the Swap screen by
+    design (FR-W2). (4) The release tag is signed only where the release person
+    has a signing key; creating and publishing that key, and a second person's
+    reproduction of the filesDigest, are not code. (5) `verify-live.sh` was
+    tested with a fake curl and fake resolvers, not against the real site or
+    a real macOS shell; its resolver parsing follows the documented output of
+    `dig +short`, `dscacheutil -q host -a name` and `getent ahosts`.
+

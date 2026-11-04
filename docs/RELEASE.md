@@ -80,7 +80,7 @@ Three different people each make one status key on their own computer. Any
 two of them can later switch new swaps on or off; one alone cannot. Keep the
 key file and its passphrase apart (for example key on an encrypted USB stick,
 passphrase in a password manager). Nothing is sent over the network by these
-scripts. Each holder needs Node 22.6 or newer and a copy of this repository;
+scripts. Each holder needs Node 22.10 or newer and a copy of this repository;
 `npm install` is not needed for this step.
 
 On each key holder's machine (choose your own file name; it must be outside
@@ -221,6 +221,53 @@ that `status.json` is served. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
 
+It starts with a block that says which addresses the host resolves to on your
+machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is
+in use. If the name does not resolve at all it stops there with that one
+reason: that is DNS on your machine or network (a VPN, a filter, being
+offline), not the release. Every later failure prints curl's own error line,
+its exit code and the HTTP status (`000` means no response), so "it works from
+elsewhere" can be told apart from a certificate, proxy or DNS problem on your
+side; paste the whole output when you ask for help.
+
+## 6a. Tag the release
+
+After the deploy and the live check, make the release tag on your Mac, from the
+clean checkout the release was built from. The deploy printed the Cloudflare
+version id; the script takes it as its second argument:
+
+```
+cd ~/Projects/Polkadex/polkapool
+bash scripts/release/tag-release.sh v0.1.0-testnet <cloudflare-version-id>
+```
+
+The name is `vX.Y.Z-testnet` or `vX.Y.Z-mainnet` and must match the network
+`dist/` was built for. The script refuses a dirty tree, a `dist/` built from
+another commit than HEAD, a tag that already exists and a bad version id, and it
+never moves a tag. The tag message holds the commit, the network, the
+`filesDigest`, the SBOM sha256 and the Cloudflare version id, read from
+`dist/release-manifest.json` and `dist/version.json`.
+
+Signing: with `git config user.signingkey` set, the script makes a signed tag
+(`git tag -s`). Set that up once (a GPG key, or an SSH key with
+`git config gpg.format ssh`) and keep the public key where readers can get it.
+Without a key it still makes an annotated tag, but prints a plain warning that
+the tag is NOT signed: delete it with `git tag -d <tag>` if it has not been
+pushed, set up the key, and run it again. A configured key that cannot sign
+stops the script rather than falling back to an unsigned tag.
+
+The script never pushes. It prints the command; run it when you have looked at
+the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one):
+
+```
+git push origin v0.1.0-testnet
+```
+
+Then fill `docs/RELEASE-NOTES-TEMPLATE.md` for the release (copy it, fill every
+`{{...}}`) and publish it with the tag. The same `filesDigest` is what the
+Status page shows under "Release fingerprint" and what a second person's build
+must reproduce (section 10).
+
 ## 7. Weekly re-sign, and switching new swaps off
 
 The status file expires. Before it does (at least 24 h before; the deploy
@@ -293,12 +340,17 @@ Offline and deterministic: `ipfs-car` is a pinned dev dependency (see
 nothing is uploaded by the script.
 
 1. On your Mac, build the release from a clean, committed tree and pack it.
-The build needs Node 22 and npm 10.9 (the npm that ships with Node 22): the
-SBOM in `dist/` is written by `npm sbom`, whose output changes between npm
-releases, and its hash is in the manifest and so in the CID. `npm run build`
-stops with "the SBOM is made with npm 10.9 ..." on any other npm line; if
-`npm --version` does not start with `10.9.`, run `npm install -g npm@10.9`
-and build again. The manifest records the line as `sbom.generator`.
+The build needs Node 22.10 or newer within Node 22 (earlier Node 22
+releases ship npm 10.8) and npm 10.9 (the npm that ships with Node 22.10 and later): the SBOM
+in `dist/` is written by `npm sbom`, whose output changes between npm
+releases, and its hash is in the manifest and so in the CID. On any other npm
+line `npm ci` stops first: `.npmrc` has `engine-strict`, so it fails with
+`EBADENGINE ... Required: {"npm":">=10.9.0 <10.10.0"}` before anything is
+installed. If `npm --version` does not start with `10.9.`, run
+`npm install -g npm@10.9` and start again from `npm ci`. `npm run build` is
+the second gate: it stops with "the SBOM is made with npm 10.9 ..." if an
+npm of another line gets that far. The manifest records the line as
+`sbom.generator`.
 
 ```
 cd ~/Projects/Polkadex/polkapool

@@ -9,6 +9,8 @@ export interface BridgeConfig {
   chainName: string;
   rpcUrl: string;
   explorerUrl: string;
+  /** The explorer's name as shown on links: Etherscan for Ethereum, Sepolia Etherscan for Sepolia. */
+  explorerName: string;
   host: `0x${string}`;
   stateMachine: string;
   palletId: `0x${string}`;
@@ -33,6 +35,7 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   chainName: 'Sepolia',
   rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com',
   explorerUrl: 'https://sepolia.etherscan.io',
+  explorerName: 'Sepolia Etherscan',
   host: '0x2EdB74C269948b60ec1000040E104cef0eABaae8',
   stateMachine: 'SUBSTRATE-PDEX',
   palletId: '0x70616c6c5f686674',

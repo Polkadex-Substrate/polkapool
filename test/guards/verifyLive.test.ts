@@ -1,0 +1,189 @@
+// scripts/release/verify-live.sh with a fake curl and fake resolvers on PATH:
+// no network is touched. On a Mac where the real curl failed, every check said
+// only "could not fetch" and the cause was thrown away (2>/dev/null). These
+// tests pin that each failure now carries curl's own error line, its exit code
+// and the HTTP code, and that a host that does not resolve stops the run with
+// one reason.
+import { afterAll, describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TMP = mkdtempSync(join(tmpdir(), 'polkapool-vl-'));
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+const sh = (cmd: string) => spawnSync('bash', ['-c', `command -v ${cmd}`], { encoding: 'utf8' }).stdout.trim();
+const BASH = sh('bash');
+const HOST = 'swap-testnet.polkadex.ee';
+
+// What a real curl needs and nothing else: dig, dscacheutil and getent are
+// supplied (or left out) by each test so the resolver choice is exercised.
+const TOOLS = ['sed', 'grep', 'awk', 'cut', 'head', 'tail', 'tr', 'cmp', 'diff', 'mktemp', 'rm', 'sleep', 'cat', 'sort', 'uniq', 'sha256sum', 'shasum', 'dirname', 'wc', 'date', 'mkdir', 'env', 'uname', 'printf', 'expr', 'cp', 'ls'];
+const FAKE_CURL = `#!${BASH}
+OUT=""; HDR=""; WFMT=""; URL=""; F=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) OUT="$2"; shift ;;
+    -D) HDR="$2"; shift ;;
+    -w) WFMT="$2"; shift ;;
+    -H) shift ;;
+    --version) echo "curl 8.7.1 (fake)"; exit 0 ;;
+    -*f*) F=1 ;;
+    -*) ;;
+    *) URL="$1" ;;
+  esac
+  shift
+done
+echo "$URL" >> "$FAKE/calls"
+if [ -f "$FAKE/fail" ]; then
+  while IFS='|' read -r pat rc msg; do
+    case "$URL" in *"$pat"*)
+      echo "$msg" >&2
+      [ -n "$WFMT" ] && printf '000'
+      exit "$rc" ;;
+    esac
+  done < "$FAKE/fail"
+fi
+P="\${URL#https://$HOST}"
+case "$P" in
+  /) FILE="$FAKE/site/index.html"; H="$FAKE/h-index" ;;
+  /assets/does-not-exist*) FILE=""; H="$FAKE/h-miss" ;;
+  /assets/*) FILE="$FAKE/site$P"; H="$FAKE/h-asset" ;;
+  *) FILE="$FAKE/site$P"; H="$FAKE/h-index" ;;
+esac
+CODE=200
+[ -n "$FILE" ] && [ -f "$FILE" ] || CODE=404
+[ "$P" = "/status.json" ] && [ "$CODE" = 200 ] && H="$FAKE/h-status"
+[ -n "$HDR" ] && { [ -f "$H" ] && cat "$H" > "$HDR" || : > "$HDR"; }
+if [ "$CODE" = 200 ]; then
+  [ -n "$OUT" ] && [ "$OUT" != /dev/null ] && cp "$FILE" "$OUT"
+  [ -n "$WFMT" ] && printf '%s' "$CODE"
+  exit 0
+fi
+[ -n "$WFMT" ] && printf '%s' "$CODE"
+if [ "$F" = 1 ]; then echo "curl: (22) The requested URL returned error: $CODE" >&2; exit 22; fi
+exit 0
+`;
+
+const INDEX = '<!doctype html><script type="module" src="./assets/index-abc.js"></script>';
+const VERSION = '{"commit": "abc1234"}\n';
+const MANIFEST = '{"filesDigest": "0123abcd"}\n';
+const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
+
+interface Setup { proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
+let n = 0;
+function run(setup: Setup = {}) {
+  const dir = join(TMP, `r${++n}`);
+  const bin = join(dir, 'bin'), fake = join(dir, 'fake'), repo = join(dir, 'repo');
+  for (const d of [bin, join(fake, 'site/assets'), join(repo, 'scripts/release'), join(repo, 'dist')]) mkdirSync(d, { recursive: true });
+  copyFileSync(join(REPO, 'scripts/release/verify-live.sh'), join(repo, 'scripts/release/verify-live.sh'));
+  for (const t of TOOLS) { const p = sh(t); if (p) symlinkSync(p, join(bin, t)); }
+  const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
+  put('curl', FAKE_CURL);
+  for (const [name, body] of Object.entries(setup.resolvers ?? {})) put(name, `#!${BASH}\n${body}\n`);
+  for (const d of [repo, join(fake, 'site')]) {
+    writeFileSync(join(d, d === repo ? 'dist/index.html' : 'index.html'), INDEX);
+    writeFileSync(join(d, d === repo ? 'dist/version.json' : 'version.json'), VERSION);
+    writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), MANIFEST);
+  }
+  if (setup.noEntry) writeFileSync(join(repo, 'dist/index.html'), '<!doctype html>'), writeFileSync(join(fake, 'site/index.html'), '<!doctype html>');
+  writeFileSync(join(fake, 'site/assets/index-abc.js'), 'x');
+  writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
+  writeFileSync(join(fake, 'h-asset'), 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n');
+  writeFileSync(join(fake, 'h-miss'), 'HTTP/2 404\r\ncache-control: no-cache\r\n');
+  writeFileSync(join(fake, 'h-status'), 'HTTP/2 200\r\naccess-control-allow-origin: *\r\n');
+  if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), '{"body":"{}","sigs":[]}');
+  for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
+  if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
+  const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), 'testnet'], {
+    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: dir, VERIFY_LIVE_RETRY_SLEEP: '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
+  });
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '' };
+}
+const DIG_OK = { dig: 'printf "%s\\n" "swap-testnet.polkadex.ee.cdn.example." "104.21.9.9" "2606:4700::6810:1"' };
+
+describe('verify-live.sh: resolution diagnostics', () => {
+  test('prints the resolved addresses once, before the checks, and a clean run still passes', () => {
+    const r = run({ resolvers: DIG_OK });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/verify-live: .*swap-testnet\.polkadex\.ee resolves to \(dig\): 104\.21\.9\.9 2606:4700::6810:1/);
+    expect(r.out.indexOf('resolves to')).toBeLessThan(r.out.indexOf('OK   verify-live: version.json matches'));
+    expect(r.out).not.toMatch(/cdn\.example/);
+    expect(r.out).toMatch(/OK   verify-live: swap-testnet\.polkadex\.ee serves this release unchanged/);
+  });
+  test('no address from any resolver: one plain reason, exit 1, nothing fetched, no misleading per-check failures', () => {
+    const r = run({ resolvers: { dig: 'exit 0', dscacheutil: 'exit 0', getent: 'exit 2' } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: swap-testnet\.polkadex\.ee does not resolve to any address on this machine \(tried: dig, dscacheutil, getent\)/);
+    expect(r.out.match(/FAIL/g)).toHaveLength(1);
+    expect(r.out).not.toMatch(/could not fetch|answered 000/);
+    expect(r.calls).toBe('');
+  });
+  test('a name that does not resolve locally is not fatal when a proxy variable is set (the proxy resolves it); only the variable name is printed, never its value', () => {
+    const r = run({ resolvers: { dig: 'exit 0' }, proxy: 'http://user:secret@proxy.example:3128' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/does not resolve on this machine \(tried: dig\), but https_proxy is set, so curl may reach it through the proxy/);
+    expect(r.out).not.toMatch(/secret|proxy\.example/);
+    expect(r.calls).not.toBe('');
+  });
+  test('without dig it reads the macOS dscacheutil format (ip_address and ipv6_address lines)', () => {
+    const r = run({ resolvers: { dscacheutil: 'printf "name: swap-testnet.polkadex.ee\\nip_address: 104.21.9.9\\n\\nname: swap-testnet.polkadex.ee\\nipv6_address: 2606:4700::6810:1\\n"' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/resolves to \(dscacheutil\): 104\.21\.9\.9 2606:4700::6810:1/);
+  });
+  test('without dig or dscacheutil it uses getent', () => {
+    const r = run({ resolvers: { getent: 'printf "104.21.9.9      STREAM %s\\n104.21.9.9      DGRAM\\n" "$2"' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/resolves to \(getent\): 104\.21\.9\.9$/m);
+  });
+  test('dig finding nothing is not the last word: the system resolver (dscacheutil) can still answer, as with split DNS on a Mac', () => {
+    const r = run({ resolvers: { dig: 'exit 0', dscacheutil: 'printf "name: x\\nip_address: 104.21.9.9\\n"' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/dig: no address/);
+    expect(r.out).toMatch(/resolves to \(dscacheutil\): 104\.21\.9\.9/);
+  });
+  test('no resolver tool at all: says so and still runs the checks', () => {
+    const r = run();
+    expect(r.out).toMatch(/no resolver tool found \(dig, dscacheutil, getent\)/);
+    expect(r.code, r.out).toBe(0);
+  });
+});
+
+describe('verify-live.sh: every failure says what curl said', () => {
+  const all = 'swap-testnet.polkadex.ee|35|curl: (35) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to swap-testnet.polkadex.ee:443 \n';
+  test('a transport error on every request names curl\'s error line, its exit code and HTTP 000 on each check', () => {
+    const r = run({ resolvers: DIG_OK, fail: all });
+    expect(r.code).toBe(1);
+    const lines = r.out.split('\n').filter((l) => l.startsWith('FAIL verify-live:'));
+    for (const what of ['version.json does not match', 'release-manifest.json served differs', 'could not fetch https://swap-testnet.polkadex.ee/', 'could not fetch the entry script assets/index-abc.js', 'answered nothing for /assets/does-not-exist']) {
+      const l = lines.find((x) => x.includes(what));
+      expect(l, `${what}\n${r.out}`).toBeDefined();
+      expect(l).toMatch(/curl exit 35, HTTP 000: curl: \(35\) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to swap-testnet\.polkadex\.ee:443/);
+    }
+    expect(r.out).toMatch(/no signed status\.json is served.*curl exit 35, HTTP 000/);
+    expect(r.out).not.toMatch(/answered 000/);
+  });
+  test('an HTTP error says the status code as well as the exit code', () => {
+    const r = run({ resolvers: DIG_OK, remove: ['release-manifest.json', 'assets/index-abc.js'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: release-manifest\.json served differs from dist or is missing \(curl exit 22, HTTP 404: curl: \(22\) The requested URL returned error: 404\)/);
+    expect(r.out).toMatch(/FAIL verify-live: could not fetch the entry script assets\/index-abc\.js \(curl exit 22, HTTP 404: /);
+  });
+  test('a transport failure on one request only is reported for that request', () => {
+    const r = run({ resolvers: DIG_OK, fail: 'release-manifest.json|22|curl: (22) The requested URL returned error: 503\n' });
+    expect(r.out).toMatch(/FAIL verify-live: release-manifest\.json served differs from dist or is missing \(curl exit 22, HTTP 000: curl: \(22\) The requested URL returned error: 503\)/);
+    expect(r.out.match(/FAIL verify-live: (?!1 problem)/g)).toHaveLength(1);
+  });
+  test('a dist/index.html with no entry script is named as that, not as a fetch failure', () => {
+    const r = run({ resolvers: DIG_OK, noEntry: true });
+    expect(r.out).toMatch(/FAIL verify-live: dist\/index\.html names no entry script/);
+    expect(r.out).not.toMatch(/could not fetch the entry script/);
+  });
+  test('the retry pause can be shortened (VERIFY_LIVE_RETRY_SLEEP) and the six tries are all made', () => {
+    const r = run({ resolvers: DIG_OK, fail: 'version.json|6|curl: (6) Could not resolve host: swap-testnet.polkadex.ee\n' });
+    expect(r.calls.split('\n').filter((l) => l.endsWith('/version.json'))).toHaveLength(6);
+    expect(r.out).toMatch(/version\.json does not match dist\/version\.json after 6 tries.*curl exit 6, HTTP 000: curl: \(6\) Could not resolve host/);
+  });
+});

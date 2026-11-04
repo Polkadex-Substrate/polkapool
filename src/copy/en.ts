@@ -141,7 +141,7 @@ export const COPY = Object.freeze({
   'move.resetApproval': 'The existing permission must first be set to zero. Review again after this confirmation to allow the exact amount.',
   'move.reviewNote': 'The move fee is added to the amount. If an expired move is refunded, its move fee is not returned. Delivery needs confirmation on both networks. This approval does not execute a swap.',
   'move.details': 'Transaction details',
-  'move.contract': 'Token destination contract',
+  'move.contract': 'Token gateway contract',
   'move.sourceWallet': 'Sending wallet',
   'move.approve': 'Approve token permission',
   'move.confirm': 'Confirm move',
@@ -755,6 +755,17 @@ export const COPY = Object.freeze({
   'help.q.expired': 'Transfer expired: how to recover',
   'help.expired': 'Every move between networks has {window}, shown before you approve. If delivery is not confirmed in time, the tokens have left the sending wallet and are not returned automatically; this app cannot submit the recovery yet. Do not send again. Keep the transfer reference from Activity and contact support with it. Recovery is submitted on the sending network with proof that delivery did not happen, and it returns the tokens to the sending wallet.',
   'help.pool': 'Your share is a fixed part of the pool, and the pool keeps the two tokens at the current price. When the price moves, the pool holds more of the token that got cheaper and less of the other, so your share is worth a different amount than the tokens would be if you had just held them (pool risk). The 0.3% pool fee from every swap stays in the pool; how much it adds up to is not fixed.',
+  // m10-polish start
+  'move.loadFailed': 'The Move screen could not load. Check your connection and try again.',
+  'move.retryLoad': 'Try again',
+  'move.detailsToken': 'Ethereum token contract',
+  'move.detailsHost': 'Network host contract',
+  'move.explorerLink': 'View {address} on {explorer}',
+  'move.copy': 'Copy',
+  'move.copyAddress': 'Copy address {address}',
+  'move.copied': 'Copied.',
+  'move.copyFailed': 'Could not copy. Select the address and copy it by hand.',
+  // m10-polish end
 });
 // COPY-END
 

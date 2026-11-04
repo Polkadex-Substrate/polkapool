@@ -12,7 +12,7 @@ import { TESTNET, MAINNET } from '../../src/config/networks.ts';
 import { buildReview } from '../../src/core/swap/review.ts';
 import { amountText, decimalsOfAsset, issueText, symbolOf } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
-import { MoveHistory, MoveProgress } from '../../src/features/bridge/BridgeSwap.tsx';
+import { MoveHistory, MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import type { MoveController, MoveSnapshot } from '../../src/features/bridge/controller.ts';

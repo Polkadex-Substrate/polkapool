@@ -34,7 +34,7 @@ jobs:
       - name: Node
         uses: actions/setup-node@v4 # TODO: pin by commit SHA before public
         with:
-          node-version: '22'
+          node-version: '>=22.10.0 <23'
           cache: npm
 
       - name: Install (exact lockfile, no install scripts)
@@ -73,7 +73,7 @@ jobs:
       - name: Node
         uses: actions/setup-node@v4 # TODO: pin by commit SHA before public
         with:
-          node-version: '22'
+          node-version: '>=22.10.0 <23'
           cache: npm
 
       - name: Install (exact lockfile, no install scripts)
