@@ -17,7 +17,7 @@ const GIT = sh('git');
 const DIGEST = 'a'.repeat(64), SBOM = 'b'.repeat(64), VERSION_ID = '0a1b2c3d-1111-2222-3333-444455556666';
 
 let n = 0;
-interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean }
+interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean }
 function repo(o: Opts = {}) {
   const dir = join(TMP, `r${++n}`), bin = join(dir, 'bin'), log = join(dir, 'git.log');
   mkdirSync(join(dir, 'repo/scripts/release'), { recursive: true }); mkdirSync(bin, { recursive: true });
@@ -49,8 +49,9 @@ function repo(o: Opts = {}) {
   if (o.existingTag) git('tag', o.existingTag);
   // A git that records its arguments and then runs the real one.
   writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\necho "$*" >> "${log}"\nexec "${GIT}" "$@"\n`); chmodSync(join(bin, 'git'), 0o755);
-  if (o.signingKey) {
-    git('config', 'user.signingkey', 'TESTKEY');
+  if (o.signingKey || o.gpgSignDefault) {
+    // tag.gpgSign with no user.signingkey: git signs with the default key for user.email (M10 review L2).
+    if (o.signingKey) git('config', 'user.signingkey', 'TESTKEY'); else git('config', 'tag.gpgSign', 'true');
     const gpg = join(bin, 'gpg-stub');
     writeFileSync(gpg, o.gpgFails
       ? `#!/usr/bin/env bash\ncat >/dev/null\necho "gpg: no secret key" >&2\nexit 2\n`
@@ -80,15 +81,24 @@ describe('tag-release.sh creates the tag', () => {
     expect(res.out).toContain('git push origin v0.1.0-testnet');
     expect(res.out).toMatch(/git tag -v v0\.1\.0-testnet/);
   });
-  test('without a signing key: an annotated tag, with a clear warning that it is NOT signed and how to sign', () => {
+  test('without a signing key: an annotated tag, a WARN line (never OK) that it is NOT signed and how to sign, and exit 2 (M10 review L2)', () => {
     const r = repo();
     const res = r.run(['v0.1.0-testnet', VERSION_ID]);
-    expect(res.code, res.out).toBe(0);
+    expect(res.code, res.out).toBe(2);
     expect(r.git('cat-file', '-t', 'v0.1.0-testnet')).toBe('tag');
     expect(r.git('cat-file', '-p', 'v0.1.0-testnet')).not.toContain('PGP SIGNATURE');
-    expect(res.out).toMatch(/WARNING: no signing key is configured \(git config user\.signingkey\): v0\.1\.0-testnet is an UNSIGNED annotated tag/);
+    expect(res.out).toMatch(/WARN tag-release: v0\.1\.0-testnet is an UNSIGNED annotated tag/);
+    expect(res.out).not.toMatch(/^OK /m);
     expect(res.out).toMatch(/docs\/RELEASE\.md/);
-    expect(res.out).toContain('git push origin v0.1.0-testnet');
+    expect(res.out).toContain('git tag -d v0.1.0-testnet');
+  });
+  test('tag.gpgSign with a default key and no user.signingkey: the tag git made is signed, and the script says so from the tag itself (M10 review L2)', () => {
+    const r = repo({ gpgSignDefault: true });
+    const res = r.run(['v0.1.0-testnet', VERSION_ID]);
+    expect(res.code, res.out).toBe(0);
+    expect(r.git('cat-file', '-p', 'v0.1.0-testnet')).toContain('-----BEGIN PGP SIGNATURE-----');
+    expect(res.out).toMatch(/OK   tag-release: signed tag v0\.1\.0-testnet created/);
+    expect(res.out).not.toMatch(/UNSIGNED|WARN/);
   });
   test('a mainnet tag on a mainnet build; a release without an SBOM line says so in the message', () => {
     const r = repo({ network: 'polkadex', noSbom: true });
