@@ -99,3 +99,38 @@ describe('swap-first-load guard', () => {
     expect(readFileSync(join(REPO, 'scripts/guards/run-all.sh'), 'utf8')).toMatch(/GUARDS="[^"]* swap-first-load[ "]/);
   });
 });
+
+describe('swap-first-load on the real build', () => {
+  // A real production build in a temp dir, as the other guard tests do.
+  function build(): string {
+    const root = mkdtempSync(join(tmpdir(), 'polkapool-sflreal-'));
+    made.push(root);
+    const dist = join(root, 'dist');
+    const env = { ...process.env, NODE_ENV: 'production' };
+    const b = spawnSync('node', [join(REPO, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'production', '--outDir', dist, '--emptyOutDir'], { cwd: REPO, encoding: 'utf8', env });
+    expect(b.status, b.stdout + b.stderr).toBe(0);
+    return root;
+  }
+  const real = build();
+  test('the real Swap first load holds no Ethereum wallet or bridge code, and the Ethereum chunk exists and is loaded later', () => {
+    const r = guard(real);
+    expect(r.out).toMatch(/OK   swap-first-load/);
+    expect(r.code).toBe(0);
+    const chunks = readdirSync(join(real, 'dist/assets')).filter((f) => f.endsWith('.js'));
+    const eth = chunks.filter((f) => readFileSync(join(real, 'dist/assets', f), 'utf8').includes('eip6963:announceProvider'));
+    expect(eth).toHaveLength(1);
+    expect(r.out).not.toContain(`first load chunk: assets/${eth[0]}`);
+  }, 60_000);
+  test('a static import of that chunk planted at the top of the real entry chunk FAILS the guard', () => {
+    const copy = mkdtempSync(join(tmpdir(), 'polkapool-sflplant-'));
+    made.push(copy);
+    cpSync(join(real, 'dist'), join(copy, 'dist'), { recursive: true });
+    const chunks = readdirSync(join(copy, 'dist/assets')).filter((f) => f.endsWith('.js'));
+    const eth = chunks.find((f) => readFileSync(join(copy, 'dist/assets', f), 'utf8').includes('eip6963:announceProvider'))!;
+    const entry = /src="\.\/(assets\/[^"]+\.js)"/.exec(readFileSync(join(copy, 'dist/index.html'), 'utf8'))![1]!;
+    writeFileSync(join(copy, 'dist', entry), `import"./${eth}";${readFileSync(join(copy, 'dist', entry), 'utf8')}`);
+    const r = guard(copy);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(new RegExp(`FAIL swap-first-load: assets/${eth.replace('.', '\\.')} is in the Swap first load \\(index\\.html -> ${entry.replace('.', '\\.')} -> assets/${eth.replace('.', '\\.')}\\) and holds "eip6963:announceProvider"`));
+  });
+});
