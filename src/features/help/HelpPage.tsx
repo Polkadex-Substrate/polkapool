@@ -4,6 +4,8 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
+import { DEFAULT_LIMITS } from '../../config/limits.ts';
+import { percentText } from '../swap/format.ts';
 
 /** Short answers, each a native details element (UX rule 5.4). */
 const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
@@ -20,7 +22,17 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.support', 'help.support'],
 ];
 
+/** Limits named in the answers, from config: the delivery window and the protection maximum. */
+function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; max: string } {
+  const seconds = net?.bridge?.timeoutSeconds;
+  return {
+    window: seconds ? t('help.window', { hours: String(seconds / 3600) }) : t('help.windowNone'),
+    max: t('swap.percent', { x: percentText((net?.limits ?? DEFAULT_LIMITS).protectionMaxBps) }),
+  };
+}
+
 export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexNetworkConfig>; build?: BuildInfo; loadRelease?: ReleaseLoader }) {
+  const vars = answerVars(net);
   return (
     <section className="card page-card" aria-labelledby="help-title">
       <h1 id="help-title" className="card-title">{t('nav.help')}</h1>
@@ -30,7 +42,7 @@ export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexN
         {FAQ.map(([q, a]) => (
           <details key={q} className="faq-item">
             <summary>{t(q)}<ChevronIcon className="chev" /></summary>
-            <p>{t(a)}</p>
+            <p>{t(a, vars)}</p>
           </details>
         ))}
       </div>

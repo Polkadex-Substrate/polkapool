@@ -42,7 +42,7 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   expect(within(dialog).getByText('10 PDEX')).toBeTruthy();
   expect(within(dialog).getByText(`${toDecimalString(send, 6)} tUSDT`, { selector: 'dd' })).toBeTruthy();
   expect(within(dialog).getByText(t('move.sell.note'))).toBeTruthy();
-  expect(within(dialog).getByText(percentText(50))).toBeTruthy();
+  expect(within(dialog).getByText(`${percentText(50)}%`)).toBeTruthy();
   await user.click(within(dialog).getByRole('button', { name: t('move.sell.confirm') }));
   await act(async () => { await flush(); });
   expect(chain.sendSell).toHaveBeenCalledOnce(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);

@@ -35,6 +35,6 @@ test('the sell refusal for a large price change names the configured limit', asy
   await f.c.review();
   const s = f.c.getSnapshot();
   expect(s).toMatchObject({ error: 'move.sellImpact', errorVars: { percent: percentText(1) } });
-  expect(tKey(s.error!, s.errorVars!)).toContain(`${percentText(1)} or more`); expect(tKey(s.error!, s.errorVars!)).not.toMatch(/5%|\{/);
+  expect(tKey(s.error!, s.errorVars!)).toContain('0.01% or more'); expect(tKey(s.error!, s.errorVars!)).not.toMatch(/5%|\{/);
   f.c.stop();
 });

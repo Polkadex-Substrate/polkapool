@@ -165,7 +165,7 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
           <CloseIcon />
         </button>
       </div>
-      <p className="muted small">{t('swap.protection.help')}</p>
+      <p className="muted small">{t('swap.protection.help', { max: t('swap.percent', { x: percentText(svc.net.limits.protectionMaxBps) }) })}</p>
       <div className="segmented" role="radiogroup" aria-labelledby={titleId}>
         {presets.map((p) => (
           <label key={p} className="seg">

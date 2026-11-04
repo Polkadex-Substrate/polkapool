@@ -5,7 +5,7 @@ import { spendableAsset, spendableNative } from '../../core/amounts/balances.ts'
 import { bridgeBudget, convertAmount, roundDownForDestination, smallestMove } from '../../core/bridge/amount.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { capVerdict } from '../../core/bridge/caps.ts';
-import { symbolOf } from '../swap/format.ts';
+import { percentText, symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
 import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
@@ -482,7 +482,7 @@ export class MoveController {
     let amounts: { minOut: bigint; send: bigint; arrives: bigint; leftover: bigint };
     try { amounts = keep ? { minOut: keep.sell!.minOut, send: keep.amount, arrives: keep.received, leftover: keep.sell!.leftover } : planSell(q.amountOut, bps, tokenFee, usdt.minBalance, route.localDecimals, route.evmDecimals); }
     catch { throw new Error('move.sellTooSmall'); }
-    if (impactLevel(q.impactBps, d.net.limits) !== 'none') throw new Error('move.sellImpact');
+    if (impactLevel(q.impactBps, d.net.limits) !== 'none') throw new MoveError('move.sellImpact', { percent: percentText(d.net.limits.impactWarnBps) });
     const cap = bridge.advisoryCaps.out.USDT;
     if (capVerdict(amounts.send, cap) === 'over') throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbolOf(d.net, 'USDT')}` });
     const token = await d.evm.checkRoute(route);

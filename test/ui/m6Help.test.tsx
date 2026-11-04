@@ -24,12 +24,12 @@ test.each([
 ] as Array<[CopyKey, CopyKey]>)('Help answers %s', (q, a) => {
   render(<HelpPage />);
   const summary = screen.getByText(t(q)); const item = summary.closest('details')!;
-  expect(within(item).getByText(t(a))).toBeTruthy();
+  expect(within(item).getByText(t(a, { window: t('help.windowNone') }))).toBeTruthy();
 });
 test('the answers say what is not available on the testnet yet', () => {
   expect(t('help.wallets')).toMatch(/WalletConnect is not available yet/);
   expect(t('help.usdtBack')).toMatch(/next network upgrade/); expect(t('help.usdtBack')).toMatch(/Status/);
-  expect(t('help.times')).toMatch(/24 hours/);
+  expect(t('help.times', { window: t('help.window', { hours: '24' }) })).toMatch(/delivery window of 24 hours/);
   expect(t('help.usdtLeft')).toMatch(/stays in your Polkadex wallet/);
 });
 test('without a network the panel is not drawn, so the page still works inside tests and fallbacks', () => {

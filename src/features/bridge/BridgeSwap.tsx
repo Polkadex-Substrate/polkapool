@@ -248,7 +248,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
         <div><dt>{t('move.sell.youSell')}</dt><dd>{toDecimalString(sale.amountIn, svc.net.assets.PDEX.decimals)} {symbolOf(svc.net, 'PDEX')}</dd></div>
         <div><dt>{t('move.sell.arrivesAtLeast', { chain })}</dt><dd>{arrives}</dd></div>
         <div><dt>{t('move.sell.staysAbout')}</dt><dd>{fmt(sale.leftover)}</dd></div>
-        <div><dt>{t('move.sell.protection')}</dt><dd>{percentText(sale.protectionBps)}</dd></div>
+        <div><dt>{t('move.sell.protection')}</dt><dd>{t('swap.percent', { x: percentText(sale.protectionBps) })}</dd></div>
         <div><dt>{t('move.tokenFee')}</dt><dd>{fmt(r.tokenFee)}</dd></div>
       </> : <>
         <div><dt>{t('move.sendAmount')}</dt><dd>{fmt(r.amount)}</dd></div>
