@@ -84,3 +84,17 @@ test('when the controller chunk cannot be fetched the Move screen says so and Re
   await waitFor(() => expect(m.services().move).not.toBeNull());
   expect(screen.queryByText(t('move.loadFailed'))).toBeNull();
 });
+
+test.each(['resolves', 'rejects'] as const)('leaving the app while the controller chunk is still loading, and then it %s, changes nothing', async (how) => {
+  const real = loaders.controller;
+  let settleLoad!: () => void;
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise((resolve, reject) => {
+    settleLoad = () => { if (how === 'rejects') reject(new Error('offline')); else void real().then(resolve); };
+  }));
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const m = mountApp(); await settle(m); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  cleanup();
+  await act(async () => { settleLoad(); await flush(); });
+  expect(errors).not.toHaveBeenCalled();
+});
