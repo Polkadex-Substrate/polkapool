@@ -44,9 +44,8 @@ export async function connectWallet(page: Page, wallet: E2eWallet): Promise<void
   await banner.getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
   await page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }).click();
   await expect(banner.getByRole('button', { name: shortAddress(wallet.address) })).toBeVisible();
-  // The picker closes itself once an account is in use (it stays open only to pick among several);
-  // close it the way a user would, so every later step starts from a clean page.
-  await page.keyboard.press('Escape');
+  // The picker must close by itself once an account is in use (it stays open only to pick among
+  // several); no manual dismissal here, so a regression in that auto-close fails this step.
   await expect(page.getByRole('group', { name: COPY['wallet.yourAccounts'] })).toHaveCount(0);
 }
 
