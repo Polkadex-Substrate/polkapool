@@ -78,6 +78,27 @@ describe('ipfs-pack.sh', () => {
     expect(/root CID (\S+)/.exec(changed.out)![1]).not.toBe(/root CID (\S+)/.exec(base.out)![1]);
   });
 
+  test('dot-files and dot-folders such as .well-known are in the CAR (M9 review L3)', () => {
+    const dotted = join(TMP, 'dot-dist');
+    postbuild(dotted, { 'assets/app-1.js': 'console.log(1)' });
+    mkdirSync(join(dotted, '.well-known'));
+    writeFileSync(join(dotted, '.well-known', 'security.txt'), 'Contact: x\n');
+    const r = pack(dotted, join(TMP, 'o-dot'));
+    expect(r.code, r.out).toBe(0);
+    const ls = spawnSync(join(REPO, 'node_modules/.bin/ipfs-car'), ['ls', join(TMP, 'o-dot', 'polkapool-polkadex-testnet-abcdef123456.car')], { encoding: 'utf8' });
+    expect(ls.stdout.split('\n')).toContain('./.well-known/security.txt');
+  });
+
+  test('FAILS when the CAR does not hold exactly the files in dist (planted tool that drops one)', () => {
+    const real = join(REPO, 'node_modules/.bin/ipfs-car');
+    const p = join(TMP, 'dropper');
+    writeFileSync(p, `#!/bin/sh\nif [ "$1" = ls ]; then "${real}" "$@" | grep -v index.html; else exec "${real}" "$@"; fi\n`);
+    chmodSync(p, 0o755);
+    const r = pack(distA, join(TMP, 'o-drop'), { IPFS_CAR_BIN: p });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL ipfs-pack: the CAR does not hold exactly the files in \S+; missing or extra: \.\/index\.html/);
+  });
+
   test('FAILS when the tool is not the pinned version, and when two packs differ (planted defects)', () => {
     const fake = (name: string, body: string) => {
       const p = join(TMP, name);
