@@ -1056,4 +1056,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     tested with a fake curl and fake resolvers, not against the real site or
     a real macOS shell; its resolver parsing follows the documented output of
     `dig +short`, `dscacheutil -q host -a name` and `getent ahosts`.
-
+121. **Activity never presents a partial move history as complete (M10
+    review H1).** The Move controller is a lazy chunk (FR-W2), so on the
+    Activity page it is absent while the chunk loads and for good if the
+    fetch fails. Until this entry the page then showed no moves and no reason,
+    exported a backup without them and counted an imported file's moves as
+    skipped. Now `readStoredMoves` in `src/features/bridge/shared.ts` (first
+    load, no Ethereum code) is the single reader of the saved moves, used by
+    the controller at start and by the Activity page without it. While the
+    controller is absent the page says "Loading move history", or shows the
+    failure line with Try again bound to `loadMove`; Export carries the moves
+    read from storage, and refuses with a reason (`activity.movesUnreadable`)
+    when they cannot be read rather than writing a file without them; an
+    imported file's readable moves are reported as waiting, with the
+    instruction to import it again once history has loaded, because merging
+    them needs the controller. The flows spec and the DOM rehearsal assert
+    the move history region on Activity, so a chunk that never lands fails
+    them.
