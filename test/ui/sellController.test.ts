@@ -8,7 +8,8 @@ import { parseMoves, encodeMoves } from '../../src/features/bridge/history.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 
 const quoteOut = (pdex: bigint) => { const r = getAmountOut(pdex, R_PDEX, R_USDT); if (!r.ok) throw new Error('quote'); return r.value; };
-const q10 = quoteOut(10n * P), min10 = minReceived(q10, 50), send10 = min10 - 100n;
+// The move fee (100) and the USDT wallet minimum (1) stay out of what is sent.
+const q10 = quoteOut(10n * P), min10 = minReceived(q10, 50), send10 = min10 - 100n - 1n;
 
 describe('the one-approval sell is offered only behind its flag and capabilities (FR-R4)', () => {
   test('testnet today: the flag is off, so the staged two-approval path is used', () => {
@@ -48,7 +49,7 @@ describe('sell review: one batch of the exact-in swap and a move of the minimum 
   });
   test('the move fee collector pays no fee, so it sends the whole minimum', async () => {
     const f = moveSetup({ sell: true, account: BOB }); await f.c.review();
-    expect(f.c.getSnapshot().review).toMatchObject({ tokenFee: 0n, amount: min10 }); f.c.stop();
+    expect(f.c.getSnapshot().review).toMatchObject({ tokenFee: 0n, amount: min10 - 1n }); f.c.stop();
   });
   test.each([
     ['no head yet', (f: ReturnType<typeof moveSetup>) => f.c.observeSwap(market({ head: null })), 'move.priceCheck'],
@@ -161,5 +162,21 @@ describe('saved sell records (FR-R4)', () => {
   test('a sale must be a USDT move out of Polkadex', async () => {
     const row = await base();
     expect(parseMoves(JSON.stringify({ ...row, form: { ...row.form, asset: 'PDEX' }, route: { ...row.route, asset: 'PDEX', assetId: '0', localDecimals: 12 } }), TESTNET).rejected).toBe(1);
+  });
+});
+
+describe('sell review fixes: last checks before the wallet (FR-R4)', () => {
+  test('the sell route kill switch is read again right before the wallet opens', async () => {
+    const f = moveSetup({ sell: true }); await f.c.review();
+    vi.mocked(f.chain.head).mockImplementation(async () => { f.routeHalt(); return 10; });
+    await f.c.confirm(); expect(f.chain.sendSell).not.toHaveBeenCalled(); expect(f.c.getSnapshot().error).toBe('move.paused'); f.c.stop();
+  });
+  test('approval runs a fresh price cross-check, like the swap screen does', async () => {
+    const f = moveSetup({ sell: true }); await f.c.review();
+    f.f.setCrossCheck({ result: 'mismatch' }); await f.c.confirm();
+    expect(f.chain.sendSell).not.toHaveBeenCalled(); expect(f.c.getSnapshot().error).toBe('move.priceCheck');
+    const g = moveSetup({ sell: true }); await g.c.review();
+    vi.spyOn(g.deps.session, 'crossCheck').mockRejectedValue(new Error('offline')); await g.c.confirm();
+    expect(g.chain.sendSell).not.toHaveBeenCalled(); expect(g.c.getSnapshot().error).toBe('move.priceCheck'); f.c.stop(); g.c.stop();
   });
 });

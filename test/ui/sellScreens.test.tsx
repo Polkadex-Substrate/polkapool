@@ -15,7 +15,7 @@ import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const sellNet = { ...TESTNET, features: { ...TESTNET.features, sellAsOneApproval: true } };
 const quote = (getAmountOut(10n * P, R_PDEX, R_USDT) as { value: bigint }).value;
-const send = minReceived(quote, 50) - 100000n;
+const send = minReceived(quote, 50) - 100000n - 1n;
 
 function sellChain() {
   return {
