@@ -10,3 +10,7 @@ coverage/
 .deploy/
 *.pem
 .wrangler/
+.release/
+.e2e/
+playwright-report/
+test-results/
