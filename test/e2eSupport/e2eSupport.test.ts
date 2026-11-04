@@ -176,10 +176,10 @@ describe('the production-shaped e2e variant', () => {
     } finally { await preview.stop(); }
     await expect(fetch(preview.url)).rejects.toThrow();
   }, 60_000);
-  test('a port already in use is reported with preview output, not a hang', async () => {
+  test('a port already in use is reported by name, not served by the wrong process', async () => {
     const first = await startPreview(REPO, variant.root, variant.distDir, 4312);
     try {
-      await expect(startPreview(REPO, variant.root, variant.distDir, 4312)).rejects.toThrow(/vite preview exited early/);
+      await expect(startPreview(REPO, variant.root, variant.distDir, 4312)).rejects.toThrow(/port 4312 is already in use/);
     } finally { await first.stop(); }
   }, 60_000);
   test('a failing build step reports the tool output', () => {
