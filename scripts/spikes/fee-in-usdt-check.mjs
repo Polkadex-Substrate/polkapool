@@ -87,14 +87,17 @@ export async function feeCheck({ api, pair, address, plan, assetId, submit }, de
     }
 
     const earlier = steps.every((s) => s.ok);
-    if (!submit) lines.push(`submit: not sent (add --submit to send it)`);
+    let sendOk = true;
+    if (!submit) lines.push('submit: not sent (add --submit to send it)');
     else if (!earlier) lines.push('submit: skipped because an earlier step failed');
     else {
-        const h = await signed.send();
-        lines.push(`submit: sent, hash ${String(h.toHex ? h.toHex() : h)}`);
+        try {
+            const h = await signed.send();
+            lines.push(`submit: sent, hash ${String(h.toHex ? h.toHex() : h)}`);
+        } catch (e) { sendOk = false; lines.push(`submit: FAIL ${message(e)}`); }
     }
-    steps.push({ name: 'submit', ok: true });
-    return { ok: earlier, steps, lines };
+    steps.push({ name: 'submit', ok: sendOk });
+    return { ok: earlier && sendOk, steps, lines };
 }
 
 async function main() {
