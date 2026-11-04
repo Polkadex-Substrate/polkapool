@@ -13,8 +13,9 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const FIXTURE = loadFixture(ROOT);
 
 /** The testnet RPC origin the app is allowed to open (its CSP connect-src lists it). */
-export const RPC_WS_URL = TESTNET.rpc.endpoints[0]!;
-const STATUS_URL = TESTNET.status.url;
+// Chromium reports URLs in WHATWG-normalised form (trailing slash), so compare normalised on both sides.
+export const RPC_WS_URL = new URL(TESTNET.rpc.endpoints[0]!).href;
+const STATUS_URL = new URL(TESTNET.status.url).href;
 const APP_HOST = '127.0.0.1';
 
 export type ChainMode = 'ok' | 'refuse' | 'silent' | 'wrongGenesis';
@@ -73,7 +74,7 @@ async function wire(page: Page, chain: ChainControl, statusHost: StatusControl, 
   page.on('pageerror', (e) => watch.pageErrors.push(String(e)));
 
   await page.routeWebSocket(/.*/, (ws) => {
-    watch.sockets.push(ws.url());
+    watch.sockets.push(new URL(ws.url()).href);
     chain.connections += 1;
     if (chain.mode === 'refuse') { ws.close({ code: 1006, reason: 'e2e refused' }); return; }
     chain.sockets.add(ws);
@@ -120,9 +121,9 @@ export async function open(page: Page, hash: string, heading: string): Promise<v
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-/** The connection indicator in the top bar (a link whose name carries the state word). */
+/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word). */
 export function connection(page: Page, word: string) {
-  return page.getByRole('link', { name: new RegExp(`: ${word}\\. View connection details\\.$`) });
+  return page.getByRole('link', { name: new RegExp(` ${word}\\. .*View connection details\\.$`) });
 }
 
 export async function cspViolations(page: Page): Promise<string[]> {

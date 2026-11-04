@@ -11,6 +11,7 @@ import { formatUtc } from '../../src/core/status/view.ts';
 import { amountText } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
 import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
+import { definitionListBreaches } from '../helpers/definitionLists.ts';
 
 afterEach(() => { cleanup(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
@@ -99,4 +100,25 @@ test('the release notes link comes from config; a null placeholder reads as not 
   await page({ net: { ...TESTNET, release: { notesUrl: 'https://example.org/notes', publishUrl: null } } });
   const link = within(row('notes')).getByRole('link', { name: t('status.notes.link') });
   expect(link.getAttribute('href')).toBe('https://example.org/notes'); expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+});
+
+test('every definition list on the page is valid markup: only dt, dd or div wrappers of dt and dd, none with a role (axe definition-list)', async () => {
+  await page();
+  expect(document.querySelectorAll('dl').length).toBeGreaterThan(0);
+  expect(definitionListBreaches(document)).toEqual([]);
+});
+test('the connection state is still announced politely, by a status region inside its value', async () => {
+  await page();
+  const region = within(document.querySelector('.status-row') as HTMLElement).getByRole('status');
+  expect(region.tagName).toBe('SPAN');
+  expect(region.closest('dd')).not.toBeNull();
+  expect(region.textContent).toContain(t('status.conn.connected', { endpoint: 'wss://x' }));
+});
+test('the definition-list checker names each kind of breach', () => {
+  document.body.innerHTML = '<dl><p>x</p><dd role="status">a</dd><div><span>y</span><dt role="x">b</dt></div><script></script></dl>';
+  expect(definitionListBreaches(document)).toEqual([
+    'dl#0: <p> is a direct child', 'dl#0: <dd> carries role="status"',
+    'dl#0: <div> wraps <span>', 'dl#0: <div><dt> carries role="x"',
+  ]);
+  document.body.innerHTML = '';
 });

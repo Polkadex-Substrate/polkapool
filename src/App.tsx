@@ -77,12 +77,13 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
             <Link
               to="/status"
               className={`network-connection network-connection-${connectionTone}`}
-              aria-label={t('network.connection.details', { network: net.label, status: connectionLabel })}
+              aria-label={t('network.connection.details', { badge: net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge'), status: connectionLabel, network: net.label })}
               title={svc?.session?.endpoint() ?? net.rpc.endpoints[0]}
             >
               <span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>
                 {net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge')}
               </span>
+              {' '}
               <span className="network-state" role="status" aria-live="polite" aria-atomic="true">
                 <span className="connection-dot" aria-hidden="true" />
                 {connectionLabel}
