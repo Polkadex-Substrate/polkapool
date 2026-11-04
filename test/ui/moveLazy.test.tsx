@@ -43,9 +43,11 @@ test('a saved move, legacy move record or journey loads the controller at start 
 });
 
 test('the Activity page loads the controller (it lists and exports moves)', async () => {
+  const controllerLoad = vi.spyOn(loaders, 'controller');
   const m = mountApp(); await settle(m);
+  expect(controllerLoad).not.toHaveBeenCalled();
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
-  await waitFor(() => expect(m.services().move).not.toBeNull());
+  await waitFor(() => expect(controllerLoad).toHaveBeenCalledTimes(1));
 });
 
 test('hasStoredMoves: false without storage, with empty storage or a storage that throws; true for each key', () => {

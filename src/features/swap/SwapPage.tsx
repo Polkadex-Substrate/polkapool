@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
@@ -12,7 +12,7 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
-import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
+import { loaders } from '../bridge/loaders.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
@@ -32,7 +32,10 @@ export function SwapPage() {
   const mode: SwapMode = capable ? chosen : 'local';
   const describedBy = upgrade ? noteId : undefined;
   // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
-  const buyOpen = !!svc?.move?.allowsRoute('in'), sellOpen = !!svc?.move?.allowsRoute('out');
+  const buyOpen = !!svc?.moveGate.allowsRoute('in'), sellOpen = !!svc?.moveGate.allowsRoute('out');
+  // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
+  const loadMove = svc?.loadMove;
+  useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
   const routePaused = capable && ((!!svc?.net.features.routeBuy && !buyOpen) || (!!svc?.net.features.routeSell && !sellOpen));
   return (
     <div className="trade-workspace swap-workspace">
@@ -47,11 +50,33 @@ export function SwapPage() {
         {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
         {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       </div>}
-      {mode !== 'local' ? <BridgeSwap svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
+      {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       <TradeSupport kind="swap" />
     </div>
   );
+}
+
+/** Catches a failed chunk fetch for the Move screen and offers another try. */
+class ChunkBoundary extends Component<{ children: ReactNode; onRetry?: () => void }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } { return { failed: true }; }
+  retry = (): void => { this.setState({ failed: false }); this.props.onRetry?.(); };
+  override render(): ReactNode {
+    if (!this.state.failed) return this.props.children;
+    return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><button type="button" className="btn btn-secondary" onClick={this.retry}>{t('move.retryLoad')}</button></section>;
+  }
+}
+
+/** The Move and route screen, fetched when first opened (FR-W2). */
+function MoveScreen(props: { svc: AppServicesValue | null; route: RouteKind | null; localSwap: ReactNode; onLocal: () => void }) {
+  const [attempt, setAttempt] = useState(0);
+  const Screen = useMemo(() => lazy(async () => ({ default: (await loaders.screen()).BridgeSwap })), [attempt]);
+  return <ChunkBoundary onRetry={() => setAttempt((n) => n + 1)}>
+    <Suspense fallback={<section className="card"><h1>{t('move.title')}</h1><p role="status">{t('conn.connecting')}</p></section>}>
+      <Screen {...props} />
+    </Suspense>
+  </ChunkBoundary>;
 }
 
 /**

@@ -851,3 +851,48 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/e2eSupport/fakeChain.ts`, the connection link's spoken name and the
     e2e regex, none of which is on this base (the e2e fix round is on another
     branch) and all of which sit in files that other work owns.
+116. **verify-live says what curl said, and checks the name resolves first
+    (M10).** On the release person's Mac every check printed only "could not
+    fetch" or "answered 000" while the site was served correctly from
+    elsewhere, because curl's error was sent to `/dev/null`. Now every failed
+    request prints curl's own error line, its exit code and the HTTP status
+    (`000` means no response at all), and a served file that differs says so
+    separately. Before any check the script prints the addresses the host
+    resolves to on that machine and the curl in use. It asks `dig`, then
+    macOS `dscacheutil`, then `getent`, and takes the first that answers
+    (not only the first that exists: `dig` queries DNS directly and can fail
+    where the system resolver, which follows VPN and split DNS, works). If none
+    returns an address it stops with that one reason and fetches nothing,
+    instead of six misleading failures. With no resolver tool at all it says
+    so and carries on. The pause between the six `version.json` tries is
+    `VERIFY_LIVE_RETRY_SLEEP` (default 10 s) so the tests run in no time.
+    Tested with a fake `curl` and fake resolvers on `PATH`
+    (`test/guards/verifyLive.test.ts`), including the `dscacheutil` output
+    format (`ip_address:` and `ipv6_address:` lines) and curl's LibreSSL error
+    text; nothing touches the network.
+117. **Ethereum wallet and bridge code left the Swap first load (FR-W2, gap
+    audit).** The new `swap-first-load` guard read the real build and found
+    all of it, the EIP-6963 discovery, the Ethereum JSON-RPC reader, the Move
+    controller and the Move screen, in the one entry chunk: the requirement
+    "loaded only on Move and route screens" had never been true. Now
+    `src/features/bridge/loaders.ts` holds the only dynamic imports. The Move
+    screen is a `React.lazy` chunk behind an error boundary with a retry; the
+    Move controller and `EvmBridge` load into `AppServices` on demand
+    (`svc.loadMove()`), called when Across or a route is opened and when the
+    Activity page mounts (it lists and exports moves). Reload recovery is
+    unchanged by construction: if the browser holds a saved move, an older
+    move record or a saved swap-then-move journey, the controller loads at
+    start (`hasStoredMoves`), so a transfer in flight is still tracked without
+    the person opening Move. The route buttons used to ask the controller
+    whether their switch was on; they now ask `svc.moveGate`, the same
+    flag-and-status-file test the controller is given, so they are right
+    before the controller exists. `MoveHistory` and `MoveProgress` moved to
+    `MoveRecords.tsx` (no Ethereum code) so Activity can show them from the
+    first load. The guard reads strings, not module ids, because a minified
+    chunk keeps literals only and a module map in `dist/` would ship; each
+    marker must also be found in some chunk so a renamed literal fails
+    instead of blinding it, and it is proved failing on a planted static
+    import in fixtures and in a copy of the real build. First load fell from
+    588155 to 540152 bytes (173820 to 160932 gzip); the budget in
+    `bundle-budget.conf` is re-set to measured + 10%: 594168 raw, 177026 gzip.
+

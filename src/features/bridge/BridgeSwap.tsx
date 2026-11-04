@@ -9,16 +9,15 @@ import { percentText, symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
 import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from '../../wallets/eip6963.ts';
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
-import { moveExpired, type MoveController, type MoveReview } from './controller.ts';
+import type { MoveController, MoveReview } from './controller.ts';
+import { MoveProgress } from './MoveRecords.tsx';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
-import { Link } from 'react-router-dom';
-import type { MoveRecord } from './controller.ts';
 import type { SwapController } from '../swap/controller.ts';
-import { sameAccount } from '../../core/encoding/ss58.ts';
 import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 
 interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
+  if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><button type="button" className="btn btn-secondary" onClick={svc.loadMove}>{t('move.retryLoad')}</button></section>;
   if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t('conn.connecting')}</p></section>;
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
@@ -193,40 +192,6 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     {stage !== 'move' && !restoring && localSwap}
     {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}
   </>;
-}
-
-export function MoveHistory({ svc, c }: { svc: AppServicesValue; c: MoveController }) {
-  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
-  const account = s.account, hash = svc.hash;
-  if (!account || !hash) return null;
-  const records = s.history.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash));
-  return <section aria-label={t('move.historyTitle')}>
-    {records.map((r) => <MoveProgress key={r.id} svc={svc} c={c} record={r} />)}
-  </section>;
-}
-
-export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord }) {
-  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
-  const [hash, setHash] = useState('');
-  if (!r) return null;
-  const windowSeconds = svc.net.bridge?.timeoutSeconds ?? 0;
-  const expired = windowSeconds > 0 && moveExpired(r, svc.factories.now(), windowSeconds);
-  return <div className="move-progress" role="status" aria-live="polite">
-    <h2>{t('move.progressTitle')}</h2>
-    <p>{tKey(`move.state.${r.state}`)}</p>
-    {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
-      : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
-    {r.state === 'delivery' && (expired
-      ? <><p className="issue issue-block">{t('move.expired', { hours: String(windowSeconds / 3600) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
-      : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
-    <dl className="kv"><div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
-      <div><dt>{t('move.reference')}</dt><dd className="move-address">{r.hash ?? t('value.unknown')}</dd></div>
-      {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd className="move-address">{r.commitment}</dd></div>}
-    </dl>
-    {r.hash && r.form.direction === 'in' && <a href={`https://sepolia.etherscan.io/tx/${r.hash}`} target="_blank" rel="noreferrer">{t('move.viewSource')}</a>}
-    {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, r.id)}>{t('move.recover')}</button></div>}
-    <button className="btn btn-secondary" onClick={() => void c.poll(r.id)}>{t('move.recheck')}</button>
-  </div>;
 }
 
 function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: MoveReview; svc: AppServicesValue }) {

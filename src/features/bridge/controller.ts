@@ -1,3 +1,4 @@
+import { journeyKey, legacyMovesKey, moveExpired, movesKey } from './shared.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -110,7 +111,7 @@ export class MoveError extends Error {
 }
 const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
-export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
+export { moveExpired };
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
@@ -136,7 +137,7 @@ export class MoveController {
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
     try {
-      const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(`polkapool:v1:${d.net.id}:move`);
+      const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(legacyMovesKey(d.net.id));
       if (raw) {
         const loaded = parseMoves(raw, d.net), r = loaded.records[0];
         this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
@@ -148,8 +149,8 @@ export class MoveController {
       if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
     } catch { this.s.saved = false; }
   }
-  private key() { return `polkapool:v2:${this.d.net.id}:moves`; }
-  private journeyKey() { return `polkapool:v1:${this.d.net.id}:journey`; }
+  private key() { return movesKey(this.d.net.id); }
+  private journeyKey() { return journeyKey(this.d.net.id); }
   getSnapshot = (): MoveSnapshot => this.s;
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   private update(p: Partial<MoveSnapshot>): void {

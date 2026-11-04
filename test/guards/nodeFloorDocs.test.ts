@@ -53,8 +53,8 @@ describe('npm ci stops first on a wrong npm (L7)', () => {
       expect(text, name).toContain('npm ci');
     }
     // The build is named as the second gate, not the first.
-    expect(parts.RELEASE).toMatch(/`npm ci` stops first/);
-    expect(parts['DECISIONS 105']).toMatch(/`npm ci` stops first/);
-    expect(parts.RELEASE.indexOf('EBADENGINE')).toBeLessThan(parts.RELEASE.indexOf('the SBOM is made with npm'));
+    expect(parts.RELEASE!).toMatch(/`npm ci` stops first/);
+    expect(parts['DECISIONS 105']!).toMatch(/`npm ci` stops first/);
+    expect(parts.RELEASE!.indexOf('EBADENGINE')).toBeLessThan(parts.RELEASE!.indexOf('the SBOM is made with npm'));
   });
 });

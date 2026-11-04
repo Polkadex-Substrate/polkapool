@@ -221,6 +221,15 @@ that `status.json` is served. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
 
+It starts with a block that says which addresses the host resolves to on your
+machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is
+in use. If the name does not resolve at all it stops there with that one
+reason: that is DNS on your machine or network (a VPN, a filter, being
+offline), not the release. Every later failure prints curl's own error line,
+its exit code and the HTTP status (`000` means no response), so "it works from
+elsewhere" can be told apart from a certificate, proxy or DNS problem on your
+side; paste the whole output when you ask for help.
+
 ## 7. Weekly re-sign, and switching new swaps off
 
 The status file expires. Before it does (at least 24 h before; the deploy
