@@ -763,6 +763,7 @@ export const COPY = Object.freeze({
   // m10-polish start
   'move.loadFailed': 'The Move screen could not load. Check your connection and try again.',
   'move.retryLoad': 'Try again',
+  'move.loading': 'Loading the Move screen.',
   'move.detailsToken': 'Ethereum token contract',
   'move.detailsHost': 'Network host contract',
   'move.explorerLink': 'View {address} on {explorer}',

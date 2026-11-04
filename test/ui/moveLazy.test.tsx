@@ -98,3 +98,22 @@ test.each(['resolves', 'rejects'] as const)('leaving the app while the controlle
   await act(async () => { settleLoad(); await flush(); });
   expect(errors).not.toHaveBeenCalled();
 });
+
+test('while the Move screen or its controller is still loading, the page says so, not that the network is connecting (M10 review L1)', async () => {
+  const realScreen = loaders.screen;
+  let releaseScreen!: () => void;
+  vi.spyOn(loaders, 'screen').mockImplementation(() => new Promise((resolve) => { releaseScreen = () => { void realScreen().then(resolve); }; }));
+  let releaseController!: () => void;
+  const realController = loaders.controller;
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise((resolve) => { releaseController = () => { void realController().then(resolve); }; }));
+  const m = mountApp(); await settle(m); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.getByText(t('move.loading'))).toBeTruthy();
+  expect(screen.queryByText(t('conn.connecting'))).toBeNull();
+  await act(async () => { releaseScreen(); await flush(); });
+  expect(await screen.findByText(t('move.loading'))).toBeTruthy();
+  expect(screen.queryByText(t('conn.connecting'))).toBeNull();
+  await act(async () => { releaseController(); await flush(); });
+  expect(await screen.findByRole('heading', { name: t('move.title') })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(t('move.loading'))).toBeNull());
+});
