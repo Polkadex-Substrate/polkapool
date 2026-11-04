@@ -31,6 +31,9 @@ export function SwapPage() {
   const upgrade = !!svc?.session && !capable;
   const mode: SwapMode = capable ? chosen : 'local';
   const describedBy = upgrade ? noteId : undefined;
+  // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
+  const buyOpen = !!svc?.move?.allowsRoute('in'), sellOpen = !!svc?.move?.allowsRoute('out');
+  const routePaused = capable && ((!!svc?.net.features.routeBuy && !buyOpen) || (!!svc?.net.features.routeSell && !sellOpen));
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
@@ -40,11 +43,12 @@ export function SwapPage() {
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
       {svc?.net.bridge && <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+        {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       </div>}
       {mode !== 'local' ? <BridgeSwap svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
-      {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} />}
+      {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       <TradeSupport kind="swap" />
     </div>
   );
@@ -55,9 +59,11 @@ export function SwapPage() {
  * the Ethereum contract's own pause) the message on the Move screen is paired
  * with a link to Status, which says which direction is closed and why.
  */
-function MoveStatusLink({ move }: { move: MoveController }) {
+function MoveStatusLink({ move, route }: { move: MoveController; route: boolean }) {
   const s = useSyncExternalStore(move.subscribe, move.getSnapshot, move.getSnapshot);
-  if (s.error !== 'move.paused' && move.allowsRoute(s.form.direction)) return null;
+  // The plain Move tab follows the move switch; a guided route needs its own switch as well.
+  const open = move.allows(s.form.direction) && (!route || move.allowsRoute(s.form.direction));
+  if (s.error !== 'move.paused' && open) return null;
   return <p className="small"><Link to="/status">{t('move.statusLink')}</Link></p>;
 }
 

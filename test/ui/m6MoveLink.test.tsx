@@ -59,10 +59,11 @@ test('on the plain Move tab a paused route alone does not claim the move is clos
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   expect(link()).toBeNull();
 });
-test('on a route, a paused route shows the Status link even while plain moves are open', async () => {
+test('on a route, a route paused after it was opened shows the Status link even while plain moves are open', async () => {
   const { m, user } = await acrossScreen();
+  await user.click(screen.getByRole('button', { name: t('route.buy') })); expect(link()).toBeNull();
   vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValue(false);
-  await user.click(screen.getByRole('button', { name: t('route.buy') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   expect(link()!.getAttribute('href')).toBe('/status');
 });
 test('the Ethereum contract being paused (move.paused from the route check) also links to Status', async () => {

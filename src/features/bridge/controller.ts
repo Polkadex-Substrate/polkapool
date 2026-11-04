@@ -273,6 +273,9 @@ export class MoveController {
     const f = this.s.form;
     return this.s.workspace.swapFirst && f.direction === 'out' && f.asset === 'USDT' && this.sellAsOneApproval();
   }
+  /** The move switch for a direction (flag, status file, configuration). */
+  allows(direction: Direction): boolean { return this.d.allowed(direction); }
+  /** The route switch (Buy for in, Sell for out); a guided route needs both. */
   allowsRoute(direction: Direction): boolean { return this.d.routeAllowed(direction); }
   async checkRoute(asset: AssetKey, combined = false): Promise<Route> {
     if (!this.d.allowed('out') || (combined && !this.allowsRoute('out')) || !this.d.session.bridge) throw new Error('move.paused');
@@ -374,6 +377,8 @@ export class MoveController {
     if (!chain || !d.net.bridge || d.session.state() !== 'connected') throw new Error('move.offline');
     if (!chain.ready()) throw new Error('move.upgradeRequired');
     if (!d.allowed(form.direction)) throw new Error('move.paused');
+    // Every leg of a guided route also needs that route's switch, not only the move switch.
+    if (this.s.workspace.route && !d.routeAllowed(form.direction)) throw new Error('move.paused');
     // J7: moving in needs only a destination; without a wallet a pasted Polkadex address is used.
     const pastedText = this.s.pastedRecipient.trim();
     const pasted = form.direction === 'in' && !account;
@@ -514,7 +519,7 @@ export class MoveController {
     const review = this.s.review;
     if (!review || this.s.busy || this.pending()) return;
     if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: review.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress' }); return; }
-    const version = this.version; this.update({ busy: true, error: null });
+    const version = this.version, routed = this.s.workspace.route !== null; this.update({ busy: true, error: null });
     try {
       const fresh = await this.prepare(review);
       if (this.d.refreshStatus && !await this.d.refreshStatus(fresh.form.direction).catch(() => false)) throw new Error('move.paused');
@@ -525,7 +530,7 @@ export class MoveController {
       if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
       const firstBlock = await this.d.session.bridge!.head();
       if (version !== this.version || this.stopped) return;
-      if (!this.d.allowed(fresh.form.direction) || (fresh.sell && !this.d.routeAllowed('out'))) throw new Error('move.paused');
+      if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) throw new Error('move.paused');
       const r: MoveRecord = { id: this.d.randomId(), network: this.d.net.genesisHash!, form: fresh.form, sender: fresh.sender, recipient: fresh.recipient,
         amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
@@ -535,7 +540,7 @@ export class MoveController {
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
       const beforeWallet = () => {
         if (this.stopped || version !== this.version) throw new Error('move.cancelled');
-        if (!this.d.allowed(fresh.form.direction) || (fresh.sell && !this.d.routeAllowed('out'))) throw new Error('move.paused');
+        if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) throw new Error('move.paused');
       };
       if (fresh.form.direction === 'in') {
         const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);

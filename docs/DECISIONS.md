@@ -807,3 +807,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     full version, so a patch difference does not change the manifest bytes.
     Moving to a new npm line is a deliberate change to `engines.npm` in its
     own commit.
+106. **A route's switch covers every leg of the route.** Before the M9
+    review, switching off `routeBuy` alone (flag or status file) left the Buy
+    button enabled and the move-in leg running under `moveIn`; only the later
+    "Swap it" leg was refused, so the switch did not do what Status said.
+    Now, while a guided route is open, `prepare()` and both last checks before
+    the wallet also require that route's switch (`routeBuy` for in,
+    `routeSell` for out), for staged legs as well as the one-approval sell;
+    each route button is disabled when its switch is off, with a link to
+    Status beside the route buttons. The plain Move tab follows only the move
+    switch (`moveIn`/`moveOut`), and so does its Status link; a route adds
+    its own switch on top. Funds were never at risk (the move-in lands in the
+    user's own wallet); this is about the switch meaning what it says.
