@@ -1273,3 +1273,31 @@ the same date. Each entry says what differs, why, and what follows from it.
     reload the person did not ask for discards what they were typing.
     Detecting "a newer release is live" (comparing `version.json`) was left
     out as more than this needs.
+130. **The not-found Worker's source is part of the release fingerprint.**
+    Decision 128 added deployed code that is not a file of `dist`, so
+    `filesDigest` no longer described everything that goes live, and
+    `docs/RELEASE.md` still said "there is no server code". Chosen:
+    `release-manifest.json` also carries `workerFiles` (the sha256 and size
+    of `worker/index.ts`, `worker/notFound.ts` and `wrangler.jsonc`, which
+    holds `main`, the compatibility flag and the routes) and `workerDigest`,
+    and `filesDigest` is now the sha256 of the dist lines followed by those
+    three lines, so one number covers everything deployed. The Status page,
+    the release notes and `tag-release.sh` keep using `filesDigest`
+    unchanged. `postbuild.mjs` writes them; `release-files.sh` recomputes
+    them from the checked tree and fails on a changed, missing or unlisted
+    Worker file; `repro-check.sh` recomputes `workerDigest` with `shasum`
+    from the source and fails when it is not the manifest's; the deploy
+    summary prints it twice and `verify-live.sh` prints it next to the
+    matching manifest (the served manifest is compared with `dist` byte for
+    byte, so a manifest that names another Worker would show). The site
+    files and the build output are unchanged, so the two builds stay
+    byte-identical. `docs/RELEASE.md` now describes the Worker and the
+    recompute recipe. Also corrected in 127: four guards said OK on a planted
+    problem, and banned-words failed unreadably, not five lying guards.
+    Alternatives: hash the bundle wrangler uploads (rejected: it needs
+    wrangler and esbuild at one exact version on every machine, and the dry
+    run output is not stable across versions; the source is what a reviewer
+    reads and it determines the bundle); copy the Worker source into `dist`
+    (rejected: it would be served publicly as files and would change
+    `dist`, for no gain); a separate manifest for the Worker (rejected: a
+    second number to quote, compare and forget).

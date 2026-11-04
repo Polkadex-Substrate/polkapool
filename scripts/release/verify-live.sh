@@ -89,7 +89,7 @@ done
 [ "$tries" -lt 6 ] && ok "version.json matches ($(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json))"
 
 if fetch -f "$BASE/release-manifest.json" -o "$TMP/manifest.json" && cmp -s "$TMP/manifest.json" dist/release-manifest.json; then
-  ok "release-manifest.json matches (filesDigest $(sed -n 's/.*"filesDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json))"
+  ok "release-manifest.json matches (filesDigest $(sed -n 's/.*"filesDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json), which covers the not-found Worker source, digest $(sed -n 's/.*"workerDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json))"
 else
   bad "release-manifest.json served differs from dist or is missing ($(why))"
 fi

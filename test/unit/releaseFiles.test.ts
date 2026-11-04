@@ -1,10 +1,10 @@
 // Release manifest and _headers (scripts/release/lib/manifest.ts, headers.ts).
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildManifest, digestInput, manifestText, MANIFEST_FILE, readTree, sha256Hex } from '../../scripts/release/lib/manifest.ts';
+import { buildManifest, digestInput, manifestText, MANIFEST_FILE, readTree, readWorkerSources, sha256Hex, WORKER_SOURCES } from '../../scripts/release/lib/manifest.ts';
 import { headerCsp, headerRules, headersFileText, IMMUTABLE, NO_CACHE, NO_STORE, parseHeadersFile } from '../../scripts/release/lib/headers.ts';
 import { buildCsp } from '../../src/config/csp.ts';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
@@ -51,6 +51,41 @@ describe('manifest', () => {
     const recipe = `cd "${d}" && find . -type f ! -name ${MANIFEST_FILE} | LC_ALL=C sort | while IFS= read -r f; do ${sha} "$f"; done | ${sha} | cut -d' ' -f1`;
     expect(spawnSync('bash', ['-c', recipe], { encoding: 'utf8' }).stdout.trim()).toBe(m.filesDigest);
     expect(m.files.map((f) => f.path)).toEqual(['_headers', 'assets/Y.css', 'assets/x-1.js', 'fonts/f.woff2', 'index.html']);
+  });
+  test('the not-found Worker source is fingerprinted: listed apart, and part of filesDigest (dist lines first, then the Worker lines)', () => {
+    const dist = [{ path: 'index.html', bytes: enc('<html>') }, { path: 'assets/b.js', bytes: enc('b') }];
+    const worker = [{ path: 'worker/notFound.ts', bytes: enc('nf') }, { path: 'wrangler.jsonc', bytes: enc('{}') }, { path: 'worker/index.ts', bytes: enc('ix') }];
+    const m = buildManifest(dist, META, undefined, undefined, worker);
+    expect(m.workerFiles!.map((f) => f.path)).toEqual(['worker/index.ts', 'worker/notFound.ts', 'wrangler.jsonc']);
+    expect(m.workerFiles![0]).toEqual({ path: 'worker/index.ts', sha256: sha256Hex('ix'), size: 2 });
+    expect(m.workerDigest).toBe(sha256Hex(digestInput(m.workerFiles!)));
+    expect(m.filesDigest).toBe(sha256Hex(digestInput(m.files) + digestInput(m.workerFiles!)));
+    expect(m.files.map((f) => f.path)).toEqual(['assets/b.js', 'index.html']);
+    const changed = buildManifest(dist, META, undefined, undefined, [{ path: 'worker/index.ts', bytes: enc('IX') }, worker[0]!, worker[1]!]);
+    expect(changed.filesDigest).not.toBe(m.filesDigest);
+    expect(changed.workerDigest).not.toBe(m.workerDigest);
+    expect(buildManifest(dist, META).filesDigest).toBe(sha256Hex(digestInput(buildManifest(dist, META).files)));
+    expect('workerDigest' in buildManifest(dist, META)).toBe(false);
+  });
+  test('Worker sources go through the same path and duplicate checks', () => {
+    const dist = [{ path: 'a', bytes: enc('1') }];
+    expect(() => buildManifest(dist, META, undefined, undefined, [{ path: '../x', bytes: enc('x') }])).toThrow(/unsafe path/);
+    expect(() => buildManifest(dist, META, undefined, undefined, [{ path: 'w', bytes: enc('1') }, { path: 'w', bytes: enc('2') }])).toThrow(/duplicate/);
+  });
+  test('readWorkerSources reads exactly worker/index.ts, worker/notFound.ts and wrangler.jsonc from a root, and says which one is missing', () => {
+    expect(WORKER_SOURCES).toEqual(['worker/index.ts', 'worker/notFound.ts', 'wrangler.jsonc']);
+    const d = dir({ 'worker/index.ts': 'i', 'worker/notFound.ts': 'n', 'wrangler.jsonc': 'w', 'worker/extra.ts': 'e' });
+    expect(readWorkerSources(d).map((f) => [f.path, new TextDecoder().decode(f.bytes)])).toEqual([['worker/index.ts', 'i'], ['worker/notFound.ts', 'n'], ['wrangler.jsonc', 'w']]);
+    expect(() => readWorkerSources(dir({ 'worker/index.ts': 'i', 'wrangler.jsonc': 'w' }))).toThrow(/worker\/notFound\.ts is missing/);
+  });
+  test('filesDigest with the Worker equals the documented shell recipe (site files, then the three Worker source files)', () => {
+    const d = dir({ 'index.html': 'i', 'assets/x-1.js': 'x' });
+    const r = dir({ 'worker/index.ts': 'i', 'worker/notFound.ts': 'n', 'wrangler.jsonc': 'w' });
+    const m = buildManifest(readTree(d), META, undefined, undefined, readWorkerSources(r));
+    const sha = spawnSync('bash', ['-c', 'command -v sha256sum >/dev/null && echo sha256sum || echo "shasum -a 256"'], { encoding: 'utf8' }).stdout.trim();
+    const recipe = `{ (cd "${d}" && find . -type f ! -name ${MANIFEST_FILE} | LC_ALL=C sort | while IFS= read -r f; do ${sha} "$f"; done); (cd "${r}" && for f in worker/index.ts worker/notFound.ts wrangler.jsonc; do ${sha} "./$f"; done); } | ${sha} | cut -d' ' -f1`;
+    expect(spawnSync('bash', ['-c', recipe], { encoding: 'utf8' }).stdout.trim()).toBe(m.filesDigest);
+    expect(readFileSync(join(__dirname, '../../docs/RELEASE.md'), 'utf8')).toContain('for f in worker/index.ts worker/notFound.ts wrangler.jsonc');
   });
   test('readTree refuses a symbolic link', () => {
     const d = dir({ 'a.txt': 'a' });

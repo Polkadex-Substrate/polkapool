@@ -83,6 +83,8 @@ BUILT_COMMIT="$(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json)"
 [ "$BUILT_COMMIT" = "$SHORT" ] || die "dist names commit '$BUILT_COMMIT', not HEAD $SHORT"
 DIGEST="$(sed -n 's/.*"filesDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json)"
 [ -n "$DIGEST" ] || die "dist/release-manifest.json has no filesDigest"
+WORKER_DIGEST="$(sed -n 's/.*"workerDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json)"
+[ -n "$WORKER_DIGEST" ] || die "dist/release-manifest.json has no workerDigest (the not-found Worker source is part of the release fingerprint)"
 
 step "6/9 status file"
 STATUS_SHA="none"
@@ -109,7 +111,8 @@ NO_SECRETS_DIR=.deploy/site bash scripts/guards/no-secrets.sh || check=$?
 step "8/9 confirm"
 echo "Deploy to:     https://$HOST/  (wrangler env $ENV_NAME)"
 echo "Commit:        $SHA_FULL ${TAG}"
-echo "filesDigest:   $DIGEST"
+echo "filesDigest:   $DIGEST  (covers dist and the Worker source)"
+echo "worker source: $WORKER_DIGEST  (worker/index.ts, worker/notFound.ts, wrangler.jsonc)"
 echo "status.json:   $STATUS_SHA"
 printf 'Type DEPLOY to continue: '
 read -r answer
@@ -127,6 +130,7 @@ echo "DEPLOYED $HOST"
 echo "  version id:  ${VERSION_ID:-unknown (see the wrangler log)}"
 echo "  commit:      $SHA_FULL ${TAG}"
 echo "  filesDigest: $DIGEST"
+echo "  worker source: $WORKER_DIGEST"
 echo "  status.json: $STATUS_SHA"
 echo "  rollback:    npx wrangler versions list --env $ENV_NAME, then npx wrangler rollback <older-version-id> --env $ENV_NAME"
 echo

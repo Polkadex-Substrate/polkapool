@@ -18,8 +18,14 @@ Then, every week: re-sign the status file and redeploy (section 7). Rollback
 is section 8. Mainnet is section 11 and stays blocked until its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
-built twice and compared byte for byte) plus the signed `status.json`. There
-is no server code. The token is read from your terminal session only and is
+built twice and compared byte for byte) plus the signed `status.json`, and one
+small Worker, `worker/index.ts` (with `worker/notFound.ts`), that answers only
+a request for a file that does not exist: a 404 that nothing may cache (see
+section 6). It holds no keys, no state and no bindings, and never sees a
+request for a real file. Its source and `wrangler.jsonc` are part of the
+release fingerprint: `filesDigest` covers them, and the deploy summary,
+`repro-check.sh` and `verify-live.sh` print the Worker source digest. There
+is no other server code. The token is read from your terminal session only and is
 never written to a file by these scripts.
 
 ---
@@ -195,7 +201,7 @@ fetches `https://HOST/status.json`, read-only, and falls back to the file this
 Mac last deployed if that cannot be read, so a deploy from a different Mac or
 a fresh clone is still held to the live sequence); nothing
 secret-looking is in the upload. It then shows the target, commit,
-`filesDigest` and status file hash, and waits for you to type `DEPLOY`.
+`filesDigest`, the Worker source digest and status file hash, and waits for you to type `DEPLOY`.
 
 At the end it prints the Cloudflare version id and the `filesDigest`. Put
 both in the release notes. The Status page of the app shows the same
@@ -466,10 +472,19 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
 
 - Build only: `NETWORK=polkadex-testnet bash scripts/release/build.sh`
 - Two builds compared: `NETWORK=polkadex-testnet bash scripts/release/repro-check.sh`
-- `dist/release-manifest.json`: sha256 of every file, plus `filesDigest`,
-  which anyone can recompute: in `dist`, list every file except the manifest,
-  sort with `LC_ALL=C sort`, run `shasum -a 256` on each, and take the
-  `shasum -a 256` of that output.
+- `dist/release-manifest.json`: sha256 of every file, plus `workerFiles` and
+  `workerDigest` (the not-found Worker source: `worker/index.ts`,
+  `worker/notFound.ts`, `wrangler.jsonc`) and `filesDigest`, which covers both
+  and which anyone can recompute: in `dist`, list every file except the
+  manifest, sort with `LC_ALL=C sort`, run `shasum -a 256` on each; then, from
+  the repository root, run `shasum -a 256` on `./worker/index.ts`,
+  `./worker/notFound.ts` and `./wrangler.jsonc` in that order; take the
+  `shasum -a 256` of all those lines together:
+  `{ (cd dist && find . -type f ! -name release-manifest.json | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done); for f in worker/index.ts worker/notFound.ts wrangler.jsonc; do shasum -a 256 "./$f"; done; } | shasum -a 256`.
+  `workerDigest` is the `shasum -a 256` of the last three lines alone.
+  What wrangler uploads is bundled from exactly those files, so the same
+  source gives the same Worker; the bundle itself is not hashed because
+  its bytes depend on the wrangler version.
 - `dist/sbom.cdx.json`: the software bill of materials (CycloneDX 1.5 JSON,
   from `package-lock.json` through `npm sbom`, made deterministic by
   `scripts/release/lib/sbom.ts`, and written only by the npm line in

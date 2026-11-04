@@ -157,6 +157,17 @@ describe('postbuild writes the SBOM next to the manifest', () => {
     expect(out).toMatch(/sbom [0-9a-f]{12}/);
     expect((m as unknown as { sbom: { generator: string } }).sbom.generator).toBe('npm 10.9');
   });
+  test('the manifest fingerprints the not-found Worker source (worker/index.ts, worker/notFound.ts, wrangler.jsonc) and filesDigest covers it', () => {
+    const one = join(TMP, 'pbw1');
+    const out = post(one);
+    const m = JSON.parse(readFileSync(join(one, 'release-manifest.json'), 'utf8')) as { workerFiles: Array<{ path: string; sha256: string; size: number }>; workerDigest: string; filesDigest: string; files: Array<{ path: string }> };
+    expect(m.workerFiles.map((f) => f.path)).toEqual(['worker/index.ts', 'worker/notFound.ts', 'wrangler.jsonc']);
+    for (const f of m.workerFiles) expect(f.sha256).toBe(sha256Hex(readFileSync(join(REPO, f.path))));
+    expect(m.files.some((f) => f.path.startsWith('worker/') || f.path === 'wrangler.jsonc')).toBe(false);
+    expect(m.workerDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(out).toContain(`worker ${m.workerDigest.slice(0, 12)}`);
+    expect(m.filesDigest).toMatch(/^[0-9a-f]{64}$/);
+  });
   test('an npm from another line stops the build with the reason, and writes no manifest (planted npm 11)', () => {
     const bin = join(TMP, 'npm11'), dir = join(TMP, 'pb-npm11');
     mkdirSync(bin);

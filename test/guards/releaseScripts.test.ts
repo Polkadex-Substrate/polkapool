@@ -134,6 +134,16 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
 });
 
 describe('M7 review fixes: build order, previous status, missing assets, exec bits', () => {
+  test('the deploy summary and repro-check show the Worker source digest; repro-check recomputes it with stock tools', () => {
+    const deploy = readFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), 'utf8');
+    const repro = readFileSync(join(REPO, 'scripts/release/repro-check.sh'), 'utf8');
+    expect(deploy).toMatch(/workerDigest/);
+    expect(deploy).toMatch(/echo "worker source: *\$WORKER_DIGEST/);
+    expect(deploy.match(/worker source: /g)!.length).toBeGreaterThanOrEqual(2);
+    expect(repro).toMatch(/for f in worker\/index\.ts worker\/notFound\.ts wrangler\.jsonc/);
+    expect(repro).toMatch(/worker source digest: /);
+    expect(repro).toMatch(/FAIL repro-check: the Worker source digest in the manifest/);
+  });
   test('npm run check builds before anything that reads dist; deploy builds before it tests and runs guards', () => {
     const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'));
     const steps = (pkg.scripts.check as string).split(' && ');

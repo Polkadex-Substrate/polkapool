@@ -69,7 +69,7 @@ exit 0
 
 const INDEX = '<!doctype html><script type="module" src="./assets/index-abc.js"></script>';
 const VERSION = '{"commit": "abc1234"}\n';
-const MANIFEST = '{"filesDigest": "0123abcd"}\n';
+const MANIFEST = '{"filesDigest": "0123abcd",\n  "workerDigest": "feed5678",\n  "workerFiles": []}\n';
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
 interface Setup { missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
@@ -105,6 +105,14 @@ function run(setup: Setup = {}) {
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '' };
 }
 const DIG_OK = { dig: 'printf "%s\\n" "swap-testnet.polkadex.ee.cdn.example." "104.21.9.9" "2606:4700::6810:1"' };
+
+describe('verify-live.sh: the not-found Worker', () => {
+  test('a matching manifest names the filesDigest and the Worker source digest it covers', () => {
+    const r = run({ resolvers: DIG_OK });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: release-manifest\.json matches \(filesDigest 0123abcd, which covers the not-found Worker source, digest feed5678\)/);
+  });
+});
 
 describe('verify-live.sh: resolution diagnostics', () => {
   test('prints the resolved addresses once, before the checks, and a clean run still passes', () => {

@@ -52,6 +52,9 @@ export function buildVariant(repoRoot: string, workDir: string, commit: string):
   if (existsSync(join(repoRoot, 'public'))) cpSync(join(repoRoot, 'public'), join(root, 'public'), { recursive: true });
   mkdirSync(join(root, 'scripts'), { recursive: true });
   cpSync(join(repoRoot, 'scripts/release'), join(root, 'scripts/release'), { recursive: true });
+  // postbuild fingerprints the not-found Worker source (scripts/release/lib/manifest.ts WORKER_SOURCES), so the copy needs it.
+  cpSync(join(repoRoot, 'worker'), join(root, 'worker'), { recursive: true });
+  cpSync(join(repoRoot, 'wrangler.jsonc'), join(root, 'wrangler.jsonc'));
   symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
 
   const keysFile = join(root, 'src/config/statusKeys.ts');
