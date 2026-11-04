@@ -365,18 +365,42 @@ describe('no-test-signer', () => {
 });
 
 describe('bundle-budget', () => {
+  const noConf = join(tmpdir(), 'polkapool-no-such-budget.conf');
   test('FAILS over an explicit budget and when index.html points at a missing file', () => {
-    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '10' });
+    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '10', BUNDLE_BUDGET_CONF: noConf });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/first load is 1000 bytes, over the budget of 10 bytes/);
-    const missing = run('bundle-budget', tree({ 'dist/index.html': html(GOOD_CSP) }));
+    const missing = run('bundle-budget', tree({ 'dist/index.html': html(GOOD_CSP) }), { BUNDLE_BUDGET_CONF: noConf });
     expect(missing.out).toMatch(/references assets\/index-abc\.js but the file is missing/);
   });
-  test('prints sizes and passes while the budget is not set; passes within a budget', () => {
-    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))));
+  test('FAILS over the gzip budget even when the raw budget is met, naming both numbers', () => {
+    // Pseudo-random text does not compress, so gzip is close to the raw size.
+    const noise = Array.from({ length: 3000 }, (_, i) => ((i * 2654435761) >>> 0).toString(36)).join('');
+    const r = run('bundle-budget', tree(goodDist(noise)), { BUNDLE_BUDGET_BYTES: '1000000', BUNDLE_BUDGET_GZIP_BYTES: '100', BUNDLE_BUDGET_CONF: noConf });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL bundle-budget: first load is \d+ bytes gzip, over the gzip budget of 100 bytes/);
+    expect(r.out).not.toMatch(/over the budget of/);
+  });
+  test('prints sizes and passes while no budget is set; passes within both budgets and says how much room is left', () => {
+    const r = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_CONF: noConf });
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/budget not set yet \(spike S1 sets it\); measured first load 1000 bytes/);
-    expect(run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '5000' }).code).toBe(0);
+    expect(r.out).toMatch(/budget not set; measured first load 1000 bytes/);
+    const ok = run('bundle-budget', tree(goodDist('x'.repeat(1000))), { BUNDLE_BUDGET_BYTES: '5000', BUNDLE_BUDGET_GZIP_BYTES: '5000', BUNDLE_BUDGET_CONF: noConf });
+    expect(ok.code).toBe(0);
+    expect(ok.out).toMatch(/first load 1000 bytes within budget 5000 \(gzip \d+ within 5000\)/);
+  });
+  test('the repository budget is set from a measurement (measured + 10%) and the real build is within it', () => {
+    const conf = readFileSync(join(REPO, 'scripts/guards/bundle-budget.conf'), 'utf8');
+    const raw = Number(/^BUDGET_FIRST_LOAD_BYTES="(\d+)"$/m.exec(conf)?.[1]);
+    const gz = Number(/^BUDGET_FIRST_LOAD_GZIP_BYTES="(\d+)"$/m.exec(conf)?.[1]);
+    expect(raw).toBeGreaterThan(100_000);
+    expect(gz).toBeGreaterThan(30_000);
+    expect(conf).toMatch(/measured \+ 10%/);
+    const r = run('bundle-budget', realBuild());
+    expect(r.out).toMatch(/OK   bundle-budget: first load \d+ bytes within budget \d+/);
+    const measured = Number(/first-load JS\+CSS: (\d+) bytes/.exec(r.out)?.[1]);
+    expect(measured).toBeLessThanOrEqual(raw);
+    expect(raw / measured).toBeLessThan(1.5);
   });
 });
 
