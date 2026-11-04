@@ -16,7 +16,8 @@ import type { TxEvent } from '../../src/core/lifecycle/txMachine.ts';
 import type { IncludedInfo } from '../../src/chain/submit.ts';
 import { readFeePaid, readLiquidity, readSwapExecuted } from '../../src/chain/events.ts';
 import { enableExtension, type PolkadexAccount } from '../../src/wallets/injected.ts';
-import { blake2AsU8a } from '@polkadot/util-crypto';
+import { blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { u8aToHex } from '@polkadot/util';
 import { loadFixture } from '../../e2e/support/fakeChain.ts';
 import * as ref from '../../e2e/support/amm.ts';
 import { defaultSeed, ED, FEE, FakeNode, LP_ID, MOVER, PDEX_UNIT, USDT_UNIT, type Seed } from '../../e2e/support/fakeNode.ts';
@@ -289,6 +290,43 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     const nonce = node.account(wallet.publicKey).nonce;
     const stale = api.tx.assetConversion.swapExactTokensForTokens(['Native', { WithId: '777001' }], PDEX_UNIT, 1n, account.address, true);
     await expect(stale.signAndSend(account.address, { signer: account.signer as never, nonce: nonce - 1, era: 64 })).rejects.toThrow(/outdated/);
+  });
+
+  // keep_alive = false (review M2), last because it empties the account. pallet_balances keeps the
+  // existential deposit untouchable under Expendable while the account cannot drop its provider (the
+  // pool share token is non-sufficient, so holding it is a consumer); without a consumer the account is
+  // reaped instead: free goes to 0 (the dust is lost) and, holding nothing else, the account is removed
+  // and its nonce starts again from 0. tUSDT is sufficient, so emptying it is allowed.
+  test('keep-alive off, while holding pool shares: spending into the existential deposit fails as FundsUnavailable', async () => {
+    const before = node.account(wallet.publicKey);
+    expect(before.lp).toBeGreaterThan(0n);
+    const amountIn = before.free - FEE - ED + 1n;
+    const r = await send(swapPlan({ kind: 'exactIn', amountIn, amountOut: 1n, amountOutMin: 1n, keepAlive: false }));
+    expect(r.events.at(-1)).toMatchObject({ type: 'inBlock', outcome: { ok: false } });
+    expect(node.included.at(-1)!.error).toBe('token.FundsUnavailable');
+    expect(node.account(wallet.publicKey)).toEqual({ ...before, free: before.free - FEE, nonce: before.nonce + 1 });
+  });
+
+  test('keep-alive off, without shares: all tUSDT can go, then spending into the existential deposit reaps the account', async () => {
+    let a = node.account(wallet.publicKey); let [rP, rU] = node.reserves()!;
+    const exit = await send(planRemove({ reservePdex: rP, reserveUsdt: rU, lpSupply: node.lpSupply() }, a.lp, 50, account.address, PAIR));
+    expect(exit.events.at(-1)).toMatchObject({ type: 'finalized', outcome: { ok: true } });
+    a = node.account(wallet.publicKey); [rP, rU] = node.reserves()!;
+    expect(a.lp).toBe(0n);
+    const usdtOut = (ref.amountOut(a.usdt, rU, rP) as { v: bigint }).v;
+    const sold = await send(swapPlan({ kind: 'exactIn', path: [{ WithId: '777001' }, 'Native'], amountIn: a.usdt, amountOut: usdtOut, amountOutMin: 1n, keepAlive: false }));
+    expect(sold.events.at(-1)).toMatchObject({ type: 'finalized', outcome: { ok: true } });
+    a = node.account(wallet.publicKey); [rP, rU] = node.reserves()!;
+    expect(a).toMatchObject({ usdt: 0n, free: expect.any(BigInt) });
+    const amountIn = a.free - FEE - ED + 1n; // leaves ED - 1: dust
+    const out = (ref.amountOut(amountIn, rP, rU) as { v: bigint }).v;
+    const other = encodeAddress(new Uint8Array(32).fill(9), 88);
+    const r = await send(swapPlan({ kind: 'exactIn', amountIn, amountOut: out, amountOutMin: 1n, sendTo: other, keepAlive: false }));
+    expect(r.events.at(-1)).toMatchObject({ type: 'finalized', outcome: { ok: true } });
+    expect(node.reserves()).toEqual([rP + amountIn, rU - out]);
+    expect(node.account(u8aToHex(decodeAddress(other)))).toMatchObject({ usdt: out });
+    expect(node.account(wallet.publicKey)).toEqual({ nonce: 0, free: 0n, reserved: 0n, frozen: 0n, usdt: 0n, lp: 0n });
+    expect(await session.balances(account.address)).toMatchObject({ native: { free: 0n, consumers: 0 }, usdt: null });
   });
 
   test('every method the app called was served: none unknown', () => {
