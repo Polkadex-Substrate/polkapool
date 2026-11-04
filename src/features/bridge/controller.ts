@@ -1,4 +1,4 @@
-import { journeyKey, legacyMovesKey, moveExpired, movesKey } from './shared.ts';
+import { journeyKey, moveExpired, movesKey, readStoredMoves } from './shared.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -139,9 +139,8 @@ export class MoveController {
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
     try {
-      const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(legacyMovesKey(d.net.id));
-      if (raw) {
-        const loaded = parseMoves(raw, d.net), r = loaded.records[0];
+      const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
+      if (loaded.records.length || loaded.rejected) {
         this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.s.error = 'move.historyInvalid'; }

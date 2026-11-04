@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
@@ -13,6 +13,8 @@ import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
 import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
+import { readStoredMoves } from '../bridge/shared.ts';
+import { encodeMoves, parseMoves } from '../bridge/history.ts';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
@@ -40,6 +42,16 @@ export function ActivityPage() {
   // This page lists and exports moves, so it needs the Move controller (loaded on demand, FR-W2).
   const loadMove = svc?.loadMove, hasBridge = !!svc?.net.bridge;
   useEffect(() => { if (hasBridge) loadMove?.(); }, [hasBridge, loadMove]);
+  // Until the controller is here (its chunk loading or failed), the saved moves are read straight
+  // from this browser, so the page never presents a partial history as complete (review H1).
+  const movesPending = hasBridge && !svc?.move;
+  const storage = svc?.factories.storage ?? null, net = svc?.net;
+  // How many saved moves Export would carry without the controller; null when they cannot be read
+  // (Export then stays enabled so a click says why it stops instead of writing a file without them).
+  const storedCount = useMemo((): number | null => {
+    if (!movesPending) return 0;
+    try { return readStoredMoves(storage, net as Readonly<typeof svc.net>).records.length; } catch { return null; }
+  }, [movesPending, storage, net]);
   const [message, setMessage] = useState<string | null>(null);
   const checked = useRef(new Set<string>());
 
@@ -75,8 +87,13 @@ export function ActivityPage() {
   }
 
   const onExport = (): void => {
+    let movesText = '[]';
+    if (svc.move) movesText = svc.move.exportHistory();
+    else if (movesPending) {
+      try { movesText = encodeMoves(readStoredMoves(storage, svc.net).records); } catch { setMessage(t('activity.movesUnreadable')); return; }
+    }
     try {
-      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(svc.move?.exportHistory() ?? '[]') });
+      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(movesText) });
       const blob = new Blob([text], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -105,8 +122,12 @@ export function ActivityPage() {
         setMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
       }
       const local = svc.activity.importText(JSON.stringify(b.activity));
-      const moved = svc.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: b.moves.length };
-      setMessage(t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) })); return;
+      // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
+      // counting as skipped, and the person is told to import the file again (review H1).
+      const checked = movesPending ? parseMoves(JSON.stringify(b.moves), svc.net) : null;
+      const moved = svc.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length };
+      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) });
+      setMessage(checked?.records.length ? `${line}\n${t('activity.importMovesWait')}` : line); return;
     }
     const r = svc.activity.importText(text);
     setMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
@@ -117,7 +138,7 @@ export function ActivityPage() {
       <div className="card-head">
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0}>{t('activity.export')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
             <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
@@ -126,10 +147,13 @@ export function ActivityPage() {
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
       {svc.move && <MoveHistory svc={svc} c={svc.move} />}
+      {movesPending && (svc.moveLoadFailed
+        ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button></div>
+        : <p className="muted small" role="status">{t('activity.movesLoading')}</p>)}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
-      <div role="status" aria-live="polite">{message && <p className="note">{message}</p>}</div>
+      <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {!account && (
         <div className="empty">
           <EmptyIcon kind="wallet" className="empty-icon" />

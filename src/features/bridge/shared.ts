@@ -1,8 +1,11 @@
 // What the first-load code needs to know about Move data without loading the
 // Move controller (and with it the Ethereum code, FR-W2). Import-free of
 // anything Ethereum: the storage keys, the "is there anything to recover"
-// question, and the delivery-window test.
+// question, the saved records themselves (so Activity can export them before
+// the controller arrives) and the delivery-window test.
+import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord } from './controller.ts';
+import { parseMoves } from './history.ts';
 
 export const movesKey = (netId: string): string => `polkapool:v2:${netId}:moves`;
 export const legacyMovesKey = (netId: string): string => `polkapool:v1:${netId}:move`;
@@ -22,6 +25,18 @@ export function hasStoredMoves(storage: { getItem(key: string): string | null } 
   } catch {
     return false;
   }
+}
+
+/**
+ * The saved moves exactly as the Move controller reads them when it starts:
+ * the current key, else the older single-record key, through the same parser.
+ * The Activity page exports these while the controller chunk is still loading
+ * or failed to load (review H1), so a backup never silently leaves moves out.
+ * Throws when the storage cannot be read; the caller decides what to say.
+ */
+export function readStoredMoves(storage: { getItem(key: string): string | null } | null, net: Readonly<PolkadexNetworkConfig>): { records: MoveRecord[]; rejected: number } {
+  const raw = storage?.getItem(movesKey(net.id)) ?? storage?.getItem(legacyMovesKey(net.id));
+  return raw ? parseMoves(raw, net) : { records: [], rejected: 0 };
 }
 
 export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;

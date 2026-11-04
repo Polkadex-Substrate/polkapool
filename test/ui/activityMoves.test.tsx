@@ -12,6 +12,7 @@ import { t } from '../../src/copy/en.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { parseMoves } from '../../src/features/bridge/history.ts';
+import { readStoredMoves } from '../../src/features/bridge/shared.ts';
 import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { ALICE, BOB, CONTRACT, ETH } from '../helpers/moveSetup.ts';
@@ -98,15 +99,28 @@ test('when the Move chunk fails, Activity shows the failure with Retry, Export s
 test('without the controller, saved moves that cannot be read stop Export with a reason instead of writing a file without them', async () => {
   vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
   const storage = storageWithMove();
-  const m = mountApp({ storage }); await openActivity(m);
   const real = storage.getItem.bind(storage);
   vi.spyOn(storage, 'getItem').mockImplementation((k: string) => { if (k === MOVES) throw new Error('denied'); return real(k); });
+  const m = mountApp({ storage }); await openActivity(m);
+  expect(screen.getByText(t('activity.movesLoading'))).toBeTruthy();
   const cap = captureExport(), user = userEvent.setup();
   const button = screen.getByRole('button', { name: t('activity.export') }) as HTMLButtonElement;
   expect(button.disabled).toBe(false);
   await user.click(button);
   expect(cap.download).not.toHaveBeenCalled();
   expect(screen.getByText(t('activity.movesUnreadable'))).toBeTruthy();
+});
+
+test('readStoredMoves reads what the controller reads at start: the current key, else the older single record, through the same parser', () => {
+  expect(readStoredMoves(null, TESTNET)).toEqual({ records: [], rejected: 0 });
+  expect(readStoredMoves(memoryStorage(), TESTNET)).toEqual({ records: [], rejected: 0 });
+  const legacy = memoryStorage(); legacy.setItem('polkapool:v1:polkadex-testnet:move', JSON.stringify(savedMove));
+  expect(readStoredMoves(legacy, TESTNET)).toMatchObject({ rejected: 0, records: [{ id: 'record1' }] });
+  const both = storageWithMove(); both.setItem('polkapool:v1:polkadex-testnet:move', JSON.stringify({ ...savedMove, id: 'old' }));
+  expect(readStoredMoves(both, TESTNET).records.map((r) => r.id)).toEqual(['record1']);
+  const bad = memoryStorage(); bad.setItem(MOVES, JSON.stringify([savedMove, { id: 'x' }]));
+  expect(readStoredMoves(bad, TESTNET)).toMatchObject({ rejected: 1, records: [{ id: 'record1' }] });
+  expect(() => readStoredMoves({ getItem: () => { throw new Error('denied'); } }, TESTNET)).toThrow('denied');
 });
 
 test('once the controller is loaded the loading line is gone and Export and Import use it', async () => {
