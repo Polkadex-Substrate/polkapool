@@ -555,7 +555,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     missing or ambiguous, or the result would be negative, the leftover is
     shown as unknown, never as a number. The record keeps the reviewed figures
     (amount in, minimum, quote, fee); executed figures are always re-read from
-    the chain, including after a reload or an import. "Move it too" (after
+    the chain, including after a reload or an import. Known limit (M9
+    review): the leftover subtracts the move fee as reviewed, not as charged;
+    a governance change of the fee between review and inclusion would skew
+    the displayed leftover by the difference. The batch itself is fixed at
+    approval, so no amount moved changes; reading the fee at the finalized
+    block is left until the 394 fee interface is confirmed (DECISIONS 104). "Move it too" (after
     delivery) and "Swap it back" each start a fresh reviewed transaction.
 84. **Advisory caps (FR-B8)** are in `BridgeConfig.advisoryCaps`, per
     direction and token, in Polkadex base units, null for none, validated as
