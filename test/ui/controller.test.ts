@@ -193,6 +193,26 @@ describe('before a swap can be reviewed', () => {
     await flush();
     expect(s.ctl.getSnapshot().form.text).toBe('998.9767104');
   });
+  test('Max works with an empty field: the fee is estimated from a probe quote, and the probe is never shown as a price', async () => {
+    s = setup(); s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    const snap = s.ctl.getSnapshot();
+    expect(snap.form.text).toBe('');
+    expect(snap.quote).toBeNull();
+    expect(snap.fee).toBe(FEE);
+    expect(snap.preflight.max).toBe(999n * P - 23_289_600_000n);
+    s.ctl.useMax(); s.timers.runAll(); await flush();
+    expect(s.ctl.getSnapshot().form.text).toBe('998.9767104');
+  });
+  test('a failed fee estimate on an empty field says so, and retryFee asks again', async () => {
+    s = setup(); const spy = vi.spyOn(s.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed'); expect(s.ctl.getSnapshot().preflight.max).toBeNull();
+    spy.mockResolvedValue(FEE); s.ctl.retryFee(); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe(FEE); expect(s.ctl.getSnapshot().preflight.max).not.toBeNull();
+    s.ctl.retryFee(); await flush(); expect(spy).toHaveBeenCalledTimes(2); // a good fee is not asked for again
+  });
   test('status file, approvals off, consistency mismatch, cross-check mismatch and a 6% move all block', async () => {
     s = await ready({ status: false });
     expect(s.ctl.getSnapshot().preflight.issues[0]?.code).toBe('status');
