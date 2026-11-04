@@ -113,7 +113,17 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const c = JSON.parse(text);
     expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash' });
-    expect(c.main).toBeUndefined();
+    // The not-found Worker runs only on a miss: no run_worker_first, no assets
+    // binding, and every miss reaches it (navigations too), so no 404 is ever
+    // served by the asset layer under the /assets/* immutable rule.
+    expect(c.main).toBe('./worker/index.ts');
+    expect(existsSync(join(REPO, c.main))).toBe(true);
+    expect(c.compatibility_flags).toEqual(['assets_navigation_has_no_effect']);
+    for (const e of ['testnet', 'mainnet']) {
+      expect(c.env[e].main, e).toBeUndefined();
+      expect(c.env[e].assets, e).toBeUndefined();
+      expect(c.env[e].compatibility_flags, e).toBeUndefined();
+    }
     expect(c.workers_dev).toBe(false);
     expect(c.env.testnet.routes).toEqual([{ pattern: 'swap-testnet.polkadex.ee', custom_domain: true }]);
     expect(c.env.mainnet.routes).toEqual([{ pattern: 'swap.polkadex.ee', custom_domain: true }]);

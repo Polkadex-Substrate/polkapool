@@ -72,7 +72,7 @@ const VERSION = '{"commit": "abc1234"}\n';
 const MANIFEST = '{"filesDigest": "0123abcd"}\n';
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
+interface Setup { missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -94,7 +94,7 @@ function run(setup: Setup = {}) {
   writeFileSync(join(fake, 'site/assets/index-abc.js'), 'x');
   writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
   writeFileSync(join(fake, 'h-asset'), 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n');
-  writeFileSync(join(fake, 'h-miss'), 'HTTP/2 404\r\ncache-control: no-cache\r\n');
+  writeFileSync(join(fake, 'h-miss'), setup.missHeaders ?? 'HTTP/2 404\r\ncache-control: no-store, max-age=0\r\ncontent-type: text/plain; charset=utf-8\r\n');
   writeFileSync(join(fake, 'h-status'), 'HTTP/2 200\r\naccess-control-allow-origin: *\r\n');
   if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), '{"body":"{}","sigs":[]}');
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
@@ -204,5 +204,26 @@ describe('verify-live.sh: a TMPDIR that points nowhere (seen on a Mac)', () => {
     expect(r.out).toMatch(/FAIL verify-live: could not create a temporary dir under \/tmp \(TMPDIR is .*no-such-dir\)\. Set TMPDIR to a writable directory/);
     expect(r.out.match(/FAIL/g)).toHaveLength(1);
     expect(r.calls).toBe('');
+  });
+});
+
+describe('verify-live.sh: a missing file is a 404 that no browser keeps', () => {
+  test('a 404 with no-store passes and says the not-found Worker answered it', () => {
+    const r = run({ resolvers: DIG_OK });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: a missing asset is a 404 with Cache-Control no-store \(the not-found Worker answered\)/);
+  });
+  test('the live finding: a 404 under the /assets/* immutable rule is named as cacheable, with the cause and the fix, never "answered 404 (want 404)"', () => {
+    const r = run({ resolvers: DIG_OK, missHeaders: 'HTTP/2 404\r\ncache-control: public, max-age=31536000, immutable\r\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: \/assets\/does-not-exist-\d+\.js is a 404 that browsers may keep \(cache-control: public, max-age=31536000, immutable\); want no-store\. The not-found Worker \(worker\/index\.ts, wrangler\.jsonc "main"\) did not answer it/);
+    expect(r.out).not.toMatch(/answered 404 \(want 404\)/);
+  });
+  test('a 404 with no Cache-Control at all, or with no-cache, is also cacheable', () => {
+    for (const h of ['HTTP/2 404\r\n', 'HTTP/2 404\r\ncache-control: no-cache\r\n']) {
+      const r = run({ resolvers: DIG_OK, missHeaders: h });
+      expect(r.code, h).toBe(1);
+      expect(r.out).toMatch(/is a 404 that browsers may keep \((cache-control: no-cache|no Cache-Control header)\); want no-store/);
+    }
   });
 });
