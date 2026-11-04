@@ -285,6 +285,7 @@ export const COPY = Object.freeze({
   'network.connection.offline': 'Offline',
   'network.connection.wrongNetwork': 'Wrong network',
   'network.connection.details': '{badge} {status}. {network}. View connection details.',
+  'network.connection.details.short': '{badge} {status}. View connection details.',
   'status.conn.connected': 'Connected to {endpoint}.',
   'placeholder.help': 'Short answers about fees, times, the 1 PDEX minimum and how to check you are on the real app.',
   'shell.notFound': 'This page does not exist.',

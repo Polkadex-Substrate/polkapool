@@ -847,3 +847,503 @@ the same date. Each entry says what differs, why, and what follows from it.
     inside a dl. The e2e fake chain also answers state_queryStorageAt, which the
     client uses for plain and batched storage reads, from the same empty
     storage as its storage subscription.
+
+## M10 (browser flows)
+
+109. **The flows run on a stateful fake chain, kept apart from the start-up
+    fake.** `e2e/support/fakeNode.ts` holds one ledger (PDEX, tUSDT 777001,
+    the PDEX/tUSDT pool and share token 256008, accounts) and serves every
+    read from it: `state_getStorage`, `state_queryStorageAt` and
+    `state_subscribeStorage` at any block (each block keeps its own state),
+    the AssetConversion runtime API (`get_reserves`, both quotes) and
+    `TransactionPaymentApi_query_info` through `state_call`, heads, blocks
+    and nonces. Values are encoded with the committed spec 393 metadata, so
+    the real `@polkadot/api` decodes them. A signed extrinsic is decoded, its
+    signature checked against a payload rebuilt from the extrinsic's own bytes
+    (not with the library class the wallet used), its era and nonce checked,
+    the fee taken, the call applied, and the block carries the pallet's events
+    (`SwapExecuted`, `LiquidityAdded`, `LiquidityRemoved`,
+    `TransactionFeePaid`, `ExtrinsicSuccess` or `ExtrinsicFailed` with the
+    module or token error); the watcher gets ready, inBlock, finalized. A
+    method it does not know is an error and is recorded (`unknownCalls`), and
+    the tests insist on none. The start-up fake (`fakeChain.ts`) is unchanged
+    and still serves `app.spec.ts` and `chaos.spec.ts`; the flows plug in
+    through `ChainControl.attach`. A price move between the quote and
+    inclusion is `armFrontRun`: the next block with a transaction first
+    applies a large swap by a fixed other account.
+110. **The fake's pool maths is a separate reference implementation.**
+    `e2e/support/amm.ts` is written from pallet-asset-conversion 27.0.0
+    (`get_amount_out`, `get_amount_in`, `quote`, `do_add_liquidity`,
+    `do_remove_liquidity`, LPFee 3 per mille, no withdrawal fee,
+    MintMinLiquidity 100), not imported from `src/core/amm`: a fake built on
+    the app's own maths would agree with any mistake in it, and the app's
+    "runtime quote equals the local recompute" check could never fail against
+    it. The two are compared on 3000 random cases (they agree to the base
+    unit, errors included), and the pallet checks the app does not model
+    (deposit minimums, the first deposit, reserve left) are tested on their
+    own. The network fee in the fake is one fixed amount (`FEE`) for every
+    extrinsic, and `query_info` answers the same, so the expected balances
+    are exact; a live chain's fee varies with weight and length.
+111. **The e2e wallet's key stays in the test process.** `e2e/support/
+    wallet.ts` injects one extension under the `polkadot-js` key with one
+    account (`page.addInitScript`); its signer calls a function exposed by
+    the test (`page.exposeFunction`), which signs in Node with a key derived
+    from the public development phrase and a junction that carries the
+    `POLKAPOOL_TEST_SIGNER` marker. The page never holds the key and no build
+    contains it. Guard `no-test-signer` already fails on that marker in
+    `src/` or `dist/`, so it was not changed (another change to the guards is
+    in flight); `test/e2eSupport/walletLeak.test.ts` proves it on a real
+    production build with the e2e signer planted in `src/main.tsx` (FAIL,
+    naming the bundle file and the marker), passes the same build without the
+    plant, and checks that nothing in `src/` imports from `e2e/` or `test/`,
+    the only road into a build. The key is worthless by construction (anyone
+    can derive it from the development phrase); what must not ship is the
+    signer.
+112. **The e2e status host signs its file once per test.** The M9 fixture
+    signed a fresh file on every request. The app reads the status file
+    again right before every wallet request, and a file with the same
+    sequence number but a new body is refused as a rollback, so every flow
+    would have stopped at its first confirmation with "paused". The host now
+    signs with `StatusControl.signedAtS`, fixed when the test starts, as a
+    real host serves one signed file until it is re-signed.
+    `test/e2eSupport/statusHost.test.ts` shows both behaviours on the app's
+    own status client. Found by the DOM rehearsal (113), not by a browser.
+113. **A DOM rehearsal of the flows runs in the normal test suite.**
+    `test/e2eSupport/flowsDom.test.tsx` mounts the real app (routes,
+    controllers, chain session, `@polkadot/api`) in happy-dom against the
+    fake node, with the wallet injected exactly as the init script injects
+    it, and walks the spec's steps with the same accessible names and
+    expectations: connect, swap exact in, Activity, swap exact out, the
+    price-protection failure, add and remove liquidity, Max with the 1 PDEX
+    minimum. It also fails on any `console.error` and any unknown RPC call,
+    as the start-up spec does in a browser. `fakeNode.test.ts` drives the
+    app's chain session and the real api with signed extrinsics from the
+    e2e wallet (both swaps, both pool calls, the min-out and max-in
+    failures, NotExpendable, a bad signature and a stale nonce refused, a
+    storage subscription following a balance). Neither replaces the browser:
+    layout, axe, real focus and real event timing are only in the spec.
+114. **What is still not verified.** No browser has run `e2e/flows.spec.ts`
+    (11 tests: connect, swap exact in with Activity, exact out, price
+    protection, Max and the minimum, add, remove, and Swap and Pool with a
+    connected wallet at 320x700 and 768x1024 under the reflow and axe
+    checks); they type-check and list (37 in all), and their steps pass in
+    the DOM rehearsal. Expect the first run to find something in the new
+    layout and axe checks (the review sheet and the pool forms were never
+    under axe before); those are findings. Simplifications of the fake that
+    a live chain does not share: a fixed fee, a front-run that is an
+    unsigned extrinsic placed by the fake, nonces ahead of the account
+    refused rather than queued, no forks or retractions, one node. The
+    wallet approves without a prompt, so cancelling in the wallet is still
+    covered only by the vitest screens.
+
+115. **The toolchain floor is Node 22.10 and npm 10.9, and `npm ci` is the
+    first gate (M9 review L7, L8).** Node 22.6 to 22.9 ship npm 10.8, which
+    decision 105 refuses, so `engines.node` was allowing a Node that its own
+    `engines.npm` rejected. It is now `>=22.10.0 <23` (the first Node 22 with
+    npm 10.9), and every statement of the floor follows it: README, RELEASE.md,
+    the testing notes, and the CI `setup-node` steps, which now carry the same
+    range string instead of a bare `22` (a test compares them with
+    `package.json`). The docs also said "`npm run build` stops" on a wrong
+    npm; with `engine-strict=true` in `.npmrc` it is `npm ci` that stops first
+    with `EBADENGINE`, and the build is the second gate. README, RELEASE.md and
+    decision 105 now say that, with the one fix, `npm install -g npm@10.9`.
+    Left to the e2e work: L9 to L11 of that review concern
+    `test/e2eSupport/fakeChain.ts`, the connection link's spoken name and the
+    e2e regex, none of which is on this base (the e2e fix round is on another
+    branch) and all of which sit in files that other work owns.
+116. **verify-live says what curl said, and checks the name resolves first
+    (M10).** On the release person's Mac every check printed only "could not
+    fetch" or "answered 000" while the site was served correctly from
+    elsewhere, because curl's error was sent to `/dev/null`. Now every failed
+    request prints curl's own error line, its exit code and the HTTP status
+    (`000` means no response at all), and a served file that differs says so
+    separately. Before any check the script prints the addresses the host
+    resolves to on that machine and the curl in use. It asks `dig`, then
+    macOS `dscacheutil`, then `getent`, and takes the first that answers
+    (not only the first that exists: `dig` queries DNS directly and can fail
+    where the system resolver, which follows VPN and split DNS, works). If none
+    returns an address it stops with that one reason and fetches nothing,
+    instead of six misleading failures; but not when `https_proxy`,
+    `HTTPS_PROXY`, `all_proxy` or `ALL_PROXY` is set, because curl then lets the
+    proxy resolve the name (only the variable's name is printed, its value can
+    hold a password). With no resolver tool at all it says so and carries on. The pause between the six `version.json` tries is
+    `VERIFY_LIVE_RETRY_SLEEP` (default 10 s) so the tests run in no time.
+    Tested with a fake `curl` and fake resolvers on `PATH`
+    (`test/guards/verifyLive.test.ts`), including the `dscacheutil` output
+    format (`ip_address:` and `ipv6_address:` lines) and curl's LibreSSL error
+    text; nothing touches the network.
+117. **Ethereum wallet and bridge code left the Swap first load (FR-W2, gap
+    audit).** The new `swap-first-load` guard read the real build and found
+    all of it, the EIP-6963 discovery, the Ethereum JSON-RPC reader, the Move
+    controller and the Move screen, in the one entry chunk: the requirement
+    "loaded only on Move and route screens" had never been true. Now
+    `src/features/bridge/loaders.ts` holds the only dynamic imports. The Move
+    screen is a `React.lazy` chunk behind an error boundary with a retry; the
+    Move controller and `EvmBridge` load into `AppServices` on demand
+    (`svc.loadMove()`), called when Across or a route is opened and when the
+    Activity page mounts (it lists and exports moves). Reload recovery is
+    unchanged by construction: if the browser holds a saved move, an older
+    move record or a saved swap-then-move journey, the controller loads at
+    start (`hasStoredMoves`), so a transfer in flight is still tracked without
+    the person opening Move. The route buttons used to ask the controller
+    whether their switch was on; they now ask `svc.moveGate`, the same
+    flag-and-status-file test the controller is given, so they are right
+    before the controller exists. `MoveHistory` and `MoveProgress` moved to
+    `MoveRecords.tsx` (no Ethereum code) so Activity can show them from the
+    first load. The guard reads strings, not module ids, because a minified
+    chunk keeps literals only and a module map in `dist/` would ship; each
+    marker must also be found in some chunk so a renamed literal fails
+    instead of blinding it, and it is proved failing on a planted static
+    import in fixtures and in a copy of the real build. First load fell from
+    588155 to 540152 bytes (173820 to 160932 gzip); the budget in
+    `bundle-budget.conf` is re-set to measured + 10%: 594168 raw, 177026 gzip.
+118. **Contract addresses, explorer links and Copy in the move review
+    (NFR-12, gap audit).** The review's Details already held the token
+    contract and the sending wallet but not the Ethereum token or the network
+    host, had no links and no way to copy. Now Details lists the token
+    gateway contract, the Ethereum token contract (`MoveReview.token`, set for
+    a move in, a move out and the one-approval sell), the network host and
+    the sending wallet, each with a link to the block explorer. The explorer
+    comes from the network's bridge config (`explorerUrl`, and the new
+    `explorerName`: Sepolia Etherscan today, Etherscan for a mainnet config;
+    `validateConfig` requires the name), through `features/bridge/explorer.ts`,
+    which links only a well-formed address or hash; the transfer link in the
+    progress view used a hard-coded Sepolia address before and now uses the
+    same helper. Every address the review and the progress view show (also
+    the recipient) has a Copy button: visible text "Copy", accessible name
+    "Copy address 0x...", so the name contains the visible text and says which
+    address it copies. The result ("Copied." or the manual-copy message) is a
+    separate status line, not a change of the button's text, which would break
+    that rule. External links carry `rel="noopener noreferrer"`. The three
+    copy-and-link strings live in the `m10-polish` block of the copy file.
+119. **A signed release tag with the facts in its message (NFR-4, gap audit).**
+    The release had a manifest and a filesDigest but no tag a reader could
+    verify. `scripts/release/tag-release.sh vX.Y.Z-testnet|-mainnet
+    <cloudflare-version-id>` (run on the release person's Mac after the
+    deploy, which prints the version id) makes one annotated tag on the
+    commit `dist/` was built from. Its message carries the commit, network,
+    filesDigest, SBOM sha256 and the version id. It is signed (`git tag -s`)
+    when `user.signingkey` is set; without a key it still tags, with a plain
+    warning that the tag is unsigned and how to fix that, because a release
+    must not be blocked by a missing key on a testnet Mac. A configured key
+    that fails to sign stops the script: falling back to unsigned there
+    would turn a broken setup into a quiet downgrade. It refuses a name that
+    is not `vX.Y.Z` plus the network the build is for, a dirty tree, a
+    `dist/` from another commit, a version id that is not letters, digits and
+    hyphens, and a tag that already exists (a release tag is never moved). It
+    never pushes; it prints `git push origin <tag>`. Tested in a throwaway git
+    repo with a stub gpg and a recording `git` on `PATH` that shows no push
+    was attempted. `docs/RELEASE-NOTES-TEMPLATE.md` is the notes page to fill
+    per release, and RELEASE.md section 6a describes the steps. What this does
+    not do: it cannot make the signing key trusted. Publishing the signer's
+    public key where readers can get it, and a second person's reproduction
+    of the filesDigest on another machine (DECISIONS 27), remain release-person
+    work and are still open.
+120. **What M10 polish leaves open.** Not done here, with the reason. (1) M9
+    review L9 (the fake chain's header comment), L10 (the mainnet connection
+    link says "Polkadex" twice) and L11 (anchoring the e2e regex): all three
+    belong to the e2e fix round (`829735d`), which is on another branch and
+    not on this base, and they sit in `test/e2eSupport/`, `e2e/` and the
+    connection link's spoken name, which other work edits; they are to be done
+    after that branch is merged. (2) Entries 108 to 114 are not in this
+    branch (other work owns them), so the DECISIONS numbering test now checks
+    ascending and unique from 97, not a gap-free run. (3) The Move controller
+    now loads on demand, so the first Move screen on a slow connection shows
+    "Connecting" a moment longer; nothing is prefetched on the Swap screen by
+    design (FR-W2). (4) The release tag is signed only where the release person
+    has a signing key; creating and publishing that key, and a second person's
+    reproduction of the filesDigest, are not code. (5) `verify-live.sh` was
+    tested with a fake curl and fake resolvers, not against the real site or
+    a real macOS shell; its resolver parsing follows the documented output of
+    `dig +short`, `dscacheutil -q host -a name` and `getent ahosts`.
+    Update after the integration merge (M10 review L3): items (1) and (2) are
+    done. L9 to L11 landed in `1d38606`, `b889c8f` and `7173709`, and the
+    merge `8e6ec8a` restored the gap-free numbering test from 97 (since L4 of
+    the same review it asserts a floor, not the last number). The "left to the
+    e2e work" line at the end of 115 is closed by the same commits.
+121. **Activity never presents a partial move history as complete (M10
+    review H1).** The Move controller is a lazy chunk (FR-W2), so on the
+    Activity page it is absent while the chunk loads and for good if the
+    fetch fails. Until this entry the page then showed no moves and no reason,
+    exported a backup without them and counted an imported file's moves as
+    skipped. Now `readStoredMoves` in `src/features/bridge/shared.ts` (first
+    load, no Ethereum code) is the single reader of the saved moves, used by
+    the controller at start and by the Activity page without it. While the
+    controller is absent the page says "Loading move history", or shows the
+    failure line with Try again bound to `loadMove`; Export carries the moves
+    read from storage, and refuses with a reason (`activity.movesUnreadable`)
+    when they cannot be read rather than writing a file without them; an
+    imported file's readable moves are reported as waiting, with the
+    instruction to import it again once history has loaded, because merging
+    them needs the controller. The flows spec and the DOM rehearsal assert
+    the move history region on Activity, so a chunk that never lands fails
+    them.
+122. **The flows check price protection against limits computed outside the
+    app (M10 review M1).** The flows spec and the DOM rehearsal took the pool
+    minimums from the call the app made and the swap limits from
+    `src/core/amm/protection.ts` with 50 bps typed in, so a deposit sent with
+    `amount1Min = 0`, or a minimum rounded the wrong way, passed every
+    assertion. `e2e/support/protection.ts` now restates LLD 6.1 in its own
+    words (`atLeast`: the quote less its protection share rounded down;
+    `atMost`: plus the share rounded down) without importing `src/`, and the
+    flows expect `amountOutMin`, `amountInMax`, `amount1Min`, `amount2Min`,
+    `amount1MinReceive` and `amount2MinReceive` from it applied to the
+    reference maths, with the bps read from the network config. A new flow
+    (and step in the rehearsal) arms a front-run before a deposit and expects
+    the chain to refuse it with `AssetTwoDepositDidNotMeetMinimum`, the app
+    to show the "price moved" line, and only the fee to be spent. Checked by
+    mutation: with the pool plan's `pdexMin` forced to 0 the rehearsal fails
+    on the refused deposit's `amount1Min`.
+123. **The fake chain's keep_alive = false follows pallet_balances (M10
+    review M2).** It used to let PDEX `free` drop under the existential
+    deposit and keep the account. Now (following the review's reading of
+    `reducible_balance` and `can_dec_provider`; the crates are not on this
+    machine to check line by line), under `Expendable`, the ED stays
+    untouchable while the account has a consumer (the non-sufficient pool
+    share token, or a lock or reserve), so such a swap fails with
+    `token.FundsUnavailable`; without a consumer a balance left under the ED
+    is dust: `free` goes to 0 and, with no tUSDT (sufficient) and no shares
+    left, the account is removed and its nonce starts again from 0.
+    `System.Account` reports the same consumers, and no provider for an
+    account without PDEX. `fakeNode.test.ts` shows both cases through the
+    app's session and the e2e wallet. Not changed: the review also suggested
+    that a swap draining the pool's out side should fail with
+    `token.NotExpendable` instead of `ReserveLeftLessThanMinimal`. The
+    pallet's swap path checks the reserve left against the asset minimum and
+    returns `ReserveLeftLessThanMinimal` before it withdraws from the pool
+    account (as far as the 27.0.0 source is known here; the crate is not on
+    this machine), so the fake keeps that error until someone reads the
+    crate and shows otherwise.
+124. **The low findings of the M10 review.** L1: while the Move screen chunk
+    or the controller loads, the screen says "Loading the Move screen.";
+    "Connecting" is shown only when there is no connection. L2:
+    `tag-release.sh` reads whether the tag it made carries a signature from
+    the tag object (so `tag.gpgSign` with a default key is reported as
+    signed) and ends an unsigned tag with a `WARN tag-release:` line and exit
+    2, never `OK`. L3 and L4: see 120 and the numbering test. L6: when the
+    Ethereum token address is the gateway itself (a PDEX move), Details says
+    "Same as the token gateway contract" instead of listing the address
+    twice. L5 (four earlier commits titled test-first carry their test and
+    implementation together, and one red passes at its own commit) is a note
+    on history that is already reviewed and merged into this branch; it is
+    not rewritten. Every behaviour fix of this round is a red commit then a
+    green one; L3 and these entries are documentation only.
+125. **Unreadable saved moves: Export says it left them out, it does not keep
+    them.** Review N1. Rows the move parser rejects (a newer build's row, a
+    damaged one) cannot be shown or restored by this build, so Export writes
+    the readable moves, adds `movesLeftOut: N` to the file, and the page shows
+    a warning with N before and after the click; the "Export already
+    includes" lines are replaced by "readable moves" lines while N is above 0.
+    Raw rows are not copied into the file: they could be anything a future
+    build wrote, and a backup that carries unvalidated rows is not one this
+    build can promise to import. The count comes from the controller's
+    `historyRejected` once it is loaded, because its first save writes only
+    the readable rows back over the store. Corrected after the review's "N1
+    fix check": that first save is not a later move save but the first
+    automatic poll after a reload (it re-records any tracked move with a
+    hash), so unreadable rows were gone seconds after the page loaded, and
+    an unreadable journey (swap checkpoint) was dropped the same way at the
+    next journey save without being counted at all; after the overwrite the
+    count fell to 0 on the next visit. The "raw rows" reasoning above was a
+    false choice: Import already skips rows it cannot read. Superseded by
+    126. N2: with no connection the page says move history needs one,
+    instead of "Loading" for as long as it is open.
+126. **Unreadable saved rows are set aside verbatim and never deleted.**
+    Review "N1 fix check 2026-11-04" (High, present since 34be32b). Any row
+    a parser refuses (a newer build's move, a damaged store, a row saved
+    before a chain reset, an unreadable journey or Activity row) is copied,
+    before anything can write its store again, to
+    `polkapool:v2:<network>:unreadable`: the stored text exactly as written
+    (for an array store, each refused item as it appears in the text; for a
+    store that no longer parses, the whole text), the key it came from, why
+    it was refused (`notJson`, `tooLarge`, `otherChain` by genesis hash,
+    `invalid`) and when it was first seen. One store per network, as the
+    move, journey and Activity keys are per network, not per account.
+    Append-only and de-duplicated by exact content (same key and same text),
+    which is what a content hash would approximate, without the chance of a
+    collision merging two different rows. A damaged copy of this store is
+    itself kept as a row. When the copy cannot be written (full quota, or the
+    store cannot be read), the source store is not written at all: the Move
+    controller refuses every move and journey save (the "not saved" notice
+    shows, and a line on the Move screen and on Activity says why), and the
+    Activity list refuses its writes; nothing is saved over rows that exist
+    only in their original key. Activity counts every set-aside row (and any
+    still only in its own store, counted once) with an explanation, on every
+    visit, not only the one in which the rows were refused. Export carries
+    them raw under `movesUnreadable`, `journeysUnreadable`,
+    `activityUnreadable` and `otherUnreadable` (a field with no rows is left
+    out; `movesLeftOut` is gone), so the "Export includes the moves saved in
+    this browser" lines are true again and the "readable moves" variants
+    are removed. Import takes those fields back into the same store without
+    loss or doubles (anything malformed in them is kept as its JSON text),
+    and says so if they cannot be kept; refused rows in a file's `moves`
+    stay reported as skipped and are not set aside, because the file the
+    person imported still holds them. The rows leave their original key at
+    that key's next save, so a newer build opened later finds them here and
+    in Export, not in place; reading them back from here is that build's
+    job. Export stops with the existing "could not be read" line whenever
+    the browser storage cannot be read, now also with the Move controller
+    loaded, since the file could then miss rows. Clearing: none in this
+    build. The store only grows when a new unreadable row appears, and a person who
+    wants it gone can clear the site's data in the browser after exporting.
+    A Clear button is left for a later change, behind an explicit
+    confirmation, if support asks for one. Not changed: a store that cannot
+    be read at all (getItem throws) is still written over by a later save,
+    as before; that storage normally refuses writes too.
+127. **Temporary files come from one checked helper; a TMPDIR that points
+    nowhere is named, not obeyed.** On the release Mac, `verify-live.sh`
+    failed every check with "could not fetch" while `curl` by hand worked:
+    `TMPDIR` named a missing or unwritable directory, `mktemp -d` printed
+    nothing, and every curl wrote to `/`. The same setting broke five guards
+    (banned-words, csp-present, no-secrets, no-test-signer, sdk-confinement)
+    by making them write their findings nowhere: four of them (csp-present
+    for an inline script tag, no-secrets, no-test-signer, sdk-confinement)
+    said `OK` on a tree with a planted problem, and banned-words failed on
+    every tree, clean or not, with the unreadable line `awk could not check
+    the copy (exit 1): `. The tests plant a problem that the old scripts
+    missed under the broken setting (for csp-present an inline `<script>`,
+    not `unsafe-inline` in the CSP, which the old guard also caught). Every release script and guard now gets its temporary file or
+    directory from `make_tmp` in `scripts/release/lib/tmp.sh` (guards through
+    `scripts/guards/lib.sh`): it uses `TMPDIR` only when that is a writable
+    directory, otherwise prints one note naming it and uses `/tmp`, checks
+    that mktemp really made a writable file or directory, and when nothing
+    can be made prints one `FAIL` line naming `TMPDIR` and the fix, and the
+    script stops. A test fails if any script under `scripts/release` or
+    `scripts/guards` calls `mktemp` itself. Alternatives: stop with an error
+    whenever `TMPDIR` is unusable (rejected: the fallback is safe because the
+    files are made with mktemp's private permissions, and the note says what
+    happened); ignore `TMPDIR` and always use `/tmp` (rejected: a person who
+    set a working `TMPDIR` on purpose should keep it).
+128. **A missing file is a 404 that nothing may keep, answered by a Worker
+    that runs only on a miss.** Live on testnet (Workers static assets,
+    `not_found_handling` "none"), `verify-live.sh` found that
+    `/assets/does-not-exist-9049.js` was a 404 sent with
+    `public, max-age=31536000, immutable`: Cloudflare applies the `_headers`
+    rule for `/assets/*` by path, to the 404 as well. A browser that asks a
+    chunk name that is not deployed (an old tab after a deploy asking for the
+    lazy Move chunk, or any name a later rollback serves again with the same
+    bytes) could keep that 404 for a year. Chosen: `worker/index.ts` as the
+    `main` of `wrangler.jsonc`, with no `run_worker_first` and no assets
+    binding. Workers static assets run Worker code only when no file
+    matches, and `_headers` is not applied to a Worker's response, so every
+    miss gets exactly the Worker's headers: 404, `no-store, max-age=0`, the
+    fixed security headers of the `/*` rule (a unit test compares them with
+    `scripts/release/lib/headers.ts`) and a CSP of `default-src 'none';
+    frame-ancestors 'none'` for the one line of plain text. The compatibility
+    flag `assets_navigation_has_no_effect` sends navigations to a missing
+    file to the Worker too (otherwise the asset layer would answer them). Real
+    files are untouched: still served by the asset layer with `_headers`,
+    `index.html` still byte-identical, hashed files still immutable, and no
+    Worker request is used for them. The Worker imports nothing (about 1 KiB
+    uploaded, checked with `wrangler deploy --dry-run`), and its entry exports
+    only the handler. `verify-live.sh` now wants a 404 with `no-store` and
+    names a cacheable 404 with its cause and the fix, instead of "answered
+    404 (want 404)". Alternatives: (a) a Worker with `run_worker_first`
+    `["/assets/*"]` that passes through `env.ASSETS.fetch` and sets the
+    immutable header only on a 200 (rejected: every asset request becomes a
+    Worker request, so past the free plan's 100,000 a day every asset
+    request would get a 429 instead of the file (Cloudflare's static assets
+    billing page says so for `run_worker_first`), and the Worker would have
+    to rebuild every header of a real file, because the docs do not say whether `_headers` reaches a
+    response fetched through the binding, so a mistake there would change the
+    headers of real files; the miss-only Worker never touches them); (b) a
+    purely static fix (rejected: `_headers` matches paths, not status codes,
+    and has no way to detach a header from a 404 only; `not_found_handling`
+    "404-page" serves `404.html` at the requested path, and nothing in the
+    docs says the `/assets/*` rule would then stop applying, and "single-page-application" would answer a
+    missing chunk with `index.html`, which is worse); (c) a shorter max-age
+    without `immutable` for `/assets/*` (rejected: still caches a 404 for that
+    long, and real hashed files lose `immutable` and revalidate for no gain).
+    Cost: a miss now uses a Worker request (100,000 a day on the free plan);
+    requests for real files stay free and unlimited and never reach the
+    Worker, so a flood of misses cannot stop the site being served.
+129. **A chunk that could not load also offers Reload page.** After a deploy
+    an open tab still runs the old `index.html`, whose lazy chunk names (the
+    Move screen, the Move controller) are no longer served; with 128 the
+    browser no longer keeps that 404, but "Try again" still asks for the same
+    missing name. The three places that say a chunk could not load (the Move
+    screen, the Move controller on the Move screen, Move history on
+    Activity) now show a "Reload page" button next to "Try again", and their
+    text says to reload if the site was updated since the page was opened.
+    A reload fetches the current `index.html` (served `no-cache`) and the
+    chunk names it lists; saved moves, journeys and pending swaps survive it
+    (reload recovery). The button only reloads when pressed: an automatic
+    reload was rejected because a chunk can also fail on a flaky connection,
+    where reloading in a loop would be worse than the message, and because a
+    reload the person did not ask for discards what they were typing.
+    Detecting "a newer release is live" (comparing `version.json`) was left
+    out as more than this needs.
+130. **The not-found Worker's source is part of the release fingerprint.**
+    Decision 128 added deployed code that is not a file of `dist`, so
+    `filesDigest` no longer described everything that goes live, and
+    `docs/RELEASE.md` still said "there is no server code". Chosen:
+    `release-manifest.json` also carries `workerFiles` (the sha256 and size
+    of `worker/index.ts`, `worker/notFound.ts` and `wrangler.jsonc`, which
+    holds `main`, the compatibility flag and the routes) and `workerDigest`,
+    and `filesDigest` is now the sha256 of the dist lines followed by those
+    three lines, so one number covers everything deployed. The Status page,
+    the release notes and `tag-release.sh` keep using `filesDigest`
+    unchanged. `postbuild.mjs` writes them; `release-files.sh` recomputes
+    them from the checked tree and fails on a changed, missing or unlisted
+    Worker file; `repro-check.sh` recomputes `workerDigest` with `shasum`
+    from the source and fails when it is not the manifest's; the deploy
+    summary prints it twice and `verify-live.sh` prints it next to the
+    matching manifest (the served manifest is compared with `dist` byte for
+    byte, so a manifest that names another Worker would show). The site
+    files and the build output are unchanged, so the two builds stay
+    byte-identical. `docs/RELEASE.md` now describes the Worker and the
+    recompute recipe. Also corrected in 127: four guards said OK on a planted
+    problem, and banned-words failed unreadably, not five lying guards.
+    Alternatives: hash the bundle wrangler uploads (rejected: it needs
+    wrangler and esbuild at one exact version on every machine, and the dry
+    run output is not stable across versions; the source is what a reviewer
+    reads and it determines the bundle); copy the Worker source into `dist`
+    (rejected: it would be served publicly as files and would change
+    `dist`, for no gain); a separate manifest for the Worker (rejected: a
+    second number to quote, compare and forget).
+
+131. **Max does not wait for a typed amount: the network fee is estimated
+    from a one-token probe quote when the field is empty.**
+    The fee estimate used to need a quote, a quote needs an amount, and Max
+    needs the fee, so on an empty field Max was off with no reason (found by
+    the real-browser e2e, keep-alive spec). Now an empty exact-in field
+    plans a swap of one whole token only to ask the node for the fee; the
+    probe is never shown as a price and the fee still gets the usual buffer,
+    so Max still leaves the minimum after the fee. While the fee is unknown
+    the card says "Working out the network fee."; if it failed it shows the
+    existing error line with Try again, and the estimate is also retried at
+    each new block.
+    (rejected: a fixed fee constant, which would drift from the runtime; a
+    hidden Max, which hides the reason instead of fixing it.)
+
+132. **Confirm reads at one pinned block, and a review never closes without a
+    word.**
+    Confirm used to read the pool (or quote) at the current head and, if a
+    new head landed before the read finished, read again, at most three
+    times; after the third miss the review closed with no message, and the
+    swap said "There is no price for this amount", which was not true. Under
+    CPU pressure with heads every 500 ms this happened in CI. Now confirm
+    pins the head current when Confirm was pressed and reads the pool or the
+    quote at that block only; a later head does not void it. That is safe:
+    the read is one consistent block, the reviewed call is replayed against
+    it (poolPresign, presignDecision) and any move past 0.1% re-opens the
+    review with new limits, and the chain enforces the same limits at
+    inclusion, so a block-old read can cost no more than the protection the
+    user chose, exactly as before (the wallet prompt itself takes longer
+    than a block). Balances and the cross-check are still read again. A read
+    of a later block that lands first counts too. If a read cannot be made
+    (an RPC error, balances unreadable) the review stays open with "The
+    latest prices could not be checked, so nothing was sent. Press Confirm
+    to check again, or Cancel." (role=alert); pressing Confirm runs every
+    read again and signs only if the fresh figures still fit the review, so
+    nothing is ever signed straight after a re-read that changed them. A
+    withdrawal whose holding shrank re-opens on what is held ("would no
+    longer go through") instead of closing. Closes that remain (a pre-flight
+    issue, a paused status) leave the reason on the page. Bridge reviews
+    already read once at the swap screen's head and show every failure, so
+    they are unchanged. The DOM flows test keeps heads every 3 s; a
+    separate test makes a head land on every read during confirm.
+    (rejected: more retries, which only moves the threshold; closing with a
+    page notice, which loses the reviewed figures the user was reading; a
+    staleness bound in blocks, which reintroduces the race and adds nothing
+    the on-chain limits do not already guarantee.)
