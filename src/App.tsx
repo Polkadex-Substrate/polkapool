@@ -1,3 +1,4 @@
+import { connectionName } from './ui/connectionName.ts';
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, type RouteObject } from 'react-router-dom';
 import { useMemo, useState } from 'react';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
@@ -77,7 +78,7 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
             <Link
               to="/status"
               className={`network-connection network-connection-${connectionTone}`}
-              aria-label={t('network.connection.details', { badge: net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge'), status: connectionLabel, network: net.label })}
+              aria-label={connectionName(net.isTestnet ? t('network.testnet.badge') : t('network.mainnet.badge'), connectionLabel, net.label)}
               title={svc?.session?.endpoint() ?? net.rpc.endpoints[0]}
             >
               <span className={net.isTestnet ? 'network-label network-label-testnet' : 'network-label'}>
