@@ -5,9 +5,11 @@
 //
 // It orchestrates; core decides. On each new head: reserves, quote, balances,
 // and the cross-check (at most every 6 s). On input: a 300 ms debounce, then
-// a quote. Before the wallet: a fresh quote at the current head, the
-// cross-check, preflight and the pre-sign rule (core/quotes/refresh.ts). The
-// call that goes to the wallet is the one the review showed, byte for byte.
+// a quote. Before the wallet: a fresh quote at the head when Confirm was
+// pressed, the cross-check, preflight and the pre-sign rule
+// (core/quotes/refresh.ts). The call that goes to the wallet is the one the
+// review showed, byte for byte. A read that cannot be made keeps the review
+// open with a message (DECISIONS 132); it never closes without a word.
 
 import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -70,7 +72,8 @@ export interface ReviewState {
   singleSource: boolean;
   acknowledged: boolean;
   retyped: string;
-  notice: null | 'priceChanged' | 'deviation';
+  /** notConfirmed: the fresh reads before the wallet could not be made; nothing was sent, Confirm reads again. */
+  notice: null | 'priceChanged' | 'deviation' | 'notConfirmed';
   checking: boolean;
 }
 
@@ -273,21 +276,23 @@ export class SwapController {
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
     try {
-      this.review = { ...r, checking: true };
+      this.review = { ...r, checking: true, notice: r.notice === 'notConfirmed' ? null : r.notice };
       this.emit();
       const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
-      // Fresh quote at the current head (mandatory, LLD 3.5).
-      let fresh: Quote | null = null;
-      for (let i = 0; i < 3 && !fresh; i++) {
-        const h = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
-        const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
-        if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
-      }
+      // Fresh quote (mandatory, LLD 3.5) at ONE block: the head when Confirm
+      // was pressed. A head that lands meanwhile does not void it: it is one
+      // consistent block, the reviewed limits are checked against it below, and
+      // the chain enforces the same limits at inclusion.
+      const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+      const out = await this.d.session.quote(this.requestFor(r.plan), pinned).catch(() => 'error' as const);
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
       await this.runCrossCheck(true);
       const balancesRead = await this.refreshBalances();
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
+      // A read that could not be made keeps the review open and says so; Confirm reads everything again.
+      if (out === 'error' || !balancesRead) { this.review = { ...r, checking: false, notice: 'notConfirmed' }; this.emit(); return; }
+      const fresh = typeof out === 'object' ? out : null;
       if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
       const integrity = fresh ? this.integrityFor(fresh) : null;
       const decision = presignDecision(
@@ -304,11 +309,11 @@ export class SwapController {
       // The full pre-flight again on the fresh quote (balance, fee, minimum,
       // cap), with nothing skipped as "updating": any issue, or anything not
       // yet known, stops it. Nothing is sent on a guess.
-      if (!fresh || !balancesRead) { this.review = null; this.emit(); return; }
-      const check = this.preflightFor(fresh, true, integrity);
+      const quoted = must(fresh, 'quote'); // presignDecision refuses without one
+      const check = this.preflightFor(quoted, true, integrity);
       if (check.issues.length > 0) { this.review = null; this.emit(); return; }
       if (decision.action === 'reReview') {
-        this.review = this.buildReviewState(fresh, decision.reason);
+        this.review = this.buildReviewState(quoted, decision.reason);
         this.emit();
         return;
       }

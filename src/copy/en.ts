@@ -318,6 +318,7 @@ export const COPY = Object.freeze({
   'swap.spendAtLeast': 'Spend at least {amount}; a Polkadex wallet must keep at least 1 PDEX.',
   'swap.maxAtOnce': 'Swap at most {limit} at a time.',
   'swap.priceChanged': 'The price changed. Review again.',
+  'review.notConfirmed': 'The latest prices could not be checked, so nothing was sent. Press Confirm to check again, or Cancel.',
   'quote.mismatch.main': 'Prices from the network do not add up. Nothing was sent.',
   'quote.mismatch.second': 'Try again, or choose another connection in Settings.',
   'quote.deviationReview.main': 'The price moved {x}% in the last few seconds.',

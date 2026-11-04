@@ -6,10 +6,12 @@
 // pool shares and the account's shares, all at that head), balances, and the
 // cross-check (at most every 6 s). The deposit's other side and every figure
 // of a withdrawal are computed locally from that read, so typing costs no
-// network request. Before the wallet opens: a fresh read at the current head,
-// the cross-check, balances, the full pre-flight, then the REVIEWED call is
-// replayed against the fresh pool (core/pool/plan.ts poolPresign) and sent
-// byte for byte, or the review re-opens with the new figures.
+// network request. Before the wallet opens: a fresh read at the head when
+// Confirm was pressed, the cross-check, balances, the full pre-flight, then
+// the REVIEWED call is replayed against the fresh pool (core/pool/plan.ts
+// poolPresign) and sent byte for byte, or the review re-opens with the new
+// figures. A read that cannot be made keeps the review open with a message
+// (DECISIONS 132); it never closes without a word.
 //
 // Lifecycle, results and Activity reuse the swap's: the same txMachine,
 // success only on ExtrinsicSuccess, the result from the pallet's own event
@@ -88,7 +90,8 @@ export interface PoolReviewState {
   deviationShown: boolean;
   deviationBps: number | null;
   singleSource: boolean;
-  notice: null | 'changed' | 'wouldFail';
+  /** notConfirmed: the fresh reads before the wallet could not be made; nothing was sent, Confirm reads again. */
+  notice: null | 'changed' | 'wouldFail' | 'notConfirmed';
   checking: boolean;
 }
 
@@ -151,6 +154,8 @@ export class PoolController {
   private crossCheckInFlight: Promise<void> | null = null;
   private reviewSeq = 0;
   private review: PoolReviewState | null = null;
+  /** While confirm runs: the head it pinned. A read of that block or a later one counts as fresh. */
+  private confirmAt: Head | null = null;
   private tx: PoolTxView | null = null;
   private verifying: string | null = null;
   private notice: PoolNotice = null;
@@ -289,34 +294,42 @@ export class PoolController {
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
     try {
-      this.review = { ...r, checking: true };
+      this.review = { ...r, checking: true, notice: r.notice === 'notConfirmed' ? null : r.notice };
       this.emit();
       const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
-      // Fresh reads at the current head (mandatory): pool and position, balances,
-      // cross-check. A head that arrives meanwhile is read too (at most three tries).
-      let read = false;
-      for (let i = 0; i < 3 && !read; i++) {
-        const h = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
-        const ok = await this.readPool(h).catch(() => false);
-        read = ok && !!this.read && !!this.head && this.read.head.number === this.head.number;
-      }
+      // Fresh reads (mandatory): pool and position at ONE block, the head when
+      // Confirm was pressed, then the cross-check and balances. A head that
+      // lands meanwhile does not void that read: it is one consistent block, the
+      // reviewed limits are checked against it below, and the chain enforces
+      // the same limits at inclusion. A read of a later block that lands first
+      // is as good.
+      const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+      this.confirmAt = pinned;
+      const own = await this.readPool(pinned).catch(() => false);
+      const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);
       await this.runCrossCheck(true);
       const balancesRead = await this.refreshBalances();
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
+      // Nothing is sent on a guess. A read that could not be made keeps the
+      // review open and says so; Confirm reads everything again.
+      if (!read || !balancesRead) { this.review = { ...r, checking: false, notice: 'notConfirmed' }; this.emit(); return; }
       this.snap = this.derive();
       const s = this.snap;
-      const fresh = read && s.fresh && s.state !== null;
       const check = r.plan.kind === 'add' ? s.add : s.remove;
-      // Nothing is sent on a guess: any issue, or anything not yet known, closes the review.
-      if (!fresh || !balancesRead || check.issues.length > 0 || !this.reviewedPlanFits(r.plan)) { this.review = null; this.emit(); return; }
+      // Any issue (a missing pool, a figure not yet known) closes the review; the page shows it.
+      if (check.issues.length > 0) { this.review = null; this.emit(); return; }
+      const state = must(s.state, 'pool state'); // No issue means the pool was read.
+      const plan = check.plan as LiquidityPlan;
+      // The reviewed call no longer fits what is held or the balances: new figures, said so.
+      if (!this.reviewedPlanFits(r.plan)) { this.review = this.buildReviewState(plan, 'wouldFail'); this.emit(); return; }
       if (s.integrity?.review && !r.deviationShown) {
-        this.review = this.buildReviewState(check.plan as LiquidityPlan, 'changed');
+        this.review = this.buildReviewState(plan, 'changed');
         this.emit();
         return;
       }
-      const decision = poolPresign(r.plan, s.state as PoolState, this.minBalances(), this.d.net.limits.reconfirmIfWorseBps);
+      const decision = poolPresign(r.plan, state, this.minBalances(), this.d.net.limits.reconfirmIfWorseBps);
       if (decision.action === 'reReview') {
-        this.review = this.buildReviewState(check.plan as LiquidityPlan, decision.reason);
+        this.review = this.buildReviewState(plan, decision.reason);
         this.emit();
         return;
       }
@@ -330,6 +343,9 @@ export class PoolController {
       this.review = null;
       this.notice = 'action.refused';
       this.emit();
+    } finally {
+      this.confirmAt = null;
+      this.emit(); // figures read at the pinned head are one block old again once the head moved on
     }
   }
 
@@ -619,7 +635,8 @@ export class PoolController {
     const read = this.read && this.read.address === (this.account?.address ?? null) ? this.read : (this.read ? { ...this.read, held: null } : null);
     const state = read?.state ?? null;
     const pool: PoolSnapshot['pool'] = read ? read.pool : 'unknown';
-    const fresh = !!read && !!this.head && read.head.number === this.head.number;
+    // Fresh: read at the current head, or (while confirm runs) at the head it pinned or later.
+    const fresh = !!read && !!this.head && (read.head.number === this.head.number || (this.confirmAt !== null && read.head.number >= this.confirmAt.number));
     const balances = this.currentBalances();
     const fee = this.currentFee();
     const integrity = this.integrityFor(state, read?.head ?? null);

@@ -40,6 +40,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
         </div>
 
         {r.notice === 'priceChanged' && <p className="note note-warn" role="alert">{t('swap.priceChanged')}</p>}
+        {r.notice === 'notConfirmed' && <p className="note note-warn" role="alert">{t('review.notConfirmed')}</p>}
         {r.deviationBps !== null && (
           <p className="note note-warn" role="alert">
             {t('quote.deviationReview.main', { x: percentText(r.deviationBps) })} {t('quote.deviationReview.second')}

@@ -1315,3 +1315,35 @@ the same date. Each entry says what differs, why, and what follows from it.
     each new block.
     (rejected: a fixed fee constant, which would drift from the runtime; a
     hidden Max, which hides the reason instead of fixing it.)
+
+132. **Confirm reads at one pinned block, and a review never closes without a
+    word.**
+    Confirm used to read the pool (or quote) at the current head and, if a
+    new head landed before the read finished, read again, at most three
+    times; after the third miss the review closed with no message, and the
+    swap said "There is no price for this amount", which was not true. Under
+    CPU pressure with heads every 500 ms this happened in CI. Now confirm
+    pins the head current when Confirm was pressed and reads the pool or the
+    quote at that block only; a later head does not void it. That is safe:
+    the read is one consistent block, the reviewed call is replayed against
+    it (poolPresign, presignDecision) and any move past 0.1% re-opens the
+    review with new limits, and the chain enforces the same limits at
+    inclusion, so a block-old read can cost no more than the protection the
+    user chose, exactly as before (the wallet prompt itself takes longer
+    than a block). Balances and the cross-check are still read again. A read
+    of a later block that lands first counts too. If a read cannot be made
+    (an RPC error, balances unreadable) the review stays open with "The
+    latest prices could not be checked, so nothing was sent. Press Confirm
+    to check again, or Cancel." (role=alert); pressing Confirm runs every
+    read again and signs only if the fresh figures still fit the review, so
+    nothing is ever signed straight after a re-read that changed them. A
+    withdrawal whose holding shrank re-opens on what is held ("would no
+    longer go through") instead of closing. Closes that remain (a pre-flight
+    issue, a paused status) leave the reason on the page. Bridge reviews
+    already read once at the swap screen's head and show every failure, so
+    they are unchanged. The DOM flows test keeps heads every 3 s; a
+    separate test makes a head land on every read during confirm.
+    (rejected: more retries, which only moves the threshold; closing with a
+    page notice, which loses the reviewed figures the user was reading; a
+    staleness bound in blocks, which reintroduces the race and adds nothing
+    the on-chain limits do not already guarantee.)

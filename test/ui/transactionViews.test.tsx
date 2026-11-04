@@ -89,7 +89,7 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
   view.rerender(<PoolReviewSheet svc={svc} s={{ ...s, review: null }} c={c} account={null} />); expect(view.container.textContent).toBe('');
 });
 test('a review whose fresh reads could not be made stays open and announces it (role=alert), swap and pool alike', () => {
-  const model = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: true, limits: TESTNET.limits });
+  const model = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n, amountOut: 99n, reserveIn: 10n ** 12n, reserveOut: 10n ** 12n }, protectionBps: 50, fee: null, balances: null, keepAlive: true, limits: TESTNET.limits });
   const swap: any = { confirmEnabled: true, preflight: { issues: [] }, review: { model, notice: 'notConfirmed', deviationBps: null, singleSource: false, checking: false, acknowledged: false, retyped: '', typedText: '100', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
   const view = render(<ReviewSheet svc={svc} s={swap} c={{} as any} account={null} />);
   expect(screen.getByRole('alert').textContent).toBe(t('review.notConfirmed'));
