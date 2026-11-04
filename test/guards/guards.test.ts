@@ -70,6 +70,20 @@ describe('keyed-url', () => {
     expect(r.out).toMatch(/FAIL keyed-url: src\/b\.ts:2: dead RPC vendor/);
     expect(r.out).toMatch(/FAIL keyed-url: src\/c\.ts:1: https:\/\/eth-mainnet/);
   });
+  test('the SBOM lists npm tarball URLs whose package names are 32+ characters; those are not keys, but a keyed URL in it still is', () => {
+    const registry = 'https://registry.npmjs.org/@babel/plugin-transform-react-jsx-source/-/plugin-transform-react-jsx-source-7.29.7.tgz';
+    const ok = run('keyed-url', tree({ 'dist/sbom.cdx.json': `{"url": "${registry}"}\n` }));
+    expect(ok.out).toMatch(/OK   keyed-url/);
+    expect(ok.code).toBe(0);
+    const bad = run('keyed-url', tree({ 'dist/sbom.cdx.json': `{"a": "${registry}",\n"b": "wss://lb.drpc.org/ogws?network=eth&dkey=0123456789abcdef0123456789abcdef"}\n` }));
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/FAIL keyed-url: dist\/sbom\.cdx\.json:2: wss:\/\/lb\.drpc\.org/);
+    expect(bad.out).not.toMatch(/registry\.npmjs\.org/);
+    // The exception is for the SBOM only: the same URL in a built script is still reported.
+    const elsewhere = run('keyed-url', tree({ 'dist/assets/a.js': `var u = "${registry}";\n` }));
+    expect(elsewhere.code).toBe(1);
+    expect(elsewhere.out).toMatch(/FAIL keyed-url: dist\/assets\/a\.js:1: https:\/\/registry\.npmjs\.org/);
+  });
   test('passes on a free endpoint, and on the real tree', () => {
     expect(run('keyed-url', tree({ 'src/a.ts': "export const u = 'wss://polkadex-testnet.polkadex.ee';\n" })).code).toBe(0);
     expect(run('keyed-url').code).toBe(0);
