@@ -240,6 +240,13 @@ are disabled with the same "Coming with the next network upgrade" note.
   in offers "Or paste your Polkadex address". Only prefix 88 addresses with a
   valid checksum are accepted, and the review needs "This is my Polkadex
   address" ticked before the Ethereum wallet opens.
+- **Typed Ethereum address (J2 step 3).** Moving out (and the one-approval
+  sell) to the connected Ethereum wallet shows "Address: Your connected
+  wallet" and no tick. Type another address, or type one with no Ethereum
+  wallet connected: the review shows "Typed or pasted address, not a
+  connected wallet" and the approve button stays disabled until "This is my
+  address on Sepolia" is ticked. Change the address or switch the wallet
+  account: the tick is gone. Reload: the receiving address field is empty.
 
 ## Automated and live validation
 

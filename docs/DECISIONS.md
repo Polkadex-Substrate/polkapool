@@ -825,3 +825,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     switch (`moveIn`/`moveOut`), and so does its Status link; a route adds
     its own switch on top. Funds were never at risk (the move-in lands in the
     user's own wallet); this is about the switch meaning what it says.
+107. **First-load budget re-measured after M9.** The M9 merge (routes, the
+    status and pool screens, the quality gates) added about 29 KB to the
+    first load, leaving 4.3% headroom under the M7 budget, so the next copy
+    change would have tripped the guard (M9 review). Re-measured on the M9
+    build with the review fixes: 588155 bytes raw, 173820 gzip (the fixes
+    added about 1.6 KB, mostly copy). New budget, by the conf's rule of
+    measured + 10% rounded up: 646971 raw, 191202 gzip. This is growth being
+    recorded, not a claim that NFR-16 is met (see 101); the first chunk is
+    still the place to look when it is next raised.
