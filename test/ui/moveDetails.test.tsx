@@ -20,16 +20,19 @@ import { flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 
 let written: string[] = [], clipboardFails = false;
-beforeEach(() => {
-  written = []; clipboardFails = false;
+beforeEach(() => { written = []; clipboardFails = false; });
+// user-event installs its own clipboard when it is set up, so the stub goes in after that.
+function setup() {
+  const user = userEvent.setup();
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s: string) => { if (clipboardFails) throw new Error('denied'); written.push(s); } } });
-});
+  return user;
+}
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const MAINNET_LIKE = { ...TESTNET, bridge: { ...SEPOLIA, explorerUrl: 'https://etherscan.io', explorerName: 'Etherscan' } };
 
 async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in') {
-  const m = mountApp({ net }); await settle(m); const user = userEvent.setup();
+  const m = mountApp({ net }); await settle(m); const user = setup();
   vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(TOKEN);
   const quote = await EvmBridge.prototype.quote({} as never, ETH, ETH, 1n);
   vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, token: TOKEN });
@@ -104,8 +107,8 @@ test('a copy that the browser refuses says so and asks for a manual copy', async
 });
 
 test('AddressLine alone: no clipboard in the browser is a refused copy, and a non-Ethereum address is never linked', async () => {
+  const user = setup();
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
-  const user = userEvent.setup();
   render(<AddressLine address={ALICE} explorer={{ url: 'https://etherscan.io', name: 'Etherscan' }} />);
   expect(screen.queryByRole('link')).toBeNull();
   await user.click(screen.getByRole('button', { name: t('move.copyAddress', { address: ALICE }) }));
@@ -121,8 +124,9 @@ test('the progress view of a move has a Copy button for the recipient and its so
   const progress = (await screen.findAllByRole('status')).find((n) => n.className === 'move-progress')!;
   expect(within(progress).getByRole('button', { name: t('move.copyAddress', { address: ALICE }) })).toBeTruthy();
   expect(m.services().move).not.toBeNull();
-  const tx = within(progress).queryByRole('link', { name: t('move.viewSource') });
-  if (tx) expect(tx.getAttribute('href')).toMatch(/^https:\/\/etherscan\.io\/tx\/0x/);
+  const tx = within(progress).getByRole('link', { name: t('move.viewSource') });
+  expect(tx.getAttribute('href')).toMatch(/^https:\/\/etherscan\.io\/tx\/0x[0-9a-f]{64}$/);
+  expect(tx.getAttribute('rel')).toBe('noopener noreferrer');
 });
 
 test('explorer URLs: address and transaction paths from the config, only for well-formed hex', () => {
@@ -136,9 +140,7 @@ test('explorer URLs: address and transaction paths from the config, only for wel
 });
 
 test('the explorer name is required config for a network with a bridge', () => {
-  expect(validateConfig(TESTNET).ok).toBe(true);
-  const bad = validateConfig({ ...TESTNET, bridge: { ...SEPOLIA, explorerName: ' ' } });
-  expect(bad.ok).toBe(false);
-  expect(bad.problems).toContain('bridge.explorerName invalid');
+  expect(validateConfig(TESTNET)).toEqual([]);
+  expect(validateConfig({ ...TESTNET, bridge: { ...SEPOLIA, explorerName: ' ' } })).toContain('bridge.explorerName invalid');
   expect(SEPOLIA.explorerName).toBe('Sepolia Etherscan');
 });

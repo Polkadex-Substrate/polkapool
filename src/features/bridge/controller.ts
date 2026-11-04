@@ -30,6 +30,8 @@ export interface MoveReview {
   form: MoveForm; route: Route; sender: string; recipient: string; amount: bigint; received: bigint;
   tokenFee: bigint; networkFee: bigint; deliveryFee: bigint; callHex: string; plan: MovePlan | null;
   evm: EvmQuote | null; created: number;
+  /** The Ethereum token contract of this move (NFR-12: shown in the review details). */
+  token: string;
   /** What was typed, in sending units; differs from `amount` when an outbound amount was rounded down (FR-B10). */
   typed: bigint;
   /** The issuer block list answer for the Ethereum address of this move; a listed address never reaches a review. */
@@ -416,6 +418,7 @@ export class MoveController {
       throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbol}` });
     }
     let blockList: MoveReview['blockList'];
+    let outToken: string | undefined;
     let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
     if (form.direction === 'in') {
       const receiving = await d.session.balances(recipient);
@@ -432,7 +435,7 @@ export class MoveController {
       if (evm.balance < budget.token || evm.nativeBalance < budget.native) throw new Error('move.balance');
       callHex = (evm.approval ?? evm.send).data;
     } else {
-      const token = await d.evm.checkRoute(route);
+      const token = outToken = await d.evm.checkRoute(route);
       // A listed bridge contract could never pay out; a listed recipient could never receive.
       await this.listed(form.asset, token, route.contract, 'move.contractListed');
       blockList = await this.listed(form.asset, token, recipient, 'move.recipientListed');
@@ -447,7 +450,7 @@ export class MoveController {
       if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < budget.native
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
-    return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(),
+    return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(), token: evm ? evm.token : outToken!,
       timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap, pasted: typed };
   }
   /**
@@ -500,7 +503,7 @@ export class MoveController {
     // PDEX: the amount sold, the delivery fee and the buffered network fee, keeping the wallet minimum.
     if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < bridgeBudget(parsed.value, 0n, deliveryFee, networkFee, true).native) throw new Error('move.balance');
     return { form, route, sender: account.address, recipient, amount: amounts.send, received: amounts.arrives, tokenFee, networkFee, deliveryFee, callHex, plan, evm: null,
-      created: d.now(), timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
+      created: d.now(), token, timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
       sell: { amountIn: parsed.value, quoteOut, minOut: amounts.minOut, leftover: amounts.leftover, impactBps, protectionBps: bps, swap }, pasted };
   }
   async review(): Promise<void> {

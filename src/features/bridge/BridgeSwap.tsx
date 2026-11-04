@@ -11,6 +11,7 @@ import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
 import type { MoveController, MoveReview } from './controller.ts';
 import { MoveProgress } from './MoveRecords.tsx';
+import { AddressLine } from './AddressLine.tsx';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
 import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
@@ -204,6 +205,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
   const symbol = symbolOf(svc.net, r.form.asset), fmt = (v: bigint) => `${toDecimalString(v, decimals)} ${symbol}`;
   const native = (v: bigint) => `${toDecimalString(v, incoming ? 18 : 12)} ${incoming ? 'ETH' : 'PDEX'}`;
   const sale = r.sell, chain = svc.net.bridge!.chainName;
+  const explorer = { url: svc.net.bridge!.explorerUrl, name: svc.net.bridge!.explorerName };
   const arrives = `${toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals)} ${symbol}`;
   return <div className="sheet-backdrop"><div className="sheet" role="dialog" aria-modal="true" aria-labelledby="move-review-title" ref={box}>
     <div className="sheet-head"><h2 id="move-review-title" ref={heading} tabIndex={-1}>{t(sale ? 'move.sell.reviewTitle' : r.evm?.approval ? 'move.approvalTitle' : 'move.reviewTitle')}</h2><button className="btn btn-ghost" onClick={close}>{t('wallet.close')}</button></div>
@@ -223,7 +225,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('move.deliveryFee')}</dt><dd>{native(r.deliveryFee)}</dd></div>
       <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
       {!sale && <div><dt>{t('move.receiveAmount')}</dt><dd>{arrives}</dd></div>}
-      <div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
+      <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={explorer} /></dd></div>
       {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>
         : <div><dt>{t('move.recipientKind')}</dt><dd>{t('move.recipientConnected')}</dd></div>}
       <div><dt>{t('move.blockListLabel')}</dt><dd>{t(r.blockList === 'clear' ? 'move.blockList.clear' : 'move.blockList.notChecked')}</dd></div>
@@ -235,8 +237,10 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
     <p className="note">{t(sale ? 'move.sell.note' : r.evm?.approval ? 'move.approvalNote' : 'move.reviewNote')}</p>
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}
     <details><summary>{t('move.details')}</summary><dl className="kv">
-      <div><dt>{t('move.contract')}</dt><dd className="move-address">{r.route.contract}</dd></div>
-      <div><dt>{t('move.sourceWallet')}</dt><dd className="move-address">{r.sender}</dd></div>
+      <div><dt>{t('move.contract')}</dt><dd><AddressLine address={r.route.contract} explorer={explorer} /></dd></div>
+      <div><dt>{t('move.detailsToken')}</dt><dd><AddressLine address={r.token} explorer={explorer} /></dd></div>
+      <div><dt>{t('move.detailsHost')}</dt><dd><AddressLine address={svc.net.bridge!.host} explorer={explorer} /></dd></div>
+      <div><dt>{t('move.sourceWallet')}</dt><dd><AddressLine address={r.sender} explorer={explorer} /></dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
     {s.error && <p role="alert">{tKey(s.error, { chain, ...s.errorVars })}</p>}
     <button className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : sale ? 'move.sell.confirm' : r.evm?.approval ? 'move.approve' : 'move.confirm')}</button>

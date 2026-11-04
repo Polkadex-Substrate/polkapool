@@ -90,6 +90,7 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     for (const p of capProblems(b.advisoryCaps)) out.push(`bridge.${p} must be null or a positive amount`);
     if (!c.isTestnet || b.chainId !== 11155111) out.push('only Sepolia testnet routes are configured');
     if (!b.chainName.trim() || b.chainName.length > 40) out.push('bridge.chainName invalid');
+    if (!b.explorerName.trim() || b.explorerName.length > 40) out.push('bridge.explorerName invalid');
     try { if (new URL(b.explorerUrl).protocol !== 'https:') out.push('bridge.explorerUrl must be https://'); } catch { out.push('bridge.explorerUrl is not a URL'); }
   } else if (c.features.moveIn || c.features.moveOut) out.push('bridge configuration missing');
   // Spike S7 has not passed (src/wallets/walletconnect.ts): no build may turn WalletConnect on.

@@ -10,6 +10,8 @@ import { symbolOf } from '../swap/format.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import type { MoveController, MoveRecord } from './controller.ts';
 import { moveExpired } from './shared.ts';
+import { AddressLine } from './AddressLine.tsx';
+import { explorerTxUrl } from './explorer.ts';
 
 export function MoveHistory({ svc, c }: { svc: AppServicesValue; c: MoveController }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
@@ -25,6 +27,7 @@ export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: Mov
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   const [hash, setHash] = useState('');
   if (!r) return null;
+  const sourceUrl = r.hash && r.form.direction === 'in' && svc.net.bridge ? explorerTxUrl({ explorerUrl: svc.net.bridge.explorerUrl }, r.hash) : null;
   const windowSeconds = svc.net.bridge?.timeoutSeconds ?? 0;
   const expired = windowSeconds > 0 && moveExpired(r, svc.factories.now(), windowSeconds);
   return <div className="move-progress" role="status" aria-live="polite">
@@ -35,11 +38,11 @@ export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: Mov
     {r.state === 'delivery' && (expired
       ? <><p className="issue issue-block">{t('move.expired', { hours: String(windowSeconds / 3600) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
       : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
-    <dl className="kv"><div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
+    <dl className="kv"><div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
       <div><dt>{t('move.reference')}</dt><dd className="move-address">{r.hash ?? t('value.unknown')}</dd></div>
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd className="move-address">{r.commitment}</dd></div>}
     </dl>
-    {r.hash && r.form.direction === 'in' && <a href={`https://sepolia.etherscan.io/tx/${r.hash}`} target="_blank" rel="noreferrer">{t('move.viewSource')}</a>}
+    {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('move.viewSource')}</a>}
     {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, r.id)}>{t('move.recover')}</button></div>}
     <button className="btn btn-secondary" onClick={() => void c.poll(r.id)}>{t('move.recheck')}</button>
   </div>;

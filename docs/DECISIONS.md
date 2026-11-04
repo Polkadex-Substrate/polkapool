@@ -895,4 +895,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     import in fixtures and in a copy of the real build. First load fell from
     588155 to 540152 bytes (173820 to 160932 gzip); the budget in
     `bundle-budget.conf` is re-set to measured + 10%: 594168 raw, 177026 gzip.
+118. **Contract addresses, explorer links and Copy in the move review
+    (NFR-12, gap audit).** The review's Details already held the token
+    contract and the sending wallet but not the Ethereum token or the network
+    host, had no links and no way to copy. Now Details lists the token
+    gateway contract, the Ethereum token contract (`MoveReview.token`, set for
+    a move in, a move out and the one-approval sell), the network host and
+    the sending wallet, each with a link to the block explorer. The explorer
+    comes from the network's bridge config (`explorerUrl`, and the new
+    `explorerName`: Sepolia Etherscan today, Etherscan for a mainnet config;
+    `validateConfig` requires the name), through `features/bridge/explorer.ts`,
+    which links only a well-formed address or hash; the transfer link in the
+    progress view used a hard-coded Sepolia address before and now uses the
+    same helper. Every address the review and the progress view show (also
+    the recipient) has a Copy button: visible text "Copy", accessible name
+    "Copy address 0x...", so the name contains the visible text and says which
+    address it copies. The result ("Copied." or the manual-copy message) is a
+    separate status line, not a change of the button's text, which would break
+    that rule. External links carry `rel="noopener noreferrer"`. The three
+    copy-and-link strings live in the `m10-polish` block of the copy file.
 
