@@ -1,0 +1,219 @@
+// @vitest-environment happy-dom
+// A rehearsal of e2e/flows.spec.ts without a browser: the REAL app (routes,
+// controllers, chain session, @polkadot/api) mounted in happy-dom, connected
+// to the stateful fake node, with the e2e wallet injected exactly as the
+// Playwright init script injects it. The same accessible names and the same
+// expectations as the spec, so a renamed button, a flow that stops halfway or
+// a figure that no longer matches the chain fails here, in the normal test run,
+// and not only on the first browser run. What it cannot show: layout, axe,
+// real focus and real browser event timing (the spec covers those).
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { appRoutes } from '../../src/App.tsx';
+import { TESTNET } from '../../src/config/networks.ts';
+import { COPY, t } from '../../src/copy/en.ts';
+import { maxSold, minReceived } from '../../src/core/amm/protection.ts';
+import { amountText, shortAddress } from '../../src/features/swap/format.ts';
+import { sharesOf } from '../../src/features/pool/view.ts';
+import { browserFactories } from '../../src/ui/factories.ts';
+import { generateKeyPair } from '../../scripts/release/lib/status.ts';
+import { loadFixture } from '../../e2e/support/fakeChain.ts';
+import * as ref from '../../e2e/support/amm.ts';
+import { defaultSeed, ED, FakeNode, FEE, PDEX_UNIT, type Included } from '../../e2e/support/fakeNode.ts';
+import { statusResponse } from '../../e2e/support/status.ts';
+import { fieldText, units } from '../../e2e/support/text.ts';
+import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from '../../e2e/support/wallet.ts';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const FIX = loadFixture(REPO);
+const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
+const NET = { ...TESTNET, status: { ...TESTNET.status, publicKeys: pairs.map((p) => p.publicKey) as unknown as readonly [`0x${string}`, `0x${string}`, `0x${string}`] } };
+const pdex = (v: bigint, round: 'down' | 'up' = 'down') => amountText(NET, v, 'PDEX', round);
+const usdt = (v: bigint, round: 'down' | 'up' = 'down') => amountText(NET, v, 'USDT', round);
+const must = <T,>(r: ref.Res<T>): T => { if (!r.ok) throw new Error(r.e); return r.v; };
+const T = { timeout: 15_000 };
+
+let node: FakeNode;
+let wallet: E2eWallet;
+class NodeSocket {
+  onopen: (() => void) | null = null;
+  onclose: ((event: { code: number; reason: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  readyState = 0;
+  private served = node.connect((m) => setTimeout(() => { if (this.readyState === 1) this.onmessage?.({ data: m }); }, 0));
+  constructor() { queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
+  close() { this.readyState = 3; this.served.close(); queueMicrotask(() => this.onclose?.({ code: 1000, reason: '' })); }
+  send(body: string) { this.served.message(body); }
+}
+
+beforeAll(async () => {
+  vi.stubEnv('DEV', false); // the production status rule, as in the built app
+  vi.stubGlobal('WebSocket', NodeSocket);
+  wallet = await e2eWallet(FIX);
+  node = new FakeNode(FIX, { seed: defaultSeed(wallet.publicKey), blockTimeMs: 500, inclusionDelayMs: 30, finalityDelayMs: 30 });
+  (window as unknown as Record<string, unknown>)[SIGN_BRIDGE] = async (p: never) => wallet.signPayload(p);
+  injectWallet({ address: wallet.address, name: E2E_ACCOUNT_NAME, bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
+}, 60_000);
+afterAll(() => { cleanup(); node?.stop(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+const last = (): Included => node.included.at(-1)!;
+const data = (inc: Included, method: string) => inc.events.find((e) => e.method === method)!.data;
+const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+const valueOf = async (name: string, want: string) => waitFor(() => expect(box(name).value).toBe(want), T);
+async function enabled(name: string, scope: HTMLElement = document.body): Promise<HTMLElement> {
+  let b!: HTMLElement;
+  await waitFor(() => { b = within(scope).getByRole('button', { name }); expect((b as HTMLButtonElement).disabled).toBe(false); }, T);
+  return b;
+}
+
+test('the flows of the e2e spec, step by step, on the real app and the fake node', async () => {
+  const errors = vi.spyOn(console, 'error');
+  const user = userEvent.setup();
+  const f = browserFactories();
+  const signedAtS = Math.floor(Date.now() / 1000); // one signed file for the run, as the e2e status host serves it
+  const routes = appRoutes({
+    net: NET, build: { version: 'e2e', commit: 'rehearsal', network: NET.id }, pathGateway: false, configOk: true,
+    factories: { ...f, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAtS) as { text: string }).text) },
+  });
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
+  const nav = () => screen.getByRole('navigation', { name: COPY['nav.main'] });
+
+  // connect
+  await screen.findByRole('link', { name: t('network.connection.details', { network: NET.label, status: COPY['network.connection.connected'] }) }, T);
+  await user.click(await enabled(COPY['wallet.connectWallet'], screen.getByRole('banner')));
+  await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }, T));
+  await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, T);
+  let a = node.account(wallet.publicKey);
+  await screen.findByText(t('swap.balance', { amount: pdex(a.free) }), {}, T);
+  await screen.findByText(t('swap.balance', { amount: usdt(a.usdt) }), {}, T);
+
+  // swap exact in
+  let [rP, rU] = node.reserves()!;
+  const out = must(ref.amountOut(10n * PDEX_UNIT, rP, rU));
+  await user.type(box(`${COPY['swap.pay']} PDEX`), '10');
+  await valueOf(`${COPY['swap.receive']} tUSDT`, fieldText(out, 6, 'down'));
+  await user.click(await enabled(COPY['swap.review']));
+  let dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  within(dialog).getByText(usdt(minReceived(out, 50)), { exact: true });
+  await user.click(await enabled(COPY['swap.confirm'], dialog));
+  await screen.findByText(COPY['tx.done'], { exact: true }, T);
+  expect(last()).toMatchObject({ call: 'assetConversion.swapExactTokensForTokens', ok: true, args: { amountIn: 10n * PDEX_UNIT, amountOutMin: minReceived(out, 50) } });
+  screen.getByText(t('swap.result.received', { amount: usdt(out) }), { exact: true });
+  screen.getByText(t('swap.result.paid', { amount: pdex(10n * PDEX_UNIT, 'up') }), { exact: true });
+  await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
+  const afterIn = node.account(wallet.publicKey);
+  expect(afterIn).toMatchObject({ free: a.free - 10n * PDEX_UNIT - FEE, usdt: a.usdt + out });
+  await screen.findByText(t('swap.balance', { amount: pdex(afterIn.free) }), {}, T);
+
+  // Activity lists it with the amounts from the event
+  await user.click(within(nav()).getByRole('link', { name: COPY['nav.activity'] }));
+  const item = (await screen.findByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }), {}, T)).closest('li')!;
+  await within(item).findByText(t('activity.actual', { paid: pdex(10n * PDEX_UNIT, 'up'), received: usdt(out) }), { exact: true }, T);
+  within(item).getByText(COPY['tx.done'], { exact: true });
+
+  // swap exact out, tUSDT to 4 PDEX
+  await user.click(within(nav()).getByRole('link', { name: COPY['nav.swap'] }));
+  await user.click(await screen.findByRole('button', { name: COPY['swap.flip'] }, T));
+  a = node.account(wallet.publicKey);
+  [rP, rU] = node.reserves()!;
+  const inNeeded = must(ref.amountIn(4n * PDEX_UNIT, rU, rP));
+  await user.type(box(`${COPY['swap.receive']} PDEX`), '4');
+  await valueOf(`${COPY['swap.pay']} tUSDT`, fieldText(inNeeded, 6, 'up'));
+  await user.click(await enabled(COPY['swap.review']));
+  dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  within(dialog).getByText(usdt(maxSold(inNeeded, 50), 'up'), { exact: true });
+  await user.click(await enabled(COPY['swap.confirm'], dialog));
+  await screen.findByText(COPY['tx.done'], { exact: true }, T);
+  expect(last()).toMatchObject({ call: 'assetConversion.swapTokensForExactTokens', ok: true, args: { path: ['USDT', 'PDEX'], amountOut: 4n * PDEX_UNIT, amountInMax: maxSold(inNeeded, 50) } });
+  screen.getByText(t('swap.result.paid', { amount: usdt(inNeeded, 'up') }), { exact: true });
+  await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
+  expect(node.account(wallet.publicKey)).toMatchObject({ free: a.free + 4n * PDEX_UNIT - FEE, usdt: a.usdt - inNeeded });
+
+  // price protection (flip back to PDEX first)
+  await user.click(screen.getByRole('button', { name: COPY['swap.flip'] }));
+  a = node.account(wallet.publicKey);
+  await user.type(box(`${COPY['swap.pay']} PDEX`), '10');
+  await waitFor(() => expect(box(`${COPY['swap.receive']} tUSDT`).value).not.toBe(''), T);
+  await user.click(await enabled(COPY['swap.review']));
+  dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  node.armFrontRun('PDEX', 50_000n * PDEX_UNIT);
+  await user.click(await enabled(COPY['swap.confirm'], dialog));
+  await screen.findByText(COPY['err.priceMoved.main'], { exact: true }, T);
+  screen.getByText(`${COPY['err.priceMoved.second'].split('{fee}')[0]}${pdex(FEE, 'up')}.`, { exact: false });
+  expect(last()).toMatchObject({ ok: false, error: 'assetConversion.ProvidedMinimumNotSufficientForSwap' });
+  expect(node.account(wallet.publicKey)).toEqual({ ...a, free: a.free - FEE, nonce: a.nonce + 1 });
+  await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
+  await screen.findByText(t('swap.balance', { amount: pdex(a.free - FEE) }), {}, T);
+
+  // pool: add
+  await user.click(within(nav()).getByRole('link', { name: COPY['nav.pool'] }));
+  const position = await screen.findByRole('region', { name: COPY['pool.position.title'] }, T);
+  a = node.account(wallet.publicKey);
+  await within(position).findByText(sharesOf(a.lp), { exact: true }, T);
+  [rP, rU] = node.reserves()!;
+  const supply = node.lpSupply();
+  const pdexIn = PDEX_UNIT / 10n;
+  const linked = must(ref.quote(pdexIn, rP, rU));
+  await user.type(box(`${COPY['pool.add.label']} PDEX`), '0.1');
+  await valueOf(`${COPY['pool.add.label']} tUSDT`, fieldText(linked, 6, 'up'));
+  await user.click(await enabled(COPY['pool.cta.reviewAdd']));
+  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.addTitle'] }, T);
+  await user.click(await enabled(COPY['pool.confirmAdd'], dialog));
+  await screen.findByText(COPY['tx.done'], { exact: true }, T);
+  const added = last();
+  expect(added).toMatchObject({ call: 'assetConversion.addLiquidity', ok: true, args: { amount1Desired: pdexIn, amount2Desired: linked } });
+  const exp = must(ref.addLiquidity({ desired1: pdexIn, desired2: linked, min1: added.args.amount1Min as bigint, min2: added.args.amount2Min as bigint, reserve1: rP, reserve2: rU, supply, minBalance1: ED, minBalance2: 1n }));
+  expect(data(added, 'LiquidityAdded')).toMatchObject({ lpTokenMinted: exp.minted });
+  screen.getByText(t('pool.result.sharesReceived', { shares: sharesOf(exp.minted) }), { exact: true });
+  await user.click(screen.getByRole('button', { name: COPY['pool.again'] }));
+  await within(screen.getByRole('region', { name: COPY['pool.position.title'] })).findByText(sharesOf(a.lp + exp.minted), { exact: true }, T);
+
+  // pool: remove half
+  a = node.account(wallet.publicKey);
+  await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
+  await user.click(await screen.findByRole('radio', { name: t('pool.remove.percentOf', { x: '50' }) }, T));
+  await user.click(await enabled(COPY['pool.cta.reviewRemove']));
+  dialog = await screen.findByRole('dialog', { name: COPY['pool.review.removeTitle'] }, T);
+  await user.click(await enabled(COPY['pool.confirmRemove'], dialog));
+  await screen.findByText(COPY['tx.done'], { exact: true }, T);
+  expect(last()).toMatchObject({ call: 'assetConversion.removeLiquidity', ok: true, args: { lpTokenBurn: a.lp / 2n } });
+  screen.getByText(t('pool.result.sharesReturned', { shares: sharesOf(a.lp / 2n) }), { exact: true });
+  await user.click(screen.getByRole('button', { name: COPY['pool.again'] }));
+  await within(screen.getByRole('region', { name: COPY['pool.position.title'] })).findByText(sharesOf(a.lp - a.lp / 2n), { exact: true }, T);
+
+  // keep-alive Max, last: it spends almost all the PDEX
+  await user.click(within(nav()).getByRole('link', { name: COPY['nav.swap'] }));
+  a = node.account(wallet.publicKey);
+  await user.click(await enabled(COPY['swap.max']));
+  await waitFor(() => expect(box(`${COPY['swap.pay']} PDEX`).value).not.toBe(''), T);
+  const max = units(box(`${COPY['swap.pay']} PDEX`).value, 12);
+  expect(a.free - max - FEE).toBeGreaterThanOrEqual(ED);
+  expect(max).toBeGreaterThan(a.free - ED - 2n * FEE);
+  await user.click(await enabled(COPY['swap.review']));
+  dialog = await screen.findByRole('dialog', { name: COPY['swap.reviewTitle'] }, T);
+  await user.click(await enabled(COPY['swap.confirm'], dialog));
+  await screen.findByText(COPY['tx.done'], { exact: true }, T);
+  expect(last()).toMatchObject({ ok: true, args: { amountIn: max, keepAlive: true } });
+  expect(node.account(wallet.publicKey).free).toBe(a.free - max - FEE);
+  await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
+
+  expect(node.unknownCalls).toEqual([]);
+  expect(wallet.signed).toHaveLength(6);
+  // The browser run fails on any console error (start-up spec); the same calls log none here.
+  expect(errors.mock.calls.map((c) => c.map(String).join(' '))).toEqual([]);
+  await act(async () => { cleanup(); });
+}, 120_000);
+
+test('the field helpers read back what they write', () => {
+  expect(units('998.979999', 12)).toBe(998_979_999_000_000n);
+  expect(units('4', 12)).toBe(4n * PDEX_UNIT);
+  expect(() => units('1,5', 6)).toThrow(/not an amount/);
+  expect(() => units('0.1234567', 6)).toThrow(/at most 6 decimals/);
+  expect(fieldText(1_234_567_891n, 6, 'down')).toBe('1234.567891');
+  expect(fieldText(1_234_567_891_234n, 12, 'up')).toBe('1.234568');
+});
