@@ -39,7 +39,8 @@ describe('M8 documents', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
     expect(nums).toEqual(nums.map((_, i) => 97 + i));
-    expect(nums.at(-1)).toBe(120);
+    // A floor, not a pin: a new decision must not break the check (M10 review L4).
+    expect(nums.at(-1)).toBeGreaterThanOrEqual(120);
   });
   test('the .gitignore keeps the pack output, e2e output and reports out of the repository', () => {
     const g = read('.gitignore');
