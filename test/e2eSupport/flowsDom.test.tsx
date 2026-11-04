@@ -119,6 +119,10 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const item = (await screen.findByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }), {}, T)).closest('li')!;
   await within(item).findByText(t('activity.actual', { paid: pdex(10n * PDEX_UNIT, 'up'), received: usdt(out) }), { exact: true }, T);
   within(item).getByText(COPY['tx.done'], { exact: true });
+  // the Move chunk landed on Activity: the move history region, no loading or failure line (review H1)
+  await screen.findByRole('region', { name: COPY['move.historyTitle'] }, T);
+  expect(screen.queryByText(COPY['activity.movesLoading'])).toBeNull();
+  expect(screen.queryByText(COPY['activity.movesLoadFailed'])).toBeNull();
 
   // swap exact out, tUSDT to 4 PDEX
   await user.click(within(nav()).getByRole('link', { name: COPY['nav.swap'] }));

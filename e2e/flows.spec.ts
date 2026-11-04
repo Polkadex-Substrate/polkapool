@@ -87,6 +87,10 @@ test.describe('swap', () => {
     // Activity starts the lazy Move chunk and controller (swap-first-load guard); wait for them to
     // settle so an error they raise, or a chain call the fake does not know, fails this test.
     await page.waitForLoadState('networkidle');
+    // The chunk landed: the move history region is there and neither the loading nor the failure line is (review H1).
+    await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
+    await expect(page.getByText(COPY['activity.movesLoading'])).toHaveCount(0);
+    await expect(page.getByText(COPY['activity.movesLoadFailed'])).toHaveCount(0);
     expect(watch.pageErrors).toEqual([]);
     expect(watch.consoleErrors).toEqual([]);
     expect(node.unknownCalls).toEqual([]);

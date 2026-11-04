@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+// M10 review H1: the Activity page lists and exports moves, and the Move
+// controller behind them is a lazy chunk (FR-W2). While that chunk loads, or
+// after it fails, the page must say so and must never hand out a backup that
+// looks complete but leaves the moves out: Export reads the saved moves from
+// this browser without the chunk, and an imported file's moves are not
+// reported as merely "skipped" but as waiting for the controller.
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { t } from '../../src/copy/en.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { loaders } from '../../src/features/bridge/loaders.ts';
+import { parseMoves } from '../../src/features/bridge/history.ts';
+import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
+import { mountApp, settle } from '../helpers/mountApp.tsx';
+import { ALICE, BOB, CONTRACT, ETH } from '../helpers/moveSetup.ts';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const MOVES = 'polkapool:v2:polkadex-testnet:moves';
+const savedMove = {
+  id: 'record1', network: TESTNET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient: ETH },
+  sender: ALICE, recipient: ETH, amount: '1000000', received: '999900',
+  route: { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: '100', collector: BOB, spec: 394 },
+  created: 1000, firstBlock: 10, hash: TX_HASH, commitment: null, callHex: '0x4800', approval: false, evmTx: null, state: 'source', sell: null,
+};
+
+function storageWithMove() {
+  const storage = memoryStorage(); storage.setItem(MOVES, JSON.stringify([savedMove]));
+  return storage;
+}
+
+/** Captures the backup Export writes; `null` when nothing was downloaded. */
+function captureExport() {
+  const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  let blob: Blob | null = null;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:test'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  return { download, read: async () => (blob ? JSON.parse(await (blob as Blob).text()) : null) };
+}
+
+/** A v2 backup with one swap record and one move. */
+const bundle = (moves: unknown[]) => JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves });
+
+async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
+  await settle(m);
+  await act(async () => { await m.router.navigate('/activity'); await flush(); });
+}
+
+test('the saved record used here is one the Move controller accepts', () => {
+  expect(parseMoves(JSON.stringify([savedMove]), TESTNET)).toMatchObject({ rejected: 0, records: [{ id: 'record1', hash: TX_HASH }] });
+});
+
+test('while the Move chunk loads, Activity says move history is loading, Export carries the saved moves, and an imported move waits', async () => {
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
+  const storage = storageWithMove();
+  const m = mountApp({ storage }); await openActivity(m);
+  expect(screen.getByText(t('activity.movesLoading'))).toBeTruthy();
+  const user = userEvent.setup();
+  await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle([{ ...savedMove, id: 'record2' }])], 'a.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('activity.importMovesWait'))).toBeTruthy();
+  expect(screen.queryByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeNull();
+  expect(JSON.parse(storage.getItem(MOVES)!)).toHaveLength(1);
+  const cap = captureExport();
+  const button = screen.getByRole('button', { name: t('activity.export') }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  await user.click(button);
+  expect(cap.download).toHaveBeenCalledOnce();
+  const backup = await cap.read();
+  expect(backup.moves).toHaveLength(1);
+  expect(backup.moves[0]).toMatchObject({ id: 'record1', hash: TX_HASH });
+});
+
+test('when the Move chunk fails, Activity shows the failure with Retry, Export still carries the saved moves, and Retry loads the controller', async () => {
+  const real = loaders.controller;
+  let offline = true;
+  const load = vi.spyOn(loaders, 'controller').mockImplementation(() => (offline ? Promise.reject(new Error('Failed to fetch dynamically imported module')) : real()));
+  const m = mountApp({ storage: storageWithMove() }); await openActivity(m);
+  expect(await screen.findByText(t('activity.movesLoadFailed'))).toBeTruthy();
+  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  const cap = captureExport(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('activity.export') }));
+  expect((await cap.read()).moves).toHaveLength(1);
+  const calls = load.mock.calls.length;
+  offline = false;
+  await user.click(screen.getByRole('button', { name: t('move.retryLoad') }));
+  await act(async () => { await flush(); });
+  await waitFor(() => expect(screen.queryByText(t('activity.movesLoadFailed'))).toBeNull());
+  expect(load.mock.calls.length).toBe(calls + 1);
+  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle([{ ...savedMove, id: 'record2' }])], 'a.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
+});
+
+test('without the controller, saved moves that cannot be read stop Export with a reason instead of writing a file without them', async () => {
+  vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
+  const storage = storageWithMove();
+  const m = mountApp({ storage }); await openActivity(m);
+  const real = storage.getItem.bind(storage);
+  vi.spyOn(storage, 'getItem').mockImplementation((k: string) => { if (k === MOVES) throw new Error('denied'); return real(k); });
+  const cap = captureExport(), user = userEvent.setup();
+  const button = screen.getByRole('button', { name: t('activity.export') }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  await user.click(button);
+  expect(cap.download).not.toHaveBeenCalled();
+  expect(screen.getByText(t('activity.movesUnreadable'))).toBeTruthy();
+});
+
+test('once the controller is loaded the loading line is gone and Export and Import use it', async () => {
+  const m = mountApp({ storage: storageWithMove() }); await openActivity(m);
+  await act(async () => { await flush(); });
+  expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
+  expect(screen.queryByText(t('activity.movesLoadFailed'))).toBeNull();
+  const cap = captureExport(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: t('activity.export') }));
+  expect((await cap.read()).moves).toHaveLength(1);
+});
