@@ -151,16 +151,17 @@ describe('actions-pinned guard', () => {
     const r = guard(WORKFLOW);
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:6: actions\/checkout@v4 is not pinned by commit SHA/);
-    expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:10: actions\/setup-node@v4 is not pinned/);
+    expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:9: actions\/setup-node@v4 is not pinned/);
     expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:12: owner\/tool\/sub\/dir@v1\.2\.3 is not pinned/);
-    expect(r.out).toMatch(/OK   actions-pinned: 3 unpinned reference\(s\), warning only; run scripts\/release\/pin-actions\.sh/);
+    expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:14: docker:\/\/alpine:3\.20 is not pinned by commit SHA/);
+    expect(r.out).toMatch(/OK   actions-pinned: 4 unpinned reference\(s\), warning only; run scripts\/release\/pin-actions\.sh/);
   });
 
   test('fail mode: the same workflow FAILS the guard with the same messages', () => {
     const r = guard(WORKFLOW, { ACTIONS_PINNED_MODE: 'fail' });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL actions-pinned: \.github\/workflows\/ci\.yml:6: actions\/checkout@v4 is not pinned by commit SHA/);
-    expect(r.out).toMatch(/FAIL actions-pinned: 3 problem\(s\)/);
+    expect(r.out).toMatch(/FAIL actions-pinned: 4 problem\(s\)/);
   });
 
   test('passes in both modes when every uses: is a commit SHA, local, or a docker digest', () => {
