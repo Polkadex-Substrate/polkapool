@@ -43,7 +43,8 @@ describe('mainnet fails closed while values are null', () => {
     expect(MAINNET.rpc.endpoints).toEqual(['wss://rpc.polkadex.ee']);
   });
   test('mainnet stays off; testnet moves and staged routes have separate approvals', () => {
-    expect(Object.entries(MAINNET_FLAGS).filter(([, v]) => v === true).map(([k]) => k)).toEqual(['sellAsOneApproval']);
+    // The one-approval sell rests on the release 394 fee interface; no network turns it on by default (M9 review M1).
+    expect(Object.entries(MAINNET_FLAGS).filter(([, v]) => v === true).map(([k]) => k)).toEqual([]);
     expect(TESTNET_FLAGS).toMatchObject({ swap: true, pool: true, moveIn: true, moveOut: true, routeBuy: true, routeSell: true, testnetBanner: true, sellAsOneApproval: false });
   });
   test('only the Sepolia host is pinned; token routes are checked against chain registration', () => {

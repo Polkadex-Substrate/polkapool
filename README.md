@@ -46,7 +46,7 @@ and `docs/TESTING-M3.md` for the manual test checklists.
 
 ## Run it
 
-Node 22 (22.6 or newer), npm 10.
+Node 22 (22.6 or newer), npm 10.9 (the npm Node 22 ships; the build refuses another npm line because the SBOM bytes depend on it).
 
 ```
 npm ci --ignore-scripts
@@ -80,7 +80,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run dev` | Vite dev server (testnet swaps work here; see Status above) |
 | `npm run diagnose` | Read-only check of the configured RPC and chain identity |
 | `npm run diagnose:bridge` | Read-only Sepolia route, token mapping, precision and fee checks |
-| `npm run build` | Production build to `dist/` plus `dist/version.json`, `dist/_headers` and `dist/release-manifest.json` |
+| `npm run build` | Production build to `dist/` plus `dist/version.json`, `dist/_headers`, `dist/sbom.cdx.json` and `dist/release-manifest.json` |
 | `npm test` | All unit, adapter and guard self-tests (Vitest) |
 | `npm run test:coverage` | The same, enforcing 100% lines, statements, branches and functions across all application TypeScript, including adapters and UI |
 | `npm run typecheck` | `tsc --noEmit`, strict |
@@ -88,6 +88,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run audit` | Scan installed production and development dependencies; fail on high or critical advisories (requires registry access) |
 | `npm run audit:report` | Same scan, reporting moderate and above |
 | `npm run check` | typecheck, tests with coverage, build, guards |
+| `npm run test:e2e` | Browser tests (Playwright, Chromium): production build, in-memory chain, axe, 320 px, chaos drills. Not part of `check`; CI runs it as its own job. See `docs/QUALITY.md` |
 
 CI runs `npm run audit:report` (report only) and `npm run audit`
 (blocking) after installing the exact lockfile. The
@@ -149,9 +150,11 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `mainnet-nulls` | a mainnet release (`RELEASE_NETWORK=polkadex`) is attempted while a required mainnet value is null |
 | `sdk-confinement` | the Hyperbridge SDK appears outside its future worker file, in `package.json`, or in a built chunk |
 | `csp-present` | the built `index.html` lacks the strict meta CSP or loads an inline or third-party script or stylesheet (a `rel="canonical"` link loads nothing and is allowed) |
+| `release-files` | `dist/_headers`, `release-manifest.json` or the SBOM (`sbom.cdx.json`, hashed in the manifest) is missing, stale or wrong |
 | `no-test-signer` | a test signer marker or a well-known dev key is in `src/` or `dist/` |
 | `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
-| `bundle-budget` | the first load exceeds the budget (the budget is set by spike S1; until then it prints the sizes) |
+| `bundle-budget` | the first load exceeds the budget, raw or gzip (measured + 10%, `scripts/guards/bundle-budget.conf`; how to re-measure is in that file) |
+| `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Warning only until `scripts/release/pin-actions.sh` has been run on a Mac and `ACTIONS_PINNED_MODE` is set to `fail` in `scripts/guards/actions-pinned.conf` |
 
 ## Scripts to run against the testnet (on a machine that can reach it)
 

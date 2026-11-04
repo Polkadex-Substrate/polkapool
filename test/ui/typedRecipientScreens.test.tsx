@@ -1,0 +1,44 @@
+// @vitest-environment happy-dom
+// J2 step 3 on screen: the review says whether the Ethereum address is the
+// connected wallet or a typed one, and a typed one needs the tick.
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { t } from '../../src/copy/en.ts';
+import { flush } from '../helpers/fakeSession.ts';
+import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const OTHER = `0x${'ab'.repeat(20)}`;
+
+async function moveOut(m: ReturnType<typeof mountApp>, user: ReturnType<typeof userEvent.setup>, recipient: string) {
+  await settle(m);
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  if (recipient) await user.type(screen.getByLabelText(t('move.recipient')), recipient);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  return screen.findByRole('dialog');
+}
+
+test('a typed Ethereum address is labelled as typed and the confirm button waits for "this is my address"', async () => {
+  const m = mountApp(), user = userEvent.setup(), dialog = await moveOut(m, user, OTHER);
+  expect(within(dialog).getByText(OTHER)).toBeTruthy(); expect(within(dialog).getByText(t('move.pastedLabel'))).toBeTruthy();
+  expect(within(dialog).queryByText(t('move.recipientConnected'))).toBeNull();
+  const confirm = within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  await user.click(within(dialog).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
+  expect(confirm.disabled).toBe(false);
+  await user.click(confirm); await act(async () => { await flush(); });
+  expect(m.chain.send).toHaveBeenCalledOnce();
+});
+
+test('the connected Ethereum wallet is labelled as such and needs no tick', async () => {
+  const m = mountApp(), user = userEvent.setup(), dialog = await moveOut(m, user, '');
+  expect(within(dialog).getByText(t('move.recipientConnected'))).toBeTruthy();
+  expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  await user.click(within(dialog).getByRole('button', { name: t('move.confirm') })); await act(async () => { await flush(); });
+  expect(m.chain.send).toHaveBeenCalledOnce();
+});

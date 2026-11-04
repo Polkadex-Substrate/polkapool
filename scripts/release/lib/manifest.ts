@@ -25,6 +25,8 @@ export interface ReleaseManifest {
   network: string;
   algorithm: 'sha256';
   filesDigest: string;
+  /** The software bill of materials (PRD NFR-10); its sha256 is also in `files`. */
+  sbom?: { path: string; sha256: string; generator?: string };
   files: ManifestEntry[];
 }
 export interface BuildMeta { name: string; version: string; commit: string; network: string }
@@ -48,7 +50,8 @@ export function digestInput(entries: readonly ManifestEntry[]): string {
   return entries.map((e) => `${e.sha256}  ./${e.path}\n`).join('');
 }
 
-export function buildManifest(files: ReadonlyArray<{ path: string; bytes: Uint8Array }>, meta: BuildMeta): ReleaseManifest {
+/** `sbomGenerator` (for example "npm 10.9") says which tool line wrote the SBOM bytes. */
+export function buildManifest(files: ReadonlyArray<{ path: string; bytes: Uint8Array }>, meta: BuildMeta, sbomPath?: string, sbomGenerator?: string): ReleaseManifest {
   const seen = new Set<string>();
   const entries: ManifestEntry[] = [];
   for (const f of files) {
@@ -60,9 +63,13 @@ export function buildManifest(files: ReadonlyArray<{ path: string; bytes: Uint8A
   }
   if (entries.length === 0) throw new Error('nothing to put in the release manifest');
   entries.sort((a, b) => byteOrder(a.path, b.path));
+  const sbomEntry = sbomPath === undefined ? undefined : entries.find((e) => e.path === sbomPath);
+  if (sbomPath !== undefined && !sbomEntry) throw new Error(`${sbomPath} is not in the release`);
   return {
     v: 1, name: meta.name, version: meta.version, commit: meta.commit, network: meta.network,
-    algorithm: 'sha256', filesDigest: sha256Hex(digestInput(entries)), files: entries,
+    algorithm: 'sha256', filesDigest: sha256Hex(digestInput(entries)),
+    ...(sbomEntry ? { sbom: { path: sbomEntry.path, sha256: sbomEntry.sha256, ...(sbomGenerator ? { generator: sbomGenerator } : {}) } } : {}),
+    files: entries,
   };
 }
 

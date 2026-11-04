@@ -109,5 +109,5 @@ test('a delivery past its window says it expired, links to recovery help, and st
 });
 test('Help answers how to recover an expired transfer', () => {
   render(<HelpPage />);
-  expect(screen.getByText(t('help.q.expired'))).toBeTruthy(); expect(screen.getByText(t('help.expired'))).toBeTruthy();
+  expect(screen.getByText(t('help.q.expired'))).toBeTruthy(); expect(screen.getByText(t('help.expired', { window: t('help.windowNone') }))).toBeTruthy();
 });

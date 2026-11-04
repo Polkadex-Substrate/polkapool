@@ -279,20 +279,100 @@ second status host: a second one would mean a new release with a second
 address in `src/config/networks.ts`, and failing closed is the designed
 behaviour when the one host is down.
 
-## 10. IPFS backup (later)
+## 10. IPFS backup, two pinners (later; DNSLink later still)
 
-Not part of this deploy. The same `dist/` can be packed and pinned so the app
-also lives at a content address:
+Not part of the Cloudflare deploy, and nothing here is needed to release. The
+same `dist/` is packed into one content-addressed archive (CAR) and pinned by
+two independent pinners, so a copy of the app also lives at a content address
+that nobody, including us, can change. A different address means a different
+browser origin: the activity list of the main address does not carry over, and
+the status file is read from the Worker address (section 9).
+
+Offline and deterministic: `ipfs-car` is a pinned dev dependency (see
+`package.json`), installed by `npm ci`; nothing is downloaded at pack time and
+nothing is uploaded by the script.
+
+1. On your Mac, build the release from a clean, committed tree and pack it.
+The build needs Node 22 and npm 10.9 (the npm that ships with Node 22): the
+SBOM in `dist/` is written by `npm sbom`, whose output changes between npm
+releases, and its hash is in the manifest and so in the CID. `npm run build`
+stops with "the SBOM is made with npm 10.9 ..." on any other npm line; if
+`npm --version` does not start with `10.9.`, run `npm install -g npm@10.9`
+and build again. The manifest records the line as `sbom.generator`.
 
 ```
 cd ~/Projects/Polkadex/polkapool
+git status
+node --version
+npm --version
+npm ci --ignore-scripts
 NETWORK=polkadex-testnet bash scripts/release/build.sh
-npx --yes ipfs-car@3.1.0 pack dist --output release.car
+bash scripts/release/ipfs-pack.sh
 ```
 
-The CID it prints goes into the release notes next to `filesDigest`. The
-`_headers` file in `dist/` is harmless there; the meta CSP in `index.html`
-still applies.
+It packs twice and refuses if the two CARs differ, if the CAR's root is not
+the CID the tool printed, or if the CAR does not hold exactly the files in
+`dist/` (dot-files such as `.well-known/` included). It prints `OK   ipfs-pack: root CID bafy...` and writes,
+under `.release/` (not committed):
+
+- `polkapool-<network>-<commit>.car`, the archive to pin;
+- `polkapool-<network>-<commit>.pack.json`, the release record: network,
+  commit, `filesDigest`, `sbomSha256`, `sbomGenerator`, `cid`, `carSha256`,
+  `carBytes`, tool.
+
+The CID is in this record and not in `dist/release-manifest.json` on purpose:
+the CID covers every file in `dist/`, the manifest included, so the manifest
+cannot contain it. Paste the record into the release notes next to the
+Cloudflare version id.
+
+2. A second person checks out the same commit, runs the same three commands
+and compares the CID by phone or chat. It must be identical. If it is not, do
+not pin: compare `dist/release-manifest.json` file by file to find which file
+differs (cross-machine reproducibility has not been proved yet, DECISIONS 27).
+
+3. Pinner 1, your own Kubo (IPFS) node, on the machine that runs it. Copy the
+CAR there, then:
+
+```
+ipfs dag import polkapool-polkadex-testnet-paste-commit-here.car
+ipfs pin ls --type=recursive paste-the-cid-here
+```
+
+`ipfs dag import` pins the CAR's root. The second command must print the CID.
+
+4. Pinner 2, a paid pinning service that is a different company on different
+infrastructure from pinner 1. Either upload the CAR with the service's CAR
+upload (dashboard or its own command line), or add the CID using the service's
+Pinning Service API with the public address of pinner 1 as `origins`. Keep its
+access token out of the repository and out of this shell history.
+
+5. Check retrieval through two independent public gateways, in subdomain form
+(on your Mac; replace the CID; the printed `commit` must match the release
+notes):
+
+```
+curl -fsS https://paste-the-cid-here.ipfs.dweb.link/version.json
+curl -fsS https://paste-the-cid-here.ipfs.w3s.link/version.json
+```
+
+Open one of the two addresses in a browser and read the "Release fingerprint"
+on the Status page: it must equal `filesDigest` in the record. A first
+retrieval can take minutes; a failure that lasts means the pin did not take.
+
+6. Keep the last five CIDs pinned on both pinners; unpin older ones only after
+a newer release has been verified. Rollback of this copy is simply publishing
+the previous CID again; it has no effect on the main address.
+
+DNSLink, later and only after steps 1 to 6 have worked for a real release: a
+DNS `TXT` record `_dnslink.<name> "dnslink=/ipfs/<cid>"` on a gateway
+hostname makes a name follow the newest CID, with the record's TTL (300 s)
+bounding rollback time. It needs its own hostname, because
+`swap-testnet.polkadex.ee` and `swap.polkadex.ee` are Workers Custom Domains
+(section 1) and one name cannot be both. Until the CEO decides, nothing in
+the build assumes DNSLink.
+
+The `_headers` file in `dist/` is harmless on IPFS; the meta CSP in
+`index.html` still applies.
 
 ## 11. Mainnet (later)
 
@@ -316,7 +396,21 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
   which anyone can recompute: in `dist`, list every file except the manifest,
   sort with `LC_ALL=C sort`, run `shasum -a 256` on each, and take the
   `shasum -a 256` of that output.
+- `dist/sbom.cdx.json`: the software bill of materials (CycloneDX 1.5 JSON,
+  from `package-lock.json` through `npm sbom`, made deterministic by
+  `scripts/release/lib/sbom.ts`, and written only by the npm line in
+  `package.json` `engines.npm`, 10.9 today; the manifest says which under
+  `sbom.generator`). Its sha256 is in `dist/release-manifest.json`
+  under `sbom` and the `release-files` guard checks both. It lists the whole
+  lockfile, build tools included; components marked
+  `cdx:npm:package:development=true` are not in the shipped bundle. Publish it
+  with the release notes.
 - `dist/_headers`: generated from `src/config`; do not edit.
+- `bash scripts/release/ipfs-pack.sh`: section 10.
+- `bash scripts/release/pin-actions.sh`: pins the CI workflow actions by commit
+  SHA (run it on your Mac, where GitHub is reachable; `--dry-run` first), then
+  set `ACTIONS_PINNED_MODE="fail"` in `scripts/guards/actions-pinned.conf`.
+- Browser tests and Lighthouse: `docs/QUALITY.md`.
 - `wrangler.jsonc`: the two environments; wrangler is pinned in
   `package.json` (4.153.0).
 - Deploy history on this Mac: `.deploy/history/` (not committed).

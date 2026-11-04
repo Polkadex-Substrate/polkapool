@@ -2,9 +2,11 @@
 # the same-machine reproducibility check. No secrets are used or needed; the
 # token is read-only.
 #
-# TODO(before the repository is public): pin both actions by full commit SHA
+# TODO(before the repository is public): pin every action by full commit SHA
 # (a tag can be moved; a SHA cannot). They are pinned by major version for now
-# because the SHAs could not be verified from the build sandbox.
+# because the SHAs could not be verified from the build sandbox. On a Mac:
+# bash scripts/release/pin-actions.sh, then set ACTIONS_PINNED_MODE="fail" in
+# scripts/guards/actions-pinned.conf (the guard only warns until then).
 name: ci
 
 on:
@@ -53,3 +55,40 @@ jobs:
 
       - name: Reproducibility (two builds, byte-identical)
         run: bash scripts/release/repro-check.sh
+
+  # Browser end-to-end tests (PRD NFR-17, NFR-21): a production build served by
+  # vite preview, the chain faked in memory from the spec 393 metadata, axe on
+  # every route, reflow at 320 px, and the chaos drills (RPC unreachable, wrong
+  # genesis, bad or missing status file, RPC drop). Its own job so the browser
+  # download never slows the main check. Needs no secrets and no live chain.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4 # TODO: pin by commit SHA before public
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v4 # TODO: pin by commit SHA before public
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Browser (Chromium and its system libraries)
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
+      - name: Keep the report when a test failed
+        if: failure()
+        uses: actions/upload-artifact@v4 # TODO: pin by commit SHA before public
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

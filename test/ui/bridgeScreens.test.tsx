@@ -24,7 +24,9 @@ test('missing Ethereum injection and unsaved history are visible on the move scr
   vi.spyOn(m.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.type(screen.getByLabelText(t('move.recipient')), ETH);
-  await user.click(screen.getByRole('button', { name: t('move.review') })); await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   expect(await screen.findByText(t('move.notSaved'))).toBeTruthy(); expect(m.chain.send).toHaveBeenCalledOnce();
 });
 test('a restored failed swap requires an explicit return to setup, a new review and a new approval', async () => {
@@ -250,7 +252,8 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   expect(resumed.f.sent).toHaveLength(0); expect(resumed.chain.send).not.toHaveBeenCalled();
   await user.type(screen.getByLabelText(t('move.recipient')), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
-  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   expect(resumed.chain.send).toHaveBeenCalledOnce();
   expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint).toBeNull();
 });

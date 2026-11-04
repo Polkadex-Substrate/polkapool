@@ -129,7 +129,7 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
         { path: 'pool', element: <PoolPage /> },
         { path: 'activity', element: <ActivityPage /> },
         { path: 'status', element: <StatusPage net={rest.net} build={rest.build} /> },
-        { path: 'help', element: <HelpPage /> },
+        { path: 'help', element: <HelpPage net={rest.net} build={rest.build} /> },
         { path: '*', element: <NotFound /> },
       ],
     },

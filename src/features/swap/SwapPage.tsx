@@ -13,29 +13,58 @@ import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from 
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
+import type { RouteKind } from '../bridge/route.ts';
+import type { MoveController } from '../bridge/controller.ts';
+import { Link } from 'react-router-dom';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
+type SwapMode = 'local' | 'across' | RouteKind;
+
 export function SwapPage() {
   const svc = useAppServices();
-  const [chosen, setAcross] = useState(false);
+  const [chosen, setMode] = useState<SwapMode>('local');
   const noteId = useId();
   // Moves need the live runtime's fee settings, not just a configured bridge:
-  // without them every review would fail late, so the tab stays closed.
+  // without them every review would fail late, so the tab and the routes stay closed.
   const capable = !!svc?.session?.bridge?.ready();
   const upgrade = !!svc?.session && !capable;
-  const across = chosen && capable;
+  const mode: SwapMode = capable ? chosen : 'local';
+  const describedBy = upgrade ? noteId : undefined;
+  // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
+  const buyOpen = !!svc?.move?.allowsRoute('in'), sellOpen = !!svc?.move?.allowsRoute('out');
+  const routePaused = capable && ((!!svc?.net.features.routeBuy && !buyOpen) || (!!svc?.net.features.routeSell && !sellOpen));
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
-        <button className="btn btn-secondary" aria-pressed={!across} onClick={() => setAcross(false)}>{t('move.local')}</button>
-        <button className="btn btn-secondary" aria-pressed={across} disabled={!capable} aria-describedby={upgrade ? noteId : undefined} onClick={() => setAcross(true)}>{t('move.across')}</button>
+        <button className="btn btn-secondary" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>{t('move.local')}</button>
+        <button className="btn btn-secondary" aria-pressed={mode === 'across'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('across')}>{t('move.across')}</button>
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
-      {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} /> : <SwapContent svc={svc} />}
+      {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
+      {svc?.net.bridge && <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
+        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+        {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
+      </div>}
+      {mode !== 'local' ? <BridgeSwap svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
+      {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       <TradeSupport kind="swap" />
     </div>
   );
+}
+
+/**
+ * FR-B9: when the chosen direction is closed (by the status file, a flag, or
+ * the Ethereum contract's own pause) the message on the Move screen is paired
+ * with a link to Status, which says which direction is closed and why.
+ */
+function MoveStatusLink({ move, route }: { move: MoveController; route: boolean }) {
+  const s = useSyncExternalStore(move.subscribe, move.getSnapshot, move.getSnapshot);
+  // The plain Move tab follows the move switch; a guided route needs its own switch as well.
+  const open = move.allows(s.form.direction) && (!route || move.allowsRoute(s.form.direction));
+  if (s.error !== 'move.paused' && open) return null;
+  return <p className="small"><Link to="/status">{t('move.statusLink')}</Link></p>;
 }
 
 function SwapContent({ svc }: { svc: AppServicesValue | null }) {
@@ -136,7 +165,7 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
           <CloseIcon />
         </button>
       </div>
-      <p className="muted small">{t('swap.protection.help')}</p>
+      <p className="muted small">{t('swap.protection.help', { max: t('swap.percent', { x: percentText(svc.net.limits.protectionMaxBps) }) })}</p>
       <div className="segmented" role="radiogroup" aria-labelledby={titleId}>
         {presets.map((p) => (
           <label key={p} className="seg">
@@ -168,7 +197,9 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
             <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
             <span>{t('swap.keepMinToggle')}</span>
           </label>
-          <p className="muted small">{t('swap.keepMinToggleNote')}</p>
+          {s.form.keepAlive
+            ? <p className="muted small">{t('swap.keepMinOff')}</p>
+            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn')}</p>}
         </div>
       )}
     </div>

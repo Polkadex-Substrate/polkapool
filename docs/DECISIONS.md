@@ -528,3 +528,309 @@ the same date. Each entry says what differs, why, and what follows from it.
     limited to the release person's Mac, the lockfile pins the tree, and the
     deploy dry run and `verify-live.sh` check the result. Revisit once a
     release at least 14 days old exists that also resolves a fixed `undici`.
+
+## M5 (Routes and move safety)
+
+83. **Sell as one approval (FR-R4).** "Swap first" towards USDT on a move out
+    becomes one Polkadex approval of `utility.batch_all([swap exact-in
+    PDEX to USDT, keep alive, hyperFungibleToken.send])` when the flag
+    `sellAsOneApproval`, the flag `routeSell`, the `utility` and
+    `hyperFungibleToken` calls, the release 394 move fee settings and the
+    batch adapter are all present; otherwise the staged two-approval path
+    runs (every network today: flag off, DECISIONS 104). The move sends the swap's protected
+    minimum (rounded up against the user) less the move fee and less the USDT
+    wallet minimum, rounded down to what Ethereum holds, so the batch never
+    relies on USDT held before. The quote is taken at the swap screen's head
+    with its price protection; a quote mismatch, a cross-check mismatch, a
+    deviation the swap screen would show, the single-source cap or a price
+    change of 5% or more refuses it (the sell has no deviation or "Swap
+    anyway" step of its own). At approval the quote and the cross-check are
+    read again: a minimum at least as good keeps the reviewed call, a worse
+    one asks for a new review. The sell route switch is re-read right before
+    the wallet. The outcome is read from the finalized block of the reviewed
+    call: `ExtrinsicSuccess` is required, `BatchInterrupted`, `ItemFailed` or
+    `ExtrinsicFailed` is a failed sale (nothing sold or moved). The leftover
+    is `SwapExecuted.amount_out` minus the `TokenSent` amount minus the move
+    fee; if the sent amount differs from the reviewed one, the swap event is
+    missing or ambiguous, or the result would be negative, the leftover is
+    shown as unknown, never as a number. The record keeps the reviewed figures
+    (amount in, minimum, quote, fee); executed figures are always re-read from
+    the chain, including after a reload or an import. Known limit (M9
+    review): the leftover subtracts the move fee as reviewed, not as charged;
+    a governance change of the fee between review and inclusion would skew
+    the displayed leftover by the difference. The batch itself is fixed at
+    approval, so no amount moved changes; reading the fee at the finalized
+    block is left until the 394 fee interface is confirmed (DECISIONS 104). "Move it too" (after
+    delivery) and "Swap it back" each start a fresh reviewed transaction.
+84. **Advisory caps (FR-B8)** are in `BridgeConfig.advisoryCaps`, per
+    direction and token, in Polkadex base units, null for none, validated as
+    positive u128. Measured on the Polkadex side: what leaves it (move out,
+    sell send) or what arrives on it (move in). Above the cap the move is
+    refused before any wallet with "This app limits each move to {cap} during
+    launch. The network itself does not set this limit."; the review states
+    the limit whenever one applies. The PRD names only a limit, so there is no
+    separate warning threshold. Testnet: 10,000 tUSDT both ways (the PRD's
+    example), no PDEX cap.
+85. **Round down, never refuse, on the way out (FR-B10).** Polkadex to
+    Ethereum amounts are rounded down to the token's Ethereum decimals before
+    the call is built; the review shows the rounded amount and the typed one.
+    An amount that rounds to zero is refused with the smallest amount that
+    arrives. Moving in still refuses an amount the receiving side cannot hold
+    exactly (the PRD asks for rounding only outbound).
+86. **Issuer block list (FR-B10).** `BridgeConfig.blockListCheck` marks the
+    tokens whose Ethereum contract has `isBlackListed(address)`; only those
+    are asked (`eth_call` at latest). A listed recipient, a listed sender
+    (moving in, LLD 3.8) or a listed token contract refuses before any
+    approval. For a marked token, a revert or an answer that is not a boolean
+    is "not checked" and the move is not offered (LLD 3.8: no guessed pass).
+    An unmarked token shows "Not checked" in the review and is allowed; no
+    Sepolia test token is marked, because Tether's getter is not assumed on
+    it (LLD U13 still asks to confirm the mainnet getter name).
+87. **Named routes and the J7 fallback (FR-R1, J7).** The Swap screen shows
+    "Buy PDEX with USDT on Ethereum" and "Sell PDEX for USDT on Ethereum"
+    beside the network tabs (flags `routeBuy`, `routeSell`), disabled with
+    the existing "Coming with the next network upgrade" note while the move
+    capability is absent. Each presets the staged journey (a move in flight or
+    a saved swap is never replaced) and shows one tracker of its two legs;
+    each leg still resumes on its own. Moving in with no Polkadex wallet
+    connected accepts a pasted address (prefix 88, checksum) and requires
+    "This is my Polkadex address" before the Ethereum wallet opens; a
+    connected wallet always wins over a pasted address. Amended after the M9
+    review (PRD J2 step 3): on a move out and on the one-approval sell, an
+    Ethereum recipient that is not the connected Ethereum wallet (compared
+    after normalising the letter case), or any typed recipient while no
+    Ethereum wallet is connected, is reviewed as typed. The review labels the
+    row "Typed or pasted address, not a connected wallet" with the tick "This
+    is my address on {chain}", or "Your connected wallet" with no tick; the
+    controller refuses `confirm()` without the tick, reads the tick again
+    after the last checks and before the record and the wallet request, and
+    the button stays disabled. The tick belongs to one review: a new review, a closed review,
+    a changed address, a changed or disconnected Ethereum wallet or a changed
+    runtime clears it. The recipient is not restored after a reload, neither
+    from the move history (the record keeps it, the form does not) nor from
+    the saved journey, and the journey file no longer stores it. EIP-55
+    catches a typo only in a mixed-case address, so the tick is the only
+    guard for an all-lower-case one. Not done: the copy button in the
+    Polkadex view and the app-switch notices (need WalletConnect, DECISIONS
+    80).
+
+## M6 (Status and pool)
+
+90. **Keep-alive toggle (FR-S4) warns in plain words and cannot hide.** The
+    Advanced toggle "Allow my wallet to go below 1 PDEX" was already in swap
+    settings (exact-in with PDEX input). It is off by default (`keep_alive`
+    true) and is not kept between visits: it lives in the form, and flipping
+    the pair resets it. When on, settings and the review say the network can
+    remove the wallet if it ends below 1 PDEX and the PDEX left in it can be
+    lost. New: typing an exact receive amount (exact-out) hides the toggle, so
+    it now also puts `keep_alive` back to true; before, a hidden `false` could
+    ride along on an exact-out call. Both extrinsic shapes are tested with the
+    flag true and false.
+91. **Depth line (FR-P3, supersedes the "not built" part of 68).** The pool
+    overview lists the PDEX sale sizes that move the price by 1%, 2% and 5%.
+    Closed form from the swap formula: shortfall = 997x / (1000R + 997x), so
+    x = bps * 1000 * R / (997 * (10000 - bps)), integer, rounded down
+    (`sellSizeForImpactBps`). Tests run each size back through `getAmountOut`
+    and `priceImpactBps` and accept the target within 1 bp, because that
+    figure rounds up. It is the price change before the 0.3% pool fee, the
+    same number the review shows. States: reading, not known yet, none (no
+    pool or an empty one), value; no number outside the last. The PRD's
+    "1,000 USDT trade" sentence is not used because the sale size, not a
+    fixed trade, is what is known without a price feed.
+92. **Fee in USDT (FR-S7) is a spike script only.**
+    `scripts/spikes/fee-in-usdt-check.mjs` builds the swap, asks for the fee
+    in PDEX and in tUSDT (`ChargeAssetTxPayment`, `WithId(777001)`), signs it
+    with a dev account taken from `FEE_CHECK_SURI`, and dry-runs it with
+    `system_dryRun`. It sends nothing unless `--submit` is given, and never
+    after a failed step. The secret is read from the environment only and is
+    never printed. `features.feeInUsdt` stays off and no wallet allowlist is
+    filled; that needs the wallet round in `docs/TESTING-FEE-USDT.md`. Public
+    nodes may refuse `system_dryRun`; the script then fails loudly rather
+    than guessing.
+93. **Status page completeness (FR-C2).** New rows: pool (exists, reserves,
+    fee, or reading, not known yet, none), each transfer direction (open,
+    paused, not available on this network, or not known yet, always with the
+    reason), the status file (mode, number, expiry, what is switched off, the
+    notice) or why it could not be verified, and release notes. Direction
+    state comes from, in this order: transfer setup in config, the build's
+    flag, the connected runtime, then the status gate. The Ethereum
+    contract's own `paused()` and `frozen()` are not read on Status: that
+    would add an Ethereum read on every page view, so they are still read at
+    review time (`move.paused`). Status therefore says "open" with a note that
+    the Ethereum side is checked again at review. The pool read runs while
+    Status is open, like on the Pool page. The status file is called "status
+    file" in copy because "signed" is on the banned list.
+94. **Move message links to Status (FR-B9).** `src/features/bridge/*` belongs
+    to another owner, so the link is rendered by the Swap screen beside the
+    Move screen, not inside it. It shows when the chosen direction is closed
+    (`allowsRoute` false) or the Move screen reports `move.paused`, which
+    also covers the Ethereum contract's own pause. A local swap never shows it.
+95. **Help answers (FR-C1).** Which wallets work, how long things take, how to
+    get USDT back to Ethereum, and why a sell can leave USDT behind. Each
+    says what is not available on the testnet yet (moving to Ethereum waits
+    for the next network upgrade; WalletConnect is not available). Times are
+    stated loosely ("usually within a minute or two") because no measured
+    figures are committed yet; the 24 hour delivery window is the configured
+    value.
+96. **"Is this the real app?" panel (FR-C4) and release links.** Help shows
+    the official address (`siteUrl`), this copy's release fingerprint
+    (`filesDigest`, the same read as Status, shared in `useReleaseView`) and
+    where releases are published. New config `release.notesUrl` and
+    `release.publishUrl`, null placeholders on both networks, shown as "Not
+    published yet"; when set they must be `https://` (validated) and open with
+    `noopener noreferrer`. No content address is shown: none exists until the
+    app is published that way.
+
+## M8 (Quality gates)
+
+97. **Browser tests: Playwright against a production build, chain faked in
+    memory.** `@playwright/test` 1.64.1 and `@axe-core/playwright` 4.14.0 are
+    exact devDependencies (`playwright-core` pinned by override, which the
+    lockfile guard requires); both were published more than 14 days before
+    this change. `npm run test:e2e` is separate from `npm test` and from
+    `npm run check`: vitest only includes `test/**` and coverage measures
+    `src/` and the release library, so e2e code is neither run nor counted
+    there; CI runs it as its own `e2e` job (installs Chromium). The app under
+    test is the real vite build plus postbuild of the current tree, served by
+    `vite preview`, with ONE difference: three throwaway status public keys
+    patched into a temp copy of `src/config/statusKeys.ts`. Without that the
+    signed-status drills are impossible (empty keys keep new swaps off
+    whatever the file says). The repository's slots stay empty, the private
+    halves live in the test run's memory only, and a test proves both. The
+    chain is `page.routeWebSocket` plus a JSON-RPC responder on the committed
+    spec 393 metadata. **Not executed where this was written: there was no
+    Chromium and none was downloaded.** The evidence is the typecheck, the
+    26 listed tests (`playwright test --list`), and `test/e2eSupport/`, which
+    proves the pieces without a browser: the fake chain brings the real
+    `connectPolkadex` up on spec 393 and a wrong genesis is refused, every
+    status scenario is accepted or refused by the app's own verifier for the
+    intended reason, the variant build is production-shaped, vite preview
+    serves it. Expect the first real run to need small fixes (selectors, a
+    console warning treated as an error, an axe or 320 px finding on a
+    screen); those are findings, not noise. The suite asserts console
+    `error` messages only, not warnings from the Polkadot library.
+98. **SBOM: `npm sbom`, normalised, in dist and hashed in the manifest.**
+    `scripts/release/lib/sbom.ts` runs `npm sbom --sbom-format cyclonedx
+    --package-lock-only` (reads only `package-lock.json`: offline, no
+    install, no new dependency) and removes what varies per run or machine
+    (random `serialNumber`, timestamp, the npm version, the checkout folder
+    name used as the root name), then sorts, so two builds of one commit are
+    byte-identical and the file can live in `dist/` under the manifest.
+    `release-manifest.json` gains `sbom: { path, sha256 }` (the hash is also
+    in `files`); the `release-files` guard requires the file, CycloneDX with
+    components, and a matching hash. It covers the whole lockfile, build tools
+    included, because `npm sbom --omit dev` was found to drop direct runtime
+    dependencies (react, @polkadot/util) on this tree; dev-only components
+    carry `cdx:npm:package:development=true`. The shape of npm's output is
+    npm 10's; another npm major could change it, in which case
+    `normalizeSbom` refuses rather than guessing.
+99. **Workflow actions: a pin script for a Mac and a guard that warns first.**
+    `scripts/release/pin-actions.sh` rewrites `uses: owner/repo@tag` to the
+    commit SHA with the tag as a trailing comment using `git ls-remote`
+    (peeled tag for annotated tags), all-or-nothing, `--dry-run` first. It was
+    tested only against a stub `git`; the real network step was not run (the
+    build sandbox cannot reach GitHub). `docker://` references are not
+    rewritten (pin by hand with a digest). Guard `actions-pinned` is in
+    `run-all.sh` at warning level (`WARN` lines, `::warning` annotations in
+    CI, exit 0) because failing now would fail the repository on something
+    only a Mac can fix; the switch to failing is one line
+    (`ACTIONS_PINNED_MODE="fail"` in `scripts/guards/actions-pinned.conf`),
+    documented in the conf and in RELEASE.md, to be made in the commit that
+    pins. Both guard modes are proved on planted workflows.
+100. **IPFS pack: pinned devDependency, CID recorded beside the CAR.**
+    `ipfs-car` 3.1.0 is an exact devDependency (not `npx`, which would run an
+    unlocked tree at release time; +69 locked packages, dev only, audit
+    clean). `scripts/release/ipfs-pack.sh` packs `dist/` twice offline and
+    refuses on different CARs, on a CAR whose root is not the printed CID, or
+    on a tool version that is not the pinned one. The same files give the same
+    CID wherever the folder lives. The CID is recorded in
+    `.release/polkapool-<network>-<commit>.pack.json` (with `filesDigest`,
+    `sbomSha256`, `carSha256`), not in `release-manifest.json`: the CID covers
+    the manifest, so the manifest cannot contain it. RELEASE.md section 10 now
+    has the two-pinner steps and says DNSLink needs its own hostname (a
+    Workers Custom Domain name cannot also be a DNSLink name); nothing in the
+    build assumes DNSLink.
+101. **First-load budget set from a measurement.** Measured on the M7 release
+    build: 557,194 bytes raw (165,540 gzip) for the files `index.html` names.
+    Budgets are measured + 10%, rounded up: 612,914 raw, 182,094 gzip, both
+    enforced (the gzip one is new; transfer size is what a phone pays).
+    DECISIONS 46 recorded 329,479 bytes at M2; the first chunk has grown about
+    70% since (not investigated here). `ApiPromise` is still only in lazy
+    chunks, so the code split holds; the hand-written first-price read path
+    (LLD `liteRead.ts`, DECISIONS 17) is still not built. The budget guards
+    against growth from today and does not claim the NFR-16 aim is met. Any
+    later feature merge that grows the first load past the budget fails the
+    guard on purpose: raise it in `bundle-budget.conf` with the reason here.
+    Lighthouse is a documented hand procedure (`docs/QUALITY.md`), not a
+    dependency: its tree is large and the number that matters comes from a
+    real phone.
+102. **Private design documents were corrected, not copied here.** The LLD
+    section 3.14 named a status host on IPFS and DNSLink that was never built;
+    it now names the file the app actually reads (same Worker origin, then
+    the app's own hostname for a backup copy). Runbooks RB-1 to RB-9 and a
+    list of proposed PRD amendments were written outside this repository, for
+    the Cloudflare Workers hosting that exists. The deviations listed there
+    (dark theme only, 24 h transfer timeout, Workers instead of IPFS plus
+    DNSLink, network fixed per origin, no network chooser in Settings) are
+    proposals until the product owner accepts them; the PRD itself is not
+    edited.
+103. **What the quality gates still do not prove.** No browser has run the e2e
+    suite yet (97). Nothing here exercised a real wallet, a live chain or a
+    phone; Lighthouse has not been run on a mid-range Android phone; the SBOM
+    and the CID have not been reproduced on a second machine; the real
+    `pin-actions.sh` network step has not run. Each is a hand step with a
+    procedure in RELEASE.md or QUALITY.md; none should be reported as done
+    before its record exists.
+
+## M9 review fixes
+
+104. **The one-approval sell is off by default on every network.** BASE
+    `sellAsOneApproval` was true, so mainnet inherited it and the batch would
+    have gone live the day `routeSell` was turned on, without a decision of
+    its own. It now defaults to false. The sell's "Arrives at least" assumes
+    the release 394 `BridgeFees` is a flat fee in the moved token taken from
+    the sender on top of `amount`; the vendored spec 393 pallet charges no
+    token fee, so no file here proves it. A network turns the flag on only
+    after its 394 run has read where the fee is taken from and replaced the
+    hand-written `TokenSent` fixture with one decoded from the 394 metadata
+    (`docs/TESTING-BRIDGE.md`, Deployment requirements). That metadata does
+    not exist yet, so the decoded fixture is still to do.
+105. **The SBOM is written by one pinned npm line.** `npm sbom` output (its
+    `specVersion` and field set) follows the npm release, not the lockfile,
+    and the SBOM is in `dist/`, hashed in the manifest and inside the CAR, so
+    a Mac on npm 11 and CI on npm 10.9 would get different `filesDigest` and
+    CID for the same commit (M9 review). Chosen: pin, rather than writing a
+    generator of our own from `package-lock.json`, because the bill stays
+    npm's own format and nothing new has to be audited. `package.json`
+    `engines.npm` is `>=10.9.0 <10.10.0` (the line Node 22 ships, and what CI
+    gets from setup-node 22); `generateSbom` reads `npm --version` first and
+    refuses any other major.minor with the fix in the message, so
+    `npm run build` stops instead of producing a release that cannot be
+    reproduced elsewhere. Patch releases within the line are accepted; if one
+    ever changes the bytes, the second-person CID comparison in RELEASE.md
+    section 10 shows it. The manifest's `sbom` object and the pack record
+    carry the line as `generator` / `sbomGenerator` ("npm 10.9"), not the
+    full version, so a patch difference does not change the manifest bytes.
+    Moving to a new npm line is a deliberate change to `engines.npm` in its
+    own commit.
+106. **A route's switch covers every leg of the route.** Before the M9
+    review, switching off `routeBuy` alone (flag or status file) left the Buy
+    button enabled and the move-in leg running under `moveIn`; only the later
+    "Swap it" leg was refused, so the switch did not do what Status said.
+    Now, while a guided route is open, `prepare()` and both last checks before
+    the wallet also require that route's switch (`routeBuy` for in,
+    `routeSell` for out), for staged legs as well as the one-approval sell;
+    each route button is disabled when its switch is off, with a link to
+    Status beside the route buttons. The plain Move tab follows only the move
+    switch (`moveIn`/`moveOut`), and so does its Status link; a route adds
+    its own switch on top. Funds were never at risk (the move-in lands in the
+    user's own wallet); this is about the switch meaning what it says.
+107. **First-load budget re-measured after M9.** The M9 merge (routes, the
+    status and pool screens, the quality gates) added about 29 KB to the
+    first load, leaving 4.3% headroom under the M7 budget, so the next copy
+    change would have tripped the guard (M9 review). Re-measured on the M9
+    build with the review fixes: 588155 bytes raw, 173820 gzip (the fixes
+    added about 1.6 KB, mostly copy). New budget, by the conf's rule of
+    measured + 10% rounded up: 646971 raw, 191202 gzip. This is growth being
+    recorded, not a claim that NFR-16 is met (see 101); the first chunk is
+    still the place to look when it is next raised.

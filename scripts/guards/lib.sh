@@ -37,7 +37,7 @@ finish() {
 # output, plus any extra prune paths given as arguments (relative to $ROOT).
 # Prints paths relative to $ROOT, one per line.
 list_files() {
-  _prune="-path ./.git -o -path ./node_modules -o -path ./dist -o -path ./.repro -o -path ./coverage"
+  _prune="-path ./.git -o -path ./node_modules -o -path ./dist -o -path ./.repro -o -path ./coverage -o -path ./.release -o -path ./.e2e -o -path ./playwright-report -o -path ./test-results"
   for p in "$@"; do
     _prune="$_prune -o -path ./$p"
   done

@@ -1,0 +1,88 @@
+# Quality gates: browser tests, bundle budget, Lighthouse
+
+## Browser tests (`npm run test:e2e`)
+
+Playwright (pinned, exact version) drives a real Chromium against a
+production build of the app. Nothing needs a live chain or the internet.
+
+How it works:
+
+- `e2e/support/globalSetup.ts` builds a copy of the app in a temp folder with
+  the normal vite build and postbuild. The one difference is the three status
+  public keys: throwaway test keys made for that run, so the signed-status
+  cases can be tested. The repository's `src/config/statusKeys.ts` is never
+  touched and the test keys never reach a release. It then serves the build
+  with `vite preview` on port 4173.
+- The Polkadex chain is `e2e/support/fakeChain.ts`, a JSON-RPC responder built
+  on `test/fixtures/metadata-393.json`, attached with `page.routeWebSocket`.
+  Anything it does not serve is a JSON-RPC error, which the app shows as
+  unavailable. The status host and every other HTTP request are intercepted
+  with `page.route`: the status file is answered per scenario, any other host
+  is refused and reported as a stray request.
+- `npm test` proves the pieces without a browser (`test/e2eSupport/`): the fake
+  chain brings the real connection code up, a wrong genesis is refused, each
+  status scenario is accepted or refused by the app's own verifier for the
+  intended reason, the variant build is production-shaped and leaves the key
+  slots empty, and the config is wired (own script, own CI job, not in
+  coverage, no `.only`).
+
+What it covers: start-up with no CSP violation, console error or stray host;
+moving between all routes; axe (WCAG 2.2 AA tags) on every route, failing on
+serious or critical findings; no horizontal scroll at 320 px on every route;
+and the chaos drills: RPC unreachable (Offline, never an endless Connecting,
+recovers by itself), an RPC that never answers, an RPC answering for another
+chain (Wrong network), the status file valid / halt / missing / unreachable /
+expired / bad signature / only one signature / wrong network (new swaps stay
+off, Pool, Activity and Status stay reachable), and an RPC drop in the middle of
+a session (Reconnecting, then Connected without a reload).
+
+What it does not cover: real wallet extensions, a live chain, an Ethereum
+wallet, the bridge, a phone. Those stay in the manual checklists
+(`docs/TESTING-*.md`).
+
+Running it on your Mac: `npx playwright install chromium` once (a one-time
+browser download from Playwright's servers), then `npm run test:e2e`.
+CI does both in the `e2e` job. A failing run leaves `playwright-report/` and
+`test-results/` (both ignored by git); open the report with
+`npx playwright show-report`.
+
+## Bundle budget
+
+`scripts/guards/bundle-budget.sh` measures the first load: the script and
+style files named in the built `index.html`, raw and gzip -9. The budget in
+`scripts/guards/bundle-budget.conf` is the measured size plus 10%. The file
+says how it was measured and how to re-measure after a deliberate change.
+The code-split chunks that load later are printed as "all JS chunks" and are
+not in the number.
+
+## Lighthouse (PRD NFR-16 targets: LCP under 2.5 s, INP under 200 ms)
+
+The byte budget guards size; Lighthouse measures what a person feels, and
+only a real run on the target device class means anything. No script is
+needed and none is part of the build. Procedure, on your Mac with Chrome:
+
+1. Build and serve the release build: `NETWORK=polkadex-testnet bash scripts/release/build.sh`
+   then `npx vite preview --outDir dist --port 4173` (leave it running), or
+   use the live address once deployed.
+2. Open the address in a Chrome window with no extensions (a fresh profile),
+   open DevTools, Lighthouse panel. Mode: Navigation. Device: Mobile.
+   Categories: Performance and Accessibility. Leave throttling at the
+   default ("Simulated throttling", Slow 4G and 4x CPU slowdown, which
+   approximates a mid-range Android phone on 4G).
+3. Run it three times and keep the median. Record LCP, INP is a field metric
+   (Lighthouse shows Total Blocking Time and the lab proxy; INP itself needs
+   the Timespan mode and a real interaction, or a phone), the performance
+   score and the commit shown in the page footer.
+4. For the real answer, repeat on a mid-range Android phone over 4G with the
+   live address (Chrome remote debugging over USB, Lighthouse panel on the
+   Mac) and write the numbers, the phone model and the commit into the release
+   notes. The preview server has no gzip and no `_headers`, so its transfer
+   sizes are larger than the live site's; trust the live address for timing.
+5. If a number misses its target, do not raise the byte budget to match.
+   Find what blocks first paint (the Network panel's first-load list is
+   the same set the guard measures) and fix that.
+
+The Lighthouse CLI is deliberately not a dependency: it pulls a very large
+tree that would have to be pinned and audited for a tool that only runs by
+hand. If a scripted run is wanted later, pin an exact version of `lighthouse`
+as a dev dependency in its own commit with its lockfile audit.

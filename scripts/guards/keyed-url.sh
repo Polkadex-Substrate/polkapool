@@ -21,6 +21,10 @@ scan_file() {
   grep -noE "$URL_RE" "$ROOT/$_f" 2>/dev/null | while IFS= read -r hit; do
     _line="${hit%%:*}"
     _url="${hit#*:}"
+    # The SBOM lists npm tarball URLs; package names can be 32+ characters,
+    # which the path pattern reads as a key (package-lock.json is skipped for
+    # the same reason). Only that one file and only the npm registry host.
+    if [ "$_f" = "dist/sbom.cdx.json" ] && printf '%s\n' "$_url" | grep -qE '^https://registry\.npmjs\.org/'; then continue; fi
     if printf '%s\n' "$_url" | grep -qE "$KEYED"; then
       echo "$_f:$_line: $_url (looks like a key in the URL; keyed URLs go only in the untracked deploy env file)"
     fi

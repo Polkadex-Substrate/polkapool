@@ -68,6 +68,19 @@ the app checks each registered HFT contract's `host()` against it before use.
 - Consensus clients and the relayer must actually deliver messages. Their
   operation is not established by the static registration check; verify it
   with the small transfers below.
+- Before `sellAsOneApproval` is turned on for any network (it is off by
+  default everywhere, DECISIONS 104): on that network's release 394 runtime,
+  read where `IsmpParams.BridgeFees` is taken from on a
+  `hyperFungibleToken.send`: which asset (the moved token or PDEX), from
+  whom, and whether it is taken on top of `amount` or out of `amount`. The
+  app assumes a flat fee in the moved token, taken from the sender on top of
+  `amount`; the vendored spec 393 pallet charges no token fee at all, so
+  nothing in this repo proves the assumption. If the fee is taken out of
+  `amount`, "Arrives at least" on the sell review overstates by the fee; if
+  it is taken in PDEX, the PDEX budget is short. Also replace the
+  hand-written `TokenSent` fixture in `test/chain/sellBatch.test.ts` with
+  one decoded from the real 394 metadata (field order `from, to, amount,
+  dest, commitment`), and only then set the flag for that network.
 
 Runtime/contract reference: the node's
 [HFT pallet](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/vendor/pallet-hyper-fungible-token/src/lib.rs),
@@ -188,6 +201,52 @@ Activity exports both local operations and move history in one network-bound
 backup. Import also accepts older local-only backups. Imported delivery claims
 are not trusted: source transactions and destination receipts are rechecked.
 A pending move cannot be replaced by another send from this controller.
+
+## Routes, one-approval sell and move pre-flights (M5)
+
+All of this stays behind the move capability: on spec 393 the route buttons
+are disabled with the same "Coming with the next network upgrade" note.
+
+- **Named routes.** The Swap screen shows "Buy PDEX with USDT on Ethereum" and
+  "Sell PDEX for USDT on Ethereum" (flags `routeBuy`, `routeSell`). Each runs
+  the staged journey above with one tracker listing its two legs (Now, Next,
+  Done, Did not complete). Reload during either leg: the move resumes from its
+  record and the swap from its checkpoint, as before.
+- **Sell as one approval** (flag `sellAsOneApproval`, off on every network
+  until the release 394 fee check in Deployment requirements). Needs
+  the flag, `routeSell`, `utility` and `hyperFungibleToken` in the runtime and
+  release 394. Check: the review shows PDEX sold, what arrives on Sepolia, what
+  stays as USDT at the current price, the price protection and the fees; one
+  wallet request decodes as `utility.batchAll` of
+  `assetConversion.swapExactTokensForTokens` then `hyperFungibleToken.send`.
+  After finality the tracker shows the exact leftover from `SwapExecuted`
+  minus the amount sent minus the move fee, with "Move it too" (after
+  delivery) and "Swap it back"; each opens a fresh review. A failed batch
+  shows nothing sold or moved. With the flag off, the two-approval path runs.
+- **Advisory caps.** `advisoryCaps` in `src/config/bridge.ts` (Polkadex base
+  units, per direction and token, null = none). Testnet: 10,000 tUSDT both
+  ways, no PDEX cap. Try 10,001 tUSDT: refused before any wallet with the limit
+  named; the review states the limit.
+- **Rounding down.** A move out whose amount has more decimals than the token
+  has on Sepolia is rounded down; the review shows the rounded amount and what
+  was typed. An amount that would arrive as zero is refused with the smallest
+  amount. (tUSDT has 6 decimals on both sides, so this only shows for tokens
+  with more decimals on Polkadex.)
+- **Issuer block list.** `blockListCheck` marks tokens whose Ethereum contract
+  has `isBlackListed(address)`. Testnet marks none, so the review says "Not
+  checked". A marked token refuses a listed recipient, a listed sender (moving
+  in) or a listed token contract, and refuses when the answer cannot be read.
+- **Pasted Polkadex address (J7).** With no Polkadex wallet connected, moving
+  in offers "Or paste your Polkadex address". Only prefix 88 addresses with a
+  valid checksum are accepted, and the review needs "This is my Polkadex
+  address" ticked before the Ethereum wallet opens.
+- **Typed Ethereum address (J2 step 3).** Moving out (and the one-approval
+  sell) to the connected Ethereum wallet shows "Address: Your connected
+  wallet" and no tick. Type another address, or type one with no Ethereum
+  wallet connected: the review shows "Typed or pasted address, not a
+  connected wallet" and the approve button stays disabled until "This is my
+  address on Sepolia" is ticked. Change the address or switch the wallet
+  account: the tick is gone. Reload: the receiving address field is empty.
 
 ## Automated and live validation
 

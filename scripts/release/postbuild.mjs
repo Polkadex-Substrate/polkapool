@@ -1,7 +1,9 @@
 // Runs after `vite build` (npm run build). Writes, in this order:
 //   dist/version.json          { name, version, commit, network } (the version monitor reads it)
 //   dist/_headers              security and cache headers for Cloudflare (scripts/release/lib/headers.ts)
-//   dist/release-manifest.json sha256 of every other file plus filesDigest (scripts/release/lib/manifest.ts)
+//   dist/sbom.cdx.json         CycloneDX bill of materials from package-lock.json (scripts/release/lib/sbom.ts),
+//                              made only by the npm line in package.json engines.npm
+//   dist/release-manifest.json sha256 of every other file plus filesDigest and the SBOM hash (scripts/release/lib/manifest.ts)
 // No timestamps, so two builds of the same commit are byte-identical
 // (scripts/release/repro-check.sh). Run with node --experimental-strip-types.
 import { execFileSync } from 'node:child_process';
@@ -11,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { headersFileText, HEADERS_FILE } from './lib/headers.ts';
 import { buildManifest, manifestText, readTree, MANIFEST_FILE } from './lib/manifest.ts';
+import { generateSbom, SBOM_FILE, sbomNpmLine } from './lib/sbom.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // DIST_DIR (tests only) builds the release files somewhere other than ./dist.
@@ -36,6 +39,16 @@ if (!existsSync(join(dist, 'index.html'))) {
 const meta = { name: pkg.name, version: pkg.version, commit, network };
 writeFileSync(join(dist, 'version.json'), JSON.stringify(meta, null, 2) + '\n');
 writeFileSync(join(dist, HEADERS_FILE), headersFileText(getNetwork(network)));
-const manifest = buildManifest(readTree(dist), meta);
+// The SBOM bytes depend on the npm line, so only the line in engines.npm may write them.
+let sbom, npmLine;
+try {
+  npmLine = sbomNpmLine(pkg.engines?.npm);
+  sbom = generateSbom(root, pkg.name, npmLine);
+} catch (e) {
+  console.error(`postbuild: ${e.message}`);
+  process.exit(1);
+}
+writeFileSync(join(dist, SBOM_FILE), sbom);
+const manifest = buildManifest(readTree(dist), meta, SBOM_FILE, `npm ${npmLine}`);
 writeFileSync(join(dist, MANIFEST_FILE), manifestText(manifest));
-console.log(`postbuild: ${pkg.version} ${commit} ${network}; ${manifest.files.length} files; filesDigest ${manifest.filesDigest}`);
+console.log(`postbuild: ${pkg.version} ${commit} ${network}; ${manifest.files.length} files; filesDigest ${manifest.filesDigest}; sbom ${manifest.sbom?.sha256.slice(0, 12)}`);

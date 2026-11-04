@@ -11,6 +11,33 @@ export function convertAmount(value: bigint, from: number, to: number): bigint {
   return result;
 }
 
+const U128 = (1n << 128n) - 1n;
+const checkDecimals = (...d: number[]): void => {
+  if (!d.every((x) => Number.isInteger(x) && x >= 0 && x <= 30)) throw new Error('decimals');
+};
+
+/** The smallest amount that arrives as one unit on the receiving side, in sending units. */
+export function smallestMove(from: number, to: number): bigint {
+  checkDecimals(from, to);
+  return from > to ? 10n ** BigInt(from - to) : 1n;
+}
+
+/**
+ * Outbound moves (PRD FR-B10, LLD 3.8): the pallet burns the full amount but
+ * the receiving side truncates, so the remainder would be lost. Round the
+ * amount sent DOWN to what the receiving network can hold; the review shows
+ * the rounded amount. An amount that would arrive as nothing is refused.
+ */
+export function roundDownForDestination(value: bigint, from: number, to: number): { sent: bigint; received: bigint; dropped: bigint } {
+  if (value <= 0n || value > U128) throw new Error('amount');
+  const unit = smallestMove(from, to);
+  const sent = value - (value % unit);
+  if (sent === 0n) throw new Error('zero');
+  const received = to < from ? sent / unit : sent * 10n ** BigInt(to - from);
+  if (received > U128) throw new Error('amount');
+  return { sent, received, dropped: value - sent };
+}
+
 export function bridgeBudget(amount: bigint, tokenFee: bigint, deliveryFee: bigint, networkFee: bigint, nativeAsset: boolean) {
   if (amount <= 0n || tokenFee < 0n || deliveryFee < 0n || networkFee < 0n) throw new Error('amount');
   const token = amount + tokenFee;

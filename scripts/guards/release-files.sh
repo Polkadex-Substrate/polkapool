@@ -7,6 +7,7 @@
 #     status.json no-store and readable cross-origin; nothing caches under /*.
 #   dist/release-manifest.json: lists every other file with its real sha256,
 #     its filesDigest recomputes, and commit and network match version.json.
+#   dist/sbom.cdx.json: CycloneDX with components, hash recorded in the manifest.
 GUARD_NAME=release-files
 . "$(dirname "$0")/lib.sh"
 require_dist

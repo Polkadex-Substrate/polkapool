@@ -7,8 +7,8 @@
 #
 # IPFS backup address (later, not part of the Cloudflare deploy): pack the
 # SAME dist into a CAR and pin it; the CID is then quoted next to filesDigest.
-#   npx --yes ipfs-car@3.1.0 pack dist --output release.car
-# See docs/RELEASE.md, "IPFS backup (later)".
+#   bash scripts/release/ipfs-pack.sh
+# See docs/RELEASE.md, section 10.
 cd "$(dirname "$0")/../.." || exit 1
 NETWORK="${NETWORK:-}"
 case "$NETWORK" in
