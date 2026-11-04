@@ -13,6 +13,8 @@ import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from 
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
+import type { MoveController } from '../bridge/controller.ts';
+import { Link } from 'react-router-dom';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -33,9 +35,21 @@ export function SwapPage() {
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
       {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} /> : <SwapContent svc={svc} />}
+      {across && svc?.move && <MoveStatusLink move={svc.move} />}
       <TradeSupport kind="swap" />
     </div>
   );
+}
+
+/**
+ * FR-B9: when the chosen direction is closed (by the status file, a flag, or
+ * the Ethereum contract's own pause) the message on the Move screen is paired
+ * with a link to Status, which says which direction is closed and why.
+ */
+function MoveStatusLink({ move }: { move: MoveController }) {
+  const s = useSyncExternalStore(move.subscribe, move.getSnapshot, move.getSnapshot);
+  if (s.error !== 'move.paused' && move.allowsRoute(s.form.direction)) return null;
+  return <p className="small"><Link to="/status">{t('move.statusLink')}</Link></p>;
 }
 
 function SwapContent({ svc }: { svc: AppServicesValue | null }) {

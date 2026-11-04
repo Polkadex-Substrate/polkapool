@@ -2,7 +2,7 @@
 // FR-C2 and FR-B9 on the Status page: pool state, each transfer direction,
 // the status file, the release links.
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { StatusPage } from '../../src/features/status/StatusPage.tsx';
 import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';

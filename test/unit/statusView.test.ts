@@ -63,5 +63,5 @@ describe('poolStatusView: loading, unknown, none, value', () => {
     [{ pool: 'none', state: null, headKnown: true }, { kind: 'none' }],
     [{ pool: 'empty', state: { ...state, lpSupply: 0n }, headKnown: true }, { kind: 'none' }],
     [{ pool: 'ok', state, headKnown: true }, { kind: 'value', reservePdex: 5n, reserveUsdt: 6n }],
-  ] as const)('%j', (input, expected) => expect(poolStatusView(input)).toEqual(expected));
+  ] as const)('state %#', (input, expected) => expect(poolStatusView(input)).toEqual(expected));
 });
