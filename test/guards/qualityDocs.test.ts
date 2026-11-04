@@ -8,6 +8,14 @@ import { fileURLToPath } from 'node:url';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (f: string) => readFileSync(join(REPO, f), 'utf8');
 
+describe('bridge deployment requirements', () => {
+  test('the one-approval sell is enabled per network only after the 394 run checks where BridgeFees is taken from', () => {
+    const t = read('docs/TESTING-BRIDGE.md');
+    const s = t.slice(t.indexOf('## Deployment requirements'), t.indexOf('## Exercise both directions'));
+    for (const needle of ['sellAsOneApproval', 'BridgeFees', 'on top of', 'out of', 'TokenSent', '394 metadata']) expect(s, needle).toContain(needle);
+  });
+});
+
 describe('M8 documents', () => {
   test('RELEASE.md, QUALITY.md and README name only scripts, files and npm scripts that exist', () => {
     const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
