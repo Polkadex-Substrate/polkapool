@@ -6,7 +6,7 @@
 // one reason.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,16 +72,18 @@ const VERSION = '{"commit": "abc1234"}\n';
 const MANIFEST = '{"filesDigest": "0123abcd"}\n';
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
+interface Setup { tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
   const bin = join(dir, 'bin'), fake = join(dir, 'fake'), repo = join(dir, 'repo');
   for (const d of [bin, join(fake, 'site/assets'), join(repo, 'scripts/release'), join(repo, 'dist')]) mkdirSync(d, { recursive: true });
   copyFileSync(join(REPO, 'scripts/release/verify-live.sh'), join(repo, 'scripts/release/verify-live.sh'));
+  cpSync(join(REPO, 'scripts/release/lib'), join(repo, 'scripts/release/lib'), { recursive: true });
   for (const t of TOOLS) { const p = sh(t); if (p) symlinkSync(p, join(bin, t)); }
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   put('curl', FAKE_CURL);
+  if (setup.brokenMktemp) { rmSync(join(bin, 'mktemp')); put('mktemp', 'echo "mktemp: mkstemp failed: Permission denied" >&2; exit 1'); }
   for (const [name, body] of Object.entries(setup.resolvers ?? {})) put(name, `#!${BASH}\n${body}\n`);
   for (const d of [repo, join(fake, 'site')]) {
     writeFileSync(join(d, d === repo ? 'dist/index.html' : 'index.html'), INDEX);
@@ -98,7 +100,7 @@ function run(setup: Setup = {}) {
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
   const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), 'testnet'], {
-    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: dir, VERIFY_LIVE_RETRY_SLEEP: '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
+    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '' };
 }
@@ -185,5 +187,22 @@ describe('verify-live.sh: every failure says what curl said', () => {
     const r = run({ resolvers: DIG_OK, fail: 'version.json|6|curl: (6) Could not resolve host: swap-testnet.polkadex.ee\n' });
     expect(r.calls.split('\n').filter((l) => l.endsWith('/version.json'))).toHaveLength(6);
     expect(r.out).toMatch(/version\.json does not match dist\/version\.json after 6 tries.*curl exit 6, HTTP 000: curl: \(6\) Could not resolve host/);
+  });
+});
+
+describe('verify-live.sh: a TMPDIR that points nowhere (seen on a Mac)', () => {
+  test('a missing TMPDIR is named once and /tmp is used; every check runs and passes, none says "could not fetch"', () => {
+    const r = run({ resolvers: DIG_OK, tmpdir: join(TMP, 'no-such-dir') });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`     verify-live: TMPDIR (${join(TMP, 'no-such-dir')}) is not a writable directory; using /tmp instead`);
+    expect(r.out).not.toMatch(/could not fetch|answered 000|FAIL/);
+    expect(r.out).toMatch(/OK   verify-live: swap-testnet\.polkadex\.ee serves this release unchanged/);
+  });
+  test('when no temporary directory can be made at all: one FAIL naming TMPDIR, nothing fetched', () => {
+    const r = run({ resolvers: DIG_OK, tmpdir: join(TMP, 'no-such-dir'), brokenMktemp: true });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: could not create a temporary dir under \/tmp \(TMPDIR is .*no-such-dir\)\. Set TMPDIR to a writable directory/);
+    expect(r.out.match(/FAIL/g)).toHaveLength(1);
+    expect(r.calls).toBe('');
   });
 });
