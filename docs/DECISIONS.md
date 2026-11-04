@@ -528,3 +528,69 @@ the same date. Each entry says what differs, why, and what follows from it.
     limited to the release person's Mac, the lockfile pins the tree, and the
     deploy dry run and `verify-live.sh` check the result. Revisit once a
     release at least 14 days old exists that also resolves a fixed `undici`.
+
+## M5 (Routes and move safety)
+
+83. **Sell as one approval (FR-R4).** "Swap first" towards USDT on a move out
+    becomes one Polkadex approval of `utility.batch_all([swap exact-in
+    PDEX to USDT, keep alive, hyperFungibleToken.send])` when the flag
+    `sellAsOneApproval`, the flag `routeSell`, the `utility` and
+    `hyperFungibleToken` calls, the release 394 move fee settings and the
+    batch adapter are all present; otherwise the staged two-approval path
+    runs (testnet today: flag off). The move sends the swap's protected
+    minimum (rounded up against the user) less the move fee and less the USDT
+    wallet minimum, rounded down to what Ethereum holds, so the batch never
+    relies on USDT held before. The quote is taken at the swap screen's head
+    with its price protection; a quote mismatch, a cross-check mismatch, a
+    deviation the swap screen would show, the single-source cap or a price
+    change of 5% or more refuses it (the sell has no deviation or "Swap
+    anyway" step of its own). At approval the quote and the cross-check are
+    read again: a minimum at least as good keeps the reviewed call, a worse
+    one asks for a new review. The sell route switch is re-read right before
+    the wallet. The outcome is read from the finalized block of the reviewed
+    call: `ExtrinsicSuccess` is required, `BatchInterrupted`, `ItemFailed` or
+    `ExtrinsicFailed` is a failed sale (nothing sold or moved). The leftover
+    is `SwapExecuted.amount_out` minus the `TokenSent` amount minus the move
+    fee; if the sent amount differs from the reviewed one, the swap event is
+    missing or ambiguous, or the result would be negative, the leftover is
+    shown as unknown, never as a number. The record keeps the reviewed figures
+    (amount in, minimum, quote, fee); executed figures are always re-read from
+    the chain, including after a reload or an import. "Move it too" (after
+    delivery) and "Swap it back" each start a fresh reviewed transaction.
+84. **Advisory caps (FR-B8)** are in `BridgeConfig.advisoryCaps`, per
+    direction and token, in Polkadex base units, null for none, validated as
+    positive u128. Measured on the Polkadex side: what leaves it (move out,
+    sell send) or what arrives on it (move in). Above the cap the move is
+    refused before any wallet with "This app limits each move to {cap} during
+    launch. The network itself does not set this limit."; the review states
+    the limit whenever one applies. The PRD names only a limit, so there is no
+    separate warning threshold. Testnet: 10,000 tUSDT both ways (the PRD's
+    example), no PDEX cap.
+85. **Round down, never refuse, on the way out (FR-B10).** Polkadex to
+    Ethereum amounts are rounded down to the token's Ethereum decimals before
+    the call is built; the review shows the rounded amount and the typed one.
+    An amount that rounds to zero is refused with the smallest amount that
+    arrives. Moving in still refuses an amount the receiving side cannot hold
+    exactly (the PRD asks for rounding only outbound).
+86. **Issuer block list (FR-B10).** `BridgeConfig.blockListCheck` marks the
+    tokens whose Ethereum contract has `isBlackListed(address)`; only those
+    are asked (`eth_call` at latest). A listed recipient, a listed sender
+    (moving in, LLD 3.8) or a listed token contract refuses before any
+    approval. For a marked token, a revert or an answer that is not a boolean
+    is "not checked" and the move is not offered (LLD 3.8: no guessed pass).
+    An unmarked token shows "Not checked" in the review and is allowed; no
+    Sepolia test token is marked, because Tether's getter is not assumed on
+    it (LLD U13 still asks to confirm the mainnet getter name).
+87. **Named routes and the J7 fallback (FR-R1, J7).** The Swap screen shows
+    "Buy PDEX with USDT on Ethereum" and "Sell PDEX for USDT on Ethereum"
+    beside the network tabs (flags `routeBuy`, `routeSell`), disabled with
+    the existing "Coming with the next network upgrade" note while the move
+    capability is absent. Each presets the staged journey (a move in flight or
+    a saved swap is never replaced) and shows one tracker of its two legs;
+    each leg still resumes on its own. Moving in with no Polkadex wallet
+    connected accepts a pasted address (prefix 88, checksum) and requires
+    "This is my Polkadex address" before the Ethereum wallet opens; a
+    connected wallet always wins over a pasted address. Not done: the same
+    confirmation for a pasted Ethereum address on a move out (PRD J2 step 3),
+    the copy button in the Polkadex view, and the app-switch notices (need
+    WalletConnect, DECISIONS 80).
