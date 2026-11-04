@@ -239,7 +239,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}
     <details><summary>{t('move.details')}</summary><dl className="kv">
       <div><dt>{t('move.contract')}</dt><dd><AddressLine address={r.route.contract} explorer={explorer} /></dd></div>
-      <div><dt>{t('move.detailsToken')}</dt><dd><AddressLine address={r.token} explorer={explorer} /></dd></div>
+      <div><dt>{t('move.detailsToken')}</dt><dd>{r.token.toLowerCase() === r.route.contract.toLowerCase() ? t('move.detailsTokenSame') : <AddressLine address={r.token} explorer={explorer} />}</dd></div>
       <div><dt>{t('move.detailsHost')}</dt><dd><AddressLine address={svc.net.bridge!.host} explorer={explorer} /></dd></div>
       <div><dt>{t('move.sourceWallet')}</dt><dd><AddressLine address={r.sender} explorer={explorer} /></dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
