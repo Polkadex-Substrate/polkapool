@@ -53,6 +53,12 @@ describe('a typed Ethereum recipient must be confirmed (J2 step 3)', () => {
     await f.c.review(); f.c.confirmRecipient(true); f.c.disconnectEvm(); expect(f.c.getSnapshot().recipientConfirmed).toBe(false);
     f.c.stop();
   });
+  test('unticking while the last checks run stops before the wallet', async () => {
+    const f = await outbound(); await f.c.review(); f.c.confirmRecipient(true);
+    vi.mocked(f.chain.head).mockImplementation(async () => { f.c.confirmRecipient(false); return 10; });
+    await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.confirmEvmAddress'); expect(f.chain.send).not.toHaveBeenCalled();
+    expect(f.c.getSnapshot().record).toBeNull(); f.c.stop();
+  });
   test('typing the connected wallet then switching the wallet makes the same text a typed address', async () => {
     const f = await outbound(); await f.c.connect(f.provider); await f.c.review(); expect(f.c.getSnapshot().review!.pasted).toBe(false);
     (f.events.get('accountsChanged') as unknown as (list: unknown) => void)([OTHER]); await f.c.review();
