@@ -10,8 +10,10 @@ import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mount
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+const uncapped = { ...TESTNET, bridge: { ...TESTNET.bridge!, advisoryCaps: { in: { PDEX: null, USDT: null }, out: { PDEX: null, USDT: null } } } };
+
 test('an outbound review shows the rounded amount, what it was rounded from, and an unchecked block list honestly', async () => {
-  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  const m = mountApp({ net: uncapped }), user = userEvent.setup(); await settle(m);
   vi.mocked(m.chain.route).mockResolvedValue({ ...screenRoute, localDecimals: 12, evmDecimals: 6 });
   m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 18n, status: 'Liquid' } });
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);

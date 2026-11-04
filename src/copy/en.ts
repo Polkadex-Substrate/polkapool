@@ -192,6 +192,8 @@ export const COPY = Object.freeze({
   'move.recipientListed': 'This address cannot receive this token on {chain}. Choose another address. Nothing was sent.',
   'move.contractListed': 'Moves to {chain} are paused: the token issuer does not allow the receiving contract. Nothing was sent.',
   'move.blockListUnavailable': 'Could not check whether the token issuer allows this address. Nothing was sent. Check again in a moment.',
+  'move.capExceeded': 'This app limits each move to {cap} during launch. The network itself does not set this limit. Move a smaller amount.',
+  'move.capNote': 'This app limits each move to {cap} during launch. The network itself does not set this limit.',
   // m5-routes end
   'app.name': 'Polkapool',
   'app.tagline': 'Swap PDEX and USDT on the Polkadex network, and add to the PDEX/USDT pool.',

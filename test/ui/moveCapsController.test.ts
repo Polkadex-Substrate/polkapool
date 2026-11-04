@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { moveSetup } from '../helpers/moveSetup.ts';
 
@@ -21,6 +21,7 @@ describe('advisory caps before any approval (FR-B8)', () => {
     const f = moveSetup({ bridge: caps(5_000_000n), route: { evmDecimals: 18 } }); await f.c.connect(f.provider);
     f.c.setForm({ text: '5.000001' }); await f.c.review();
     expect(f.c.getSnapshot()).toMatchObject({ error: 'move.capExceeded', errorVars: { cap: '5 tUSDT' } }); expect(f.evm.quote).not.toHaveBeenCalled();
+    vi.mocked(f.evm.quote).mockResolvedValue({ ...f.q, balance: 10n ** 30n, nativeBalance: 10n ** 30n });
     f.c.setForm({ text: '5' }); await f.c.review(); expect(f.c.getSnapshot().review?.cap).toBe(5_000_000n); f.c.stop();
   });
   test('no cap configured: nothing refused and the review states none', async () => {

@@ -4,6 +4,7 @@ import { parseAmount } from '../../core/amounts/parse.ts';
 import { spendableAsset, spendableNative } from '../../core/amounts/balances.ts';
 import { bridgeBudget, convertAmount, roundDownForDestination, smallestMove } from '../../core/bridge/amount.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
+import { capVerdict } from '../../core/bridge/caps.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
@@ -24,6 +25,8 @@ export interface MoveReview {
   typed: bigint;
   /** The issuer block list answer for the Ethereum address of this move; a listed address never reaches a review. */
   blockList: 'clear' | 'notChecked';
+  /** The app's advisory cap for this direction and token (FR-B8), Polkadex base units; null = none. */
+  cap: bigint | null;
   /** The delivery window that goes into the call; after it the transfer expires. */
   timeoutSeconds: number;
 }
@@ -298,6 +301,11 @@ export class MoveController {
     } else {
       try { received = convertAmount(parsed.value, sourceDecimals, destDecimals); } catch { throw new Error('move.precision'); }
     }
+    // FR-B8: measured on the Polkadex side (what leaves it, or what arrives on it).
+    const cap = d.net.bridge.advisoryCaps[form.direction][form.asset];
+    if (capVerdict(form.direction === 'in' ? received : amount, cap) === 'over') {
+      throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbol}` });
+    }
     const listCheck = d.net.bridge.blockListCheck[form.asset];
     let blockList: MoveReview['blockList'] = 'notChecked';
     const checkList = async (token: string, who: string, listed: string): Promise<void> => {
@@ -337,7 +345,7 @@ export class MoveController {
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
     return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(),
-      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList };
+      timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap };
   }
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;

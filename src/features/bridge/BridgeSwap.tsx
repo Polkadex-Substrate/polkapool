@@ -218,6 +218,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('move.expiryLabel')}</dt><dd>{t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
     </dl>
     {r.typed !== r.amount && <p className="note">{t('move.roundedFrom', { typed: fmt(r.typed) })}</p>}
+    {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
     <p className="note">{t('move.expiryNote')}</p>
     <p className="note">{t(r.evm?.approval ? 'move.approvalNote' : 'move.reviewNote')}</p>
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}

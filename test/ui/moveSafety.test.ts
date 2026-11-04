@@ -1,11 +1,13 @@
 import { describe, expect, test, vi } from 'vitest';
 import { ALICE, CONTRACT, ETH, TOKEN, moveSetup } from '../helpers/moveSetup.ts';
 
+// These routes use 12 local decimals; the testnet cap is in 6-decimal units.
+const uncapped = { advisoryCaps: { in: { PDEX: null, USDT: null }, out: { PDEX: null, USDT: null } } };
 const big = { native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 18n, status: 'Liquid' as const } };
 
 describe('outbound amounts are rounded down to what Ethereum can receive (FR-B10)', () => {
   test('the review and the call both carry the rounded amount, and the typed amount is kept for display', async () => {
-    const f = moveSetup({ route: { localDecimals: 12, evmDecimals: 6 } }); f.f.setBalances(big);
+    const f = moveSetup({ route: { localDecimals: 12, evmDecimals: 6 }, bridge: uncapped }); f.f.setBalances(big);
     f.c.setForm({ direction: 'out', text: '1.0000001' }); await f.c.review();
     const r = f.c.getSnapshot().review!;
     expect(r).toMatchObject({ amount: 1_000_000_000_000n, received: 1_000_000n, typed: 1_000_000_100_000n });
@@ -15,12 +17,12 @@ describe('outbound amounts are rounded down to what Ethereum can receive (FR-B10
     expect(vi.mocked(f.chain.send).mock.calls[0]![0].amount).toBe(1_000_000_000_000n); f.c.stop();
   });
   test('an exact amount is not marked as rounded', async () => {
-    const f = moveSetup({ route: { localDecimals: 12, evmDecimals: 6 } }); f.f.setBalances(big);
+    const f = moveSetup({ route: { localDecimals: 12, evmDecimals: 6 }, bridge: uncapped }); f.f.setBalances(big);
     f.c.setForm({ direction: 'out', text: '2' }); await f.c.review();
     expect(f.c.getSnapshot().review).toMatchObject({ amount: 2_000_000_000_000n, typed: 2_000_000_000_000n }); f.c.stop();
   });
   test('an amount that would arrive as nothing is refused before any approval, naming the smallest amount', async () => {
-    const f = moveSetup({ route: { localDecimals: 12, evmDecimals: 6 } }); f.f.setBalances(big);
+    const f = moveSetup({ route: { localDecimals: 12, evmDecimals: 6 }, bridge: uncapped }); f.f.setBalances(big);
     f.c.setForm({ direction: 'out', text: '0.0000009' }); await f.c.review();
     expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.roundsToZero', errorVars: { min: '0.000001 tUSDT' } });
     expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();

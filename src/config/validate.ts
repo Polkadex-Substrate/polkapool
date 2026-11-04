@@ -3,6 +3,7 @@
 // match the network" and starts nothing.
 
 import { isValidAssetId } from '../core/encoding/assetKind.ts';
+import { capProblems } from '../core/bridge/caps.ts';
 import type { AssetConfig, PolkadexNetworkConfig } from './networks.ts';
 
 const GENESIS_RE = /^0x[0-9a-f]{64}$/;
@@ -86,6 +87,7 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     if (!/^SUBSTRATE-[A-Z0-9]{4}$/.test(b.stateMachine) || !/^0x[0-9a-fA-F]{16}$/.test(b.palletId)) out.push('bridge peer invalid');
     if (!Number.isSafeInteger(b.timeoutSeconds) || b.timeoutSeconds < 3600 || b.timeoutSeconds > 86400) out.push('bridge.timeoutSeconds out of range');
     if (b.relayerFee < 0n || b.relayerFee >= 1n << 128n) out.push('bridge.relayerFee out of range');
+    for (const p of capProblems(b.advisoryCaps)) out.push(`bridge.${p} must be null or a positive amount`);
     if (!c.isTestnet || b.chainId !== 11155111) out.push('only Sepolia testnet routes are configured');
     if (!b.chainName.trim() || b.chainName.length > 40) out.push('bridge.chainName invalid');
     try { if (new URL(b.explorerUrl).protocol !== 'https:') out.push('bridge.explorerUrl must be https://'); } catch { out.push('bridge.explorerUrl is not a URL'); }
