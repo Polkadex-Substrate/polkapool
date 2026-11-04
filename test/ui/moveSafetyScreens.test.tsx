@@ -50,3 +50,18 @@ test('a token that offers the issuer check shows the answer in the review', asyn
   expect(within(await screen.findByRole('dialog')).getByText(t('move.blockList.clear'))).toBeTruthy();
   expect(list).toHaveBeenCalledWith(CONTRACT, ETH, true);
 });
+
+test('the advisory cap is stated in the review and named when an amount is above it', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 15n, status: 'Liquid' } });
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '10001');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(await screen.findByText(t('move.capExceeded', { cap: '10000 tUSDT' }))).toBeTruthy();
+  await user.clear(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' }))); await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '10');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(within(await screen.findByRole('dialog')).getByText(t('move.capNote', { cap: '10000 tUSDT' }))).toBeTruthy();
+});
