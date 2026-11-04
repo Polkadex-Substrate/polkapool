@@ -43,7 +43,11 @@ export async function connectWallet(page: Page, wallet: E2eWallet): Promise<void
   const banner = page.getByRole('banner');
   await banner.getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
   await page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }).click();
-  await expect(banner.getByText(shortAddress(wallet.address))).toBeVisible();
+  await expect(banner.getByRole('button', { name: shortAddress(wallet.address) })).toBeVisible();
+  // The picker closes itself once an account is in use (it stays open only to pick among several);
+  // close it the way a user would, so every later step starts from a clean page.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('group', { name: COPY['wallet.yourAccounts'] })).toHaveCount(0);
 }
 
 /** The "In your wallet" line under a token panel, for an exact amount. */
