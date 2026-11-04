@@ -57,7 +57,7 @@ beforeAll(async () => {
   vi.stubEnv('DEV', false); // the production status rule, as in the built app
   vi.stubGlobal('WebSocket', NodeSocket);
   wallet = await e2eWallet(FIX);
-  // Heads every 3 s: the app reads fresh at confirm and closes a review if a new head lands mid-read, so a slow runner needs a gap longer than those reads.
+  // Heads every 3 s, a realistic pace for the whole journey. Heads landing during confirm are the subject of headsDuringConfirmDom.test.tsx.
   node = new FakeNode(FIX, { seed: defaultSeed(wallet.publicKey), blockTimeMs: 3000, inclusionDelayMs: 30, finalityDelayMs: 30 });
   (window as unknown as Record<string, unknown>)[SIGN_BRIDGE] = async (p: never) => wallet.signPayload(p);
   injectWallet({ address: wallet.address, name: E2E_ACCOUNT_NAME, bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
