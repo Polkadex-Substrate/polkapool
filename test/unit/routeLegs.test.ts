@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { routeLegs } from '../../src/features/bridge/route.ts';
+import { routeLegs, routeMoveOf, swapLegOf } from '../../src/features/bridge/route.ts';
+import type { MoveRecord } from '../../src/features/bridge/controller.ts';
 
 const legs = (...a: Parameters<typeof routeLegs>) => routeLegs(...a).map((l) => `${l.key}:${l.state}`).join(' ');
 
@@ -29,5 +30,23 @@ describe('one tracker for a guided route (FR-R1)', () => {
     expect(legs({ route: 'sell', oneApproval: true, move: 'failed', swap: 'none' })).toBe('sellOne:failed delivery:todo');
     expect(legs({ route: 'sell', oneApproval: true, move: 'delivery', swap: 'none' })).toBe('sellOne:done delivery:active');
     expect(legs({ route: 'sell', oneApproval: true, move: 'delivered', swap: 'none' })).toBe('sellOne:done delivery:done');
+  });
+});
+
+describe('route inputs from the move and swap state (FR-R1)', () => {
+  const s = (o: Partial<Parameters<typeof swapLegOf>[0]>) => swapLegOf({ checkpointId: 'a', txId: 'a', txState: 'inBlock', checkpointFailed: false, recovered: false, ...o });
+  test('the swap leg follows the live transaction, else the saved check', () => {
+    expect(s({ checkpointId: null })).toBe('none');
+    expect(s({})).toBe('pending'); expect(s({ txState: 'finalized' })).toBe('done');
+    for (const ended of ['failed', 'rejected', 'invalid', 'dropped']) expect(s({ txState: ended })).toBe('failed');
+    expect(s({ txId: null, txState: null })).toBe('pending'); expect(s({ txId: 'b', checkpointFailed: true })).toBe('failed'); expect(s({ txId: null, recovered: true })).toBe('done');
+  });
+  test('the move leg is the latest record in the route direction, in flight or started since the route opened', () => {
+    const r = { form: { direction: 'in' }, created: 10, state: 'delivery' } as unknown as MoveRecord;
+    expect(routeMoveOf('buy', null, false, 0)).toBeNull();
+    expect(routeMoveOf('sell', r, true, 0)).toBeNull();
+    expect(routeMoveOf('buy', r, false, 10)).toBe('delivery');
+    expect(routeMoveOf('buy', r, false, 11)).toBeNull();
+    expect(routeMoveOf('buy', r, true, 11)).toBe('delivery');
   });
 });

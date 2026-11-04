@@ -15,14 +15,17 @@ import { Link } from 'react-router-dom';
 import type { MoveRecord } from './controller.ts';
 import type { SwapController } from '../swap/controller.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
+import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 
-export function BridgeSwap({ svc, localSwap, onLocal }: { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void }) {
+interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }
+export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
   if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t('conn.connecting')}</p></section>;
-  return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} />;
+  return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 
-function BridgeWorkspace({ svc, c, swap, localSwap, onLocal }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: ReactNode; onLocal: () => void }) {
+function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: ReactNode; onLocal: () => void; route: RouteKind | null }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
+  useEffect(() => { c.startRoute(route); }, [c, route]);
   const local = useSyncExternalStore(swap.subscribe, swap.getSnapshot, swap.getSnapshot);
   const menu = useWalletMenu();
   const { stage, outAsset, swapFirst } = s.workspace;
@@ -109,29 +112,39 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal }: { svc: AppService
   useEffect(() => { if (picking) focusListbox(pickerBox.current!); }, [picking]);
   return <>
     <section className="card move-card" aria-labelledby="move-title">
-      <h1 id="move-title" className="card-title">{t('move.title')}</h1>
-      <p className="muted">{t('move.intro')}</p>
-      <ol className="move-steps" aria-label={t('move.steps')}>
+      <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title')}</h1>
+      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', { chain }) : t('move.intro')}</p>
+      {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
+        {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
+          swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: local.tx?.record.id ?? null, txState: local.tx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
+          .map((leg) => <li key={leg.key} aria-current={leg.state === 'active' ? 'step' : undefined}>{t(`route.leg.${leg.key}`, { chain })}<span className={`route-leg route-leg-${leg.state}`}>{t(`route.state.${leg.state}`)}</span></li>)}
+      </ol> : <ol className="move-steps" aria-label={t('move.steps')}>
         {sellMode ? <li>{t('move.stepSellOne')}</li> : <>
           {s.form.direction === 'out' && (swapFirst || stage === 'localOut') && <li>{t('move.stepSwap')}</li>}
           <li>{t(s.form.direction === 'in' ? 'move.stepIn' : 'move.stepOut')}</li>
         </>}
         <li>{t('move.stepDelivery')}</li>
         {s.form.direction === 'in' && <li>{t('move.stepSwap')}</li>}
-      </ol>
+      </ol>}
       <p className="note">{t('move.separate')}</p>
       {stage === 'move' && <>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
-          <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); setError(null); }}>
-            <option value="in">{t('move.in')}</option><option value="out">{t('move.out')}</option>
-          </select></label>
-          <label>{t('move.token')}<select className="input" value={s.form.asset} onChange={(e) => c.setForm({ asset: e.target.value as AssetKey, text: '' })}>
-            <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
-          </select></label>
-          {s.form.direction === 'out' && <label className="check"><input type="checkbox" checked={swapFirst} onChange={(e) => { setSwapFirst(e.target.checked); c.setForm({ text: '' }); }} />{t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>}
+          {!route && <>
+            <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); setError(null); }}>
+              <option value="in">{t('move.in')}</option><option value="out">{t('move.out')}</option>
+            </select></label>
+            <label>{t('move.token')}<select className="input" value={s.form.asset} onChange={(e) => c.setForm({ asset: e.target.value as AssetKey, text: '' })}>
+              <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
+            </select></label>
+          </>}
+          {s.form.direction === 'out' && !route && <label className="check"><input type="checkbox" checked={swapFirst} onChange={(e) => { setSwapFirst(e.target.checked); c.setForm({ text: '' }); }} />{t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>}
           <label>{t('move.amount', { asset: symbolOf(svc.net, swapFirst && s.form.direction === 'out' ? other : s.form.asset) })}
             <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
           </label>
+          {s.form.direction === 'in' && !s.account && <>
+            <p className="small muted">{t('move.pasteHint')}</p>
+            <label>{t('move.pasteRecipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder="es" value={s.pastedRecipient} onChange={(e) => c.setPastedRecipient(e.target.value)} /></label>
+          </>}
           {s.form.direction === 'out' && <label>{t('move.recipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
         </fieldset>
         <div className="move-wallets">
@@ -246,6 +259,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
       {!sale && <div><dt>{t('move.receiveAmount')}</dt><dd>{arrives}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd className="move-address">{r.recipient}</dd></div>
+      {r.pasted && <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{t('move.confirmAddressCheck')}</label></dd></div>}
       <div><dt>{t('move.blockListLabel')}</dt><dd>{t(r.blockList === 'clear' ? 'move.blockList.clear' : 'move.blockList.notChecked')}</dd></div>
       <div><dt>{t('move.expiryLabel')}</dt><dd>{t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
     </dl>
@@ -259,6 +273,6 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('move.sourceWallet')}</dt><dd className="move-address">{r.sender}</dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
     {s.error && <p role="alert">{tKey(s.error, { chain, ...s.errorVars })}</p>}
-    <button className="btn btn-cta" disabled={s.busy} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : sale ? 'move.sell.confirm' : r.evm?.approval ? 'move.approve' : 'move.confirm')}</button>
+    <button className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : sale ? 'move.sell.confirm' : r.evm?.approval ? 'move.approve' : 'move.confirm')}</button>
   </div></div>;
 }

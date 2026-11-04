@@ -13,26 +13,35 @@ import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from 
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
+import type { RouteKind } from '../bridge/route.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
+type SwapMode = 'local' | 'across' | RouteKind;
+
 export function SwapPage() {
   const svc = useAppServices();
-  const [chosen, setAcross] = useState(false);
+  const [chosen, setMode] = useState<SwapMode>('local');
   const noteId = useId();
   // Moves need the live runtime's fee settings, not just a configured bridge:
-  // without them every review would fail late, so the tab stays closed.
+  // without them every review would fail late, so the tab and the routes stay closed.
   const capable = !!svc?.session?.bridge?.ready();
   const upgrade = !!svc?.session && !capable;
-  const across = chosen && capable;
+  const mode: SwapMode = capable ? chosen : 'local';
+  const describedBy = upgrade ? noteId : undefined;
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
-        <button className="btn btn-secondary" aria-pressed={!across} onClick={() => setAcross(false)}>{t('move.local')}</button>
-        <button className="btn btn-secondary" aria-pressed={across} disabled={!capable} aria-describedby={upgrade ? noteId : undefined} onClick={() => setAcross(true)}>{t('move.across')}</button>
+        <button className="btn btn-secondary" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>{t('move.local')}</button>
+        <button className="btn btn-secondary" aria-pressed={mode === 'across'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('across')}>{t('move.across')}</button>
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
-      {across ? <BridgeSwap svc={svc} localSwap={<SwapContent svc={svc} />} onLocal={() => setAcross(false)} /> : <SwapContent svc={svc} />}
+      {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
+      {svc?.net.bridge && <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
+        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+      </div>}
+      {mode !== 'local' ? <BridgeSwap svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       <TradeSupport kind="swap" />
     </div>
   );
