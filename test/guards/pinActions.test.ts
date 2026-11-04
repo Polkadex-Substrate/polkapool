@@ -184,7 +184,7 @@ describe('actions-pinned guard', () => {
   // What the repository conf must say. It must not pin the weak mode: the
   // runbook tells the owner to switch to fail after pinning (M9 review M3).
   const confProblems = (conf: string): string[] => [
-    ...(/^ACTIONS_PINNED_MODE="warn"$/m.test(conf) ? [] : ['mode']),
+    ...(/^ACTIONS_PINNED_MODE="(?:warn|fail)"$/m.test(conf) ? [] : ['mode']),
     ...(/pin-actions\.sh/.test(conf) ? [] : ['switch not documented']),
   ];
   test('the repository setting is a valid mode, and the switch is documented in the conf', () => {
@@ -194,10 +194,11 @@ describe('actions-pinned guard', () => {
   });
   test('switching the conf to fail after pinning, as the runbook says, keeps this suite green', () => {
     const conf = readFileSync(join(REPO, 'scripts/guards/actions-pinned.conf'), 'utf8');
-    const switched = conf.replace(/^ACTIONS_PINNED_MODE="warn"$/m, 'ACTIONS_PINNED_MODE="fail"');
-    expect(switched).not.toBe(conf);
-    expect(confProblems(switched)).toEqual([]);
-    expect(confProblems(conf.replace(/^ACTIONS_PINNED_MODE="warn"$/m, 'ACTIONS_PINNED_MODE="maybe"'))).toEqual(['mode']);
+    const mode = /^ACTIONS_PINNED_MODE="(?:warn|fail)"$/m;
+    expect(conf).toMatch(mode);
+    expect(confProblems(conf.replace(mode, 'ACTIONS_PINNED_MODE="fail"'))).toEqual([]);
+    expect(confProblems(conf.replace(mode, 'ACTIONS_PINNED_MODE="warn"'))).toEqual([]);
+    expect(confProblems(conf.replace(mode, 'ACTIONS_PINNED_MODE="maybe"'))).toEqual(['mode']);
     expect(confProblems(conf.replace(/pin-actions\.sh/g, 'x'))).toEqual(['switch not documented']);
   });
 });
