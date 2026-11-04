@@ -47,7 +47,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
       <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.connection')}</dt>
-          <dd role="status"><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</dd>
+          <dd><span role="status"><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
         </div>
         <div className="status-row">
           <dt>{t('status.row.endpoint')}</dt>

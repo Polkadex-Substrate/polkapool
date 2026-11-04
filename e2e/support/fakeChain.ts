@@ -29,11 +29,15 @@ const RUNTIME = {
 const METHODS = ['chain_getBlockHash', 'state_getRuntimeVersion', 'system_chain', 'system_properties',
   'rpc_methods', 'state_call', 'state_getMetadata', 'state_subscribeRuntimeVersion', 'state_unsubscribeRuntimeVersion',
   'chain_getHeader', 'chain_getFinalizedHead', 'system_accountNextIndex', 'author_submitAndWatchExtrinsic', 'author_unwatchExtrinsic',
-  'state_subscribeStorage', 'state_unsubscribeStorage'];
+  'state_subscribeStorage', 'state_unsubscribeStorage', 'state_queryStorageAt'];
 const HEADER = {
   parentHash: `0x${'11'.repeat(32)}`, number: '0x64', stateRoot: `0x${'22'.repeat(32)}`,
   extrinsicsRoot: `0x${'33'.repeat(32)}`, digest: { logs: [] },
 };
+const BEST_BLOCK = `0x${'55'.repeat(32)}`;
+// The one storage this fake serves: it is empty, so every key reads as no value.
+// state_subscribeStorage and state_queryStorageAt both answer from here.
+const storageValue = (_key: string): string | null => null;
 export const WRONG_GENESIS = `0x${'99'.repeat(32)}`;
 
 export interface HandlerOptions {
@@ -50,7 +54,7 @@ export function createRpcHandler(fx: ChainFixture, opts: HandlerOptions = {}): (
     const note = (name: string, subscription: string, result: unknown) => JSON.stringify({ jsonrpc: '2.0', method: name, params: { subscription, result } });
     const error = (code: number, message: string) => JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } });
     switch (method) {
-      case 'chain_getBlockHash': return [reply(p[0] === undefined || p[0] === 0 ? (opts.wrongGenesis ? WRONG_GENESIS : fx.genesisHash) : `0x${'55'.repeat(32)}`)];
+      case 'chain_getBlockHash': return [reply(p[0] === undefined || p[0] === 0 ? (opts.wrongGenesis ? WRONG_GENESIS : fx.genesisHash) : BEST_BLOCK)];
       case 'state_getRuntimeVersion': return [reply(RUNTIME)];
       case 'system_chain': return [reply('Polkadex Testnet')];
       case 'system_properties': return [reply({ ss58Format: 88, tokenDecimals: 12, tokenSymbol: 'PDEX' })];
@@ -72,7 +76,12 @@ export function createRpcHandler(fx: ChainFixture, opts: HandlerOptions = {}): (
       case 'author_unwatchExtrinsic': return [reply(true)];
       case 'state_subscribeStorage': {
         const keys = (p[0] ?? []) as string[];
-        return [reply(`storage${id}`), note('state_storage', `storage${id}`, { block: `0x${'55'.repeat(32)}`, changes: keys.map((k) => [k, null]) })];
+        return [reply(`storage${id}`), note('state_storage', `storage${id}`, { block: BEST_BLOCK, changes: keys.map((k) => [k, storageValue(k)]) })];
+      }
+      case 'state_queryStorageAt': {
+        // What the client sends for a plain read or a batched read: one change set at the asked block.
+        const keys = (p[0] ?? []) as string[];
+        return [reply([{ block: (p[1] as string | undefined) ?? BEST_BLOCK, changes: keys.map((k) => [k, storageValue(k)]) }])];
       }
       case 'state_unsubscribeStorage': return [reply(true)];
       default: return [error(-32601, `e2e fake chain: method not found: ${method}`)];

@@ -834,3 +834,14 @@ the same date. Each entry says what differs, why, and what follows from it.
     measured + 10% rounded up: 646971 raw, 191202 gzip. This is growth being
     recorded, not a claim that NFR-16 is met (see 101); the first chunk is
     still the place to look when it is next raised.
+
+108. **The network indicator's spoken name starts with its visible text.** The
+    first real-browser run (axe, WCAG 2.5.3 Label in Name) refused a link whose
+    accessible name began with the network label while the screen showed the
+    badge and the state word. The name is now "{badge} {state}. {network}. View
+    connection details.", so what a sighted person reads is the opening of what
+    a screen reader says, and the detail stays. The Status page keeps its live
+    region, now on a span inside the value, because a role on a dd is invalid
+    inside a dl. The e2e fake chain also answers state_queryStorageAt, which the
+    client uses for plain and batched storage reads, from the same empty
+    storage as its storage subscription.

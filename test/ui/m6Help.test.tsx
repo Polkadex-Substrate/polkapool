@@ -6,6 +6,7 @@ import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import type { ReleaseInfo, ReleaseLoader } from '../../src/core/release/manifest.ts';
 import { t, type CopyKey } from '../../src/copy/en.ts';
+import { definitionListBreaches } from '../helpers/definitionLists.ts';
 
 afterEach(() => cleanup());
 const D = 'c'.repeat(64);
@@ -58,4 +59,10 @@ test('the published-releases location is a link only when config has one', async
 test('the panel is also reachable from the real-app question', () => {
   render(<HelpPage net={TESTNET} build={build} loadRelease={async () => null} />);
   expect(screen.getByText(t('help.q.realApp'))).toBeTruthy();
+});
+
+test('the Help page definition lists are valid markup (axe definition-list)', async () => {
+  await show(null);
+  expect(document.querySelectorAll('dl').length).toBeGreaterThan(0);
+  expect(definitionListBreaches(document)).toEqual([]);
 });
