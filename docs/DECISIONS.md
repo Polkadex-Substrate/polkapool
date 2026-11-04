@@ -863,8 +863,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     (not only the first that exists: `dig` queries DNS directly and can fail
     where the system resolver, which follows VPN and split DNS, works). If none
     returns an address it stops with that one reason and fetches nothing,
-    instead of six misleading failures. With no resolver tool at all it says
-    so and carries on. The pause between the six `version.json` tries is
+    instead of six misleading failures; but not when `https_proxy`,
+    `HTTPS_PROXY`, `all_proxy` or `ALL_PROXY` is set, because curl then lets the
+    proxy resolve the name (only the variable's name is printed, its value can
+    hold a password). With no resolver tool at all it says so and carries on. The pause between the six `version.json` tries is
     `VERIFY_LIVE_RETRY_SLEEP` (default 10 s) so the tests run in no time.
     Tested with a fake `curl` and fake resolvers on `PATH`
     (`test/guards/verifyLive.test.ts`), including the `dscacheutil` output
@@ -937,4 +939,21 @@ the same date. Each entry says what differs, why, and what follows from it.
     public key where readers can get it, and a second person's reproduction
     of the filesDigest on another machine (DECISIONS 27), remain release-person
     work and are still open.
+120. **What M10 polish leaves open.** Not done here, with the reason. (1) M9
+    review L9 (the fake chain's header comment), L10 (the mainnet connection
+    link says "Polkadex" twice) and L11 (anchoring the e2e regex): all three
+    belong to the e2e fix round (`829735d`), which is on another branch and
+    not on this base, and they sit in `test/e2eSupport/`, `e2e/` and the
+    connection link's spoken name, which other work edits; they are to be done
+    after that branch is merged. (2) Entries 108 to 114 are not in this
+    branch (other work owns them), so the DECISIONS numbering test now checks
+    ascending and unique from 97, not a gap-free run. (3) The Move controller
+    now loads on demand, so the first Move screen on a slow connection shows
+    "Connecting" a moment longer; nothing is prefetched on the Swap screen by
+    design (FR-W2). (4) The release tag is signed only where the release person
+    has a signing key; creating and publishing that key, and a second person's
+    reproduction of the filesDigest, are not code. (5) `verify-live.sh` was
+    tested with a fake curl and fake resolvers, not against the real site or
+    a real macOS shell; its resolver parsing follows the documented output of
+    `dig +short`, `dscacheutil -q host -a name` and `getent ahosts`.
 
