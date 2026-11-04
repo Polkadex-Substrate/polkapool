@@ -120,9 +120,9 @@ export async function open(page: Page, hash: string, heading: string): Promise<v
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-/** The connection indicator in the top bar (a link whose name carries the state word). */
+/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word). */
 export function connection(page: Page, word: string) {
-  return page.getByRole('link', { name: new RegExp(`: ${word}\\. View connection details\\.$`) });
+  return page.getByRole('link', { name: new RegExp(` ${word}\\. .*View connection details\\.$`) });
 }
 
 export async function cspViolations(page: Page): Promise<string[]> {

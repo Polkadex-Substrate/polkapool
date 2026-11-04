@@ -84,7 +84,8 @@ describe('the fake chain, driven by the real connection code', () => {
     const { connectPolkadex, browserDeps } = await import('../../src/chain/client.ts');
     const client = await connectPolkadex(TESTNET, browserDeps());
     try {
-      const n = await client.api().query.system.number();
+      const api = client.api() as unknown as { query: { system: { number: () => Promise<{ toNumber: () => number }> } } };
+      const n = await api.query.system.number();
       expect(n.toNumber()).toBe(0);
       expect(errors.filter((e) => e.includes('RPC-CORE'))).toEqual([]);
     } finally { await client.close(); spy.mockRestore(); }
