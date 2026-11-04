@@ -326,7 +326,7 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     expect(node.reserves()).toEqual([rP + amountIn, rU - out]);
     expect(node.account(u8aToHex(decodeAddress(other)))).toMatchObject({ usdt: out });
     expect(node.account(wallet.publicKey)).toEqual({ nonce: 0, free: 0n, reserved: 0n, frozen: 0n, usdt: 0n, lp: 0n });
-    expect(await session.balances(account.address)).toMatchObject({ native: { free: 0n, consumers: 0 }, usdt: null });
+    expect(await session.balances(account.address)).toMatchObject({ native: { free: 0n, consumers: 0 }, usdt: { balance: 0n, status: 'none' } });
   });
 
   test('every method the app called was served: none unknown', () => {

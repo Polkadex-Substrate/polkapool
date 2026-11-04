@@ -404,7 +404,7 @@ export class FakeNode {
       usdtSupply += a.usdt;
       if (a.usdt > 0n) usdtAccounts += 1;
       this.put(m, q.system.account, [pub], {
-        nonce: a.nonce, consumers: a.lp > 0n ? 1 : 0, providers: 1, sufficients: a.usdt > 0n ? 1 : 0,
+        nonce: a.nonce, consumers: consumers(a), providers: a.free + a.reserved > 0n ? 1 : 0, sufficients: a.usdt > 0n ? 1 : 0,
         data: { free: a.free, reserved: a.reserved, frozen: a.frozen, flags: 0 },
       });
       if (a.usdt > 0n) this.put(m, q.assets.account, [USDT_ID, pub], { balance: a.usdt, status: 'Liquid', reason: { Sufficient: null }, extra: null });
@@ -663,13 +663,27 @@ export class FakeNode {
     return a;
   }
 
-  /** fungibles withdraw with Preservation Preserve (keepAlive) or Expendable. */
+  /**
+   * fungibles withdraw with Preservation Preserve (keepAlive) or Expendable.
+   * PDEX, keepAlive: the pallet's own reducible-balance check gives NotExpendable.
+   * PDEX, Expendable: pallet_balances keeps the ED untouchable while the account
+   * cannot drop its provider (it has a consumer: pool shares, a lock or a
+   * reserve), so the withdrawal is FundsUnavailable; otherwise a balance left
+   * under the ED is dust: free goes to 0 and, with no sufficient (tUSDT) or
+   * shares left, the account is removed and its nonce starts again from 0.
+   */
   private withdraw(s: LedgerState, pub: string, asset: Asset, amount: bigint, keepAlive: boolean): void {
     const a = this.acct(s, pub);
     if (asset === 'PDEX') {
+      const floor = a.frozen > ED ? a.frozen : ED;
       if (amount > a.free - a.frozen) this.token('FundsUnavailable');
-      if (keepAlive && a.free - amount < (a.frozen > ED ? a.frozen : ED)) this.token('NotExpendable');
+      if (keepAlive && a.free - amount < floor) this.token('NotExpendable');
+      if (!keepAlive && consumers(a) > 0 && a.free - amount < floor) this.token('FundsUnavailable');
       a.free -= amount;
+      if (a.free < ED) {
+        a.free = 0n;
+        if (a.usdt === 0n && a.lp === 0n && a.reserved === 0n) s.accounts.delete(pub);
+      }
     } else {
       if (amount > a.usdt) this.token('FundsUnavailable');
       if (keepAlive && a.usdt - amount < USDT_MIN) this.token('NotExpendable');
@@ -748,6 +762,11 @@ export class FakeNode {
     }
     throw new DispatchFailure({ Other: null }, `assetConversion.${method}NotSupportedByFake`);
   }
+}
+
+/** frame_system consumer references: the non-sufficient pool share token, and a lock or reserve on PDEX. */
+function consumers(a: AccountState): number {
+  return (a.lp > 0n ? 1 : 0) + (a.frozen > 0n || a.reserved > 0n ? 1 : 0);
 }
 
 /** The ledger the flows start from: a pool at 0.5 tUSDT per PDEX, and one funded account that holds 1% of the pool shares. */
