@@ -25,7 +25,8 @@ const BASE: FeatureFlags = {
   moveOut: false,
   routeBuy: false,
   routeSell: false,
-  sellAsOneApproval: true,
+  // Off everywhere until a network's release 394 run confirms where BridgeFees is taken from (DECISIONS 104).
+  sellAsOneApproval: false,
   feeInUsdt: { enabled: false, walletAllowlist: [] },
   walletConnect: false,
   selfDeliver: false,
@@ -35,7 +36,7 @@ const BASE: FeatureFlags = {
   lightClientOption: false,
 };
 
-export const TESTNET_FLAGS: Readonly<FeatureFlags> = Object.freeze({ ...BASE, testnetBanner: true, moveIn: true, moveOut: true, routeBuy: true, routeSell: true, sellAsOneApproval: false });
+export const TESTNET_FLAGS: Readonly<FeatureFlags> = Object.freeze({ ...BASE, testnetBanner: true, moveIn: true, moveOut: true, routeBuy: true, routeSell: true });
 
 /** Mainnet: everything off until the P1 gates clear (LLD 3.2 mainnet values are null). */
 export const MAINNET_FLAGS: Readonly<FeatureFlags> = Object.freeze({ ...BASE, swap: false, pool: false });

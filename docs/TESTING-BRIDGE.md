@@ -68,6 +68,19 @@ the app checks each registered HFT contract's `host()` against it before use.
 - Consensus clients and the relayer must actually deliver messages. Their
   operation is not established by the static registration check; verify it
   with the small transfers below.
+- Before `sellAsOneApproval` is turned on for any network (it is off by
+  default everywhere, DECISIONS 104): on that network's release 394 runtime,
+  read where `IsmpParams.BridgeFees` is taken from on a
+  `hyperFungibleToken.send`: which asset (the moved token or PDEX), from
+  whom, and whether it is taken on top of `amount` or out of `amount`. The
+  app assumes a flat fee in the moved token, taken from the sender on top of
+  `amount`; the vendored spec 393 pallet charges no token fee at all, so
+  nothing in this repo proves the assumption. If the fee is taken out of
+  `amount`, "Arrives at least" on the sell review overstates by the fee; if
+  it is taken in PDEX, the PDEX budget is short. Also replace the
+  hand-written `TokenSent` fixture in `test/chain/sellBatch.test.ts` with
+  one decoded from the real 394 metadata (field order `from, to, amount,
+  dest, commitment`), and only then set the flag for that network.
 
 Runtime/contract reference: the node's
 [HFT pallet](https://github.com/Polkadex-Substrate/polkadex-node/blob/feat/bridge-fee-394/vendor/pallet-hyper-fungible-token/src/lib.rs),
@@ -199,7 +212,8 @@ are disabled with the same "Coming with the next network upgrade" note.
   the staged journey above with one tracker listing its two legs (Now, Next,
   Done, Did not complete). Reload during either leg: the move resumes from its
   record and the swap from its checkpoint, as before.
-- **Sell as one approval** (flag `sellAsOneApproval`, off on testnet). Needs
+- **Sell as one approval** (flag `sellAsOneApproval`, off on every network
+  until the release 394 fee check in Deployment requirements). Needs
   the flag, `routeSell`, `utility` and `hyperFungibleToken` in the runtime and
   release 394. Check: the review shows PDEX sold, what arrives on Sepolia, what
   stays as USDT at the current price, the price protection and the fees; one

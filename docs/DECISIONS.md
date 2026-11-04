@@ -537,7 +537,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     `sellAsOneApproval`, the flag `routeSell`, the `utility` and
     `hyperFungibleToken` calls, the release 394 move fee settings and the
     batch adapter are all present; otherwise the staged two-approval path
-    runs (testnet today: flag off). The move sends the swap's protected
+    runs (every network today: flag off, DECISIONS 104). The move sends the swap's protected
     minimum (rounded up against the user) less the move fee and less the USDT
     wallet minimum, rounded down to what Ethereum holds, so the batch never
     relies on USDT held before. The quote is taken at the swap screen's head
@@ -776,3 +776,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     procedure in RELEASE.md or QUALITY.md; none should be reported as done
     before its record exists.
 
+## M9 review fixes
+
+104. **The one-approval sell is off by default on every network.** BASE
+    `sellAsOneApproval` was true, so mainnet inherited it and the batch would
+    have gone live the day `routeSell` was turned on, without a decision of
+    its own. It now defaults to false. The sell's "Arrives at least" assumes
+    the release 394 `BridgeFees` is a flat fee in the moved token taken from
+    the sender on top of `amount`; the vendored spec 393 pallet charges no
+    token fee, so no file here proves it. A network turns the flag on only
+    after its 394 run has read where the fee is taken from and replaced the
+    hand-written `TokenSent` fixture with one decoded from the 394 metadata
+    (`docs/TESTING-BRIDGE.md`, Deployment requirements). That metadata does
+    not exist yet, so the decoded fixture is still to do.
