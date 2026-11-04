@@ -63,6 +63,11 @@ describe('swap-first-load guard', () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/assets\/BridgeSwap-xyz\.js is in the Swap first load \(index\.html -> assets\/index-abc\.js -> assets\/mid-222\.js -> assets\/BridgeSwap-xyz\.js\)/);
   });
+  test.each(['export*from"./BridgeSwap-xyz.js";', 'import*as e from"./BridgeSwap-xyz.js";export{e};', "import a,{A as b}from'./BridgeSwap-xyz.js';export{a,b};"])('FAILS on the other static forms minified code uses: %s', (stmt) => {
+    const r = guard(tree(files(`${stmt}${LAZY}`)));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/assets\/BridgeSwap-xyz\.js is in the Swap first load/);
+  });
   test('FAILS when index.html preloads the chunk, and when the entry chunk itself holds the code', () => {
     const pre = guard(tree(files(LAZY, {}, '<link rel="modulepreload" crossorigin href="./assets/BridgeSwap-xyz.js">')));
     expect(pre.code).toBe(1);
