@@ -89,6 +89,13 @@ describe('the checks', () => {
     expect(r.ok).toBe(false);
     expect(r.lines.join('\n')).toMatch(re);
   });
+  test('a send that throws is reported as a failed step instead of escaping', async () => {
+    const c = fakeChain(); c.sent.mockRejectedValueOnce(new Error('node dropped the swap'));
+    const r = await run(c, true);
+    expect(r.ok).toBe(false);
+    expect(r.lines.join('\n')).toMatch(/submit: FAIL node dropped the swap/);
+    expect(r.steps.at(-1)).toEqual({ name: 'submit', ok: false });
+  });
   test('a non-Error rejection is still printed', async () => {
     const c = fakeChain({ paymentInfo: async () => { throw 'plain string'; } });
     expect((await run(c)).lines.join('\n')).toMatch(/FAIL plain string/);
