@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
+import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { poolPrices } from '../../core/pool/position.ts';
+import { depthView } from '../../core/pool/depth.ts';
 import { shareAfterBps, type PoolSide } from '../../core/pool/plan.ts';
 import { amountText, issueText, percentText, symbolOf } from '../swap/format.ts';
 import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
@@ -132,11 +134,29 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
         <dt>{t('pool.totalShares')}</dt>
         <dd>{st ? sharesOf(st.lpSupply) : unknown}</dd>
       </div>
+      <div className="pool-depth">
+        <dt>{t('pool.depth.label')}</dt>
+        <dd><DepthLines net={net} s={s} /></dd>
+      </div>
       <div>
         <dt>{t('pool.feeLabel')}</dt>
         <dd>{t('pool.feeValue')}</dd>
       </div>
     </dl>
+  );
+}
+
+function DepthLines({ net, s }: { net: Readonly<PolkadexNetworkConfig>; s: PoolSnapshot }) {
+  const v = depthView({ pool: s.pool, state: s.state, headKnown: s.head !== null });
+  if (v.kind === 'loading') return <>{t('pool.depth.loading')}</>;
+  if (v.kind === 'unknown') return <>{t('value.unknown')}</>;
+  if (v.kind === 'none') return <>{t('value.none')}</>;
+  return (
+    <ul className="plain-list">
+      {v.rows.map((r) => (
+        <li key={r.bps}>{t('pool.depth.line', { amount: amountText(net, r.amountPdex, 'PDEX', 'down'), x: t('swap.percent', { x: percentText(r.bps) }) })}</li>
+      ))}
+    </ul>
   );
 }
 

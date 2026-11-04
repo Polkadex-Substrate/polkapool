@@ -50,6 +50,9 @@ export interface StatusConfig {
   maxValiditySeconds: number;
 }
 
+/** Where the release notes and the published releases live. null until they exist; the pages say "not published yet". */
+export interface ReleaseLinks { notesUrl: string | null; publishUrl: string | null }
+
 export interface PolkadexNetworkConfig {
   id: NetworkId;
   label: string;
@@ -72,6 +75,8 @@ export interface PolkadexNetworkConfig {
    * permissions never mix with the real app's.
    */
   siteUrl: string;
+  /** Status and Help show these (FR-C2, FR-C4). Placeholders until the first published release. */
+  release: Readonly<ReleaseLinks>;
   limits: Limits;
   features: FeatureFlags;
 }
@@ -121,6 +126,7 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   historyIndexerUrl: null,
   bridge: SEPOLIA,
   siteUrl: 'https://swap-testnet.polkadex.ee/',
+  release: Object.freeze({ notesUrl: null, publishUrl: null }),
   limits: DEFAULT_LIMITS,
   features: TESTNET_FLAGS,
 });
@@ -149,6 +155,7 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   historyIndexerUrl: null,
   bridge: null,
   siteUrl: 'https://swap.polkadex.ee/',
+  release: Object.freeze({ notesUrl: null, publishUrl: null }),
   limits: DEFAULT_LIMITS,
   features: MAINNET_FLAGS,
 });

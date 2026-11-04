@@ -14,6 +14,8 @@ import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { BridgeSwap } from '../bridge/BridgeSwap.tsx';
 import type { RouteKind } from '../bridge/route.ts';
+import type { MoveController } from '../bridge/controller.ts';
+import { Link } from 'react-router-dom';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -42,9 +44,21 @@ export function SwapPage() {
         {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
       </div>}
       {mode !== 'local' ? <BridgeSwap svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
+      {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} />}
       <TradeSupport kind="swap" />
     </div>
   );
+}
+
+/**
+ * FR-B9: when the chosen direction is closed (by the status file, a flag, or
+ * the Ethereum contract's own pause) the message on the Move screen is paired
+ * with a link to Status, which says which direction is closed and why.
+ */
+function MoveStatusLink({ move }: { move: MoveController }) {
+  const s = useSyncExternalStore(move.subscribe, move.getSnapshot, move.getSnapshot);
+  if (s.error !== 'move.paused' && move.allowsRoute(s.form.direction)) return null;
+  return <p className="small"><Link to="/status">{t('move.statusLink')}</Link></p>;
 }
 
 function SwapContent({ svc }: { svc: AppServicesValue | null }) {
@@ -177,7 +191,9 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
             <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
             <span>{t('swap.keepMinToggle')}</span>
           </label>
-          <p className="muted small">{t('swap.keepMinToggleNote')}</p>
+          {s.form.keepAlive
+            ? <p className="muted small">{t('swap.keepMinOff')}</p>
+            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn')}</p>}
         </div>
       )}
     </div>

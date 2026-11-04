@@ -28,3 +28,16 @@ export function midPrice(reserveBase: bigint, reserveQuote: bigint): Ratio {
   if (reserveBase <= 0n || reserveQuote <= 0n) throw new RangeError('reserves must be positive');
   return { num: reserveQuote, den: reserveBase };
 }
+
+/**
+ * The largest input size whose price change (the figure above, before the
+ * pool fee) reaches `targetBps`. From the swap formula the shortfall is
+ * 997x / (1000R + 997x), so x = bps * 1000 * R / (997 * (10000 - bps)),
+ * rounded down. Used for the depth line (FR-P3).
+ */
+export function sellSizeForImpactBps(reserveIn: bigint, targetBps: number): bigint {
+  if (reserveIn <= 0n) throw new RangeError('reserve must be positive');
+  if (!Number.isInteger(targetBps) || targetBps <= 0 || targetBps >= 10_000) throw new RangeError('target must be between 1 and 9999 basis points');
+  const bps = BigInt(targetBps);
+  return (bps * PER_MILLE * reserveIn) / ((PER_MILLE - LP_FEE_PER_MILLE) * (10_000n - bps));
+}

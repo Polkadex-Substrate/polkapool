@@ -594,3 +594,70 @@ the same date. Each entry says what differs, why, and what follows from it.
     confirmation for a pasted Ethereum address on a move out (PRD J2 step 3),
     the copy button in the Polkadex view, and the app-switch notices (need
     WalletConnect, DECISIONS 80).
+
+## M6 (Status and pool)
+
+90. **Keep-alive toggle (FR-S4) warns in plain words and cannot hide.** The
+    Advanced toggle "Allow my wallet to go below 1 PDEX" was already in swap
+    settings (exact-in with PDEX input). It is off by default (`keep_alive`
+    true) and is not kept between visits: it lives in the form, and flipping
+    the pair resets it. When on, settings and the review say the network can
+    remove the wallet if it ends below 1 PDEX and the PDEX left in it can be
+    lost. New: typing an exact receive amount (exact-out) hides the toggle, so
+    it now also puts `keep_alive` back to true; before, a hidden `false` could
+    ride along on an exact-out call. Both extrinsic shapes are tested with the
+    flag true and false.
+91. **Depth line (FR-P3, supersedes the "not built" part of 68).** The pool
+    overview lists the PDEX sale sizes that move the price by 1%, 2% and 5%.
+    Closed form from the swap formula: shortfall = 997x / (1000R + 997x), so
+    x = bps * 1000 * R / (997 * (10000 - bps)), integer, rounded down
+    (`sellSizeForImpactBps`). Tests run each size back through `getAmountOut`
+    and `priceImpactBps` and accept the target within 1 bp, because that
+    figure rounds up. It is the price change before the 0.3% pool fee, the
+    same number the review shows. States: reading, not known yet, none (no
+    pool or an empty one), value; no number outside the last. The PRD's
+    "1,000 USDT trade" sentence is not used because the sale size, not a
+    fixed trade, is what is known without a price feed.
+92. **Fee in USDT (FR-S7) is a spike script only.**
+    `scripts/spikes/fee-in-usdt-check.mjs` builds the swap, asks for the fee
+    in PDEX and in tUSDT (`ChargeAssetTxPayment`, `WithId(777001)`), signs it
+    with a dev account taken from `FEE_CHECK_SURI`, and dry-runs it with
+    `system_dryRun`. It sends nothing unless `--submit` is given, and never
+    after a failed step. The secret is read from the environment only and is
+    never printed. `features.feeInUsdt` stays off and no wallet allowlist is
+    filled; that needs the wallet round in `docs/TESTING-FEE-USDT.md`. Public
+    nodes may refuse `system_dryRun`; the script then fails loudly rather
+    than guessing.
+93. **Status page completeness (FR-C2).** New rows: pool (exists, reserves,
+    fee, or reading, not known yet, none), each transfer direction (open,
+    paused, not available on this network, or not known yet, always with the
+    reason), the status file (mode, number, expiry, what is switched off, the
+    notice) or why it could not be verified, and release notes. Direction
+    state comes from, in this order: transfer setup in config, the build's
+    flag, the connected runtime, then the status gate. The Ethereum
+    contract's own `paused()` and `frozen()` are not read on Status: that
+    would add an Ethereum read on every page view, so they are still read at
+    review time (`move.paused`). Status therefore says "open" with a note that
+    the Ethereum side is checked again at review. The pool read runs while
+    Status is open, like on the Pool page. The status file is called "status
+    file" in copy because "signed" is on the banned list.
+94. **Move message links to Status (FR-B9).** `src/features/bridge/*` belongs
+    to another owner, so the link is rendered by the Swap screen beside the
+    Move screen, not inside it. It shows when the chosen direction is closed
+    (`allowsRoute` false) or the Move screen reports `move.paused`, which
+    also covers the Ethereum contract's own pause. A local swap never shows it.
+95. **Help answers (FR-C1).** Which wallets work, how long things take, how to
+    get USDT back to Ethereum, and why a sell can leave USDT behind. Each
+    says what is not available on the testnet yet (moving to Ethereum waits
+    for the next network upgrade; WalletConnect is not available). Times are
+    stated loosely ("usually within a minute or two") because no measured
+    figures are committed yet; the 24 hour delivery window is the configured
+    value.
+96. **"Is this the real app?" panel (FR-C4) and release links.** Help shows
+    the official address (`siteUrl`), this copy's release fingerprint
+    (`filesDigest`, the same read as Status, shared in `useReleaseView`) and
+    where releases are published. New config `release.notesUrl` and
+    `release.publishUrl`, null placeholders on both networks, shown as "Not
+    published yet"; when set they must be `https://` (validated) and open with
+    `noopener noreferrer`. No content address is shown: none exists until the
+    app is published that way.

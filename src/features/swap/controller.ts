@@ -221,7 +221,8 @@ export class SwapController {
 
   setKind(kind: SwapKind): void {
     if (kind === this.form.kind) return;
-    this.form = { ...this.form, kind, text: '' };
+    // The toggle is only offered for exact-in, so it never stays on out of sight.
+    this.form = { ...this.form, kind, text: '', keepAlive: true };
     this.review = null;
     this.quote = null;
     this.emit();

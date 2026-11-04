@@ -1,28 +1,45 @@
-import { t } from '../../copy/en.ts';
+import { t, tKey } from '../../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import { STATUS_GATE_ID, currentStatusState, statusGate } from '../../chain/statusGate.ts';
 import { useAppServices } from '../../ui/AppServices.tsx';
-import { useEffect, useState } from 'react';
-import { releaseView, type ReleaseInfo, type ReleaseLoader } from '../../core/release/manifest.ts';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { ReleaseLoader } from '../../core/release/manifest.ts';
+import { useReleaseView } from '../../ui/useRelease.ts';
+import { directionView, fileView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
+import type { Feature } from '../../core/status/statusFile.ts';
+import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
+import { amountText } from '../swap/format.ts';
 
-const noRelease: ReleaseLoader = async () => null;
+const NO_SUBSCRIBE = (): (() => void) => () => {};
+const NO_SNAPSHOT = (): null => null;
+/** The pool snapshot, or null before the pool controller exists. */
+function usePoolSnapshot(c: PoolController | null | undefined): PoolSnapshot | null {
+  return useSyncExternalStore(c?.subscribe ?? NO_SUBSCRIBE, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
+}
+const DIRECTIONS = [['in', 'moveIn', 'status.row.moveIn'], ['out', 'moveOut', 'status.row.moveOut']] as const;
+const DOT: Record<DirectionKind, string> = { open: 'ok', paused: 'bad', unavailable: 'bad', unknown: 'wait' };
 
 export function StatusPage({ net, build, loadRelease }: { net: Readonly<PolkadexNetworkConfig>; build: BuildInfo; loadRelease?: ReleaseLoader }) {
   const svc = useAppServices();
-  const loader = loadRelease ?? svc?.factories.loadRelease ?? noRelease;
-  const [release, setRelease] = useState<ReleaseInfo | null | undefined>(undefined);
+  const rv = useReleaseView(build, loadRelease);
+  const pool = svc?.pool ?? null;
+  const ps = usePoolSnapshot(pool);
+  // The pool read runs on every head only while a page that shows it is open.
   useEffect(() => {
-    const ac = new AbortController();
-    void loader(ac.signal).then((r) => { if (!ac.signal.aborted) setRelease(r); });
-    return () => ac.abort();
-  }, [loader]);
-  const rv = releaseView(release, build.commit, build.network);
+    if (!pool) return undefined;
+    pool.setActive(true);
+    return () => pool.setActive(false);
+  }, [pool]);
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
   const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, Math.floor(Date.now() / 1000), net);
   const conn = svc?.conn ?? 'connecting';
   const connKey = conn === 'connected' ? 'status.conn.connected' : conn === 'wrong-network' ? 'conn.wrongNetwork' : conn === 'connecting' ? 'conn.connecting' : 'conn.offline';
   // Words carry every state; the dot only repeats them (never colour alone).
+  const nowS = Math.floor(Date.now() / 1000);
+  const gate = (f: Feature): boolean => (svc?.status ? svc.status.allows(f) : statusGate(f, st, nowS, net));
+  const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
+  const file = fileView(st);
   const connTone = conn === 'connected' ? 'ok' : conn === 'connecting' ? 'wait' : 'bad';
   return (
     <section className="card page-card" aria-labelledby="status-title">
@@ -56,6 +73,36 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
           <dt>{t('status.row.newOps')}</dt>
           <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${open ? 'ok' : 'bad'}`} aria-hidden="true" />{t(open ? 'status.newOps.on' : 'status.newOps.off')}</dd>
         </div>
+        <div className="status-row" data-row="pool">
+          <dt>{t('status.row.pool')}</dt>
+          <dd>{poolView.kind === 'value'
+            ? t('status.pool.exists', { pdex: amountText(net, poolView.reservePdex, 'PDEX', 'down'), usdt: amountText(net, poolView.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue') })
+            : t(poolView.kind === 'loading' ? 'pool.depth.loading' : poolView.kind === 'none' ? 'value.none' : 'value.unknown')}</dd>
+        </div>
+        {DIRECTIONS.map(([d, feature, rowKey]) => {
+          const v = directionView({ configured: net.bridge !== null, flag: net.features[feature], capable: svc?.session ? !!svc.session.bridge?.ready() : null, allowed: gate(feature), status: st, feature });
+          return (
+            <div key={d} className="status-row" data-direction={d} data-state={v.kind}>
+              <dt>{t(rowKey)}</dt>
+              <dd>
+                <span className={`dot dot-${DOT[v.kind]}`} aria-hidden="true" />{t(v.kind === 'unknown' ? 'value.unknown' : `status.dir.${v.kind}`)}
+                <span className="dd-note">{tKey(v.whyKey)}</span>
+              </dd>
+            </div>
+          );
+        })}
+        <div className="status-row" data-row="file">
+          <dt>{t('status.row.file')}</dt>
+          <dd>
+            {file.kind === 'verified'
+              ? <>
+                  {t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.expires })}
+                  <span className="dd-note">{file.off.length > 0 ? t('status.file.off', { list: file.off.map((f) => t(`status.feature.${f}`)).join(', ') }) : t('status.file.none')}</span>
+                  {file.messageKey && <span className="dd-note">{tKey(file.messageKey)}</span>}
+                </>
+              : tKey(file.reasonKey)}
+          </dd>
+        </div>
         <div className="status-row">
           <dt>{t('status.row.network')}</dt>
           <dd>{net.label}</dd>
@@ -70,6 +117,12 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
             {(rv.kind === 'match' || rv.kind === 'mismatch') && <p className="mono release-digest">{rv.filesDigest}</p>}
             <p>{rv.kind === 'mismatch' ? t('status.release.mismatch', { commit: rv.servedCommit }) : t(`status.release.${rv.kind}`)}</p>
           </dd>
+        </div>
+        <div className="status-row" data-row="notes">
+          <dt>{t('status.row.notes')}</dt>
+          <dd>{net.release.notesUrl
+            ? <a href={net.release.notesUrl} target="_blank" rel="noopener noreferrer">{t('status.notes.link')}</a>
+            : t('status.notes.none')}</dd>
         </div>
       </dl>
     </section>

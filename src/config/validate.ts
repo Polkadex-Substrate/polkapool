@@ -98,6 +98,11 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
   if (!c.limits.protectionPresetsBps.includes(c.limits.protectionDefaultBps)) out.push('limits.protectionDefaultBps is not a preset');
   if (c.limits.protectionPresetsBps.some((p) => p > c.limits.protectionMaxBps)) out.push('a protection preset exceeds the cap');
   try { new URL(c.siteUrl); } catch { out.push('siteUrl is not a URL'); }
+  for (const key of ['notesUrl', 'publishUrl'] as const) {
+    const v = c.release[key];
+    if (v === null) continue;
+    try { if (new URL(v).protocol !== 'https:') out.push(`release.${key} must be https://`); } catch { out.push(`release.${key} is not a URL`); }
+  }
   return out;
 }
 
