@@ -70,7 +70,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 18. Source imports use explicit `.ts` extensions and `erasableSyntaxOnly`, so
     Node 22.6+ can run config and core directly with `--experimental-strip-types`.
     The `mainnet-nulls` guard and the live quote check rely on this; engines
-    is `>=22.6.0 <23`.
+    is `>=22.6.0 <23` (raised to `>=22.10.0 <23` by decision 115).
 
 ## Dependencies
 
@@ -806,7 +806,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     gets from setup-node 22); `generateSbom` reads `npm --version` first and
     refuses any other major.minor with the fix in the message, so
     `npm run build` stops instead of producing a release that cannot be
-    reproduced elsewhere. Patch releases within the line are accepted; if one
+    reproduced elsewhere. It is the second gate: `.npmrc` has `engine-strict`,
+    so `npm ci` stops first with `EBADENGINE`, and the fix is the same
+    command, `npm install -g npm@10.9` (M10, decision 115). Patch releases within the line are accepted; if one
     ever changes the bytes, the second-person CID comparison in RELEASE.md
     section 10 shows it. The manifest's `sbom` object and the pack record
     carry the line as `generator` / `sbomGenerator` ("npm 10.9"), not the
@@ -834,3 +836,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     measured + 10% rounded up: 646971 raw, 191202 gzip. This is growth being
     recorded, not a claim that NFR-16 is met (see 101); the first chunk is
     still the place to look when it is next raised.
+115. **The toolchain floor is Node 22.10 and npm 10.9, and `npm ci` is the
+    first gate (M9 review L7, L8).** Node 22.6 to 22.9 ship npm 10.8, which
+    decision 105 refuses, so `engines.node` was allowing a Node that its own
+    `engines.npm` rejected. It is now `>=22.10.0 <23` (the first Node 22 with
+    npm 10.9), and every statement of the floor follows it: README, RELEASE.md,
+    the testing notes, and the CI `setup-node` steps, which now carry the same
+    range string instead of a bare `22` (a test compares them with
+    `package.json`). The docs also said "`npm run build` stops" on a wrong
+    npm; with `engine-strict=true` in `.npmrc` it is `npm ci` that stops first
+    with `EBADENGINE`, and the build is the second gate. README, RELEASE.md and
+    decision 105 now say that, with the one fix, `npm install -g npm@10.9`.
+    Left to the e2e work: L9 to L11 of that review concern
+    `test/e2eSupport/fakeChain.ts`, the connection link's spoken name and the
+    e2e regex, none of which is on this base (the e2e fix round is on another
+    branch) and all of which sit in files that other work owns.

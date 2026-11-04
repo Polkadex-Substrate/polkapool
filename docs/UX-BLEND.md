@@ -65,7 +65,7 @@ this execution environment cannot resolve the RPC host, denies local socket
 binding, and browser access was denied. No package versions, engine
 requirements or release checks were relaxed in the repository.
 
-With Node 22.6+ (below 23) and registry access, run:
+With Node 22.10+ (below 23) and registry access, run:
 
 ```bash
 npm ci --ignore-scripts

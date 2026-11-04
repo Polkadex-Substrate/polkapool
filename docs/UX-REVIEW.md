@@ -142,7 +142,7 @@ whether the websocket connects.
 
 ## Validation
 
-Node 22.6 or newer within major 22:
+Node 22.10 or newer within major 22:
 
 ```bash
 npm ci --ignore-scripts

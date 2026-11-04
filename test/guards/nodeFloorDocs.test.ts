@@ -22,7 +22,7 @@ describe('the Node floor (L8)', () => {
     expect(versions.length).toBeGreaterThanOrEqual(2);
     for (const v of versions) expect(v).toBe(PKG.engines.node);
   });
-  test('no operator document still says a floor below 22.10 (22.6 to 22.9 ship npm 10.8)', () => {
+  test('no operator document still says a floor below 22.10 (earlier Node 22 releases ship npm 10.8)', () => {
     for (const f of ['README.md', 'docs/RELEASE.md', 'docs/TESTING-BRIDGE.md', 'docs/TESTING-FEE-USDT.md', 'docs/TESTING-M2.md', 'docs/UX-BLEND.md', 'docs/UX-REVIEW.md']) {
       expect(read(f), f).not.toMatch(/22\.[0-9](?![0-9])/);
     }

@@ -31,7 +31,7 @@ environment for one command; it is not read from a file, not printed and not
 committed.
 
 ```sh
-node --version   # Node 22.6 or newer within Node 22
+node --version   # Node 22.10 or newer within Node 22
 npm ci --ignore-scripts
 FEE_CHECK_SURI='<dev account secret>' \
   node --experimental-strip-types scripts/spikes/fee-in-usdt-check.mjs --usdt 1

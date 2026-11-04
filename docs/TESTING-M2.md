@@ -11,7 +11,7 @@ Nothing here uses real funds. Testnet tokens have no value.
 
 You need:
 
-- Node 22.6 or newer (`node --version`), npm 10.
+- Node 22.10 or newer within Node 22 (`node --version`), npm 10.9.
 - The polkadot.js extension in Chrome, Brave or Firefox, with two accounts:
   **A** (main) and **B** (only for test 6). In the extension, set each account
   to "Allow use on any chain" (or to the Polkadex testnet).
