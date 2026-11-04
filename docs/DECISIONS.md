@@ -1056,6 +1056,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     tested with a fake curl and fake resolvers, not against the real site or
     a real macOS shell; its resolver parsing follows the documented output of
     `dig +short`, `dscacheutil -q host -a name` and `getent ahosts`.
+    Update after the integration merge (M10 review L3): items (1) and (2) are
+    done. L9 to L11 landed in `1d38606`, `b889c8f` and `7173709`, and the
+    merge `8e6ec8a` restored the gap-free numbering test from 97 (since L4 of
+    the same review it asserts a floor, not the last number). The "left to the
+    e2e work" line at the end of 115 is closed by the same commits.
 121. **Activity never presents a partial move history as complete (M10
     review H1).** The Move controller is a lazy chunk (FR-W2), so on the
     Activity page it is absent while the chunk loads and for good if the
@@ -1073,3 +1078,51 @@ the same date. Each entry says what differs, why, and what follows from it.
     them needs the controller. The flows spec and the DOM rehearsal assert
     the move history region on Activity, so a chunk that never lands fails
     them.
+122. **The flows check price protection against limits computed outside the
+    app (M10 review M1).** The flows spec and the DOM rehearsal took the pool
+    minimums from the call the app made and the swap limits from
+    `src/core/amm/protection.ts` with 50 bps typed in, so a deposit sent with
+    `amount1Min = 0`, or a minimum rounded the wrong way, passed every
+    assertion. `e2e/support/protection.ts` now restates LLD 6.1 in its own
+    words (`atLeast`: the quote less its protection share rounded down;
+    `atMost`: plus the share rounded down) without importing `src/`, and the
+    flows expect `amountOutMin`, `amountInMax`, `amount1Min`, `amount2Min`,
+    `amount1MinReceive` and `amount2MinReceive` from it applied to the
+    reference maths, with the bps read from the network config. A new flow
+    (and step in the rehearsal) arms a front-run before a deposit and expects
+    the chain to refuse it with `AssetTwoDepositDidNotMeetMinimum`, the app
+    to show the "price moved" line, and only the fee to be spent. Checked by
+    mutation: with the pool plan's `pdexMin` forced to 0 the rehearsal fails
+    on the refused deposit's `amount1Min`.
+123. **The fake chain's keep_alive = false follows pallet_balances (M10
+    review M2).** It used to let PDEX `free` drop under the existential
+    deposit and keep the account. Now, under `Expendable`, the ED stays
+    untouchable while the account has a consumer (the non-sufficient pool
+    share token, or a lock or reserve), so such a swap fails with
+    `token.FundsUnavailable`; without a consumer a balance left under the ED
+    is dust: `free` goes to 0 and, with no tUSDT (sufficient) and no shares
+    left, the account is removed and its nonce starts again from 0.
+    `System.Account` reports the same consumers, and no provider for an
+    account without PDEX. `fakeNode.test.ts` shows both cases through the
+    app's session and the e2e wallet. Not changed: the review also suggested
+    that a swap draining the pool's out side should fail with
+    `token.NotExpendable` instead of `ReserveLeftLessThanMinimal`. The
+    pallet's swap path checks the reserve left against the asset minimum and
+    returns `ReserveLeftLessThanMinimal` before it withdraws from the pool
+    account (as far as the 27.0.0 source is known here; the crate is not on
+    this machine), so the fake keeps that error until someone reads the
+    crate and shows otherwise.
+124. **The low findings of the M10 review.** L1: while the Move screen chunk
+    or the controller loads, the screen says "Loading the Move screen.";
+    "Connecting" is shown only when there is no connection. L2:
+    `tag-release.sh` reads whether the tag it made carries a signature from
+    the tag object (so `tag.gpgSign` with a default key is reported as
+    signed) and ends an unsigned tag with a `WARN tag-release:` line and exit
+    2, never `OK`. L3 and L4: see 120 and the numbering test. L6: when the
+    Ethereum token address is the gateway itself (a PDEX move), Details says
+    "Same as the token gateway contract" instead of listing the address
+    twice. L5 (four earlier commits titled test-first carry their test and
+    implementation together, and one red passes at its own commit) is a note
+    on history that is already reviewed and merged into this branch; it is
+    not rewritten. Every behaviour fix of this round is a red commit then a
+    green one; L3 and these entries are documentation only.
