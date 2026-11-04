@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { t } from '../../src/copy/en.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { getAmountOut } from '../../src/core/amm/formula.ts';
+import { minReceived } from '../../src/core/amm/protection.ts';
+import { toDecimalString } from '../../src/core/amounts/format.ts';
+import { COMMITMENT, ETH } from '../helpers/moveSetup.ts';
+import { P, R_PDEX, R_USDT, TX_HASH, flush } from '../helpers/fakeSession.ts';
+import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const sellNet = { ...TESTNET, features: { ...TESTNET.features, sellAsOneApproval: true } };
+const quote = (getAmountOut(10n * P, R_PDEX, R_USDT) as { value: bigint }).value;
+const send = minReceived(quote, 50) - 100000n;
+
+function sellChain() {
+  return {
+    describeSell: vi.fn(() => '0x0102aa'), sellFee: vi.fn(async () => 20000n),
+    sendSell: vi.fn((_p: unknown, _hex: string, _a: unknown, h: { onTxHash?(x: string): void }) => { h.onTxHash?.(TX_HASH); return { cancelWatch() {}, done: Promise.resolve() }; }),
+  };
+}
+async function openSell(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
+  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+}
+
+test('with the flag and capabilities, "swap first" becomes one reviewed approval with the minimum and the leftover stated', async () => {
+  const chain = sellChain(), m = mountApp({ net: sellNet, chain }), user = userEvent.setup(); await settle(m);
+  await openSell(user);
+  expect(screen.getByText(t('move.stepSellOne'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.sell.reviewTitle') });
+  expect(within(dialog).getByText('10 PDEX')).toBeTruthy();
+  expect(within(dialog).getByText(`${toDecimalString(send, 6)} tUSDT`, { selector: 'dd' })).toBeTruthy();
+  expect(within(dialog).getByText(t('move.sell.note'))).toBeTruthy();
+  expect(within(dialog).getByText('0.5%')).toBeTruthy();
+  await user.click(within(dialog).getByRole('button', { name: t('move.sell.confirm') }));
+  await act(async () => { await flush(); });
+  expect(chain.sendSell).toHaveBeenCalledOnce(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+});
+
+test('the testnet default keeps the staged two-approval path', async () => {
+  const chain = sellChain(), m = mountApp({ chain }), user = userEvent.setup(); await settle(m);
+  await openSell(user);
+  expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
+  expect(screen.queryByText(t('move.stepSellOne'))).toBeNull();
+});
+
+test('the leftover from the events offers "Move it too" (after delivery) and "Swap it back", each a fresh review', async () => {
+  const chain = sellChain(), m = mountApp({ net: sellNet, chain }), user = userEvent.setup(); await settle(m);
+  await openSell(user);
+  await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.sell.confirm') }));
+  const out = quote + 2_000_000n, leftover = out - send - 100000n;
+  vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, swapOut: out, sentAmount: send });
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  expect(screen.getByText(t('move.sell.leftover', { amount: `${toDecimalString(leftover, 6)} tUSDT` }))).toBeTruthy();
+  const moveToo = screen.getByRole('button', { name: t('move.sell.moveToo') }) as HTMLButtonElement;
+  expect(moveToo.disabled).toBe(true); expect(screen.getByText(t('move.sell.moveTooLater'))).toBeTruthy();
+  vi.mocked(m.chain.delivered).mockResolvedValue(true);
+  const evm = await import('../../src/bridge/evm.ts'); vi.spyOn(evm.EvmBridge.prototype, 'delivered').mockResolvedValue(true);
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.sell.moveToo') }));
+  expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe(toDecimalString(leftover - 100000n - 1n, 6));
+  expect((screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }) as HTMLInputElement).checked).toBe(false);
+  expect(chain.sendSell).toHaveBeenCalledOnce(); expect(m.chain.send).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: t('move.sell.swapBack') }));
+  expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe(toDecimalString(leftover, 6));
+  expect(screen.getByRole('button', { name: t('move.local') }).getAttribute('aria-pressed')).toBe('true');
+  expect(m.f.sent).toHaveLength(0);
+});
+
+test('an unknown leftover says to check the wallet instead of showing a number', async () => {
+  const chain = sellChain(), m = mountApp({ net: sellNet, chain }), user = userEvent.setup(); await settle(m);
+  await openSell(user);
+  await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.sell.confirm') }));
+  vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, sentAmount: send });
+  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  expect(screen.getByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t('move.sell.moveToo') })).toBeNull();
+  await act(async () => { await m.router.navigate('/activity'); });
+  expect(screen.getByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
+});
