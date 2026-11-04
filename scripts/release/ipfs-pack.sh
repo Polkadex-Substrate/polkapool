@@ -39,16 +39,29 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/polkapool-pack.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 check=0
-CID="$("$TOOL" pack "$DIST" --output "$WORK/one.car")" || check=$?
+CID="$("$TOOL" pack "$DIST" --hidden --output "$WORK/one.car")" || check=$?
 [ "$check" -eq 0 ] || die "ipfs-car pack failed (exit $check)"
 check=0
-CID2="$("$TOOL" pack "$DIST" --output "$WORK/two.car")" || check=$?
+CID2="$("$TOOL" pack "$DIST" --hidden --output "$WORK/two.car")" || check=$?
 [ "$check" -eq 0 ] || die "ipfs-car pack failed (exit $check) on the second pack"
 if [ "$CID" != "$CID2" ] || ! cmp -s "$WORK/one.car" "$WORK/two.car"; then
   die "two packs of the same dist gave different CARs ($CID, $CID2); do not publish"
 fi
 ROOT="$("$TOOL" roots "$WORK/one.car" | head -n 1)"
 [ "$ROOT" = "$CID" ] || die "the CAR's root is $ROOT but pack printed $CID"
+# Every file in dist, and only those, with the folders above them (ipfs-car ls
+# lists both). --hidden keeps dot-files such as .well-known/; without it they
+# would be left out of the pinned copy with no error.
+(cd "$DIST" && find . -type f) | awk '{ n = split($0, p, "/"); s = p[1]; print s; for (i = 2; i <= n; i++) { s = s "/" p[i]; print s } }' | LC_ALL=C sort -u > "$WORK/want.txt" \
+  || die "cannot list $DIST"
+check=0
+"$TOOL" ls "$WORK/one.car" > "$WORK/have.raw" || check=$?
+[ "$check" -eq 0 ] || die "ipfs-car ls failed (exit $check)"
+LC_ALL=C sort -u "$WORK/have.raw" > "$WORK/have.txt"
+if ! cmp -s "$WORK/want.txt" "$WORK/have.txt"; then
+  DIFF="$(comm -3 "$WORK/want.txt" "$WORK/have.txt" | tr -d '\t' | head -n 5 | tr '\n' ' ')"
+  die "the CAR does not hold exactly the files in $DIST; missing or extra: $DIFF"
+fi
 
 BASE="$OUT/polkapool-$NETWORK-$COMMIT"
 cp "$WORK/one.car" "$BASE.car" || die "cannot write $BASE.car"

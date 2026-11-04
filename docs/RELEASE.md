@@ -310,8 +310,9 @@ NETWORK=polkadex-testnet bash scripts/release/build.sh
 bash scripts/release/ipfs-pack.sh
 ```
 
-It packs twice and refuses if the two CARs differ or the CAR's root is not the
-CID the tool printed. It prints `OK   ipfs-pack: root CID bafy...` and writes,
+It packs twice and refuses if the two CARs differ, if the CAR's root is not
+the CID the tool printed, or if the CAR does not hold exactly the files in
+`dist/` (dot-files such as `.well-known/` included). It prints `OK   ipfs-pack: root CID bafy...` and writes,
 under `.release/` (not committed):
 
 - `polkapool-<network>-<commit>.car`, the archive to pin;
