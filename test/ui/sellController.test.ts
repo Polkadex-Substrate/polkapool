@@ -180,3 +180,8 @@ describe('sell review fixes: last checks before the wallet (FR-R4)', () => {
     expect(g.chain.sendSell).not.toHaveBeenCalled(); expect(g.c.getSnapshot().error).toBe('move.priceCheck'); f.c.stop(); g.c.stop();
   });
 });
+test('the last synchronous check inside the wallet request also reads the sell route switch', async () => {
+  const f = moveSetup({ sell: true }); await f.c.review();
+  vi.mocked(f.chain.sendSell!).mockImplementation((_p, _hex, _a, h) => { f.routeHalt(); h.beforeWallet!(); return { cancelWatch() {}, done: Promise.resolve() }; });
+  await f.c.confirm(); expect(f.c.getSnapshot()).toMatchObject({ error: 'move.paused', record: { state: 'failed' } }); f.c.stop();
+});

@@ -452,8 +452,11 @@ export class MoveController {
     if (!m.head || bps === null || !m.crossCheck) throw new Error('move.priceCheck');
     const q = await d.session.quote({ kind: 'exactIn', from: d.net.assets.PDEX.kind, to: usdt.kind, amount: parsed.value }, m.head);
     if (typeof q !== 'object' || q.consistency !== 'match') throw new Error('move.priceCheck');
-    const ref = m.crossCheck.reference;
-    const verdict = integrityVerdict({ consistency: q.consistency, crossCheck: m.crossCheck.result,
+    // At approval the cross-check is run again, as the swap screen does before its wallet.
+    const cross = pin ? await d.session.crossCheck().catch(() => null) : m.crossCheck;
+    if (!cross) throw new Error('move.priceCheck');
+    const ref = cross.reference;
+    const verdict = integrityVerdict({ consistency: q.consistency, crossCheck: cross.result,
       deviationBps: quoteDeviationBps(toPoolOrder(true, q.reserveIn, q.reserveOut), ref?.reserves ?? null),
       storedDeviationBps: null, referenceAgeBlocks: ref ? q.at.number - ref.number : null }, d.net.limits);
     // A sell has no deviation step of its own: anything the swap screen would question is refused here.
@@ -464,7 +467,7 @@ export class MoveController {
     const keep = pin?.sell && pin.sell.amountIn === parsed.value && pin.sell.protectionBps === bps && pin.tokenFee === tokenFee
       && minReceived(q.amountOut, bps) >= pin.sell.minOut ? pin : null;
     let amounts: { minOut: bigint; send: bigint; arrives: bigint; leftover: bigint };
-    try { amounts = keep ? { minOut: keep.sell!.minOut, send: keep.amount, arrives: keep.received, leftover: keep.sell!.leftover } : planSell(q.amountOut, bps, tokenFee, route.localDecimals, route.evmDecimals); }
+    try { amounts = keep ? { minOut: keep.sell!.minOut, send: keep.amount, arrives: keep.received, leftover: keep.sell!.leftover } : planSell(q.amountOut, bps, tokenFee, usdt.minBalance, route.localDecimals, route.evmDecimals); }
     catch { throw new Error('move.sellTooSmall'); }
     if (impactLevel(q.impactBps, d.net.limits) !== 'none') throw new Error('move.sellImpact');
     const cap = bridge.advisoryCaps.out.USDT;
@@ -514,7 +517,7 @@ export class MoveController {
       if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
       const firstBlock = await this.d.session.bridge!.head();
       if (version !== this.version || this.stopped) return;
-      if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+      if (!this.d.allowed(fresh.form.direction) || (fresh.sell && !this.d.routeAllowed('out'))) throw new Error('move.paused');
       const r: MoveRecord = { id: this.d.randomId(), network: this.d.net.genesisHash!, form: fresh.form, sender: fresh.sender, recipient: fresh.recipient,
         amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
@@ -524,7 +527,7 @@ export class MoveController {
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
       const beforeWallet = () => {
         if (this.stopped || version !== this.version) throw new Error('move.cancelled');
-        if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+        if (!this.d.allowed(fresh.form.direction) || (fresh.sell && !this.d.routeAllowed('out'))) throw new Error('move.paused');
       };
       if (fresh.form.direction === 'in') {
         const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);

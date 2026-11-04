@@ -19,12 +19,13 @@ export interface SellAmounts {
 
 /**
  * The move fee is charged in USDT next to the amount, so the batch must not
- * rely on USDT the account held before: send + fee <= minOut. An amount that
- * leaves nothing to arrive is refused ('zero').
+ * rely on USDT the account held before: send + fee + reserve <= minOut, where
+ * `reserve` is the USDT wallet minimum kept back like every move out does.
+ * An amount that leaves nothing to arrive is refused ('zero').
  */
-export function planSell(quoteOut: bigint, protectionBps: number, tokenFee: bigint, localDecimals: number, evmDecimals: number): SellAmounts {
+export function planSell(quoteOut: bigint, protectionBps: number, tokenFee: bigint, reserve: bigint, localDecimals: number, evmDecimals: number): SellAmounts {
   const minOut = minReceived(quoteOut, protectionBps);
-  const spendable = minOut - tokenFee;
+  const spendable = minOut - tokenFee - reserve;
   if (spendable <= 0n) throw new Error('zero');
   const { sent, received } = roundDownForDestination(spendable, localDecimals, evmDecimals);
   return { minOut, send: sent, arrives: received, leftover: quoteOut - sent - tokenFee };
