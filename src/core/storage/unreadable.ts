@@ -119,7 +119,22 @@ export function partitionUnreadable(list: readonly UnreadableRow[]): UnreadableF
 export const IMPORT_MAX_ROWS = 500;
 export const IMPORT_MAX_CHARS = 1_000_000;
 
-/** Rows from an imported file: like keepUnreadable, but within the caps; reports what was kept and what was refused. */
+/**
+ * Rows from an imported file: like keepUnreadable, but only while the network
+ * holds fewer than IMPORT_MAX_ROWS rows and IMPORT_MAX_CHARS characters of
+ * text. What is already held always stays (rows from this browser are never
+ * dropped); a file row that does not fit is refused, not added, and counted.
+ * A row already held is neither added nor refused. Throws like keepUnreadable.
+ */
 export function keepImported(storage: UnreadableStorage, netId: string, rows: readonly NewUnreadableRow[], now: number): { held: number; refused: number } {
-  return { held: keepUnreadable(storage, netId, rows, now), refused: 0 };
+  const list = readUnreadable(storage, netId, now);
+  let chars = list.reduce((n, r) => n + r.raw.length, 0), added = 0, refused = 0;
+  for (const r of rows) {
+    if (list.some((e) => e.key === r.key && e.raw === r.raw)) continue;
+    if (list.length >= IMPORT_MAX_ROWS || chars + r.raw.length > IMPORT_MAX_CHARS) { refused++; continue; }
+    list.push({ key: r.key, raw: r.raw, reason: r.reason, firstSeen: r.firstSeen ?? now });
+    chars += r.raw.length; added++;
+  }
+  if (added) storage.setItem(unreadableKey(netId), JSON.stringify(list));
+  return { held: list.length, refused };
 }

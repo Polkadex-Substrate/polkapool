@@ -1347,3 +1347,51 @@ the same date. Each entry says what differs, why, and what follows from it.
     page notice, which loses the reviewed figures the user was reading; a
     staleness bound in blocks, which reintroduces the race and adds nothing
     the on-chain limits do not already guarantee.)
+
+133. **A fee that cannot be worked out says so and can be retried; the note is
+    a live region.**
+    The Max button needs the network fee before any amount is typed, so a
+    one-token probe quote stands in. Four gaps in that path are closed.
+    Switching direction asks for the fee of the new direction at once, not at
+    the next block. A probe that finds no price, or a quote that cannot be
+    planned, is a failed fee (with the retry), where it used to leave "Working
+    out the network fee" on screen for ever; only "no pool yet" and "no head
+    yet" still wait, because those are about to change. The note sits in one
+    polite live region (role=status) that stays in the page, so both the wait
+    and the failure are announced. The failure sentence is written once: the
+    note carries "Try again" only as the button, and drops its sentence when
+    the issue line under the amount already says it.
+    (rejected: retrying on a timer, which hides a persistent fault; an
+    assertive alert, which interrupts typing for a condition the person can
+    ignore.)
+
+134. **Confirm names what it could not read, and does not pin a head stream
+    that has stopped.**
+    The notice after a failed fresh read now says which read: prices (or the
+    pool), balances, or both, which is worded as the connection. Separately,
+    Confirm pins the last head it saw; if no new head has arrived for longer
+    than HEAD_STALL_MS = 30 s (five block times of 6 s; a healthy stream
+    misses one or two blocks at most) it reads nothing, signs nothing and
+    says the connection looks stalled; pressing Confirm again re-checks, and
+    a new head clears the cause. Exactly 30 s still counts as live. This is
+    a bound on the silence of the stream, not on the age of the block read,
+    so it does not reopen the race that 132 closed.
+    (rejected: refusing at any head older than one block, which is 132's
+    race again; a longer limit, which lets a dead stream pin a block for a
+    minute.)
+
+135. **A file can add only a bounded number of set-aside rows; the rows this
+    browser set aside itself are never dropped.**
+    Import copies a file's set-aside rows into the same store that holds the
+    on-chain proof rows from this browser (126). An imported file could fill
+    the browser's storage with them and crowd out saving new records. A file
+    may now add rows only while the network holds fewer than 500 rows and
+    1,000,000 characters of row text (a fifth of a typical 5 MB quota);
+    what is already held always stays, so the oldest rows are the ones
+    kept. Rows that do not fit are refused whole, counted, and the Activity
+    page says "N of the saved records in this file ... were not kept", while
+    the rest of the file is imported. Rows set aside by this browser from its
+    own stores are not subject to the cap and are never refused, since they
+    can be the only local proof of a stuck transfer.
+    (rejected: dropping the oldest to make room, which could discard proof
+    rows from this browser; silently truncating, which hides the loss.)
