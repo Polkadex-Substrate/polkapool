@@ -4,9 +4,10 @@
 // (LLD 9.5 "storage full / private mode"), and the screen says so.
 
 import {
-  exportActivity, mergeImport, readStored, remove, upsert, writeStored,
+  activityKey, exportActivity, mergeImport, readStored, remove, unreadableActivity, upsert, writeStored,
   type ActivityNetwork, type ActivityRecord, type StorageLike,
 } from '../../core/activity/activity.ts';
+import { keepUnreadable, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
 
 export class ActivityStore {
   private readonly storage: StorageLike | null;
@@ -15,15 +16,34 @@ export class ActivityStore {
   private listeners = new Set<() => void>();
   readonly readable: boolean;
   readonly rejectedOnLoad: number;
+  /** The stored rows this build could not read, exactly as written; set aside at start (review N1 fix check). */
+  readonly unreadableOnLoad: readonly NewUnreadableRow[];
+  /** False when those rows could not be set aside: the list is then never written, so they are not lost. */
+  readonly unreadableKept: boolean;
   private lastWriteOk = true;
 
-  constructor(storage: StorageLike | null, network: ActivityNetwork) {
+  constructor(storage: StorageLike | null, network: ActivityNetwork, now: () => number = () => Date.now()) {
     this.storage = storage;
     this.network = network;
     const r = readStored(storage, network);
     this.records = r.records;
     this.readable = r.readable;
     this.rejectedOnLoad = r.rejected;
+    let rows: NewUnreadableRow[] = [], kept = true;
+    if (r.rejected) {
+      try {
+        const key = activityKey(network);
+        rows = unreadableActivity(storage!.getItem(key)!).map((u) => ({ key, ...u }));
+        keepUnreadable(storage!, network, rows, now());
+      } catch { kept = false; }
+    }
+    this.unreadableOnLoad = rows;
+    this.unreadableKept = kept;
+  }
+
+  /** Writes the list, unless rows it could not read are still only in it (then false: nothing is written over them). */
+  private write(): boolean {
+    return this.unreadableKept && writeStored(this.storage, this.network, this.records);
   }
 
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
@@ -37,7 +57,7 @@ export class ActivityStore {
   /** Inserts or replaces one record; false when it could not be saved (it is still kept in memory for this visit). */
   upsert(rec: ActivityRecord): boolean {
     this.records = upsert(this.records, rec);
-    this.lastWriteOk = writeStored(this.storage, this.network, this.records);
+    this.lastWriteOk = this.write();
     this.changed();
     return this.lastWriteOk;
   }
@@ -45,7 +65,7 @@ export class ActivityStore {
   /** Removes one record (Dismiss); false when the change could not be saved. */
   remove(id: string): boolean {
     this.records = remove(this.records, id);
-    this.lastWriteOk = writeStored(this.storage, this.network, this.records);
+    this.lastWriteOk = this.write();
     this.changed();
     return this.lastWriteOk;
   }
@@ -55,7 +75,7 @@ export class ActivityStore {
   importText(text: string): { added: number; rejected: number; saved: boolean } {
     const m = mergeImport(this.records, text, this.network);
     this.records = m.records;
-    this.lastWriteOk = writeStored(this.storage, this.network, this.records);
+    this.lastWriteOk = this.write();
     this.changed();
     return { added: m.added, rejected: m.rejected, saved: this.lastWriteOk };
   }

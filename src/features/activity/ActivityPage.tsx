@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
+import { ReloadPageButton } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
@@ -11,8 +12,13 @@ import { poolResult } from '../../core/pool/plan.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
-import { MoveHistory } from '../bridge/BridgeSwap.tsx';
+import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
+import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
+import { encodeMoves, parseMoves } from '../bridge/history.ts';
+import {
+  keepUnreadable, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
+} from '../../core/storage/unreadable.ts';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
@@ -37,6 +43,30 @@ export function ActivityPage() {
   const records = useSyncExternalStore(svc ? svc.activity.subscribe : noSub, svc ? svc.activity.getSnapshot : () => empty, svc ? svc.activity.getSnapshot : () => empty);
   const moves = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().history ?? noMoves, () => noMoves);
   const w = useWalletSnapshot(svc?.wallet ?? null);
+  // This page lists and exports moves, so it needs the Move controller (loaded on demand, FR-W2).
+  const loadMove = svc?.loadMove, hasBridge = !!svc?.net.bridge;
+  useEffect(() => { if (hasBridge) loadMove?.(); }, [hasBridge, loadMove]);
+  // Until the controller is here (its chunk loading or failed), the saved moves are read straight
+  // from this browser, so the page never presents a partial history as complete (review H1).
+  const movesPending = hasBridge && !svc?.move;
+  const storage = svc?.factories.storage ?? null, net = svc?.net;
+  // How many saved moves Export can carry without the controller; null when the storage cannot be read
+  // (Export then stays enabled so a click says why it stops instead of writing a file without them).
+  const stored = useMemo((): number | null => {
+    if (!net) return 0;
+    try { return readStoredMoves(storage, net).records.length; } catch { return null; }
+  }, [storage, net, moves]);
+  const storedCount = movesPending ? stored : 0;
+  // Saved rows this build cannot read (review N1 fix check): the ones already set aside plus any still
+  // only in their own store, never counted twice. Export carries them as they are; null when unreadable.
+  const moveKept = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().unreadableKept ?? true, () => true);
+  const [asideTick, setAsideTick] = useState(0);
+  const aside = useMemo((): UnreadableRow[] | null => {
+    if (!svc) return [];
+    try { return collectUnreadable(svc); } catch { return null; }
+  }, [svc, moves, moveKept, asideTick]);
+  const asideCount = aside ? aside.length : null;
+  const notKept = !moveKept || svc?.activity.unreadableKept === false;
   const [message, setMessage] = useState<string | null>(null);
   const checked = useRef(new Set<string>());
 
@@ -72,8 +102,14 @@ export function ActivityPage() {
   }
 
   const onExport = (): void => {
+    let movesText = '[]', rows: UnreadableRow[];
     try {
-      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(svc.move?.exportHistory() ?? '[]') });
+      if (svc.move) movesText = svc.move.exportHistory();
+      else if (movesPending) movesText = encodeMoves(readStoredMoves(storage, svc.net).records);
+      rows = collectUnreadable(svc);
+    } catch { setMessage(t('activity.movesUnreadable')); return; }
+    try {
+      const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(movesText), ...partitionUnreadable(rows) });
       const blob = new Blob([text], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -81,6 +117,7 @@ export function ActivityPage() {
       a.download = `polkapool-activity-${svc.net.id}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      if (rows.length > 0) setMessage(t('activity.exportUnreadable', { n: String(rows.length) }));
     } catch {
       setMessage(t('activity.exportFailed'));
     }
@@ -101,9 +138,20 @@ export function ActivityPage() {
       if (b.v !== 2 || b.network !== svc.net.id || !Array.isArray(b.activity) || !Array.isArray(b.moves)) {
         setMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
       }
+      // The file's set-aside rows are kept here as they are, so a round trip loses none of them.
+      const now = svc.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
+      let keptLine: string | null = null;
+      if (rows.length) {
+        try { keepUnreadable(storage!, svc.net.id, rows, now); } catch { keptLine = t('activity.importUnreadableFailed'); } // no storage throws here too
+        setAsideTick((n) => n + 1);
+      }
       const local = svc.activity.importText(JSON.stringify(b.activity));
-      const moved = svc.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: b.moves.length };
-      setMessage(t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) })); return;
+      // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
+      // counting as skipped, and the person is told to import the file again (review H1).
+      const checked = movesPending ? parseMoves(JSON.stringify(b.moves), svc.net) : null;
+      const moved = svc.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length };
+      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) });
+      setMessage([line, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
     }
     const r = svc.activity.importText(text);
     setMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
@@ -114,7 +162,7 @@ export function ActivityPage() {
       <div className="card-head">
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0}>{t('activity.export')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0 && asideCount === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
             <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
@@ -123,10 +171,15 @@ export function ActivityPage() {
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
       {svc.move && <MoveHistory svc={svc} c={svc.move} />}
+      {movesPending && (svc.moveLoadFailed
+        ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
+        : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : 'activity.movesLoading')}</p>)}
+      {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
+      {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
-      <div role="status" aria-live="polite">{message && <p className="note">{message}</p>}</div>
+      <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {!account && (
         <div className="empty">
           <EmptyIcon kind="wallet" className="empty-icon" />
@@ -150,6 +203,20 @@ export function ActivityPage() {
       )}
     </section>
   );
+}
+
+/**
+ * Every saved row this build cannot read, for the count and for Export: the
+ * rows already set aside, then any still only in the moves, journey or
+ * Activity store (before the Move controller has loaded, or when setting them
+ * aside failed), each once. Throws when the storage cannot be read.
+ */
+function collectUnreadable(svc: AppServicesValue): UnreadableRow[] {
+  const storage = svc.factories.storage, net = svc.net, now = svc.factories.now();
+  if (!storage) return [];
+  const journey = svc.hash ? unreadableJourney(storage, net, svc.hash) : null;
+  const pending: NewUnreadableRow[] = [...readStoredMoves(storage, net).unreadable, ...(journey ? [journey] : []), ...svc.activity.unreadableOnLoad];
+  return mergeUnreadable(readUnreadable(storage, net.id, now), pending, now).list;
 }
 
 async function recheck(svc: AppServicesValue, r: ActivityRecord): Promise<'found' | 'notFound' | 'expired' | 'error'> {

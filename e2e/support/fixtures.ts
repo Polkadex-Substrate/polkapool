@@ -8,6 +8,8 @@ import { createRpcHandler, loadFixture, type HandlerOptions } from './fakeChain.
 import { statusResponse, type StatusScenario } from './status.ts';
 import { PEMS_ENV } from './constants.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { connectionPattern } from './connectionPattern.ts';
+import { COPY } from '../../src/copy/en.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const FIXTURE = loadFixture(ROOT);
@@ -24,6 +26,11 @@ export class ChainControl {
   mode: ChainMode = 'ok';
   connections = 0;
   readonly sockets = new Set<WebSocketRoute>();
+  /**
+   * When set, each socket is served by this instead of the stateless start-up
+   * fake (the flows' stateful chain, e2e/support/flowFixtures.ts).
+   */
+  attach: ((send: (message: string) => void) => { message(text: string): void; close(): void }) | null = null;
   /** Closes every open socket from the server side, like a dropped connection. */
   drop(): void {
     for (const ws of [...this.sockets]) ws.close({ code: 1006, reason: 'e2e dropped' });
@@ -34,6 +41,13 @@ export class ChainControl {
 export class StatusControl {
   scenario: StatusScenario = 'valid';
   requests = 0;
+  /**
+   * When the served file was signed: fixed for the test, as a real host serves
+   * one signed file until it is re-signed. Signing on every request would give
+   * the same sequence number a new body each second, which the app refuses as
+   * a rollback the second time it reads (before every wallet request).
+   */
+  readonly signedAtS = Math.floor(Date.now() / 1000);
 }
 
 export interface Watch {
@@ -78,10 +92,12 @@ async function wire(page: Page, chain: ChainControl, statusHost: StatusControl, 
     chain.connections += 1;
     if (chain.mode === 'refuse') { ws.close({ code: 1006, reason: 'e2e refused' }); return; }
     chain.sockets.add(ws);
-    ws.onClose(() => chain.sockets.delete(ws));
+    const served = chain.attach ? chain.attach((out) => ws.send(out)) : null;
+    ws.onClose(() => { chain.sockets.delete(ws); served?.close(); });
     const handle = createRpcHandler(FIXTURE, chain.mode === 'wrongGenesis' ? { wrongGenesis: true } satisfies HandlerOptions : {});
     ws.onMessage((message) => {
       if (chain.mode === 'silent') return;
+      if (served) { served.message(String(message)); return; }
       for (const out of handle(String(message))) ws.send(out);
     });
   });
@@ -91,7 +107,7 @@ async function wire(page: Page, chain: ChainControl, statusHost: StatusControl, 
     if (url.hostname === APP_HOST) { await route.continue(); return; }
     if (route.request().url() === STATUS_URL) {
       statusHost.requests += 1;
-      const res = statusResponse(statusHost.scenario, testPems(), TESTNET.id, Math.floor(Date.now() / 1000));
+      const res = statusResponse(statusHost.scenario, testPems(), TESTNET.id, statusHost.signedAtS);
       const cors = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
       if (res.kind === 'abort') { await route.abort('failed'); return; }
       if (res.kind === 'http') { await route.fulfill({ status: res.status, headers: cors, body: '' }); return; }
@@ -121,9 +137,9 @@ export async function open(page: Page, hash: string, heading: string): Promise<v
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
 
-/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word). */
+/** The connection indicator in the top bar (a link whose name starts with its visible text, the badge and the state word; the whole name is pinned). */
 export function connection(page: Page, word: string) {
-  return page.getByRole('link', { name: new RegExp(` ${word}\\. .*View connection details\\.$`) });
+  return page.getByRole('link', { name: connectionPattern(COPY['network.testnet.badge'], word, TESTNET.label) });
 }
 
 export async function cspViolations(page: Page): Promise<string[]> {

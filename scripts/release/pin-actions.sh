@@ -29,7 +29,8 @@ die() { echo "FAIL pin-actions: $1"; exit 1; }
 
 FILES="$(ls "$WF"/*.yml "$WF"/*.yaml 2>/dev/null)"
 [ -n "$FILES" ] || die "no workflow files under $WF"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/polkapool-pin.XXXXXX")"
+. scripts/release/lib/tmp.sh
+make_tmp TMP pin-actions dir polkapool-pin || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 # One reference per line: strip "uses:", quotes and a trailing comment.

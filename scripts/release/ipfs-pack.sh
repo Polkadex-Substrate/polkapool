@@ -35,7 +35,8 @@ HAVE="$("$TOOL" --version 2>/dev/null | sed 's/^.*, //')"
 NETWORK="$(node -p "JSON.parse(require('fs').readFileSync('$DIST/version.json','utf8')).network")"
 COMMIT="$(node -p "JSON.parse(require('fs').readFileSync('$DIST/version.json','utf8')).commit")"
 mkdir -p "$OUT" || die "cannot create $OUT"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/polkapool-pack.XXXXXX")"
+. scripts/release/lib/tmp.sh
+make_tmp WORK ipfs-pack dir polkapool-pack || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 check=0

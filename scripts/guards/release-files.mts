@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseHeadersFile, IMMUTABLE, NO_CACHE, NO_STORE } from '../release/lib/headers.ts';
-import { buildManifest, readTree, sha256Hex, MANIFEST_FILE } from '../release/lib/manifest.ts';
+import { buildManifest, readTree, readWorkerSources, sha256Hex, MANIFEST_FILE, WORKER_SOURCES } from '../release/lib/manifest.ts';
 import { SBOM_FILE } from '../release/lib/sbom.ts';
 
 const root = process.argv[2] ?? '.';
@@ -45,10 +45,19 @@ if (versionText === null) say('dist/version.json is missing (postbuild writes it
 if (manifestText !== null && versionText !== null) {
   try {
     const m = JSON.parse(manifestText), v = JSON.parse(versionText);
-    const fresh = buildManifest(readTree(dist), { name: v.name, version: v.version, commit: v.commit, network: v.network });
+    // The Worker source is read from the checked tree (root), like dist: what is deployed is dist plus these files.
+    const missing = WORKER_SOURCES.filter((f) => !existsSync(join(root, f)));
+    for (const f of missing) say(`${f} is missing (the not-found Worker source is part of the release fingerprint)`);
+    const fresh = buildManifest(readTree(dist), { name: v.name, version: v.version, commit: v.commit, network: v.network }, undefined, undefined, missing.length ? undefined : readWorkerSources(root));
     if (m.commit !== v.commit || m.network !== v.network) say(`dist/${MANIFEST_FILE} commit or network differs from version.json`);
     if (JSON.stringify(m.files) !== JSON.stringify(fresh.files)) say(`dist/${MANIFEST_FILE} does not list the files in dist with their real sha256 (rebuild; never edit dist by hand)`);
     if (m.filesDigest !== fresh.filesDigest) say(`dist/${MANIFEST_FILE} filesDigest does not recompute`);
+    if (!Array.isArray(m.workerFiles) || typeof m.workerDigest !== 'string') say(`dist/${MANIFEST_FILE} has no Worker fingerprint (workerFiles, workerDigest): rebuild; postbuild writes it`);
+    else if (fresh.workerFiles) {
+      const stale = fresh.workerFiles.filter((f) => !m.workerFiles.some((g: { path: string; sha256: string }) => g.path === f.path && g.sha256 === f.sha256)).map((f) => f.path);
+      if (stale.length || m.workerFiles.length !== fresh.workerFiles.length) say(`dist/${MANIFEST_FILE} does not list the Worker source with its real sha256 (${stale.length ? `${stale.join(', ')} changed since the build` : 'the list differs'}; rebuild)`);
+      if (m.workerDigest !== fresh.workerDigest) say(`dist/${MANIFEST_FILE} workerDigest does not recompute`);
+    }
   } catch (e) { say(`dist/${MANIFEST_FILE} or version.json is unreadable: ${(e as Error).message}`); }
 }
 
@@ -77,4 +86,4 @@ if (problems.length) {
   console.log(`FAIL release-files: ${problems.length} problem(s). Run npm run build; postbuild writes these files.`);
   process.exit(1);
 }
-console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist; the SBOM is CycloneDX and hashed in the manifest');
+console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest');

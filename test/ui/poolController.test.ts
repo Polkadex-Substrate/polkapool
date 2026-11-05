@@ -303,13 +303,13 @@ describe('before the wallet opens', () => {
     expect(s.f.sent).toHaveLength(0);
     expect(s.ctl.getSnapshot().review).toBeNull();
   });
-  test('a read that fails closes the review: nothing is sent on a guess', async () => {
+  test('a read that fails: nothing is sent on a guess, and the review stays open saying the figures could not be checked', async () => {
     s = await readyAdd();
     s.ctl.openReview();
     s.f.session.poolState = async () => { throw new Error('down'); };
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(0);
-    expect(s.ctl.getSnapshot().review).toBeNull();
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmed', checking: false });
   });
   test('cancelled while checking: nothing sent', async () => {
     s = await readyAdd();
@@ -448,7 +448,8 @@ describe('withdrawal', () => {
     s.f.setHeld(LP_SUPPLY / 200n);
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(0);
-    expect(s.ctl.getSnapshot().review).toBeNull();
+    // Not a silent close: the review re-opens on what is held now, and says the old one would not go through.
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'wouldFail', plan: { shares: LP_SUPPLY / 200n } });
   });
 });
 
@@ -672,6 +673,79 @@ describe('reads that cross', () => {
     await flush();
     expect(s.ctl.getSnapshot().account).toBe(BOB);
     expect(s.ctl.getSnapshot().held).toBe(0n);
+  });
+});
+
+describe('a new head during confirm: the review never vanishes silently', () => {
+  /** Every pool read lets a new head land before it answers (at most `cap` heads), as on a slow runner with fast blocks. */
+  function headOnEveryRead(t: NonNullable<typeof s>, cap = 20) {
+    const original = t.f.session.poolState;
+    let emitted = 0;
+    return vi.spyOn(t.f.session, 'poolState').mockImplementation(async (at, address) => {
+      const r = await original(at, address);
+      if (emitted++ < cap) t.f.emitHead();
+      return r;
+    });
+  }
+  test('heads land during every confirm read: the reviewed deposit is still signed once, read at the head of the press', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    const reviewed = s.ctl.getSnapshot().review!.call.callHex;
+    const spy = headOnEveryRead(s);
+    await s.ctl.confirm();
+    await flush();
+    expect(s.f.sent).toHaveLength(1);
+    expect(s.f.sent[0]!.callHex).toBe(reviewed);
+    expect(spy.mock.calls[0]![0].number).toBe(10); // one consistent block: the head current when Confirm was pressed
+    expect(s.ctl.getSnapshot().head!.number).toBeGreaterThan(12);
+  });
+  test('the same for a withdrawal', async () => {
+    s = await connected({ held: LP_SUPPLY / 100n });
+    s.ctl.setTab('remove'); s.ctl.setPercent(50); await flush();
+    s.ctl.openReview();
+    headOnEveryRead(s);
+    await s.ctl.confirm();
+    await flush();
+    expect(s.f.sent).toHaveLength(1);
+    expect((s.f.sent[0]!.plan as RemovePlan).shares).toBe(LP_SUPPLY / 200n);
+  });
+  test('balances that cannot be read: the review stays open with the message, nothing is signed', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    vi.spyOn(s.f.session, 'balances').mockRejectedValueOnce(new Error('offline'));
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmed', checking: false });
+    expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+  });
+  test('Confirm again after the message reads afresh: a moved pool re-opens the review with new limits (nothing signed), the next Confirm signs once with them', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    const first = s.ctl.getSnapshot().review!.call.callHex;
+    vi.spyOn(s.f.session, 'poolState').mockRejectedValueOnce(new Error('offline'));
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmed');
+    s.f.setReserves([R_PDEX, R_USDT - R_USDT / 100n]); // past the protection, under the deviation line
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0); // never signed straight after a re-read that changed the figures
+    const again = s.ctl.getSnapshot().review!;
+    expect(again.notice).toBe('wouldFail');
+    expect(again.call.callHex).not.toBe(first);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect(s.f.sent[0]!.callHex).toBe(again.call.callHex);
+  });
+  test('Confirm again after the message, nothing moved: signs once with the reviewed call', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    const reviewed = s.ctl.getSnapshot().review!.call.callHex;
+    vi.spyOn(s.f.session, 'poolState').mockRejectedValueOnce(new Error('offline'));
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect(s.f.sent[0]!.callHex).toBe(reviewed);
+    expect(s.ctl.getSnapshot().review).toBeNull();
   });
 });
 

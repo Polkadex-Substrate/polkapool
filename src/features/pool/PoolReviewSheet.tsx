@@ -47,6 +47,7 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
 
         {r.notice === 'changed' && <p className="note note-warn" role="alert">{t('pool.review.changed')}</p>}
         {r.notice === 'wouldFail' && <p className="note note-warn" role="alert">{t('pool.review.wouldFail')}</p>}
+        {r.notice === 'notConfirmed' && <p className="note note-warn" role="alert">{t('review.notConfirmed')}</p>}
         {r.deviationBps !== null && (
           <p className="note note-warn" role="alert">
             {t('quote.deviationReview.main', { x: percentText(r.deviationBps) })} {t('quote.deviationReview.second')}

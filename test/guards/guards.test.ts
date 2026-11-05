@@ -5,7 +5,7 @@
 
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,10 @@ function realBuild(): string {
   expect(b.status, b.stdout + b.stderr).toBe(0);
   const p = spawnSync('node', ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { cwd: REPO, encoding: 'utf8', env });
   expect(p.status, p.stdout + p.stderr).toBe(0);
+  for (const f of ['worker/index.ts', 'worker/notFound.ts', 'wrangler.jsonc']) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    copyFileSync(join(REPO, f), join(root, f));
+  }
   builtRoot = root;
   return root;
 }
@@ -441,11 +445,13 @@ describe('release-files', () => {
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
+    const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
     const withSbom = entries.some((e) => e.path === 'sbom.cdx.json');
-    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, withSbom ? 'sbom.cdx.json' : undefined));
-    return files;
+    const wEntries = Object.entries(worker).map(([p, b]) => ({ path: p, bytes: new TextEncoder().encode(b) }));
+    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, withSbom ? 'sbom.cdx.json' : undefined, undefined, wEntries));
+    return { ...files, ...worker };
   }
   test('passes on consistent release files, and on the real build', async () => {
     const r = run('release-files', tree(await releaseDist()));
@@ -486,6 +492,70 @@ describe('release-files', () => {
   });
 });
 
+describe('release-files: the not-found Worker source is fingerprinted', () => {
+  async function dist(edit: (f: Record<string, string>) => void = () => {}) {
+    const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
+    const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
+    const { buildCsp } = await import('../../src/config/csp.ts');
+    const { TESTNET } = await import('../../src/config/networks.ts');
+    const files: Record<string, string> = {
+      'dist/index.html': html(buildCsp(TESTNET).replace(/'/g, '&#39;')),
+      'dist/assets/index-abc.js': 'console.log(1)',
+      'dist/_headers': headersFileText(TESTNET),
+      'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
+      'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+      'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n',
+    };
+    const enc = (p: string) => ({ path: p, bytes: new TextEncoder().encode(files[p]!) });
+    const m = JSON.parse(manifestText(buildManifest(Object.keys(files).filter((k) => k.startsWith('dist/')).map((k) => ({ ...enc(k), path: k.slice(5) })), { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, 'sbom.cdx.json', undefined, ['worker/index.ts', 'worker/notFound.ts', 'wrangler.jsonc'].map(enc)))) as Record<string, unknown>;
+    edit(files);
+    files['dist/release-manifest.json'] = `${JSON.stringify(m, null, 2)}\n`;
+    return { files, manifest: m };
+  }
+  test('passes when the Worker source in the tree is what the manifest hashed', async () => {
+    const r = run('release-files', tree((await dist()).files));
+    expect(r.out).toMatch(/OK   release-files/);
+    expect(r.out).toMatch(/Worker/);
+    expect(r.code).toBe(0);
+  });
+  test('FAILS when the Worker source changed after the manifest was written (a different Worker would be uploaded)', async () => {
+    const { files } = await dist((f) => { f['worker/notFound.ts'] = 'export const x = 2;\n'; });
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/release-manifest\.json does not list the Worker source with its real sha256 \(worker\/notFound\.ts changed since the build; rebuild\)/);
+    expect(r.out).toMatch(/filesDigest does not recompute/);
+  });
+  test('FAILS when wrangler.jsonc changed (the compatibility flag and routes are part of what is deployed)', async () => {
+    const { files } = await dist((f) => { f['wrangler.jsonc'] = '{"compatibility_flags":[]}\n'; });
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/wrangler\.jsonc changed since the build/);
+  });
+  test('FAILS when the manifest has no Worker fingerprint at all', async () => {
+    const { files, manifest } = await dist();
+    delete manifest.workerFiles; delete manifest.workerDigest;
+    files['dist/release-manifest.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/release-manifest\.json has no Worker fingerprint/);
+  });
+  test('FAILS when a Worker source file is missing from the tree being checked', async () => {
+    const { files } = await dist();
+    delete files['worker/index.ts'];
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: worker\/index\.ts is missing/);
+  });
+  test('FAILS when workerDigest was edited by hand', async () => {
+    const { files, manifest } = await dist();
+    manifest.workerDigest = 'a'.repeat(64);
+    files['dist/release-manifest.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/workerDigest does not recompute/);
+  });
+});
+
 describe('release-files: software bill of materials', () => {
   async function dist(edit: (f: Record<string, string>) => void = () => {}) {
     const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
@@ -499,10 +569,13 @@ describe('release-files: software bill of materials', () => {
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
+    const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
-    const m = JSON.parse(manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, files['dist/sbom.cdx.json'] === undefined ? undefined : 'sbom.cdx.json')));
+    const wEntries = Object.entries(worker).map(([p, b]) => ({ path: p, bytes: new TextEncoder().encode(b) }));
+    const m = JSON.parse(manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, files['dist/sbom.cdx.json'] === undefined ? undefined : 'sbom.cdx.json', undefined, wEntries)));
     files['dist/release-manifest.json'] = JSON.stringify(m, null, 2) + '\n';
+    Object.assign(files, worker);
     return { files, manifest: m as Record<string, unknown> };
   }
   test('passes with a SBOM that the manifest hashes', async () => {

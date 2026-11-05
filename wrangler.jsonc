@@ -1,4 +1,6 @@
-// Cloudflare Workers static assets: the app is files only, no Worker code.
+// Cloudflare Workers static assets. The app is files only; the one piece of
+// Worker code, worker/index.ts, runs only when no file matches a request and
+// answers it with a 404 that nothing may cache (docs/DECISIONS.md 128).
 // Deploy ONLY through scripts/release/deploy-cloudflare.sh (docs/RELEASE.md):
 // it builds, checks, assembles .deploy/site (dist plus the signed
 // status.json) and then runs `wrangler deploy --env <testnet|mainnet>`.
@@ -9,13 +11,20 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "polkapool",
   "compatibility_date": "2026-10-01",
+  // Runs only on a miss: there is no run_worker_first and no assets binding,
+  // so every real file is served by the asset layer with dist/_headers.
+  "main": "./worker/index.ts",
+  // Without this flag a browser navigation to a missing file would be
+  // answered by the asset layer (under the /assets/* immutable rule) instead
+  // of the Worker. With it, every miss reaches worker/index.ts.
+  "compatibility_flags": ["assets_navigation_has_no_effect"],
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
     "directory": "./.deploy/site",
     // Hash routing (#/swap, #/pool) needs no fallback: the browser only ever
-    // requests "/". "none" makes a missing file a real 404, so a typo under
-    // /assets/ is never answered with index.html under an immutable header.
+    // requests "/". "none" makes a missing file a real 404 (from the Worker
+    // above), never index.html and never under the immutable header.
     "not_found_handling": "none",
     "html_handling": "auto-trailing-slash"
   },

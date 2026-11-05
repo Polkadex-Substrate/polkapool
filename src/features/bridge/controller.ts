@@ -1,3 +1,5 @@
+import { journeyKey, moveExpired, movesKey, readStoredMoves } from './shared.ts';
+import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -19,7 +21,7 @@ import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
 import { encodeMoves, parseMoves } from './history.ts';
-import { readJourney, type SwapCheckpoint } from './journey.ts';
+import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
 
@@ -29,6 +31,8 @@ export interface MoveReview {
   form: MoveForm; route: Route; sender: string; recipient: string; amount: bigint; received: bigint;
   tokenFee: bigint; networkFee: bigint; deliveryFee: bigint; callHex: string; plan: MovePlan | null;
   evm: EvmQuote | null; created: number;
+  /** The Ethereum token contract of this move (NFR-12: shown in the review details). */
+  token: string;
   /** What was typed, in sending units; differs from `amount` when an outbound amount was rounded down (FR-B10). */
   typed: bigint;
   /** The issuer block list answer for the Ethereum address of this move; a listed address never reaches a review. */
@@ -77,6 +81,12 @@ export interface MoveSnapshot {
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
   busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  /**
+   * False when saved rows this build cannot read could not be set aside at start
+   * (full or unreadable storage). The move and journey keys are then never written,
+   * so those rows are not lost (review N1 fix check, DECISIONS 126).
+   */
+  unreadableKept: boolean;
   /** Values for the error line (the smallest amount, a limit); cleared whenever the error changes. */
   errorVars: Record<string, string> | null;
   workspace: { stage: 'move' | 'localIn' | 'localOut'; outAsset: AssetKey | null; swapFirst: boolean; route: RouteKind | null };
@@ -110,7 +120,7 @@ export class MoveError extends Error {
 }
 const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
-export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
+export { moveExpired };
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
@@ -132,24 +142,31 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true,
+      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
+    // Rows this build cannot read are set aside verbatim before anything here can write their key.
+    const aside: NewUnreadableRow[] = [];
     try {
-      const raw = d.storage?.getItem(this.key()) ?? d.storage?.getItem(`polkapool:v1:${d.net.id}:move`);
-      if (raw) {
-        const loaded = parseMoves(raw, d.net), r = loaded.records[0];
+      const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
+      aside.push(...loaded.unreadable);
+      if (loaded.records.length || loaded.rejected) {
         this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.s.error = 'move.historyInvalid'; }
     try {
       const raw = d.storage?.getItem(this.journeyKey());
       const journey = raw ? readJourney(raw, d.net, d.hash) : null;
+      if (raw && !journey) aside.push({ key: this.journeyKey(), raw, reason: reasonOf(raw, d.net.genesisHash, JOURNEY_MAX) });
       if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
     } catch { this.s.saved = false; }
+    if (aside.length) {
+      try { keepUnreadable(d.storage!, d.net.id, aside, d.now()); }
+      catch { this.s = { ...this.s, unreadableKept: false, error: 'move.unreadableNotKept' }; }
+    }
   }
-  private key() { return `polkapool:v2:${this.d.net.id}:moves`; }
-  private journeyKey() { return `polkapool:v1:${this.d.net.id}:journey`; }
+  private key() { return movesKey(this.d.net.id); }
+  private journeyKey() { return journeyKey(this.d.net.id); }
   getSnapshot = (): MoveSnapshot => this.s;
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   private update(p: Partial<MoveSnapshot>): void {
@@ -179,7 +196,7 @@ export class MoveController {
   confirmRecipient(on: boolean): void { this.update({ recipientConfirmed: on }); }
   private saveJourney(): void {
     try {
-      if (!this.d.storage) throw new Error('storage');
+      if (!this.d.storage || !this.s.unreadableKept) throw new Error('storage');
       this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }));
     } catch { this.update({ saved: false }); }
   }
@@ -224,7 +241,8 @@ export class MoveController {
   }
   private saveHistory(history: MoveRecord[]): boolean {
     let saved = false;
-    try { if (this.d.storage) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
+    // Never over rows that could not be set aside (unreadableKept false): the unsaved notice shows instead.
+    try { if (this.d.storage && this.s.unreadableKept) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
     return saved;
   }
   private record(r: MoveRecord, activate = true): void {
@@ -415,6 +433,7 @@ export class MoveController {
       throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbol}` });
     }
     let blockList: MoveReview['blockList'];
+    let outToken: string | undefined;
     let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
     if (form.direction === 'in') {
       const receiving = await d.session.balances(recipient);
@@ -431,7 +450,7 @@ export class MoveController {
       if (evm.balance < budget.token || evm.nativeBalance < budget.native) throw new Error('move.balance');
       callHex = (evm.approval ?? evm.send).data;
     } else {
-      const token = await d.evm.checkRoute(route);
+      const token = outToken = await d.evm.checkRoute(route);
       // A listed bridge contract could never pay out; a listed recipient could never receive.
       await this.listed(form.asset, token, route.contract, 'move.contractListed');
       blockList = await this.listed(form.asset, token, recipient, 'move.recipientListed');
@@ -446,7 +465,7 @@ export class MoveController {
       if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < budget.native
         || (form.asset === 'USDT' && spendableAsset(balances.usdt, d.net.assets.USDT!.minBalance, true) < budget.token)) throw new Error('move.balance');
     }
-    return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(),
+    return { form, route, sender, recipient, amount, received, tokenFee, networkFee, deliveryFee, callHex, plan, evm, created: d.now(), token: evm ? evm.token : outToken!,
       timeoutSeconds: d.net.bridge.timeoutSeconds, typed: parsed.value, blockList, cap, pasted: typed };
   }
   /**
@@ -499,7 +518,7 @@ export class MoveController {
     // PDEX: the amount sold, the delivery fee and the buffered network fee, keeping the wallet minimum.
     if (spendableNative(balances.native, d.net.assets.PDEX.minBalance, true) < bridgeBudget(parsed.value, 0n, deliveryFee, networkFee, true).native) throw new Error('move.balance');
     return { form, route, sender: account.address, recipient, amount: amounts.send, received: amounts.arrives, tokenFee, networkFee, deliveryFee, callHex, plan, evm: null,
-      created: d.now(), timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
+      created: d.now(), token, timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
       sell: { amountIn: parsed.value, quoteOut, minOut: amounts.minOut, leftover: amounts.leftover, impactBps, protectionBps: bps, swap }, pasted };
   }
   async review(): Promise<void> {

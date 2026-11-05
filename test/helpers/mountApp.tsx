@@ -23,6 +23,8 @@ export interface MountOptions {
   capabilities?: Partial<Capabilities>;
   chain?: Partial<BridgeChain>;
   polkadexWallet?: boolean;
+  /** Replaces the chain connection, for a page opened with no connection (a promise that never settles). */
+  connect?: () => Promise<never>;
 }
 
 export function mountApp(o: MountOptions = {}) {
@@ -51,7 +53,7 @@ export function mountApp(o: MountOptions = {}) {
   let svc!: AppServicesValue;
   function Capture() { svc = useAppServices()!; return null; }
   const routes = appRoutes({ net: o.net ?? TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
-    factories: { connect: async () => session, loadHash: async () => hash, win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234' } });
+    factories: { connect: o.connect ?? (async () => session), loadHash: async () => hash, win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234' } });
   const index = routes[0]!.children![0]!; index.element = <><Capture />{index.element}</>;
   const router = createMemoryRouter(routes, { initialEntries: ['/'] });
   render(<RouterProvider router={router} />);
@@ -64,7 +66,7 @@ export async function settle(m: ReturnType<typeof mountApp>): Promise<void> {
 }
 
 export async function connectPolkadex(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.click(screen.getByRole('button', { name: t('move.connectPolkadex') }));
+  await user.click(await screen.findByRole('button', { name: t('move.connectPolkadex') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
   await act(async () => { await flush(); });
 }

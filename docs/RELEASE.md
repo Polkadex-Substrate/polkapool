@@ -18,8 +18,14 @@ Then, every week: re-sign the status file and redeploy (section 7). Rollback
 is section 8. Mainnet is section 11 and stays blocked until its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
-built twice and compared byte for byte) plus the signed `status.json`. There
-is no server code. The token is read from your terminal session only and is
+built twice and compared byte for byte) plus the signed `status.json`, and one
+small Worker, `worker/index.ts` (with `worker/notFound.ts`), that answers only
+a request for a file that does not exist: a 404 that nothing may cache (see
+section 6). It holds no keys, no state and no bindings, and never sees a
+request for a real file. Its source and `wrangler.jsonc` are part of the
+release fingerprint: `filesDigest` covers them, and the deploy summary,
+`repro-check.sh` and `verify-live.sh` print the Worker source digest. There
+is no other server code. The token is read from your terminal session only and is
 never written to a file by these scripts.
 
 ---
@@ -80,7 +86,7 @@ Three different people each make one status key on their own computer. Any
 two of them can later switch new swaps on or off; one alone cannot. Keep the
 key file and its passphrase apart (for example key on an encrypted USB stick,
 passphrase in a password manager). Nothing is sent over the network by these
-scripts. Each holder needs Node 22.6 or newer and a copy of this repository;
+scripts. Each holder needs Node 22.10 or newer and a copy of this repository;
 `npm install` is not needed for this step.
 
 On each key holder's machine (choose your own file name; it must be outside
@@ -195,7 +201,7 @@ fetches `https://HOST/status.json`, read-only, and falls back to the file this
 Mac last deployed if that cannot be read, so a deploy from a different Mac or
 a fresh clone is still held to the live sequence); nothing
 secret-looking is in the upload. It then shows the target, commit,
-`filesDigest` and status file hash, and waits for you to type `DEPLOY`.
+`filesDigest`, the Worker source digest and status file hash, and waits for you to type `DEPLOY`.
 
 At the end it prints the Cloudflare version id and the `filesDigest`. Put
 both in the release notes. The Status page of the app shows the same
@@ -215,11 +221,80 @@ bash scripts/release/verify-live.sh testnet
 
 It checks that `version.json` and `release-manifest.json` match the build,
 that `index.html` is byte-identical (Cloudflare changed nothing), that the
-security headers are present, that hashed files are cached as immutable, that a missing file is a 404 (never
-`index.html`, never immutable), and
+security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
+`Cache-Control: no-store` (never `index.html`, never immutable), and
 that `status.json` is served. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
+
+It starts with a block that says which addresses the host resolves to on your
+machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is
+in use. If the name does not resolve at all it stops there with that one
+reason: that is DNS on your machine or network (a VPN, a filter, being
+offline), not the release. Every later failure prints curl's own error line,
+its exit code and the HTTP status (`000` means no response), so "it works from
+elsewhere" can be told apart from a certificate, proxy or DNS problem on your
+side; paste the whole output when you ask for help.
+
+The missing-file 404 comes from `worker/index.ts`, the only Worker code of
+the deploy. Cloudflare runs it only when no file matches a request (there is
+no `run_worker_first`), so every real file, `index.html` included, is still
+served by the static asset layer with `dist/_headers` and costs no Worker
+request. Without it Cloudflare answered a missing `/assets/` file under the
+`/assets/*` rule of `_headers` (`immutable`, one year), so a browser could keep
+a 404 for a chunk name and not see the file after a later deploy or a
+rollback. If the check says a missing asset "is a 404 that browsers may keep",
+the deploy went out without the Worker: check `wrangler.jsonc` (`main`,
+`compatibility_flags`) and the wrangler log. A bot asking for many missing
+paths uses Worker requests (the free plan allows 100,000 a day); real files
+never do, so they keep being served.
+
+If `TMPDIR` points at a directory that is missing or cannot be written, the
+check (like every release script and guard) prints one line saying so and uses
+`/tmp` instead; if it cannot make a temporary directory at all it stops with
+one `FAIL` line that names `TMPDIR`. `TMPDIR=/tmp bash scripts/release/verify-live.sh testnet`
+works around a broken setting for one run.
+
+## 6a. Tag the release
+
+After the deploy and the live check, make the release tag on your Mac, from the
+clean checkout the release was built from. The deploy printed the Cloudflare
+version id; the script takes it as its second argument:
+
+```
+cd ~/Projects/Polkadex/polkapool
+bash scripts/release/tag-release.sh v0.1.0-testnet <cloudflare-version-id>
+```
+
+The name is `vX.Y.Z-testnet` or `vX.Y.Z-mainnet` and must match the network
+`dist/` was built for. The script refuses a dirty tree, a `dist/` built from
+another commit than HEAD, a tag that already exists and a bad version id, and it
+never moves a tag. The tag message holds the commit, the network, the
+`filesDigest`, the SBOM sha256 and the Cloudflare version id, read from
+`dist/release-manifest.json` and `dist/version.json`.
+
+Signing: with `git config user.signingkey` set, the script makes a signed tag
+(`git tag -s`). Set that up once (a GPG key, or an SSH key with
+`git config gpg.format ssh`) and keep the public key where readers can get it.
+Without a key it still makes an annotated tag (git signs it anyway when
+`tag.gpgSign` is true). The script reads the tag it made to say which it is:
+a signed tag ends with an `OK` line and exit 0; an unsigned one ends with a
+`WARN tag-release:` line and exit 2, so a checklist or script that checks
+either does not treat it as done. Delete it with `git tag -d <tag>` if it has
+not been pushed, set up the key, and run it again. A configured key that
+cannot sign stops the script rather than falling back to an unsigned tag.
+
+The script never pushes. It prints the command; run it when you have looked at
+the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one):
+
+```
+git push origin v0.1.0-testnet
+```
+
+Then fill `docs/RELEASE-NOTES-TEMPLATE.md` for the release (copy it, fill every
+`{{...}}`) and publish it with the tag. The same `filesDigest` is what the
+Status page shows under "Release fingerprint" and what a second person's build
+must reproduce (section 10).
 
 ## 7. Weekly re-sign, and switching new swaps off
 
@@ -293,12 +368,17 @@ Offline and deterministic: `ipfs-car` is a pinned dev dependency (see
 nothing is uploaded by the script.
 
 1. On your Mac, build the release from a clean, committed tree and pack it.
-The build needs Node 22 and npm 10.9 (the npm that ships with Node 22): the
-SBOM in `dist/` is written by `npm sbom`, whose output changes between npm
-releases, and its hash is in the manifest and so in the CID. `npm run build`
-stops with "the SBOM is made with npm 10.9 ..." on any other npm line; if
-`npm --version` does not start with `10.9.`, run `npm install -g npm@10.9`
-and build again. The manifest records the line as `sbom.generator`.
+The build needs Node 22.10 or newer within Node 22 (earlier Node 22
+releases ship npm 10.8) and npm 10.9 (the npm that ships with Node 22.10 and later): the SBOM
+in `dist/` is written by `npm sbom`, whose output changes between npm
+releases, and its hash is in the manifest and so in the CID. On any other npm
+line `npm ci` stops first: `.npmrc` has `engine-strict`, so it fails with
+`EBADENGINE ... Required: {"npm":">=10.9.0 <10.10.0"}` before anything is
+installed. If `npm --version` does not start with `10.9.`, run
+`npm install -g npm@10.9` and start again from `npm ci`. `npm run build` is
+the second gate: it stops with "the SBOM is made with npm 10.9 ..." if an
+npm of another line gets that far. The manifest records the line as
+`sbom.generator`.
 
 ```
 cd ~/Projects/Polkadex/polkapool
@@ -392,10 +472,19 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
 
 - Build only: `NETWORK=polkadex-testnet bash scripts/release/build.sh`
 - Two builds compared: `NETWORK=polkadex-testnet bash scripts/release/repro-check.sh`
-- `dist/release-manifest.json`: sha256 of every file, plus `filesDigest`,
-  which anyone can recompute: in `dist`, list every file except the manifest,
-  sort with `LC_ALL=C sort`, run `shasum -a 256` on each, and take the
-  `shasum -a 256` of that output.
+- `dist/release-manifest.json`: sha256 of every file, plus `workerFiles` and
+  `workerDigest` (the not-found Worker source: `worker/index.ts`,
+  `worker/notFound.ts`, `wrangler.jsonc`) and `filesDigest`, which covers both
+  and which anyone can recompute: in `dist`, list every file except the
+  manifest, sort with `LC_ALL=C sort`, run `shasum -a 256` on each; then, from
+  the repository root, run `shasum -a 256` on `./worker/index.ts`,
+  `./worker/notFound.ts` and `./wrangler.jsonc` in that order; take the
+  `shasum -a 256` of all those lines together:
+  `{ (cd dist && find . -type f ! -name release-manifest.json | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done); for f in worker/index.ts worker/notFound.ts wrangler.jsonc; do shasum -a 256 "./$f"; done; } | shasum -a 256`.
+  `workerDigest` is the `shasum -a 256` of the last three lines alone.
+  What wrangler uploads is bundled from exactly those files, so the same
+  source gives the same Worker; the bundle itself is not hashed because
+  its bytes depend on the wrangler version.
 - `dist/sbom.cdx.json`: the software bill of materials (CycloneDX 1.5 JSON,
   from `package-lock.json` through `npm sbom`, made deterministic by
   `scripts/release/lib/sbom.ts`, and written only by the npm line in
@@ -411,6 +500,7 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
   SHA (run it on your Mac, where GitHub is reachable; `--dry-run` first), then
   set `ACTIONS_PINNED_MODE="fail"` in `scripts/guards/actions-pinned.conf`.
 - Browser tests and Lighthouse: `docs/QUALITY.md`.
-- `wrangler.jsonc`: the two environments; wrangler is pinned in
-  `package.json` (4.153.0).
+- `wrangler.jsonc`: the two environments and the not-found Worker
+  (`main`: `worker/index.ts`, run only on a miss; section 6); wrangler is
+  pinned in `package.json` (4.153.0).
 - Deploy history on this Mac: `.deploy/history/` (not committed).

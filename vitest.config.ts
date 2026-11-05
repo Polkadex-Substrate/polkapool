@@ -10,11 +10,12 @@ export default defineConfig({
     isolate: true,
     testTimeout: 30_000,
     // All shipped application code is measured, including adapters and UI,
-    // and the pure release logic (status signing, manifest, headers).
+    // the pure release logic (status signing, manifest, headers) and the
+    // not-found Worker.
     // Declaration files contain no runtime code.
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.ts', 'src/**/*.tsx', 'scripts/release/lib/**/*.ts'],
+      include: ['src/**/*.ts', 'src/**/*.tsx', 'scripts/release/lib/**/*.ts', 'worker/**/*.ts'],
       exclude: ['src/**/*.d.ts'],
       reporter: ['text-summary', 'text', 'json', 'json-summary', 'html'],
       thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },

@@ -12,7 +12,7 @@ import { TESTNET, MAINNET } from '../../src/config/networks.ts';
 import { buildReview } from '../../src/core/swap/review.ts';
 import { amountText, decimalsOfAsset, issueText, symbolOf } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
-import { MoveHistory, MoveProgress } from '../../src/features/bridge/BridgeSwap.tsx';
+import { MoveHistory, MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import type { MoveController, MoveSnapshot } from '../../src/features/bridge/controller.ts';
@@ -87,6 +87,19 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
   s.review.notice = 'changed'; view.rerender(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.getByText(t('pool.review.changed'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(c.cancelReview).toHaveBeenCalledOnce();
   view.rerender(<PoolReviewSheet svc={svc} s={{ ...s, review: null }} c={c} account={null} />); expect(view.container.textContent).toBe('');
+});
+test('a review whose fresh reads could not be made stays open and announces it (role=alert), swap and pool alike', () => {
+  const model = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n, amountOut: 99n, reserveIn: 10n ** 12n, reserveOut: 10n ** 12n }, protectionBps: 50, fee: null, balances: null, keepAlive: true, limits: TESTNET.limits });
+  const swap: any = { confirmEnabled: true, preflight: { issues: [] }, review: { model, notice: 'notConfirmed', deviationBps: null, singleSource: false, checking: false, acknowledged: false, retyped: '', typedText: '100', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
+  const view = render(<ReviewSheet svc={svc} s={swap} c={{} as any} account={null} />);
+  expect(screen.getByRole('alert').textContent).toBe(t('review.notConfirmed'));
+  expect((screen.getByRole('button', { name: t('swap.confirm') }) as HTMLButtonElement).disabled).toBe(false);
+  view.unmount();
+  const p = { kind: 'add', pdexDesired: 100n, usdtDesired: 10n, expectedPdex: 100n, expectedUsdt: 10n, pdexMin: 99n, usdtMin: 9n, expectedShares: 10n, shares: 10n, mintTo: 'owner', withdrawTo: 'owner' };
+  const pool: any = { confirmEnabled: true, add: { issues: [] }, remove: { issues: [] }, review: { plan: p, held: 0n, fee: null, shareAfterBps: null, protectionBps: 50, checking: false, notice: 'notConfirmed', deviationBps: null, singleSource: false, call: { section: 'assetConversion', method: 'add', args: {}, callHex: '0x2e00' } } };
+  render(<PoolReviewSheet svc={svc} s={pool} c={{} as any} account={null} />);
+  expect(screen.getByRole('alert').textContent).toBe(t('review.notConfirmed'));
+  expect((screen.getByRole('button', { name: t('pool.confirmAdd') }) as HTMLButtonElement).disabled).toBe(false);
 });
 test('formatting has safe labels before the token configuration exists', () => {
   expect(symbolOf(MAINNET, 'USDT')).toBe('USDT'); expect(decimalsOfAsset(MAINNET, 'USDT')).toBe(0); expect(amountText(MAINNET, 2n, 'USDT', 'down', false)).toBe('2');

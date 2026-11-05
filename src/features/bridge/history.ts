@@ -1,5 +1,6 @@
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord, SellFacts } from './controller.ts';
+import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
 
 const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed']);
 const address = /^0x[0-9a-fA-F]{40}$/;
@@ -21,49 +22,76 @@ function sellOf(x: unknown): SellFacts | null | undefined {
 /** Imported history is tracking input only. Every transaction with a hash
  * returns to source verification, even if storage claimed it was delivered. */
 export function parseMoves(text: string, net: Readonly<PolkadexNetworkConfig>): { records: MoveRecord[]; rejected: number } {
+  const { records, rejected } = parseMovesKeeping(text, net);
+  return { records, rejected };
+}
+
+const MAX_TEXT = 2_000_000;
+
+/**
+ * parseMoves, plus each refused row exactly as it was written and why it was
+ * refused (review "N1 fix check"): the caller sets these aside before it
+ * writes the store again, so an unreadable row is never deleted.
+ */
+export function parseMovesKeeping(text: string, net: Readonly<PolkadexNetworkConfig>): { records: MoveRecord[]; rejected: number; unreadable: Array<{ raw: string; reason: UnreadableReason }> } {
   let input: unknown;
-  try { if (text.length > 2_000_000) throw new Error('size'); input = JSON.parse(text); }
-  catch { return { records: [], rejected: 1 }; }
+  try { if (text.length > MAX_TEXT) throw new Error('size'); input = JSON.parse(text); }
+  catch { return { records: [], rejected: 1, unreadable: [{ raw: text, reason: reasonOf(text, net.genesisHash, MAX_TEXT) }] }; }
   const rows = Array.isArray(input) ? input : [input];
+  // The text of each row as stored: the array's items, or the whole text for the older single record.
+  const raws = Array.isArray(input) ? jsonItems(text)! : [text];
   const records: MoveRecord[] = []; let rejected = 0;
-  for (const r of rows) {
-    if (!object(r) || !object(r.form) || !object(r.route)) { rejected++; continue; }
-    const f = r.form, p = r.route, incoming = f.direction === 'in';
-    if (r.network !== net.genesisHash || typeof r.id !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(r.id)
-      || !states.has(r.state) || !count(r.created) || !count(r.firstBlock) || typeof r.approval !== 'boolean'
-      || (!incoming && f.direction !== 'out') || !['PDEX', 'USDT'].includes(f.asset)
-      || typeof f.text !== 'string' || f.text.length > 100 || typeof f.recipient !== 'string' || f.recipient.length > 60
-      || typeof r.amount !== 'string' || !amount.test(r.amount) || typeof r.received !== 'string' || !amount.test(r.received)
-      || typeof r.callHex !== 'string' || !bytes.test(r.callHex) || r.callHex.length > 10000
-      || (r.hash !== null && (typeof r.hash !== 'string' || !hash.test(r.hash)))
-      || (r.commitment !== null && (typeof r.commitment !== 'string' || !hash.test(r.commitment)))
-      || p.asset !== f.asset || p.assetId !== (f.asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId)
-      || p.localDecimals !== net.assets[f.asset as 'PDEX' | 'USDT']?.decimals
-      || !count(p.evmDecimals) || p.evmDecimals > 30 || !count(p.spec)
-      || typeof p.contract !== 'string' || !address.test(p.contract) || !localAddress(p.collector)
-      || typeof p.tokenFee !== 'string' || !amount.test(p.tokenFee)
-      || !(incoming ? evmAddress(r.sender) && localAddress(r.recipient) : localAddress(r.sender) && evmAddress(r.recipient))) {
-      rejected++; continue;
-    }
-    if (incoming) {
-      const tx = r.evmTx;
-      if (!object(tx) || tx.from !== r.sender || !evmAddress(tx.to) || tx.data !== r.callHex
-        || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(tx.value)) { rejected++; continue; }
-    } else if (r.evmTx !== null || r.approval) { rejected++; continue; }
-    const sell = sellOf(r.sell);
-    if (sell === undefined || (sell && (incoming || f.asset !== 'USDT'))) { rejected++; continue; }
-    const clean: MoveRecord = {
-      id: r.id, network: r.network, form: { direction: f.direction, asset: f.asset, text: f.text, recipient: f.recipient },
-      sender: r.sender, recipient: r.recipient, amount: r.amount, received: r.received,
-      route: { asset: p.asset, assetId: p.assetId, contract: p.contract, localDecimals: p.localDecimals, evmDecimals: p.evmDecimals,
-        tokenFee: BigInt(p.tokenFee), collector: p.collector, spec: p.spec },
-      created: r.created, firstBlock: r.firstBlock, hash: r.hash, commitment: null, callHex: r.callHex, approval: r.approval,
-      evmTx: incoming ? { from: r.evmTx.from, to: r.evmTx.to, data: r.evmTx.data, value: r.evmTx.value } : null,
-      state: r.hash ? 'source' : r.state === 'failed' ? 'failed' : 'unknown', sell,
-    };
+  const unreadable: Array<{ raw: string; reason: UnreadableReason }> = [];
+  for (const [i, r] of rows.entries()) {
+    if (!readable(r, net)) { rejected++; unreadable.push({ raw: raws[i]!, reason: reasonOf(raws[i]!, net.genesisHash) }); continue; }
+    const clean = cleanMove(r);
     if (!records.some((v) => v.id === clean.id)) records.push(clean);
   }
-  return { records, rejected };
+  return { records, rejected, unreadable };
+}
+
+/** Field by field: true when this build can track the row. */
+function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record<string, any> {
+  if (!object(r) || !object(r.form) || !object(r.route)) return false;
+  const f = r.form, p = r.route, incoming = f.direction === 'in';
+  if (r.network !== net.genesisHash || typeof r.id !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(r.id)
+    || !states.has(r.state) || !count(r.created) || !count(r.firstBlock) || typeof r.approval !== 'boolean'
+    || (!incoming && f.direction !== 'out') || !['PDEX', 'USDT'].includes(f.asset)
+    || typeof f.text !== 'string' || f.text.length > 100 || typeof f.recipient !== 'string' || f.recipient.length > 60
+    || typeof r.amount !== 'string' || !amount.test(r.amount) || typeof r.received !== 'string' || !amount.test(r.received)
+    || typeof r.callHex !== 'string' || !bytes.test(r.callHex) || r.callHex.length > 10000
+    || (r.hash !== null && (typeof r.hash !== 'string' || !hash.test(r.hash)))
+    || (r.commitment !== null && (typeof r.commitment !== 'string' || !hash.test(r.commitment)))
+    || p.asset !== f.asset || p.assetId !== (f.asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId)
+    || p.localDecimals !== net.assets[f.asset as 'PDEX' | 'USDT']?.decimals
+    || !count(p.evmDecimals) || p.evmDecimals > 30 || !count(p.spec)
+    || typeof p.contract !== 'string' || !address.test(p.contract) || !localAddress(p.collector)
+    || typeof p.tokenFee !== 'string' || !amount.test(p.tokenFee)
+    || !(incoming ? evmAddress(r.sender) && localAddress(r.recipient) : localAddress(r.sender) && evmAddress(r.recipient))) {
+    return false;
+  }
+  if (incoming) {
+    const tx = r.evmTx;
+    if (!object(tx) || tx.from !== r.sender || !evmAddress(tx.to) || tx.data !== r.callHex
+      || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(tx.value)) return false;
+  } else if (r.evmTx !== null || r.approval) return false;
+  const sell = sellOf(r.sell);
+  return !(sell === undefined || (sell && (incoming || f.asset !== 'USDT')));
+}
+
+/** The tracked copy of a readable row. */
+function cleanMove(r: Record<string, any>): MoveRecord {
+  const f = r.form, p = r.route, incoming = f.direction === 'in', sell = sellOf(r.sell) as SellFacts | null;
+  const clean: MoveRecord = {
+    id: r.id, network: r.network, form: { direction: f.direction, asset: f.asset, text: f.text, recipient: f.recipient },
+    sender: r.sender, recipient: r.recipient, amount: r.amount, received: r.received,
+    route: { asset: p.asset, assetId: p.assetId, contract: p.contract, localDecimals: p.localDecimals, evmDecimals: p.evmDecimals,
+      tokenFee: BigInt(p.tokenFee), collector: p.collector, spec: p.spec },
+    created: r.created, firstBlock: r.firstBlock, hash: r.hash, commitment: null, callHex: r.callHex, approval: r.approval,
+    evmTx: incoming ? { from: r.evmTx.from, to: r.evmTx.to, data: r.evmTx.data, value: r.evmTx.value } : null,
+    state: r.hash ? 'source' : r.state === 'failed' ? 'failed' : 'unknown', sell,
+  };
+  return clean;
 }
 
 export function encodeMoves(records: readonly MoveRecord[]): string {

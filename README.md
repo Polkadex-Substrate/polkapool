@@ -46,7 +46,7 @@ and `docs/TESTING-M3.md` for the manual test checklists.
 
 ## Run it
 
-Node 22 (22.6 or newer), npm 10.9 (the npm Node 22 ships; the build refuses another npm line because the SBOM bytes depend on it).
+Node 22.10 or newer within Node 22 (earlier Node 22 releases ship npm 10.8), and npm 10.9 (the npm Node 22.10 and later ship). The SBOM bytes depend on the npm line, so another npm is refused twice: `npm ci` stops first (`.npmrc` has `engine-strict`, so it prints `EBADENGINE`), and `npm run build` would stop second. The fix is the same either way: `npm install -g npm@10.9`, then run again.
 
 ```
 npm ci --ignore-scripts
@@ -154,6 +154,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `no-test-signer` | a test signer marker or a well-known dev key is in `src/` or `dist/` |
 | `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
 | `bundle-budget` | the first load exceeds the budget, raw or gzip (measured + 10%, `scripts/guards/bundle-budget.conf`; how to re-measure is in that file) |
+| `swap-first-load` | a chunk in the Swap first load (the entry graph of `dist/index.html`: scripts, modulepreloads and static imports) holds Ethereum wallet or bridge code (EIP-6963, `eth_*` calls, a viem-style library); also fails if the marker list is stale and no chunk holds the code (FR-W2) |
 | `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Warning only until `scripts/release/pin-actions.sh` has been run on a Mac and `ACTIONS_PINNED_MODE` is set to `fail` in `scripts/guards/actions-pinned.conf` |
 
 ## Scripts to run against the testnet (on a machine that can reach it)

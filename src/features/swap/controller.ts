@@ -5,9 +5,11 @@
 //
 // It orchestrates; core decides. On each new head: reserves, quote, balances,
 // and the cross-check (at most every 6 s). On input: a 300 ms debounce, then
-// a quote. Before the wallet: a fresh quote at the current head, the
-// cross-check, preflight and the pre-sign rule (core/quotes/refresh.ts). The
-// call that goes to the wallet is the one the review showed, byte for byte.
+// a quote. Before the wallet: a fresh quote at the head when Confirm was
+// pressed, the cross-check, preflight and the pre-sign rule
+// (core/quotes/refresh.ts). The call that goes to the wallet is the one the
+// review showed, byte for byte. A read that cannot be made keeps the review
+// open with a message (DECISIONS 132); it never closes without a word.
 
 import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -70,7 +72,8 @@ export interface ReviewState {
   singleSource: boolean;
   acknowledged: boolean;
   retyped: string;
-  notice: null | 'priceChanged' | 'deviation';
+  /** notConfirmed: the fresh reads before the wallet could not be made; nothing was sent, Confirm reads again. */
+  notice: null | 'priceChanged' | 'deviation' | 'notConfirmed';
   checking: boolean;
 }
 
@@ -273,21 +276,23 @@ export class SwapController {
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
     try {
-      this.review = { ...r, checking: true };
+      this.review = { ...r, checking: true, notice: r.notice === 'notConfirmed' ? null : r.notice };
       this.emit();
       const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
-      // Fresh quote at the current head (mandatory, LLD 3.5).
-      let fresh: Quote | null = null;
-      for (let i = 0; i < 3 && !fresh; i++) {
-        const h = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
-        const out = await this.d.session.quote(this.requestFor(r.plan), h).catch(() => null);
-        if (out && typeof out === 'object' && this.head && out.at.number === this.head.number) fresh = out;
-      }
+      // Fresh quote (mandatory, LLD 3.5) at ONE block: the head when Confirm
+      // was pressed. A head that lands meanwhile does not void it: it is one
+      // consistent block, the reviewed limits are checked against it below, and
+      // the chain enforces the same limits at inclusion.
+      const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+      const out = await this.d.session.quote(this.requestFor(r.plan), pinned).catch(() => 'error' as const);
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
       await this.runCrossCheck(true);
       const balancesRead = await this.refreshBalances();
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
+      // A read that could not be made keeps the review open and says so; Confirm reads everything again.
+      if (out === 'error' || !balancesRead) { this.review = { ...r, checking: false, notice: 'notConfirmed' }; this.emit(); return; }
+      const fresh = typeof out === 'object' ? out : null;
       if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
       const integrity = fresh ? this.integrityFor(fresh) : null;
       const decision = presignDecision(
@@ -304,11 +309,11 @@ export class SwapController {
       // The full pre-flight again on the fresh quote (balance, fee, minimum,
       // cap), with nothing skipped as "updating": any issue, or anything not
       // yet known, stops it. Nothing is sent on a guess.
-      if (!fresh || !balancesRead) { this.review = null; this.emit(); return; }
-      const check = this.preflightFor(fresh, true, integrity);
+      const quoted = must(fresh, 'quote'); // presignDecision refuses without one
+      const check = this.preflightFor(quoted, true, integrity);
       if (check.issues.length > 0) { this.review = null; this.emit(); return; }
       if (decision.action === 'reReview') {
-        this.review = this.buildReviewState(fresh, decision.reason);
+        this.review = this.buildReviewState(quoted, decision.reason);
         this.emit();
         return;
       }
@@ -365,7 +370,7 @@ export class SwapController {
     if (r === 'none') { this.reserves = null; this.pool = 'none'; }
     else if (r) { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
     this.emit();
-    await Promise.all([this.requote(h), this.refreshBalances(), this.maybeCrossCheck()]);
+    await Promise.all([this.requote(h), this.refreshBalances(), this.maybeCrossCheck(), this.maybeEstimateFee()]);
   }
 
   private async requote(h: Head): Promise<void> {
@@ -404,21 +409,53 @@ export class SwapController {
 
   private async maybeEstimateFee(): Promise<void> {
     const key = this.feeKey();
-    const q = this.quote?.q;
-    if (!key || !q || !this.account || this.feeInFlight === key) return;
+    if (!key || !this.account || this.feeInFlight === key) return;
     if (this.fee && this.fee.key === key && this.fee.v !== 'failed') return;
-    let plan: SwapPlan;
-    try {
-      plan = planSwap(q, { protectionBps: this.protection().bps, sendTo: this.account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
-    } catch {
-      return; // an inconsistent quote cannot be planned; preflight says why
-    }
+    const account = this.account;
+    const q = this.quote?.q ?? null;
     this.feeInFlight = key;
-    const v = await this.d.session.estimateFee(plan, this.account.address).catch(() => 'failed' as const);
+    let v: bigint | 'failed' | null;
+    if (q) {
+      v = await this.estimateFor(q, account.address);
+    } else {
+      // Nothing typed yet: the fee of a swap this size does not depend on the amount, and Max needs it
+      // before any amount exists. A one-token probe quote stands in; it is never shown as a price.
+      v = await this.probeFee(account.address);
+    }
     this.feeInFlight = null;
-    if (this.stopped || key !== this.feeKey()) return;
+    if (v === null || this.stopped || key !== this.feeKey()) return;
     this.fee = { key, v };
     this.emit();
+  }
+
+  /** The fee of the swap that quote `q` plans; null when no plan can be made (preflight says why). */
+  private async estimateFor(q: Quote, address: string): Promise<bigint | 'failed' | null> {
+    let plan: SwapPlan;
+    try {
+      plan = planSwap(q, { protectionBps: this.protection().bps, sendTo: address, keepAlive: this.form.keepAlive }, this.d.net.limits);
+    } catch {
+      return null; // an inconsistent quote cannot be planned; preflight says why
+    }
+    return this.d.session.estimateFee(plan, address).catch(() => 'failed' as const);
+  }
+
+  private async probeFee(address: string): Promise<bigint | 'failed' | null> {
+    const f = this.form;
+    const h = this.head;
+    if (f.kind !== 'exactIn' || this.pool !== 'ok' || !h) return null;
+    const amount = 10n ** BigInt(decimalsOf(this.d.net, f.from));
+    const out = await this.d.session.quote(
+      { kind: 'exactIn', from: ASSET_KIND(this.d.net, f.from), to: ASSET_KIND(this.d.net, other(f.from)), amount }, h,
+    ).catch(() => 'error' as const);
+    if (out === 'error') return 'failed';
+    if (typeof out !== 'object') return null; // no pool or no quote: preflight says so
+    return this.estimateFor(out, address);
+  }
+
+  /** The fee estimate failed: ask again now (also tried at every new block). */
+  retryFee(): void {
+    if (this.fee && this.fee.v !== 'failed') return;
+    void this.maybeEstimateFee();
   }
 
   private async maybeCrossCheck(): Promise<void> {

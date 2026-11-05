@@ -18,8 +18,9 @@ import type { StorageLike as ActivityStorage } from '../core/activity/activity.t
 import type { StorageLike as WalletStorage } from '../wallets/session.ts';
 import type { AppServiceFactories } from './factories.ts';
 import { t } from '../copy/en.ts';
-import { MoveController } from '../features/bridge/controller.ts';
-import { EvmBridge, publicRpc } from '../bridge/evm.ts';
+import type { MoveController } from '../features/bridge/controller.ts';
+import { loaders, type MoveModules } from '../features/bridge/loaders.ts';
+import { hasStoredMoves } from '../features/bridge/shared.ts';
 import { connectionErrorView, type ConnectionErrorView } from '../core/status/connectionError.ts';
 
 export type { AppServiceFactories };
@@ -41,7 +42,18 @@ export interface AppServicesValue {
   swap: SwapController | null;
   /** One pool controller per connection, kept across page changes like the swap's. */
   pool: PoolController | null;
+  /**
+   * The Move controller; null until its chunk is loaded (FR-W2: no Ethereum
+   * code on the Swap screen). It loads at start when this browser holds a saved
+   * move or journey, and when the Move screen or the Activity page asks.
+   */
   move: MoveController | null;
+  /** Ask for the Move controller to be loaded; safe to call again, and again after `moveLoadFailed`. */
+  loadMove(): void;
+  /** The Move controller's chunk could not be fetched; `loadMove()` tries again. */
+  moveLoadFailed: boolean;
+  /** The Move switches (flags, status file, path gateway), readable without the controller. */
+  moveGate: { allows(direction: 'in' | 'out'): boolean; allowsRoute(direction: 'in' | 'out'): boolean };
   status?: StatusClient;
   activity: ActivityStore;
   factories: AppServiceFactories;
@@ -64,7 +76,7 @@ export function AppServicesProvider(props: {
   net: Readonly<PolkadexNetworkConfig>; configOk: boolean; approvalsAllowed: boolean; appCommit: string; factories: AppServiceFactories; children: ReactNode;
 }) {
   const { net, configOk, approvalsAllowed, appCommit, factories } = props;
-  const activity = useMemo(() => new ActivityStore(factories.storage, net.id), [factories, net.id]);
+  const activity = useMemo(() => new ActivityStore(factories.storage, net.id, factories.now), [factories, net.id]);
   const status = useMemo(() => new StatusClient({
     net, appCommit, storage: factories.storage, now: factories.now,
     load: factories.loadStatus ?? fetchStatusFile,
@@ -169,15 +181,34 @@ export function AppServicesProvider(props: {
     pool.start();
     return () => pool.stop();
   }, [pool]);
-  const move = useMemo(() => session?.bridge && hash && net.bridge ? new MoveController({
-    net, session, hash, evm: new EvmBridge(net.bridge, publicRpc(net.bridge.rpcUrl)), storage: factories.storage,
+  // The switches a move needs, answered here so the Swap screen can enable its route buttons
+  // before (and without) loading the controller.
+  const moveGate = useMemo(() => ({
+    allows: (direction: 'in' | 'out') => configOk && approvalsAllowed && net.features[direction === 'in' ? 'moveIn' : 'moveOut']
+      && status.allows(direction === 'in' ? 'moveIn' : 'moveOut'),
+    allowsRoute: (direction: 'in' | 'out') => configOk && approvalsAllowed && net.features[direction === 'in' ? 'routeBuy' : 'routeSell']
+      && status.allows(direction === 'in' ? 'routeBuy' : 'routeSell'),
+  }), [configOk, approvalsAllowed, net, status]); // reads `status` live; its identity must not change with it (the controller is built from it)
+  const [moveMods, setMoveMods] = useState<MoveModules | null>(null);
+  const [moveWanted, setMoveWanted] = useState(false);
+  const [moveAttempt, setMoveAttempt] = useState(0);
+  const [moveLoadFailed, setMoveLoadFailed] = useState(false);
+  const loadMove = useCallback(() => { setMoveWanted(true); setMoveAttempt((n) => n + 1); }, []);
+  useEffect(() => { if (hasStoredMoves(factories.storage, net.id)) setMoveWanted(true); }, [factories, net.id]);
+  useEffect(() => {
+    if (!moveWanted || moveMods) return undefined;
+    let live = true;
+    setMoveLoadFailed(false);
+    loaders.controller().then((m) => { if (live) setMoveMods(m); }, () => { if (live) setMoveLoadFailed(true); });
+    return () => { live = false; };
+  }, [moveWanted, moveMods, moveAttempt]);
+  const move = useMemo(() => moveMods && session?.bridge && hash && net.bridge ? new moveMods.MoveController({
+    net, session, hash, evm: new moveMods.EvmBridge(net.bridge, moveMods.publicRpc(net.bridge.rpcUrl)), storage: factories.storage,
     now: factories.now, randomId: factories.randomId, setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
     refreshStatus: (direction) => status.ensure(direction === 'in' ? 'moveIn' : 'moveOut'),
-    allowed: (direction) => configOk && approvalsAllowed && net.features[direction === 'in' ? 'moveIn' : 'moveOut']
-      && status.allows(direction === 'in' ? 'moveIn' : 'moveOut'),
-    routeAllowed: (direction) => configOk && approvalsAllowed && net.features[direction === 'in' ? 'routeBuy' : 'routeSell']
-      && status.allows(direction === 'in' ? 'routeBuy' : 'routeSell'),
-  }) : null, [session, hash, net, configOk, approvalsAllowed, factories, status]);
+    allowed: (direction) => moveGate.allows(direction),
+    routeAllowed: (direction) => moveGate.allowsRoute(direction),
+  }) : null, [moveMods, session, hash, net, factories, status, moveGate]);
   useEffect(() => { if (!move) return; move.start(); return () => move.stop(); }, [move]);
   useEffect(() => {
     if (!move || !swap) return;
@@ -203,8 +234,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows, status,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, activity, factories, statusAllows, status, statusState]);
+    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

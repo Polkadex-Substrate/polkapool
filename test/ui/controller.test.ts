@@ -116,16 +116,21 @@ describe('before a swap can be reviewed', () => {
     vi.spyOn(s.f.session, 'selfCheck').mockRejectedValue(new Error('offline')); s.f.upgrade(); await flush();
     expect(s.ctl.getSnapshot().selfCheckProblems).toEqual(['self-check could not be read']);
   });
-  test('a changed call cannot open a review, and a missing fresh quote closes an old review', async () => {
+  test('a changed call cannot open a review; a fresh quote that fails keeps the review open with the message, never "no price"', async () => {
     s = await ready(); const describe = vi.spyOn(s.f.session, 'describe').mockImplementation(() => { throw new Error('metadata changed'); });
     s.ctl.openReview(); expect(s.ctl.getSnapshot().review).toBeNull(); describe.mockRestore();
     s.ctl.openReview(); vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline')); await s.ctl.confirm();
-    expect(s.ctl.getSnapshot().notice).toBe('swap.noQuote'); expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmed', checking: false });
+    expect(s.ctl.getSnapshot().notice).toBeNull(); expect(s.f.sent).toHaveLength(0);
+  });
+  test('a fresh quote of "no price" at confirm closes the review and says so', async () => {
+    s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'quote').mockResolvedValue('no-quote'); await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.ctl.getSnapshot().notice).toBe('swap.noQuote'); expect(s.f.sent).toHaveLength(0);
     s.ctl.dismissNotice(); expect(s.ctl.getSnapshot().notice).toBeNull();
   });
-  test('failure to refresh balances closes review even if the last displayed balance was sufficient', async () => {
+  test('failure to refresh balances never sends on the last displayed balance; the review stays open with the message', async () => {
     s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline'));
-    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.f.sent).toHaveLength(0);
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmed', checking: false }); expect(s.f.sent).toHaveLength(0);
   });
   test('late quotes, balances, fees and self-checks cannot revive a stopped controller', async () => {
     s = setup();
@@ -192,6 +197,41 @@ describe('before a swap can be reviewed', () => {
     s.timers.runAll();
     await flush();
     expect(s.ctl.getSnapshot().form.text).toBe('998.9767104');
+  });
+  test('Max works with an empty field: the fee is estimated from a probe quote, and the probe is never shown as a price', async () => {
+    s = setup(); s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    const snap = s.ctl.getSnapshot();
+    expect(snap.form.text).toBe('');
+    expect(snap.quote).toBeNull();
+    expect(snap.fee).toBe(FEE);
+    expect(snap.preflight.max).toBe(999n * P - 23_289_600_000n);
+    s.ctl.useMax(); s.timers.runAll(); await flush();
+    expect(s.ctl.getSnapshot().form.text).toBe('998.9767104');
+  });
+  test('a failed fee estimate on an empty field says so, and retryFee asks again', async () => {
+    s = setup(); const spy = vi.spyOn(s.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed'); expect(s.ctl.getSnapshot().preflight.max).toBeNull();
+    spy.mockResolvedValue(FEE); s.ctl.retryFee(); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe(FEE); expect(s.ctl.getSnapshot().preflight.max).not.toBeNull();
+    s.ctl.retryFee(); await flush(); expect(spy).toHaveBeenCalledTimes(2); // a good fee is not asked for again
+  });
+  test('the probe quote: a failing quote is a failed fee, no quote leaves the fee unknown, and exact-out or an unknown pool never probe', async () => {
+    s = setup(); const quote = vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline'));
+    s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed');
+    s.ctl.stop(); s = setup(); const q2 = vi.spyOn(s.f.session, 'quote').mockResolvedValue('no-quote');
+    s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBeNull();
+    s.ctl.stop(); s = setup(); const q3 = vi.spyOn(s.f.session, 'quote');
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush(); // no head and no pool yet
+    expect(q3).not.toHaveBeenCalled(); expect(s.ctl.getSnapshot().fee).toBeNull();
+    s.ctl.setKind('exactOut'); s.f.emitHead(10); await flush();
+    expect(s.ctl.getSnapshot().fee).toBeNull(); expect(quote).toHaveBeenCalled(); expect(q2).toHaveBeenCalled();
   });
   test('status file, approvals off, consistency mismatch, cross-check mismatch and a 6% move all block', async () => {
     s = await ready({ status: false });
@@ -312,6 +352,39 @@ describe('review, approval and the result', () => {
     expect(r.notice).toBe('priceChanged');
     expect(s.f.sent).toHaveLength(0);
     expect(r.model.receive.amount < 17_100_388n).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect((s.f.sent[0]!.plan as typeof r.plan).amountOutMin).toBe(r.plan.amountOutMin);
+  });
+  test('heads land during every confirm quote: the reviewed swap is still signed once, quoted at the head of the press', async () => {
+    for (const kind of ['exactIn', 'exactOut'] as const) {
+      s = await ready();
+      if (kind === 'exactOut') { s.ctl.setKind('exactOut'); await typeAndQuote(s, '1'); }
+      s.ctl.openReview();
+      const r = s.ctl.getSnapshot().review!;
+      const f = s.f; const original = f.session.quote; let emitted = 0;
+      const spy = vi.spyOn(f.session, 'quote').mockImplementation(async (req, at) => { const q = await original(req, at); if (emitted++ < 20) f.emitHead(); return q; });
+      await s.ctl.confirm();
+      await flush();
+      expect(s.f.sent).toHaveLength(1);
+      expect(s.f.sent[0]!.callHex).toBe(r.call.callHex);
+      expect(spy.mock.calls[0]![1].number).toBe(10);
+      expect(s.ctl.getSnapshot().head!.number).toBeGreaterThan(12);
+      s.ctl.stop();
+    }
+    s = null;
+  });
+  test('Confirm again after the message reads afresh: a moved price re-opens the review (nothing signed), the next Confirm signs once with the new limits', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    vi.spyOn(s.f.session, 'quote').mockRejectedValueOnce(new Error('offline'));
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmed');
+    s.f.setReserves([R_PDEX, (R_USDT * 99n) / 100n]);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    const r = s.ctl.getSnapshot().review!;
+    expect(r.notice).toBe('priceChanged');
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(1);
     expect((s.f.sent[0]!.plan as typeof r.plan).amountOutMin).toBe(r.plan.amountOutMin);

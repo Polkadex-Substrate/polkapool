@@ -4,7 +4,7 @@
 # and no main-thread chunk in dist/ may contain SDK code.
 GUARD_NAME=sdk-confinement
 . "$(dirname "$0")/lib.sh"
-TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/guard.XXXXXX")"
+make_tmp TMP_OUT "$GUARD_NAME" file guard || exit 1
 trap 'rm -f "$TMP_OUT"' EXIT
 
 ALLOWED_IMPORTER='src/bridge/hbWorker.ts'

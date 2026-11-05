@@ -11,6 +11,7 @@
 // field by field; anything malformed is dropped, never trusted.
 
 import { TERMINAL_STATES, type TxNote, type TxStateName } from '../lifecycle/txMachine.ts';
+import { jsonItems, reasonOf, type UnreadableReason } from '../storage/unreadable.ts';
 
 export const ACTIVITY_CAP = 500;
 
@@ -183,6 +184,16 @@ export function mergeImport(list: readonly ActivityRecord[], text: string, netwo
     if (!have) { byId.set(r.id, r); added++; } else if (r.updatedMs > have.updatedMs) byId.set(r.id, r);
   }
   return { records: trim([...byId.values()], cap), added, rejected };
+}
+
+/**
+ * The stored rows parseActivity refuses, each exactly as written, so the
+ * store can set them aside before it writes over them (review N1 fix check).
+ */
+export function unreadableActivity(text: string): Array<{ raw: string; reason: UnreadableReason }> {
+  const items = jsonItems(text);
+  if (!items) return [{ raw: text, reason: reasonOf(text, null) }];
+  return items.filter((item) => !validRecord(JSON.parse(item))).map((raw) => ({ raw, reason: 'invalid' as const }));
 }
 
 export function exportActivity(list: readonly ActivityRecord[]): string {

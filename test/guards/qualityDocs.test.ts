@@ -35,10 +35,12 @@ describe('M8 documents', () => {
     for (const needle of ['ipfs-pack.sh', 'ipfs dag import', 'Pinner 2', 'ipfs.dweb.link', 'ipfs.w3s.link', 'DNSLink', 'second person']) expect(s, needle).toContain(needle);
     expect(s).not.toMatch(/npx --yes/);
   });
-  test('DECISIONS has entries from 97 once each, in order, with no gap', () => {
+  test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
     expect(nums).toEqual(nums.map((_, i) => 97 + i));
+    // A floor, not a pin: a new decision must not break the check (M10 review L4).
+    expect(nums.at(-1)).toBeGreaterThanOrEqual(120);
   });
   test('the .gitignore keeps the pack output, e2e output and reports out of the repository', () => {
     const g = read('.gitignore');

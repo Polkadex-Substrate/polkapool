@@ -3,7 +3,8 @@
 //   dist/_headers              security and cache headers for Cloudflare (scripts/release/lib/headers.ts)
 //   dist/sbom.cdx.json         CycloneDX bill of materials from package-lock.json (scripts/release/lib/sbom.ts),
 //                              made only by the npm line in package.json engines.npm
-//   dist/release-manifest.json sha256 of every other file plus filesDigest and the SBOM hash (scripts/release/lib/manifest.ts)
+//   dist/release-manifest.json sha256 of every other file plus filesDigest, the SBOM hash and the sha256 of the
+//                              not-found Worker source (worker/*.ts, wrangler.jsonc; scripts/release/lib/manifest.ts)
 // No timestamps, so two builds of the same commit are byte-identical
 // (scripts/release/repro-check.sh). Run with node --experimental-strip-types.
 import { execFileSync } from 'node:child_process';
@@ -12,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { headersFileText, HEADERS_FILE } from './lib/headers.ts';
-import { buildManifest, manifestText, readTree, MANIFEST_FILE } from './lib/manifest.ts';
+import { buildManifest, manifestText, readTree, readWorkerSources, MANIFEST_FILE } from './lib/manifest.ts';
 import { generateSbom, SBOM_FILE, sbomNpmLine } from './lib/sbom.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -49,6 +50,13 @@ try {
   process.exit(1);
 }
 writeFileSync(join(dist, SBOM_FILE), sbom);
-const manifest = buildManifest(readTree(dist), meta, SBOM_FILE, `npm ${npmLine}`);
+let workerSources;
+try {
+  workerSources = readWorkerSources(root);
+} catch (e) {
+  console.error(`postbuild: ${e.message}`);
+  process.exit(1);
+}
+const manifest = buildManifest(readTree(dist), meta, SBOM_FILE, `npm ${npmLine}`, workerSources);
 writeFileSync(join(dist, MANIFEST_FILE), manifestText(manifest));
-console.log(`postbuild: ${pkg.version} ${commit} ${network}; ${manifest.files.length} files; filesDigest ${manifest.filesDigest}; sbom ${manifest.sbom?.sha256.slice(0, 12)}`);
+console.log(`postbuild: ${pkg.version} ${commit} ${network}; ${manifest.files.length} files; filesDigest ${manifest.filesDigest}; worker ${manifest.workerDigest?.slice(0, 12)}; sbom ${manifest.sbom?.sha256.slice(0, 12)}`);

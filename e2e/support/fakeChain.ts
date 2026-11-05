@@ -1,7 +1,8 @@
 // An in-memory Polkadex testnet for the e2e suite: a JSON-RPC responder built
 // on the committed spec 393 metadata fixture, so no test needs a live chain.
-// It only knows what the app's connection start-up needs (genesis, runtime
-// version, metadata, runtime-version subscription); every other method is
+// It knows what the app's connection start-up needs (genesis, runtime
+// version, metadata, runtime-version subscription) and answers storage reads
+// and storage subscriptions from an empty storage; every other method is
 // answered with a JSON-RPC error, which the app shows as "unavailable".
 // No Playwright import here: test/e2eSupport runs the real WsProvider and
 // ApiPromise against this same handler, so the fake is proved sufficient for
