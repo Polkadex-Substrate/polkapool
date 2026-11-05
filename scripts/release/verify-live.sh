@@ -91,7 +91,7 @@ while :; do
     LIVE_COMMIT="$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' "$TMP/version.json" 2>/dev/null | head -1)"
     DIST_COMMIT="$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' dist/version.json | head -1)"
     if [ "$CURL_RC" -eq 0 ] && [ -n "$LIVE_COMMIT" ] && [ -n "$DIST_COMMIT" ] && [ "$LIVE_COMMIT" != "$DIST_COMMIT" ]; then
-      echo "FAIL verify-live: live release $LIVE_COMMIT, this checkout built $DIST_COMMIT: the deploy did not happen or another release is live"
+      echo "FAIL verify-live: live release $LIVE_COMMIT, this checkout built $DIST_COMMIT: the deploy did not happen, another release is live, or it has not propagated yet: run \`bash scripts/release/verify-live.sh <env>\` again in a minute"
       exit 1
     fi
     bad "$BASE/version.json does not match dist/version.json after 6 tries ($(why))"

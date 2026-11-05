@@ -52,13 +52,23 @@ list_files() {
   _skip="$PRUNE_DIRS $*"
   if [ -e "$ROOT/.git" ] && command -v git >/dev/null 2>&1 \
      && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "$ROOT" -c core.quotepath=off ls-files --cached --others --exclude-standard 2>/dev/null | while IFS= read -r _f; do
-      for _p in $_skip; do
-        case "$_f" in "$_p"|"$_p"/*) continue 2 ;; esac
-      done
-      [ -f "$ROOT/$_f" ] && printf '%s\n' "$_f"
-    done | LC_ALL=C sort -u
-    return 0
+    # Capture git's output and exit status first: a failing ls-files (stale
+    # index.lock, corrupt index) must never become an empty list that lets every
+    # guard pass on zero files. On failure fall through to find (never fewer files).
+    # NUL-separated (-z) so file names git would quote are still read.
+    make_tmp _lst "${GUARD_NAME:-guard}" file guard-list || _lst=""
+    if [ -n "$_lst" ] && git -C "$ROOT" ls-files -z --cached --others --exclude-standard > "$_lst" 2>/dev/null; then
+      while IFS= read -r -d '' _f; do
+        for _p in $_skip; do
+          case "$_f" in "$_p"|"$_p"/*) continue 2 ;; esac
+        done
+        [ -f "$ROOT/$_f" ] && printf '%s\n' "$_f"
+      done < "$_lst" | LC_ALL=C sort -u
+      rm -f "$_lst"
+      return 0
+    fi
+    [ -z "$_lst" ] || rm -f "$_lst"
+    printf '     %s: git ls-files failed under %s; listing with find instead\n' "${GUARD_NAME:-guard}" "$ROOT" >&2
   fi
   _prune=""
   for _p in $_skip; do

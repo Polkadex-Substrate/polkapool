@@ -32,6 +32,7 @@ esac
 die() { echo "FAIL deploy: $1"; exit 1; }
 step() { echo; echo "== $1"; }
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
+[ ! -L .deploy ] && [ ! -L .deploy/site ] || die ".deploy must be a real directory, not a symlink (deploy removes .deploy/site and would follow it)"
 mkdir -p .deploy/logs .deploy/history
 
 step "1/9 environment"
