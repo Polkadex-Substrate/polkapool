@@ -35,14 +35,34 @@ finish() {
   exit 0
 }
 
-# Lists files under $ROOT by EXCLUSION, never by an allowlist (an allowlist
-# silently skips new files): everything except VCS, dependencies and build
-# output, plus any extra prune paths given as arguments (relative to $ROOT).
-# Prints paths relative to $ROOT, one per line.
+# Lists the files a guard should read, by EXCLUSION, never by an allowlist (an
+# allowlist silently skips new files). Generated and ignored outputs are never
+# scanned: a guard must judge the source, not what a build or a deploy left
+# behind (a second deploy once failed on .deploy/site/sbom.cdx.json).
+#   - Inside a git tree: tracked plus untracked-not-ignored files
+#     (git ls-files --cached --others --exclude-standard), so a new source file
+#     is seen the moment it exists and anything .gitignore names is not.
+#   - Otherwise (a copy without .git, the self-test trees): every file except
+#     the pruned directories below.
+# In both modes the fixed prune list applies (VCS, dependencies, build,
+# deploy and test output), plus any extra prune paths given as arguments
+# (relative to $ROOT). Prints paths relative to $ROOT, one per line.
+PRUNE_DIRS=".git node_modules dist .repro coverage .release .e2e .deploy playwright-report test-results"
 list_files() {
-  _prune="-path ./.git -o -path ./node_modules -o -path ./dist -o -path ./.repro -o -path ./coverage -o -path ./.release -o -path ./.e2e -o -path ./playwright-report -o -path ./test-results"
-  for p in "$@"; do
-    _prune="$_prune -o -path ./$p"
+  _skip="$PRUNE_DIRS $*"
+  if [ -e "$ROOT/.git" ] && command -v git >/dev/null 2>&1 \
+     && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$ROOT" -c core.quotepath=off ls-files --cached --others --exclude-standard 2>/dev/null | while IFS= read -r _f; do
+      for _p in $_skip; do
+        case "$_f" in "$_p"|"$_p"/*) continue 2 ;; esac
+      done
+      [ -f "$ROOT/$_f" ] && printf '%s\n' "$_f"
+    done | LC_ALL=C sort -u
+    return 0
+  fi
+  _prune=""
+  for _p in $_skip; do
+    _prune="${_prune:+$_prune -o }-path ./$_p"
   done
   (cd "$ROOT" && eval "find . \\( $_prune \\) -prune -o -type f -print" | sed 's#^\./##' | LC_ALL=C sort)
 }
