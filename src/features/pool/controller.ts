@@ -18,6 +18,7 @@
 // (LiquidityAdded / LiquidityRemoved), a by-hash check when the events could
 // not be read, and a local Activity record.
 
+import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } from '../../core/swap/confirmNotice.ts';
 import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
@@ -91,7 +92,7 @@ export interface PoolReviewState {
   deviationBps: number | null;
   singleSource: boolean;
   /** notConfirmed: the fresh reads before the wallet could not be made; nothing was sent, Confirm reads again. */
-  notice: null | 'changed' | 'wouldFail' | 'notConfirmed';
+  notice: null | 'changed' | 'wouldFail' | ConfirmFailure;
   checking: boolean;
 }
 
@@ -156,6 +157,7 @@ export class PoolController {
   private review: PoolReviewState | null = null;
   /** While confirm runs: the head it pinned. A read of that block or a later one counts as fresh. */
   private confirmAt: Head | null = null;
+  private headAtMs = 0;
   private tx: PoolTxView | null = null;
   private verifying: string | null = null;
   private notice: PoolNotice = null;
@@ -294,7 +296,7 @@ export class PoolController {
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
     try {
-      this.review = { ...r, checking: true, notice: r.notice === 'notConfirmed' ? null : r.notice };
+      this.review = { ...r, checking: true, notice: isConfirmFailure(r.notice) ? null : r.notice };
       this.emit();
       const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
       // Fresh reads (mandatory): pool and position at ONE block, the head when
@@ -304,6 +306,8 @@ export class PoolController {
       // the same limits at inclusion. A read of a later block that lands first
       // is as good.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+      // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
+      if (headStalled(this.headAtMs, this.d.now())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       this.confirmAt = pinned;
       const own = await this.readPool(pinned).catch(() => false);
       const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);
@@ -312,7 +316,7 @@ export class PoolController {
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
       // Nothing is sent on a guess. A read that could not be made keeps the
       // review open and says so; Confirm reads everything again.
-      if (!read || !balancesRead) { this.review = { ...r, checking: false, notice: 'notConfirmed' }; this.emit(); return; }
+      if (!read || !balancesRead) { this.review = { ...r, checking: false, notice: confirmFailure(read, balancesRead) }; this.emit(); return; }
       this.snap = this.derive();
       const s = this.snap;
       const check = r.plan.kind === 'add' ? s.add : s.remove;
@@ -376,6 +380,7 @@ export class PoolController {
   private onHead(h: Head): void {
     if (this.head && h.number < this.head.number) return;
     this.head = h;
+    this.headAtMs = this.d.now();
     this.emit(); // the shown figures may now be one block old: "Updating"
     if (this.active) void this.refreshAtHead(h);
   }

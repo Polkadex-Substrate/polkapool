@@ -416,7 +416,6 @@ export const COPY = Object.freeze({
   'swap.max': 'Max',
   'swap.feeWorking': 'Working out the network fee.',
   'swap.feeRetry': 'Try again',
-  'swap.feeFailedNote': 'The network fee could not be estimated.',
   'swap.flip': 'Switch direction',
   'swap.flipShort': '{from} to {to}. Switch direction',
   'swap.protection.help': 'If the price moves against you by more than this before the swap is included, nothing is swapped. At most {max}.',

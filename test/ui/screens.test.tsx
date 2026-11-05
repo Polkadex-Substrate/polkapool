@@ -264,15 +264,31 @@ describe('Swap screen', () => {
     expect(max.disabled).toBe(true);
     const note = document.getElementById('swap-fee-note')!;
     expect(note.getAttribute('role')).toBe('status'); expect(note.getAttribute('aria-live')).toBe('polite');
-    expect(within(note).getByText(COPY['swap.feeFailedNote'])).toBeTruthy();
+    expect(within(note).getByText(COPY['preflight.feeFailed'])).toBeTruthy();
     expect(screen.getAllByText(/Try again/i)).toHaveLength(1); // the button only: the sentence does not say it too
     est.mockResolvedValue(19_000_000_000n);
     await user.click(screen.getByRole('button', { name: COPY['swap.feeRetry'] }));
     await settle(m.timers);
     expect((screen.getByRole('button', { name: COPY['swap.max'] }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(COPY['swap.feeFailedNote'])).toBeNull();
+    expect(screen.queryByText(COPY['preflight.feeFailed'])).toBeNull();
     expect(screen.queryByText(COPY['swap.feeWorking'])).toBeNull();
     expect(document.getElementById('swap-fee-note')).toBe(note); // the same live region stays in place, so the change is announced
+  });
+});
+
+describe('Swap card: fee note beside the issue line', () => {
+  test('with an amount typed and the fee unknown, the sentence appears once (the issue line) and the note keeps only the retry', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    vi.spyOn(m.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await user.type(screen.getByLabelText(/You pay/), '1');
+    await settle(m.timers);
+    expect(screen.getAllByText(COPY['preflight.feeFailed'])).toHaveLength(1);
+    expect(within(document.getElementById('swap-fee-note')!).queryByText(COPY['preflight.feeFailed'])).toBeNull();
+    expect(screen.getAllByRole('button', { name: COPY['swap.feeRetry'] })).toHaveLength(1);
   });
 });
 
