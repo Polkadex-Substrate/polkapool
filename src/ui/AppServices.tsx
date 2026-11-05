@@ -158,7 +158,7 @@ export function AppServicesProvider(props: {
   const swap = useMemo(() => (session && hash ? new SwapController({
     session, net, configOk, approvalsAllowed, statusAllows, activity, storage: factories.storage,
     refreshStatus: () => status.ensure('swap'),
-    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, randomId: factories.randomId, appCommit, hash,
+    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
   }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllows, activity, factories, appCommit]);
   useEffect(() => {
     if (!swap) return undefined;
@@ -173,7 +173,7 @@ export function AppServicesProvider(props: {
   const pool = useMemo(() => (session && hash ? new PoolController({
     session, net, configOk, approvalsAllowed, statusAllowsAdd, activity,
     refreshStatus: () => status.ensure('poolAdd'),
-    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, randomId: factories.randomId, appCommit, hash,
+    setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
     startActive: false, // the Pool page shows it while mounted
   }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllowsAdd, activity, factories, appCommit]);
   useEffect(() => {

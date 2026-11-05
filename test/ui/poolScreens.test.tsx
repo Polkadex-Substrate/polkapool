@@ -38,7 +38,7 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const factories: AppServiceFactories = {
     connect: async () => f.session, loadHash: async () => hash, win, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
-    now: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
+    now: () => 1_000, mono: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.3.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: ['/pool'] });

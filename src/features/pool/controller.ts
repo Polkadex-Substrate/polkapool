@@ -56,6 +56,8 @@ export interface PoolControllerDeps {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(h: unknown): void;
   now(): number;
+  /** Monotonic milliseconds for durations (head stall); falls back to now() when absent. */
+  mono?(): number;
   randomId(): string;
   appCommit: string;
   hash: Blake2b512;
@@ -158,6 +160,7 @@ export class PoolController {
   /** While confirm runs: the head it pinned. A read of that block or a later one counts as fresh. */
   private confirmAt: Head | null = null;
   private headAtMs = 0;
+  private monoNow(): number { return this.d.mono ? this.d.mono() : this.d.now(); }
   private tx: PoolTxView | null = null;
   private verifying: string | null = null;
   private notice: PoolNotice = null;
@@ -307,7 +310,7 @@ export class PoolController {
       // is as good.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
       // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
-      if (headStalled(this.headAtMs, this.d.now())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
+      if (headStalled(this.headAtMs, this.monoNow())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       this.confirmAt = pinned;
       const own = await this.readPool(pinned).catch(() => false);
       const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);
@@ -380,7 +383,7 @@ export class PoolController {
   private onHead(h: Head): void {
     if (this.head && h.number < this.head.number) return;
     this.head = h;
-    this.headAtMs = this.d.now();
+    this.headAtMs = this.monoNow();
     this.emit(); // the shown figures may now be one block old: "Updating"
     if (this.active) void this.refreshAtHead(h);
   }

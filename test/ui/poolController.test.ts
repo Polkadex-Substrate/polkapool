@@ -742,11 +742,15 @@ describe('a new head during confirm: the review never vanishes silently', () => 
     s.f.emitHead(11); await flush(); expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmedStalled');
     await s.ctl.confirm(); expect(state).toHaveBeenCalled(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
   });
-  test('stall check runs on the monotonic clock: a wall-clock jump forward is not a stall, a silent head stream is one even if the wall clock stands still', async () => {
+  test('a wall-clock jump forward is not a stall: the stall check reads the monotonic clock', async () => {
     const m = { t: 5_000 };
     s = await readyAdd({ mono: () => m.t }); s.ctl.openReview();
     s.clock.t += 3_600_000; m.t += 6_000;
     await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('a silent head stream is a stall even when the wall clock stands still', async () => {
+    const m = { t: 5_000 };
+    s = await readyAdd({ mono: () => m.t }); s.ctl.openReview();
     m.t += HEAD_STALL_MS + 1;
     await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
   });
