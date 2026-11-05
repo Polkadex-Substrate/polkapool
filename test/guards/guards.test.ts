@@ -147,6 +147,33 @@ describe('generated and ignored outputs are never scanned', () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL banned-words: src\/Untracked\.tsx:1: text written in the component/);
   });
+  test('a git that fails on ls-files never yields a clean report on zero files: the guards fall back to find and still FAIL on a keyed URL', () => {
+    const real = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const shimDir = tree({ 'git': `#!/bin/sh\nfor a in "$@"; do [ "$a" = ls-files ] && exit 128; done\nexec ${real} "$@"\n` });
+    chmodSync(join(shimDir, 'git'), 0o755);
+    const env = { PATH: `${shimDir}:${process.env.PATH ?? ''}` };
+    const root = gitTree({ 'src/ok.ts': 'export const a = 1;\n' });
+    writeFileSync(join(root, 'src/new.ts'), `export const u = '${keyed}';\n`);
+    const r = run('keyed-url', root, env);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/FAIL keyed-url: src\/new\.ts:1:/);
+    expect(r.out).toMatch(/keyed-url: git ls-files failed under .*; listing with find instead/);
+    const clean = gitTree({ 'src/ok.ts': 'export const a = 1;\n' });
+    const c = run('keyed-url', clean, env);
+    expect(c.code, c.out).toBe(0);
+    expect(c.out).toMatch(/listing with find instead/);
+  });
+  test('file names git would quote (a double quote, a backslash, a newline) are still scanned', () => {
+    const root = gitTree({ 'src/ok.ts': 'export const a = 1;\n' });
+    for (const name of ['src/odd"name.ts', 'src/back\\slash.ts', 'src/new\nline.ts']) {
+      writeFileSync(join(root, name), `export const u = '${keyed}';\n`);
+    }
+    const r = run('keyed-url', root);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out.split('\n').filter((l) => l.startsWith('FAIL keyed-url:') || /looks like a key/.test(l)).length).toBeGreaterThanOrEqual(3);
+    expect(r.out).toContain('odd"name.ts');
+    expect(r.out).toContain('back\\slash.ts');
+  });
   test('extra prune paths still apply inside a git tree', () => {
     const root = gitTree({ 'package-lock.json': `{"u": "${keyed}"}\n`, 'src/ok.ts': 'export const a = 1;\n' });
     expect(run('keyed-url', root).code).toBe(0);

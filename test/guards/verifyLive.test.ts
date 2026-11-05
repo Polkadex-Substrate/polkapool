@@ -168,7 +168,7 @@ describe('verify-live.sh: a different release is live', () => {
     const r = run({ resolvers: DIG_OK, liveVersion: OLD });
     expect(r.code).toBe(1);
     const fails = r.out.split('\n').filter((l) => l.startsWith('FAIL verify-live:'));
-    expect(fails).toEqual(['FAIL verify-live: live release 77269a8, this checkout built abc1234: the deploy did not happen or another release is live']);
+    expect(fails).toEqual(['FAIL verify-live: live release 77269a8, this checkout built abc1234: the deploy did not happen, another release is live, or it has not propagated yet: run `bash scripts/release/verify-live.sh <env>` again in a minute']);
     expect(r.out).not.toMatch(/Cloudflare is changing|problem\(s\)|OK   verify-live/);
     expect(r.calls.split('\n').filter(Boolean).every((u) => u.endsWith('/version.json'))).toBe(true);
   });
