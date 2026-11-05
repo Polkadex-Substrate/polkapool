@@ -72,7 +72,7 @@ const VERSION = '{"commit": "abc1234"}\n';
 const MANIFEST = '{"filesDigest": "0123abcd",\n  "workerDigest": "feed5678",\n  "workerFiles": []}\n';
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean }
+interface Setup { missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -90,6 +90,7 @@ function run(setup: Setup = {}) {
     writeFileSync(join(d, d === repo ? 'dist/version.json' : 'version.json'), VERSION);
     writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), MANIFEST);
   }
+  if (setup.liveVersion !== undefined) writeFileSync(join(fake, 'site/version.json'), setup.liveVersion);
   if (setup.noEntry) writeFileSync(join(repo, 'dist/index.html'), '<!doctype html>'), writeFileSync(join(fake, 'site/index.html'), '<!doctype html>');
   writeFileSync(join(fake, 'site/assets/index-abc.js'), 'x');
   writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
@@ -158,6 +159,32 @@ describe('verify-live.sh: resolution diagnostics', () => {
     const r = run();
     expect(r.out).toMatch(/no resolver tool found \(dig, dscacheutil, getent\)/);
     expect(r.code, r.out).toBe(0);
+  });
+});
+
+describe('verify-live.sh: a different release is live', () => {
+  const OLD = '{"commit": "77269a8"}\n';
+  test('prints ONE clear line naming both commits and stops with exit 1, instead of blaming Cloudflare for the index, assets and 404', () => {
+    const r = run({ resolvers: DIG_OK, liveVersion: OLD });
+    expect(r.code).toBe(1);
+    const fails = r.out.split('\n').filter((l) => l.startsWith('FAIL verify-live:'));
+    expect(fails).toEqual(['FAIL verify-live: live release 77269a8, this checkout built abc1234: the deploy did not happen, another release is live, or it has not propagated yet: run `bash scripts/release/verify-live.sh <env>` again in a minute']);
+    expect(r.out).not.toMatch(/Cloudflare is changing|problem\(s\)|OK   verify-live/);
+    expect(r.calls.split('\n').filter(Boolean).every((u) => u.endsWith('/version.json'))).toBe(true);
+  });
+  test('the six tries are still made first (a new release can take a moment to appear), then it stops', () => {
+    const r = run({ resolvers: DIG_OK, liveVersion: OLD });
+    expect(r.calls.split('\n').filter((l) => l.endsWith('/version.json'))).toHaveLength(6);
+  });
+  test('matching versions behave exactly as before', () => {
+    const r = run({ resolvers: DIG_OK });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: version\.json matches \(abc1234\)/);
+  });
+  test('a live version.json that cannot be fetched is still the old transport message, not a commit comparison', () => {
+    const r = run({ resolvers: DIG_OK, fail: 'version.json|35|curl: (35) boom\n' });
+    expect(r.out).toMatch(/version\.json does not match dist\/version\.json after 6 tries.*curl exit 35/);
+    expect(r.out).not.toMatch(/live release/);
   });
 });
 

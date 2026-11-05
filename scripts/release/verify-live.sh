@@ -3,7 +3,8 @@
 # LLD 8.1 step 8). Run on your Mac after a deploy, or on a schedule as the
 # version monitor. bash 3.2 safe. Needs curl and the dist/ of the release.
 #   bash scripts/release/verify-live.sh testnet
-# Checks: version.json and release-manifest.json match dist; the served
+# Checks: version.json first (a different live commit is ONE line and exit 1,
+# nothing else is compared); version.json and release-manifest.json match dist; the served
 # index.html is byte-identical to dist/index.html (so Cloudflare injected
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
 # security headers present; hashed assets immutable; a missing asset is a 404 with no-store; status.json served
@@ -83,7 +84,19 @@ tries=0
 while :; do
   fetch -f -H 'Cache-Control: no-cache' "$BASE/version.json" -o "$TMP/version.json" && cmp -s "$TMP/version.json" dist/version.json && break
   tries=$((tries + 1))
-  if [ "$tries" -ge 6 ]; then bad "$BASE/version.json does not match dist/version.json after 6 tries ($(why))"; break; fi
+  if [ "$tries" -ge 6 ]; then
+    # A different release is live (or none was deployed): say that once and stop.
+    # Every later check would only compare this checkout with the OLD site and
+    # blame Cloudflare for what is simply the missing deploy.
+    LIVE_COMMIT="$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' "$TMP/version.json" 2>/dev/null | head -1)"
+    DIST_COMMIT="$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' dist/version.json | head -1)"
+    if [ "$CURL_RC" -eq 0 ] && [ -n "$LIVE_COMMIT" ] && [ -n "$DIST_COMMIT" ] && [ "$LIVE_COMMIT" != "$DIST_COMMIT" ]; then
+      echo "FAIL verify-live: live release $LIVE_COMMIT, this checkout built $DIST_COMMIT: the deploy did not happen, another release is live, or it has not propagated yet: run \`bash scripts/release/verify-live.sh <env>\` again in a minute"
+      exit 1
+    fi
+    bad "$BASE/version.json does not match dist/version.json after 6 tries ($(why))"
+    break
+  fi
   sleep "${VERIFY_LIVE_RETRY_SLEEP:-10}"
 done
 [ "$tries" -lt 6 ] && ok "version.json matches ($(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json))"

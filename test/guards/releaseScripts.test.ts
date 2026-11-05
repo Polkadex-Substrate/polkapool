@@ -157,6 +157,24 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
     expect(pos('repro-check.sh')).toBeLessThan(pos('npm test >'));
     expect(pos('repro-check.sh')).toBeLessThan(pos('npm run guards'));
   });
+  test('deploy removes the previous upload copy (.deploy/site only) before any check runs, and says so', () => {
+    const deploy = readFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), 'utf8');
+    const rm = deploy.indexOf('rm -rf .deploy/site');
+    expect(rm).toBeGreaterThan(0);
+    expect(rm).toBeLessThan(deploy.indexOf('repro-check.sh'));
+    expect(rm).toBeLessThan(deploy.indexOf('npm test >'));
+    expect(rm).toBeLessThan(deploy.indexOf('npm run guards'));
+    expect(deploy).toMatch(/echo "removed the previous upload copy \.deploy\/site/);
+    expect(deploy).not.toMatch(/rm -rf \.deploy(\s|\/?"|$)/m);
+  });
+  test('deploy refuses a symlinked .deploy or .deploy/site before it creates or removes anything', () => {
+    const deploy = readFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), 'utf8');
+    const check = deploy.indexOf('[ ! -L .deploy ] && [ ! -L .deploy/site ]');
+    expect(check).toBeGreaterThan(0);
+    expect(deploy).toMatch(/die "\.deploy must be a real directory, not a symlink/);
+    expect(check).toBeLessThan(deploy.indexOf('mkdir -p .deploy'));
+    expect(check).toBeLessThan(deploy.indexOf('rm -rf .deploy/site'));
+  });
   test('the guard tests never read the repository dist; postbuild can write to DIST_DIR', () => {
     const src = readFileSync(join(REPO, 'test/guards/guards.test.ts'), 'utf8');
     expect(src).not.toMatch(/run\('(release-files|no-secrets)'\)/);

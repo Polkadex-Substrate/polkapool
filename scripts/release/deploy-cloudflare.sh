@@ -32,6 +32,7 @@ esac
 die() { echo "FAIL deploy: $1"; exit 1; }
 step() { echo; echo "== $1"; }
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
+[ ! -L .deploy ] && [ ! -L .deploy/site ] || die ".deploy must be a real directory, not a symlink (deploy removes .deploy/site and would follow it)"
 mkdir -p .deploy/logs .deploy/history
 
 step "1/9 environment"
@@ -56,6 +57,12 @@ if [ -n "${EXPECT_SHA:-}" ]; then
 fi
 if [ "$ENV_NAME" = "mainnet" ] && [ -z "$TAG" ]; then die "mainnet deploys need a v* tag on HEAD ($SHORT)"; fi
 echo "commit $SHA_FULL ${TAG:-(no tag; testnet only)}"
+# The previous upload copy is generated output. Remove it before any check
+# runs so a stale copy can never affect the tests or the guards (a second
+# deploy once failed on the SBOM left in it). Only this one folder; logs and
+# history under .deploy are kept.
+rm -rf .deploy/site
+echo "removed the previous upload copy .deploy/site (generated; it is rebuilt in step 7; logs and history are kept)"
 
 step "3/9 reproducible build ($NETWORK)"
 check=0
