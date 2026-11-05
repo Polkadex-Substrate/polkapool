@@ -443,6 +443,9 @@ export class PoolController {
     return `${this.account.address}:${this.form.tab}:${this.d.session.capabilities().specVersion}`;
   }
 
+  /** The fee estimate failed: ask again now (also tried at every new block). A good fee is kept. */
+  retryFee(): void { void this.maybeEstimateFee(); }
+
   private async maybeEstimateFee(): Promise<void> {
     const key = this.feeKey();
     const plan = this.form.tab === 'add' ? this.snap.add.plan : this.snap.remove.plan;
