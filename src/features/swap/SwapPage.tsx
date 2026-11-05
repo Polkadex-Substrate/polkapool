@@ -307,14 +307,16 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
         </p>
       )}
 
-      {exactIn && s.account && s.balances && s.fee === 'failed' && (
-        <p className="muted small" id="swap-fee-note">
-          {t('preflight.feeFailed')}{' '}
-          <button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button>
-        </p>
-      )}
-      {exactIn && s.account && s.balances && s.fee === null && s.pool === 'ok' && (
-        <p className="muted small" id="swap-fee-note">{t('swap.feeWorking')}</p>
+      {exactIn && s.account && s.balances && (
+        <div id="swap-fee-note" className="muted small" role="status" aria-live="polite">
+          {s.fee === 'failed' && (
+            <p>
+              {!(issue?.code === 'feeFailed' && text) && <>{t('preflight.feeFailed')}{' '}</>}
+              <button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button>
+            </p>
+          )}
+          {s.fee === null && s.pool === 'ok' && <p>{t('swap.feeWorking')}</p>}
+        </div>
       )}
 
       <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>

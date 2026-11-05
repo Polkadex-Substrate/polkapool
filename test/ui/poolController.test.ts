@@ -5,6 +5,7 @@
 // lifecycle, results from LiquidityAdded / LiquidityRemoved, the position
 // after, and the Activity record.
 
+import { HEAD_STALL_MS } from '../../src/core/swap/confirmNotice.ts';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { PoolController } from '../../src/features/pool/controller.ts';
@@ -715,8 +716,31 @@ describe('a new head during confirm: the review never vanishes silently', () => 
     vi.spyOn(s.f.session, 'balances').mockRejectedValueOnce(new Error('offline'));
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(0);
-    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmed', checking: false });
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedBalances', checking: false });
     expect(s.ctl.getSnapshot().confirmEnabled).toBe(true);
+  });
+  test('pool and balances both unreadable: the notice says the connection is the problem', async () => {
+    s = await readyAdd();
+    s.ctl.openReview();
+    s.f.session.poolState = async () => { throw new Error('down'); };
+    vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline'));
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedConnection', checking: false });
+  });
+  test('no new head for exactly the stall limit is still a live stream: Confirm goes on', async () => {
+    s = await readyAdd(); s.ctl.openReview(); s.clock.t += HEAD_STALL_MS;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('no new head for longer than the stall limit: Confirm says the connection looks stalled, reads nothing, signs nothing; a new head lets it go on', async () => {
+    s = await readyAdd(); s.ctl.openReview();
+    const state = vi.spyOn(s.f.session, 'poolState'); state.mockClear();
+    s.clock.t += HEAD_STALL_MS + 1;
+    await s.ctl.confirm();
+    expect(state).not.toHaveBeenCalled(); expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
+    s.f.emitHead(11); await flush(); expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmedStalled');
+    await s.ctl.confirm(); expect(state).toHaveBeenCalled(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
   });
   test('Confirm again after the message reads afresh: a moved pool re-opens the review with new limits (nothing signed), the next Confirm signs once with them', async () => {
     s = await readyAdd();

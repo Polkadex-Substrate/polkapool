@@ -17,7 +17,7 @@ import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { encodeMoves, parseMoves } from '../bridge/history.ts';
 import {
-  keepUnreadable, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
+  keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
 
 /** Polkadex block time used to turn the mortality window into a duration. */
@@ -142,7 +142,10 @@ export function ActivityPage() {
       const now = svc.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
       let keptLine: string | null = null;
       if (rows.length) {
-        try { keepUnreadable(storage!, svc.net.id, rows, now); } catch { keptLine = t('activity.importUnreadableFailed'); } // no storage throws here too
+        try {
+          const { refused } = keepImported(storage!, svc.net.id, rows, now);
+          if (refused > 0) keptLine = t('activity.importUnreadableCapped', { n: String(refused) });
+        } catch { keptLine = t('activity.importUnreadableFailed'); } // no storage throws here too
         setAsideTick((n) => n + 1);
       }
       const local = svc.activity.importText(JSON.stringify(b.activity));

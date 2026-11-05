@@ -7,6 +7,7 @@ import { ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx'
 import { useModalDialog } from '../../ui/useModalDialog.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
 import { sharesOf } from './view.ts';
+import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
 
 /**
  * The pool review (PRD J4 step 3, J5 step 2): the same modal sheet as the
@@ -47,7 +48,7 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
 
         {r.notice === 'changed' && <p className="note note-warn" role="alert">{t('pool.review.changed')}</p>}
         {r.notice === 'wouldFail' && <p className="note note-warn" role="alert">{t('pool.review.wouldFail')}</p>}
-        {r.notice === 'notConfirmed' && <p className="note note-warn" role="alert">{t('review.notConfirmed')}</p>}
+        {isConfirmFailure(r.notice) && <p className="note note-warn" role="alert">{t(`review.${r.notice}`)}</p>}
         {r.deviationBps !== null && (
           <p className="note note-warn" role="alert">
             {t('quote.deviationReview.main', { x: percentText(r.deviationBps) })} {t('quote.deviationReview.second')}

@@ -100,6 +100,13 @@ test('a review whose fresh reads could not be made stays open and announces it (
   render(<PoolReviewSheet svc={svc} s={pool} c={{} as any} account={null} />);
   expect(screen.getByRole('alert').textContent).toBe(t('review.notConfirmed'));
   expect((screen.getByRole('button', { name: t('pool.confirmAdd') }) as HTMLButtonElement).disabled).toBe(false);
+  cleanup();
+  for (const [notice, key] of [['notConfirmedBalances', 'review.notConfirmedBalances'], ['notConfirmedConnection', 'review.notConfirmedConnection'], ['notConfirmedStalled', 'review.notConfirmedStalled']] as const) {
+    render(<ReviewSheet svc={svc} s={{ ...swap, review: { ...swap.review, notice } }} c={{} as any} account={null} />);
+    expect(screen.getByRole('alert').textContent).toBe(t(key)); cleanup();
+    render(<PoolReviewSheet svc={svc} s={{ ...pool, review: { ...pool.review, notice } }} c={{} as any} account={null} />);
+    expect(screen.getByRole('alert').textContent).toBe(t(key)); cleanup();
+  }
 });
 test('formatting has safe labels before the token configuration exists', () => {
   expect(symbolOf(MAINNET, 'USDT')).toBe('USDT'); expect(decimalsOfAsset(MAINNET, 'USDT')).toBe(0); expect(amountText(MAINNET, 2n, 'USDT', 'down', false)).toBe('2');

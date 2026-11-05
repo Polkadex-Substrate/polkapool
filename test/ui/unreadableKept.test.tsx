@@ -9,6 +9,7 @@
 // how many there are, Export carries them as they are and Import takes them
 // back without loss. When that copy cannot be written (full storage), the
 // store it came from is not written at all and the page says so.
+import { IMPORT_MAX_ROWS } from '../../src/core/storage/unreadable.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -227,4 +228,17 @@ test('Import says so when the rows a file carries cannot be kept, and the file i
   expect(screen.getByText(t('activity.importUnreadableFailed'))).toBeTruthy();
   expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
   expect(storage.getItem(UNREADABLE)).toBeNull();
+});
+
+test('Import over the cap says how many of the file\'s set-aside rows were not kept, keeps the ones already held, and still imports the file', async () => {
+  const storage = memoryStorage();
+  const held = Array.from({ length: IMPORT_MAX_ROWS }, (_, i) => ({ key: MOVES, raw: `own${i}`, reason: 'invalid', firstSeen: 1 }));
+  storage.setItem(UNREADABLE, JSON.stringify(held));
+  const m = mountApp({ storage }); await openActivity(m); await act(async () => { await flush(); });
+  const file = JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: [savedMove], movesUnreadable: [{ key: MOVES, raw: NEWER, reason: 'invalid', firstSeen: 3 }, { key: MOVES, raw: `${NEWER} `, reason: 'invalid', firstSeen: 3 }] });
+  await userEvent.setup().upload(screen.getByLabelText(t('activity.import')), new File([file], 'a.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('activity.importUnreadableCapped', { n: '2' }))).toBeTruthy();
+  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
+  expect(JSON.parse(storage.getItem(UNREADABLE)!)).toEqual(held);
 });

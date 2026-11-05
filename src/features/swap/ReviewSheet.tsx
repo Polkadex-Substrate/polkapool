@@ -6,6 +6,7 @@ import type { SwapController, SwapSnapshot } from './controller.ts';
 import { amountText, issueText, percentText, shortAddress, symbolOf } from './format.ts';
 import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
+import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
 
 /**
  * The review sheet (PRD J3 step 3, Appendix B; LLD 6.3, T9): what you pay,
@@ -40,7 +41,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
         </div>
 
         {r.notice === 'priceChanged' && <p className="note note-warn" role="alert">{t('swap.priceChanged')}</p>}
-        {r.notice === 'notConfirmed' && <p className="note note-warn" role="alert">{t('review.notConfirmed')}</p>}
+        {isConfirmFailure(r.notice) && <p className="note note-warn" role="alert">{t(`review.${r.notice}`)}</p>}
         {r.deviationBps !== null && (
           <p className="note note-warn" role="alert">
             {t('quote.deviationReview.main', { x: percentText(r.deviationBps) })} {t('quote.deviationReview.second')}

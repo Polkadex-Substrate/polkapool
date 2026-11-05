@@ -20,6 +20,7 @@ import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
 import { initialTx, isTerminal, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
 import { presignDecision, quoteView, type QuoteView } from '../../core/quotes/refresh.ts';
+import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } from '../../core/swap/confirmNotice.ts';
 import { preflightSwap, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
@@ -73,7 +74,7 @@ export interface ReviewState {
   acknowledged: boolean;
   retyped: string;
   /** notConfirmed: the fresh reads before the wallet could not be made; nothing was sent, Confirm reads again. */
-  notice: null | 'priceChanged' | 'deviation' | 'notConfirmed';
+  notice: null | 'priceChanged' | 'deviation' | ConfirmFailure;
   checking: boolean;
 }
 
@@ -132,6 +133,7 @@ export class SwapController {
   private snap: SwapSnapshot;
   private conn: ConnState;
   private head: Head | null = null;
+  private headAtMs = 0;
   private form: FormState;
   private account: SwapAccount | null = null;
   private reserves: PoolReserves | null = null;
@@ -238,6 +240,7 @@ export class SwapController {
     this.quote = null;
     this.fee = null;
     this.emit();
+    void this.maybeEstimateFee(); // the other direction has its own fee; do not wait for the next head
   }
 
   setPreset(bps: number): void { this.form = { ...this.form, preset: bps, custom: '' }; this.review = null; this.emit(); }
@@ -276,7 +279,7 @@ export class SwapController {
     const account = this.account;
     if (!r || r.checking || !account || !this.snap.confirmEnabled) return;
     try {
-      this.review = { ...r, checking: true, notice: r.notice === 'notConfirmed' ? null : r.notice };
+      this.review = { ...r, checking: true, notice: isConfirmFailure(r.notice) ? null : r.notice };
       this.emit();
       const stillThisReview = (): boolean => !this.stopped && this.review !== null && this.review.id === r.id;
       // Fresh quote (mandatory, LLD 3.5) at ONE block: the head when Confirm
@@ -284,6 +287,8 @@ export class SwapController {
       // consistent block, the reviewed limits are checked against it below, and
       // the chain enforces the same limits at inclusion.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
+      // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
+      if (headStalled(this.headAtMs, this.d.now())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       const out = await this.d.session.quote(this.requestFor(r.plan), pinned).catch(() => 'error' as const);
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
@@ -291,7 +296,7 @@ export class SwapController {
       const balancesRead = await this.refreshBalances();
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
       // A read that could not be made keeps the review open and says so; Confirm reads everything again.
-      if (out === 'error' || !balancesRead) { this.review = { ...r, checking: false, notice: 'notConfirmed' }; this.emit(); return; }
+      if (out === 'error' || !balancesRead) { this.review = { ...r, checking: false, notice: confirmFailure(out !== 'error', balancesRead) }; this.emit(); return; }
       const fresh = typeof out === 'object' ? out : null;
       if (fresh) this.quote = { key: this.keyFor(this.form), q: fresh };
       const integrity = fresh ? this.integrityFor(fresh) : null;
@@ -360,6 +365,7 @@ export class SwapController {
   private onHead(h: Head): void {
     if (this.head && h.number < this.head.number) return;
     this.head = h;
+    this.headAtMs = this.d.now();
     this.emit(); // the displayed quote may now be one block old: "Updating"
     void this.refreshAtHead(h);
   }
@@ -442,14 +448,15 @@ export class SwapController {
   private async probeFee(address: string): Promise<bigint | 'failed' | null> {
     const f = this.form;
     const h = this.head;
-    if (f.kind !== 'exactIn' || this.pool !== 'ok' || !h) return null;
+    if (f.kind !== 'exactIn' || this.pool !== 'ok' || !h) return null; // not yet possible: wait for the pool and a head
     const amount = 10n ** BigInt(decimalsOf(this.d.net, f.from));
     const out = await this.d.session.quote(
       { kind: 'exactIn', from: ASSET_KIND(this.d.net, f.from), to: ASSET_KIND(this.d.net, other(f.from)), amount }, h,
     ).catch(() => 'error' as const);
     if (out === 'error') return 'failed';
-    if (typeof out !== 'object') return null; // no pool or no quote: preflight says so
-    return this.estimateFor(out, address);
+    // No price or an unplannable quote: no fee can be worked out, and "working" must not stay on screen for ever.
+    if (typeof out !== 'object') return 'failed';
+    return (await this.estimateFor(out, address)) ?? 'failed';
   }
 
   /** The fee estimate failed: ask again now (also tried at every new block). */
