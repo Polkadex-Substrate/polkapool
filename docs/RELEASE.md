@@ -56,6 +56,27 @@ a Custom Domain needs the name to be free.
 Also note the Account ID (Workers and Pages overview, right-hand column). It
 is not a secret.
 
+Optional: keep the token in the macOS Keychain and load it with direnv. This
+saves pasting it for every deploy; the token never sits in a file. Store it
+once on your Mac (the command asks for the token and does not echo it):
+
+```
+security add-generic-password -a "$USER" -s polkapool-cloudflare -w
+```
+
+Then put these two lines in a file named `.envrc` in the repo folder, and run
+`direnv allow` once:
+
+```
+export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s polkapool-cloudflare -w)"
+export CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here
+```
+
+`.envrc` and `.direnv/` are in `.gitignore`, and the `no-secrets` guard fails
+if an `.envrc` is tracked or sits in the tree without being ignored, so it
+cannot be committed by accident. The file holds no secret, only the lookup. In
+that case you can skip the `printf` token line in step 5 below.
+
 ## 2. Cloudflare features that change pages (once per hostname)
 
 Anything that rewrites HTML breaks the release check (the served page must be

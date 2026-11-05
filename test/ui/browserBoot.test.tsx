@@ -15,7 +15,7 @@ test('browser factories expose deterministic dependencies and retain connection 
   vi.spyOn(console, 'log').mockImplementation(() => {}); const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.useFakeTimers(); const f = browserFactories(), callback = vi.fn();
   const cancelled = f.setTimeout(callback, 10); f.clearTimeout(cancelled); f.setTimeout(callback, 10); vi.advanceTimersByTime(10); expect(callback).toHaveBeenCalledOnce();
-  expect(f.now()).toBe(Date.now()); expect(f.random()).toBeGreaterThanOrEqual(0); expect(f.randomId()).toMatch(/^[a-f0-9]{32}$/); expect(f.win).toBe(window);
+  expect(f.now()).toBe(Date.now()); const m0 = f.mono!(); expect(m0).toBeLessThan(Date.now() / 10); expect(f.mono!()).toBeGreaterThanOrEqual(m0); expect(f.random()).toBeGreaterThanOrEqual(0); expect(f.randomId()).toMatch(/^[a-f0-9]{32}$/); expect(f.win).toBe(window);
   const hash = await f.loadHash(); expect(hash(new Uint8Array([1]))).toHaveLength(64);
   const client = { api: 'fake' }; mocks.connect.mockResolvedValueOnce(client);
   expect(await f.connect(TESTNET)).toEqual({ client }); expect(mocks.deps).toHaveBeenCalled();

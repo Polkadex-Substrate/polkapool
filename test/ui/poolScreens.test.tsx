@@ -38,7 +38,7 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const factories: AppServiceFactories = {
     connect: async () => f.session, loadHash: async () => hash, win, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
-    now: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
+    now: () => 1_000, mono: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.3.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: ['/pool'] });
@@ -84,6 +84,19 @@ describe('Pool screen', () => {
     await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(document.activeElement).toBe(gear);
     await user.click(gear); await user.click(screen.getByRole('heading', { name: t('nav.pool'), level: 1 }));
     expect(screen.queryByText(t('pool.settingsHelp'))).toBeNull();
+  });
+  test('a failed fee check shows a retry beside the sentence, once; the retry asks again and the block lifts', async () => {
+    const { user, m } = await start({ held: 1n });
+    const est = vi.spyOn(m.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    await user.type(screen.getByLabelText(/You add tUSDT/), '1'); await settle();
+    expect(screen.getAllByText(COPY['preflight.feeFailed'])).toHaveLength(1);
+    const note = document.getElementById('pool-issue')!;
+    expect(within(note).getAllByRole('button', { name: COPY['swap.feeRetry'] })).toHaveLength(1);
+    est.mockResolvedValue(19_000_000_000n);
+    await user.click(within(note).getByRole('button', { name: COPY['swap.feeRetry'] })); await settle();
+    expect(screen.queryByText(COPY['preflight.feeFailed'])).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY['swap.feeRetry'] })).toBeNull();
+    expect(document.getElementById('pool-issue')).toBe(note);
   });
   test('missing pool data stays unknown; a missing pool is explained to a connected wallet', async () => {
     const { user, m } = await start(); m.f.setLpSupply(null);

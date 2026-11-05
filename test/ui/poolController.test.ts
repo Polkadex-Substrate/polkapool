@@ -24,7 +24,7 @@ const c = (v: unknown) => ({ toString: () => String(v) });
 const POOL_ID = ['Native', { WithId: '777001' }];
 const BLOCK = `0x${'11'.repeat(32)}`;
 
-function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; net?: typeof TESTNET; refreshStatus?: () => Promise<boolean> } = {}) {
+function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; net?: typeof TESTNET; refreshStatus?: () => Promise<boolean>; mono?: () => number } = {}) {
   const f = fakeSession(o);
   const timers = manualTimers();
   const clock = { t: 1_000 };
@@ -35,7 +35,7 @@ function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storag
   const ctl = new PoolController({
     session: f.session, net: o.net ?? TESTNET, configOk: true, approvalsAllowed: true, statusAllowsAdd: () => status, activity,
     ...(o.refreshStatus ? { refreshStatus: o.refreshStatus } : {}),
-    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
+    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, ...(o.mono ? { mono: o.mono } : {}), randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
   });
   ctl.start();
   return { f, ctl, timers, clock, activity, storage, setStatus: (v: boolean) => { status = v; } };
@@ -540,6 +540,15 @@ describe('settings, Max and the rest', () => {
     expect(s.ctl.getSnapshot().fee).toBe('failed');
     expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('feeFailed');
   });
+  test('retryFee asks for the estimate again after a failure, and a good fee is not asked for twice', async () => {
+    s = await connected();
+    const spy = vi.spyOn(s.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    s.ctl.setAddText('USDT', '10'); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed'); expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockResolvedValue(FEE); s.ctl.retryFee(); await flush();
+    expect(spy).toHaveBeenCalledTimes(2); expect(s.ctl.getSnapshot().fee).toBe(FEE);
+    s.ctl.retryFee(); await flush(); expect(spy).toHaveBeenCalledTimes(2);
+  });
   test('a self-check problem blocks both tabs as a settings problem', async () => {
     s = await connected({ selfCheck: ['pool share token on chain 1, configured 256008'] });
     expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('config');
@@ -741,6 +750,18 @@ describe('a new head during confirm: the review never vanishes silently', () => 
     expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
     s.f.emitHead(11); await flush(); expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmedStalled');
     await s.ctl.confirm(); expect(state).toHaveBeenCalled(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('a wall-clock jump forward is not a stall: the stall check reads the monotonic clock', async () => {
+    const m = { t: 5_000 };
+    s = await readyAdd({ mono: () => m.t }); s.ctl.openReview();
+    s.clock.t += 3_600_000; m.t += 6_000;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('a silent head stream is a stall even when the wall clock stands still', async () => {
+    const m = { t: 5_000 };
+    s = await readyAdd({ mono: () => m.t }); s.ctl.openReview();
+    m.t += HEAD_STALL_MS + 1;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
   });
   test('Confirm again after the message reads afresh: a moved pool re-opens the review with new limits (nothing signed), the next Confirm signs once with them', async () => {
     s = await readyAdd();

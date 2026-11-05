@@ -237,6 +237,9 @@ function IssueAndCta({ svc, s, c, w, hasAmount, focus }: {
         {text && <p>{text.main}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
+        {issue?.code === 'feeFailed' && (
+          <p><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>
+        )}
       </div>
       <div className="cta-bar">
         <button type="button" className="btn btn-cta" disabled={cta.disabled} onClick={onCta}>

@@ -40,7 +40,7 @@ function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typ
     loadHash: async () => hash,
     win, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
-    now: () => o.now ?? 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
+    now: () => o.now ?? 1_000, mono: () => o.now ?? 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.2.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: o.pathGateway ?? false, configOk: true, factories }), { initialEntries: [o.path ?? '/'] });

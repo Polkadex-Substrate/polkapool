@@ -53,6 +53,8 @@ export interface ControllerDeps {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(h: unknown): void;
   now(): number;
+  /** Monotonic milliseconds for durations (head stall); falls back to now() when absent. */
+  mono?(): number;
   randomId(): string;
   appCommit: string;
   hash: Blake2b512;
@@ -134,6 +136,7 @@ export class SwapController {
   private conn: ConnState;
   private head: Head | null = null;
   private headAtMs = 0;
+  private monoNow(): number { return this.d.mono ? this.d.mono() : this.d.now(); }
   private form: FormState;
   private account: SwapAccount | null = null;
   private reserves: PoolReserves | null = null;
@@ -288,7 +291,7 @@ export class SwapController {
       // the chain enforces the same limits at inclusion.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
       // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
-      if (headStalled(this.headAtMs, this.d.now())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
+      if (headStalled(this.headAtMs, this.monoNow())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       const out = await this.d.session.quote(this.requestFor(r.plan), pinned).catch(() => 'error' as const);
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
@@ -365,7 +368,7 @@ export class SwapController {
   private onHead(h: Head): void {
     if (this.head && h.number < this.head.number) return;
     this.head = h;
-    this.headAtMs = this.d.now();
+    this.headAtMs = this.monoNow();
     this.emit(); // the displayed quote may now be one block old: "Updating"
     void this.refreshAtHead(h);
   }

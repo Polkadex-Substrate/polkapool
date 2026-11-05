@@ -174,6 +174,24 @@ describe('generated and ignored outputs are never scanned', () => {
     expect(r.out).toContain('odd"name.ts');
     expect(r.out).toContain('back\\slash.ts');
   });
+  test('a guard that scanned zero files fails loudly: an empty tree, a missing GUARD_ROOT, a tree holding only pruned directories', () => {
+    const empty = tree({ '.keep-dir/x': '' }); rmSync(join(empty, '.keep-dir'), { recursive: true });
+    const pruned = tree({ 'node_modules/a.ts': 'export const a = 1;\n', '.deploy/b.js': 'x' });
+    for (const guard of ['dashes', 'keyed-url', 'banned-words', 'sdk-confinement']) {
+      for (const [what, root] of [['empty tree', empty], ['missing root', join(empty, 'nope')], ['only pruned dirs', pruned]] as const) {
+        const r = run(guard, root);
+        expect(r.code, `${guard} ${what}: ${r.out}`).toBe(1);
+        // banned-words on a tree without its copy file stops earlier, with its own message
+        expect(r.out, `${guard} ${what}`).toMatch(new RegExp(`FAIL ${guard}: .*(${guard === 'banned-words' ? 'src/copy/en.ts not found|' : ''}scanned zero files|is not a directory)`));
+        expect(r.out, `${guard} ${what}`).not.toMatch(/OK /);
+      }
+    }
+    const nosec = run('no-secrets', tree({ 'dist/index.html': html(GOOD_CSP) }), { NO_SECRETS_DIR: 'dist' });
+    expect(nosec.code, nosec.out).toBe(0);
+    const emptyDir = tree({ 'dist/index.html': html(GOOD_CSP), '.deploy/site/.keep': '' }); rmSync(join(emptyDir, '.deploy/site/.keep'));
+    const ns = run('no-secrets', emptyDir, { NO_SECRETS_DIR: '.deploy/site' });
+    expect(ns.code, ns.out).toBe(1); expect(ns.out).toMatch(/FAIL no-secrets: .*scanned zero files/);
+  });
   test('extra prune paths still apply inside a git tree', () => {
     const root = gitTree({ 'package-lock.json': `{"u": "${keyed}"}\n`, 'src/ok.ts': 'export const a = 1;\n' });
     expect(run('keyed-url', root).code).toBe(0);
@@ -713,6 +731,32 @@ describe('no-secrets', () => {
     expect(run('no-secrets', root, { NO_SECRETS_DIR: '.deploy/site' }).out).toMatch(/OK   no-secrets: no secret-looking string in \.deploy\/site \(2 files\)/);
     expect(run('no-secrets', root, { NO_SECRETS_DIR: 'nope' }).out).toMatch(/FAIL no-secrets: nope not found/);
     expect(run('no-secrets', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
+  });
+  describe('.envrc (the direnv file that may hold a Cloudflare token)', () => {
+    const git = (root: string, ...args: string[]): void => {
+      const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+    };
+    const withGit = (files: Record<string, string>): string => { const root = tree(files); git(root, 'init', '-q'); return root; };
+    test('an untracked .envrc that is not ignored FAILS with a clear message; ignored it passes', () => {
+      const root = withGit({ ...goodDist(), '.envrc': 'export X=1\n' });
+      const r = run('no-secrets', root);
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toMatch(/FAIL no-secrets: \.envrc is in the repo tree .*not ignored/);
+      writeFileSync(join(root, '.gitignore'), '.envrc\n.direnv/\n');
+      expect(run('no-secrets', root).code).toBe(0);
+    });
+    test('a tracked .envrc FAILS even when ignored (git add -f), also in a subfolder; a tree without git fails too', () => {
+      const root = withGit({ ...goodDist(), '.gitignore': '.envrc\n', 'tools/.envrc': 'x\n' });
+      git(root, 'add', '-f', 'tools/.envrc');
+      const r = run('no-secrets', root);
+      expect(r.code, r.out).toBe(1); expect(r.out).toMatch(/FAIL no-secrets: tools\/\.envrc is in the repo tree/);
+      expect(run('no-secrets', tree({ ...goodDist(), '.envrc': 'x\n' })).code).toBe(1);
+    });
+    test('the repo ignores .envrc and .direnv/', () => {
+      const ig = readFileSync(join(REPO, '.gitignore'), 'utf8').split('\n');
+      expect(ig).toContain('.envrc'); expect(ig).toContain('.direnv/');
+    });
   });
   test('the real build passes', () => {
     expect(run('no-secrets', realBuild()).code).toBe(0);

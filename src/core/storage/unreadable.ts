@@ -115,25 +115,27 @@ export function partitionUnreadable(list: readonly UnreadableRow[]): UnreadableF
   return out;
 }
 
-/** Most rows a file may add to what a network already holds, and most characters of their text (see DECISIONS 133). */
+/** Most rows a file may add to what a network already holds, and most characters of the stored text (see DECISIONS 133). */
 export const IMPORT_MAX_ROWS = 500;
 export const IMPORT_MAX_CHARS = 1_000_000;
 
 /**
  * Rows from an imported file: like keepUnreadable, but only while the network
- * holds fewer than IMPORT_MAX_ROWS rows and IMPORT_MAX_CHARS characters of
- * text. What is already held always stays (rows from this browser are never
+ * holds fewer than IMPORT_MAX_ROWS rows and the stored text (as serialized,
+ * JSON overhead included) stays within IMPORT_MAX_CHARS characters. What is already held always stays (rows from this browser are never
  * dropped); a file row that does not fit is refused, not added, and counted.
  * A row already held is neither added nor refused. Throws like keepUnreadable.
  */
 export function keepImported(storage: UnreadableStorage, netId: string, rows: readonly NewUnreadableRow[], now: number): { held: number; refused: number } {
   const list = readUnreadable(storage, netId, now);
-  let chars = list.reduce((n, r) => n + r.raw.length, 0), added = 0, refused = 0;
+  let chars = JSON.stringify(list).length, added = 0, refused = 0; // the size of the text as stored, JSON overhead included
   for (const r of rows) {
     if (list.some((e) => e.key === r.key && e.raw === r.raw)) continue;
-    if (list.length >= IMPORT_MAX_ROWS || chars + r.raw.length > IMPORT_MAX_CHARS) { refused++; continue; }
-    list.push({ key: r.key, raw: r.raw, reason: r.reason, firstSeen: r.firstSeen ?? now });
-    chars += r.raw.length; added++;
+    const row = { key: r.key, raw: r.raw, reason: r.reason, firstSeen: r.firstSeen ?? now };
+    const grown = chars + JSON.stringify(row).length + (list.length ? 1 : 0); // the row plus the comma before it
+    if (list.length >= IMPORT_MAX_ROWS || grown > IMPORT_MAX_CHARS) { refused++; continue; }
+    list.push(row);
+    chars = grown; added++;
   }
   if (added) storage.setItem(unreadableKey(netId), JSON.stringify(list));
   return { held: list.length, refused };

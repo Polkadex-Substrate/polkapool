@@ -31,6 +31,8 @@ export interface AppServiceFactories {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(h: unknown): void;
   now(): number;
+  /** Monotonic clock for durations: unaffected by wall-clock jumps. */
+  mono?(): number;
   random(): number;
   randomId(): string;
 }
@@ -58,6 +60,7 @@ export function browserFactories(): AppServiceFactories {
     setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
     clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof globalThis.setTimeout>),
     now: () => Date.now(),
+    mono: () => performance.now(),
     random: () => Math.random(),
     randomId: () => {
       const b = new Uint8Array(16);

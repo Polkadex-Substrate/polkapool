@@ -19,7 +19,7 @@ const BOB = encodeSs58(Uint8Array.from({ length: 32 }, () => 8), hash);
 const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
 const c = (v: unknown) => ({ toString: () => String(v) });
 
-function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; approvals?: boolean; refreshStatus?: () => Promise<boolean> } = {}) {
+function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; approvals?: boolean; refreshStatus?: () => Promise<boolean>; mono?: () => number } = {}) {
   const f = fakeSession(o);
   const timers = manualTimers();
   const clock = { t: 1_000 };
@@ -30,7 +30,7 @@ function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storag
   const ctl = new SwapController({
     session: f.session, net: TESTNET, configOk: true, approvalsAllowed: o.approvals ?? true, statusAllows: () => status, activity, storage,
     ...(o.refreshStatus ? { refreshStatus: o.refreshStatus } : {}),
-    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
+    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => clock.t, ...(o.mono ? { mono: o.mono } : {}), randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
   });
   ctl.start();
   return { f, ctl, timers, clock, activity, storage, setStatus: (v: boolean) => { status = v; } };
@@ -149,6 +149,18 @@ describe('before a swap can be reviewed', () => {
     expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
     s.f.emitHead(11); await flush(); expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmedStalled'); // the notice stays until Confirm is pressed again
     await s.ctl.confirm(); expect(quote).toHaveBeenCalled(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('a wall-clock jump forward is not a stall: the stall check reads the monotonic clock', async () => {
+    const m = { t: 5_000 };
+    s = await ready({ mono: () => m.t }); s.ctl.openReview();
+    s.clock.t += 3_600_000; m.t += 6_000;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('a silent head stream is a stall even when the wall clock stands still', async () => {
+    const m = { t: 5_000 };
+    s = await ready({ mono: () => m.t }); s.ctl.openReview();
+    m.t += HEAD_STALL_MS + 1;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
   });
   test('late quotes, balances, fees and self-checks cannot revive a stopped controller', async () => {
     s = setup();

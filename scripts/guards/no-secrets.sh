@@ -11,6 +11,12 @@ GUARD_NAME=no-secrets
 make_tmp TMP_OUT "$GUARD_NAME" file guard || exit 1
 trap 'rm -f "$TMP_OUT"' EXIT
 DIR="${NO_SECRETS_DIR:-dist}"
+# A direnv file may hold a Cloudflare token: it must never be tracked, and an
+# untracked one must be ignored (list_files = tracked plus untracked-not-ignored).
+list_files | grep -E '(^|/)\.envrc$' | while IFS= read -r _e; do
+  printf 'FAIL %s: %s is in the repo tree (tracked, or untracked and not ignored). Add .envrc to .gitignore and run git rm --cached on it if it was added; a token in it must be rotated.\n' "$GUARD_NAME" "$_e"
+done > "$TMP_OUT"
+if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$(grep -c . "$TMP_OUT"); : > "$TMP_OUT"; fi
 if [ "$DIR" = "dist" ]; then
   require_dist
 elif [ ! -d "$ROOT/$DIR" ]; then
@@ -32,7 +38,11 @@ ASSIGN='(secret|password|passphrase|private_?key|api_?key|api_?token|auth_?token
 done > "$TMP_OUT"
 if [ -s "$TMP_OUT" ]; then
   cat "$TMP_OUT"
-  FAILS=$(grep -c . "$TMP_OUT")
+  FAILS=$((FAILS + $(grep -c . "$TMP_OUT")))
 fi
 COUNT="$(cd "$ROOT/$DIR" && find . -type f | wc -l | tr -d ' ')"
+if [ "$COUNT" -eq 0 ]; then
+  fail "scanned zero files ($ROOT/$DIR); a guard that reads nothing proves nothing"
+  finish "Nothing was checked. Build first."
+fi
 finish "Remove it from the source and rebuild; rotate it if it was real." "no secret-looking string in $DIR ($COUNT files)"
