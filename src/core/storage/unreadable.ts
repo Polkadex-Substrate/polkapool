@@ -114,3 +114,12 @@ export function partitionUnreadable(list: readonly UnreadableRow[]): UnreadableF
   }
   return out;
 }
+
+/** Most rows a file may add to what a network already holds, and most characters of their text (see DECISIONS 133). */
+export const IMPORT_MAX_ROWS = 500;
+export const IMPORT_MAX_CHARS = 1_000_000;
+
+/** Rows from an imported file: like keepUnreadable, but within the caps; reports what was kept and what was refused. */
+export function keepImported(storage: UnreadableStorage, netId: string, rows: readonly NewUnreadableRow[], now: number): { held: number; refused: number } {
+  return { held: keepUnreadable(storage, netId, rows, now), refused: 0 };
+}

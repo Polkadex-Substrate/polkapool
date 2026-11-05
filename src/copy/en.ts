@@ -501,6 +501,7 @@ export const COPY = Object.freeze({
   'activity.unreadable': 'Saved records this version of the app cannot read: {n}. They are kept unchanged in this browser, and Export includes them as they are, for a newer version of the app or for support.',
   'activity.unreadableNotKept': 'Some saved records could not be read, and this browser has no room to set them aside. The app leaves them untouched and does not save over them, so new records may not be saved here until there is room. Export now, then free some browser storage.',
   'activity.exportUnreadable': 'Export includes {n} saved records this version of the app cannot read, copied as they are.',
+  'activity.importUnreadableCapped': '{n} of the saved records in this file that this version of the app cannot read were not kept: this browser already holds as many as it allows. The rest of the file was imported. Export your activity before importing more.',
   'activity.importUnreadableFailed': 'The records in this file that this version of the app cannot read were not kept: this browser has no room for them.',
   'activity.movesConnecting': 'Move history needs a connection to the Polkadex network. It will load once connected.',
   'activity.imported': 'Added {added}. Skipped {skipped}.',
