@@ -94,6 +94,65 @@ describe('keyed-url', () => {
   });
 });
 
+describe('generated and ignored outputs are never scanned', () => {
+  const registry = 'https://registry.npmjs.org/@babel/plugin-transform-react-jsx-source/-/plugin-transform-react-jsx-source-7.29.7.tgz';
+  const keyed = "wss://lb.drpc.org/ogws?network=eth&dkey=0123456789abcdef0123456789abcdef";
+  const EM_LINE = `bad ${EM} dash\n`;
+  function git(root: string, ...args: string[]): void {
+    const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+  }
+  function gitTree(files: Record<string, string>): string {
+    const root = tree(files);
+    git(root, 'init', '-q');
+    return root;
+  }
+
+  test('the previous deploy upload copy (.deploy/site/sbom.cdx.json with npm tarball URLs) does not fail keyed-url, with or without git', () => {
+    const files = { 'src/a.ts': 'export const a = 1;\n', '.deploy/site/sbom.cdx.json': `{"url": "${registry}"}\n` };
+    const plain = run('keyed-url', tree(files));
+    expect(plain.out).toMatch(/OK   keyed-url/);
+    expect(plain.code).toBe(0);
+    const g = gitTree({ ...files, '.gitignore': '.deploy/\n' });
+    expect(run('keyed-url', g).code).toBe(0);
+    const ungitignored = gitTree(files);
+    expect(run('keyed-url', ungitignored).code).toBe(0);
+  });
+  test('in a git tree, a keyed URL in a gitignored file is not scanned, but in an untracked NOT-ignored source file it still FAILS', () => {
+    const root = gitTree({ '.gitignore': 'scratch/\n', 'scratch/notes.ts': `export const u = '${keyed}';\n`, 'src/ok.ts': 'export const a = 1;\n' });
+    expect(run('keyed-url', root).code).toBe(0);
+    writeFileSync(join(root, 'src/new.ts'), `export const u = '${keyed}';\n`);
+    const r = run('keyed-url', root);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL keyed-url: src\/new\.ts:1: wss:\/\/lb\.drpc\.org.*looks like a key/);
+    expect(r.out).not.toMatch(/scratch/);
+  });
+  test('a tracked file that was deleted from disk is skipped, not reported as unreadable', () => {
+    const root = gitTree({ 'src/gone.ts': `export const u = '${keyed}';\n`, 'src/ok.ts': 'export const a = 1;\n' });
+    git(root, 'add', '-A');
+    rmSync(join(root, 'src/gone.ts'));
+    expect(run('keyed-url', root).code).toBe(0);
+  });
+  test('every other guard that lists files still sees untracked new files, and skips ignored ones', () => {
+    const root = gitTree({ '.gitignore': 'out/\n', 'out/x.md': EM_LINE, 'src/ok.ts': 'export const a = 1;\n' });
+    expect(run('dashes', root).code).toBe(0);
+    writeFileSync(join(root, 'NEW.md'), EM_LINE);
+    const d = run('dashes', root);
+    expect(d.code).toBe(1);
+    expect(d.out).toMatch(/FAIL dashes: NEW\.md:1:/);
+    expect(d.out).not.toMatch(/out\/x\.md/);
+    const b = gitTree({ 'src/copy/en.ts': EN });
+    writeFileSync(join(b, 'src/Untracked.tsx'), 'export const A = () => <p>Hello there</p>;\n');
+    const r = run('banned-words', b);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL banned-words: src\/Untracked\.tsx:1: text written in the component/);
+  });
+  test('extra prune paths still apply inside a git tree', () => {
+    const root = gitTree({ 'package-lock.json': `{"u": "${keyed}"}\n`, 'src/ok.ts': 'export const a = 1;\n' });
+    expect(run('keyed-url', root).code).toBe(0);
+  });
+});
+
 describe('banned-words', () => {
   test('FAILS on banned copy and on text inside a component', () => {
     const bad = EN.replace("'nav.pool': 'Pool',", "'nav.pool': 'Pool slippage for the bridge, keep the ED',");
