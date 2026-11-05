@@ -262,13 +262,17 @@ describe('Swap screen', () => {
     await settle(m.timers);
     const max = screen.getByRole('button', { name: COPY['swap.max'] }) as HTMLButtonElement;
     expect(max.disabled).toBe(true);
-    expect(screen.getByText(COPY['preflight.feeFailed'])).toBeTruthy();
+    const note = document.getElementById('swap-fee-note')!;
+    expect(note.getAttribute('role')).toBe('status'); expect(note.getAttribute('aria-live')).toBe('polite');
+    expect(within(note).getByText(COPY['swap.feeFailedNote'])).toBeTruthy();
+    expect(screen.getAllByText(/Try again/i)).toHaveLength(1); // the button only: the sentence does not say it too
     est.mockResolvedValue(19_000_000_000n);
     await user.click(screen.getByRole('button', { name: COPY['swap.feeRetry'] }));
     await settle(m.timers);
     expect((screen.getByRole('button', { name: COPY['swap.max'] }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(COPY['preflight.feeFailed'])).toBeNull();
+    expect(screen.queryByText(COPY['swap.feeFailedNote'])).toBeNull();
     expect(screen.queryByText(COPY['swap.feeWorking'])).toBeNull();
+    expect(document.getElementById('swap-fee-note')).toBe(note); // the same live region stays in place, so the change is announced
   });
 });
 

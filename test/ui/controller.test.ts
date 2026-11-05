@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { STORED_REFERENCE_MAX_AGE_MS, SwapController } from '../../src/features/swap/controller.ts';
+import { HEAD_STALL_MS } from '../../src/core/swap/confirmNotice.ts';
 import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -130,7 +131,24 @@ describe('before a swap can be reviewed', () => {
   });
   test('failure to refresh balances never sends on the last displayed balance; the review stays open with the message', async () => {
     s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline'));
-    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmed', checking: false }); expect(s.f.sent).toHaveLength(0);
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedBalances', checking: false }); expect(s.f.sent).toHaveLength(0);
+  });
+  test('prices and balances both unreadable: the notice says the connection is the problem', async () => {
+    s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline')); vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline'));
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedConnection', checking: false }); expect(s.f.sent).toHaveLength(0);
+  });
+  test('no new head for exactly the stall limit is still a live stream: Confirm goes on', async () => {
+    s = await ready(); s.ctl.openReview(); s.clock.t += HEAD_STALL_MS;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
+  });
+  test('no new head for longer than the stall limit: Confirm says the connection looks stalled, reads nothing, signs nothing; a new head lets it go on', async () => {
+    s = await ready(); s.ctl.openReview(); const quote = vi.spyOn(s.f.session, 'quote'); quote.mockClear();
+    s.clock.t += HEAD_STALL_MS + 1;
+    await s.ctl.confirm();
+    expect(quote).not.toHaveBeenCalled(); expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled', checking: false });
+    s.f.emitHead(11); await flush(); expect(s.ctl.getSnapshot().review?.notice).toBe('notConfirmedStalled'); // the notice stays until Confirm is pressed again
+    await s.ctl.confirm(); expect(quote).toHaveBeenCalled(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
   });
   test('late quotes, balances, fees and self-checks cannot revive a stopped controller', async () => {
     s = setup();
@@ -218,7 +236,7 @@ describe('before a swap can be reviewed', () => {
     expect(s.ctl.getSnapshot().fee).toBe(FEE); expect(s.ctl.getSnapshot().preflight.max).not.toBeNull();
     s.ctl.retryFee(); await flush(); expect(spy).toHaveBeenCalledTimes(2); // a good fee is not asked for again
   });
-  test('the probe quote: a failing quote is a failed fee, no quote leaves the fee unknown, and exact-out or an unknown pool never probe', async () => {
+  test('the probe quote: a failing quote or no quote is a failed fee, and exact-out or an unknown pool never probe', async () => {
     s = setup(); const quote = vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline'));
     s.f.emitHead(10); await flush();
     s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
@@ -226,12 +244,25 @@ describe('before a swap can be reviewed', () => {
     s.ctl.stop(); s = setup(); const q2 = vi.spyOn(s.f.session, 'quote').mockResolvedValue('no-quote');
     s.f.emitHead(10); await flush();
     s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
-    expect(s.ctl.getSnapshot().fee).toBeNull();
+    expect(s.ctl.getSnapshot().fee).toBe('failed'); // a probe that finds no price is a failure with a retry, never "working" for ever
     s.ctl.stop(); s = setup(); const q3 = vi.spyOn(s.f.session, 'quote');
     s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush(); // no head and no pool yet
     expect(q3).not.toHaveBeenCalled(); expect(s.ctl.getSnapshot().fee).toBeNull();
     s.ctl.setKind('exactOut'); s.f.emitHead(10); await flush();
     expect(s.ctl.getSnapshot().fee).toBeNull(); expect(quote).toHaveBeenCalled(); expect(q2).toHaveBeenCalled();
+  });
+  test('a probe quote that cannot be planned (consistency mismatch) is a failed fee with the retry, not an endless wait', async () => {
+    s = setup({ quoteOffset: 1n }); s.f.emitHead(10); await flush();
+    s.ctl.setAccount({ address: ALICE, signer: { tag: 'signer' } }); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed');
+  });
+  test('flip() asks for the fee of the new direction at once, without waiting for the next head', async () => {
+    s = await ready(); const spy = vi.spyOn(s.f.session, 'estimateFee');
+    s.ctl.flip(); expect(s.ctl.getSnapshot().fee).toBeNull();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(s.ctl.getSnapshot().fee).toBe(FEE);
+    expect(s.ctl.getSnapshot().preflight.max).not.toBeNull();
   });
   test('status file, approvals off, consistency mismatch, cross-check mismatch and a 6% move all block', async () => {
     s = await ready({ status: false });
