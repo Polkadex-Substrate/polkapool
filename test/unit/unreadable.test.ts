@@ -113,8 +113,8 @@ describe('keepImported: rows from a file are capped, rows from this browser neve
   });
   test('past the text cap a row that does not fit is refused, a smaller one after it still fits', () => {
     const s = store();
-    const big = 'b'.repeat(IMPORT_MAX_CHARS - 10);
-    const r = keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: big, reason: 'invalid' }, { key: 'k', raw: 'c'.repeat(11), reason: 'invalid' }, { key: 'k', raw: 'small', reason: 'invalid' }], 1);
+    const big = 'b'.repeat(IMPORT_MAX_CHARS - 150);
+    const r = keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: big, reason: 'invalid' }, { key: 'k', raw: 'c'.repeat(151), reason: 'invalid' }, { key: 'k', raw: 'small', reason: 'invalid' }], 1);
     expect(r).toEqual({ held: 2, refused: 1 });
   });
   test('the text cap counts the serialized size actually stored: quotes escape to two characters, and the stored text never passes the cap', () => {
