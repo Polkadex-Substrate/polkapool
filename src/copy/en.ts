@@ -321,7 +321,7 @@ export const COPY = Object.freeze({
   'review.notConfirmed': 'The latest prices could not be checked, so nothing was sent. Press Confirm to check again, or Cancel.',
   'review.notConfirmedBalances': 'Your balances could not be checked, so nothing was sent. Press Confirm to check again, or Cancel.',
   'review.notConfirmedConnection': 'The network could not be reached to check prices and balances, so nothing was sent. Check your connection, then press Confirm to try again, or Cancel.',
-  'review.notConfirmedStalled': 'The connection looks stalled: no new block has arrived for a while, so nothing was sent. Wait a moment, then press Confirm to check again, or Cancel.',
+  'review.notConfirmedStalled': 'The connection looks stalled: no update from the network has arrived for a while, so nothing was sent. Wait a moment, then press Confirm to check again, or Cancel.',
   'quote.mismatch.main': 'Prices from the network do not add up. Nothing was sent.',
   'quote.mismatch.second': 'Try again, or choose another connection in Settings.',
   'quote.deviationReview.main': 'The price moved {x}% in the last few seconds.',
