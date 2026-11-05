@@ -540,6 +540,15 @@ describe('settings, Max and the rest', () => {
     expect(s.ctl.getSnapshot().fee).toBe('failed');
     expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('feeFailed');
   });
+  test('retryFee asks for the estimate again after a failure, and a good fee is not asked for twice', async () => {
+    s = await connected();
+    const spy = vi.spyOn(s.f.session, 'estimateFee').mockRejectedValue(new Error('offline'));
+    s.ctl.setAddText('USDT', '10'); await flush();
+    expect(s.ctl.getSnapshot().fee).toBe('failed'); expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockResolvedValue(FEE); s.ctl.retryFee(); await flush();
+    expect(spy).toHaveBeenCalledTimes(2); expect(s.ctl.getSnapshot().fee).toBe(FEE);
+    s.ctl.retryFee(); await flush(); expect(spy).toHaveBeenCalledTimes(2);
+  });
   test('a self-check problem blocks both tabs as a settings problem', async () => {
     s = await connected({ selfCheck: ['pool share token on chain 1, configured 256008'] });
     expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('config');
