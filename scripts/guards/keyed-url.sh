@@ -39,6 +39,7 @@ if [ -d "$ROOT/dist" ]; then
   FILES="$FILES
 $(cd "$ROOT" && find dist -type f | LC_ALL=C sort)"
 fi
+require_files "$FILES"
 
 REPORT="$(printf '%s\n' "$FILES" | while IFS= read -r f; do [ -n "$f" ] && scan_file "$f"; done)"
 if [ -n "$REPORT" ]; then

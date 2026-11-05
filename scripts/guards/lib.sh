@@ -77,6 +77,22 @@ list_files() {
   (cd "$ROOT" && eval "find . \\( $_prune \\) -prune -o -type f -print" | sed 's#^\./##' | LC_ALL=C sort)
 }
 
+# A guard that read nothing proves nothing. A root that is not a directory (a
+# mistyped GUARD_ROOT, a missing checkout) stops the guard before it lists
+# anything; the list_files callers pass what they listed to require_files.
+if [ ! -d "$ROOT" ]; then
+  fail "$ROOT is not a directory; nothing was checked"
+  finish "Nothing was checked. Point the guard at a real tree."
+fi
+
+# require_files LIST [WHAT]: fails loudly when the list holds no file.
+require_files() {
+  if [ -z "$(printf '%s\n' "$1" | grep -v '^$' | head -1)" ]; then
+    fail "scanned zero files ($ROOT${2:+, $2}); a guard that reads nothing proves nothing"
+    finish "Nothing was checked. Run it from a tree that holds the source."
+  fi
+}
+
 require_dist() {
   if [ ! -f "$ROOT/dist/index.html" ]; then
     fail "dist/index.html not found under $ROOT. Run npm run build first; this guard checks the built files."

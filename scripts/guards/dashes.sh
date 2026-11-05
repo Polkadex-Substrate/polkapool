@@ -8,6 +8,7 @@ GUARD_NAME=dashes
 
 PATTERN="$(printf '\342\200\222|\342\200\223|\342\200\224|\342\200\225')"
 FILES="$(list_files package-lock.json test/fixtures)"
+require_files "$FILES"
 REPORT="$(printf '%s\n' "$FILES" | while IFS= read -r f; do
   [ -z "$f" ] && continue
   LC_ALL=C grep -nE "$PATTERN" "$ROOT/$f" 2>/dev/null | cut -d: -f1 | while IFS= read -r n; do

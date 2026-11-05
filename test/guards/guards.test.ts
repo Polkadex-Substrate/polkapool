@@ -176,12 +176,13 @@ describe('generated and ignored outputs are never scanned', () => {
   });
   test('a guard that scanned zero files fails loudly: an empty tree, a missing GUARD_ROOT, a tree holding only pruned directories', () => {
     const empty = tree({ '.keep-dir/x': '' }); rmSync(join(empty, '.keep-dir'), { recursive: true });
-    const pruned = tree({ 'node_modules/a.ts': 'export const a = 1;\n', 'dist/b.js': 'x' });
+    const pruned = tree({ 'node_modules/a.ts': 'export const a = 1;\n', '.deploy/b.js': 'x' });
     for (const guard of ['dashes', 'keyed-url', 'banned-words', 'sdk-confinement']) {
       for (const [what, root] of [['empty tree', empty], ['missing root', join(empty, 'nope')], ['only pruned dirs', pruned]] as const) {
         const r = run(guard, root);
         expect(r.code, `${guard} ${what}: ${r.out}`).toBe(1);
-        expect(r.out, `${guard} ${what}`).toMatch(new RegExp(`FAIL ${guard}: .*(scanned zero files|is not a directory)`));
+        // banned-words on a tree without its copy file stops earlier, with its own message
+        expect(r.out, `${guard} ${what}`).toMatch(new RegExp(`FAIL ${guard}: .*(${guard === 'banned-words' ? 'src/copy/en.ts not found|' : ''}scanned zero files|is not a directory)`));
         expect(r.out, `${guard} ${what}`).not.toMatch(/OK /);
       }
     }

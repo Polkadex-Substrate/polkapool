@@ -44,7 +44,9 @@ if [ -n "$REPORT" ]; then REPORT="$REPORT
 "; fi
 
 # UI text outside the copy file: JSX text nodes with letters in .tsx files.
-TSX="$(list_files | grep -E '^src/.*\.tsx$' || true)"
+ALL_FILES="$(list_files)"
+require_files "$ALL_FILES"
+TSX="$(printf '%s\n' "$ALL_FILES" | grep -E '^src/.*\.tsx$' || true)"
 for f in $TSX; do
   out="$(grep -nE '>[^<>{}]*[A-Za-z]{2,}[^<>{}]*<' "$ROOT/$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*)' || true)"
   if [ -n "$out" ]; then

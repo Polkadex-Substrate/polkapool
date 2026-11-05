@@ -11,7 +11,9 @@ ALLOWED_IMPORTER='src/bridge/hbWorker.ts'
 if grep -qE '"@hyperbridge/sdk"' "$ROOT/package.json" 2>/dev/null; then
   fail "package.json lists @hyperbridge/sdk; it is not allowed before M5 (LLD 3.8a)"
 fi
-list_files test/guards | grep -E '^src/' | while IFS= read -r f; do
+ALL_FILES="$(list_files test/guards)"
+require_files "$ALL_FILES"
+printf '%s\n' "$ALL_FILES" | grep -E '^src/' | while IFS= read -r f; do
   [ "$f" = "$ALLOWED_IMPORTER" ] && continue
   grep -nE "['\"]@hyperbridge/sdk" "$ROOT/$f" | while IFS= read -r hit; do
     echo "$f:${hit%%:*}: imports @hyperbridge/sdk; only $ALLOWED_IMPORTER may (inside the hash-checked worker)"
