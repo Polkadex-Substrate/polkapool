@@ -56,6 +56,12 @@ if [ -n "${EXPECT_SHA:-}" ]; then
 fi
 if [ "$ENV_NAME" = "mainnet" ] && [ -z "$TAG" ]; then die "mainnet deploys need a v* tag on HEAD ($SHORT)"; fi
 echo "commit $SHA_FULL ${TAG:-(no tag; testnet only)}"
+# The previous upload copy is generated output. Remove it before any check
+# runs so a stale copy can never affect the tests or the guards (a second
+# deploy once failed on the SBOM left in it). Only this one folder; logs and
+# history under .deploy are kept.
+rm -rf .deploy/site
+echo "removed the previous upload copy .deploy/site (generated; it is rebuilt in step 7; logs and history are kept)"
 
 step "3/9 reproducible build ($NETWORK)"
 check=0
