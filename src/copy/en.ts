@@ -303,6 +303,7 @@ export const COPY = Object.freeze({
   'value.none': 'none',
   'value.updating': 'Updating',
   'conn.offline': 'No connection. Retrying.',
+  'conn.sessionLoadFailed': 'The swap engine could not load. Check your connection and try again. If the site was updated since you opened this page, reload the page.',
   'conn.wrongNetwork': 'This connection is to a different network. Trying the next one.',
   'conn.upgraded': 'The network was upgraded. Review again.',
   'swap.protection': 'Price protection',
