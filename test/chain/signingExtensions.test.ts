@@ -191,6 +191,25 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
     expectMetadataHashDisabled(await sent((emit) => { bridge.sendSell!(plan, bridge.describeSell!(plan), account, { emit }); }), 'utility.batchAll');
   });
 
+  test('fee paid in USDT: ChargeAssetTxPayment carries assetId Some(WithId 777001) on the wire (F3)', async () => {
+    const tx = api.tx.assetConversion.swapExactTokensForTokens(['Native', USDT], PDEX_UNIT, 1, account.address, true);
+    const events: TxEvent[] = [];
+    const before = submitted.length;
+    await new Promise<void>((resolve) => {
+      submit(tx, { address: account.address, signer: { signPayload: async (p: never) => wallet.signPayload(p) } as never }, api.registry, { feeAsset: USDT, mortalityBlocks: 64 }, (e) => { events.push(e); if (e.type === 'inBlock' || e.type === 'thrown') resolve(); });
+    });
+    expect(submitted.length).toBe(before + 1);
+    expect(events.map((e) => e.type)).toContain('inBlock');
+    const ext: any = node.registry.createType('Extrinsic', submitted.at(-1)!);
+    const sig = ext.inner.signature;
+    const full: Uint8Array = sig.toU8a();
+    const extra = full.subarray(sig.signer.toU8a().length + sig.multiSignature.toU8a().length);
+    // era, compact nonce, compact tip 0, Option Some (0x01), NativeOrWithId::WithId (0x01), u128 little endian, mode 0.
+    const id = new Uint8Array(16); new DataView(id.buffer).setBigUint64(0, 777001n, true);
+    const expected = u8aConcat(ext.era.toU8a(), compactToU8a(ext.nonce.toBigInt()), compactToU8a(0), Uint8Array.of(1, 1), id, Uint8Array.of(0));
+    expect(u8aToHex(extra)).toBe(u8aToHex(expected));
+  });
+
   test('a wallet that signs with the metadata hash enabled is refused by the node check (so these tests can fail)', async () => {
     const enabled = { signPayload: async (p: Record<string, unknown>) => wallet.signPayload({ ...p, mode: 1 } as never) };
     const tx = api.tx.assetConversion.swapExactTokensForTokens(['Native', USDT], PDEX_UNIT, 1, account.address, true);
