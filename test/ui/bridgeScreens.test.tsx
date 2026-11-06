@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -11,11 +11,16 @@ import { EvmBridge } from '../../src/bridge/evm.ts';
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH, P } from '../helpers/fakeSession.ts';
+import { loaders } from '../../src/features/bridge/loaders.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, COMMITMENT = `0x${'33'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
+// The Move screen and controller are lazy chunks; load them once up front so a
+// cold transform never lands inside a test's wait (the app's import() then
+// resolves from the module cache).
+beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test('missing Ethereum injection and unsaved history are visible on the move screen', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
