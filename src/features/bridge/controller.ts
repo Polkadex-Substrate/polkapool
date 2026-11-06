@@ -14,6 +14,7 @@ import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
 import type { Head, SendHandlers } from '../../chain/swapSession.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
 import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
+import { UNKNOWN_EXTENSION } from '../../core/errors/polkadexErrors.ts';
 import { planSell, sellLeftover } from '../../core/bridge/sell.ts';
 import { minReceived } from '../../core/amm/protection.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quotes/integrity.ts';
@@ -579,7 +580,7 @@ export class MoveController {
               if (this.s.record?.id !== r.id) return;
               // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
               if (e.type === 'walletRejected' || (e.type === 'thrown' && !walletRequested)) {
-                this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : 'move.failed' });
+                this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : e.failure.code === UNKNOWN_EXTENSION.code ? UNKNOWN_EXTENSION.main : 'move.failed' });
               }
             },
           };
