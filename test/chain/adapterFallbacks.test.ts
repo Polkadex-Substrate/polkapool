@@ -25,7 +25,7 @@ test('a zero runtime quote has zero impact and still records a consistency failu
 test('included results without a readable hash remain unknown; late submission errors after cancellation are ignored', async () => {
   expect(eventsForResult({ status: { type: 'InBlock' }, events: [] }, {})).toEqual([{ type: 'inBlock', blockHash: '', outcome: { ok: null, reason: 'noEvents' } }]);
   let reject!: (e: Error) => void; const events: unknown[] = [];
-  const h = submit({ signAndSend: () => new Promise((_r, no) => { reject = no; }) }, { address: 'owner', signer: {} }, {}, { mortalityBlocks: 64, feeAsset: null }, (e) => events.push(e));
+  const h = submit({ signAndSend: () => new Promise((_r, no) => { reject = no; }) }, { address: 'owner', signer: {} }, { metadata: { extrinsic: { transactionExtensions: [] } } }, { mortalityBlocks: 64, feeAsset: null }, (e) => events.push(e));
   h.cancelWatch(); reject(new Error('late error')); await h.done; expect(events).toEqual([{ type: 'openWallet' }]);
 });
 test('raw RPC preserves non-Error send failures and supplies a message when an RPC error has none', async () => {

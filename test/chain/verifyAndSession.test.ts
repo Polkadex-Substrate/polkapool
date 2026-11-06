@@ -11,6 +11,9 @@ import type { PolkadexClient } from '../../src/chain/client.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import type { SwapPlan } from '../../src/chain/swapTx.ts';
 
+/** A registry with no transaction extensions: nothing for the FR-W5 signing check to refuse. */
+const NO_EXTENSIONS = { metadata: { extrinsic: { transactionExtensions: [] } } };
+
 const H = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 const TX = `0x${'cd'.repeat(32)}`;
 const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
@@ -119,7 +122,7 @@ describe('submit hooks', () => {
     ];
     const tx = { async signAndSend(_a: string, _o: Record<string, unknown>, cb: (r: ResultLike) => void) { queueMicrotask(() => script.forEach(cb)); return () => {}; } };
     const seen: string[] = [];
-    const h = submit(tx, { address: 'a', signer: {} }, {}, { feeAsset: null, mortalityBlocks: 64 }, () => {}, {
+    const h = submit(tx, { address: 'a', signer: {} }, NO_EXTENSIONS, { feeAsset: null, mortalityBlocks: 64 }, () => {}, {
       currentHead: async () => 50,
       onSentBlock: (n) => seen.push(`sent:${n}`),
       onTxHash: (x) => seen.push(`hash:${x.slice(0, 6)}`),
@@ -132,7 +135,7 @@ describe('submit hooks', () => {
   test('a throwing hash reader does not stop tracking', async () => {
     const tx = { async signAndSend(_a: string, _o: Record<string, unknown>, cb: (r: ResultLike) => void) { queueMicrotask(() => cb({ status: { type: 'Ready' }, events: [], txHash: { toHex: () => { throw new Error('x'); } } })); return () => {}; } };
     const emitted: string[] = [];
-    const h = submit(tx, { address: 'a', signer: {} }, {}, { feeAsset: null, mortalityBlocks: 64 }, (e) => emitted.push(e.type), { onTxHash: () => {} });
+    const h = submit(tx, { address: 'a', signer: {} }, NO_EXTENSIONS, { feeAsset: null, mortalityBlocks: 64 }, (e) => emitted.push(e.type), { onTxHash: () => {} });
     await h.done;
     await new Promise((r) => setTimeout(r, 0));
     expect(emitted).toEqual(['openWallet', 'pool']);
@@ -156,7 +159,7 @@ function fakeApi(o: { callHex?: () => string; chainDecimals?: number; asset?: { 
     signAndSend: async (_a: string, _o: unknown, cb: (r: ResultLike) => void) => { queueMicrotask(() => cb({ status: { type: 'Ready' }, events: [] })); return () => {}; },
   };
   const api = {
-    registry: { chainDecimals: [o.chainDecimals ?? 12] },
+    registry: { chainDecimals: [o.chainDecimals ?? 12], ...NO_EXTENSIONS },
     consts: o.consts === null ? {} : {
       assetConversion: {
         liquidityWithdrawalFee: c(o.consts?.withdrawalFee ?? 0),

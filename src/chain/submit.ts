@@ -12,6 +12,13 @@ import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
 import { classifyPoolRejection, isTransportFailure, isWalletRejection } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
+import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
+import { unsignableExtensions } from './txExtensions.ts';
+
+/** The transaction extensions @polkadot/types has its own encoding for. */
+export const LIBRARY_EXTENSIONS: readonly string[] = Object.freeze(Object.keys(allExtensions));
+/** Failure code when the runtime has an extension this app cannot sign for (FR-W5). */
+export const UNKNOWN_EXTENSION_CODE = 'sign.UnknownExtension';
 
 export interface SubmitOptions {
   feeAsset: AssetKindJson | null; // null = PDEX
@@ -120,6 +127,14 @@ export function submit(
     if (unsubHeads) { try { unsubHeads(); } catch { /* ignore */ } unsubHeads = null; }
   };
 
+  // FR-W5: never sign over a layout the library would get wrong. Checked
+  // before the wallet is asked, so nothing is signed and nothing is spent.
+  const unknown = unsignableExtensions(registry, LIBRARY_EXTENSIONS);
+  if (unknown.length) {
+    console.error(`[polkapool] not signing: the network's transaction extensions ${unknown.join(', ')} are unknown to this app`);
+    emit({ type: 'thrown', failure: { code: UNKNOWN_EXTENSION_CODE } });
+    return { cancelWatch: () => {}, done: Promise.resolve() };
+  }
   emit({ type: 'openWallet' });
   const done = (async () => {
     try {

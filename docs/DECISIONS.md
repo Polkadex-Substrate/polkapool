@@ -1395,3 +1395,29 @@ the same date. Each entry says what differs, why, and what follows from it.
     can be the only local proof of a stuck transfer.
     (rejected: dropping the oldest to make room, which could discard proof
     rows from this browser; silently truncating, which hides the loss.)
+
+136. **Signing refuses a transaction extension the app cannot encode
+    (FR-W5).** Spec 393 lists ten transaction extensions, CheckMetadataHash
+    among them (explicit part: a one-byte mode; additional-signed part:
+    Option<[u8; 32]>). `test/chain/signingExtensions.test.ts` pins that list
+    in the v14 and v16 metadata and proves, through the real api and the e2e
+    fake node's own signature check, that the swap in and out, the pool add
+    and withdraw, the bridge send and the sell batch all go out with mode 0
+    and no hash; a wallet that signs with the hash enabled is refused, so the
+    proof can fail. What was wrong: @polkadot/types encodes an extension it
+    has no table entry for as if it had no fields, and the api starts with
+    the warning switched off, so a runtime upgrade adding a field-carrying
+    extension would have had the app collect signatures over the wrong bytes.
+    `submit()` now checks the registry first (`unsignableExtensions` in
+    `txExtensions.ts`, app-only, the explorer never signs) and, on any
+    extension that is neither in the library's table nor overridden from
+    metadata and not provably zero-sized, emits a failure with code
+    `sign.UnknownExtension` before the wallet is asked: nothing is signed
+    and nothing is spent, and the screen says to reload or wait for an
+    update. Unreadable metadata, and metadata converted from v14/v15 (whose
+    additional-signed type the library misreports), are refused the same way.
+    The fake node now includes calls it does not apply without reading their
+    arguments, so the bridge send and the batch can be checked there.
+    (rejected: refusing only by name, which would also block a harmless
+    field-less extension; leaving it to the node, which would reject the
+    transaction only after the wallet had asked the person to approve it.)

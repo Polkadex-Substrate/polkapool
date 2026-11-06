@@ -3,6 +3,8 @@
 // were added; the logic and comments are unchanged. Keep the
 // two copies in step: a fix in one belongs in the other. The explorer's tests
 // for this module run here unchanged (test/explorer/*.test.js).
+// One app-only function (unsignableExtensions, FR-W5) is appended at the end;
+// the explorer never signs, so it has no copy there.
 //
 // Transaction extension types taken from the chain's own metadata, per runtime.
 //
@@ -267,4 +269,37 @@ export function describeAssetFeeCheck(result: AssetFeeCheck & { specVersion?: nu
     const spec = Number.isInteger(result.specVersion) ? `, spec ${result.specVersion}` : '';
     const line = `[tx-extensions] ${label} self-check ${result.ok ? 'OK' : 'FAILED'} (${result.status}${spec}): ${result.message}`;
     return { level: result.ok ? 'log' : 'loud', line };
+}
+
+// ---- App-only addition (not in the explorer, which never signs) ----------
+//
+// Extensions the app would sign wrongly (FR-W5). @polkadot/types encodes an
+// extension it has no table entry for as if it had no fields at all (it only
+// logs "treating them as no-effect", and the app starts the api with
+// noInitWarn). A runtime upgrade that adds an extension with an explicit or an
+// additional-signed field would therefore get signatures over the wrong bytes.
+// This returns the names of every metadata extension that is neither in
+// `libraryKnown` (the library's own table, passed in so this module keeps no
+// imports) nor overridden from metadata above, unless both of its types are
+// provably zero-sized. On metadata converted from v14/v15 the implicit type is
+// always type 0 (see deriveExtensionOverrides), which is not zero-sized on any
+// Polkadex runtime, so an unknown extension is refused there too: fail closed.
+// Metadata that cannot be read at all is refused under UNREADABLE_EXTENSIONS.
+export const UNREADABLE_EXTENSIONS = '(transaction extensions unreadable)';
+
+export function unsignableExtensions(registry: any, libraryKnown: readonly string[]): string[] {
+    try {
+        const list = registry.metadata.extrinsic.transactionExtensions;
+        const overridden = Object.keys(deriveExtensionOverrides(registry).overrides);
+        const out: string[] = [];
+        // A missing list throws here (not iterable) and is refused below.
+        for (const ext of list) {
+            const name = String(ext.identifier);
+            if (libraryKnown.includes(name) || overridden.includes(name)) continue;
+            if (!(isZeroSized(registry, ext.type) && isZeroSized(registry, ext.implicit))) out.push(name);
+        }
+        return out;
+    } catch (_) {
+        return [UNREADABLE_EXTENSIONS];
+    }
 }
