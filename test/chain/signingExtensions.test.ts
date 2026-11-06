@@ -21,6 +21,7 @@ import { mapFailureCode } from '../../src/core/errors/polkadexErrors.ts';
 import { t, type CopyKey } from '../../src/copy/en.ts';
 import { enableExtension, type PolkadexAccount } from '../../src/wallets/injected.ts';
 import { installPolkadotFixes, unsignableExtensions } from '../../src/chain/txExtensions.ts';
+import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
 import { LIBRARY_EXTENSIONS, submit, UNKNOWN_EXTENSION_CODE } from '../../src/chain/submit.ts';
 import type { SwapPlan } from '../../src/chain/swapTx.ts';
 import type { AnyPlan } from '../../src/chain/liquidityTx.ts';
@@ -269,5 +270,46 @@ describe('FR-W5: an extension the app does not know makes it refuse to sign', ()
     const fake = { identifier: { toString: () => 'CheckFutureThing' }, type: weightReclaim.type, implicit: weightReclaim.implicit };
     const proxied = new Proxy(r, { get: (o, k) => (k === 'metadata' ? { extrinsic: { transactionExtensions: [...list, fake] } } : Reflect.get(o, k, o)) });
     expect(unsignableExtensions(proxied, LIBRARY_EXTENSIONS)).toEqual(['CheckFutureThing']);
+  });
+});
+
+describe('FR-W5: a known extension whose shape changed is refused too (F2)', () => {
+  /** Spec 393's v16 metadata with one known extension's explicit or additional-signed type replaced. */
+  function drifted(name: string, change: { explicit?: 'u32' | 'unit'; implicit?: 'u32' | 'unit' }): TypeRegistry {
+    const json = new Metadata(registryOf(RAW.metadataAtVersion['16']!), RAW.metadataAtVersion['16'] as `0x${string}`).toJSON() as any;
+    const v = json.metadata.v16;
+    const id = (def: string) => v.lookup.types.find((x: any) => JSON.stringify(x.type.def) === def).id as number;
+    const ids = { u32: id('{"primitive":"U32"}'), unit: id('{"tuple":[]}') };
+    const ext = v.extrinsic.transactionExtensions.find((x: any) => x.identifier === name);
+    if (change.explicit) ext.type = ids[change.explicit];
+    if (change.implicit) ext.implicit = ids[change.implicit];
+    const r = new TypeRegistry();
+    r.setMetadata(new Metadata(r, json));
+    return r;
+  }
+  const check = (r: TypeRegistry) => unsignableExtensions(r, LIBRARY_EXTENSIONS, allExtensions as never);
+
+  test('the unchanged spec 393 metadata (v14 and v16) still passes the shape check', () => {
+    for (const hex of [RAW.metadata, RAW.metadataAtVersion['16']!]) expect(check(registryOf(hex))).toEqual([]);
+  });
+
+  test('a known extension that gains or loses a field is named', () => {
+    expect(check(drifted('CheckNonce', { implicit: 'u32' }))).toEqual(['CheckNonce']);
+    expect(check(drifted('CheckMetadataHash', { explicit: 'unit' }))).toEqual(['CheckMetadataHash']);
+    expect(check(drifted('CheckSpecVersion', { explicit: 'u32' }))).toEqual(['CheckSpecVersion']);
+    expect(check(drifted('WeightReclaim', { explicit: 'u32' }))).toEqual(['WeightReclaim']);
+    expect(check(drifted('CheckGenesis', { implicit: 'unit' }))).toEqual(['CheckGenesis']);
+  });
+
+  test('submit refuses before the wallet is asked when a known extension changed shape', async () => {
+    const signAndSend = vi.fn();
+    const events: TxEvent[] = [];
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await submit({ signAndSend }, { address: 'es1', signer: {} }, drifted('CheckNonce', { implicit: 'u32' }), { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e)).done;
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('CheckNonce'));
+    } finally { error.mockRestore(); }
+    expect(signAndSend).not.toHaveBeenCalled();
+    expect(events).toEqual([{ type: 'thrown', failure: { code: UNKNOWN_EXTENSION_CODE } }]);
   });
 });
