@@ -5,6 +5,7 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { Blake2b512 } from '../core/encoding/ss58.ts';
 import type { ChainSession } from '../chain/swapSession.ts';
+import { SessionLoadError } from '../chain/sessionLoadError.ts';
 import { browserStorage } from '../features/activity/store.ts';
 import { migrateLegacyKeys } from '../core/storage/migrateKeys.ts';
 import type { InjectedWindowLike } from '../wallets/injected.ts';
@@ -47,10 +48,17 @@ export function browserFactories(): AppServiceFactories {
       // useful with a client, so it loads beside it, not in the first load
       // (DECISIONS 137). Started together; one destructured import() each.
       const sessionModule = import('../chain/swapSession.ts');
+      sessionModule.catch(() => {}); // judged below, once the client is up; never an unhandled rejection
       const { connectPolkadex, browserDeps } = await import('../chain/client.ts');
       const client = await connectPolkadex(net as PolkadexNetworkConfig, browserDeps((l) => console.log(l)))
         .catch((error: unknown) => { console.error('[polkapool] connection startup failed', error); throw error; });
-      const { createChainSession, browserSessionDeps } = await sessionModule;
+      let loaded: Awaited<typeof sessionModule>;
+      try { loaded = await sessionModule; } catch (error) {
+        console.error('[polkapool] session chunk failed to load', error);
+        await client.close().catch(() => {}); // no socket left open behind a failed load
+        throw new SessionLoadError(error);
+      }
+      const { createChainSession, browserSessionDeps } = loaded;
       return createChainSession(client, browserSessionDeps());
     },
     async loadHash() {
