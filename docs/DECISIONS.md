@@ -1446,7 +1446,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     `chain/callChanged.ts` (re-exported from `swapSession.ts`), and
     `connect()` loads the session module beside `chain/client.ts`, started
     together, so the connecting, offline and quote states are reached the
-    same way. Entry chunk 527363 to 498290 bytes; first load (JS + CSS)
+    same way. If the session chunk fails once the client is up, `connect()`
+    closes that client (no open socket behind a failed load) and raises
+    `SessionLoadError`; the app does not redial on a backoff, since the
+    browser caches a failed import, and the Swap and Pool screens show the
+    same Try again and Reload page pair as every other lazy chunk. Entry chunk 527363 to 498290 bytes; first load (JS + CSS)
     557106 to 528029 bytes raw, 165771 to 155865 gzip (base 3c694e6). Budget
     re-set to measured + 10%: 580832 raw, 171452 gzip. A test on the real
     build (`test/guards/swapFirstLoad.test.ts`) fails if session, submit,

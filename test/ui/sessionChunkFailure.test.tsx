@@ -14,6 +14,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { browserFactories } from '../../src/ui/factories.ts';
 import { pageReload } from '../../src/ui/reload.tsx';
+import { SessionLoadError } from '../../src/chain/sessionLoadError.ts';
 import { flush } from '../helpers/fakeSession.ts';
 
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), chunk: vi.fn() }));
@@ -57,4 +58,20 @@ test('Try again on a failed session chunk dials again', async () => {
   await userEvent.setup().click(await screen.findByRole('button', { name: t('move.retryLoad') }));
   await act(async () => { await flush(); await flush(); });
   expect(mocks.connect.mock.calls.length).toBeGreaterThan(dials);
+});
+
+test('a client that cannot close after a failed session chunk does not hide the load failure', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const close = vi.fn().mockRejectedValue(new Error('already closed'));
+  mocks.connect.mockResolvedValue({ close });
+  mount('/');
+  await act(async () => { await flush(); await flush(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(await screen.findByText(t('conn.sessionLoadFailed'))).toBeTruthy();
+});
+
+test('the load error keeps the browser message, or says plainly when there is none', () => {
+  expect(new SessionLoadError(new Error('Failed to fetch')).message).toBe('Failed to fetch');
+  expect(new SessionLoadError('x').message).toBe('the chain session could not be loaded');
+  expect(new SessionLoadError('x').name).toBe('SessionLoadError');
 });

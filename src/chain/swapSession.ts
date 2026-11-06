@@ -87,7 +87,6 @@ export interface SessionDeps extends CrossCheckTimers {
   now(): number;
 }
 
-
 const readConst = (c: any): bigint | null => {
   try { return c === undefined || c === null ? null : BigInt(c.toString()); } catch { return null; }
 };
