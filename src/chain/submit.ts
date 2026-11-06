@@ -129,7 +129,7 @@ export function submit(
 
   // FR-W5: never sign over a layout the library would get wrong. Checked
   // before the wallet is asked, so nothing is signed and nothing is spent.
-  const unknown = unsignableExtensions(registry, LIBRARY_EXTENSIONS);
+  const unknown = unsignableExtensions(registry, LIBRARY_EXTENSIONS, allExtensions);
   if (unknown.length) {
     console.error(`[polkapool] not signing: the network's transaction extensions ${unknown.join(', ')} are unknown to this app`);
     emit({ type: 'thrown', failure: { code: UNKNOWN_EXTENSION_CODE } });

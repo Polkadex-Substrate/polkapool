@@ -1418,6 +1418,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     additional-signed type the library misreports), are refused the same way.
     The fake node now includes calls it does not apply without reading their
     arguments, so the bridge send and the batch can be checked there.
+    Amended after the second review: the bridge send and the sell batch map
+    the refusal to the same update copy as swap and pool (they showed the
+    generic failure before); a KNOWN extension whose shape drifted is refused
+    too, by comparing each metadata type's zero-sized-ness with the library's
+    table entry for both the explicit and the additional-signed part (the
+    additional-signed side is skipped on converted v14/v15 metadata; a
+    same-arity widening such as u32 to u64 is not caught); and the fee-in-USDT
+    assetId encoding (Some, WithId, u128) is pinned by a test. Surfacing the
+    refusal at connect time instead of at approve is not done.
     (rejected: refusing only by name, which would also block a harmless
     field-less extension; leaving it to the node, which would reject the
     transaction only after the wallet had asked the person to approve it.)

@@ -287,14 +287,34 @@ export function describeAssetFeeCheck(result: AssetFeeCheck & { specVersion?: nu
 // Metadata that cannot be read at all is refused under UNREADABLE_EXTENSIONS.
 export const UNREADABLE_EXTENSIONS = '(transaction extensions unreadable)';
 
-export function unsignableExtensions(registry: any, libraryKnown: readonly string[]): string[] {
+//
+// Shape drift (F2): a known, non-overridden extension whose metadata types are
+// zero-sized when the library's table has fields (or the other way round) is
+// refused too, by the same rule applied to the explicit part (`extrinsic`) and
+// the additional-signed part (`payload`). `shapes` is the library's table
+// (name to { extrinsic, payload }); without it only unknown names are checked.
+// The additional-signed side is skipped on converted v14/v15 metadata, where
+// every extension reports the same implicit type (see above). A widened type
+// of the same arity (u32 to u64) is not caught here.
+export type ExtensionShapes = Record<string, { extrinsic: object; payload: object } | undefined>;
+
+export function unsignableExtensions(registry: any, libraryKnown: readonly string[], shapes: ExtensionShapes = {}): string[] {
     try {
         const list = registry.metadata.extrinsic.transactionExtensions;
         const overridden = Object.keys(deriveExtensionOverrides(registry).overrides);
         const out: string[] = [];
+        const implicitIds = new Set<string>(list.map((e: any) => String(e.implicit)));
+        const converted = list.length > 1 && implicitIds.size === 1;
         // A missing list throws here (not iterable) and is refused below.
         for (const ext of list) {
             const name = String(ext.identifier);
+            const shape = shapes[name];
+            if (shape && !overridden.includes(name)) {
+                const explicitDrift = isZeroSized(registry, ext.type) !== (Object.keys(shape.extrinsic).length === 0);
+                const implicitDrift = !converted && isZeroSized(registry, ext.implicit) !== (Object.keys(shape.payload).length === 0);
+                if (explicitDrift || implicitDrift) out.push(name);
+                continue;
+            }
             if (libraryKnown.includes(name) || overridden.includes(name)) continue;
             if (!(isZeroSized(registry, ext.type) && isZeroSized(registry, ext.implicit))) out.push(name);
         }
