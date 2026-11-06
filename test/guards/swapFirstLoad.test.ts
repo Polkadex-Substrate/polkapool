@@ -139,3 +139,32 @@ describe('swap-first-load on the real build', () => {
     expect(r.out).toMatch(new RegExp(`FAIL swap-first-load: assets/${eth.replace('.', '\\.')} is in the Swap first load \\(index\\.html -> ${entry.replace('.', '\\.')} -> assets/${eth.replace('.', '\\.')}\\) and holds "eip6963:announceProvider"`));
   });
 });
+
+describe('the Swap first load holds no transaction-sending code (NFR-16, DECISIONS 137)', () => {
+  // The chain session, the submit path and the Polkadex bridge chain are only
+  // useful once @polkadot/api has loaded, so they load with it. Literals that
+  // only those modules (or the library) hold, as the guard above reads them.
+  const LATER: ReadonlyArray<readonly [string, string]> = [
+    ['pool minimum liquidity could not be read from the chain', 'src/chain/swapSession.ts'],
+    ['[polkapool] not signing', 'src/chain/submit.ts'],
+    [':child_storage:default:ISMPv2', 'src/bridge/polkadex.ts'],
+    ['CheckMetadataHash', '@polkadot/types signed-extension table'],
+    ['treating them as no-effect', '@polkadot/types registry'],
+  ];
+  test('none of it is in a first-load chunk of the real build, and each marker is in some later chunk', () => {
+    const root = mkdtempSync(join(tmpdir(), 'polkapool-sfllater-'));
+    made.push(root);
+    const b = spawnSync('node', [join(REPO, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'production', '--outDir', join(root, 'dist'), '--emptyOutDir'], { cwd: REPO, encoding: 'utf8', env: { ...process.env, NODE_ENV: 'production' } });
+    expect(b.status, b.stdout + b.stderr).toBe(0);
+    const r = guard(root);
+    expect(r.code).toBe(0);
+    const first = [...r.out.matchAll(/first load chunk: (assets\/\S+\.js)/g)].map((m) => m[1]!);
+    expect(first.length).toBeGreaterThan(0);
+    const all = readdirSync(join(root, 'dist/assets')).filter((f) => f.endsWith('.js')).map((f) => `assets/${f}`);
+    const text = (rel: string) => readFileSync(join(root, 'dist', rel), 'utf8');
+    for (const [marker, where] of LATER) {
+      expect(all.filter((f) => text(f).includes(marker)).length, `${marker} (${where}) is in no chunk: stale marker`).toBeGreaterThan(0);
+      expect(first.filter((f) => text(f).includes(marker)), `${marker} (${where}) is in the Swap first load`).toEqual([]);
+    }
+  }, 60_000);
+});
