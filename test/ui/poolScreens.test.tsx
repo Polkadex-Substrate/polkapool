@@ -6,7 +6,7 @@
 // percentage, the guard that keeps the pool from being emptied, and Activity.
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -161,7 +161,7 @@ describe('Pool screen', () => {
     await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
     const dialog = screen.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
     const d = within(dialog);
-    expect(document.activeElement?.id).toBe('pool-review-title');
+    await waitFor(() => expect(document.activeElement?.id).toBe('pool-review-title'));
     expect(d.getByText('55.804711 PDEX')).toBeTruthy();
     expect(d.getByText('9.999999 tUSDT')).toBeTruthy();
     expect(d.getByText(t('pool.shares', { shares: '23,622,779,938' }))).toBeTruthy();

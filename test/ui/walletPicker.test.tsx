@@ -5,7 +5,7 @@
 // the phone guidance (J7) when no Polkadex wallet is in the browser.
 
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -133,7 +133,7 @@ test('the accounts are a listbox: focus lands on the connected account when the 
   await user.click(screen.getByRole('button', { name: shortAddress(B) }));
   const list = screen.getByRole('listbox', { name: 'polkadot.js' });
   const [alice, bob] = within(list).getAllByRole('option');
-  expect(document.activeElement).toBe(bob); // the connected one, not the Close button
+  await waitFor(() => expect(document.activeElement).toBe(bob)); // the connected one, not the Close button
   expect(bob!.getAttribute('aria-selected')).toBe('true');
   expect(alice!.getAttribute('aria-selected')).toBe('false');
   expect([alice!.tabIndex, bob!.tabIndex]).toEqual([-1, 0]); // one tab stop
