@@ -19,6 +19,9 @@ import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
 import { buildPlanTx, type AnyPlan } from './liquidityTx.ts';
 import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
 import { createBridgeChain, type BridgeChain } from '../bridge/polkadex.ts';
+import { CallChangedError } from './callChanged.ts';
+
+export { CallChangedError };
 
 export interface Head { number: number; hash: string }
 
@@ -84,12 +87,6 @@ export interface SessionDeps extends CrossCheckTimers {
   now(): number;
 }
 
-export class CallChangedError extends Error {
-  constructor() {
-    super('the call to approve differs from the one reviewed');
-    this.name = 'CallChangedError';
-  }
-}
 
 const readConst = (c: any): bigint | null => {
   try { return c === undefined || c === null ? null : BigInt(c.toString()); } catch { return null; }
