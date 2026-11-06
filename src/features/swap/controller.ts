@@ -31,7 +31,8 @@ import { readFeePaid, readSwapExecuted } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
 import type { ConnState } from '../../chain/client.ts';
 import type { Quote, QuoteRequest } from '../../chain/quotes.ts';
-import { CallChangedError, type CallDescription, type ChainSession, type Head } from '../../chain/swapSession.ts';
+import { CallChangedError } from '../../chain/callChanged.ts';
+import type { CallDescription, ChainSession, Head } from '../../chain/swapSession.ts';
 import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
 import type { ActivityStore } from '../activity/store.ts';
 
