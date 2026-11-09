@@ -75,3 +75,48 @@ describe('issuer block list before any approval (FR-B10)', () => {
     f.c.confirmRecipient(true); await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.recipientListed'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
 });
+
+
+describe('Polkadex signing readiness before cross-network approvals (M16)', () => {
+  const signing = { ok: false as const, reason: 'runtime.approvalsUnavailable' };
+  test.each(['out', 'buy', 'sell'] as const)('%s refuses before review or any wallet approval', async (kind) => {
+    const f = moveSetup({ sell: kind === 'sell', capabilities: { signing } });
+    if (kind === 'out') f.c.setForm({ direction: 'out' });
+    if (kind === 'buy') f.c.setWorkspace({ route: 'buy' });
+    await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'runtime.approvalsUnavailable' });
+    expect(f.chain.route).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled(); expect(f.evm.send).not.toHaveBeenCalled();
+    f.c.stop();
+  });
+  test('a standalone incoming move remains available because it only signs on Ethereum', async () => {
+    const f = moveSetup({ capabilities: { signing } }); await f.c.connect(f.provider);
+    await f.c.review(); expect(f.c.getSnapshot().review).not.toBeNull();
+    f.c.stop();
+  });
+  test('a runtime change during an outbound review prevents send and lets a later supported runtime recover', async () => {
+    const caps = { signing: { ok: true } } as Partial<import('../../src/chain/capabilities.ts').Capabilities>;
+    const f = moveSetup({ capabilities: caps }); f.c.setForm({ direction: 'out' });
+    await f.c.review(); expect(f.c.getSnapshot().review).not.toBeNull();
+    caps.signing = signing; f.f.upgrade();
+    await f.c.confirm(); await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'runtime.approvalsUnavailable' });
+    expect(f.chain.send).not.toHaveBeenCalled();
+    caps.signing = { ok: true }; f.f.upgrade(395); await f.c.review();
+    expect(f.c.getSnapshot().review).not.toBeNull(); f.c.stop();
+  });
+});
+
+
+test('an upgrade during an outgoing route read ignores the late review and explains the pending check', async () => {
+  const caps = { signing: { ok: true } } as Partial<import('../../src/chain/capabilities.ts').Capabilities>;
+  const f = moveSetup({ capabilities: caps }); f.c.setForm({ direction: 'out' });
+  let release!: (r: typeof f.route) => void;
+  vi.mocked(f.chain.route).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  const pending = f.c.review();
+  await vi.waitFor(() => expect(f.chain.route).toHaveBeenCalledOnce());
+  caps.signing = { ok: false, reason: 'runtime.checking' }; f.f.upgrade();
+  release(f.route); await pending;
+  expect(f.c.getSnapshot().review).toBeNull();
+  await f.c.review(); expect(f.c.getSnapshot().error).toBe('runtime.checking');
+  expect(f.chain.send).not.toHaveBeenCalled(); expect(f.evm.send).not.toHaveBeenCalled(); f.c.stop();
+});

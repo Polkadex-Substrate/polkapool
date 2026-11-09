@@ -33,6 +33,7 @@ export function SwapPage() {
   const mode: SwapMode = capable ? chosen : 'local';
   const describedBy = upgrade ? noteId : undefined;
   // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
+  const signingReady = svc?.capabilities?.signing.ok === true;
   const buyOpen = !!svc?.moveGate.allowsRoute('in'), sellOpen = !!svc?.moveGate.allowsRoute('out');
   // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
   const loadMove = svc?.loadMove;
@@ -47,8 +48,8 @@ export function SwapPage() {
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
       {svc?.net.bridge && <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
         {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       </div>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}

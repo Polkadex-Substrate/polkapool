@@ -14,7 +14,7 @@ const FEE_BUF = 23_289_600_000n; // x 1.2, rounded up
 
 function ctx(o: Partial<PreflightContext> = {}): PreflightContext {
   return {
-    configOk: true, approvalsAllowed: true, swapCapability: true, connection: 'connected', statusAllows: true, pool: 'ok',
+    configOk: true, approvalsAllowed: true, signingIssue: null, swapCapability: true, connection: 'connected', statusAllows: true, pool: 'ok',
     reserves: { in: R_PDEX, out: R_USDT }, kind: 'exactIn', from: 'PDEX', to: 'USDT', typedDecimals: 12,
     amount: { ok: true, value: 100n * P }, protection: { bps: 50, valid: true },
     quote: { amountIn: 100n * P, amountOut: 17_100_388n }, quoteFresh: true, account: 'esX', recipientValid: true,

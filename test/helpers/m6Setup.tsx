@@ -22,7 +22,7 @@ export async function setupM6(net: Readonly<PolkadexNetworkConfig> = TESTNET, ex
   const wallet = new WalletController({ win: { injectedWeb3: { k: { enable: async () => ({ signer: {}, accounts: { get: async () => [{ address: M6_ACCOUNT }] } }) } } }, storage, hash, genesisHash: net.genesisHash, ...timers });
   swap.start(); pool.start(); f.emitHead(10); swap.setAccount({ address: M6_ACCOUNT, signer: {} }); pool.setAccount({ address: M6_ACCOUNT, signer: {} }); await wallet.connect('k');
   await flush(); swap.setText('10'); timers.runAll(); await flush();
-  const svc: services.AppServicesValue = { net, swap, pool, wallet, hash, session: f.session, conn: 'connected', activity, configOk: true, appCommit: 'abc', connectionError: null, sessionLoadFailed: false, retryConnection: () => {}, move: null, loadMove: () => {}, moveLoadFailed: false, moveGate: { allows: () => true, allowsRoute: () => true }, statusAllows: () => true,
+  const svc: services.AppServicesValue = { net, swap, pool, wallet, hash, session: f.session, conn: 'connected', capabilities: null, activity, configOk: true, appCommit: 'abc', connectionError: null, sessionLoadFailed: false, retryConnection: () => {}, move: null, loadMove: () => {}, moveLoadFailed: false, moveGate: { allows: () => true, allowsRoute: () => true }, statusAllows: () => true,
     factories: { ...timers, now: () => 1000, connect: async () => f.session, loadHash: async () => hash, win: null, storage, random: () => 0.5, randomId: () => 'abcd1234' }, approvalsAllowed: true, ...extra };
   vi.spyOn(services, 'useAppServices').mockReturnValue(svc);
   m6Stops.push(() => { swap.stop(); pool.stop(); wallet.stop(); });

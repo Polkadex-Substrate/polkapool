@@ -19,7 +19,7 @@ function nativeLike<A extends unknown[], R>(name: string, impl: (...a: A) => R):
 
 interface FakeApi extends ApiLike {
   url: string;
-  fire(event: 'disconnected'): void;
+  fire(event: 'disconnected' | 'decorated'): void;
   upgrade(spec: number, sections?: { tx?: string[] }): void;
   disconnected: boolean;
 }
@@ -32,7 +32,7 @@ function fakeApi(url: string, o: { genesis?: string; spec?: number; tx?: string[
     disconnected: false,
     genesisHash: { toHex: () => o.genesis ?? GENESIS },
     runtimeVersion: { specVersion: { toString: () => String(o.spec ?? 393) } },
-    registry: { signedExtensions: [] },
+    registry: { signedExtensions: [], metadata: { extrinsic: { transactionExtensions: [] } } },
     tx: Object.fromEntries((o.tx ?? ['assetConversion', 'utility', 'hyperFungibleToken']).map((k) => [k, {}])),
     query: { assets: {}, poolAssets: {}, ismp: {} },
     call: { assetConversionApi: {} },
@@ -313,7 +313,7 @@ describe('capabilities (FR-G3)', () => {
     runtimeApis: new Set(o.apis ?? ['assetConversionApi']),
   });
   test('all present on 393', () => {
-    expect(computeCapabilities(surface(), TESTNET, 'ok')).toEqual({ specVersion: 393, swap: { ok: true }, pool: { ok: true }, hftSend: { ok: true }, batchAll: { ok: true }, assetFeeExtension: 'ok' });
+    expect(computeCapabilities(surface(), TESTNET, 'ok')).toEqual({ specVersion: 393, signing: { ok: true }, swap: { ok: true }, pool: { ok: true }, hftSend: { ok: true }, batchAll: { ok: true }, assetFeeExtension: 'ok' });
   });
   test('each missing piece disables only its feature', () => {
     expect(computeCapabilities(surface({ spec: 392 }), TESTNET, 'ok').swap).toEqual({ ok: false, reason: 'cap.runtimeTooOld' });
@@ -379,4 +379,88 @@ describe('startup metadata bound (live requests keep the library timeout)', () =
     const { boundStartupMetadata } = await import('../../src/chain/client.ts');
     expect(() => boundStartupMetadata({}, 10)()).not.toThrow();
   });
+});
+
+
+describe('runtime signing readiness before any wallet request (M16)', () => {
+  const registry = (name: string, explicit: number, implicit: number) => ({
+    signedExtensions: [name],
+    metadata: { extrinsic: { transactionExtensions: [{ identifier: name, type: explicit, implicit }] } },
+    lookup: { getSiType: (id: number) => ({ def: id === 0 ? { isTuple: true, asTuple: [] } : { isPrimitive: true } }) },
+  });
+  test.each([
+    ['unknown explicit field', registry('NewApproval', 1, 0)],
+    ['unknown signed field', registry('NewApproval', 0, 1)],
+    ['known extension shape changed', registry('CheckNonce', 0, 0)],
+    ['unreadable metadata', {}],
+  ])('%s keeps reads connected but refuses approvals', async (_name, r) => {
+    const api = fakeApi('wss://a'); api.registry = r;
+    const w = world({}, { createApi: async () => api });
+    const client = await connectPolkadex(net(['wss://a']), w.deps);
+    expect(client.state()).toBe('connected');
+    expect(client.capabilities()).toMatchObject({ signing: { ok: false, reason: 'runtime.approvalsUnavailable' }, swap: { ok: true } });
+    expect(api.disconnected).toBe(false);
+    await client.close();
+  });
+  test('harmless zero-sized extensions are supported, then an upgrade blocks and a later upgrade recovers', async () => {
+    const api = fakeApi('wss://a'); api.registry = registry('NewApproval', 0, 0);
+    const w = world({}, { createApi: async () => api });
+    const client = await connectPolkadex(net(['wss://a']), w.deps);
+    expect(client.capabilities()).toMatchObject({ signing: { ok: true } });
+    const seen = vi.fn(); client.onRuntimeChange(seen);
+    api.registry = registry('NewApproval', 1, 0); api.upgrade(394);
+    expect(seen).toHaveBeenLastCalledWith(394, expect.objectContaining({ signing: { ok: false, reason: 'runtime.approvalsUnavailable' } }));
+    api.registry = registry('NewApproval', 0, 0); api.upgrade(395);
+    expect(seen).toHaveBeenLastCalledWith(395, expect.objectContaining({ signing: { ok: true } }));
+    await client.close();
+  });
+  test('reconnecting recomputes readiness even at the same spec version', async () => {
+    const api = fakeApi('wss://a'); api.registry = {};
+    const w = world({}, { createApi: async () => api });
+    const client = await connectPolkadex(net(['wss://a']), w.deps);
+    const next = fakeApi('wss://a'); next.registry = registry('NewApproval', 0, 0);
+    w.deps.createApi = async () => next;
+    api.fire('disconnected'); await w.runTimers();
+    expect(client.capabilities()).toMatchObject({ signing: { ok: true } });
+    await client.close();
+  });
+});
+
+
+test('runtime metadata loading pauses approvals, ignores late events, and resumes only after decoration', async () => {
+  const api = fakeApi('wss://a');
+  let version!: (v: { specVersion: { toString(): string } }) => void;
+  api.rpc.state.subscribeRuntimeVersion = async (cb) => { version = cb; return () => {}; };
+  const w = world({}, { createApi: async () => api });
+  const client = await connectPolkadex(net(['wss://a']), w.deps);
+  const changes = vi.fn(); client.onRuntimeChange(changes);
+  version({ specVersion: { toString: () => '394' } });
+  expect(client.capabilities()).toMatchObject({ specVersion: 394, signing: { ok: false, reason: 'runtime.checking' } });
+  api.fire('decorated'); // still the old metadata, cannot reopen approvals
+  expect(client.capabilities()).toMatchObject({ signing: { ok: false } });
+  api.runtimeVersion = { specVersion: { toString: () => '394' } }; api.fire('decorated');
+  expect(client.capabilities()).toMatchObject({ specVersion: 394, signing: { ok: true } });
+  expect(changes).toHaveBeenCalledTimes(2);
+  api.fire('decorated'); version({ specVersion: { toString: () => '394' } });
+  expect(changes).toHaveBeenCalledTimes(2);
+  await client.close();
+  api.runtimeVersion = { specVersion: { toString: () => '395' } }; api.fire('decorated'); version(api.runtimeVersion);
+  expect(changes).toHaveBeenCalledTimes(2);
+});
+
+test('metadata installed before its runtime notification is checked once and an old connection cannot overwrite it', async () => {
+  const api = fakeApi('wss://a');
+  let oldVersion!: (v: { specVersion: { toString(): string } }) => void;
+  api.rpc.state.subscribeRuntimeVersion = async (cb) => { oldVersion = cb; return () => {}; };
+  const w = world({}, { createApi: async () => api });
+  const client = await connectPolkadex(net(['wss://a']), w.deps);
+  const changes = vi.fn(); client.onRuntimeChange(changes);
+  api.runtimeVersion = { specVersion: { toString: () => '394' } }; api.fire('decorated');
+  expect(changes).toHaveBeenCalledOnce();
+  oldVersion(api.runtimeVersion); expect(changes).toHaveBeenCalledOnce();
+  const next = fakeApi('wss://a', { spec: 394 }); w.deps.createApi = async () => next;
+  api.fire('disconnected'); await w.runTimers();
+  api.runtimeVersion = { specVersion: { toString: () => '395' } }; api.fire('decorated'); oldVersion(api.runtimeVersion);
+  expect(client.capabilities().specVersion).toBe(394); expect(changes).toHaveBeenCalledOnce();
+  await client.close();
 });

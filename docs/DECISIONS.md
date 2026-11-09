@@ -1480,3 +1480,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     still uses react-router, and measurements do not establish a mobile LCP
     or INP result. Test-first evidence, browser acceptance steps and execution
     limits are recorded in `docs/TESTING-M15.md`.
+
+139. **Signing readiness is checked on connect and every runtime change
+    (M16, FR-W5).** The same metadata extension check used immediately before
+    signing now supplies a separate capability; balances, prices and tracking
+    remain connected when approvals are unsupported. A notice below the header
+    explains the app update and offers Reload page. Swap, pool deposit and
+    withdrawal preflight, outgoing moves and guided Buy/Sell routes stop before
+    review. A standalone incoming move still signs only on Ethereum. Runtime
+    changes preserve controllers, accounts, amounts and submitted activity.
+    This closes the connect-time gap recorded in 136 without replacing the
+    final submission check. Review found that the SDK loads new metadata
+    asynchronously after a version notification. Approvals now pause during
+    that interval with separate checking copy; the SDK's decorated event
+    authorizes rechecking only after the announced version is installed.
+    Old clients and closed clients cannot overwrite current readiness. A
+    test with the real SDK and recorded metadata exercises supported, loading,
+    unsupported and recovered states. See `docs/TESTING-M16.md` for TDD evidence
+    and remaining validation limits. The existing shape checker does not prove
+    every possible encoding change, including a same-arity type widening.

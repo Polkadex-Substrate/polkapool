@@ -60,7 +60,7 @@ export function fakeSession(o: FakeOptions = {}) {
     endpoint: () => 'wss://polkadex-testnet.polkadex.ee',
     state: () => state,
     onState: (cb) => { stateCbs.add(cb); return () => { stateCbs.delete(cb); }; },
-    capabilities: () => ({ specVersion: 393, swap: { ok: true }, pool: { ok: true }, hftSend: { ok: false, reason: 'cap.moveMissing' }, batchAll: { ok: true }, assetFeeExtension: 'ok' }),
+    capabilities: () => ({ specVersion: 393, signing: { ok: true }, swap: { ok: true }, pool: { ok: true }, hftSend: { ok: false, reason: 'cap.moveMissing' }, batchAll: { ok: true }, assetFeeExtension: 'ok' }),
     onRuntimeChange: (cb) => { runtimeCbs.add(cb); return () => { runtimeCbs.delete(cb); }; },
     subscribeHeads: (cb) => { heads.add(cb); return () => { heads.delete(cb); }; },
     selfCheck: async () => selfCheckProblems,

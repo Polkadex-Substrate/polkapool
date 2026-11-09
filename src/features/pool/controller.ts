@@ -653,10 +653,12 @@ export class PoolController {
     const fee = this.currentFee();
     const integrity = this.integrityFor(state, read?.head ?? null);
     const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
+    const signing = this.d.session.capabilities().signing;
     const caps = this.d.session.capabilities();
     const base: PoolContext = {
       configOk: this.d.configOk && selfOk,
       approvalsAllowed: this.d.approvalsAllowed,
+      signingIssue: signing.ok ? null : signing.reason,
       poolCapability: caps.pool.ok && net.features.pool && net.pool.lpTokenId !== null,
       connection: this.conn,
       pool, state, fresh,

@@ -773,3 +773,29 @@ describe('missing state refuses the action instead of trusting an assertion', ()
     expect(s.ctl.getSnapshot().notice).toBe('action.refused');
   });
 });
+
+
+test('unsupported signing closes review, blocks another review, and recovers without losing the amount', async () => {
+  s = await ready();
+  s.ctl.openReview(); expect(s.ctl.getSnapshot().review).not.toBeNull();
+  const caps = s.f.session.capabilities();
+  s.f.session.capabilities = () => ({ ...caps, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } });
+  s.f.upgrade(); await flush();
+  expect(s.ctl.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.approvalsUnavailable');
+  s.ctl.openReview(); await s.ctl.confirm();
+  expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.f.sent).toHaveLength(0);
+  s.f.session.capabilities = () => caps; s.f.upgrade(395); await flush();
+  expect(s.ctl.getSnapshot().form.text).not.toBe('');
+  s.ctl.openReview(); expect(s.ctl.getSnapshot().review).not.toBeNull();
+});
+
+
+test('an upgrade while the confirmation quote is loading cancels that approval', async () => {
+  s = await ready(); s.ctl.openReview();
+  const release = s.f.holdQuotes(), pending = s.ctl.confirm();
+  const caps = s.f.session.capabilities();
+  s.f.session.capabilities = () => ({ ...caps, signing: { ok: false, reason: 'runtime.checking' } });
+  s.f.upgrade(); release(); await pending;
+  expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull();
+  expect(s.ctl.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.checking');
+});

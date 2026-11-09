@@ -27,6 +27,7 @@ const sockets: MemorySocket[] = [];
 let metadataDelayMs = 0;
 let metadataRequested = () => {};
 let stallVersionedMetadata = false;
+let upgradedMetadata: ((deliver: (value: unknown) => void) => void) | null = null;
 const requests: string[] = [];
 
 class MemorySocket {
@@ -48,7 +49,9 @@ class MemorySocket {
       case 'system_chain': result = 'Polkadex Testnet'; break;
       case 'system_properties': result = { ss58Format: 88, tokenDecimals: 12, tokenSymbol: 'PDEX' }; break;
       case 'rpc_methods': result = { methods }; break;
-      case 'state_getMetadata': result = fixture.metadata; break;
+      case 'state_getMetadata':
+        if (upgradedMetadata) { upgradedMetadata((value) => deliver({ id, result: value })); return; }
+        result = fixture.metadata; break;
       case 'state_call': {
         if (params[0] === 'Metadata_metadata_versions') result = '0x0410000000';
         else if (params[0] === 'Metadata_metadata_at_version') {
@@ -96,6 +99,7 @@ test('the real connection initializes against the recorded testnet metadata', as
     expect(client.capabilities().specVersion).toBe(393);
     expect(client.capabilities().assetFeeExtension).toBe('ok');
     expect(client.capabilities().swap.ok).toBe(true);
+    expect(client.capabilities().signing.ok).toBe(true);
   } finally { await client.close(); }
   expect(sockets.every((socket) => socket.readyState === 3)).toBe(true);
 });
@@ -192,4 +196,31 @@ test('a submit that takes longer than ten seconds is not reported as rejected, a
     await outcome.close();
     vi.useRealTimers();
   }
+});
+
+
+test('real SDK pauses at the version announcement and rechecks after new metadata is installed', async () => {
+  const { Metadata, TypeRegistry } = await import('@polkadot/types');
+  const registry = new TypeRegistry();
+  const json = new Metadata(registry, fixture.metadataAtVersion['16'] as `0x${string}`).toJSON() as any;
+  json.metadata.v16.extrinsic.transactionExtensions.find((e: any) => e.identifier === 'CheckNonce').identifier = 'CheckFutureNonce';
+  const unsupported = new Metadata(registry, json).toHex();
+  const { connectPolkadex, browserDeps } = await import('../../src/chain/client.ts');
+  const client = await connectPolkadex(TESTNET, browserDeps());
+  const socket = sockets.at(-1)!;
+  const notify = (specVersion: number) => socket.onmessage!({ data: JSON.stringify({ jsonrpc: '2.0', method: 'state_runtimeVersion', params: { subscription: 'runtime', result: { ...runtime, specVersion } } }) });
+  let answer!: (value: unknown) => void;
+  try {
+    expect(client.capabilities().signing.ok).toBe(true);
+    upgradedMetadata = (deliver) => { answer = deliver; };
+    notify(394);
+    await vi.waitFor(() => expect(client.capabilities()).toMatchObject({ signing: { ok: false, reason: 'runtime.checking' } }));
+    answer(unsupported);
+    await vi.waitFor(() => expect(client.capabilities()).toMatchObject({ specVersion: 394, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } }));
+    notify(395);
+    await vi.waitFor(() => expect(client.capabilities()).toMatchObject({ signing: { ok: false, reason: 'runtime.checking' } }));
+    answer(fixture.metadataAtVersion['16']);
+    await vi.waitFor(() => expect(client.capabilities()).toMatchObject({ specVersion: 395, signing: { ok: true } }));
+    expect(client.state()).toBe('connected');
+  } finally { upgradedMetadata = null; await client.close(); }
 });

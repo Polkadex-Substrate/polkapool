@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { Blake2b512 } from '../core/encoding/ss58.ts';
+import type { Capabilities } from '../chain/capabilities.ts';
 import type { ConnState } from '../chain/client.ts';
 import type { ChainSession } from '../chain/swapSession.ts';
 import { SessionLoadError } from '../chain/sessionLoadError.ts';
@@ -34,6 +35,7 @@ export interface AppServicesValue {
   approvalsAllowed: boolean;
   appCommit: string;
   conn: ConnState;
+  capabilities: Capabilities | null;
   /** The last failed connection: plain copy key plus the technical detail. */
   connectionError: ConnectionErrorView | null;
   session: ChainSession | null;
@@ -91,6 +93,7 @@ export function AppServicesProvider(props: {
   const statusState = useSyncExternalStore(status.subscribe, status.getSnapshot, status.getSnapshot);
   useEffect(() => { status.start(); return () => status.stop(); }, [status]);
   const [session, setSession] = useState<ChainSession | null>(null);
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [connectionError, setConnectionError] = useState<ConnectionErrorView | null>(null);
   const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
@@ -106,6 +109,7 @@ export function AppServicesProvider(props: {
     let cancelled = false;
     let live: ChainSession | null = null;
     let offState: (() => void) | null = null;
+    let offRuntime: (() => void) | null = null;
     let attempt = 0;
     let retry: unknown = null;
     const tryOnce = (): void => {
@@ -116,7 +120,10 @@ export function AppServicesProvider(props: {
         live = s;
         setConnectionError(null);
         setSessionLoadFailed(false);
-        offState = s.onState((c) => setConn(c));
+        const refresh = () => setCapabilities(s.capabilities());
+        offState = s.onState((c) => { setConn(c); refresh(); });
+        offRuntime = s.onRuntimeChange(refresh);
+        refresh();
         setConn(s.state());
         setSession(s);
       }, (e: unknown) => {
@@ -143,6 +150,7 @@ export function AppServicesProvider(props: {
       cancelled = true;
       if (retry !== null) factories.clearTimeout(retry);
       if (offState) offState();
+      if (offRuntime) offRuntime();
       if (live) void live.close().catch(() => {});
     };
   }, [net, configOk, factories, dial]);
@@ -251,8 +259,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
+    net, configOk, approvalsAllowed, appCommit, conn, capabilities, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, capabilities, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

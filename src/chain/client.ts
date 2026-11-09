@@ -8,10 +8,11 @@
 // unbound. `deps.setTimeout(...)` would run with this = deps and throw
 // "Illegal invocation" in browsers, so they are destructured first.
 
+import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { backoffMs, endpointOrder } from './failover.ts';
 import { computeCapabilities, surfaceOf, type Capabilities } from './capabilities.ts';
-import { checkAssetFeeExtension, installPolkadotFixes } from './txExtensions.ts';
+import { checkAssetFeeExtension, installPolkadotFixes, unsignableExtensions } from './txExtensions.ts';
 
 export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'wrong-network' | 'offline';
 
@@ -24,7 +25,7 @@ export interface ApiLike {
   query: object;
   call: object;
   rpc: { state: { subscribeRuntimeVersion(cb: (v: { specVersion: { toString(): string } }) => void): Promise<() => void> } };
-  on(event: 'disconnected' | 'error', cb: () => void): unknown;
+  on(event: 'disconnected' | 'error' | 'decorated', cb: () => void): unknown;
   disconnect(): Promise<void>;
 }
 
@@ -150,7 +151,7 @@ export async function connectOnce(
 
 function capsFor(api: ApiLike, net: PolkadexNetworkConfig): Capabilities {
   const fee = checkAssetFeeExtension(api.registry);
-  return computeCapabilities(surfaceOf(api), net, fee.status);
+  return computeCapabilities(surfaceOf(api), net, fee.status, unsignableExtensions(api.registry, Object.keys(allExtensions), allExtensions));
 }
 
 export async function connectPolkadex(
@@ -174,15 +175,20 @@ export async function connectPolkadex(
   let url = first.url;
   let caps = capsFor(api, net);
   let lastSpec = caps.specVersion;
+  let pendingSpec: number | null = null;
 
   const watchRuntime = async (): Promise<void> => {
-    unsubRuntime = await api.rpc.state.subscribeRuntimeVersion((v) => {
+    const current = api;
+    unsubRuntime = await current.rpc.state.subscribeRuntimeVersion((v) => {
+      if (current !== api || closed) return;
       const spec = Number(v.specVersion.toString());
       if (spec === lastSpec) return;
       lastSpec = spec;
-      // The api swaps metadata in place on an upgrade; capsFor re-runs the
-      // asset-fee self-check on the new runtime (explorer assetFeeCheckIsStale).
-      caps = capsFor(api, net);
+      // The version notification can precede the async metadata download.
+      // Pause approvals until the SDK has installed that version's registry.
+      pendingSpec = Number(current.runtimeVersion.specVersion.toString()) === spec ? null : spec;
+      caps = pendingSpec === null ? capsFor(current, net)
+        : { ...caps, specVersion: spec, signing: { ok: false, reason: 'runtime.checking' } };
       for (const cb of runtimeListeners) cb(spec, caps);
     });
   };
@@ -204,6 +210,7 @@ export async function connectPolkadex(
           api = r.api;
           url = r.url;
           attempt = 0;
+          pendingSpec = null;
           caps = capsFor(api, net);
           const changed = caps.specVersion !== lastSpec;
           lastSpec = caps.specVersion;
@@ -227,6 +234,15 @@ export async function connectPolkadex(
 
   const wire = (): void => {
     const current = api;
+    current.on('decorated', () => {
+      if (current !== api || closed) return;
+      const spec = Number(current.runtimeVersion.specVersion.toString());
+      if (pendingSpec !== null ? spec !== pendingSpec : spec === lastSpec) return;
+      pendingSpec = null;
+      lastSpec = spec;
+      caps = capsFor(current, net);
+      for (const cb of runtimeListeners) cb(spec, caps);
+    });
     current.on('disconnected', () => {
       if (current !== api || closed) return;
       if (unsubRuntime) { try { unsubRuntime(); } catch { /* ignore */ } unsubRuntime = null; }
