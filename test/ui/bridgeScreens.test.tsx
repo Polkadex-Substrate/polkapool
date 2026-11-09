@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { appRoutes } from '../../src/App.tsx';
-import { TESTNET } from '../../src/config/networks.ts';
+import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
@@ -55,7 +55,7 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.click(screen.getByRole('button', { name: t('move.recover') }));
   expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });
-function mount(storage = memoryStorage(), capable = true) {
+function mount(storage = memoryStorage(), capable = true, net: Readonly<PolkadexNetworkConfig> = TESTNET) {
   const f = fakeSession(), timers = manualTimers();
   const localSwap = vi.fn<(...args: unknown[]) => Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>>(async () => ({ state: 'pending' }));
   const chain: BridgeChain = {
@@ -75,7 +75,7 @@ function mount(storage = memoryStorage(), capable = true) {
   };
   let svc!: AppServicesValue;
   function Capture() { svc = useAppServices()!; return null; }
-  const routes = appRoutes({ net: TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
+  const routes = appRoutes({ net, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
     factories: { connect: async () => ({ ...f.session, bridge: chain }), loadHash: async () => hash, win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234' } });
   const index = routes[0]!.children![0]!; index.element = <><Capture />{index.element}</>;
   const router = createMemoryRouter(routes, { initialEntries: ['/'] });
@@ -137,6 +137,15 @@ test('Ethereum approval shows its separate permission and allowance reset, and c
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(screen.queryByRole('dialog')).toBeNull(); expect(m.send).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: t('move.local') })); expect(screen.getByLabelText(/You pay/)).toBeTruthy();
 });
+test('a network with a delivery window states it in the review, with the expiry and refund notes', async () => {
+  const m = mount(memoryStorage(), true, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } }), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
+  expect(within(dialog).getByText(t('move.reviewNote'))).toBeTruthy();
+});
 test('move in requires an explicit review, waits for destination delivery, then prefills a separately reviewed swap', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
@@ -144,7 +153,9 @@ test('move in requires an explicit review, waits for destination delivery, then 
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
   expect(within(dialog).getByText('1.1 tUSDT')).toBeTruthy();
-  expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
+  // Testnet sends with timeout 0: no deadline, nothing about an expired refund.
+  expect(within(dialog).getByText(t('move.expiryNone'))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNoteNone'))).toBeTruthy();
+  expect(within(dialog).getByText(t('move.reviewNoteNoDeadline'))).toBeTruthy(); expect(dialog.textContent).not.toMatch(/expire[sd]? move|hours/);
   await waitFor(() => expect(document.activeElement?.id).toBe('move-review-title'));
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledTimes(1);

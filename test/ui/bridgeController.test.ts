@@ -417,9 +417,9 @@ describe('move capability', () => {
     await expect(f.c.checkRoute('USDT')).rejects.toThrow('move.upgradeRequired');
     expect(f.chain.route).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled();
   });
-  test('a move review states the 24 hour delivery window that goes into the call', async () => {
+  test('a move review states the delivery window that goes into the call (testnet: none, 0)', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
-    expect(f.c.getSnapshot().review?.timeoutSeconds).toBe(86400); expect(SEPOLIA.timeoutSeconds).toBe(86400);
+    expect(f.c.getSnapshot().review?.timeoutSeconds).toBe(0); expect(SEPOLIA.timeoutSeconds).toBe(0);
   });
 });
 describe('Ethereum wallet changes (M4)', () => {

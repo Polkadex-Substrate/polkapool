@@ -117,7 +117,8 @@ test('a delivery past its window says it expired, links to recovery help, and st
   const record: any = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
   const snap = { account: owner, record, history: [record] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
-  const service = { ...svc, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
+  // A network with a 24 hour window (testnet has none, see noDeadline.test.tsx).
+  const service = { ...svc, net: { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } }, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
   const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={service} c={c} /> }, { path: '/help', element: <p>help page</p> }]);
   const view = render(<RouterProvider router={router} />);
   expect(screen.getByText(t('move.expired', { hours: '24' }))).toBeTruthy(); expect(screen.queryByText(t('move.delayed'))).toBeNull();
