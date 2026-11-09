@@ -1501,7 +1501,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     bridge configuration yet, so nothing was changed there: its window is a
     decision still to make (0 has no refund path; a window makes stuck
     transfers recoverable but needs the manual recovery in
-    `docs/TESTING-BRIDGE.md` to be proved first).
+    `docs/TESTING-BRIDGE.md` to be proved first). Records do not keep the
+    timeout they were sent with and are judged by the current setting; no
+    testnet move could be sent with the old 24 hour window, because the
+    capability gate was closed on 393.
 140. **Network values only in `src/config`, enforced by a guard (C).**
     Mainnet will have different asset ids and contract addresses, so a value
     written anywhere else would silently carry testnet's into a mainnet
@@ -1538,3 +1541,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     enabled for real until the CEO's run says READY; `sellAsOneApproval`
     stays off (104) until the 394 fixture replaces the hand-written
     `TokenSent` one.
+142. **Chain swap fixes still to come (E).** The chain team expects later
+    fixes to change very large swap amounts and pool creation a little. The
+    app is not changed for them: its existing limits stay as they are, namely
+    the price protection cap (5%), the price change warning and refusal, the
+    single-source swap cap, the move advisory caps (10,000 tUSDT each way on
+    testnet) and the refusal to offer the first deposit into an empty pool
+    ("The first deposit sets the price, so this app does not offer it"). The
+    swap reference tests (DECISIONS 1) are to be rerun against the testnet after
+    those fixes land, before any limit is raised.

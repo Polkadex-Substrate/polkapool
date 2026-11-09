@@ -60,7 +60,9 @@ Chain team notes for 394 (2026-11-08): tUSDT is asset `777001` with 6
 decimals. The runtime does not yet check the Ethereum address length, so the
 app refuses any recipient that is not exactly 20 bytes (0x and 40 hex
 characters) before a review, and again at the call it encodes. Sends use
-timeout 0 (no deadline, see below). A tUSDT faucet is coming.
+timeout 0 (no deadline, see below). Some chain swap fixes come later, so very
+large amounts and pool creation may change a little; the app's limits stay as
+they are (DECISIONS 142). A tUSDT faucet is coming.
 
 ## Deployment requirements
 
