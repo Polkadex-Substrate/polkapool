@@ -1427,6 +1427,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     same-arity widening such as u32 to u64 is not caught); and the fee-in-USDT
     assetId encoding (Some, WithId, u128) is pinned by a test. Surfacing the
     refusal at connect time instead of at approve is not done.
+    Also amended: the `tracked-paths` guard (index holds no path named
+    node_modules and no symlink out of the repository) after a worktree
+    committed a node_modules symlink that the directory-only ignore line
+    `node_modules/` did not match; the line is now `node_modules`.
     (rejected: refusing only by name, which would also block a harmless
     field-less extension; leaving it to the node, which would reject the
     transaction only after the wallet had asked the person to approve it.)
