@@ -8,9 +8,15 @@ import { join } from 'node:path';
 import { TESTNET } from '../../src/config/networks.ts';
 import { computeCapabilities } from '../../src/chain/capabilities.ts';
 // @ts-expect-error plain JS module without types
-import { bridgeSurface, decodeEntry, decodeMetadata, mintMapping, run, storageKey, storagePrefix, summary } from '../../scripts/spikes/bridge394.mjs';
+import { bridgeFee, bridgeSurface, decodeEntry, decodeMetadata, mintMapping, run, storageKey, storagePrefix, summary, verdict } from '../../scripts/spikes/bridge394.mjs';
+import { blake2AsHex, xxhashAsHex } from '@polkadot/util-crypto';
+import { u8aToHex } from '@polkadot/util';
 
 const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8'));
+const fx394 = JSON.parse(readFileSync(new URL('../fixtures/metadata-394.json', import.meta.url), 'utf8'));
+const live = JSON.parse(readFileSync(new URL('../fixtures/storage-394.json', import.meta.url), 'utf8')) as { entries: { item: string; args: unknown[]; value: string }[] };
+/** A storage value as the node returns it: SCALE, so Bytes carry their compact length (Codec.toHex() does not). */
+const scale = (c: { toU8a(): Uint8Array }) => u8aToHex(c.toU8a());
 const CHAIN = TESTNET.bridge!.chainId, POOL = TESTNET.assets.USDT!.assetsPalletId!, NATIVE = TESTNET.bridge!.nativeAssetId;
 const C1 = `0x${'12'.repeat(20)}`, C2 = `0x${'ab'.repeat(20)}`;
 const tmp = mkdtempSync(join(tmpdir(), 'polkapool-394-'));
@@ -42,9 +48,9 @@ describe('the bridge surface of a runtime (393 fixture)', () => {
     const { registry, decorated } = meta, q = decorated.query;
     const c2a = q.hyperFungibleToken.contractToAsset, key = storageKey(c2a, { Evm: CHAIN }, C1);
     expect(key.startsWith(storagePrefix(c2a))).toBe(true);
-    expect(decodeEntry(registry, c2a, key, registry.createType('u128', 6).toHex())).toEqual({ args: [{ evm: CHAIN }, C1], value: 6 });
+    expect(decodeEntry(registry, c2a, key, scale(registry.createType('u128', 6)))).toEqual({ args: [{ evm: CHAIN }, C1], value: 6 });
     const tc = q.hyperFungibleToken.tokenContracts;
-    expect(decodeEntry(registry, tc, storageKey(tc, { Evm: CHAIN }, POOL), registry.createType('Bytes', C1).toHex())).toEqual({ args: [{ evm: CHAIN }, Number(POOL)], value: C1 });
+    expect(decodeEntry(registry, tc, storageKey(tc, { Evm: CHAIN }, POOL), scale(registry.createType('Bytes', C1)))).toEqual({ args: [{ evm: CHAIN }, Number(POOL)], value: C1 });
     const cop = q.ismpParams.coprocessor;
     expect(decodeEntry(registry, cop, storageKey(cop), null)).toEqual({ args: [], value: null });
   });
@@ -74,7 +80,9 @@ describe('which local asset an arrival mints', () => {
     expect(closed.ok).toBe(false); expect(closed.lines.join('\n')).toMatch(/gate stays closed; missing: IsmpParams.BridgeFees, IsmpParams.FeeCollector/);
     expect(closed.lines.join('\n')).toMatch(/recipient Bytes, timeout u64/); expect(closed.lines.join('\n')).toMatch(/app checks 20 bytes/);
     const open = summary({ ...surface, ready: true, missing: [] }, ok, pdex, { specVersion: 394, minSpecVersion: 393 });
-    expect(open.ok).toBe(true); expect(open.lines[0]).toMatch(/spec 394: at or above/); expect(open.lines.join('\n')).toMatch(/an arrival mints asset 777001/);
+    expect(open.ok).toBe(false); expect(open.lines.join('\n')).toMatch(/Bridge fee for USDT \(pool asset\) 777001: NOT SET/);
+    const fees = { usdt: 1_000_000n, pdex: 6_000_000_000_000n };
+    expect(summary({ ...surface, ready: true, missing: [] }, ok, pdex, { specVersion: 394, minSpecVersion: 393, fees, net: TESTNET }).ok).toBe(true); expect(open.lines[0]).toMatch(/spec 394: at or above/); expect(open.lines.join('\n')).toMatch(/an arrival mints asset 777001/);
     const other = mintMapping({ tokenContracts: reg(POOL, C1).tokenContracts, contractToAsset: [{ args: [{ evm: CHAIN }, C1], value: 6 }] }, { chainId: CHAIN, poolAssetId: POOL });
     const six = summary({ ...surface, ready: true }, other, pdex, { specVersion: 394, minSpecVersion: 393 });
     expect(six.ok).toBe(false); expect(six.lines.join('\n')).toMatch(/mints asset 6 on arrival, NOT 777001/);
@@ -86,8 +94,8 @@ describe('the whole check over a fake node serving the 393 fixture', () => {
   function fakeCall(o: { genesis?: string; c2a?: number | null } = {}) {
     const meta = decodeMetadata(fx.metadata), { registry, decorated } = meta, hft = decorated.query.hyperFungibleToken;
     const store = new Map<string, string>();
-    store.set(storageKey(hft.tokenContracts, { Evm: CHAIN }, POOL), registry.createType('Bytes', C1).toHex());
-    if (o.c2a !== null) store.set(storageKey(hft.contractToAsset, { Evm: CHAIN }, C1), registry.createType('u128', o.c2a ?? 6).toHex());
+    store.set(storageKey(hft.tokenContracts, { Evm: CHAIN }, POOL), scale(registry.createType('Bytes', C1)));
+    if (o.c2a !== null) store.set(storageKey(hft.contractToAsset, { Evm: CHAIN }, C1), scale(registry.createType('u128', o.c2a ?? 6)));
     const calls: string[] = [];
     const call = async (method: string, params: any[]) => {
       calls.push(method);
@@ -136,5 +144,104 @@ describe('the app accepts runtime 394', () => {
     const caps = computeCapabilities({ specVersion: 394, txSections: new Set(['assetConversion', 'hyperFungibleToken', 'utility']),
       querySections: new Set(['assets', 'poolAssets', 'ismp', 'ismpParams', 'hyperFungibleToken']), runtimeApis: new Set(['assetConversionApi']) }, TESTNET, 'ok');
     expect(caps).toMatchObject({ specVersion: 394, swap: { ok: true }, pool: { ok: true }, hftSend: { ok: true }, batchAll: { ok: true } });
+  });
+});
+
+describe('the live 394 state from the CEO\'s run (2026-11-09), decoded with the 394 metadata', () => {
+  const meta = decodeMetadata(fx394.metadata), { registry, decorated } = meta, q = decorated.query;
+  const entryOf = (item: string) => { const [p, s] = item.split('.') as [string, string]; return q[p[0]!.toLowerCase() + p.slice(1)][s[0]!.toLowerCase() + s.slice(1)]; };
+  const decoded = live.entries.map((e) => ({ item: e.item, ...decodeEntry(registry, entryOf(e.item), storageKey(entryOf(e.item), ...e.args), e.value) }));
+  const value = (item: string, i = 0) => decoded.filter((d) => d.item === item)[i]!.value;
+  const CONTRACT_USDT = '0x48224cdca08dbeb1b388ad1d408584c23e33db3b', CONTRACT_PDEX = '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9';
+
+  test('the 394 fixture is the testnet at spec 394: the gate opens and the send call is unchanged', () => {
+    expect(fx394).toMatchObject({ specVersion: 394, transactionVersion: 3, genesisHash: TESTNET.genesisHash });
+    const s = bridgeSurface(meta);
+    expect(s).toMatchObject({ ready: true, missing: [], ismpParams: { BridgeFees: true, FeeCollector: true, Coprocessor: true } });
+    expect(s.pallets).toMatchObject({ HyperFungibleToken: 72, IsmpParams: 73, TokenGateway: null, Hyperbridge: null });
+    expect(s.send.fields.map((f: { name: string; type: string }) => `${f.name}:${f.type}`).filter((f: string) => !f.startsWith('destination')))
+      .toEqual(['asset_id:u128', 'recipient:Bytes', 'amount:u128', 'timeout:u64', 'relayer_fee:u128', 'call_data:Option<Bytes>']);
+  });
+  test('a storage key the script computes matches one built by hand from the hashers', () => {
+    const tc = q.hyperFungibleToken.tokenContracts;
+    // Evm is variant 0, then the chain id as u32 little endian; the asset id is u128 little endian.
+    const evmLe = `00${(11155111).toString(16).padStart(8, '0').match(/../g)!.reverse().join('')}`;
+    expect(evmLe).toBe('00a736aa00');
+    const id = `0x${(777001n).toString(16).padStart(32, '0').match(/../g)!.reverse().join('')}`;
+    const cat = (h: string) => blake2AsHex(h, 128).slice(2) + h.slice(2);
+    const byHand = xxhashAsHex('HyperFungibleToken', 128) + xxhashAsHex('TokenContracts', 128).slice(2) + cat(`0x${evmLe}`) + cat(id);
+    expect(storageKey(tc, { Evm: CHAIN }, '777001')).toBe(byHand);
+  });
+  test('values decode as SCALE: the contract is 20 bytes behind its length prefix, ids and fees are little endian', () => {
+    expect(value('HyperFungibleToken.TokenContracts', 0)).toBe(CONTRACT_PDEX);
+    expect(value('HyperFungibleToken.TokenContracts', 1)).toBe(CONTRACT_USDT);
+    expect(value('HyperFungibleToken.ContractToAsset', 0)).toBe(777001);
+    expect(value('HyperFungibleToken.ContractToAsset', 1)).toBe(0);
+    expect(value('IsmpParams.BridgeFees', 0)).toBe(6_000_000_000_000);
+    expect(value('IsmpParams.BridgeFees', 1)).toBe(1_000_000);
+    expect([value('HyperFungibleToken.Precisions', 0), value('HyperFungibleToken.Precisions', 1)]).toEqual([18, 6]);
+    expect(value('IsmpParams.Coprocessor')).toEqual({ kusama: 4009 });
+    expect(value('IsmpParams.FeeCollector')).toBe('esnDPLH736mkWfgPXdvz5tpb5Vqs2prstqMBbPY6FnCNFDAgR');
+    expect(decoded.find((d) => d.item === 'HyperFungibleToken.ContractToAsset')!.args).toEqual([{ evm: CHAIN }, CONTRACT_USDT]);
+  });
+  test('the registrations map both ways for the pool asset and PDEX; the fees are 1 tUSDT and 6 PDEX', () => {
+    const regs = { tokenContracts: decoded.filter((d) => d.item.endsWith('TokenContracts')), contractToAsset: decoded.filter((d) => d.item.endsWith('ContractToAsset')) };
+    expect(mintMapping(regs, { chainId: CHAIN, poolAssetId: POOL })).toMatchObject({ verdict: 'ok', contract: CONTRACT_USDT, mintsTo: '777001' });
+    expect(mintMapping(regs, { chainId: CHAIN, poolAssetId: NATIVE })).toMatchObject({ verdict: 'ok', contract: CONTRACT_PDEX, mintsTo: '0' });
+    const fees = decoded.filter((d) => d.item === 'IsmpParams.BridgeFees');
+    expect(bridgeFee(fees, { chainId: CHAIN, assetId: POOL })).toBe(1_000_000n);
+    expect(bridgeFee(fees, { chainId: CHAIN, assetId: NATIVE })).toBe(6_000_000_000_000n);
+    expect(bridgeFee(fees, { chainId: 1, assetId: POOL })).toBeNull();
+    expect(bridgeFee(fees, { chainId: CHAIN, assetId: '6' })).toBeNull();
+  });
+
+  function liveCall(o: { drop?: string; replace?: [string, number, string] } = {}) {
+    const store = new Map<string, string>();
+    live.entries.forEach((e) => {
+      const same = live.entries.filter((x) => x.item === e.item), i = same.indexOf(e);
+      if (o.drop === `${e.item}#${i}`) return;
+      const v = o.replace && o.replace[0] === e.item && o.replace[1] === i ? o.replace[2] : e.value;
+      store.set(storageKey(entryOf(e.item), ...e.args), v);
+    });
+    return async (method: string, params: any[]) => {
+      switch (method) {
+        case 'chain_getBlockHash': return fx394.genesisHash;
+        case 'chain_getFinalizedHead': return fx394.blockHash;
+        case 'chain_getHeader': return { number: `0x${fx394.blockNumber.toString(16)}` };
+        case 'state_getRuntimeVersion': return { specName: 'node', specVersion: 394, transactionVersion: 3 };
+        case 'state_getMetadata': return fx394.metadata;
+        case 'state_getKeysPaged': return [...store.keys()].filter((k) => k.startsWith(params[0]));
+        case 'state_getStorage': return store.get(params[0]) ?? null;
+        default: throw new Error(`unexpected ${method}`);
+      }
+    };
+  }
+  test('the whole check on the live values says READY, with both contracts and both fees', async () => {
+    const log: string[] = [];
+    const r = await run(liveCall(), { endpoint: 'wss://example', net: TESTNET, log: (s: string) => log.push(s) });
+    expect(r.ok).toBe(true);
+    expect(r.usdt).toMatchObject({ verdict: 'ok', contract: CONTRACT_USDT, mintsTo: '777001' });
+    expect(r.pdex).toMatchObject({ verdict: 'ok', contract: CONTRACT_PDEX, mintsTo: '0' });
+    const text = r.lines.join('\n');
+    expect(text).toMatch(/USDT \(pool asset\) 777001: registered both ways \(contract 0x48224cdca08dbeb1b388ad1d408584c23e33db3b\); an arrival mints asset 777001/);
+    expect(text).toMatch(/PDEX \(native\) 0: registered both ways \(contract 0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9\)/);
+    expect(text).toMatch(/Bridge fee for USDT \(pool asset\) 777001: 1 tUSDT \(1000000 base units\)/);
+    expect(text).toMatch(/Bridge fee for PDEX \(native\) 0: 6 PDEX \(6000000000000 base units\)/);
+    expect(text).not.toMatch(/does not map back|NOT READY/);
+    expect(verdict(r.ok)).toMatch(/^\nREADY: /);
+    expect(log.join('\n')).toMatch(/"value":"0x48224cdca08dbeb1b388ad1d408584c23e33db3b"/);
+  });
+  test('it still says NOT READY when the round trip fails: another asset, a missing entry, a missing fee', async () => {
+    const mintsSix = await run(liveCall({ replace: ['HyperFungibleToken.ContractToAsset', 0, '0x06000000000000000000000000000000'] }), { endpoint: 'wss://example', net: TESTNET });
+    expect(mintsSix.ok).toBe(false); expect(mintsSix.usdt).toMatchObject({ verdict: 'mintsOther', mintsTo: '6' });
+    const noWayBack = await run(liveCall({ drop: 'HyperFungibleToken.ContractToAsset#0' }), { endpoint: 'wss://example', net: TESTNET });
+    expect(noWayBack.ok).toBe(false); expect(noWayBack.usdt.verdict).toBe('oneWay');
+    const noContract = await run(liveCall({ drop: 'HyperFungibleToken.TokenContracts#1' }), { endpoint: 'wss://example', net: TESTNET });
+    expect(noContract.ok).toBe(false); expect(noContract.usdt.verdict).toBe('notRegistered');
+    const swapped = await run(liveCall({ replace: ['HyperFungibleToken.TokenContracts', 1, '0x509c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9'] }), { endpoint: 'wss://example', net: TESTNET });
+    expect(swapped.ok).toBe(false); expect(swapped.usdt).toMatchObject({ verdict: 'mintsOther', mintsTo: '0' });
+    const noFee = await run(liveCall({ drop: 'IsmpParams.BridgeFees#1' }), { endpoint: 'wss://example', net: TESTNET });
+    expect(noFee.ok).toBe(false); expect(noFee.lines.join('\n')).toMatch(/Bridge fee for USDT \(pool asset\) 777001: NOT SET/);
+    expect(verdict(noFee.ok)).toMatch(/^\nNOT READY: /);
   });
 });
