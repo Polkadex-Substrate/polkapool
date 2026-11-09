@@ -65,6 +65,8 @@ describe('validateConfig catches bad values', () => {
     ['nativeAssetId', 'x', 'nativeAssetId'], ['nativeCurrency', { name: 'Ether', symbol: ' ', decimals: 18 }, 'nativeCurrency invalid'],
     ['nativeCurrency', { name: '', symbol: 'ETH', decimals: 18 }, 'nativeCurrency invalid'], ['nativeCurrency', { name: 'Ether', symbol: 'ETH', decimals: 1.5 }, 'nativeCurrency invalid'],
     ['nativeCurrency', { name: 'Ether', symbol: 'ETH', decimals: -1 }, 'nativeCurrency invalid'], ['nativeCurrency', { name: 'Ether', symbol: 'ETH', decimals: 31 }, 'nativeCurrency invalid'],
+    ['tokens', { PDEX: 'bad', USDT: `0x${'12'.repeat(20)}` }, 'tokens invalid'], ['tokens', { PDEX: `0x${'12'.repeat(20)}`, USDT: `0x${'00'.repeat(20)}` }, 'tokens invalid'],
+    ['tokens', { PDEX: `0x${'12'.repeat(21)}`, USDT: `0x${'34'.repeat(20)}` }, 'tokens invalid'], ['tokens', { PDEX: `0x${'ab'.repeat(20)}`, USDT: `0x${'AB'.repeat(20)}` }, 'tokens invalid'],
   ] as const)('bridge configuration rejects invalid %s', (field, value, issue) => {
     expect(validateConfig({ ...TESTNET, bridge: { ...TESTNET.bridge!, [field]: value } }).join(';')).toContain(issue);
   });
