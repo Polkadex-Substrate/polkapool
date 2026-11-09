@@ -36,7 +36,7 @@ export type IssueVar =
   | { text: string };
 
 export type PreflightCode =
-  | 'config' | 'approvalsOff' | 'capability' | 'connecting' | 'offline' | 'wrongNetwork' | 'status'
+  | 'signing' | 'config' | 'approvalsOff' | 'capability' | 'connecting' | 'offline' | 'wrongNetwork' | 'status'
   | 'poolUnknown' | 'noPool' | 'protection'
   | 'empty' | 'grammar' | 'tooManyDecimals' | 'zero' | 'overflow' | 'amountOutTooHigh'
   | 'connect' | 'badRecipient' | 'quoting' | 'noQuote' | 'updating' | 'balances'
@@ -55,6 +55,7 @@ export interface PreflightContext {
   configOk: boolean;
   /** False on a shared path gateway (LLD T16): prices yes, wallet never. */
   approvalsAllowed: boolean;
+  signingIssue: string | null;
   swapCapability: boolean;
   connection: Connection;
   statusAllows: boolean;
@@ -138,6 +139,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   if (c.connection === 'connecting') return result(idle('connecting', 'conn.connecting'));
   if (c.connection === 'offline' || c.connection === 'reconnecting') return result(idle('offline', 'conn.offline'));
   if (c.connection === 'wrong-network') return result(idle('wrongNetwork', 'conn.wrongNetwork'));
+  if (c.signingIssue) return result(block('signing', c.signingIssue, null));
   if (!c.swapCapability) return result(block('capability', 'swap.unavailable.main', 'swap.unavailable.second'));
   if (!c.statusAllows) return result(block('status', 'status.paused.main', 'status.paused.second'));
   if (c.pool === 'unknown') return result(idle('poolUnknown', 'swap.quoting'));

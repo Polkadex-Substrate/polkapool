@@ -238,7 +238,7 @@ const OK_INTEGRITY = { block: null, review: false, singleSource: true, deviation
 
 function base() {
   return {
-    configOk: true, approvalsAllowed: true, poolCapability: true, connection: 'connected' as const, pool: 'ok' as const,
+    configOk: true, approvalsAllowed: true, signingIssue: null, poolCapability: true, connection: 'connected' as const, pool: 'ok' as const,
     state: ST, fresh: true, protection: { bps: 50, valid: true }, account: ME, recipientValid: true, integrity: OK_INTEGRITY,
     balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } },
     minBalances: MINS, fee: FEE as bigint | null | 'failed', feeBufferBps: 2000, pair: PAIR, maxConsumers: 16,

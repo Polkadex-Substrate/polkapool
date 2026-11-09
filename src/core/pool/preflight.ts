@@ -32,7 +32,7 @@ import {
 } from './plan.ts';
 
 export type PoolCode =
-  | 'config' | 'approvalsOff' | 'connecting' | 'offline' | 'wrongNetwork' | 'capability' | 'status'
+  | 'signing' | 'config' | 'approvalsOff' | 'connecting' | 'offline' | 'wrongNetwork' | 'capability' | 'status'
   | 'poolUnknown' | 'noPool' | 'emptyPool' | 'protection'
   | 'empty' | 'grammar' | 'tooManyDecimals' | 'zero' | 'tooLarge' | 'reading' | 'tooSmall'
   | 'connect' | 'badRecipient' | 'updating' | 'mismatch' | 'deviationRefuse' | 'referenceStale'
@@ -58,6 +58,7 @@ export const sharesText = (v: bigint): IssueVar => ({ text: formatAmount(v, 0, {
 export interface PoolContext {
   configOk: boolean;
   approvalsAllowed: boolean;
+  signingIssue: string | null;
   poolCapability: boolean;
   connection: Connection;
   pool: 'unknown' | 'none' | 'empty' | 'ok';
@@ -103,6 +104,7 @@ function environment(c: PoolContext, statusAllows: boolean | null): Env {
   if (c.connection === 'connecting') return { issue: idle('connecting', 'conn.connecting') };
   if (c.connection === 'offline' || c.connection === 'reconnecting') return { issue: idle('offline', 'conn.offline') };
   if (c.connection === 'wrong-network') return { issue: idle('wrongNetwork', 'conn.wrongNetwork') };
+  if (c.signingIssue) return { issue: block('signing', c.signingIssue, null) };
   if (!c.poolCapability) return { issue: block('capability', 'pool.unavailable.main', 'pool.unavailable.second') };
   if (statusAllows === false) return { issue: block('status', 'status.paused.main', 'status.paused.second') };
   if (c.pool === 'unknown') return { issue: idle('poolUnknown', 'pool.reading') };

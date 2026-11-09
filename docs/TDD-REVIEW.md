@@ -1,5 +1,12 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-09: [M16 runtime readiness](TESTING-M16.md) closes the
+connect-time signing check gap and fixes the runtime metadata loading race.
+Tests were observed failing before both behavior changes. The real SDK
+upgrade test and cancellation checks supplement that evidence. M15's browser
+suite subsequently passed in PR #19 CI before its merge; M16's new browser
+scenario is still blocked locally by Chromium launch permissions.
+
 Follow-up, 2026-11-09: [M15 secondary page loading](TESTING-M15.md) records
 the next iteration, its test-first evidence, smaller first load and final
 validation: 2,832 passing tests, 100% coverage and 15 passing release guards.

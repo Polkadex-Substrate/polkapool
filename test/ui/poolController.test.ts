@@ -825,3 +825,18 @@ describe('missing pool state refuses the action instead of trusting an assertion
     expect(s.ctl.getSnapshot().tx?.state.name).toBe('inBlock'); expect(s.f.counts.poolState).toBe(reads);
   });
 });
+
+
+test('unsupported signing blocks both deposits and withdrawals before review', async () => {
+  s = await readyAdd({ held: LP_SUPPLY / 10n });
+  s.ctl.openReview(); expect(s.ctl.getSnapshot().review).not.toBeNull();
+  const caps = s.f.session.capabilities();
+  s.f.session.capabilities = () => ({ ...caps, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } });
+  s.f.upgrade(); await flush();
+  expect(s.ctl.getSnapshot().add.issues[0]?.copyKey).toBe('runtime.approvalsUnavailable');
+  expect(s.ctl.getSnapshot().remove.issues[0]?.copyKey).toBe('runtime.approvalsUnavailable');
+  s.ctl.openReview(); await s.ctl.confirm();
+  expect(s.ctl.getSnapshot().review).toBeNull(); expect(s.f.sent).toHaveLength(0);
+  s.f.session.capabilities = () => caps; s.f.upgrade(395); s.f.emitHead(11); await flush();
+  s.ctl.openReview(); expect(s.ctl.getSnapshot().review).not.toBeNull();
+});

@@ -119,7 +119,7 @@ export class MoveError extends Error {
   readonly vars: Record<string, string>;
   constructor(key: string, vars: Record<string, string>) { super(key); this.name = 'MoveError'; this.vars = vars; }
 }
-const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
+const failure = (e: unknown): string => e instanceof Error && (/^move\.[a-zA-Z]+$/.test(e.message) || e.message === 'runtime.approvalsUnavailable' || e.message === 'runtime.checking') ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
 export { moveExpired };
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
@@ -396,6 +396,8 @@ export class MoveController {
     const sell = this.sellMode();
     if (!chain || !d.net.bridge || d.session.state() !== 'connected') throw new Error('move.offline');
     if (!chain.ready()) throw new Error('move.upgradeRequired');
+    const signing = d.session.capabilities().signing;
+    if ((form.direction === 'out' || this.s.workspace.route) && !signing.ok) throw new Error(signing.reason);
     if (!d.allowed(form.direction)) throw new Error('move.paused');
     // Every leg of a guided route also needs that route's switch, not only the move switch.
     if (this.s.workspace.route && !d.routeAllowed(form.direction)) throw new Error('move.paused');

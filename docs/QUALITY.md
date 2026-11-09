@@ -53,6 +53,11 @@ reload recovery without losing the deep link or browser storage. The loading
 state is included in the axe checks. See [M15 validation](TESTING-M15.md) for
 the local execution limits; listing a test does not mean it has passed.
 
+`e2e/runtimeReadiness.spec.ts` serves altered runtime metadata to the real
+client, checks the approvals notice, disabled guided routes, accessible mobile
+layout and navigation, then restores supported metadata and verifies Reload
+page recovery without a submission. See [M16 validation](TESTING-M16.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

@@ -665,9 +665,11 @@ export class SwapController {
     const reserves = this.reserves ? (f.from === 'PDEX' ? { in: this.reserves[0], out: this.reserves[1] } : { in: this.reserves[1], out: this.reserves[0] }) : null;
     const usdt = net.assets.USDT;
     const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
+    const signing = this.d.session.capabilities().signing;
     return preflightSwap({
       configOk: this.d.configOk && selfOk,
       approvalsAllowed: this.d.approvalsAllowed,
+      signingIssue: signing.ok ? null : signing.reason,
       swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
       connection: this.conn,
       statusAllows: this.d.statusAllows(),

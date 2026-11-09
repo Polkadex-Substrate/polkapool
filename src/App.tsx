@@ -1,9 +1,10 @@
+import { ReloadPageButton } from './ui/reload.tsx';
 import { connectionName } from './ui/connectionName.ts';
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, type RouteObject } from 'react-router-dom';
 import { useMemo, useState } from 'react';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
-import { t } from './copy/en.ts';
+import { t, tKey } from './copy/en.ts';
 import { SwapPage } from './features/swap/SwapPage.tsx';
 import { DeferredPage } from './ui/DeferredPage.tsx';
 import { AppServicesProvider, useAppServices } from './ui/AppServices.tsx';
@@ -91,6 +92,12 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
           </div>
         </div>
       </header>
+      {connection === 'connected' && svc.capabilities?.signing.ok === false && (
+        <div className="strip strip-warn" role="alert" aria-label={t('runtime.approvals')}>
+          <span className="strip-text">{tKey(svc.capabilities.signing.reason)} {t('runtime.readsAvailable')}</span>
+          {svc.capabilities.signing.reason === 'runtime.approvalsUnavailable' && <ReloadPageButton />}
+        </div>
+      )}
       <main className="main" id="main-content" tabIndex={-1}>
         <Outlet />
       </main>

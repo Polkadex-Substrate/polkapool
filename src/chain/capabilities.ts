@@ -8,6 +8,8 @@ export type AssetFeeStatus = 'ok' | 'absent' | 'mismatch' | 'underivable' | 'err
 
 export interface Capabilities {
   specVersion: number;
+  /** Whether this app can encode approvals for the current runtime. Reads stay available. */
+  signing: Cap;
   swap: Cap;
   pool: Cap;
   hftSend: Cap;
@@ -25,7 +27,7 @@ export interface RuntimeSurface {
 const OK: Cap = { ok: true };
 const no = (reason: string): Cap => ({ ok: false, reason });
 
-export function computeCapabilities(s: RuntimeSurface, net: PolkadexNetworkConfig, assetFee: AssetFeeStatus): Capabilities {
+export function computeCapabilities(s: RuntimeSurface, net: PolkadexNetworkConfig, assetFee: AssetFeeStatus, unsupported: readonly string[] = []): Capabilities {
   const tooOld = net.minSpecVersion !== null && s.specVersion < net.minSpecVersion;
   const swapMissing = !s.txSections.has('assetConversion') || !s.runtimeApis.has('assetConversionApi') || !s.querySections.has('assets');
   const swap: Cap = net.minSpecVersion === null ? no('cap.notConfigured')
@@ -35,7 +37,7 @@ export function computeCapabilities(s: RuntimeSurface, net: PolkadexNetworkConfi
   const pool: Cap = !swap.ok ? swap : !s.querySections.has('poolAssets') ? no('cap.poolMissing') : OK;
   const hftSend: Cap = s.txSections.has('hyperFungibleToken') && s.querySections.has('ismp') ? OK : no('cap.moveMissing');
   const batchAll: Cap = s.txSections.has('utility') ? OK : no('cap.batchMissing');
-  return { specVersion: s.specVersion, swap, pool, hftSend, batchAll, assetFeeExtension: assetFee };
+  return { specVersion: s.specVersion, signing: unsupported.length ? no('runtime.approvalsUnavailable') : OK, swap, pool, hftSend, batchAll, assetFeeExtension: assetFee };
 }
 
 /** Reads the surface off a polkadot.js ApiPromise (duck-typed). */
