@@ -14,6 +14,10 @@ describe('a typed or pasted Ethereum recipient', () => {
     expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.evmAddress' });
     expect(f.chain.describe).not.toHaveBeenCalled(); expect(f.chain.fee).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
+  test('a 20-byte address with a broken mixed-case checksum is still refused, with the check-the-address copy', async () => {
+    const f = moveSetup(); f.c.setForm({ direction: 'out', recipient: '0x52908400098527886e0F7030069857D2E4169EE7' }); await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.invalid' }); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
   test('the sell batch refuses the same way before the batch is described', async () => {
     const f = moveSetup({ sell: true }); f.c.setForm({ recipient: `0x${'00'.repeat(12)}${'ab'.repeat(20)}` }); await f.c.review();
     expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.evmAddress' });

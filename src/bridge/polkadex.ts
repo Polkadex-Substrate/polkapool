@@ -9,6 +9,7 @@ import { outcomeFromEvents, readSwapExecuted, type EventRecordLike } from '../ch
 import { buildSwapTx, type SwapPlan } from '../chain/swapTx.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { asciiHex, address } from './abi.ts';
+import { evmAddress20 } from '../core/bridge/evmAddress.ts';
 
 export interface Route {
   asset: AssetKey; assetId: string; contract: string; localDecimals: number; evmDecimals: number;
@@ -63,6 +64,8 @@ export function sellFacts(events: readonly EventRecordLike[], sender: string, ne
   if (sent.length === 1) { try { out.sentAmount = BigInt(String(sent[0]!.event.data[2])); } catch { /* unreadable: unknown */ } }
   return out;
 }
+/** The encoding boundary: the HFT recipient is plain Bytes on chain, so exactly 20 bytes is checked here. */
+const checked = (p: MovePlan): MovePlan => ({ ...p, recipient: evmAddress20(p.recipient) });
 const required = (v: any): any => {
   if (!v || v.isNone === true || v.isSome !== true) throw new Error('move.notRegistered');
   return v.unwrap();
@@ -74,7 +77,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     if (!config || client.state() !== 'connected') throw new Error('move.offline');
     return client.api();
   };
-  const sellTx = (a: any, p: SellPlan): any => a.tx.utility.batchAll([buildSwapTx(a, p.swap), a.tx.hyperFungibleToken.send(p.move)]);
+  const sellTx = (a: any, p: SellPlan): any => { const move = checked(p.move); return a.tx.utility.batchAll([buildSwapTx(a, p.swap), a.tx.hyperFungibleToken.send(move)]); };
   const submitReviewed = (a: any, tx: any, reviewed: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle => {
     if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
     return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
@@ -129,12 +132,12 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       }
       return stable.route;
     },
-    describe: (p) => String(api().tx.hyperFungibleToken.send(p).method.toHex()),
-    async fee(p, sender) { return BigInt((await api().tx.hyperFungibleToken.send(p).paymentInfo(sender)).partialFee.toString()); },
-    send(p, reviewed, account, h) { const a = api(); return submitReviewed(a, a.tx.hyperFungibleToken.send(p), reviewed, account, h); },
-    describeSell: (p) => String(sellTx(api(), p).method.toHex()),
-    async sellFee(p, sender) { return BigInt((await sellTx(api(), p).paymentInfo(sender)).partialFee.toString()); },
-    sendSell(p, reviewed, account, h) { const a = api(); return submitReviewed(a, sellTx(a, p), reviewed, account, h); },
+    describe: (p) => { const plan = checked(p); return String(api().tx.hyperFungibleToken.send(plan).method.toHex()); },
+    async fee(p, sender) { const plan = checked(p); return BigInt((await api().tx.hyperFungibleToken.send(plan).paymentInfo(sender)).partialFee.toString()); },
+    send(p, reviewed, account, h) { const plan = checked(p), a = api(); return submitReviewed(a, a.tx.hyperFungibleToken.send(plan), reviewed, account, h); },
+    describeSell: (p) => { checked(p.move); return String(sellTx(api(), p).method.toHex()); },
+    async sellFee(p, sender) { checked(p.move); return BigInt((await sellTx(api(), p).paymentInfo(sender)).partialFee.toString()); },
+    sendSell(p, reviewed, account, h) { checked(p.move); const a = api(); return submitReviewed(a, sellTx(a, p), reviewed, account, h); },
     async head() { return Number((await api().rpc.chain.getHeader()).number.toString()); },
     async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
       const a = api(), src = apiBlockSource(a);

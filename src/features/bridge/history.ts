@@ -1,10 +1,11 @@
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord, SellFacts } from './controller.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
+import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 
 const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed']);
-const address = /^0x[0-9a-fA-F]{40}$/;
-const evmAddress = (x: unknown): x is string => typeof x === 'string' && address.test(x);
+/** Exactly 20 bytes (runtime 394 does not check the HFT recipient length). */
+const evmAddress = (x: unknown): x is string => evmAddressProblem(x) === null;
 const hash = /^0x[0-9a-fA-F]{64}$/;
 const bytes = /^0x(?:[0-9a-fA-F]{2})+$/;
 const amount = /^(0|[1-9]\d{0,38})$/;
@@ -65,7 +66,7 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
     || p.asset !== f.asset || p.assetId !== (f.asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId)
     || p.localDecimals !== net.assets[f.asset as 'PDEX' | 'USDT']?.decimals
     || !count(p.evmDecimals) || p.evmDecimals > 30 || !count(p.spec)
-    || typeof p.contract !== 'string' || !address.test(p.contract) || !localAddress(p.collector)
+    || !evmAddress(p.contract) || !localAddress(p.collector)
     || typeof p.tokenFee !== 'string' || !amount.test(p.tokenFee)
     || !(incoming ? evmAddress(r.sender) && localAddress(r.recipient) : localAddress(r.sender) && evmAddress(r.recipient))) {
     return false;
@@ -83,7 +84,8 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
 function cleanMove(r: Record<string, any>): MoveRecord {
   const f = r.form, p = r.route, incoming = f.direction === 'in', sell = sellOf(r.sell) as SellFacts | null;
   const clean: MoveRecord = {
-    id: r.id, network: r.network, form: { direction: f.direction, asset: f.asset, text: f.text, recipient: f.recipient },
+    id: r.id, network: r.network, // A typed recipient that is not exactly 20 bytes never returns to the form.
+    form: { direction: f.direction, asset: f.asset, text: f.text, recipient: evmAddress(f.recipient) ? f.recipient : '' },
     sender: r.sender, recipient: r.recipient, amount: r.amount, received: r.received,
     route: { asset: p.asset, assetId: p.assetId, contract: p.contract, localDecimals: p.localDecimals, evmDecimals: p.evmDecimals,
       tokenFee: BigInt(p.tokenFee), collector: p.collector, spec: p.spec },

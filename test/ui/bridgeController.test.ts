@@ -443,7 +443,7 @@ describe('Ethereum wallet changes (M4)', () => {
     fire(f, 'accountsChanged', [OTHER]);
     expect(f.c.getSnapshot()).toMatchObject({ review: null, evmAccount: address(OTHER), error: 'move.evmAccountChanged' });
     fire(f, 'accountsChanged', ['not an address']);
-    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, error: 'move.evmDisconnected' });
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, error: 'move.evmWalletAddress' });
     expect(f.events.size).toBe(0); f.c.stop();
   });
   test('a network change blocks review until the wallet is back; then the account is read again', async () => {

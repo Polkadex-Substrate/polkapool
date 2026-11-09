@@ -1,5 +1,6 @@
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 import type { MoveForm } from './controller.ts';
 
 export interface SwapCheckpoint {
@@ -22,7 +23,7 @@ export function readJourney(text: string, net: Readonly<PolkadexNetworkConfig>, 
       || !Number.isSafeInteger(c.firstBlock) || c.firstBlock < 0
       || (incoming ? typeof c.sourceMoveId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(c.sourceMoveId) : f.direction !== 'out')
       || f.asset !== (incoming ? c.from : c.to) || typeof f.text !== 'string' || f.text.length > 100
-      || typeof f.recipient !== 'string' || f.recipient.length > 60) return null;
+      || (f.recipient !== '' && evmAddressProblem(f.recipient) !== null)) return null;
     return { checkpoint: { id: c.id, account: c.account, from: c.from, to: c.to, callHex: c.callHex, hash: c.hash, firstBlock: c.firstBlock, ...(incoming ? { sourceMoveId: c.sourceMoveId } : {}) },
       form: { direction: incoming ? 'in' : 'out', asset: f.asset, text: f.text, recipient: f.recipient } };
   } catch { return null; }

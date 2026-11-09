@@ -10,6 +10,7 @@ import { capVerdict } from '../../core/bridge/caps.ts';
 import { percentText, symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
+import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
 import type { Head, SendHandlers } from '../../chain/swapSession.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -122,6 +123,16 @@ export class MoveError extends Error {
 const failure = (e: unknown): string => e instanceof Error && /^move\.[a-zA-Z]+$/.test(e.message) ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
 export { moveExpired };
+/**
+ * The account an Ethereum wallet hands over: none ('move.evmDisconnected'),
+ * not exactly 20 bytes ('move.evmWalletAddress'), else the checked address.
+ */
+function walletAccount(list: unknown): string {
+  const first: unknown = Array.isArray(list) ? list[0] : undefined;
+  if (first === undefined) throw new Error('move.evmDisconnected');
+  if (evmAddressProblem(first)) throw new Error('move.evmWalletAddress');
+  return address(first as string);
+}
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
@@ -329,7 +340,7 @@ export class MoveController {
       if (!valid()) return;
       const accounts = await provider.request({ method: 'eth_accounts' });
       if (!valid()) return;
-      const selected = address(accounts[0]);
+      const selected = walletAccount(accounts);
       this.provider = provider;
       const onAccounts = (list: unknown) => { void this.followAccounts(provider, list); };
       const onChain = (id: unknown) => { void this.followChain(provider, id); };
@@ -344,11 +355,11 @@ export class MoveController {
   /** The wallet changed account: the open review is closed; in-flight records keep the account that sent them. */
   private followAccounts(provider: Eip1193, list: unknown): void {
     if (this.provider !== provider || this.stopped) return;
-    let next: string | null = null;
-    try { next = Array.isArray(list) && list.length ? address(list[0]) : null; } catch { next = null; }
+    let next: string | null = null, why = 'move.evmDisconnected';
+    try { next = walletAccount(list); } catch (e) { why = failure(e); }
     if (next === this.s.evmAccount) return;
     this.version++;
-    if (!next) { this.disconnectEvm('move.evmDisconnected'); return; }
+    if (!next) { this.disconnectEvm(why); return; }
     this.update({ evmAccount: next, review: null, error: 'move.evmAccountChanged' });
   }
   /** The wallet changed network: no review until it is back on the configured one. */
@@ -362,8 +373,8 @@ export class MoveController {
     try {
       const accounts = await provider.request({ method: 'eth_accounts' });
       if (version !== this.version || this.provider !== provider || this.stopped) return;
-      this.update({ evmWrongChain: false, evmAccount: address(accounts[0]), review: null, error: null });
-    } catch { if (version === this.version && this.provider === provider) this.disconnectEvm('move.evmDisconnected'); }
+      this.update({ evmWrongChain: false, evmAccount: walletAccount(accounts), review: null, error: null });
+    } catch (e) { if (version === this.version && this.provider === provider) this.disconnectEvm(failure(e) === 'move.evmWalletAddress' ? 'move.evmWalletAddress' : 'move.evmDisconnected'); }
   }
   /** "Switch to Sepolia" after the wallet moved away. */
   async switchEvmChain(): Promise<void> {
@@ -375,8 +386,12 @@ export class MoveController {
       await ensureChain(provider, this.chainParams(), () => version === this.version && !this.stopped);
       const accounts = await provider.request({ method: 'eth_accounts' });
       if (version !== this.version || this.stopped) return;
-      this.update({ evmWrongChain: false, evmAccount: address(accounts[0]), review: null, error: null });
-    } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) === 'move.unavailable' ? 'move.wrongNetwork' : failure(e) }); }
+      this.update({ evmWrongChain: false, evmAccount: walletAccount(accounts), review: null, error: null });
+    } catch (e) {
+      if (version !== this.version || this.stopped) return;
+      if (failure(e) === 'move.evmWalletAddress') this.disconnectEvm('move.evmWalletAddress');
+      else this.update({ error: failure(e) === 'move.unavailable' ? 'move.wrongNetwork' : failure(e) });
+    }
     finally { this.update({ busy: false }); }
   }
   /** Forget the Ethereum wallet here (the wallet keeps its own site permission). */
@@ -410,7 +425,10 @@ export class MoveController {
     if (!sender) throw new Error('move.connectEthereum');
     if (form.direction === 'in' && this.s.evmWrongChain) throw new Error('move.wrongNetwork');
     let recipient: string;
-    try { recipient = form.direction === 'in' ? account?.address ?? pastedText : address(form.recipient || evmAccount || ''); }
+    const typedEvm = form.recipient || evmAccount || '';
+    // Exactly 20 bytes before anything else: the HFT send takes any bytes (runtime 394).
+    if (form.direction === 'out' && evmAddressProblem(typedEvm)) throw new Error('move.evmAddress');
+    try { recipient = form.direction === 'in' ? account?.address ?? pastedText : address(typedEvm); }
     catch { throw new Error('move.invalid'); }
     // J2 step 3: an Ethereum address that is not the connected wallet is confirmed like a pasted one.
     const typed = pasted || (form.direction === 'out' && recipient !== evmAccount);
