@@ -30,6 +30,38 @@ also listed in `src/config/contracts.ts`. No keyed RPC or indexer is required.
 The Sepolia host was taken from the exchange frontend's testnet configuration;
 the app checks each registered HFT contract's `host()` against it before use.
 
+## Runtime 394 readiness check (run this first)
+
+Testnet moved to runtime 394 on 2026-11-08. The app keeps its capability
+gate: **Across networks** opens only when the live metadata has the HFT send
+call and the `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor`
+storages, and each route still checks its registration both ways. Before
+anyone tests a transfer, run the read-only check from the repository root:
+
+```sh
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs --write
+```
+
+It needs no wallet and no secret, and sends nothing. It prints the spec
+version; whether `Ismp`, `IsmpParams` (with the `BridgeFees` entries and the
+`FeeCollector` value), `HyperFungibleToken` and `TokenGateway` are present;
+the HFT registrations for Sepolia and so which local asset an arrival of the
+tUSDT contract mints (it must be `777001`, the pool asset; on 393 it was `6`);
+the `send` call signature (recipient and timeout types); and READY or NOT
+READY. It exits 0 only when the gate would open and both PDEX and the pool
+USDT are registered both ways. The second line also writes
+`test/fixtures/metadata-394.json` (named after the spec the chain runs);
+commit that file, then replace the hand-written `TokenSent` fixture as
+described below. Send the full output to the CTO team before the bridge is
+tested for real.
+
+Chain team notes for 394 (2026-11-08): tUSDT is asset `777001` with 6
+decimals. The runtime does not yet check the Ethereum address length, so the
+app refuses any recipient that is not exactly 20 bytes (0x and 40 hex
+characters) before a review, and again at the call it encodes. Sends use
+timeout 0 (no deadline, see below). A tUSDT faucet is coming.
+
 ## Deployment requirements
 
 - The configured Polkadex genesis must match. The app checks capabilities,
@@ -52,7 +84,8 @@ the app checks each registered HFT contract's `host()` against it before use.
   (`register_token` for `777001` and its Sepolia contract, both directions),
   or recreate the PDEX/USDT pool on asset `6` and point the network config at
   it. Until then the USDT route fails its registration check and only PDEX
-  moves are available.
+  moves are available. On 394 the chain team says tUSDT is `777001`; the
+  readiness check above prints which asset an arrival actually mints.
 - On Sepolia, the registered HFT contract must point to the configured host
   and `SUBSTRATE-PDEX` peer `pall_hft`. Token decimals must agree with the
   Polkadex precision registry. USDT must expose the wrapper's `underlying()`;

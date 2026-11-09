@@ -1519,3 +1519,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     reads `assets.PDEX.decimals`), and the tUSDT id in the live quote spike
     (now read from `TESTNET`). Share counts shown with 0 decimals are an
     integer display, not a network value, and are not flagged.
+141. **Runtime 394 readiness is reported by a read-only check; the gate stays
+    (D).** Testnet runs 394 and the chain team says the bridge can go ahead,
+    but no 394 metadata is in this repo, so nothing here can prove the fee
+    storages, the send signature or which asset an arrival mints. The app
+    already accepts 394: `minSpecVersion` is a minimum (393), the move
+    capability is read from the live metadata (`ready()`: the HFT send call
+    and the `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor`
+    storages), and every route checks its registration both ways
+    (`contractToAsset` must give back `777001`; on 393 the bridged USDT was
+    asset 6, which the app refuses). Tests now pin that a 394 surface opens
+    the swap, pool and move capabilities. `scripts/spikes/bridge-394-check.mjs`
+    (pure parts in `bridge394.mjs`, tested on the 393 fixture and over a fake
+    `call` with no socket) prints the spec, the pallets, the fee storage
+    values, the HFT registrations and the asset an arrival mints, the send
+    signature (393: recipient `Bytes`, timeout `u64`), and READY or NOT
+    READY, and with `--write` saves `metadata-<spec>.json`. The bridge is not
+    enabled for real until the CEO's run says READY; `sellAsOneApproval`
+    stays off (104) until the 394 fixture replaces the hand-written
+    `TokenSent` one.
