@@ -1550,3 +1550,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     ("The first deposit sets the price, so this app does not offer it"). The
     swap reference tests (DECISIONS 1) are to be rerun against the testnet after
     those fixes land, before any limit is raised.
+143. **The registered Sepolia token contracts are pinned in config (F, G).**
+    The CEO's run on 2026-11-09 read the live 394 registry: tUSDT `777001`
+    is Sepolia contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` and
+    PDEX `0` is `0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9`, each mapping
+    back to its asset, with bridge fees of 1 tUSDT and 6 PDEX. Until now
+    the app took the contract from the registry alone (checked both ways
+    and against the configured host), so a governance re-registration to
+    another contract that also maps back would have been followed silently.
+    `BridgeConfig.tokens` now holds both addresses, `route()` refuses any
+    other contract (`move.routeMismatch`) and `validateConfig` requires two
+    distinct nonzero 20-byte addresses. The cost is that a legitimate
+    re-registration needs a config change and a release; for a money path
+    that is the intended trade. The same run showed the readiness check
+    (141) misread storage values as plain hex, keeping the SCALE length
+    byte of the contract and reading integers the wrong way round, so it
+    said NOT READY; it now decodes from bytes and says READY on those
+    values. The app reads storage through polkadot.js and was proved free
+    of that fault against the 394 metadata and the same raw values
+    (`test/chain/bridge394Route.test.ts`, `test/fixtures/storage-394.json`).
+    PDEX moves stay offered as before; `sellAsOneApproval` stays off (104).

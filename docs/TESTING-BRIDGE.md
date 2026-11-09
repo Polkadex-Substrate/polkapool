@@ -49,12 +49,21 @@ version; whether `Ismp`, `IsmpParams` (with the `BridgeFees` entries and the
 the HFT registrations for Sepolia and so which local asset an arrival of the
 tUSDT contract mints (it must be `777001`, the pool asset; on 393 it was `6`);
 the `send` call signature (recipient and timeout types); and READY or NOT
-READY. It exits 0 only when the gate would open and both PDEX and the pool
-USDT are registered both ways. The second line also writes
+READY. It exits 0 only when the gate would open, both PDEX and the pool
+USDT are registered both ways and both have a bridge fee set. The second line also writes
 `test/fixtures/metadata-394.json` (named after the spec the chain runs);
 commit that file, then replace the hand-written `TokenSent` fixture as
 described below. Send the full output to the CTO team before the bridge is
 tested for real.
+
+The first run on 2026-11-09 printed "registered but does not map back; NOT
+READY" for both tokens. That was the check misreading storage, not the
+chain: it read each stored value as plain hex, so the contract kept its SCALE
+length byte (`0x50`, 20 bytes) and the asset ids and fees were read the wrong
+way round. It now decodes values from SCALE bytes; on the same live values
+it says READY (tests use them, `test/fixtures/storage-394.json`). The app
+itself reads storage through polkadot.js and never had this fault (tested
+against the 394 metadata and these values).
 
 Chain team notes for 394 (2026-11-08): tUSDT is asset `777001` with 6
 decimals. The runtime does not yet check the Ethereum address length, so the
@@ -63,6 +72,95 @@ characters) before a review, and again at the call it encodes. Sends use
 timeout 0 (no deadline, see below). Some chain swap fixes come later, so very
 large amounts and pool creation may change a little; the app's limits stay as
 they are (DECISIONS 142). A tUSDT faucet is coming.
+
+## Live testnet run sheet (runtime 394)
+
+What the live testnet holds on 2026-11-09 (the CEO's readiness run): spec
+394, transaction version 3, genesis matching the app. Bridge fees
+(`IsmpParams.BridgeFees`, to Sepolia `11155111`): tUSDT `777001` is
+1,000,000 base units, which is **1 tUSDT** at 6 decimals; PDEX `0` is
+6,000,000,000,000, which is **6 PDEX** at 12 decimals. Fee collector
+`esnDPLH736mkWfgPXdvz5tpb5Vqs2prstqMBbPY6FnCNFDAgR`. Decimals: tUSDT 6 on
+both sides; PDEX 12 on Polkadex and 18 on Sepolia. PDEX moves are already
+offered in the app (the token list has PDEX and tUSDT); this run uses tUSDT
+only.
+
+What the 1 tUSDT fee means: it is the Polkadex side's fee for moving tUSDT
+out, set by governance and read live at every review. The app shows it as
+"Move fee", adds it to the amount ("Total tokens spent") and requires your
+tUSDT balance to cover amount + 1 tUSDT + the token minimum, plus PDEX for
+the network fee. It assumes the chain takes the fee on top of the amount;
+this run is where that is confirmed. If the connected account is the fee
+collector, the fee shows as 0. Moving in, the fee is the Sepolia contract's
+own `feeOf`, shown in that review.
+
+Timeout 0: testnet sends carry timeout 0, which in Hyperbridge means no
+deadline. A transfer cannot expire, is never refunded by timeout, and the
+review says "None. This transfer cannot expire". If it is never delivered it
+stays waiting; nothing comes back on its own.
+
+Before you start, on your Mac, from the polkapool checkout:
+
+```sh
+git log -1 --oneline
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
+npm run dev
+```
+
+The check must end with READY and print "Bridge fee for USDT (pool asset)
+777001: 1 tUSDT" and "Bridge fee for PDEX (native) 0: 6 PDEX". Stop if it
+says NOT READY and send the output to the CTO team.
+
+You need: a Polkadex testnet account with at least 3 tUSDT and some PDEX (3
+PDEX covers the one-PDEX minimum and network fees), and an Ethereum wallet on
+Sepolia with a little Sepolia ETH for the return leg.
+
+1. Polkadex to Sepolia, 1 tUSDT. Open the app, Swap, **Across networks**.
+   Direction "Polkadex testnet to Ethereum Sepolia", token tUSDT, amount 1,
+   receiving address your Sepolia wallet (connect it, or type it and tick
+   "This is my address on Sepolia"). Review must show: Move fee 1 tUSDT,
+   Total tokens spent 2 tUSDT, Tokens received after delivery 1 tUSDT,
+   Delivery window "None. This transfer cannot expire", Token gateway
+   contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`. Approve once in
+   the Polkadex wallet.
+2. Expect "Sent. Waiting for confirmation on the receiving network" with a
+   Sending reference and, once finalized, a Delivery reference. Delivery
+   can take 20 minutes or longer. Your Polkadex tUSDT should drop by 2 (1
+   moved, 1 fee); write down the before and after balances.
+3. Find it on Polkadex. There is no testnet explorer of our own
+   (explorer.polkadex.ee is mainnet only). Open Polkadot.js Apps on the
+   testnet,
+   https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Fpolkadex-testnet.polkadex.ee#/explorer
+   and search the block that included the Sending reference (Activity shows
+   it); the extrinsic is `hyperFungibleToken.send` with a
+   `hyperFungibleToken.TokenSent` event (from, to, amount, dest,
+   commitment; the commitment is the Delivery reference) and a
+   `hyperFungibleToken.BridgeFeePaid` event whose fee must be 1000000 for
+   asset 777001, paid to the collector above.
+4. Find it on Sepolia. On https://sepolia.etherscan.io open your receiving
+   address, tab Token transfers: 1 tUSDT from contract
+   `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` once delivered. The app
+   shows "Received" only after the destination receipt, never from the
+   balance alone.
+5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Ethereum Sepolia to Polkadex
+   testnet", token tUSDT, amount 0.5, receiving address your connected
+   Polkadex account. If the review asks for a token permission first,
+   approve that, wait, and review again; then send. The review shows the
+   Sepolia contract's move fee and the delivery fee in ETH.
+6. Find it on Sepolia: the Ethereum transaction hash the app shows opens on
+   https://sepolia.etherscan.io (Status Success, To the tUSDT contract).
+   Then on Polkadex, once delivered: Polkadot.js Apps (link above),
+   Network, Explorer, recent events, `hyperFungibleToken.TokenReceived`
+   with your account as beneficiary; your tUSDT (asset 777001, never
+   another asset) rises by what the review said you receive.
+7. Send the CTO team: the check output, both reviews (screenshots), the four
+   references, the balances before and after on both sides, and the time
+   each leg took. Report at once if a fee other than 1 tUSDT was taken, if
+   it was taken out of the amount rather than on top (Sepolia receives less
+   than 1 tUSDT), or if an arrival credited any asset other than 777001.
+
+If a leg has not arrived after a day: do not send again. Copy the support
+code from Activity and send it with the references.
 
 ## Deployment requirements
 
@@ -86,8 +184,13 @@ they are (DECISIONS 142). A tUSDT faucet is coming.
   (`register_token` for `777001` and its Sepolia contract, both directions),
   or recreate the PDEX/USDT pool on asset `6` and point the network config at
   it. Until then the USDT route fails its registration check and only PDEX
-  moves are available. On 394 the chain team says tUSDT is `777001`; the
-  readiness check above prints which asset an arrival actually mints.
+  moves are available. Done on 394: the live registry maps `777001` to
+  Sepolia contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` and back,
+  and PDEX `0` to `0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9` and back.
+- The registered Sepolia token contracts are also pinned in
+  `src/config/bridge.ts` (`tokens`). A route whose registry entry is any
+  other contract is refused even if it maps back, so a re-registration on
+  chain needs a config change and a release (DECISIONS 143).
 - On Sepolia, the registered HFT contract must point to the configured host
   and `SUBSTRATE-PDEX` peer `pall_hft`. Token decimals must agree with the
   Polkadex precision registry. USDT must expose the wrapper's `underlying()`;
