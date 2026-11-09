@@ -8,6 +8,7 @@ import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { Blake2b512 } from '../core/encoding/ss58.ts';
 import type { ConnState } from '../chain/client.ts';
 import type { ChainSession } from '../chain/swapSession.ts';
+import { SessionLoadError } from '../chain/sessionLoadError.ts';
 import { StatusClient, fetchStatusFile } from '../chain/statusClient.ts';
 import { backoffMs } from '../chain/failover.ts';
 import { ActivityStore } from '../features/activity/store.ts';
@@ -36,6 +37,10 @@ export interface AppServicesValue {
   /** The last failed connection: plain copy key plus the technical detail. */
   connectionError: ConnectionErrorView | null;
   session: ChainSession | null;
+  /** The chain session chunk could not be fetched; `retryConnection()` tries again, and Reload page fetches the current chunk names. */
+  sessionLoadFailed: boolean;
+  /** Dial again now (after `sessionLoadFailed`). */
+  retryConnection(): void;
   hash: Blake2b512 | null;
   wallet: WalletController | null;
   /** One swap controller per connection, kept across page changes so a swap in flight stays on screen. */
@@ -88,6 +93,9 @@ export function AppServicesProvider(props: {
   const [session, setSession] = useState<ChainSession | null>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [connectionError, setConnectionError] = useState<ConnectionErrorView | null>(null);
+  const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
+  const [dial, setDial] = useState(0);
+  const retryConnection = useCallback(() => { setSessionLoadFailed(false); setConn('connecting'); setDial((n) => n + 1); }, []);
   const [hash, setHash] = useState<Blake2b512 | null>(null);
   const [wallet, setWallet] = useState<WalletController | null>(null);
 
@@ -107,11 +115,20 @@ export function AppServicesProvider(props: {
         if (cancelled) { void s.close().catch(() => {}); return; }
         live = s;
         setConnectionError(null);
+        setSessionLoadFailed(false);
         offState = s.onState((c) => setConn(c));
         setConn(s.state());
         setSession(s);
       }, (e: unknown) => {
         if (cancelled) return;
+        if (e instanceof SessionLoadError) {
+          // A chunk the browser has cached as failed fails the same way on every
+          // redial, so no backoff loop: say so and offer Try again and Reload page.
+          setConnectionError({ ...connectionErrorView(e), detail: e.message });
+          setSessionLoadFailed(true);
+          setConn('offline');
+          return;
+        }
         const view = connectionErrorView(e);
         setConnectionError(view.detail ? view : { ...view, detail: t('conn.failureUnknown') });
         const wrong = !!e && typeof e === 'object' && 'attempts' in e && Array.isArray((e as { attempts: unknown[] }).attempts)
@@ -128,7 +145,7 @@ export function AppServicesProvider(props: {
       if (offState) offState();
       if (live) void live.close().catch(() => {});
     };
-  }, [net, configOk, factories]);
+  }, [net, configOk, factories, dial]);
 
   useEffect(() => {
     let cancelled = false;
@@ -234,8 +251,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
+    net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -11,11 +11,16 @@ import { EvmBridge } from '../../src/bridge/evm.ts';
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH, P } from '../helpers/fakeSession.ts';
+import { loaders } from '../../src/features/bridge/loaders.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, COMMITMENT = `0x${'33'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
+// The Move screen and controller are lazy chunks; load them once up front so a
+// cold transform never lands inside a test's wait (the app's import() then
+// resolves from the module cache).
+beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test('missing Ethereum injection and unsaved history are visible on the move screen', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
@@ -165,7 +170,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   await act(async () => { h.onTxHash?.(TX_HASH); h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); });
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(screen.getByText(t('move.state.delivered'))).toBeTruthy();
+  expect(await screen.findByText(t('move.state.delivered'))).toBeTruthy();
   expect(screen.getByText(COMMITMENT)).toBeTruthy();
   cleanup(); vi.restoreAllMocks();
   const resumed = mount(m.storage); await act(async () => { await flush(); });
@@ -183,6 +188,7 @@ test('Activity exports moves with local history and imports them for read-only s
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); await m.router.navigate('/activity'); });
+  await screen.findByRole('heading', { name: t('nav.activity') });
   const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   let blob!: Blob;
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:test'; });
@@ -195,7 +201,7 @@ test('Activity exports moves with local history and imports them for read-only s
   cleanup(); vi.restoreAllMocks();
   const restored = mount(); await ready(restored, user);
   await act(async () => { await restored.router.navigate('/activity'); });
-  await user.upload(screen.getByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
+  await user.upload(await screen.findByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
   await act(async () => { await flush(); });
   expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.source'))).toBeTruthy();
   expect(restored.send).not.toHaveBeenCalled(); expect(restored.chain.send).not.toHaveBeenCalled();
@@ -225,7 +231,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => { h.emit({ type: 'finalized', blockHash, outcome: { ok: true } }); });
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(screen.getByRole('heading', { name: t('nav.activity') })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: t('nav.activity') })).toBeTruthy();
   await act(async () => { await m.router.navigate('/'); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(false);

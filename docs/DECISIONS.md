@@ -1430,3 +1430,53 @@ the same date. Each entry says what differs, why, and what follows from it.
     (rejected: refusing only by name, which would also block a harmless
     field-less extension; leaving it to the node, which would reject the
     transaction only after the wallet had asked the person to approve it.)
+
+137. **The chain session left the Swap first load (NFR-16; 17, 46, 107,
+    117).** Measured on the real build: @polkadot/api, its type registry,
+    metadata expansion and crypto were already in lazy chunks (46), so
+    `liteRead` (17) would not shrink the first load. What the entry chunk
+    did hold that the Swap screen's first paint never uses: the chain
+    session (`swapSession.ts` with its reads, quotes, cross-check and raw
+    RPC), the submit path, the Polkadex bridge chain, keccak from
+    `@noble/hashes` (for its address checks) and, since 136, the
+    @polkadot/types extension table. All of it is useful only once a client
+    exists. They were in the first load because `factories.ts` imported
+    `createChainSession` statically and both controllers imported the
+    `CallChangedError` class from `swapSession.ts`. The class now lives in
+    `chain/callChanged.ts` (re-exported from `swapSession.ts`), and
+    `connect()` loads the session module beside `chain/client.ts`, started
+    together, so the connecting, offline and quote states are reached the
+    same way. If the session chunk fails once the client is up, `connect()`
+    closes that client (no open socket behind a failed load) and raises
+    `SessionLoadError`; the app does not redial on a backoff, since the
+    browser caches a failed import, and the Swap and Pool screens show the
+    same Try again and Reload page pair as every other lazy chunk. Entry chunk 527363 to 498290 bytes; first load (JS + CSS)
+    557106 to 528029 bytes raw, 165771 to 155865 gzip (base 3c694e6). Budget
+    re-set to measured + 10%: 580832 raw, 171452 gzip. A test on the real
+    build (`test/guards/swapFirstLoad.test.ts`) fails if session, submit,
+    bridge-chain or @polkadot literals come back into a first-load chunk.
+    Not done, and the next place to look: the Pool, Activity, Status and
+    Help screens (about 80 KB of module code before minification) and react-router (the largest single
+    module) are still in the entry; making routes lazy adds a loading and a
+    chunk-failure state to four screens, a behaviour change left for its own
+    review. (rejected: aliasing react-router's production build, measured
+    the same size; `liteRead`, which removes nothing from the first load.)
+
+138. **Secondary screens load on demand, with recovery inside the shared
+    shell (M15, NFR-16).** Pool, Activity, Status and Help use dynamic imports
+    in `ui/pageLoaders.ts`. Their keyed `DeferredPage` wrapper lives below
+    `AppServicesProvider`, so navigation never replaces the wallet, connection
+    or transaction controllers. Each pending load has a named polite status;
+    an import failure offers Try again and Reload page. Retry starts a new
+    attempt; Reload handles a browser-cached failed import after deployment.
+    Cleanup ignores a late resolution or rejection after leaving that page.
+    Successful imports use the browser module cache on later visits. Swap and
+    the not-found screen remain immediately available, including navigation
+    away from a failed page. Net and build props reach each loaded screen.
+    A real-build regression proves all four page markers are absent from the
+    entry graph and present in later chunks. Same-machine first load drops
+    from 529364 to 486150 bytes raw (8.2%) and 156303 to 147318 gzip (5.7%).
+    The byte budget is tightened to the new measurement plus 10%. The code
+    still uses react-router, and measurements do not establish a mobile LCP
+    or INP result. Test-first evidence, browser acceptance steps and execution
+    limits are recorded in `docs/TESTING-M15.md`.

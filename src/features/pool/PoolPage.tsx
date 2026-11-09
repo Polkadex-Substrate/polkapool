@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { SessionLoadFailed } from '../../ui/reload.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -35,6 +36,7 @@ export function PoolPage() {
 }
 
 function PoolContent({ svc }: { svc: AppServicesValue | null }) {
+  if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.pool')} onRetry={svc.retryConnection} />;
   if (!svc || !svc.pool) {
     const conn = svc?.conn ?? 'connecting';
     const key = conn === 'offline' || conn === 'reconnecting' ? 'conn.offline' : conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.connecting';

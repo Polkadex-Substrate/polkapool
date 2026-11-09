@@ -89,7 +89,7 @@ test('an unknown leftover says to check the wallet instead of showing a number',
   expect(screen.getByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
   expect(screen.queryByRole('button', { name: t('move.sell.moveToo') })).toBeNull();
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(screen.getByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
+  expect(await screen.findByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
 });
 
 test('"Swap it back" refuses when nothing is spendable or another swap is still open', async () => {

@@ -70,6 +70,10 @@ class NodeSocket {
 }
 
 beforeAll(async () => {
+  // connect() imports the client and the chain session as real chunks (DECISIONS
+  // 137). Load both here so the app's import() resolves from the module cache
+  // and the first cold transform never lands inside a test's wait.
+  await Promise.all([import('../../src/chain/client.ts'), import('../../src/chain/swapSession.ts')]);
   vi.stubEnv('DEV', false);
   vi.stubGlobal('WebSocket', NodeSocket);
   wallet = await e2eWallet(FIX);
@@ -130,6 +134,7 @@ test('heads landing on every read during confirm: the reviewed swap and deposit 
   });
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
   const nav = () => screen.getByRole('navigation', { name: COPY['nav.main'] });
+  await screen.findByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }, T); // the session has loaded and connected
   await user.click(await enabled(COPY['wallet.connectWallet'], screen.getByRole('banner')));
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }, T));
   await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, T);

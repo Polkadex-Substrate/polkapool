@@ -47,6 +47,7 @@ const bundle = (moves: unknown[]) => JSON.stringify({ v: 2, network: TESTNET.id,
 async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await settle(m);
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
+  await screen.findByRole('heading', { name: t('nav.activity') });
 }
 
 test('the saved record used here is one the Move controller accepts', () => {
@@ -210,6 +211,7 @@ test('N2: with no connection the page says it is connecting, not that move histo
   vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
   const m = mountApp({ storage: storageWithMove(), connect: () => new Promise(() => {}) });
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
+  await screen.findByRole('heading', { name: t('nav.activity') });
   expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
   expect(screen.getByText(t('activity.movesConnecting'))).toBeTruthy();
 });
