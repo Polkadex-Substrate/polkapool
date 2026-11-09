@@ -7,7 +7,7 @@ import { apiBlockSource, verifyByHash } from '../chain/verifyTx.ts';
 import { swapResult } from '../core/swap/review.ts';
 import { outcomeFromEvents, readSwapExecuted, type EventRecordLike } from '../chain/events.ts';
 import { buildSwapTx, type SwapPlan } from '../chain/swapTx.ts';
-import type { PolkadexNetworkConfig } from '../config/networks.ts';
+import { moveAssetId, type PolkadexNetworkConfig } from '../config/networks.ts';
 import { asciiHex, address } from './abi.ts';
 import { evmAddress20 } from '../core/bridge/evmAddress.ts';
 
@@ -100,7 +100,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       const a = api();
       const final = await a.rpc.chain.getFinalizedHead();
       const latest = (await a.rpc.chain.getHeader()).hash;
-      const assetId = asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId;
+      const assetId = moveAssetId(net, asset);
       if (!assetId || !a.tx.hyperFungibleToken?.send) throw new Error('move.notRegistered');
       const read = async (block: unknown) => {
         const at = await a.at(block);

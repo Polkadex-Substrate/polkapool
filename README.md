@@ -143,6 +143,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | Guard | Fails when |
 |---|---|
 | `keyed-url` | a URL in source or `dist/` carries an API key or token, or names a dead RPC vendor |
+| `config-literals` | an asset or token id, chain id, `0x` + 40 hex address or decimals value is written outside `src/config`, the tests (`test/`, `e2e/`) and the docs (mainnet will have different ones) |
 | `banned-words` | user copy uses a word from the PRD glossary's banned list, or a component carries its own text |
 | `dashes` | an en or em dash appears in any of this repo's files |
 | `core-purity` | `src/core` imports anything outside `src/core` or touches `window`, `document`, `fetch`, `localStorage` and similar |

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MAINNET, NETWORKS, TESTNET, getNetwork, parseNetworkId, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { MAINNET, NETWORKS, TESTNET, getNetwork, moveAssetId, parseNetworkId, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { isKeyedUrl, requiredNulls, validateConfig, validateNetwork } from '../../src/config/validate.ts';
 import { DEFAULT_LIMITS, impactLevel, isAllowedProtection } from '../../src/config/limits.ts';
 import { MAINNET_FLAGS, TESTNET_FLAGS } from '../../src/config/flags.ts';
@@ -62,6 +62,9 @@ describe('validateConfig catches bad values', () => {
     ['host', 'bad', 'host invalid'], ['host', `0x${'00'.repeat(20)}`, 'host invalid'], ['stateMachine', 'bad', 'peer invalid'], ['palletId', '0x00', 'peer invalid'],
     ['timeoutSeconds', 1.5, 'out of range'], ['timeoutSeconds', 3599, 'out of range'], ['timeoutSeconds', 86401, 'out of range'],
     ['relayerFee', -1n, 'out of range'], ['relayerFee', 1n << 128n, 'out of range'],
+    ['nativeAssetId', 'x', 'nativeAssetId'], ['nativeCurrency', { name: 'Ether', symbol: ' ', decimals: 18 }, 'nativeCurrency invalid'],
+    ['nativeCurrency', { name: '', symbol: 'ETH', decimals: 18 }, 'nativeCurrency invalid'], ['nativeCurrency', { name: 'Ether', symbol: 'ETH', decimals: 1.5 }, 'nativeCurrency invalid'],
+    ['nativeCurrency', { name: 'Ether', symbol: 'ETH', decimals: -1 }, 'nativeCurrency invalid'], ['nativeCurrency', { name: 'Ether', symbol: 'ETH', decimals: 31 }, 'nativeCurrency invalid'],
   ] as const)('bridge configuration rejects invalid %s', (field, value, issue) => {
     expect(validateConfig({ ...TESTNET, bridge: { ...TESTNET.bridge!, [field]: value } }).join(';')).toContain(issue);
   });
@@ -170,5 +173,14 @@ describe('brand and address (decided 2026-10-29)', () => {
     expect(html).toContain('<link rel="canonical" href="%SITE_URL%" />');
     expect(html).toContain('<meta property="og:url" content="%SITE_URL%" />');
     expect(html).toContain('<meta property="og:site_name" content="Polkadex" />');
+  });
+});
+
+describe('move asset ids come from config per network', () => {
+  test('PDEX moves under the bridge native id, USDT under the pool asset id; none without a bridge or USDT', () => {
+    expect(moveAssetId(TESTNET, 'PDEX')).toBe(TESTNET.bridge!.nativeAssetId);
+    expect(moveAssetId(TESTNET, 'USDT')).toBe(TESTNET.assets.USDT!.assetsPalletId);
+    expect(moveAssetId(MAINNET, 'PDEX')).toBeNull();
+    expect(moveAssetId({ ...TESTNET, assets: { ...TESTNET.assets, USDT: null } }, 'USDT')).toBeNull();
   });
 });

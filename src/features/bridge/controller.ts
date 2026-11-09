@@ -317,7 +317,7 @@ export class MoveController {
   }
   private chainParams() {
     const b = this.d.evm.config;
-    return { chainId: b.chainId, chainName: b.chainName, rpcUrl: b.rpcUrl, explorerUrl: b.explorerUrl };
+    return { chainId: b.chainId, chainName: b.chainName, rpcUrl: b.rpcUrl, explorerUrl: b.explorerUrl, nativeCurrency: b.nativeCurrency };
   }
   /**
    * Connects one Ethereum wallet (chosen in the EIP-6963 picker): access, then

@@ -206,7 +206,9 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
   useModalDialog(box, heading, close);
   const incoming = r.form.direction === 'in', decimals = incoming ? r.route.evmDecimals : r.route.localDecimals;
   const symbol = symbolOf(svc.net, r.form.asset), fmt = (v: bigint) => `${toDecimalString(v, decimals)} ${symbol}`;
-  const native = (v: bigint) => `${toDecimalString(v, incoming ? 18 : 12)} ${incoming ? 'ETH' : 'PDEX'}`;
+  // Network fees are paid in the sending network's own currency (config: Ether on Sepolia, PDEX on Polkadex).
+  const fees = incoming ? svc.net.bridge!.nativeCurrency : { decimals: svc.net.assets.PDEX.decimals, symbol: symbolOf(svc.net, 'PDEX') };
+  const native = (v: bigint) => `${toDecimalString(v, fees.decimals)} ${fees.symbol}`;
   const sale = r.sell, chain = svc.net.bridge!.chainName;
   const explorer = { url: svc.net.bridge!.explorerUrl, name: svc.net.bridge!.explorerName };
   const arrives = `${toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals)} ${symbol}`;

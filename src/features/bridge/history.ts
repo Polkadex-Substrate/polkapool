@@ -1,4 +1,4 @@
-import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import { moveAssetId, type PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord, SellFacts } from './controller.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
 import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
@@ -63,7 +63,7 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
     || typeof r.callHex !== 'string' || !bytes.test(r.callHex) || r.callHex.length > 10000
     || (r.hash !== null && (typeof r.hash !== 'string' || !hash.test(r.hash)))
     || (r.commitment !== null && (typeof r.commitment !== 'string' || !hash.test(r.commitment)))
-    || p.asset !== f.asset || p.assetId !== (f.asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId)
+    || p.asset !== f.asset || p.assetId !== moveAssetId(net, f.asset)
     || p.localDecimals !== net.assets[f.asset as 'PDEX' | 'USDT']?.decimals
     || !count(p.evmDecimals) || p.evmDecimals > 30 || !count(p.spec)
     || !evmAddress(p.contract) || !localAddress(p.collector)

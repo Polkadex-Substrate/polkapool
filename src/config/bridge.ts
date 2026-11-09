@@ -14,6 +14,10 @@ export interface BridgeConfig {
   host: `0x${string}`;
   stateMachine: string;
   palletId: `0x${string}`;
+  /** The HFT asset id of the Polkadex native token (PDEX); tUSDT moves under the pool asset id (assets.USDT). */
+  nativeAssetId: string;
+  /** The Ethereum network's own currency, for its fees and wallet_addEthereumChain. */
+  nativeCurrency: Readonly<{ name: string; symbol: string; decimals: number }>;
   /**
    * The timeout put into every send, both directions. Hyperbridge reads 0 as
    * no timeout: the transfer cannot expire and is never refunded by timeout,
@@ -45,6 +49,8 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   host: '0x2EdB74C269948b60ec1000040E104cef0eABaae8',
   stateMachine: 'SUBSTRATE-PDEX',
   palletId: '0x70616c6c5f686674',
+  nativeAssetId: '0',
+  nativeCurrency: Object.freeze({ name: 'Ether', symbol: 'ETH', decimals: 18 }),
   // Chain team, 2026-11-08 (runtime 394): use timeout 0 for bridge sends on testnet.
   timeoutSeconds: 0,
   relayerFee: 0n,

@@ -18,6 +18,7 @@ import { checkConsistency } from '../../src/core/quotes/quotes.ts';
 import { priceImpactBps } from '../../src/core/amm/impact.ts';
 import { parseAmount } from '../../src/core/amounts/parse.ts';
 import { formatAmount } from '../../src/core/amounts/format.ts';
+import { TESTNET } from '../../src/config/networks.ts';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -25,10 +26,12 @@ const opt = (name, fallback) => {
     return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const URL_ = opt('rpc', TESTNET_RPC);
-const PDEX_IN = parseAmount(opt('pdex', '10'), 12);
+// Asset ids and decimals come from the app config (scripts/guards/config-literals.sh).
+const PDEX_DEC = TESTNET.assets.PDEX.decimals, USDT_DEC = TESTNET.assets.USDT.decimals;
+const PDEX_IN = parseAmount(opt('pdex', '10'), PDEX_DEC);
 if (!PDEX_IN.ok) { console.error(`--pdex: ${PDEX_IN.reason}`); process.exit(2); }
 const NATIVE = 'Native';
-const TUSDT = { WithId: '777001' };
+const TUSDT = TESTNET.assets.USDT.kind;
 
 const fmt = (v, dec) => formatAmount(v, dec, { maxFrac: dec, round: 'down' });
 
@@ -48,7 +51,7 @@ async function main() {
         const reserves = decodeReservesResult(reservesHex);
         if (!reserves) throw new Error('get_reserves returned None: no PDEX/tUSDT pool');
         const [rPdex, rUsdt] = reserves;
-        console.log(`  reserves: ${fmt(rPdex, 12)} PDEX / ${fmt(rUsdt, 6)} tUSDT (raw ${reservesHex})`);
+        console.log(`  reserves: ${fmt(rPdex, PDEX_DEC)} PDEX / ${fmt(rUsdt, USDT_DEC)} tUSDT (raw ${reservesHex})`);
 
         const check = async (label, apiName, a1, a2, amount, local, decIn, decOut) => {
             const hex = await call('state_call', [apiName, encodeQuoteArgs(a1, a2, amount, true), hash]);
@@ -62,14 +65,14 @@ async function main() {
 
         const x = PDEX_IN.value;
         const outLocal = getAmountOut(x, rPdex, rUsdt);
-        const r1 = await check(`exact in ${fmt(x, 12)} PDEX -> tUSDT`, RUNTIME_API.quoteExactIn, NATIVE, TUSDT, x, outLocal, 12, 6);
+        const r1 = await check(`exact in ${fmt(x, PDEX_DEC)} PDEX -> tUSDT`, RUNTIME_API.quoteExactIn, NATIVE, TUSDT, x, outLocal, PDEX_DEC, USDT_DEC);
         if (r1.runtime !== null && outLocal.ok) {
-            console.log(`           = ${fmt(r1.runtime, 6)} tUSDT; price change from the trade ${priceImpactBps(x, r1.runtime, rPdex, rUsdt)} bps`);
+            console.log(`           = ${fmt(r1.runtime, USDT_DEC)} tUSDT; price change from the trade ${priceImpactBps(x, r1.runtime, rPdex, rUsdt)} bps`);
             const back = r1.runtime;
-            await check(`exact in ${fmt(back, 6)} tUSDT -> PDEX`, RUNTIME_API.quoteExactIn, TUSDT, NATIVE, back, getAmountOut(back, rUsdt, rPdex), 6, 12);
+            await check(`exact in ${fmt(back, USDT_DEC)} tUSDT -> PDEX`, RUNTIME_API.quoteExactIn, TUSDT, NATIVE, back, getAmountOut(back, rUsdt, rPdex), USDT_DEC, PDEX_DEC);
         }
         const y = x / 2n;
-        await check(`exact out ${fmt(y, 12)} PDEX bought with tUSDT`, RUNTIME_API.quoteExactOut, TUSDT, NATIVE, y, getAmountIn(y, rUsdt, rPdex), 6, 12);
+        await check(`exact out ${fmt(y, PDEX_DEC)} PDEX bought with tUSDT`, RUNTIME_API.quoteExactOut, TUSDT, NATIVE, y, getAmountIn(y, rUsdt, rPdex), USDT_DEC, PDEX_DEC);
     } finally {
         close();
     }

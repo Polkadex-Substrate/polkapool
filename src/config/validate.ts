@@ -84,6 +84,8 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     } catch { out.push('bridge.rpcUrl is not a URL'); }
     if (!Number.isSafeInteger(b.chainId) || b.chainId <= 0 || b.chainId > 0xffffffff) out.push('bridge.chainId out of range');
     if (!/^0x[0-9a-fA-F]{40}$/.test(b.host) || /^0x0+$/.test(b.host)) out.push('bridge.host invalid');
+    if (!isValidAssetId(b.nativeAssetId)) out.push('bridge.nativeAssetId is not a u128 decimal string');
+    if (!b.nativeCurrency.symbol.trim() || !b.nativeCurrency.name.trim() || !Number.isInteger(b.nativeCurrency.decimals) || b.nativeCurrency.decimals < 0 || b.nativeCurrency.decimals > 30) out.push('bridge.nativeCurrency invalid');
     if (!/^SUBSTRATE-[A-Z0-9]{4}$/.test(b.stateMachine) || !/^0x[0-9a-fA-F]{16}$/.test(b.palletId)) out.push('bridge peer invalid');
     if (b.timeoutSeconds === 0) { if (!c.isTestnet) out.push('bridge.timeoutSeconds 0 (no timeout) is allowed on a testnet only; a mainnet window needs a decision'); }
     else if (!Number.isSafeInteger(b.timeoutSeconds) || b.timeoutSeconds < 3600 || b.timeoutSeconds > 86400) out.push('bridge.timeoutSeconds out of range');

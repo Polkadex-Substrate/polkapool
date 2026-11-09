@@ -1502,3 +1502,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     decision still to make (0 has no refund path; a window makes stuck
     transfers recoverable but needs the manual recovery in
     `docs/TESTING-BRIDGE.md` to be proved first).
+140. **Network values only in `src/config`, enforced by a guard (C).**
+    Mainnet will have different asset ids and contract addresses, so a value
+    written anywhere else would silently carry testnet's into a mainnet
+    build. `scripts/guards/config-literals.sh` fails on an asset or token id
+    (`WithId`, `assetId`, `asset(6)`, a ternary like `? '0' :`, the known
+    777001 and 256008), a chain id (`chainId`, `Evm`, 11155111, 0xaa36a7), a
+    0x and 40 hex characters address, or a nonzero decimals literal, in any
+    code-like file outside `src/config`, `test/`, `e2e/` (test fixtures),
+    `scripts/guards` and the docs; comment lines are not read. It was proved
+    failing on each kind before it ran on the real tree, where it found five:
+    PDEX's HFT id `'0'` in the bridge chain and in the move history reader
+    (now `BridgeConfig.nativeAssetId` through `moveAssetId(net, asset)`),
+    Ether's 18 decimals and name in the wallet add-network request and the
+    review's fee line (now `BridgeConfig.nativeCurrency`; the Polkadex side
+    reads `assets.PDEX.decimals`), and the tUSDT id in the live quote spike
+    (now read from `TESTNET`). Share counts shown with 0 decimals are an
+    integer display, not a network value, and are not flagged.
