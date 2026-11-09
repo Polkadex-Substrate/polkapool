@@ -1499,3 +1499,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     unsupported and recovered states. See `docs/TESTING-M16.md` for TDD evidence
     and remaining validation limits. The existing shape checker does not prove
     every possible encoding change, including a same-arity type widening.
+
+140. **A stalled runtime update offers recovery without closing the socket
+    (M17).** After a version announcement, a 30-second timer changes the
+    checking notice to a delayed-update explanation and Reload page. It does
+    not shorten an RPC request deadline, cancel a metadata response, send
+    anything, or decide an existing transaction's outcome. Late metadata is
+    still checked normally and can restore approvals or require an app update.
+    Duplicate version notifications do not extend the deadline. A newer
+    upgrade replaces it; successful decoration, disconnect, subscription
+    failure and close cancel it. Timer generations reject already queued
+    callbacks, and subscription generations reject notifications queued before
+    a disconnect. Status now names the network approval check separately from
+    connection and signed-status policy; offline or unknown support never
+    displays the last connected result as current. An uncertain swap retains
+    its hash and state across wallet disconnect and app remount. See
+    `docs/TESTING-M17.md` for observed red/green cycles and browser limits.

@@ -464,3 +464,89 @@ test('metadata installed before its runtime notification is checked once and an 
   expect(client.capabilities().specVersion).toBe(394); expect(changes).toHaveBeenCalledOnce();
   await client.close();
 });
+
+
+describe('runtime update recovery deadline (M17)', () => {
+  async function pending() {
+    const api = fakeApi('wss://a');
+    let notify!: (v: { specVersion: { toString(): string } }) => void;
+    api.rpc.state.subscribeRuntimeVersion = async (cb) => { notify = cb; return () => {}; };
+    const w = world({}, { createApi: async () => api });
+    const client = await connectPolkadex(net(['wss://a']), w.deps);
+    const announce = (spec: number) => notify({ specVersion: { toString: () => String(spec) } });
+    const installed = (spec: number) => { api.runtimeVersion = { specVersion: { toString: () => String(spec) } }; api.fire('decorated'); };
+    const changes = vi.fn(); client.onRuntimeChange(changes);
+    announce(394);
+    const timer = w.timers.find((t) => !t.cancelled);
+    expect(timer, 'a pending runtime update needs a bounded recovery notice').toBeDefined();
+    return { api, w, client, announce, installed, changes, timer: timer! };
+  }
+  test('after 30 seconds approvals remain paused with recovery, while the socket stays open', async () => {
+    const p = await pending();
+    expect(p.timer.ms).toBe(30_000);
+    expect(p.client.capabilities().signing).toEqual({ ok: false, reason: 'runtime.checking' });
+    p.announce(394); // duplicate notifications must not extend the deadline
+    expect(p.w.timers.filter((t) => !t.cancelled)).toHaveLength(1);
+    p.timer.fn();
+    expect(p.client.capabilities().signing).toEqual({ ok: false, reason: 'runtime.updateDelayed' });
+    expect(p.changes).toHaveBeenLastCalledWith(394, expect.objectContaining({ signing: { ok: false, reason: 'runtime.updateDelayed' } }));
+    expect(p.client.state()).toBe('connected'); expect(p.api.disconnected).toBe(false);
+    p.timer.fn(); expect(p.changes).toHaveBeenCalledTimes(2);
+    p.installed(394); expect(p.client.capabilities().signing).toEqual({ ok: true });
+    await p.client.close();
+  });
+  test('metadata arriving after the deadline is still checked and can be unsupported', async () => {
+    const p = await pending(); p.timer.fn(); p.api.registry = {}; p.installed(394);
+    expect(p.client.capabilities().signing).toEqual({ ok: false, reason: 'runtime.approvalsUnavailable' });
+    await p.client.close();
+  });
+  test.each(['ready', 'disconnect', 'close'] as const)('%s cancels the deadline and ignores its queued callback', async (how) => {
+    const p = await pending();
+    if (how === 'ready') p.installed(394);
+    else if (how === 'disconnect') p.api.fire('disconnected');
+    else await p.client.close();
+    expect(p.timer.cancelled).toBe(true);
+    const before = p.client.capabilities(), count = p.changes.mock.calls.length;
+    p.timer.fn(); expect(p.client.capabilities()).toBe(before); expect(p.changes).toHaveBeenCalledTimes(count);
+    await p.client.close();
+  });
+  test('a newer announced upgrade gets its own deadline and stale callbacks cannot replace it', async () => {
+    const p = await pending(); p.announce(395);
+    expect(p.timer.cancelled).toBe(true);
+    const current = p.w.timers.find((t) => !t.cancelled)!;
+    p.timer.fn(); expect(p.client.capabilities()).toMatchObject({ specVersion: 395, signing: { ok: false, reason: 'runtime.checking' } });
+    p.installed(394); expect(p.client.capabilities().signing.ok).toBe(false);
+    current.fn(); expect(p.client.capabilities().signing).toEqual({ ok: false, reason: 'runtime.updateDelayed' });
+    p.installed(395); expect(p.client.capabilities().signing.ok).toBe(true);
+    await p.client.close();
+  });
+  test('a queued version notification after disconnect cannot restart the expired connection checks', async () => {
+    const p = await pending(); p.api.fire('disconnected');
+    const caps = p.client.capabilities(), count = p.changes.mock.calls.length;
+    p.announce(395);
+    expect(p.client.capabilities()).toBe(caps); expect(p.changes).toHaveBeenCalledTimes(count);
+    expect(p.w.timers.filter((t) => !t.cancelled && t.ms === 30_000)).toHaveLength(0);
+    await p.client.close();
+  });
+  test('reconnecting replaces the old deadline and recovers with the new endpoint metadata', async () => {
+    const p = await pending(), next = fakeApi('wss://a', { spec: 394 });
+    p.w.deps.createApi = async () => next;
+    p.api.fire('disconnected'); await p.w.runTimers();
+    p.timer.fn();
+    expect(p.client.capabilities()).toMatchObject({ specVersion: 394, signing: { ok: true } });
+    await p.client.close();
+  });
+});
+
+
+test('a failed initial runtime subscription cancels a recovery deadline armed by its first notification', async () => {
+  const api = fakeApi('wss://a'), w = world({}, { createApi: async () => api });
+  api.rpc.state.subscribeRuntimeVersion = async (cb) => {
+    cb({ specVersion: { toString: () => '394' } });
+    throw new Error('subscription failed');
+  };
+  await expect(connectPolkadex(net(['wss://a']), w.deps)).rejects.toThrow('subscription failed');
+  expect(w.timers.every((t) => t.cancelled)).toBe(true);
+  w.timers.forEach((t) => t.fn());
+  expect(api.disconnected).toBe(true);
+});

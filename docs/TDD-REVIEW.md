@@ -1,5 +1,13 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-09: [M17 runtime recovery](TESTING-M17.md) adds a bounded
+recovery notice, a Status approval check and protection against queued
+notifications after disconnect. Tests failed before both changes. A further
+characterization preserves an uncertain swap across wallet disconnect and
+remount. M16's browser suite passed in PR #20 CI before merging; M17's two
+new browser scenarios remain blocked locally by Chromium launch permissions.
+
+
 Follow-up, 2026-11-09: [M16 runtime readiness](TESTING-M16.md) closes the
 connect-time signing check gap and fixes the runtime metadata loading race.
 Tests were observed failing before both behavior changes. The real SDK

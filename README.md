@@ -115,7 +115,8 @@ opened, with a named loading state and Try again / Reload page recovery.
 The wallet, connection and transaction controllers stay mounted during page
 changes. Runtime approvals are checked when connecting and during network
 updates; [M16 validation](docs/TESTING-M16.md) covers early refusal, recovery
-and continued activity tracking. See [M15 validation](docs/TESTING-M15.md) for the bundle measurements,
+and continued activity tracking. [M17 validation](docs/TESTING-M17.md) covers
+stalled update recovery and the Status approval check. See [M15 validation](docs/TESTING-M15.md) for the bundle measurements,
 test-first evidence and browser acceptance checks.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
