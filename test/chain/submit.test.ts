@@ -6,7 +6,9 @@ import { eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit,
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
 import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
 
+// A runtime with no transaction extensions: nothing for the FR-W5 check to refuse.
 const registry = {
+  metadata: { extrinsic: { transactionExtensions: [] } },
   findMetaError: ({ index, error }: { index: number; error: number }) => {
     if (index === 46 && error === 17) return { section: 'assetConversion', name: 'ProvidedMinimumNotSufficientForSwap' };
     throw new Error('unknown');

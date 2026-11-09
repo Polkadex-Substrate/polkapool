@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -140,7 +140,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
   expect(within(dialog).getByText('1.1 tUSDT')).toBeTruthy();
   expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
-  expect(document.activeElement?.id).toBe('move-review-title');
+  await waitFor(() => expect(document.activeElement?.id).toBe('move-review-title'));
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();

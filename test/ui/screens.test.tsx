@@ -4,7 +4,7 @@
 // approve, the live tracker, the result from the event, and Activity.
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -131,7 +131,7 @@ describe('Swap screen', () => {
     expect(d.getByText(t('swap.percent', { x: '4.29' }))).toBeTruthy(); // price change from your trade (E1)
     expect(d.getByText(t('swap.recipientSelf', { name: 'Alice', address: `${ALICE.slice(0, 6)}...${ALICE.slice(-4)}` }))).toBeTruthy();
     expect(d.getByText(/0x2e03/)).toBeTruthy(); // exact call data under Details
-    expect(document.activeElement?.id).toBe('review-title'); // focus moved into the dialog
+    await waitFor(() => expect(document.activeElement?.id).toBe('review-title')); // focus moved into the dialog
 
     await user.click(d.getByRole('button', { name: COPY['swap.confirm'] }));
     await settle();

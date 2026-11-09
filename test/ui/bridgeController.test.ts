@@ -175,6 +175,13 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().record?.firstBlock).toBe(10); expect(f.c.getSnapshot().record?.state).toBe('unknown');
     f.handlers().onTxHash!(TX); vi.mocked(f.chain.source).mockResolvedValue({ state: 'failed' }); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('failed'); f.c.stop();
   });
+  test('an unknown-extension refusal before the wallet shows the update copy, a plain failure still shows move.failed (FR-W5)', async () => {
+    for (const [failure, key] of [[{ code: 'sign.UnknownExtension' }, 'err.unknownExtension.main'], [{ code: 'rpc.Other' }, 'move.failed']] as const) {
+      const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
+      f.handlers().emit({ type: 'thrown', failure } as never);
+      expect(f.c.getSnapshot().error).toBe(key); expect(f.c.getSnapshot().record?.state).toBe('failed'); f.c.stop();
+    }
+  });
   test.each(['move.failed', 'move.rpc'])('polling failure %s preserves a recheckable record', async (error) => {
     const f = setup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     vi.mocked(f.evm.sent).mockRejectedValue(new Error(error)); await f.c.poll(); expect(f.c.getSnapshot().error).toBe(error);

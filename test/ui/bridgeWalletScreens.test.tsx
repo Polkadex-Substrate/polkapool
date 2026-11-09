@@ -5,7 +5,7 @@
 // when the app browser has no Ethereum wallet (J7).
 
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -83,7 +83,7 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby, icon: SVG }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }],
     ethereum: evmProvider('0xdead') });
   const user = userEvent.setup(); await openMove(m, user);
-  expect(m.requested).toContain('eip6963:requestProvider');
+  await waitFor(() => expect(m.requested).toContain('eip6963:requestProvider')); // the store starts in an effect
   expect(screen.getByText(t('move.chainPrompt', { chain: 'Sepolia' }))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   const picker = screen.getByRole('group', { name: t('move.chooseEthereum') });
@@ -91,7 +91,7 @@ test('two announced wallets: a picker with their names and icons; the chosen one
   const names = within(list).getAllByRole('option').map((b) => b.textContent);
   expect(names).toEqual(['MetaMask', 'Rabby']);
   expect(within(picker).getByRole('button', { name: t('wallet.close') })).toBeTruthy();
-  expect(document.activeElement).toBe(within(list).getAllByRole('option')[0]); // focus moves to the list
+  await waitFor(() => expect(document.activeElement).toBe(within(list).getAllByRole('option')[0])); // focus moves to the list in an effect
   await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(within(list).getAllByRole('option')[1]);
   await user.keyboard('{ArrowDown}'); expect(document.activeElement).toBe(within(list).getAllByRole('option')[0]); // wraps
   expect(picker.querySelectorAll('img')).toHaveLength(1);

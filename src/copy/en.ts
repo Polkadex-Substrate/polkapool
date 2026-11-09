@@ -348,6 +348,7 @@ export const COPY = Object.freeze({
   'tx.sendUnknownSecond': 'Check Activity before you try again. We are checking on chain.',
   'tx.checkWallet': 'This swap was not seen on the network. Check your wallet for its status.',
   'err.walletRejected.main': 'Approval cancelled. Nothing was sent.',
+  'err.unknownExtension.main': "This version of the app cannot prepare approvals for the network's latest upgrade, so nothing was sent and nothing was spent. Reload the page; if this stays, wait for an app update.",
   'err.priceMoved.main': 'The price moved more than your price protection. Nothing was swapped.',
   'err.priceMoved.second': 'You paid only the network fee of {fee}. New estimate: {amount}.',
   'err.noPool.main': 'Swapping is not available right now.',

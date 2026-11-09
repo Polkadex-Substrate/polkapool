@@ -605,7 +605,8 @@ export class FakeNode {
       acct.nonce += 1;
       this.state.accounts.set(p.who, acct);
       const { section, method } = p.ext.method;
-      const args = this.callArgs(p.ext);
+      // Only the pool calls are applied; any other call (the bridge send, a batch) is included as not supported.
+      const args = section === 'assetConversion' ? this.callArgs(p.ext) : {};
       const r = section === 'assetConversion' ? this.dispatch(p.who, method, args)
         : { ok: false, events: [], errorJson: { Other: null }, label: 'other.CallNotSupportedByFake' };
       const events = [
