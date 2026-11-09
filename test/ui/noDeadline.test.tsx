@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Testnet bridge sends use timeout 0 (chain team, 2026-11-08). In Hyperbridge
 // 0 means no timeout: a transfer cannot expire and is never refunded by
 // timeout. The app says so honestly: no expiry detection, no "expired" state,
@@ -35,7 +36,7 @@ describe('configuration', () => {
     expect(at(-1)).toMatch(/timeoutSeconds out of range/); expect(at(1)).toMatch(/timeoutSeconds out of range/);
     expect(at(3600)).not.toMatch(/timeoutSeconds/); expect(at(86400)).not.toMatch(/timeoutSeconds/);
   });
-  test('the Ethereum send call encodes timeout 0; a negative or larger than u64 timeout is refused', () => {
+  test('the Ethereum send call encodes timeout 0; a negative or fractional timeout is refused', () => {
     const p = { dest: '0x01', to: `0x${'11'.repeat(32)}`, amount: 5n, timeout: 0, relayerFee: 0n };
     const words = sendCall('send', p).slice(10).match(/.{64}/g)!;
     // head (offset), then the tuple: dest offset, to offset, amount, timeout, relayerFee, data offset.
@@ -62,11 +63,11 @@ describe('the move', () => {
 
 describe('tracking and Help say it cannot expire and what to do', () => {
   const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
-  const progress = (now: number, record: Partial<MoveRecord> = {}) => {
+  const progress = (now: number, record: Partial<MoveRecord> = {}, net = TESTNET) => {
     const r = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, ...record } as unknown as MoveRecord;
     const snap = { account: owner, record: r, history: [r] } as unknown as MoveSnapshot;
     const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
-    const svc = { net: TESTNET, hash, factories: { now: () => now } } as unknown as AppServicesValue;
+    const svc = { net, hash, factories: { now: () => now } } as unknown as AppServicesValue;
     const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={svc} c={c} /> }, { path: '/help', element: <p>help page</p> }]);
     render(<RouterProvider router={router} />);
   };
@@ -77,6 +78,14 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     expect(screen.getByRole('link', { name: t('help.q.noDeadline') }).getAttribute('href')).toBe('/help');
     expect(document.body.textContent).not.toMatch(/expired|delivery window/i);
     expect(screen.queryByRole('link', { name: t('help.q.expired') })).toBeNull();
+  });
+  test('without a reference yet, the support code comes from the record id', () => {
+    progress(2, { hash: null });
+    expect(screen.getByText(t('move.noDeadline', { code: supportCodeOf(undefined, 'late') }))).toBeTruthy();
+  });
+  test('a network with a window still says "can take around 20 minutes" within the first hour', () => {
+    progress(1000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } });
+    expect(screen.getByText(t('move.wait'))).toBeTruthy(); expect(screen.queryByText(t('move.noDeadline', { code: supportCodeOf(HASH, 'late') }))).toBeNull();
   });
   test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
     const text = t('move.noDeadline', { code: '0x12345678' });

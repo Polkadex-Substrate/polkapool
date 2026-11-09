@@ -210,6 +210,8 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
   const sale = r.sell, chain = svc.net.bridge!.chainName;
   const explorer = { url: svc.net.bridge!.explorerUrl, name: svc.net.bridge!.explorerName };
   const arrives = `${toDecimalString(r.received, incoming ? r.route.localDecimals : r.route.evmDecimals)} ${symbol}`;
+  // Timeout 0 (testnet): the transfer has no deadline, cannot expire and is never refunded by timeout.
+  const noDeadline = r.timeoutSeconds === 0;
   return <div className="sheet-backdrop"><div className="sheet" role="dialog" aria-modal="true" aria-labelledby="move-review-title" ref={box}>
     <div className="sheet-head"><h2 id="move-review-title" ref={heading} tabIndex={-1}>{t(sale ? 'move.sell.reviewTitle' : r.evm?.approval ? 'move.approvalTitle' : 'move.reviewTitle')}</h2><button className="btn btn-ghost" onClick={close}>{t('wallet.close')}</button></div>
     <p>{t(incoming ? 'move.in' : 'move.out')}</p>
@@ -232,12 +234,12 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>
         : <div><dt>{t('move.recipientKind')}</dt><dd>{t('move.recipientConnected')}</dd></div>}
       <div><dt>{t('move.blockListLabel')}</dt><dd>{t(r.blockList === 'clear' ? 'move.blockList.clear' : 'move.blockList.notChecked')}</dd></div>
-      <div><dt>{t('move.expiryLabel')}</dt><dd>{t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
+      <div><dt>{t('move.expiryLabel')}</dt><dd>{noDeadline ? t('move.expiryNone') : t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
     </dl>
     {r.typed !== r.amount && <p className="note">{t('move.roundedFrom', { typed: fmt(r.typed) })}</p>}
     {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
-    <p className="note">{t('move.expiryNote')}</p>
-    <p className="note">{t(sale ? 'move.sell.note' : r.evm?.approval ? 'move.approvalNote' : 'move.reviewNote')}</p>
+    <p className="note">{t(noDeadline ? 'move.expiryNoteNone' : 'move.expiryNote')}</p>
+    <p className="note">{t(sale ? 'move.sell.note' : r.evm?.approval ? 'move.approvalNote' : noDeadline ? 'move.reviewNoteNoDeadline' : 'move.reviewNote')}</p>
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}
     <details><summary>{t('move.details')}</summary><dl className="kv">
       <div><dt>{t('move.contract')}</dt><dd><AddressLine address={r.route.contract} explorer={explorer} /></dd></div>

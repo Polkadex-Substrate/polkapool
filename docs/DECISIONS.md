@@ -1465,3 +1465,40 @@ the same date. Each entry says what differs, why, and what follows from it.
     chunk-failure state to four screens, a behaviour change left for its own
     review. (rejected: aliasing react-router's production build, measured
     the same size; `liteRead`, which removes nothing from the first load.)
+
+## Runtime 394 bridge readiness (chain team note, 2026-11-08)
+
+138. **An Ethereum address is exactly 20 bytes, checked by the app (A).**
+    The HFT `send` recipient is plain `Bytes` (393 metadata) and testnet 394
+    does not check its length, so a 32-byte left-padded word or a byte too
+    many or too few would be accepted on chain and the tokens could not be
+    claimed. `src/core/bridge/evmAddress.ts` (`evmAddressProblem`,
+    `evmAddress20`) accepts only 0x and 40 hex characters, not the zero
+    address. It is applied where an address enters a move: the typed or
+    pasted recipient (copy `move.evmAddress`, before the EIP-55 checksum,
+    which keeps `move.invalid`), the account the Ethereum wallet gives on
+    connect, account change, network change and switch
+    (`move.evmWalletAddress`, the wallet is disconnected), restored move
+    records (sender, recipient, contract and wallet call; a typed form
+    recipient that fails is restored as empty, never as the row being
+    dropped) and the restored journey. The bridge chain applies it again to
+    the plan it encodes (`describe`, `fee`, `send` and the sell batch), so
+    nothing is built, priced or signed with a wrong-length recipient even if
+    a caller skipped the check. Moves in send to a 32-byte Polkadex key,
+    which is correct and not touched.
+139. **Bridge timeout from config per network; testnet 0 (B).** The chain
+    team asked for timeout 0 on testnet sends; in Hyperbridge 0 is no
+    timeout. `SEPOLIA.timeoutSeconds` is 0 and goes into both directions'
+    calls (the Ethereum `sendCall` now accepts 0, still refuses negative or
+    fractional). With 0 there is no expiry detection (`moveExpired` is false),
+    no expired state and no refund-by-timeout path: the review says "None.
+    This transfer cannot expire" and drops the "expired move is refunded"
+    sentence; tracking keeps "waiting for delivery" with copy that it cannot
+    expire and is not returned automatically, the support code and a Help
+    link ("A transfer has not arrived: what to do", which replaces the
+    expired answer on such a network). `validateConfig` accepts 0 on a
+    testnet only; any other value stays within 1 to 24 hours. Mainnet has no
+    bridge configuration yet, so nothing was changed there: its window is a
+    decision still to make (0 has no refund path; a window makes stuck
+    transfers recoverable but needs the manual recovery in
+    `docs/TESTING-BRIDGE.md` to be proved first).

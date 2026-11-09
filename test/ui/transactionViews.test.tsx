@@ -20,13 +20,15 @@ import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 
 const svc = { net: TESTNET } as AppServicesValue;
+// A network with a 24 hour delivery window (testnet has none: noDeadline.test.tsx).
+const WINDOWED = { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } };
 const HASH = `0x${'ab'.repeat(32)}`;
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test('move history shows only this wallet, explains long delivery delays and allows hash recovery', async () => {
   const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash), user = userEvent.setup();
   let snap = { account: null, record: null, history: [] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
-  const service = { ...svc, hash, factories: { now: () => 7200000 } } as AppServicesValue;
+  const service = { ...svc, net: WINDOWED, hash, factories: { now: () => 7200000 } } as AppServicesValue;
   const view = render(<><MoveHistory svc={service} c={c} /><MoveProgress svc={service} c={c} /></>); expect(view.container.textContent).toBe('');
   const record: any = { id: 'first', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
   snap = { ...snap, account: owner, record, history: [record] }; view.rerender(<MoveHistory svc={service} c={c} />);
@@ -117,8 +119,7 @@ test('a delivery past its window says it expired, links to recovery help, and st
   const record: any = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
   const snap = { account: owner, record, history: [record] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
-  // A network with a 24 hour window (testnet has none, see noDeadline.test.tsx).
-  const service = { ...svc, net: { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } }, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
+  const service = { ...svc, net: WINDOWED, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
   const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={service} c={c} /> }, { path: '/help', element: <p>help page</p> }]);
   const view = render(<RouterProvider router={router} />);
   expect(screen.getByText(t('move.expired', { hours: '24' }))).toBeTruthy(); expect(screen.queryByText(t('move.delayed'))).toBeNull();

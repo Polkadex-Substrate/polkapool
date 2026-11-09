@@ -142,15 +142,20 @@ than the displayed move fee and small enough to test comfortably.
   wallet's transaction reference into the tracking field. An error after a
   submission request must stay unknown, even without a hash. Recovery checks
   sender and exact call data before accepting the source transaction.
-- Let a delivery run past its requested expiry: after one hour the move
-  shows delayed; after the 24 hour window (`timeoutSeconds` 86400 in
-  `src/config/bridge.ts`, shown in the review before approval) it shows
-  expired with a link to Help, "Transfer expired: how to recover". It is
-  never shown as refunded: a local clock is not a timeout proof. Automatic
-  proof construction and refund submission are not implemented in this
-  version; use the manual route below. Moves recorded before this change
-  carried a one hour window in their call but are judged against the
-  current 24 hour setting in the app.
+- Delivery deadline. Testnet sends use timeout 0 (`timeoutSeconds` 0 in
+  `src/config/bridge.ts`, chain team note of 2026-11-08 for runtime 394). In
+  Hyperbridge 0 means no timeout: the transfer cannot expire and is never
+  refunded by timeout. Check: the review shows "Delivery window: None. This
+  transfer cannot expire" and says it is not returned automatically if never
+  delivered. A move left waiting (stop the relayer, or check one that is slow)
+  stays "Sent. Waiting for confirmation on the receiving network" with the
+  no-deadline note, the support code and a link to Help, "A transfer has not
+  arrived: what to do", however long it waits. It never shows expired,
+  delayed-then-expired, or refunded, and no refund path is offered. The
+  Ethereum call carries timeout 0 too (moves in). A network configured with a
+  window (1 to 24 hours; 0 is refused on mainnet until decided) shows delayed
+  after one hour and expired after the window, with a link to "Transfer
+  expired: how to recover"; a local clock is never a timeout proof.
 - Stop after a local swap: its tokens stay on Polkadex. After reload, return
   to Across networks and use **Check previous swap**. The app verifies the
   finalized transaction's signer, exact call, token pair and receiving
@@ -163,6 +168,14 @@ than the displayed move fee and small enough to test comfortably.
   inbound swap. Changing accounts must invalidate recovered proceeds.
 
 ## Manual recovery of an expired transfer
+
+Not possible on testnet: its sends use timeout 0, so a transfer cannot
+expire and there is no timeout to prove. A testnet transfer that is never
+delivered stays in flight; take its transfer reference, delivery reference
+and support code from Activity to the chain team, who check the relayer and
+the destination's consensus client. What follows applies only to a network
+configured with a delivery window (none today; the mainnet window is a
+decision still to make, DECISIONS 139).
 
 The sending side has already taken the tokens (escrowed for PDEX, burnt or
 escrowed for a wrapped token) when the source transaction succeeds. If the

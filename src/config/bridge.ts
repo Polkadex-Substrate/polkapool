@@ -14,6 +14,12 @@ export interface BridgeConfig {
   host: `0x${string}`;
   stateMachine: string;
   palletId: `0x${string}`;
+  /**
+   * The timeout put into every send, both directions. Hyperbridge reads 0 as
+   * no timeout: the transfer cannot expire and is never refunded by timeout,
+   * so the app shows no expiry and offers no refund path. 0 is accepted on a
+   * testnet only (validate.ts); a mainnet window is a decision still to make.
+   */
   timeoutSeconds: number;
   /** Subsidised testnet delivery. PDEX units outbound; host fee-token units inbound. */
   relayerFee: bigint;
@@ -39,7 +45,8 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   host: '0x2EdB74C269948b60ec1000040E104cef0eABaae8',
   stateMachine: 'SUBSTRATE-PDEX',
   palletId: '0x70616c6c5f686674',
-  timeoutSeconds: 86400,
+  // Chain team, 2026-11-08 (runtime 394): use timeout 0 for bridge sends on testnet.
+  timeoutSeconds: 0,
   relayerFee: 0n,
   // The Sepolia test token is not Tether's contract; the getter is not assumed.
   blockListCheck: Object.freeze({ PDEX: false, USDT: false }),

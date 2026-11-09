@@ -55,4 +55,5 @@ export function unreadableJourney(storage: { getItem(key: string): string | null
   return { key, raw, reason: reasonOf(raw, net.genesisHash, JOURNEY_MAX) };
 }
 
-export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
+/** Past its delivery window. A window of 0 is no timeout (Hyperbridge): such a transfer never expires. */
+export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => timeoutSeconds > 0 && r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
