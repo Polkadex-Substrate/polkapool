@@ -142,7 +142,7 @@ describe('Pool screen', () => {
     };
     const router = createMemoryRouter(appRoutes({ net: TESTNET, build: { version: '1', commit: 'x', network: 'polkadex-testnet' }, pathGateway: false, configOk: true, factories }), { initialEntries: ['/pool'] });
     render(<RouterProvider router={router} />);
-    expect(screen.getByText(COPY['conn.connecting'])).toBeTruthy();
+    expect(await screen.findByText(COPY['conn.connecting'])).toBeTruthy();
     expect(screen.queryByText('0 PDEX')).toBeNull();
     await act(async () => { resolve(f.session); await flush(); });
   });
@@ -193,11 +193,11 @@ describe('Pool screen', () => {
     expect(screen.getByText('23,622,779,938')).toBeTruthy();
 
     await act(async () => { await m.router.navigate('/activity'); });
-    expect(screen.getByText(COPY['activity.poolAddLine'])).toBeTruthy();
+    expect(await screen.findByText(COPY['activity.poolAddLine'])).toBeTruthy();
     expect(screen.getByText(t('activity.poolAddActual', { pdex: '55.804711 PDEX', usdt: '9.999999 tUSDT', shares: '23,622,779,938' }))).toBeTruthy();
 
     await act(async () => { await m.router.navigate('/pool'); });
-    await user.click(screen.getByRole('button', { name: COPY['pool.again'] }));
+    await user.click(await screen.findByRole('button', { name: COPY['pool.again'] }));
     expect((screen.getByLabelText(/You add tUSDT/) as HTMLInputElement).value).toBe('');
   });
 

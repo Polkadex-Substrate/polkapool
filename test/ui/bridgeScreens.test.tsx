@@ -170,7 +170,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   await act(async () => { h.onTxHash?.(TX_HASH); h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); });
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(screen.getByText(t('move.state.delivered'))).toBeTruthy();
+  expect(await screen.findByText(t('move.state.delivered'))).toBeTruthy();
   expect(screen.getByText(COMMITMENT)).toBeTruthy();
   cleanup(); vi.restoreAllMocks();
   const resumed = mount(m.storage); await act(async () => { await flush(); });
@@ -188,6 +188,7 @@ test('Activity exports moves with local history and imports them for read-only s
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); await m.router.navigate('/activity'); });
+  await screen.findByRole('heading', { name: t('nav.activity') });
   const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   let blob!: Blob;
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:test'; });
@@ -200,7 +201,7 @@ test('Activity exports moves with local history and imports them for read-only s
   cleanup(); vi.restoreAllMocks();
   const restored = mount(); await ready(restored, user);
   await act(async () => { await restored.router.navigate('/activity'); });
-  await user.upload(screen.getByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
+  await user.upload(await screen.findByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
   await act(async () => { await flush(); });
   expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.source'))).toBeTruthy();
   expect(restored.send).not.toHaveBeenCalled(); expect(restored.chain.send).not.toHaveBeenCalled();
@@ -230,7 +231,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => { h.emit({ type: 'finalized', blockHash, outcome: { ok: true } }); });
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(screen.getByRole('heading', { name: t('nav.activity') })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: t('nav.activity') })).toBeTruthy();
   await act(async () => { await m.router.navigate('/'); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(false);

@@ -143,6 +143,7 @@ function captureExport() {
 async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await settle(m);
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
+  await screen.findByRole('heading', { name: t('nav.activity') });
 }
 
 test('Activity counts the rows set aside after the poll and on a later visit, Export carries them raw, and Import takes them back without loss', async () => {

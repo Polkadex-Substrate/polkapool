@@ -1,5 +1,11 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-09: [M15 secondary page loading](TESTING-M15.md) records
+the next iteration, its test-first evidence, smaller first load and final
+validation: 2,832 passing tests, 100% coverage and 15 passing release guards.
+Its six new browser scenarios remain blocked locally by Chromium launch
+permissions; they are included in the standard browser suite.
+
 Follow-up, 2026-11-03: the [explorer footer link](EXPLORER-INTEGRATION.md)
 was added through six failing acceptance tests, then implementation.
 The full, unfiltered `npm run check` now passes here: 65 files, 1,824 passed

@@ -156,7 +156,7 @@ describe('Swap screen', () => {
 
     // Activity shows it, from this browser, with its support code.
     await act(async () => { await m.router.navigate('/activity'); });
-    expect(screen.getByText(COPY['activity.localOnly'])).toBeTruthy();
+    expect(await screen.findByText(COPY['activity.localOnly'])).toBeTruthy();
     expect(screen.getByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }), { exact: false })).toBeTruthy();
     expect(screen.getByText(t('activity.actual', { paid: '100 PDEX', received: '17.10039 tUSDT' }))).toBeTruthy();
 

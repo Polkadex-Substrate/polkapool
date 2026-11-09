@@ -46,6 +46,13 @@ CI does both in the `e2e` job. A failing run leaves `playwright-report/` and
 `test-results/` (both ignored by git); open the report with
 `npx playwright show-report`.
 
+`e2e/lazyRoutes.spec.ts` also checks that secondary pages are not requested
+from Swap, that a delayed download keeps navigation usable at 320 px, that
+returning to a page uses its cached module, and that a missing module offers
+reload recovery without losing the deep link or browser storage. The loading
+state is included in the axe checks. See [M15 validation](TESTING-M15.md) for
+the local execution limits; listing a test does not mean it has passed.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

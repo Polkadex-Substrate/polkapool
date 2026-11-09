@@ -291,6 +291,8 @@ export const COPY = Object.freeze({
   'shell.notFound': 'This page does not exist.',
   'shell.backToSwap': 'Back to Swap',
   'shell.version': 'Version {version} ({commit})',
+  'page.loading': 'Loading {page}...',
+  'page.loadFailed': 'We could not load {page}. Check your connection and try again. If the site was updated, reload the page.',
   'shell.explorer': 'Polkadex explorer (mainnet)',
   'shell.newTab': '(opens in a new tab)',
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',

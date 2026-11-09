@@ -1461,3 +1461,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     chunk-failure state to four screens, a behaviour change left for its own
     review. (rejected: aliasing react-router's production build, measured
     the same size; `liteRead`, which removes nothing from the first load.)
+
+138. **Secondary screens load on demand, with recovery inside the shared
+    shell (M15, NFR-16).** Pool, Activity, Status and Help use dynamic imports
+    in `ui/pageLoaders.ts`. Their keyed `DeferredPage` wrapper lives below
+    `AppServicesProvider`, so navigation never replaces the wallet, connection
+    or transaction controllers. Each pending load has a named polite status;
+    an import failure offers Try again and Reload page. Retry starts a new
+    attempt; Reload handles a browser-cached failed import after deployment.
+    Cleanup ignores a late resolution or rejection after leaving that page.
+    Successful imports use the browser module cache on later visits. Swap and
+    the not-found screen remain immediately available, including navigation
+    away from a failed page. Net and build props reach each loaded screen.
+    A real-build regression proves all four page markers are absent from the
+    entry graph and present in later chunks. Same-machine first load drops
+    from 529364 to 486150 bytes raw (8.2%) and 156303 to 147318 gzip (5.7%).
+    The byte budget is tightened to the new measurement plus 10%. The code
+    still uses react-router, and measurements do not establish a mobile LCP
+    or INP result. Test-first evidence, browser acceptance steps and execution
+    limits are recorded in `docs/TESTING-M15.md`.

@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { App, appRoutes } from '../../src/App.tsx';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import { validateNetwork } from '../../src/config/validate.ts';
-import { COPY } from '../../src/copy/en.ts';
+import { COPY, t } from '../../src/copy/en.ts';
 
 // The router's useLayoutEffect warns under server rendering; only that warning is muted.
 beforeAll(() => {
@@ -37,10 +37,15 @@ describe('UI shell', () => {
     expect(html).toContain(COPY['conn.connecting']); // server render: no connection yet
   });
   test.each([
-    ['/pool', 'pool.subtitle'], ['/activity', 'activity.localOnly'], ['/status', 'status.checks.single'],
-    ['/help', 'placeholder.help'], ['/nowhere', 'shell.notFound'],
-  ] as const)('%s renders its page', (path, key) => {
-    expect(at(path)).toContain(esc(COPY[key]));
+    ['/pool', 'nav.pool'], ['/activity', 'nav.activity'], ['/status', 'nav.status'], ['/help', 'nav.help'],
+  ] as const)('%s renders a named loading state before browser effects fetch its page', (path, key) => {
+    const html = at(path);
+    expect(html).toContain(esc(t('page.loading', { page: COPY[key] })));
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Version 0.1.0 (abc1234)');
+  });
+  test('an unknown route immediately renders its not-found page', () => {
+    expect(at('/nowhere')).toContain(esc(COPY['shell.notFound']));
   });
   test('mainnet badge without the testnet banner; config problem and path gateway warnings', () => {
     const html = at('/', { ...props, net: MAINNET, configOk: false, pathGateway: true });

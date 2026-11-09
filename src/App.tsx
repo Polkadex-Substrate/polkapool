@@ -5,10 +5,7 @@ import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/netw
 import type { BuildInfo } from './ui/environment.ts';
 import { t } from './copy/en.ts';
 import { SwapPage } from './features/swap/SwapPage.tsx';
-import { PoolPage } from './features/pool/PoolPage.tsx';
-import { ActivityPage } from './features/activity/ActivityPage.tsx';
-import { StatusPage } from './features/status/StatusPage.tsx';
-import { HelpPage } from './features/help/HelpPage.tsx';
+import { DeferredPage } from './ui/DeferredPage.tsx';
 import { AppServicesProvider, useAppServices } from './ui/AppServices.tsx';
 import { WalletButton, WalletMenuProvider } from './ui/WalletMenu.tsx';
 import { BrandMark, CloseIcon, EmptyIcon } from './ui/icons.tsx';
@@ -128,10 +125,10 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
       element: <Frame {...rest} />,
       children: [
         { index: true, element: <SwapPage /> },
-        { path: 'pool', element: <PoolPage /> },
-        { path: 'activity', element: <ActivityPage /> },
-        { path: 'status', element: <StatusPage net={rest.net} build={rest.build} /> },
-        { path: 'help', element: <HelpPage net={rest.net} build={rest.build} /> },
+        { path: 'pool', element: <DeferredPage key="pool" page="pool" net={rest.net} build={rest.build} /> },
+        { path: 'activity', element: <DeferredPage key="activity" page="activity" net={rest.net} build={rest.build} /> },
+        { path: 'status', element: <DeferredPage key="status" page="status" net={rest.net} build={rest.build} /> },
+        { path: 'help', element: <DeferredPage key="help" page="help" net={rest.net} build={rest.build} /> },
         { path: '*', element: <NotFound /> },
       ],
     },

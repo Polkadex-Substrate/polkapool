@@ -140,11 +140,15 @@ describe('swap-first-load on the real build', () => {
   });
 });
 
-describe('the Swap first load holds no transaction-sending code (NFR-16, DECISIONS 137)', () => {
+describe('the Swap first load holds no secondary screens or transaction-sending code (NFR-16)', () => {
   // The chain session, the submit path and the Polkadex bridge chain are only
   // useful once @polkadot/api has loaded, so they load with it. Literals that
   // only those modules (or the library) hold, as the guard above reads them.
   const LATER: ReadonlyArray<readonly [string, string]> = [
+    ['pool-title', 'src/features/pool/PoolPage.tsx'],
+    ['activity-title', 'src/features/activity/ActivityPage.tsx'],
+    ['status-title', 'src/features/status/StatusPage.tsx'],
+    ['help-title', 'src/features/help/HelpPage.tsx'],
     ['pool minimum liquidity could not be read from the chain', 'src/chain/swapSession.ts'],
     ['[polkapool] not signing', 'src/chain/submit.ts'],
     [':child_storage:default:ISMPv2', 'src/bridge/polkadex.ts'],
