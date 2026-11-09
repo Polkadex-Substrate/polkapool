@@ -126,7 +126,7 @@ describe('move review, submission and resume', () => {
   });
   test.each([
     ['offline', 'move.offline'], ['wallet', 'move.connectPolkadex'], ['ethereum', 'move.connectEthereum'], ['mismatch', 'move.routeMismatch'],
-    ['recipient', 'move.invalid'], ['amount', 'move.amountInvalid'], ['precision', 'move.precision'], ['nativeMinimum', 'move.receivingBalance'],
+    ['recipient', 'move.evmAddress'], ['amount', 'move.amountInvalid'], ['precision', 'move.precision'], ['nativeMinimum', 'move.receivingBalance'],
     ['frozenToken', 'move.receivingBalance'], ['localAddress', 'move.invalid'], ['tokenBudget', 'move.balance'], ['nativeBudget', 'move.balance'],
   ] as const)('preflight refuses %s with a useful reason', async (kind, error) => {
     const f = setup(); await f.c.connect(f.provider);
@@ -153,7 +153,7 @@ describe('move review, submission and resume', () => {
   test('an outgoing collector does not pay its own token fee and may use the connected EVM recipient', async () => {
     const f = setup(); await f.c.connect(f.provider); f.c.setAccount({ address: BOB, signer: {} }); f.c.setForm({ direction: 'out', recipient: '' });
     await f.c.review(); expect(f.c.getSnapshot().review).toMatchObject({ tokenFee: 0n, recipient: ETH });
-    f.events.get('accountsChanged')!(); await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.invalid'); f.c.stop();
+    f.events.get('accountsChanged')!(); await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.evmAddress'); f.c.stop();
   });
   test.each(['halt', 'cancel', 'stop'])('a %s while reading the submission head prevents signing', async (change) => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
