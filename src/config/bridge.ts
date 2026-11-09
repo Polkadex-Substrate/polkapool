@@ -1,8 +1,9 @@
 import type { AdvisoryCaps } from '../core/bridge/caps.ts';
 
-/** Public testnet endpoints. Token addresses are resolved from the finalized
- * HFT registry for the exact pool asset, then checked in both directions.
- * Never substitute another token just because its symbol is USDT. */
+/** Public testnet endpoints. Token addresses are read from the finalized
+ * HFT registry for the exact pool asset, checked in both directions and must
+ * equal the configured `tokens`. Never substitute another token just because
+ * its symbol is USDT. */
 export interface BridgeConfig {
   chainId: number;
   /** Shown in the switch prompt and sent with wallet_addEthereumChain. */
@@ -12,6 +13,12 @@ export interface BridgeConfig {
   /** The explorer's name as shown on links: Etherscan for Ethereum, Sepolia Etherscan for Sepolia. */
   explorerName: string;
   host: `0x${string}`;
+  /**
+   * The Ethereum token contracts the chain registered for each move asset
+   * (HyperFungibleToken.TokenContracts). A route whose registry entry is any
+   * other contract is refused, so a re-registration needs a release.
+   */
+  tokens: Readonly<{ PDEX: `0x${string}`; USDT: `0x${string}` }>;
   stateMachine: string;
   palletId: `0x${string}`;
   /** The HFT asset id of the Polkadex native token (PDEX); tUSDT moves under the pool asset id (assets.USDT). */
@@ -47,6 +54,8 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   explorerUrl: 'https://sepolia.etherscan.io',
   explorerName: 'Sepolia Etherscan',
   host: '0x2EdB74C269948b60ec1000040E104cef0eABaae8',
+  // Testnet runtime 394 registrations, read on 2026-11-09 (test/fixtures/storage-394.json).
+  tokens: Object.freeze({ PDEX: '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9', USDT: '0x48224cdca08dbeb1b388ad1d408584c23e33db3b' }),
   stateMachine: 'SUBSTRATE-PDEX',
   palletId: '0x70616c6c5f686674',
   nativeAssetId: '0',

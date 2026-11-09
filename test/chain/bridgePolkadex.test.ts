@@ -12,7 +12,8 @@ const codec = (v: unknown) => ({ toString: () => String(v), toHex: () => String(
 const some = (v: unknown) => ({ isSome: true, isNone: false, unwrap: () => codec(v) });
 function setup() {
   const hft = {
-    tokenContracts: vi.fn(async () => some(CONTRACT)), precisions: vi.fn(async () => some(6)),
+    // The registry gives each asset its configured Sepolia token (route() refuses any other).
+    tokenContracts: vi.fn(async (_dest: unknown, id: string) => some(id === TESTNET.bridge!.nativeAssetId ? TESTNET.bridge!.tokens.PDEX : TESTNET.bridge!.tokens.USDT)), precisions: vi.fn(async () => some(6)),
     contractToAsset: vi.fn(async () => some('777001')),
   };
   const params: Record<string, any> = { bridgeFees: vi.fn(async () => some(0)), feeCollector: vi.fn(async () => some('collector')), coprocessor: vi.fn(async () => some('KUSAMA-4009')) };
@@ -91,9 +92,9 @@ describe('Polkadex HFT route and encoding', () => {
   });
   test('reads exact pool asset 777001, both registry directions, precisions and explicitly configured zero fee', async () => {
     const f = setup(), r = await f.chain.route('USDT');
-    expect(r).toMatchObject({ assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 0n });
+    expect(r).toMatchObject({ assetId: '777001', contract: TESTNET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: 0n });
     expect(f.hft.tokenContracts).toHaveBeenCalledWith({ Evm: 11155111 }, '777001');
-    expect(f.hft.contractToAsset).toHaveBeenCalledWith({ Evm: 11155111 }, CONTRACT);
+    expect(f.hft.contractToAsset).toHaveBeenCalledWith({ Evm: 11155111 }, TESTNET.bridge!.tokens.USDT);
     expect(f.params.bridgeFees).toHaveBeenCalledWith('777001', { Evm: 11155111 });
     f.hft.contractToAsset.mockResolvedValue(some('7'));
     await expect(f.chain.route('USDT')).rejects.toThrow('routeMismatch');

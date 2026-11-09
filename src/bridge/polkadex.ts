@@ -112,7 +112,9 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
           at.query.ismpParams.bridgeFees(assetId, dest), at.query.ismpParams.feeCollector(), at.query.ismpParams.coprocessor(),
         ]);
         const peer = required(coprocessor).toString();
+        // Bytes: toHex() is the 20 bytes without the SCALE length prefix.
         const contract = address(required(token).toHex());
+        if (contract !== config!.tokens[asset].toLowerCase()) throw new Error('move.routeMismatch');
         const reverse = required(await at.query.hyperFungibleToken.contractToAsset(dest, contract)).toString();
         if (reverse !== assetId) throw new Error('move.routeMismatch');
         const localDecimals = asset === 'PDEX' ? Number(a.registry.chainDecimals[0]) : Number((await at.query.assets.metadata(assetId)).decimals.toString());

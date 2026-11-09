@@ -29,7 +29,7 @@ const bytes = (hex: string) => { const h = hex.slice(2); if (h.length / 2 >= 64)
 const keyArg = (a: unknown): string => typeof a === 'string' && /^\d+$/.test(a) ? u128(a)
   : typeof a === 'string' ? bytes(a) : evm((a as { Evm: number }).Evm);
 const cat = (h: string) => blake2AsHex(`0x${h}`, 128).slice(2) + h;
-const key = (item: string, args: unknown[]) => {
+const key = (item: string, args: readonly unknown[]) => {
   const [pallet, name] = item.split('.') as [string, string];
   return xxhashAsHex(pallet, 128) + xxhashAsHex(name, 128).slice(2) + args.map((a) => cat(keyArg(a))).join('');
 };
@@ -39,7 +39,7 @@ const key = (item: string, args: unknown[]) => {
 const usdtMetadata = `0x${u128(0n)}0000${le(BigInt(TESTNET.assets.USDT!.decimals), 1)}00`;
 
 const header = { parentHash: `0x${'11'.repeat(32)}`, number: '0x64', stateRoot: `0x${'22'.repeat(32)}`, extrinsicsRoot: `0x${'33'.repeat(32)}`, digest: { logs: [] } };
-interface Store { set(item: string, args: unknown[], value: string | null): void }
+interface Store { set(item: string, args: readonly unknown[], value: string | null): void }
 /** A provider answering from the fixture and a store of raw storage values; unknown keys are absent. */
 function fakeProvider(fx: Fixture) {
   const store = new Map<string, string>();
