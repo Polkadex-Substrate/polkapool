@@ -2,13 +2,14 @@
 // metadata says about the bridge (pallets, the IsmpParams fee storages, the
 // HFT send call), decoding of storage entries, and which local asset an
 // arrival from the tUSDT contract mints. Unit tested on the committed 393
-// fixture (test/unit/bridge394Check.test.ts). Read-only: nothing here signs
+// and 394 fixtures, the latter with the live storage values of the CEO's
+// 2026-11-09 run (test/unit/bridge394Check.test.ts). Read-only: nothing here signs
 // or submits; `run` only calls the JSON-RPC reads it is handed.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Metadata, TypeRegistry, expandMetadata } from '@polkadot/types';
-import { compactStripLength, u8aToHex } from '@polkadot/util';
+import { compactStripLength, hexToU8a, u8aToHex } from '@polkadot/util';
 
 export const PALLETS = ['Ismp', 'IsmpParams', 'HyperFungibleToken', 'TokenGateway', 'Hyperbridge'];
 /** What the app's capability gate (src/bridge/polkadex.ts ready()) needs, by pallet and item. */
@@ -63,13 +64,29 @@ export function bridgeSurface({ registry, metadata, decorated }) {
 export const storageKey = (entry, ...args) => u8aToHex(compactStripLength(entry(...args))[1]);
 export const storagePrefix = (entry) => u8aToHex(entry.keyPrefix());
 
-/** One storage entry as JSON: its key arguments (concat hashers) and its value (null when absent). */
+/**
+ * One storage entry as JSON: its key arguments (concat hashers) and its value
+ * (null when absent). The value is SCALE as the node returns it, so it is
+ * decoded from bytes: a hex string given to createType is read as the value
+ * itself (Bytes keep their length prefix, integers are read big endian).
+ */
 export function decodeEntry(registry, entry, keyHex, valueHex) {
   const key = registry.createType('StorageKey', keyHex);
   key.setMeta(entry.meta, entry.section, entry.method);
   const t = entry.meta.type, valueType = registry.createLookupType(t.isMap ? t.asMap.value : t.asPlain);
-  return { args: key.args.map((a) => a.toJSON()), value: valueHex == null ? null : registry.createType(valueType, valueHex).toJSON() };
+  return { args: key.args.map((a) => a.toJSON()), value: valueHex == null ? null : registry.createType(valueType, hexToU8a(valueHex)).toJSON() };
 }
+
+/** The IsmpParams.BridgeFees entry for one asset to this chain, in local base units; null when not set. */
+export function bridgeFee(fees, { chainId, assetId }) {
+  const hit = fees.find((e) => String(e.args[0]) === String(assetId) && destIs(e.args[1], chainId));
+  return hit && hit.value !== null ? BigInt(hit.value) : null;
+}
+
+const units = (v, decimals) => {
+  const s = v.toString().padStart(decimals + 1, '0'), whole = s.slice(0, s.length - decimals), frac = s.slice(s.length - decimals).replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : whole;
+};
 
 const destIs = (d, chainId) => !!d && typeof d === 'object' && Number(d.evm ?? d.Evm) === chainId;
 const lower = (x) => String(x).toLowerCase();
@@ -93,8 +110,12 @@ export function mintMapping({ tokenContracts, contractToAsset }, { chainId, pool
   return { poolAssetId: String(poolAssetId), contract, mintsTo, registered, verdict };
 }
 
-/** The verdict lines for the CEO and the exit decision: ready only when the gate would open and the pool asset maps both ways. */
-export function summary(surface, usdt, pdex, { specVersion, minSpecVersion }) {
+/**
+ * The verdict lines for the CEO and the exit decision: ready only when the
+ * gate would open, the pool asset and PDEX map both ways and both have a
+ * bridge fee set (the app refuses a route without one).
+ */
+export function summary(surface, usdt, pdex, { specVersion, minSpecVersion, fees = {}, net = null }) {
   const lines = [];
   lines.push(`Runtime spec ${specVersion}: ${minSpecVersion !== null && specVersion >= minSpecVersion ? 'at or above' : 'BELOW'} the app's minimum ${minSpecVersion}.`);
   lines.push(surface.ready ? 'Bridge storages and the send call are present: the app\'s capability gate would open.'
@@ -105,12 +126,20 @@ export function summary(surface, usdt, pdex, { specVersion, minSpecVersion }) {
         : `${label} ${m.poolAssetId}: contract ${m.contract} mints asset ${m.mintsTo} on arrival, NOT ${m.poolAssetId}; the app refuses this route.`;
   lines.push(say('USDT (pool asset)', usdt));
   lines.push(say('PDEX (native)', pdex));
+  const fee = (label, m, v, asset) => v == null ? `Bridge fee for ${label} ${m.poolAssetId}: NOT SET; the app refuses this route.`
+    : `Bridge fee for ${label} ${m.poolAssetId}: ${units(v, asset.decimals)} ${asset.symbol} (${v} base units), taken on top of the amount sent from Polkadex.`;
+  lines.push(fee('USDT (pool asset)', usdt, fees.usdt, net?.assets.USDT ?? { decimals: 0, symbol: 'units' }));
+  lines.push(fee('PDEX (native)', pdex, fees.pdex, net?.assets.PDEX ?? { decimals: 0, symbol: 'units' }));
   const s = surface.send;
   lines.push(s ? `Send call: ${s.pallet}.${s.call}(${s.fields.map((f) => `${f.name}: ${f.type}`).join(', ')}); recipient ${s.recipient}, timeout ${s.timeout}.`
     : 'Send call: HyperFungibleToken.send is ABSENT.');
   if (s && s.recipient === 'Bytes') lines.push('The recipient is plain Bytes: the runtime does not check an Ethereum address length; the app checks 20 bytes.');
-  return { lines, ok: surface.ready && usdt.verdict === 'ok' && pdex.verdict === 'ok' };
+  return { lines, ok: surface.ready && usdt.verdict === 'ok' && pdex.verdict === 'ok' && fees.usdt != null && fees.pdex != null };
 }
+
+/** The last line the CEO reads. */
+export const verdict = (ok) => ok ? '\nREADY: the bridge can be tested on this runtime (the app still checks every route itself).'
+  : '\nNOT READY: see the lines above. The bridge stays off in the app.';
 
 const json = (v) => JSON.stringify(v, (_, x) => typeof x === 'bigint' ? x.toString() : x);
 
@@ -150,7 +179,8 @@ export async function run(call, { endpoint, net, write = false, out, maxBlocks =
   const q = decorated.query, limit = 100;
   log(`IsmpParams.FeeCollector: ${json(await plain(call, q.ismpParams?.feeCollector, blockHash, registry))}`);
   log(`IsmpParams.Coprocessor: ${json(await plain(call, q.ismpParams?.coprocessor, blockHash, registry))}`);
-  if (q.ismpParams?.bridgeFees) log(`IsmpParams.BridgeFees: ${json(await entries(call, q.ismpParams.bridgeFees, blockHash, limit, registry))}`);
+  const bridgeFees = q.ismpParams?.bridgeFees ? await entries(call, q.ismpParams.bridgeFees, blockHash, limit, registry) : [];
+  if (q.ismpParams?.bridgeFees) log(`IsmpParams.BridgeFees: ${json(bridgeFees)}`);
   const hft = q.hyperFungibleToken ?? {};
   const read = async (name) => hft[name] ? entries(call, hft[name], blockHash, limit, registry) : [];
   const tokenContracts = await read('tokenContracts'), contractToAsset = await read('contractToAsset');
@@ -162,7 +192,8 @@ export async function run(call, { endpoint, net, write = false, out, maxBlocks =
   const chainId = net.bridge.chainId, regs = { tokenContracts, contractToAsset };
   const usdt = mintMapping(regs, { chainId, poolAssetId: net.assets.USDT.assetsPalletId });
   const pdex = mintMapping(regs, { chainId, poolAssetId: net.bridge.nativeAssetId });
-  const result = summary(surface, usdt, pdex, { specVersion: rv.specVersion, minSpecVersion: net.minSpecVersion });
+  const fees = { usdt: bridgeFee(bridgeFees, { chainId, assetId: usdt.poolAssetId }), pdex: bridgeFee(bridgeFees, { chainId, assetId: pdex.poolAssetId }) };
+  const result = summary(surface, usdt, pdex, { specVersion: rv.specVersion, minSpecVersion: net.minSpecVersion, fees, net });
   let file = null;
   if (write) {
     if (genesisHash !== net.genesisHash) throw new Error('Refusing to write a fixture: the genesis is not the configured testnet.');

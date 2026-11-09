@@ -15,12 +15,13 @@
 //
 // JSON-RPC reads only. No keys, nothing is signed or submitted. The app keeps
 // its capability gate either way; this script only reports.
-// Exit 0 = the gate would open and PDEX and the pool USDT map both ways; 1 otherwise.
+// Exit 0 = the gate would open, PDEX and the pool USDT map both ways and both
+// have a bridge fee set; 1 otherwise.
 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcClient } from './rpc.mjs';
-import { run } from './bridge394.mjs';
+import { run, verdict } from './bridge394.mjs';
 import { TESTNET } from '../../src/config/networks.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -37,7 +38,7 @@ try {
   const r = await run(call, { endpoint, net: TESTNET, write: args.includes('--write'), out, log: (s) => console.log(s) });
   console.log('');
   for (const line of r.lines) console.log(line);
-  console.log(r.ok ? '\nREADY: the bridge can be tested on this runtime (the app still checks every route itself).' : '\nNOT READY: see the lines above. The bridge stays off in the app.');
+  console.log(verdict(r.ok));
   console.log('Read-only check complete. Nothing was signed or sent.');
   process.exitCode = r.ok ? 0 : 1;
 } catch (e) {
