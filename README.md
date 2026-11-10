@@ -130,6 +130,9 @@ covers accurate empty states, exact reviewed amounts, account changes and reload
 Copy controls on transaction references offer manual selection when clipboard
 access fails. [M21 validation](docs/TESTING-M21.md) covers swap, pool and bridge
 trackers, pending copies, account changes and reloads.
+Activity can be filtered by type and searched by asset, address or reference.
+[M22 validation](docs/TESTING-M22.md) covers account-only results, loading,
+imports and full backups while filters are active.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

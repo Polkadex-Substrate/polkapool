@@ -1,0 +1,84 @@
+import { readFile } from 'node:fs/promises';
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { COPY, t } from '../src/copy/en.ts';
+import { activityKey } from '../src/core/activity/activity.ts';
+import { movesKey } from '../src/features/bridge/shared.ts';
+import { connection, cspViolations, open } from './support/fixtures.ts';
+import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+
+const HASH = `0x${'ab'.repeat(32)}`;
+async function seed(page: Page, account: string) {
+  const recipient = `0x${'11'.repeat(20)}`;
+  const move = { id: 'filtermove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
+    sender: account, recipient, amount: '1000000', received: '1000000',
+    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
+    created: 1000, firstBlock: 0, hash: HASH, commitment: null, callHex: '0x4800', evmTx: null, approval: false, state: 'source', timeoutSeconds: 3600 };
+  const local = { v: 1, id: 'abcd1234', network: NET.id, account, kind: 'swap', createdMs: 1000, updatedMs: 1000,
+    state: 'failed', legs: [{ chain: 'polkadex', kind: 'swap', state: 'failed' }],
+    amounts: { in: '1000000000000', outMin: '1000000' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'test', supportCode: '0xabcd1234' };
+  await page.addInitScript(({ moveKey, localKey, move, local }) => {
+    if (!localStorage.getItem(moveKey)) localStorage.setItem(moveKey, JSON.stringify([move]));
+    if (!localStorage.getItem(localKey)) localStorage.setItem(localKey, JSON.stringify([local]));
+  }, { moveKey: movesKey(NET.id), localKey: activityKey(NET.id), move, local });
+  return move;
+}
+
+test('Activity filters at 320 px are keyboard reachable, keep complete backups and reset on reload', async ({ page, wallet, node, watch }) => {
+  const move = await seed(page, wallet.address);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await connectWallet(page, wallet);
+  await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+  const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
+  const type = page.getByRole('combobox', { name: COPY['activity.type'] });
+  const count = page.getByRole('status', { name: COPY['activity.results'] });
+  await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
+  await search.focus(); await page.keyboard.press('Tab'); await expect(type).toBeFocused();
+  await type.selectOption('move'); await search.fill(HASH.toUpperCase());
+  await expect(count).toHaveText(t('activity.resultCount', { n: '1' })); await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+
+  const newest = { ...move, id: 'newest', hash: `0x${'cd'.repeat(32)}`, created: 9000 };
+  await search.fill(newest.hash);
+  await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toBeVisible();
+  await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toHaveCount(0);
+  await page.getByLabel(COPY['activity.import']).setInputFiles({ name: 'activity.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ v: 2, network: NET.id, activity: [], moves: [newest] })) });
+  await expect(page.getByText(newest.hash, { exact: true })).toBeVisible(); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
+  await search.fill('no-matches');
+  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
+  const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
+  expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(2);
+  await type.focus(); await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: COPY['activity.clearFilters'] })).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
+  await expect(count).toHaveText(t('activity.resultCount', { n: '3' }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
+  await type.selectOption('pool'); await search.fill('something'); await page.reload();
+  await expect(count).toHaveText(t('activity.resultCount', { n: '3' })); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
+  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+});
+
+test('a filtered result updates when delayed bridge history arrives without clearing the search', async ({ page, wallet, node, watch }) => {
+  await seed(page, wallet.address);
+  let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+  await page.route(/\/assets\/controller-[^/]+\.js$/, async (route) => { await gate; await route.continue(); });
+  await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await connectWallet(page, wallet);
+  await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+  const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
+  const type = page.getByRole('combobox', { name: COPY['activity.type'] });
+  try {
+    await type.selectOption('move'); await search.fill(HASH);
+    await expect(page.getByText(COPY['activity.movesLoading'], { exact: true })).toBeVisible();
+    await expect(page.getByText(COPY['activity.noMatchesPartial'], { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  await expect(search).toHaveValue(HASH); await expect(type).toHaveValue('move');
+  await expect(page.getByRole('status', { name: COPY['activity.results'] })).toHaveText(t('activity.resultCount', { n: '1' }));
+  await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toHaveCount(0);
+  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+});

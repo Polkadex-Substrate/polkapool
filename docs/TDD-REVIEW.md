@@ -1,5 +1,13 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-10: [M22 Activity filters](TESTING-M22.md) adds account-scoped
+type and text filtering without changing tracking or backups. Nineteen
+acceptance tests failed before implementation and passed afterward. Results
+update after imports and tracking, reset on account changes, and distinguish
+no matches from an empty or incomplete history. M21's browser scenarios passed
+in PR #25 CI before merging. M22's new browser assertions await execution on
+a permitted machine or CI.
+
 Follow-up, 2026-11-10: [M21 reference copying](TESTING-M21.md) adds independent
 copy controls for sending and delivery references and fixes silent clipboard
 failure and stale feedback in swap and pool trackers. Seventeen acceptance

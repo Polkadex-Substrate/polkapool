@@ -1,0 +1,27 @@
+import type { ActivityRecord } from '../../core/activity/activity.ts';
+import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import type { MoveRecord } from '../bridge/controller.ts';
+import { symbolOf } from '../swap/format.ts';
+
+export type ActivityFilter = 'all' | 'swap' | 'pool' | 'move';
+
+/** Literal terms only: search never interprets a reference as a regular expression. */
+function search(query: string): (fields: readonly string[]) => boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  return (fields) => { const text = fields.join(' ').toLowerCase(); return terms.every((term) => text.includes(term)); };
+}
+
+/** Callers scope records to the selected account first; filtering preserves their order. */
+export function filterLocalActivity(records: readonly ActivityRecord[], net: Readonly<PolkadexNetworkConfig>, kind: ActivityFilter, query: string): ActivityRecord[] {
+  const matches = search(query);
+  return records.filter((r) => (kind === 'all' || (kind === 'swap' && r.kind === 'swap') || (kind === 'pool' && r.kind !== 'swap'))
+    && matches([r.account, r.id, r.supportCode, r.legs[0].txHash ?? '', 'PDEX', 'USDT', symbolOf(net, 'PDEX'), symbolOf(net, 'USDT')]));
+}
+
+export function filterMoves(records: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>, kind: ActivityFilter, query: string): MoveRecord[] {
+  const matches = search(query);
+  return records.filter((r) => (kind === 'all' || kind === 'move') && matches([
+    r.sender, r.recipient, r.id, r.hash ?? '', r.commitment ?? '', r.form.asset, symbolOf(net, r.form.asset),
+    ...(r.sell ? ['PDEX', symbolOf(net, 'PDEX')] : []),
+  ]));
+}

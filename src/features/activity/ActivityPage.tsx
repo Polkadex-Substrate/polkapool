@@ -16,6 +16,7 @@ import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
+import { filterLocalActivity, filterMoves, type ActivityFilter } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
@@ -104,8 +105,8 @@ export function ActivityPage() {
 
   // An empty local-operation list is not an empty account history. Wait for
   // moves and all storage reads before making that claim.
-  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && !movesPending
-    && svc.activity.readable && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
+  const complete = !movesPending && svc.activity.readable && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
+  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && complete;
 
   const onExport = (): void => {
     let movesText = '[]', rows: UnreadableRow[];
@@ -199,20 +200,46 @@ export function ActivityPage() {
           </div>
         </div>
       )}
-      {account && svc.move && <MoveHistory svc={svc} c={svc.move} records={moveList} />}
-      {showEmpty && (
-        <div className="empty">
-          <EmptyIcon kind="activity" className="empty-icon" />
-          <h2 className="empty-title">{t('activity.emptyTitle')}</h2>
-          <p className="muted">{t('activity.empty')}</p>
-        </div>
-      )}
-      {account && list.length > 0 && <section className="activity-section" aria-label={t('activity.localTitle')}>
-        <h2 className="section-title">{t('activity.localTitle')}</h2>
-        <ul className="activity">{list.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}</ul>
-      </section>}
+      {account && <AccountHistory key={`${svc.net.id}:${account}`} svc={svc} list={list} moves={moveList} complete={complete} showEmpty={showEmpty} />}
     </section>
   );
+}
+
+/** Filters are local to this account view; tracking and backups keep the full history. */
+function AccountHistory({ svc, list, moves, complete, showEmpty }: {
+  svc: AppServicesValue; list: readonly ActivityRecord[]; moves: readonly MoveRecord[]; complete: boolean; showEmpty: boolean;
+}) {
+  const [kind, setKind] = useState<ActivityFilter>('all'), [query, setQuery] = useState('');
+  const visibleLocal = filterLocalActivity(list, svc.net, kind, query), visibleMoves = filterMoves(moves, svc.net, kind, query);
+  const hasHistory = list.length + moves.length > 0, count = visibleLocal.length + visibleMoves.length;
+  return <>
+    {hasHistory && <>
+      <div role="search" aria-label={t('activity.filterTitle')} className="activity-filters">
+        <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => setQuery(e.currentTarget.value)} /></label>
+        <label><span className="small">{t('activity.type')}</span><select className="input" value={kind} onChange={(e) => setKind(e.currentTarget.value as ActivityFilter)}>
+          {(['all', 'swap', 'pool', 'move'] as const).map((value) => <option key={value} value={value}>{t(`activity.type.${value}`)}</option>)}
+        </select></label>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); }}>{t('activity.clearFilters')}</button>
+      </div>
+      <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(count) })}</p>
+    </>}
+    {svc.move && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} />}
+    {hasHistory && count === 0 && <div className="empty">
+      <h2 className="empty-title">{t('activity.noMatches')}</h2>
+      <p className="muted">{t(complete ? 'activity.noMatchesHint' : 'activity.noMatchesPartial')}</p>
+    </div>}
+    {showEmpty && (
+      <div className="empty">
+        <EmptyIcon kind="activity" className="empty-icon" />
+        <h2 className="empty-title">{t('activity.emptyTitle')}</h2>
+        <p className="muted">{t('activity.empty')}</p>
+      </div>
+    )}
+    {visibleLocal.length > 0 && <section className="activity-section" aria-label={t('activity.localTitle')}>
+      <h2 className="section-title">{t('activity.localTitle')}</h2>
+      <ul className="activity">{visibleLocal.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}</ul>
+    </section>}
+  </>;
 }
 
 /**

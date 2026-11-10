@@ -85,6 +85,11 @@ reference to the real clipboard, manual selection after denied access,
 320 px layout, axe and reload. No transaction is submitted. See
 [M21 validation](TESTING-M21.md) for TDD evidence and execution limits.
 
+`e2e/activityFilters.spec.ts` checks account Activity filtering at 320 px with
+keyboard controls and axe, import, complete export while filtered, reload,
+and a matching record arriving after deferred history loading. See
+[M22 validation](TESTING-M22.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
