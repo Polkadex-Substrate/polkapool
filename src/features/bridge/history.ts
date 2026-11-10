@@ -1,6 +1,14 @@
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord, SellFacts } from './controller.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
+import { sameAccount, type Blake2b512 } from '../../core/encoding/ss58.ts';
+
+/** Display-only selection: never reorder the controller's tracking or backup data. */
+export function movesForAccount(records: readonly MoveRecord[], account: string | null, hash: Blake2b512 | null): MoveRecord[] {
+  if (!account || !hash) return [];
+  return records.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash))
+    .sort((a, b) => b.created - a.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 
 const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed']);
 const address = /^0x[0-9a-fA-F]{40}$/;

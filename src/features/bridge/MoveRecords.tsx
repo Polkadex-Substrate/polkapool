@@ -7,21 +7,27 @@ import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
-import { sameAccount } from '../../core/encoding/ss58.ts';
 import type { MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
 import { validMoveWindow } from './history.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 
-export function MoveHistory({ svc, c }: { svc: AppServicesValue; c: MoveController }) {
-  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
-  const account = s.account, hash = svc.hash;
-  if (!account || !hash) return null;
-  const records = s.history.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash));
-  return <section aria-label={t('move.historyTitle')}>
-    {records.map((r) => <MoveProgress key={r.id} svc={svc} c={c} record={r} />)}
+/** The page passes the history for its selected wallet, including while controller notifications catch up. */
+export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController; records: readonly MoveRecord[] }) {
+  return <section className="activity-section" aria-label={t('move.historyTitle')}>
+    {records.length > 0 && <><h2 className="section-title">{t('move.historyTitle')}</h2>
+      <ul className="activity move-history" role="list" aria-label={t('move.historyTitle')}>
+        {records.map((r) => <li key={r.id} className="activity-item"><MoveProgress svc={svc} c={c} record={r} inHistory /></li>)}
+      </ul></>}
   </section>;
+}
+
+function historyTitle(svc: AppServicesValue, r: MoveRecord): string {
+  const asset = symbolOf(svc.net, r.form.asset), other = svc.net.bridge?.chainName ?? t('move.otherNetwork');
+  if (r.approval) return t('move.historyApproval', { asset, network: other });
+  if (r.sell) return t('move.historySell', { asset, network: other });
+  return t('move.historyTransfer', { asset, from: r.form.direction === 'in' ? other : svc.net.label, to: r.form.direction === 'in' ? svc.net.label : other });
 }
 
 function windowText(seconds: number): string {
@@ -29,15 +35,20 @@ function windowText(seconds: number): string {
   return t(seconds === 3600 ? 'move.windowHour' : 'move.expiryValue', { hours: String(seconds / 3600) });
 }
 
-export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord }) {
+export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   const [hash, setHash] = useState('');
   if (!r) return null;
   const sourceUrl = r.hash && r.form.direction === 'in' && svc.net.bridge ? explorerTxUrl({ explorerUrl: svc.net.bridge.explorerUrl }, r.hash) : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
+  const Heading = inHistory ? 'h3' : 'h2';
   return <div className="move-progress" role="status" aria-live="polite">
-    <h2>{t('move.progressTitle')}</h2>
+    <Heading>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
+    {inHistory && <>
+      <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
+      {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
+    </>}
     <p>{tKey(`move.state.${r.state}`)}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}

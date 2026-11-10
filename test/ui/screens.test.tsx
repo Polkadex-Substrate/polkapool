@@ -652,11 +652,13 @@ describe('Activity page', () => {
     expect(screen.getByRole('button', { name: COPY['activity.copy'] })).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY['activity.export'] })).toBeTruthy();
   });
-  test('nothing yet: the empty state says where activity comes from', async () => {
+  test('a swap-only session cannot establish that saved move history is empty', async () => {
     const m = mount({ path: '/activity', storage: withAlice() });
     await settle();
     await settle(m.timers);
-    expect(screen.getByText(COPY['activity.empty'])).toBeTruthy();
+    // This fixture has no bridge adapter. The fully loaded empty case lives in activityHistory.test.tsx.
+    expect(await screen.findByText(COPY['activity.movesLoading'])).toBeTruthy();
+    expect(screen.queryByText(COPY['activity.empty'])).toBeNull();
   });
   test('no account connected: a prompt to connect, not every account\'s records', async () => {
     const storage = memoryStorage();

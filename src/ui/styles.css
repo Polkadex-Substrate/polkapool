@@ -649,6 +649,9 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .badge-tone.tone-error { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
 .badge-tone.tone-progress { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
 .activity-amounts { font-variant-numeric: tabular-nums; }
+.activity-section:not(:empty) { margin-top: 24px; }
+.move-history .move-progress { margin: 0; padding: 0; border: 0; }
+.move-history h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 
 .faq { display: grid; gap: 8px; margin-top: 16px; }
