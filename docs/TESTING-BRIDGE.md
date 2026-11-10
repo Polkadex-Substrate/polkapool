@@ -142,15 +142,16 @@ than the displayed move fee and small enough to test comfortably.
   wallet's transaction reference into the tracking field. An error after a
   submission request must stay unknown, even without a hash. Recovery checks
   sender and exact call data before accepting the source transaction.
-- Let a delivery run past its requested expiry: after one hour the move
-  shows delayed; after the 24 hour window (`timeoutSeconds` 86400 in
-  `src/config/bridge.ts`, shown in the review before approval) it shows
-  expired with a link to Help, "Transfer expired: how to recover". It is
-  never shown as refunded: a local clock is not a timeout proof. Automatic
+- Let a delivery remain unconfirmed: after one hour it shows delayed. Once
+  its saved reviewed window has elapsed since the request was started, it
+  shows a clock-based estimate and links to Help, "Transfer expired: how to
+  recover". The current setting is 24 hours (`timeoutSeconds` 86400 in
+  `src/config/bridge.ts`); changing it does not alter existing recorded windows.
+  Older records without a saved window show that it is unknown, without using
+  today's setting. Neither a device clock nor a saved duration proves expiry
+  or a refund. Tracking continues and can still confirm delivery. Automatic
   proof construction and refund submission are not implemented in this
-  version; use the manual route below. Moves recorded before this change
-  carried a one hour window in their call but are judged against the
-  current 24 hour setting in the app.
+  version; use the manual route below. See [M19 validation](TESTING-M19.md).
 - Stop after a local swap: its tokens stay on Polkadex. After reload, return
   to Across networks and use **Check previous swap**. The app verifies the
   finalized transaction's signer, exact call, token pair and receiving

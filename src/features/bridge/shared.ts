@@ -7,7 +7,7 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord } from './controller.ts';
 import type { Blake2b512 } from '../../core/encoding/ss58.ts';
 import { reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
-import { parseMovesKeeping } from './history.ts';
+import { parseMovesKeeping, validMoveWindow } from './history.ts';
 import { JOURNEY_MAX, readJourney } from './journey.ts';
 
 export const movesKey = (netId: string): string => `polkapool:v2:${netId}:moves`;
@@ -55,4 +55,6 @@ export function unreadableJourney(storage: { getItem(key: string): string | null
   return { key, raw, reason: reasonOf(raw, net.genesisHash, JOURNEY_MAX) };
 }
 
-export const moveExpired = (r: MoveRecord, now: number, timeoutSeconds: number): boolean => r.state === 'delivery' && now - r.created > timeoutSeconds * 1000;
+/** Guidance from the saved duration and device clock only, never proof of expiry or a refund. */
+export const deliveryWindowElapsed = (r: MoveRecord, now: number): boolean => r.state === 'delivery' && validMoveWindow(r.timeoutSeconds)
+  && Number.isSafeInteger(now) && now - r.created >= r.timeoutSeconds * 1000;

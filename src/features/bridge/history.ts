@@ -12,6 +12,9 @@ const count = (n: unknown): n is number => typeof n === 'number' && Number.isSaf
 const object = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
 const localAddress = (x: unknown): x is string => typeof x === 'string' && /^[1-9A-HJ-NP-Za-km-z]{40,60}$/.test(x);
 
+/** Historical durations need not match today's settings; conversion to milliseconds must stay exact. */
+export const validMoveWindow = (n: unknown): n is number => count(n) && n > 0 && n <= Math.floor(Number.MAX_SAFE_INTEGER / 1000);
+
 /** A saved sale keeps its reviewed figures; what happened is read again from the chain. */
 function sellOf(x: unknown): SellFacts | null | undefined {
   if (x === null || x === undefined) return null;
@@ -53,6 +56,7 @@ export function parseMovesKeeping(text: string, net: Readonly<PolkadexNetworkCon
 /** Field by field: true when this build can track the row. */
 function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record<string, any> {
   if (!object(r) || !object(r.form) || !object(r.route)) return false;
+  if (r.timeoutSeconds !== undefined && r.timeoutSeconds !== null && !validMoveWindow(r.timeoutSeconds)) return false;
   const f = r.form, p = r.route, incoming = f.direction === 'in';
   if (r.network !== net.genesisHash || typeof r.id !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(r.id)
     || !states.has(r.state) || !count(r.created) || !count(r.firstBlock) || typeof r.approval !== 'boolean'
@@ -90,6 +94,7 @@ function cleanMove(r: Record<string, any>): MoveRecord {
     created: r.created, firstBlock: r.firstBlock, hash: r.hash, commitment: null, callHex: r.callHex, approval: r.approval,
     evmTx: incoming ? { from: r.evmTx.from, to: r.evmTx.to, data: r.evmTx.data, value: r.evmTx.value } : null,
     state: r.hash ? 'source' : r.state === 'failed' ? 'failed' : 'unknown', sell,
+    timeoutSeconds: r.approval ? null : r.timeoutSeconds ?? null,
   };
   return clean;
 }

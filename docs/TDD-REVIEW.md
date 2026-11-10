@@ -1,5 +1,13 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-09: [M19 transfer windows](TESTING-M19.md) fixes progress
+using the current build's timeout for older transfers. Tests failed before
+adding duration persistence, parsing and UI. Reloads and backups preserve the
+reviewed window; legacy records explicitly show it as unknown. Elapsed-clock
+guidance cannot establish expiry or trigger a replacement or refund. M18's
+browser scenarios passed in PR #22 CI before merging; M19's two new browser
+scenarios remain blocked locally by Chromium launch permissions.
+
 Follow-up, 2026-11-09: [M18 receiving addresses](TESTING-M18.md) closes the
 documented copy-button gap in the wallet menu and incoming bridge screen.
 Twelve acceptance tests failed before implementation and passed afterward;

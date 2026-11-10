@@ -1,4 +1,4 @@
-import { journeyKey, moveExpired, movesKey, readStoredMoves } from './shared.ts';
+import { journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
 import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
@@ -72,6 +72,8 @@ export interface MoveRecord {
   amount: string; received: string; route: Route; created: number; firstBlock: number;
   hash: string | null; commitment: string | null; evmTx: EvmTransaction | null; callHex: string;
   approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed';
+  /** The reviewed duration, not a proven on-chain expiry. Absent on older records; null for token approvals. */
+  timeoutSeconds?: number | null;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
 }
@@ -121,7 +123,7 @@ export class MoveError extends Error {
 }
 const failure = (e: unknown): string => e instanceof Error && (/^move\.[a-zA-Z]+$/.test(e.message) || e.message === 'runtime.approvalsUnavailable' || e.message === 'runtime.checking' || e.message === 'runtime.updateDelayed') ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
-export { moveExpired };
+export { deliveryWindowElapsed };
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
@@ -559,7 +561,7 @@ export class MoveController {
       const r: MoveRecord = { id: this.d.randomId(), network: this.d.net.genesisHash!, form: fresh.form, sender: fresh.sender, recipient: fresh.recipient,
         amount: fresh.amount.toString(), received: fresh.received.toString(), route: fresh.route, created: this.d.now(), firstBlock,
         hash: null, commitment: null, callHex: fresh.callHex, evmTx: fresh.evm ? fresh.evm.approval ?? fresh.evm.send : null,
-        approval: !!fresh.evm?.approval, state: 'unknown',
+        approval: !!fresh.evm?.approval, state: 'unknown', timeoutSeconds: fresh.evm?.approval ? null : fresh.timeoutSeconds,
         sell: fresh.sell ? { amountIn: fresh.sell.amountIn.toString(), minOut: fresh.sell.minOut.toString(), quoteOut: fresh.sell.quoteOut.toString(),
           tokenFee: fresh.tokenFee.toString(), actualOut: null, leftover: null } : null };
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
