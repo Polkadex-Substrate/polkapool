@@ -127,6 +127,9 @@ older records without a saved window and continued network tracking.
 Activity separates swaps and pool changes from network moves, with transfer
 summaries ordered newest first for the selected account. [M20 validation](docs/TESTING-M20.md)
 covers accurate empty states, exact reviewed amounts, account changes and reloads.
+Copy controls on transaction references offer manual selection when clipboard
+access fails. [M21 validation](docs/TESTING-M21.md) covers swap, pool and bridge
+trackers, pending copies, account changes and reloads.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

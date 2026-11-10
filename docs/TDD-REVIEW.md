@@ -1,5 +1,15 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-10: [M21 reference copying](TESTING-M21.md) adds independent
+copy controls for sending and delivery references and fixes silent clipboard
+failure and stale feedback in swap and pool trackers. Seventeen acceptance
+tests failed before implementation and passed afterward. Two further failing
+regressions drove a fix for manual selection after repeated immediate
+clipboard failures. Missing or denied access offers full manual selection;
+late results cannot update a different record or a disconnected account.
+M20's browser scenarios passed in PR #24
+CI before merging. M21's new browser assertions await browser execution.
+
 Follow-up, 2026-11-09: [M20 Activity history](TESTING-M20.md) fixes false empty
 states and old-account bridge records during wallet notification delays.
 Twenty-one acceptance tests failed before implementation and passed afterward.

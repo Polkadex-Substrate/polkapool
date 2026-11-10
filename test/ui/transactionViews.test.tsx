@@ -62,8 +62,8 @@ test('tracker links to the configured explorer and clipboard errors remain recov
   const view = render(<TxProgress {...props} />); expect(screen.getByRole('link').getAttribute('href')).toBe(`https://explorer.example/tx/${HASH}`);
   await user.click(screen.getByRole('button', { name: 'Try again' })); expect(onAgain).toHaveBeenCalledOnce();
   view.rerender(<TxProgress {...props} net={TESTNET} />); vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
-  await user.click(screen.getByRole('button', { name: t('tx.copyRecord') })); expect(screen.queryByText(t('activity.copied'))).toBeNull();
-  await user.click(screen.getByRole('button', { name: t('tx.copyRecord') })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: t('details.txHash') }) })); expect(screen.queryByText(t('activity.copied'))).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: t('details.txHash') }) })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
   view.rerender(<TxProgress {...props} txHash={null} />); expect(screen.queryByRole('link')).toBeNull();
 });
 test('swap review exposes the changed price, exact-output limit and explicit risk acknowledgement', async () => {

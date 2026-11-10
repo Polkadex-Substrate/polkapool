@@ -12,6 +12,7 @@ import { deliveryWindowElapsed } from './shared.ts';
 import { validMoveWindow } from './history.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
+import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 
 /** The page passes the history for its selected wallet, including while controller notifications catch up. */
 export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController; records: readonly MoveRecord[] }) {
@@ -43,6 +44,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   const Heading = inHistory ? 'h3' : 'h2';
+  const identity = `${r.network}:${r.id}`;
   return <div className="move-progress" role="status" aria-live="polite">
     <Heading>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
     {inHistory && <>
@@ -60,8 +62,8 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     <dl className="kv">
       {!r.approval && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
-      <div><dt>{t('move.reference')}</dt><dd className="move-address">{r.hash ?? t('value.unknown')}</dd></div>
-      {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd className="move-address">{r.commitment}</dd></div>}
+      <div><dt>{t('move.reference')}</dt><dd>{r.hash ? <ReferenceCopy identity={identity} value={r.hash} label={t('move.reference')} /> : t('value.unknown')}</dd></div>
+      {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('move.viewSource')}</a>}
     {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, r.id)}>{t('move.recover')}</button></div>}
