@@ -1530,3 +1530,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     in the first-load bundle. Test-first evidence, manual acceptance steps and
     browser execution limits are in `docs/TESTING-M18.md`. WalletConnect and
     app-switch notices remain pending.
+
+142. **Delivery-window guidance belongs to the saved transfer (M19).** The
+    controller stores the reviewed `timeoutSeconds` before the wallet request
+    for incoming moves, outgoing moves and the combined sell. An allowance
+    approval stores null. History retains valid positive whole-second durations
+    independently of today's configuration, with an exact-millisecond bound;
+    malformed rows follow the existing preservation path. Older records with
+    no duration normalize to null and remain trackable. Progress and backups
+    never substitute the current timeout for a missing historical one.
+    The progress row names the reviewed duration, and an elapsed-clock notice
+    explicitly describes an estimate, not a proven expiry or refund: the saved
+    start time precedes wallet approval and source inclusion. Tracking continues
+    until network verification establishes an outcome. Import still discards
+    completion claims and commitments. Help now distinguishes new settings from
+    older transfers. See `docs/TESTING-M19.md` for TDD evidence, reload/import
+    checks and browser limits. Timeout proof construction and refund submission
+    remain outside this sprint.

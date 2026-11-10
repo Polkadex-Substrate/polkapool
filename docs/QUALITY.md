@@ -70,6 +70,11 @@ visibility, manual selection after denied access, axe, and no signing or
 submission. See [M18 validation](TESTING-M18.md); local Chromium launch remains
 blocked, so these new browser assertions await CI or another machine.
 
+`e2e/transferWindows.spec.ts` checks saved and legacy transfer windows on
+Activity, export and reload at 320 px with axe. Saved completion claims remain
+unverified and no transaction is submitted. See [M19 validation](TESTING-M19.md)
+for the test-first evidence and local Chromium launch limit.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

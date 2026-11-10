@@ -9,7 +9,8 @@ import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import type { MoveController, MoveRecord } from './controller.ts';
-import { moveExpired } from './shared.ts';
+import { deliveryWindowElapsed } from './shared.ts';
+import { validMoveWindow } from './history.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 
@@ -23,22 +24,31 @@ export function MoveHistory({ svc, c }: { svc: AppServicesValue; c: MoveControll
   </section>;
 }
 
+function windowText(seconds: number): string {
+  if (seconds % 3600 !== 0) return t(seconds === 1 ? 'move.windowSecond' : 'move.windowSeconds', { seconds: String(seconds) });
+  return t(seconds === 3600 ? 'move.windowHour' : 'move.expiryValue', { hours: String(seconds / 3600) });
+}
+
 export function MoveProgress({ svc, c, record }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   const [hash, setHash] = useState('');
   if (!r) return null;
   const sourceUrl = r.hash && r.form.direction === 'in' && svc.net.bridge ? explorerTxUrl({ explorerUrl: svc.net.bridge.explorerUrl }, r.hash) : null;
-  const windowSeconds = svc.net.bridge?.timeoutSeconds ?? 0;
-  const expired = windowSeconds > 0 && moveExpired(r, svc.factories.now(), windowSeconds);
+  const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
+  const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   return <div className="move-progress" role="status" aria-live="polite">
     <h2>{t('move.progressTitle')}</h2>
     <p>{tKey(`move.state.${r.state}`)}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
-    {r.state === 'delivery' && (expired
-      ? <><p className="issue issue-block">{t('move.expired', { hours: String(windowSeconds / 3600) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
+    {r.state === 'delivery' && (windowSeconds === null
+      ? <p className="muted">{t('move.windowUnknownNote')}</p>
+      : elapsed
+      ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
       : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
-    <dl className="kv"><div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
+    <dl className="kv">
+      {!r.approval && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
+      <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
       <div><dt>{t('move.reference')}</dt><dd className="move-address">{r.hash ?? t('value.unknown')}</dd></div>
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd className="move-address">{r.commitment}</dd></div>}
     </dl>

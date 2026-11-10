@@ -121,6 +121,9 @@ test-first evidence and browser acceptance checks.
 The wallet menu and incoming cross-network screen offer a full, copyable
 Polkadex receiving address; [M18 validation](docs/TESTING-M18.md) covers
 clipboard feedback, manual copying and account changes.
+Saved transfers retain their reviewed delivery window across reloads and
+backups. [M19 validation](docs/TESTING-M19.md) covers elapsed-time guidance,
+older records without a saved window and continued network tracking.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

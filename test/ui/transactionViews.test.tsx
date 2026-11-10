@@ -14,7 +14,7 @@ import { amountText, decimalsOfAsset, issueText, symbolOf } from '../../src/feat
 import { t } from '../../src/copy/en.ts';
 import { MoveHistory, MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import type { MoveController, MoveSnapshot } from '../../src/features/bridge/controller.ts';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -28,7 +28,7 @@ test('move history shows only this wallet, explains long delivery delays and all
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
   const service = { ...svc, hash, factories: { now: () => 7200000 } } as AppServicesValue;
   const view = render(<><MoveHistory svc={service} c={c} /><MoveProgress svc={service} c={c} /></>); expect(view.container.textContent).toBe('');
-  const record: any = { id: 'first', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
+  const record: any = { id: 'first', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: 86400 };
   snap = { ...snap, account: owner, record, history: [record] }; view.rerender(<MoveHistory svc={service} c={c} />);
   expect(screen.getByText(t('move.delayed'))).toBeTruthy(); await user.click(screen.getByRole('button', { name: t('move.recheck') })); expect(c.poll).toHaveBeenCalledWith('first');
   snap = { ...snap, record: { ...record, state: 'unknown', hash: null, commitment: null } }; view.rerender(<MoveProgress svc={service} c={c} />);
@@ -112,20 +112,20 @@ test('formatting has safe labels before the token configuration exists', () => {
   expect(symbolOf(MAINNET, 'USDT')).toBe('USDT'); expect(decimalsOfAsset(MAINNET, 'USDT')).toBe(0); expect(amountText(MAINNET, 2n, 'USDT', 'down', false)).toBe('2');
   expect(issueText(TESTNET, { copyKey: 'move.paused', secondKey: 'move.offline', vars: {} }).second).toBe(t('move.offline'));
 });
-test('a delivery past its window says it expired, links to recovery help, and stays delayed without a configured window', async () => {
+test('a delivery past its recorded window offers recovery help even without current bridge config', async () => {
   const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
-  const record: any = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH };
+  const record: any = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: 86400 };
   const snap = { account: owner, record, history: [record] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
   const service = { ...svc, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
   const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={service} c={c} /> }, { path: '/help', element: <p>help page</p> }]);
   const view = render(<RouterProvider router={router} />);
-  expect(screen.getByText(t('move.expired', { hours: '24' }))).toBeTruthy(); expect(screen.queryByText(t('move.delayed'))).toBeNull();
+  expect(screen.getByText(/Your device clock cannot confirm expiry or a refund/)).toBeTruthy(); expect(screen.queryByText(t('move.delayed'))).toBeNull();
   expect(screen.getByRole('link', { name: t('help.q.expired') }).getAttribute('href')).toBe('/help');
   view.unmount();
   const noBridge = { ...service, net: { ...TESTNET, bridge: null } } as AppServicesValue;
-  render(<MoveProgress svc={noBridge} c={c} />);
-  expect(screen.getByText(t('move.delayed'))).toBeTruthy(); expect(screen.queryByText(t('move.expired', { hours: '24' }))).toBeNull();
+  render(<MemoryRouter><MoveProgress svc={noBridge} c={c} /></MemoryRouter>);
+  expect(screen.getByText(/Your device clock cannot confirm expiry or a refund/)).toBeTruthy(); expect(screen.queryByText(t('move.delayed'))).toBeNull();
 });
 test('Help answers how to recover an expired transfer', () => {
   render(<HelpPage />);
