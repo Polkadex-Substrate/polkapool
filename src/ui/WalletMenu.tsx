@@ -11,6 +11,7 @@ import { shortAddress } from '../features/swap/format.ts';
 import type { WalletPhase } from '../features/swap/view.ts';
 import { AccountDot, CheckIcon, ChevronIcon, CloseIcon, WalletIcon } from './icons.tsx';
 import { Listbox, focusListbox } from './Listbox.tsx';
+import { ReceivingAddress } from './ReceivingAddress.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 
 const noSub = (): (() => void) => () => {};
@@ -83,6 +84,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
   return (
     <div className="connect-options">
       {selected && <p className="small">{t('wallet.currentAs', { address: shortAddress(selected.address), name: extensionLabel(selected.source, s.env) })}</p>}
+      {selected && <ReceivingAddress key={`${selected.source}:${selected.address}`} address={selected.address} />}
       {s.missing && <p className="issue issue-block small">{t('wallet.missingAccount')}</p>}
       {s.extensions.map((k) => {
         const label = extensionLabel(k, s.env);

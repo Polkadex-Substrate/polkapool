@@ -64,6 +64,12 @@ It checks the delayed notice and Status row at 320 px with axe, navigation,
 late metadata recovery, and Reload page recovery with preserved browser storage.
 See [M17 validation](TESTING-M17.md) for local execution limits.
 
+`e2e/receivingAddress.spec.ts` checks the connected wallet's receiving address
+at 320 px: keyboard copying to the real browser clipboard, full address
+visibility, manual selection after denied access, axe, and no signing or
+submission. See [M18 validation](TESTING-M18.md); local Chromium launch remains
+blocked, so these new browser assertions await CI or another machine.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
