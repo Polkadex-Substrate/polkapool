@@ -90,6 +90,11 @@ keyboard controls and axe, import, complete export while filtered, reload,
 and a matching record arriving after deferred history loading. See
 [M22 validation](TESTING-M22.md) for TDD evidence and execution limits.
 
+`e2e/bridgeRechecks.spec.ts` checks keyboard rechecking with a held RPC read,
+checking and pending feedback, 320 px layout with axe, missing-reference
+recovery and reload. It asserts no signing or transaction submission. See
+[M23 validation](TESTING-M23.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

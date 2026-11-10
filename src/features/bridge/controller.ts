@@ -27,6 +27,8 @@ import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
 
 export type Direction = 'in' | 'out';
+/** A read outcome, separate from the saved transfer state. Busy/unavailable do not imply a network read. */
+export type MoveCheckResult = 'pending' | 'complete' | 'error' | 'busy' | 'unavailable';
 export interface MoveForm { direction: Direction; asset: AssetKey; text: string; recipient: string }
 export interface MoveReview {
   form: MoveForm; route: Route; sender: string; recipient: string; amount: bigint; received: bigint;
@@ -136,6 +138,7 @@ export class MoveController {
   private timer: unknown = null;
   private stopped = true;
   private polling = false;
+  private pollLifetime = 0;
   private offWallet: (() => void) | null = null;
   private offRuntime: (() => void) | null = null;
   private connecting = false;
@@ -266,7 +269,7 @@ export class MoveController {
     void this.poll();
   }
   stop(): void {
-    this.stopped = true; this.version++; this.offRuntime?.(); this.offWallet?.();
+    this.stopped = true; this.pollLifetime++; this.version++; this.offRuntime?.(); this.offWallet?.();
     if (this.timer !== null) this.d.clearTimeout(this.timer);
   }
   setAccount(a: SwapAccount | null): void {
@@ -601,10 +604,12 @@ export class MoveController {
       this.update({ error: failure(e), errorVars: failureVars(e) });
     } finally { this.update({ busy: false }); }
   }
-  async poll(id?: string): Promise<void> {
-    if (this.stopped || this.polling) return;
+  async poll(id?: string): Promise<MoveCheckResult> {
+    if (this.stopped) return 'unavailable';
+    if (this.polling) return 'busy';
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;
+    const lifetime = this.pollLifetime;
     const original = id ? this.s.history.find((v) => v.id === id) : this.s.record;
     const r = id && original?.hash ? { ...original, state: 'source' as const, commitment: null } : original;
     try {
@@ -628,16 +633,21 @@ export class MoveController {
           const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
           next.state = arrived ? 'delivered' : 'delivery';
         }
-        if (!this.stopped && this.s.history.some((v) => v.id === r.id)) { this.record(next, false); this.update({ error: null }); }
+        if (!this.stopped && lifetime === this.pollLifetime && this.s.history.some((v) => v.id === r.id)) {
+          this.record(next, false); this.update({ error: null });
+          return ['failed', 'approved', 'delivered'].includes(next.state) ? 'complete' : 'pending';
+        }
       }
     } catch (e) {
-      if (!this.stopped && r && this.s.history.some((v) => v.id === r.id)) {
+      if (!this.stopped && lifetime === this.pollLifetime && r && this.s.history.some((v) => v.id === r.id)) {
         if (failure(e) === 'move.failed') this.record({ ...r, state: 'failed' }, false);
         this.update({ error: failure(e) });
+        return failure(e) === 'move.failed' ? 'complete' : 'error';
       }
     } finally {
       this.polling = false;
       if (!this.stopped) this.timer = this.d.setTimeout(() => { void this.poll(); }, 12_000);
     }
+    return 'unavailable';
   }
 }

@@ -1,5 +1,14 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-10: [M23 bridge rechecks](TESTING-M23.md) adds visible
+checking, pending, complete, error and busy outcomes to saved network moves.
+Twenty-three acceptance tests and four later restart/replacement regressions
+failed before their fixes and passed afterward. Two passing characterizations
+also cover Activity filtering during a check and failed reads of a previously
+verified delivery. Feedback is temporary and cannot authorize sending again.
+M22's browser scenarios passed in PR #26 CI; M23's two scenarios remain blocked
+locally by Chromium's macOS launch permission.
+
 Follow-up, 2026-11-10: [M22 Activity filters](TESTING-M22.md) adds account-scoped
 type and text filtering without changing tracking or backups. Nineteen
 acceptance tests failed before implementation and passed afterward. Results

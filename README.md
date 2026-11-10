@@ -133,6 +133,9 @@ trackers, pending copies, account changes and reloads.
 Activity can be filtered by type and searched by asset, address or reference.
 [M22 validation](docs/TESTING-M22.md) covers account-only results, loading,
 imports and full backups while filters are active.
+Network move rechecks show progress, distinguish read failures from transfer
+outcomes, and explain when another check is running. [M23 validation](docs/TESTING-M23.md)
+covers retries, missing references, stale responses and reloads.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

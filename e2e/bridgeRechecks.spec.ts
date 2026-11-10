@@ -1,0 +1,75 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { COPY } from '../src/copy/en.ts';
+import { movesKey } from '../src/features/bridge/shared.ts';
+import { connection, cspViolations, open } from './support/fixtures.ts';
+import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+
+const HASH = `0x${'ab'.repeat(32)}`;
+async function seed(page: Page, account: string, missing = false) {
+  const recipient = `0x${'11'.repeat(20)}`;
+  const move = { id: 'recheckmove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
+    sender: account, recipient, amount: '1000000', received: '1000000',
+    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
+    created: 1000, firstBlock: 0, hash: missing ? null : HASH, commitment: null, callHex: '0x4800', evmTx: null,
+    approval: false, state: missing ? 'unknown' : 'source', timeoutSeconds: 3600 };
+  await page.addInitScript(({ key, move }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([move]));
+  }, { key: movesKey(NET.id), move });
+}
+async function activity(page: Page) {
+  await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+  await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
+}
+const check = (page: Page) => page.getByRole('button', { name: COPY['move.recheck'], exact: true });
+const feedback = (page: Page) => page.getByRole('status', { name: COPY['move.checkStatus'] });
+// A background read may already own the controller. A busy response explicitly asks for another check.
+async function pending(page: Page) {
+  await expect(async () => {
+    await check(page).click(); await expect(feedback(page)).toHaveText(COPY['move.check.pending'], { timeout: 2000 });
+  }).toPass({ timeout: 15000 });
+}
+
+test('a saved move shows checking and pending feedback at 320 px, then resets feedback on reload', async ({ page, wallet, node, chain, watch }) => {
+  await seed(page, wallet.address); await page.setViewportSize({ width: 320, height: 700 });
+  let held = false;
+  const queued: (() => void)[] = [], attach = chain.attach!;
+  chain.attach = (send) => {
+    const served = attach(send);
+    return { close: () => served.close(), message(text) {
+      if (held && JSON.parse(text).method === 'chain_getFinalizedHead') queued.push(() => served.message(text));
+      else served.message(text);
+    } };
+  };
+  await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await connectWallet(page, wallet); await activity(page); await pending(page);
+  held = true;
+  try {
+    await check(page).focus(); await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: COPY['move.check.action'], exact: true })).toBeDisabled();
+    await expect(feedback(page)).toHaveText(COPY['move.check.checking']);
+    await expect.poll(() => queued.length).toBeGreaterThan(0);
+  } finally { held = false; for (const release of queued.splice(0)) release(); }
+  await expect(feedback(page)).toHaveText(COPY['move.check.pending']); await expect(check(page)).toBeEnabled();
+  await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
+  await page.reload(); await expect(feedback(page)).toHaveText(''); await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+});
+
+test('an unknown move needs its sending reference before rechecking; recovery survives reload without sending again', async ({ page, wallet, node, watch }) => {
+  await seed(page, wallet.address, true);
+  await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await connectWallet(page, wallet); await activity(page);
+  await expect(check(page)).toBeDisabled(); await expect(feedback(page)).toHaveText(COPY['move.check.missing']);
+  await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).fill(HASH);
+  await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
+  await expect(check(page)).toBeEnabled(); await pending(page);
+  await expect(page.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
+  await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');
+  await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+});
