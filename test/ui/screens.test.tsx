@@ -496,7 +496,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(screen.getByText(TX_HASH)).toBeTruthy();
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    await user.click(screen.getByRole('button', { name: COPY['tx.copyRecord'] }));
+    await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: COPY['details.txHash'] }) }));
     expect(writeText).toHaveBeenCalledWith(TX_HASH);
     expect(screen.getByText(COPY['activity.copied'])).toBeTruthy();
     expect(screen.queryByRole('link', { name: COPY['swap.viewRecord'] })).toBeNull();

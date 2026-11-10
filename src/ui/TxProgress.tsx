@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { t, tKey, type CopyKey } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { TxState } from '../core/lifecycle/txMachine.ts';
 import { txLine, txSucceeded } from '../core/swap/txView.ts';
 import { trackerSteps } from '../features/swap/view.ts';
 import { CheckIcon, CloseIcon } from './icons.tsx';
+import { ReferenceCopy } from './ReferenceCopy.tsx';
 
 const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.step.included', 'tx.step.final'];
 
@@ -16,7 +17,7 @@ const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.ste
  * (NFR-17); the step list is not announced (the main line already says it).
  * `result` is the event's exact amounts, rendered by the caller. The network
  * record links to the explorer where the network config names one;
- * otherwise its id is shown with a copy button.
+ * its full reference always has a copy action and manual fallback.
  */
 export function TxProgress(p: {
   net: Readonly<PolkadexNetworkConfig>;
@@ -33,7 +34,6 @@ export function TxProgress(p: {
   onAgain: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null);
   const line = txLine(p.state, p.retracted);
   const succeeded = txSucceeded(p.state);
   const terminalOrDone = line.terminal || succeeded;
@@ -41,9 +41,6 @@ export function TxProgress(p: {
   const key = (k: string): string => p.keyOverrides?.[k] ?? k;
   const explorer = p.net.explorer.extrinsicUrl && p.txHash ? p.net.explorer.extrinsicUrl.replace('{hash}', p.txHash) : null;
   const steps = trackerSteps(p.state);
-  const onCopy = async (hash: string): Promise<void> => {
-    try { await navigator.clipboard.writeText(hash); setCopied('ok'); } catch { setCopied('failed'); }
-  };
   return (
     <div className={`tracker tone-${line.tone}`}>
       <h2 tabIndex={-1} ref={heading} className="tracker-title">{p.title}</h2>
@@ -65,12 +62,10 @@ export function TxProgress(p: {
       </div>
       <p className="muted small">{t('activity.supportCode', { code: p.supportCode })}</p>
       {explorer && <p><a className="link" href={explorer} target="_blank" rel="noopener noreferrer">{t('swap.viewRecord')}</a></p>}
-      {!explorer && p.txHash && (
+      {p.txHash && (
         <div className="record">
           <span className="record-label">{t('details.txHash')}</span>
-          <code className="mono record-hash">{p.txHash}</code>
-          <button type="button" className="pill-button" onClick={() => { void onCopy(p.txHash!); }}>{t('tx.copyRecord')}</button>
-          <span role="status" aria-live="polite" className="small">{copied === 'ok' ? t('activity.copied') : ''}</span>
+          <ReferenceCopy identity={`${p.net.id}:${p.supportCode}`} value={p.txHash} label={t('details.txHash')} />
         </div>
       )}
       {(line.terminal || succeeded || p.state.name === 'unconfirmed') && (

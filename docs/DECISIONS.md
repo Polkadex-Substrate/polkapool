@@ -1560,3 +1560,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     amounts cannot establish delivery. A sorted display copy places newest
     transfers first with an ID tie break, leaving tracking and backup order
     unchanged. See `docs/TESTING-M20.md` for regression evidence and limits.
+
+144. **Reference copying belongs to the exact displayed record (M21).**
+    Swap and pool trackers and bridge history use one control that copies the
+    complete reference and announces pending and completed writes separately.
+    It remains available alongside configured explorer links. Sending and
+    delivery references have independent labels and feedback. Missing values
+    have no copy action. Clipboard denial or absence offers a read-only field
+    with the full reference selected for manual copying, and permits retry.
+    Record, network or reference changes reset feedback; unmount invalidates
+    pending results so they cannot focus or announce an old value. A browser
+    clipboard write already in flight cannot be cancelled. Copying never
+    authorizes another send or establishes an outcome. Test-first evidence,
+    reload checks and execution limits are in `docs/TESTING-M21.md`.

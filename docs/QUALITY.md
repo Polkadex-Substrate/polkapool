@@ -80,6 +80,11 @@ exact reviewed amounts, newest-first order, account filtering and reload.
 It also holds the bridge controller chunk to check that an empty state waits
 for history loading. See [M20 validation](TESTING-M20.md) for execution limits.
 
+`e2e/referenceCopy.spec.ts` checks keyboard copying of a saved sending
+reference to the real clipboard, manual selection after denied access,
+320 px layout, axe and reload. No transaction is submitted. See
+[M21 validation](TESTING-M21.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
