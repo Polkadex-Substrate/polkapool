@@ -1547,3 +1547,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     older transfers. See `docs/TESTING-M19.md` for TDD evidence, reload/import
     checks and browser limits. Timeout proof construction and refund submission
     remain outside this sprint.
+
+143. **Activity's empty state describes all saved history for the selected
+    wallet (M20).** Both local operations and bridge moves must be available
+    and empty, with storage reads and unreadable-row preservation accounted
+    for, before showing No activity yet. Bridge filtering uses the page's
+    selected wallet immediately, independent of controller notification order;
+    SS58 public keys establish account equivalence. Incoming records belong
+    to the recipient and outgoing records to the sender. History summaries
+    distinguish approvals, transfers and combined sales, and show start time
+    plus exact reviewed units using each record's saved precision. Those
+    amounts cannot establish delivery. A sorted display copy places newest
+    transfers first with an ID tie break, leaving tracking and backup order
+    unchanged. See `docs/TESTING-M20.md` for regression evidence and limits.

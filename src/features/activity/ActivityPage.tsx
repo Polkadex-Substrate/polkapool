@@ -15,7 +15,7 @@ import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
 import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
-import { encodeMoves, parseMoves } from '../bridge/history.ts';
+import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
@@ -73,6 +73,7 @@ export function ActivityPage() {
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
   const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty;
+  const moveList = movesForAccount(moves, account, hash);
 
   // Records left in built or signing with no transaction hash past the
   // mortality window can never be found from here: "check your wallet".
@@ -100,6 +101,11 @@ export function ActivityPage() {
   if (!svc) {
     return <section className="card page-card"><h1 className="card-title">{t('nav.activity')}</h1><p className="muted">{t('activity.localOnly')}</p></section>;
   }
+
+  // An empty local-operation list is not an empty account history. Wait for
+  // moves and all storage reads before making that claim.
+  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && !movesPending
+    && svc.activity.readable && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
 
   const onExport = (): void => {
     let movesText = '[]', rows: UnreadableRow[];
@@ -173,15 +179,15 @@ export function ActivityPage() {
         </div>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
-      {svc.move && <MoveHistory svc={svc} c={svc.move} />}
+      {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
       {movesPending && (svc.moveLoadFailed
         ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
         : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : 'activity.movesLoading')}</p>)}
       {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
+      {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}
       {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
-      {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
       <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {!account && (
         <div className="empty">
@@ -193,17 +199,18 @@ export function ActivityPage() {
           </div>
         </div>
       )}
-      {!account ? null : list.length === 0 ? (
+      {account && svc.move && <MoveHistory svc={svc} c={svc.move} records={moveList} />}
+      {showEmpty && (
         <div className="empty">
           <EmptyIcon kind="activity" className="empty-icon" />
           <h2 className="empty-title">{t('activity.emptyTitle')}</h2>
           <p className="muted">{t('activity.empty')}</p>
         </div>
-      ) : (
-        <ul className="activity">
-          {list.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}
-        </ul>
       )}
+      {account && list.length > 0 && <section className="activity-section" aria-label={t('activity.localTitle')}>
+        <h2 className="section-title">{t('activity.localTitle')}</h2>
+        <ul className="activity">{list.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}</ul>
+      </section>}
     </section>
   );
 }

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { TESTNET } from '../../src/config/networks.ts';
-import { parseMoves, encodeMoves } from '../../src/features/bridge/history.ts';
+import { parseMoves, encodeMoves, movesForAccount } from '../../src/features/bridge/history.ts';
+import { savedMove } from '../helpers/savedMove.ts';
 import { readJourney } from '../../src/features/bridge/journey.ts';
 
 const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
@@ -12,6 +13,14 @@ const row = () => ({ id: 'first', network: TESTNET.genesisHash, form: { directio
   created: 1, firstBlock: 10, hash: txHash, commitment: txHash, callHex: '0x4800', approval: false, state: 'delivered',
   evmTx: { from: eth, to: eth, data: '0x4800', value: '0x0' } });
 const patch = (base: any, path: string, value: unknown) => { const parts = path.split('.'); let target = base; for (const p of parts.slice(0, -1)) target = target[p]; target[parts.at(-1)!] = value; return base; };
+test('display sorting is deterministic for equal timestamps, stable for equal identities and never mutates history', () => {
+  const a = savedMove({ id: 'a' }), z = savedMove({ id: 'z' }), duplicate = savedMove({ id: 'a', state: 'failed' });
+  const records = Object.freeze([a, z, duplicate]);
+  const selected = movesForAccount(records, owner, hash);
+  expect(selected).toEqual([a, duplicate, z]);
+  expect(selected[0]).toBe(a); expect(selected[1]).toBe(duplicate);
+  expect(records).toEqual([a, z, duplicate]);
+});
 test('history roundtrips both directions and never trusts saved completion or commitments', () => {
   const inbound = row();
   const outbound = { ...inbound, id: 'second', form: { ...inbound.form, direction: 'out' }, sender: owner, recipient: eth, evmTx: null, hash: null, state: 'failed' };

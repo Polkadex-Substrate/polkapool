@@ -13,6 +13,8 @@ import { buildReview } from '../../src/core/swap/review.ts';
 import { amountText, decimalsOfAsset, issueText, symbolOf } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
 import { MoveHistory, MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
+import { movesForAccount } from '../../src/features/bridge/history.ts';
+import { savedMove } from '../helpers/savedMove.ts';
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import type { MoveController, MoveSnapshot } from '../../src/features/bridge/controller.ts';
@@ -27,13 +29,13 @@ test('move history shows only this wallet, explains long delivery delays and all
   let snap = { account: null, record: null, history: [] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
   const service = { ...svc, hash, factories: { now: () => 7200000 } } as AppServicesValue;
-  const view = render(<><MoveHistory svc={service} c={c} /><MoveProgress svc={service} c={c} /></>); expect(view.container.textContent).toBe('');
-  const record: any = { id: 'first', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: 86400 };
-  snap = { ...snap, account: owner, record, history: [record] }; view.rerender(<MoveHistory svc={service} c={c} />);
+  const view = render(<><MoveHistory svc={service} c={c} records={movesForAccount(snap.history, snap.account, hash)} /><MoveProgress svc={service} c={c} /></>); expect(view.container.textContent).toBe('');
+  const record = savedMove({ id: 'first', sender: owner, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: 86400 });
+  snap = { ...snap, account: owner, record, history: [record] }; view.rerender(<MoveHistory svc={service} c={c} records={movesForAccount(snap.history, snap.account, hash)} />);
   expect(screen.getByText(t('move.delayed'))).toBeTruthy(); await user.click(screen.getByRole('button', { name: t('move.recheck') })); expect(c.poll).toHaveBeenCalledWith('first');
   snap = { ...snap, record: { ...record, state: 'unknown', hash: null, commitment: null } }; view.rerender(<MoveProgress svc={service} c={c} />);
   await user.type(screen.getByLabelText(t('move.recoverHash')), HASH); await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(c.recoverHash).toHaveBeenCalledWith(HASH, 'first');
-  view.rerender(<MoveHistory svc={{ ...service, hash: null }} c={c} />); expect(view.container.textContent).toBe('');
+  view.rerender(<MoveHistory svc={{ ...service, hash: null }} c={c} records={movesForAccount(snap.history, snap.account, null)} />); expect(view.container.textContent).toBe('');
 });
 test.each(['signing', 'unconfirmed', 'failed', 'finalized'] as const)('swap tracker explains %s without inventing missing amounts', (name) => {
   const snap: any = { tx: { from: 'PDEX', to: 'USDT', state: { name, ...(name === 'failed' ? { failure: { code: 'swap.slippage' } } : {}) }, retracted: false,

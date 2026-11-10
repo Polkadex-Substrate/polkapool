@@ -124,6 +124,9 @@ clipboard feedback, manual copying and account changes.
 Saved transfers retain their reviewed delivery window across reloads and
 backups. [M19 validation](docs/TESTING-M19.md) covers elapsed-time guidance,
 older records without a saved window and continued network tracking.
+Activity separates swaps and pool changes from network moves, with transfer
+summaries ordered newest first for the selected account. [M20 validation](docs/TESTING-M20.md)
+covers accurate empty states, exact reviewed amounts, account changes and reloads.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

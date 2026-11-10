@@ -75,6 +75,11 @@ Activity, export and reload at 320 px with axe. Saved completion claims remain
 unverified and no transaction is submitted. See [M19 validation](TESTING-M19.md)
 for the test-first evidence and local Chromium launch limit.
 
+`e2e/activityHistory.spec.ts` checks bridge-only history at 320 px with axe,
+exact reviewed amounts, newest-first order, account filtering and reload.
+It also holds the bridge controller chunk to check that an empty state waits
+for history loading. See [M20 validation](TESTING-M20.md) for execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

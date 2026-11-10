@@ -1,5 +1,13 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-09: [M20 Activity history](TESTING-M20.md) fixes false empty
+states and old-account bridge records during wallet notification delays.
+Twenty-one acceptance tests failed before implementation and passed afterward.
+Transfers now have named summaries with exact reviewed amounts and are ordered
+newest first, without changing storage order or outcome verification. M19's
+browser scenarios passed in PR #23 CI before merging; M20's new browser
+assertions await browser execution on a permitted machine or CI.
+
 Follow-up, 2026-11-09: [M19 transfer windows](TESTING-M19.md) fixes progress
 using the current build's timeout for older transfers. Tests failed before
 adding duration persistence, parsing and UI. Reloads and backups preserve the
