@@ -653,6 +653,8 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .badge-tone.tone-progress { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
 .activity-amounts { font-variant-numeric: tabular-nums; }
 .activity-section:not(:empty) { margin-top: 24px; }
+.activity-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 20px 0 8px; }
+.activity-filters label { display: grid; flex: 1 1 180px; min-width: 0; gap: 6px; }
 .move-history .move-progress { margin: 0; padding: 0; border: 0; }
 .move-history h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }

@@ -1573,3 +1573,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     clipboard write already in flight cannot be cancelled. Copying never
     authorizes another send or establishes an outcome. Test-first evidence,
     reload checks and execution limits are in `docs/TESTING-M21.md`.
+
+145. **Activity filters are a view of the selected account, not a new store
+    (M22).** Search and type selection run after wallet scoping, preserve
+    existing ordering and never write history or initiate a network check.
+    Literal case-insensitive terms match the same record's assets, addresses
+    and references. Combined sales match both assets. Counts describe only
+    visible rows, and no matches has separate copy from no saved history;
+    incomplete-history warnings remain visible. Changing account or network,
+    disconnecting, navigation and reload reset the view. Import and tracking
+    updates participate in the current filter, while Export retains the full
+    browser backup for the network, including other accounts. No query or
+    filter is persisted. See `docs/TESTING-M22.md` for TDD evidence and limits.

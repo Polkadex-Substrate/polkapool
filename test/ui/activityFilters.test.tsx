@@ -1,0 +1,151 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { activityKey, type ActivityRecord } from '../../src/core/activity/activity.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
+import { movesKey } from '../../src/features/bridge/shared.ts';
+import { loaders } from '../../src/features/bridge/loaders.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { t } from '../../src/copy/en.ts';
+import { mountApp, settle } from '../helpers/mountApp.tsx';
+import { flush, memoryStorage } from '../helpers/fakeSession.ts';
+import { ALICE, BOB, ETH, COMMITMENT } from '../helpers/moveSetup.ts';
+import { savedMove } from '../helpers/savedMove.ts';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const HASH = (digit: string) => `0x${digit.repeat(64)}`;
+const local = (kind: ActivityRecord['kind'], digit: string): ActivityRecord => ({
+  v: 1, id: digit.repeat(8), network: TESTNET.id, account: ALICE, kind, createdMs: 1000, updatedMs: 1000,
+  state: 'failed', legs: [{ chain: 'polkadex', kind, state: 'failed', txHash: HASH(digit), sentBlock: 10 }],
+  amounts: kind === 'swap' ? { in: '1000000000000', outMin: '1000000' } : { pdex: '1000000000000', usdt: '1000000', pdexMin: '1', usdtMin: '1', shares: '10' },
+  ...(kind === 'swap' ? { pair: { from: 'PDEX' as const, to: 'USDT' as const, kind: 'exactIn' as const } } : {}),
+  appCommit: 'test', supportCode: `0x${digit.repeat(8)}`,
+});
+const locals = [local('swap', 'a'), local('poolAdd', 'b'), local('poolRemove', 'c')];
+const usdt = savedMove({ id: 'usdt', hash: HASH('d'), created: 1000 });
+const pdex = savedMove({ id: 'pdex', hash: HASH('e'), created: 2000, recipient: `0x${'22'.repeat(20)}`,
+  form: { direction: 'out', asset: 'PDEX', text: '1', recipient: `0x${'22'.repeat(20)}` },
+  route: { ...usdt.route, asset: 'PDEX', assetId: '0', localDecimals: 12, evmDecimals: 18 }, amount: '1000000000000' });
+const other = savedMove({ id: 'other', sender: BOB, hash: HASH('f'), created: 3000 });
+const search = () => screen.getByRole('searchbox', { name: 'Search activity' }) as HTMLInputElement;
+const type = () => screen.getByRole('combobox', { name: 'Activity type' }) as HTMLSelectElement;
+const count = () => screen.getByRole('status', { name: 'Activity results' }).textContent;
+const setSearch = (text: string) => fireEvent.change(search(), { target: { value: text } });
+const setType = (value: string) => fireEvent.change(type(), { target: { value } });
+const noMatches = () => screen.queryByRole('heading', { name: 'No matching activity' });
+
+async function open(options: { pending?: boolean; unreadable?: boolean } = {}) {
+  let releaseMoves = () => {};
+  if (options.pending) {
+    const real = loaders.controller, gate = new Promise<void>((resolve) => { releaseMoves = resolve; });
+    vi.spyOn(loaders, 'controller').mockImplementation(async () => { await gate; return real(); });
+  }
+  const storage = memoryStorage(); storage.setItem(activityKey(TESTNET.id), JSON.stringify(locals));
+  storage.setItem(movesKey(TESTNET.id), encodeMoves(options.unreadable ? [usdt, pdex, other, { future: true } as any] : [usdt, pdex, other]));
+  const m = mountApp({ storage }); await settle(m);
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
+  await screen.findByRole('heading', { name: 'Activity' });
+  if (!options.pending) await screen.findByRole('region', { name: t('move.historyTitle') });
+  return { ...m, releaseMoves };
+}
+
+test('Activity offers named type and search controls and counts only the selected account', async () => {
+  const m = await open();
+  expect(screen.getByRole('search', { name: 'Filter activity' })).toBeTruthy();
+  expect(search().placeholder).toBe('Asset, address or reference'); expect(search().maxLength).toBe(200);
+  expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Network moves']);
+  expect(count()).toBe('Items shown: 5'); expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.queryByText(other.hash!)).toBeNull(); expect(m.f.sent).toHaveLength(0);
+});
+
+test.each([['swap', 1], ['pool', 2], ['move', 2]] as const)('%s filters the visible types without losing stored history', async (kind, n) => {
+  const m = await open(); const before = m.services().activity.exportText(), moves = m.services().move!.exportHistory();
+  setType(kind); expect(count()).toBe(`Items shown: ${n}`); expect(screen.getAllByRole('listitem')).toHaveLength(n);
+  if (kind === 'swap') expect(screen.getByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }))).toBeTruthy();
+  if (kind === 'pool') for (const key of ['activity.poolAddLine', 'activity.poolRemoveLine'] as const) expect(screen.getByText(t(key))).toBeTruthy();
+  if (kind === 'move') expect(screen.getByText(pdex.hash!)).toBeTruthy();
+  expect(m.services().activity.exportText()).toBe(before); expect(m.services().move!.exportHistory()).toBe(moves);
+});
+
+test.each([['pDeX', 4], ['tUsDt', 4], [ALICE, 5], [ETH, 1], ['aaaaaaaaaaaa', 1], ['0xcccccccc', 1]])('search %s matches assets, addresses and full or partial references', async (query, n) => {
+  await open(); setSearch(query); expect(count()).toBe(`Items shown: ${n}`); expect(screen.getAllByRole('listitem')).toHaveLength(n);
+});
+
+test('type and whitespace-separated search terms combine, and Clear filters restores all account activity', async () => {
+  await open(); setType('move'); setSearch('  usdt\n  dddd  ');
+  expect(count()).toBe('Items shown: 1'); expect(screen.getByText(usdt.hash!)).toBeTruthy(); expect(screen.queryByText(pdex.hash!)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 5');
+});
+
+test('no matches, including a literal regex character, never means no saved activity', async () => {
+  await open(); setSearch('[');
+  expect(noMatches()).toBeTruthy(); expect(screen.getByText('Try another search or activity type.')).toBeTruthy();
+  expect(count()).toBe('Items shown: 0'); expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
+  setSearch(other.hash!); expect(noMatches()).toBeTruthy(); expect(screen.queryByText(other.hash!)).toBeNull();
+});
+
+test.each(['loading', 'unreadable'] as const)('%s history keeps its warning and qualifies filtered empty results', async (kind) => {
+  await open(kind === 'loading' ? { pending: true } : { unreadable: true }); setSearch('no-such-reference');
+  expect(noMatches()).toBeTruthy(); expect(screen.getByText('Only the activity available now has been searched.')).toBeTruthy();
+  expect(screen.queryByText('Try another search or activity type.')).toBeNull();
+  expect(screen.getByText(t(kind === 'loading' ? 'activity.movesLoading' : 'activity.unreadable', { n: '1' }))).toBeTruthy();
+});
+
+test('a verified delivery reference becomes searchable as tracking updates', async () => {
+  const m = await open(); setType('move'); setSearch(COMMITMENT);
+  expect(noMatches()).toBeTruthy();
+  vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
+  await act(async () => { await m.services().move!.poll(usdt.id); });
+  expect(noMatches()).toBeNull(); expect(count()).toBe('Items shown: 1'); expect(screen.getByText(usdt.hash!)).toBeTruthy();
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
+
+test('a newly imported matching move appears in the current filter without resending anything', async () => {
+  const user = userEvent.setup(), m = await open(); const added = savedMove({ id: 'imported', hash: HASH('7'), created: 9000 });
+  setType('move'); setSearch(added.hash!); expect(noMatches()).toBeTruthy();
+  const bundle = JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: JSON.parse(encodeMoves([added])) });
+  await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle], 'activity.json', { type: 'application/json' }));
+  expect(await screen.findByText(added.hash!)).toBeTruthy(); expect(count()).toBe('Items shown: 1');
+  expect(type().value).toBe('move'); expect(search().value).toBe(added.hash);
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
+
+test('Export remains a complete backup when the visible filter has no results', async () => {
+  await open(); setType('pool'); setSearch('none');
+  let blob!: Blob;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:backup'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {}); vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: t('activity.export') }));
+  const backup = JSON.parse(await blob.text()); expect(backup.activity).toHaveLength(3); expect(backup.moves).toHaveLength(3);
+  expect(backup.moves.map((r: { id: string }) => r.id)).toContain(other.id);
+});
+
+test('account changes and disconnect discard filters and do not expose the previous account', async () => {
+  const m = await open(); setType('pool'); setSearch('not-found');
+  const wallet = m.services().wallet!, win = m.services().factories.win as any;
+  win.injectedWeb3['polkadot-js'].enable = async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE }, { address: BOB }] } });
+  await act(async () => { await wallet.connect('polkadot-js'); wallet.select(BOB, 'polkadot-js'); });
+  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 1');
+  expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.queryByText(usdt.hash!)).toBeNull();
+  setSearch('none'); act(() => { wallet.disconnect(); });
+  expect(screen.queryByRole('searchbox')).toBeNull(); expect(screen.queryByText(other.hash!)).toBeNull();
+  await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); });
+  expect(search().value).toBe(''); expect(type().value).toBe('all'); expect(count()).toBe('Items shown: 5');
+});
+
+test('searching and switching type never initiates another network check or writes a backup', async () => {
+  const m = await open(), writes = vi.spyOn(m.storage, 'setItem'), poll = vi.spyOn(m.services().move!, 'poll');
+  setSearch('USDT'); setType('move'); setSearch(''); setType('pool');
+  expect(writes).not.toHaveBeenCalled(); expect(poll).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
+
+test('a delayed history load fills the filtered result without resetting the current search', async () => {
+  const m = await open({ pending: true }); setType('move'); setSearch(usdt.hash!);
+  expect(noMatches()).toBeTruthy(); expect(screen.getByText('Only the activity available now has been searched.')).toBeTruthy();
+  await act(async () => { m.releaseMoves(); await flush(); });
+  expect(await screen.findByText(usdt.hash!)).toBeTruthy();
+  expect(type().value).toBe('move'); expect(search().value).toBe(usdt.hash); expect(count()).toBe('Items shown: 1');
+});
