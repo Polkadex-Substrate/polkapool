@@ -40,6 +40,10 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const gate = (f: Feature): boolean => (svc?.status ? svc.status.allows(f) : statusGate(f, st, nowS, net));
   const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
   const file = fileView(st);
+  const signing = conn === 'connected' ? svc?.capabilities?.signing : null;
+  const signingKey = !signing ? 'status.runtime.unknown' : signing.ok ? 'status.runtime.supported' : signing.reason;
+  const signingTone = signingKey === 'status.runtime.supported' ? 'ok'
+    : signingKey === 'status.runtime.unknown' || signingKey === 'runtime.checking' ? 'wait' : 'bad';
   const connTone = conn === 'connected' ? 'ok' : conn === 'connecting' ? 'wait' : 'bad';
   return (
     <section className="card page-card" aria-labelledby="status-title">
@@ -48,6 +52,10 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
         <div className="status-row">
           <dt>{t('status.row.connection')}</dt>
           <dd><span role="status"><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
+        </div>
+        <div className="status-row">
+          <dt>{t('status.row.runtimeCheck')}</dt>
+          <dd><span role="status" aria-live="polite" aria-label={t('status.row.runtimeCheck')}><span className={`dot dot-${signingTone}`} aria-hidden="true" />{tKey(signingKey)}</span></dd>
         </div>
         <div className="status-row">
           <dt>{t('status.row.endpoint')}</dt>

@@ -64,6 +64,8 @@ export interface PolkadexClient {
 // The socket-open budget alone is not enough for the complete API startup.
 export const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 export const DEFAULT_SOCKET_TIMEOUT_MS = 8000;
+// Recovery notice only: never cancels a metadata request or an in-flight send.
+export const RUNTIME_UPDATE_TIMEOUT_MS = 30_000;
 // The live provider keeps the library's own per-request timeout (60 s): a
 // shorter one would also cut author_submitAndWatchExtrinsic, and a slow
 // submit would then look like a rejection although the transaction may have
@@ -157,12 +159,13 @@ function capsFor(api: ApiLike, net: PolkadexNetworkConfig): Capabilities {
 export async function connectPolkadex(
   net: PolkadexNetworkConfig, deps: ClientDeps, opts: { preferredRpc?: string } = {},
 ): Promise<PolkadexClient> {
-  const { setTimeout: later, random } = deps;
+  const { setTimeout: later, clearTimeout: cancel, random } = deps;
   const stateListeners = new Set<(s: ConnState) => void>();
   const runtimeListeners = new Set<(v: number, c: Capabilities) => void>();
   let state: ConnState = 'connecting';
   let closed = false;
   let unsubRuntime: (() => void) | null = null;
+  let runtimeWatchVersion = 0;
 
   const setState = (s: ConnState): void => {
     if (s === state) return;
@@ -176,19 +179,35 @@ export async function connectPolkadex(
   let caps = capsFor(api, net);
   let lastSpec = caps.specVersion;
   let pendingSpec: number | null = null;
+  let runtimeTimer: unknown = null, runtimeTimerVersion = 0;
+  const clearRuntimeTimer = (): void => {
+    // Invalidate even an already queued callback, including repeated upgrades.
+    runtimeTimerVersion++;
+    if (runtimeTimer !== null) { cancel(runtimeTimer); runtimeTimer = null; }
+  };
 
   const watchRuntime = async (): Promise<void> => {
-    const current = api;
+    const current = api, watchVersion = ++runtimeWatchVersion;
     unsubRuntime = await current.rpc.state.subscribeRuntimeVersion((v) => {
-      if (current !== api || closed) return;
+      if (current !== api || closed || watchVersion !== runtimeWatchVersion) return;
       const spec = Number(v.specVersion.toString());
       if (spec === lastSpec) return;
+      clearRuntimeTimer();
       lastSpec = spec;
       // The version notification can precede the async metadata download.
       // Pause approvals until the SDK has installed that version's registry.
       pendingSpec = Number(current.runtimeVersion.specVersion.toString()) === spec ? null : spec;
       caps = pendingSpec === null ? capsFor(current, net)
         : { ...caps, specVersion: spec, signing: { ok: false, reason: 'runtime.checking' } };
+      if (pendingSpec !== null) {
+        const timerVersion = runtimeTimerVersion;
+        runtimeTimer = later(() => {
+          if (timerVersion !== runtimeTimerVersion) return;
+          clearRuntimeTimer();
+          caps = { ...caps, signing: { ok: false, reason: 'runtime.updateDelayed' } };
+          for (const cb of runtimeListeners) cb(spec, caps);
+        }, RUNTIME_UPDATE_TIMEOUT_MS);
+      }
       for (const cb of runtimeListeners) cb(spec, caps);
     });
   };
@@ -210,6 +229,7 @@ export async function connectPolkadex(
           api = r.api;
           url = r.url;
           attempt = 0;
+          clearRuntimeTimer();
           pendingSpec = null;
           caps = capsFor(api, net);
           const changed = caps.specVersion !== lastSpec;
@@ -238,6 +258,7 @@ export async function connectPolkadex(
       if (current !== api || closed) return;
       const spec = Number(current.runtimeVersion.specVersion.toString());
       if (pendingSpec !== null ? spec !== pendingSpec : spec === lastSpec) return;
+      clearRuntimeTimer();
       pendingSpec = null;
       lastSpec = spec;
       caps = capsFor(current, net);
@@ -245,6 +266,8 @@ export async function connectPolkadex(
     });
     current.on('disconnected', () => {
       if (current !== api || closed) return;
+      runtimeWatchVersion++;
+      clearRuntimeTimer();
       if (unsubRuntime) { try { unsubRuntime(); } catch { /* ignore */ } unsubRuntime = null; }
       reconnect();
     });
@@ -256,6 +279,7 @@ export async function connectPolkadex(
     // There is no client handle yet for the caller to close. Suppress reconnect
     // during disposal; the caller owns retrying a failed initial connection.
     closed = true;
+    clearRuntimeTimer();
     await api.disconnect().catch(() => {});
     throw e;
   }
@@ -272,6 +296,7 @@ export async function connectPolkadex(
     onRuntimeChange(cb) { runtimeListeners.add(cb); return () => { runtimeListeners.delete(cb); }; },
     async close() {
       closed = true;
+      clearRuntimeTimer();
       if (unsubRuntime) { try { unsubRuntime(); } catch { /* ignore */ } }
       await api.disconnect();
     },

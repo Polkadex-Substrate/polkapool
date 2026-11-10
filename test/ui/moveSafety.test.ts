@@ -120,3 +120,14 @@ test('an upgrade during an outgoing route read ignores the late review and expla
   await f.c.review(); expect(f.c.getSnapshot().error).toBe('runtime.checking');
   expect(f.chain.send).not.toHaveBeenCalled(); expect(f.evm.send).not.toHaveBeenCalled(); f.c.stop();
 });
+
+
+test.each(['out', 'buy', 'sell'] as const)('a stalled runtime check explains why %s approvals cannot start', async (kind) => {
+  const f = moveSetup({ sell: kind === 'sell', capabilities: { signing: { ok: false, reason: 'runtime.updateDelayed' } } });
+  if (kind === 'out') f.c.setForm({ direction: 'out' });
+  if (kind === 'buy') f.c.setWorkspace({ route: 'buy' });
+  await f.c.review();
+  expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'runtime.updateDelayed' });
+  expect(f.chain.send).not.toHaveBeenCalled(); expect(f.evm.send).not.toHaveBeenCalled();
+  f.c.stop();
+});

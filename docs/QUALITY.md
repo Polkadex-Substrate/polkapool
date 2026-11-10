@@ -58,6 +58,12 @@ client, checks the approvals notice, disabled guided routes, accessible mobile
 layout and navigation, then restores supported metadata and verifies Reload
 page recovery without a submission. See [M16 validation](TESTING-M16.md).
 
+`e2e/runtimeRecovery.spec.ts` holds the real client's metadata response during
+an announced upgrade and advances the browser clock past the recovery deadline.
+It checks the delayed notice and Status row at 320 px with axe, navigation,
+late metadata recovery, and Reload page recovery with preserved browser storage.
+See [M17 validation](TESTING-M17.md) for local execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

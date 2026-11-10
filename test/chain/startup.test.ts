@@ -199,14 +199,17 @@ test('a submit that takes longer than ten seconds is not reported as rejected, a
 });
 
 
-test('real SDK pauses at the version announcement and rechecks after new metadata is installed', async () => {
+test('real SDK pauses at the version announcement, offers timeout recovery and checks late metadata', async () => {
   const { Metadata, TypeRegistry } = await import('@polkadot/types');
   const registry = new TypeRegistry();
   const json = new Metadata(registry, fixture.metadataAtVersion['16'] as `0x${string}`).toJSON() as any;
   json.metadata.v16.extrinsic.transactionExtensions.find((e: any) => e.identifier === 'CheckNonce').identifier = 'CheckFutureNonce';
   const unsupported = new Metadata(registry, json).toHex();
   const { connectPolkadex, browserDeps } = await import('../../src/chain/client.ts');
-  const client = await connectPolkadex(TESTNET, browserDeps());
+  const deps = browserDeps(), schedule = deps.setTimeout;
+  const deadlines: Array<() => void> = [];
+  deps.setTimeout = (fn, ms) => { if (ms === 30_000) deadlines.push(fn); return schedule(fn, ms); };
+  const client = await connectPolkadex(TESTNET, deps);
   const socket = sockets.at(-1)!;
   const notify = (specVersion: number) => socket.onmessage!({ data: JSON.stringify({ jsonrpc: '2.0', method: 'state_runtimeVersion', params: { subscription: 'runtime', result: { ...runtime, specVersion } } }) });
   let answer!: (value: unknown) => void;
@@ -215,6 +218,10 @@ test('real SDK pauses at the version announcement and rechecks after new metadat
     upgradedMetadata = (deliver) => { answer = deliver; };
     notify(394);
     await vi.waitFor(() => expect(client.capabilities()).toMatchObject({ signing: { ok: false, reason: 'runtime.checking' } }));
+    expect(deadlines).toHaveLength(2); // startup (cleared), then this runtime update
+    deadlines.at(-1)!();
+    expect(client.capabilities().signing).toEqual({ ok: false, reason: 'runtime.updateDelayed' });
+    expect(client.state()).toBe('connected');
     answer(unsupported);
     await vi.waitFor(() => expect(client.capabilities()).toMatchObject({ specVersion: 394, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } }));
     notify(395);

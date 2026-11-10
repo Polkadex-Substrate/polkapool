@@ -119,7 +119,7 @@ export class MoveError extends Error {
   readonly vars: Record<string, string>;
   constructor(key: string, vars: Record<string, string>) { super(key); this.name = 'MoveError'; this.vars = vars; }
 }
-const failure = (e: unknown): string => e instanceof Error && (/^move\.[a-zA-Z]+$/.test(e.message) || e.message === 'runtime.approvalsUnavailable' || e.message === 'runtime.checking') ? e.message : 'move.unavailable';
+const failure = (e: unknown): string => e instanceof Error && (/^move\.[a-zA-Z]+$/.test(e.message) || e.message === 'runtime.approvalsUnavailable' || e.message === 'runtime.checking' || e.message === 'runtime.updateDelayed') ? e.message : 'move.unavailable';
 const failureVars = (e: unknown): Record<string, string> | null => e instanceof MoveError ? e.vars : null;
 export { moveExpired };
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
