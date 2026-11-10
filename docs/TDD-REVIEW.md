@@ -1,5 +1,15 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-09: [M18 receiving addresses](TESTING-M18.md) closes the
+documented copy-button gap in the wallet menu and incoming bridge screen.
+Twelve acceptance tests failed before implementation and passed afterward;
+two additional characterization cases cover pending copies during incoming
+destination changes. Clipboard failures offer manual selection; stale results
+cannot announce success or steal focus after account changes or unmount.
+M17's browser scenarios passed in PR #21 CI before merging. M18's two new
+browser scenarios are enabled but remain blocked locally by Chromium launch
+permissions.
+
 Follow-up, 2026-11-09: [M17 runtime recovery](TESTING-M17.md) adds a bounded
 recovery notice, a Status approval check and protection against queued
 notifications after disconnect. Tests failed before both changes. A further

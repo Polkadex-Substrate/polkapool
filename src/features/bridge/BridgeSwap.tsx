@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { ReloadPageButton } from '../../ui/reload.tsx';
+import { ReceivingAddress } from '../../ui/ReceivingAddress.tsx';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { useWalletMenu } from '../../ui/WalletMenu.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
@@ -164,7 +165,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         </div>}
         {s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>}
         {s.evmWrongChain && <button className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
-        {s.form.direction === 'in' && s.account && <p className="small move-address">{t('move.receivingWallet')} <code>{s.account}</code></p>}
+        {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet')} <code>{s.evmAccount}</code></p>}
         {!pending && <button className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed} onClick={() => { if (swapFirst && s.form.direction === 'out' && !sellMode) void startOut(); else void c.review(); }}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {r && <MoveProgress svc={svc} c={c} />}

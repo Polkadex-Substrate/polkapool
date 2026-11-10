@@ -118,6 +118,9 @@ updates; [M16 validation](docs/TESTING-M16.md) covers early refusal, recovery
 and continued activity tracking. [M17 validation](docs/TESTING-M17.md) covers
 stalled update recovery and the Status approval check. See [M15 validation](docs/TESTING-M15.md) for the bundle measurements,
 test-first evidence and browser acceptance checks.
+The wallet menu and incoming cross-network screen offer a full, copyable
+Polkadex receiving address; [M18 validation](docs/TESTING-M18.md) covers
+clipboard feedback, manual copying and account changes.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

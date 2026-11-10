@@ -610,9 +610,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     from the move history (the record keeps it, the form does not) nor from
     the saved journey, and the journey file no longer stores it. EIP-55
     catches a typo only in a mixed-case address, so the tick is the only
-    guard for an all-lower-case one. Not done: the copy button in the
-    Polkadex view and the app-switch notices (need WalletConnect, DECISIONS
-    80).
+    guard for an all-lower-case one. The Polkadex address copy button was
+    subsequently added in M18 (141). App-switch notices still need
+    WalletConnect (80).
 
 ## M6 (Status and pool)
 
@@ -1515,3 +1515,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     displays the last connected result as current. An uncertain swap retains
     its hash and state across wallet disconnect and app remount. See
     `docs/TESTING-M17.md` for observed red/green cycles and browser limits.
+
+141. **Receiving addresses are copyable from the connected wallet and the
+    incoming move screen (M18; closes the copy gap in 89).** A shared control
+    shows the full Polkadex address in a labeled read-only field. It writes
+    only on an explicit action, disables repeat clicks while pending, and
+    announces success only when the clipboard promise resolves. Missing or
+    denied clipboard access selects the full field for manual copying and
+    permits retry. Address and wallet-source identity reset feedback; cleanup
+    invalidates late results so they cannot move focus or announce an old
+    result after account changes or unmount. It does not cancel a clipboard
+    write already handed to the browser. Copying never invokes wallet
+    selection or a transaction. The shared component has no bridge dependency
+    in the first-load bundle. Test-first evidence, manual acceptance steps and
+    browser execution limits are in `docs/TESTING-M18.md`. WalletConnect and
+    app-switch notices remain pending.
