@@ -1,5 +1,15 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M31 bridge address copying](TESTING-M31.md) adds
+progress, selected manual fields and transfer-scoped feedback. Twelve cases
+failed before implementation. PR #34 then completed with 72 browser passes
+and two failures: native disabled buttons lost focus, and named status labels
+overrode copying instructions in accessible descriptions. Eight additional
+regressions drove shared focusable busy controls, handler-level duplicate
+prevention and separate message descriptions. Eleven passing characterizations
+cover history and review lifecycles. Browser execution limits and final
+validation are recorded in the sprint document.
+
 Follow-up, 2026-11-11: [M30 Activity detail copying](TESTING-M30.md) adds
 pending feedback, duplicate prevention, selected manual text and protection
 against stale clipboard replies. Nine acceptance regressions failed before

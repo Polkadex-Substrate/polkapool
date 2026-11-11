@@ -1,5 +1,9 @@
 # M30: Reliable Activity detail copying
 
+Follow-up: [M31 validation](TESTING-M31.md) records PR #34's later browser
+failures and fixes for keyboard focus and manual-field descriptions. The
+results below describe the original M30 validation.
+
 Branch: `feat/m30-activity-details-copy`, based on main `7b6212d` after
 [PR #33](https://github.com/Polkadex-Substrate/polkapool/pull/33) merged.
 The merge run was cancelled. The subsequent

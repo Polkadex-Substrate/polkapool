@@ -1678,3 +1678,13 @@ the same date. Each entry says what differs, why, and what follows from it.
     cannot inherit old feedback. Copy state never changes saved history or
     transaction state. Keyboard order follows the action buttons before the
     manual field. See `docs/TESTING-M30.md` for TDD and validation evidence.
+
+154. **Busy clipboard controls retain keyboard focus and describe their actual
+    message (M31).** Bridge addresses, Activity details, transaction references
+    and receiving addresses use focusable `aria-disabled` buttons with a
+    synchronous handler guard against duplicate requests. Named live status
+    regions contain a separate unlabelled message used by descriptions, so
+    screen readers receive the instructions rather than the status name.
+    Bridge progress keys address feedback by network and transfer as well as
+    the address value. Copying cannot confirm or advance a transfer. See
+    `docs/TESTING-M31.md` for test-first evidence and browser validation limits.

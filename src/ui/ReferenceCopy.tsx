@@ -12,11 +12,11 @@ function ReferenceValue({ value, label }: { value: string; label: string }) {
 
   return <span className="reference-copy">
     {phase === 'failed'
-      ? <textarea ref={field} className="input mono reference-copy-field" rows={4} readOnly value={value} aria-label={label} aria-describedby={id} spellCheck={false} />
+      ? <textarea ref={field} className="input mono reference-copy-field" rows={4} readOnly value={value} aria-label={label} aria-describedby={`${id}-message`} spellCheck={false} />
       : <code className="mono record-hash">{value}</code>}
-    <button type="button" className="pill-button" aria-label={t('reference.copy', { reference: label })} disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('tx.copyRecord')}</button>
+    <button type="button" className="pill-button" aria-label={t('reference.copy', { reference: label })} aria-describedby={`${id}-message`} aria-disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('tx.copyRecord')}</button>
     <span id={id} className="small reference-copy-status" role="status" aria-live="polite" aria-label={t('reference.status', { reference: label })}>
-      {phase === 'pending' ? t('reference.copying') : phase === 'copied' ? t('activity.copied') : phase === 'failed' ? t('reference.failed') : ''}
+      <span id={`${id}-message`}>{phase === 'pending' ? t('reference.copying') : phase === 'copied' ? t('activity.copied') : phase === 'failed' ? t('reference.failed') : ''}</span>
     </span>
   </span>;
 }

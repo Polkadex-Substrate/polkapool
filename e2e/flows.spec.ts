@@ -304,6 +304,7 @@ test.describe('layout with a connected wallet: no horizontal scroll, no serious 
       await expect(page.getByRole('region', { name: COPY['pool.position.title'] }).getByText(sharesOf(node.account(wallet.publicKey).lp), { exact: true })).toBeVisible();
       await page.getByRole('textbox', { name: `${COPY['pool.add.label']} PDEX` }).fill('20');
       await expect(page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] })).toBeEnabled();
+      await expect(page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] })).toHaveCSS('transition-property', 'none');
       await noHorizontalScroll(page, 'pool deposit');
       await axeClean(page, 'pool deposit');
     });

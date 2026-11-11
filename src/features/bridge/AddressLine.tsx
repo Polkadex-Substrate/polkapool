@@ -4,21 +4,27 @@
 // accessible name is "Copy address 0x..." so the name contains the visible
 // text (WCAG label in name) and says which address it copies. The result is
 // announced in a status line rather than by changing the button's text.
-import { useState } from 'react';
+import { useId } from 'react';
 import { t } from '../../copy/en.ts';
+import { useClipboard } from '../../ui/useClipboard.ts';
 import { explorerAddressUrl } from './explorer.ts';
 
-export function AddressLine({ address, explorer }: { address: string; explorer: { url: string; name: string } | null }) {
-  const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
+interface AddressProps { address: string; explorer: { url: string; name: string } | null }
+
+/** A new address cannot inherit an older clipboard request or its feedback. */
+export function AddressLine(props: AddressProps) {
+  return <AddressValue key={props.address} {...props} />;
+}
+
+function AddressValue({ address, explorer }: AddressProps) {
+  const id = useId(), { phase, field, copy } = useClipboard(address);
   const href = explorer ? explorerAddressUrl({ explorerUrl: explorer.url }, address) : null;
-  const copy = async (): Promise<void> => {
-    try { await navigator.clipboard.writeText(address); setCopied('ok'); } catch { setCopied('failed'); }
-  };
   return <span className="address-line">
-    <span className="move-address">{address}</span>
-    {' '}
-    <button type="button" className="pill-button" aria-label={t('move.copyAddress', { address })} onClick={() => { void copy(); }}>{t('move.copy')}</button>
-    {href && explorer && <>{' '}<a href={href} target="_blank" rel="noopener noreferrer" aria-label={t('move.explorerLink', { address, explorer: explorer.name })}>{explorer.name}</a></>}
-    <span role="status" aria-live="polite" className="small">{copied === 'ok' ? t('move.copied') : copied === 'failed' ? t('move.copyFailed') : ''}</span>
+    {phase === 'failed'
+      ? <textarea ref={field} className="input mono reference-copy-field" rows={3} readOnly value={address} aria-label={t('move.addressField', { address })} aria-describedby={`${id}-message`} spellCheck={false} />
+      : <span className="move-address">{address}</span>}
+    <button type="button" className="pill-button" aria-label={t('move.copyAddress', { address })} aria-describedby={`${id}-message`} aria-disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('move.copy')}</button>
+    {href && explorer && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={t('move.explorerLink', { address, explorer: explorer.name })}>{explorer.name}</a>}
+    <span id={id} role="status" aria-label={t('move.addressCopyStatus', { address })} aria-live="polite" className="small address-copy-status"><span id={`${id}-message`}>{phase === 'pending' ? t('move.copyingAddress') : phase === 'copied' ? t('move.copied') : phase === 'failed' ? t('move.copyFailed') : ''}</span></span>
   </span>;
 }

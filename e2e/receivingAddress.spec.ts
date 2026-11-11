@@ -24,6 +24,7 @@ test('the receiving address is readable and keyboard-copyable in the wallet menu
   await page.keyboard.press('Enter');
   await expect(menu.getByRole('status', { name: COPY['wallet.addressCopyStatus'] })).toHaveText(COPY['wallet.addressCopied']);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(wallet.address);
+  await expect(copy).toBeFocused();
   const dimensions = await field.evaluate((el) => ({ width: el.clientWidth, contentWidth: el.scrollWidth, height: el.clientHeight, contentHeight: el.scrollHeight }));
   expect(dimensions.contentWidth).toBeLessThanOrEqual(dimensions.width);
   expect(dimensions.contentHeight).toBeLessThanOrEqual(dimensions.height);
@@ -53,6 +54,7 @@ test('denied clipboard access leaves the full receiving address selected for man
   await expect(menu.getByRole('status', { name: COPY['wallet.addressCopyStatus'] })).toHaveText(COPY['wallet.addressCopyFailed']);
   const field = menu.getByRole('textbox', { name: COPY['wallet.receivingAddress'] });
   await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription(COPY['wallet.addressCopyFailed']);
   expect(await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(wallet.address);
   await expect(menu.getByRole('button', { name: COPY['wallet.copyAddress'] })).toBeEnabled();
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
