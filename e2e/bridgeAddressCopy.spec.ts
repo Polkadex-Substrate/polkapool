@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
@@ -6,14 +7,18 @@ import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 
 for (const direction of ['in', 'out'] as const) {
   test(`${direction} move address copying at 320 px supports keyboard, manual fallback and reload without a submission`, async ({ page, context, wallet, node, watch }) => {
-    const evm = `0x${'aB'.repeat(20)}`, recipient = direction === 'in' ? wallet.address : evm;
-    const record = {
-      id: 'copyaddress', network: NET.genesisHash, form: { direction, asset: 'USDT', text: '1', recipient },
-      sender: direction === 'in' ? evm : wallet.address, recipient, amount: '1000000', received: '1000000',
-      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: evm, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
-      created: 1000, firstBlock: 0, hash: `0x${'ab'.repeat(32)}`, commitment: null, callHex: '0x4800', evmTx: null,
-      approval: false, state: 'source', timeoutSeconds: 3600,
-    };
+    const record = bridgeAddressFixture(direction, wallet.address), recipient = record.recipient;
+    // A valid incoming record is polled on load. Keep it pending on the fake
+    // Ethereum chain; any RPC beyond these read-only calls fails the test.
+    if (direction === 'in') await page.route(new URL(NET.bridge!.rpcUrl).href, async (route) => {
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+      if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
+      expect(route.request().method()).toBe('POST');
+      const request = route.request().postDataJSON() as { id: number; method: string };
+      expect(['eth_chainId', 'eth_getTransactionReceipt']).toContain(request.method);
+      await route.fulfill({ status: 200, contentType: 'application/json', headers: cors,
+        body: JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.method === 'eth_chainId' ? `0x${NET.bridge!.chainId.toString(16)}` : null }) });
+    });
     await page.addInitScript(({ key, record }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([record]));
     }, { key: movesKey(NET.id), record });

@@ -230,6 +230,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .btn-cta {
   width: 100%; min-height: 56px; border-radius: var(--radius-lg);
   background: var(--accent); color: var(--on-accent); font-size: 17px;
+  /* Enabled text must meet contrast immediately, not only after interpolation. */
+  transition: none;
 }
 .btn-cta:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-cta:disabled { background: var(--panel); color: var(--text-3); opacity: 1; border-color: var(--border); }

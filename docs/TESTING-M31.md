@@ -1,5 +1,30 @@
 # M31: Bridge address copying and clipboard accessibility
 
+## PR #35 CI follow-up
+
+[Job 130814294828](https://github.com/Polkadex-Substrate/polkapool/actions/runs/43107427314/job/130814294828)
+ran 76 browser cases: 74 passed and two failed. The trace identifies both causes:
+
+- The incoming address-copy fixture had `evmTx: null`. Incoming saved moves
+  require their Ethereum transaction payload, so the production reader correctly
+  rejected the row before any Copy button could render. The shared browser fixture
+  now supplies that payload. Its test failed through the production parser before
+  the correction and passes for both directions afterward. The incoming scenario
+  also stubs only chain identity and pending receipt reads, so background tracking
+  cannot reach a live endpoint or submit a transaction.
+- During the pool CTA's disabled-to-enabled transition, axe measured `#fefefe`
+  text on `#e6007a`: 4.48:1, below 4.5:1. The final color pair is compliant.
+  Primary CTA colors now switch immediately. A failing CSS regression drove this
+  change; companion checks verify resting, hover and disabled color pairs. The
+  mobile pool scenario checks the computed transition property and retains its
+  original axe assertions, without sleeps, retries or rule exclusions.
+
+The follow-up full check passes 3,342 tests across 168 files, with two existing
+fixture skips, unchanged 100% coverage, and all 15 guards. The three targeted
+browser cases were attempted locally but macOS again blocked Chromium before
+page startup. Hosted CI must confirm the browser fixes. Earlier results below
+describe the original M31 validation.
+
 Branch: `feat/m31-bridge-address-copy`, based on main `fce1738` after
 [PR #34](https://github.com/Polkadex-Substrate/polkapool/pull/34) merged.
 The merge run was cancelled. The later
