@@ -41,14 +41,21 @@ export class ActivityStore {
     this.unreadableKept = kept;
   }
 
-  /** Writes the list, unless rows it could not read are still only in it (then false: nothing is written over them). */
+  /** Never replace history that failed to load, or rows that could not be set aside. */
   private write(): boolean {
-    return this.unreadableKept && writeStored(this.storage, this.network, this.records);
+    return this.readable && this.unreadableKept && writeStored(this.storage, this.network, this.records);
   }
 
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   getSnapshot = (): ActivityRecord[] => this.records;
   writable(): boolean { return this.lastWriteOk; }
+
+  /** Retries the current in-memory history, including unsaved removals, without changing records. */
+  retrySave(): boolean {
+    this.lastWriteOk = this.write();
+    this.changed();
+    return this.lastWriteOk;
+  }
 
   private changed(): void {
     for (const cb of this.listeners) { try { cb(); } catch { /* ignore */ } }
