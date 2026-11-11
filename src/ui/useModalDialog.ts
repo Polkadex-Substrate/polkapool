@@ -6,6 +6,17 @@ import { useEffect, type RefObject } from 'react';
 
 const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
+/** Only a closed details element's first summary remains keyboard-accessible. */
+function exposedByDetails(element: HTMLElement): boolean {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (parent.tagName === 'DETAILS' && !parent.hasAttribute('open')) {
+      const summary = Array.from(parent.children).find((child) => child.tagName === 'SUMMARY');
+      if (!summary?.contains(element)) return false;
+    }
+  }
+  return true;
+}
+
 export function useModalDialog(box: RefObject<HTMLElement>, first: RefObject<HTMLElement>, onClose: () => void): void {
   useEffect(() => { first.current?.focus(); }, [first]);
   useEffect(() => {
@@ -13,7 +24,7 @@ export function useModalDialog(box: RefObject<HTMLElement>, first: RefObject<HTM
       if (e.key === 'Escape') { onClose(); return; }
       if (e.key !== 'Tab' || !box.current) return;
       // Tab stops only: [tabindex="-1"] (the heading that takes initial focus) is not one.
-      const items = Array.from(box.current.querySelectorAll<HTMLElement>(TABBABLE));
+      const items = Array.from(box.current.querySelectorAll<HTMLElement>(TABBABLE)).filter(exposedByDetails);
       if (items.length === 0) return;
       const firstItem = items[0] as HTMLElement;
       const lastItem = items[items.length - 1] as HTMLElement;

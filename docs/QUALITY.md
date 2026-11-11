@@ -179,6 +179,11 @@ M34 adds two mobile browser cases for Swap settings dismissal, valid/invalid
 custom values, reopening, retained focus and axe. Three failing screen tests
 drove the change. See [M34 validation](TESTING-M34.md) for evidence and limits.
 
+M35 tests review focus wrapping with collapsed and nested Details sections,
+including a real outgoing bridge review with disabled Confirm. A mobile Swap
+review browser case checks shared keyboard behavior without signing. See
+[M35 validation](TESTING-M35.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

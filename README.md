@@ -173,6 +173,10 @@ Swap settings also dismisses when keyboard focus leaves, retaining protection
 values and validation. [M34 validation](docs/TESTING-M34.md) covers reopening
 and forward/backward keyboard navigation.
 
+Transaction review keyboard wrapping respects collapsed Details sections.
+[M35 validation](docs/TESTING-M35.md) covers hidden address controls, nested
+disclosures and disabled confirmation.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
