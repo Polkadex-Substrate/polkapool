@@ -1597,3 +1597,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     retain the active transfer and never submit a transaction. Feedback is not
     persisted or exported. See `docs/TESTING-M23.md` for test-first evidence,
     browser scenarios and execution limits.
+
+147. **Activity verification shares reads and preserves newer evidence (M24).**
+    Automatic and manual checks of the same record and session share a request.
+    Results apply only while the exact immutable stored record and request
+    remain current, so removal, import and live updates cannot be overwritten
+    by an older read. Separate records and stores remain independent. Temporary
+    UI feedback is scoped to the session and sending reference and is discarded
+    when its row leaves the view. Conclusive absence requires a complete,
+    finalized sending window; an unreadable block or best-head advance is
+    insufficient. An empty scan never changes a terminal state or claims
+    nothing happened to a record whose included outcome is still unknown.
+    Checks remain read-only network operations. See `docs/TESTING-M24.md` for
+    test-first evidence, browser scenarios and validation limits.

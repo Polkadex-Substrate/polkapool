@@ -61,6 +61,17 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
     expect(await verifyByHash(s2, TX, 100, 64, {})).toEqual({ found: false, eraExpired: true, scannedTo: 165 });
     expect(s2.reads).toBe(66);
   });
+  test.each([
+    { best: 200, finalized: 164 },
+    { best: 200, finalized: 190, missing: [105] },
+    { best: 164, finalized: 165 },
+  ])('an incomplete or unfinalized scan cannot prove expiry: %j', async (options) => {
+    expect(await verifyByHash(source(options), TX, 100, 64, {})).toMatchObject({ found: false, eraExpired: false });
+  });
+  test('the entire finalized sending window can prove absence, and a found transaction still supplies its own outcome despite other missing blocks', async () => {
+    expect(await verifyByHash(source({ best: 165, finalized: 165 }), TX, 100, 64, {})).toMatchObject({ found: false, eraExpired: true });
+    expect(await verifyByHash(source({ at: 105, missing: [101] }), TX, 100, 64, {})).toMatchObject({ found: true, finalized: true, outcome: { ok: true } });
+  });
   test('the api adapter reads polkadot.js shapes', async () => {
     const api = {
       rpc: { chain: {

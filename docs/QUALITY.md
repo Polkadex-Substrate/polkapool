@@ -95,6 +95,11 @@ checking and pending feedback, 320 px layout with axe, missing-reference
 recovery and reload. It asserts no signing or transaction submission. See
 [M23 validation](TESTING-M23.md) for TDD evidence and execution limits.
 
+`e2e/activityRechecks.spec.ts` checks keyboard verification during automatic
+recovery, 320 px layout with axe, reload, and a pool record whose scan has a
+missing block. A complete finalized scan is required before reporting expiry.
+See [M24 validation](TESTING-M24.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
