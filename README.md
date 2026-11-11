@@ -169,6 +169,10 @@ The wallet panel dismisses when keyboard focus moves outside it, preserving
 the destination and discarding late clipboard replies. [M33 validation](docs/TESTING-M33.md)
 covers forward/backward navigation and reopening.
 
+Swap settings also dismisses when keyboard focus leaves, retaining protection
+values and validation. [M34 validation](docs/TESTING-M34.md) covers reopening
+and forward/backward keyboard navigation.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and

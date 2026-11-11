@@ -1,5 +1,11 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M34 settings keyboard dismissal](TESTING-M34.md) makes
+Swap settings close when keyboard focus leaves, preserving protection values
+and validation. Three failing regressions drove the change. Existing typing,
+quote-refresh and explicit-close checks remain enabled. The sprint document
+records full validation and local browser restrictions.
+
 Follow-up, 2026-11-11: [M33 wallet keyboard dismissal](TESTING-M33.md) closes
 the non-modal wallet panel when focus leaves its wrapper. Four regressions
 failed before implementation; two passing characterizations retain trigger

@@ -175,6 +175,10 @@ clipboard replies, reopening and retained focus. Four failing regressions drove
 the change; all coverage thresholds remain unchanged. See [M33 validation](TESTING-M33.md)
 for results and browser execution limits.
 
+M34 adds two mobile browser cases for Swap settings dismissal, valid/invalid
+custom values, reopening, retained focus and axe. Three failing screen tests
+drove the change. See [M34 validation](TESTING-M34.md) for evidence and limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

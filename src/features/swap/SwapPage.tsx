@@ -175,15 +175,22 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
   useEffect(() => {
     const close = (): void => { onClose(); trigger.current?.focus(); };
     const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') close(); };
-    const onDown = (e: PointerEvent): void => {
+    const onOutside = (e: Event): void => {
       const target = e.target;
       if (!(target instanceof Node)) return;
       if (box.current?.contains(target) || trigger.current?.contains(target)) return;
       onClose();
     };
     document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onDown);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDown); };
+    // Settings are non-modal. Leaving by keyboard should dismiss just like an
+    // outside click, without returning focus or discarding the current value.
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('focusin', onOutside);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('focusin', onOutside);
+    };
   }, [onClose, trigger]);
   return (
     <div className="popover settings-panel" id={id} ref={box} role="group" aria-labelledby={titleId}>
