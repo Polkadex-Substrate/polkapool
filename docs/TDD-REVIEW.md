@@ -1,5 +1,12 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M32 mobile wallet handoff](TESTING-M32.md) replaces
+silent page-link clipboard failures with progress and selected manual text.
+Nine acceptance cases failed before implementation; seven passing
+characterizations cover lifecycle and retry behavior. The shared clipboard
+accessibility matrix includes page links. Full-check results, successful M31
+CI evidence and M32 browser execution limits are recorded in the sprint notes.
+
 Follow-up, 2026-11-11: [M31 bridge address copying](TESTING-M31.md) adds
 progress, selected manual fields and transfer-scoped feedback. Twelve cases
 failed before implementation. PR #34 then completed with 72 browser passes

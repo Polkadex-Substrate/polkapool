@@ -1688,3 +1688,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     Bridge progress keys address feedback by network and transfer as well as
     the address value. Copying cannot confirm or advance a transfer. See
     `docs/TESTING-M31.md` for test-first evidence and browser validation limits.
+
+155. **Mobile handoff copies the actual current page URL (M32).** Copy page
+    link preserves the origin, gateway path, query and hash route. Clipboard
+    failure offers selected read-only text and accessible instructions. The
+    shared clipboard handler prevents duplicate requests while retaining
+    focus. Router/history navigation and menu closure discard stale feedback;
+    copying never initiates a wallet request or writes application storage.
+    See `docs/TESTING-M32.md` for test-first evidence and validation limits.

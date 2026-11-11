@@ -161,6 +161,9 @@ covers current-record feedback, keyboard order and account/navigation changes.
 Bridge recipient and contract addresses also offer progress and selected
 manual copying. [M31 validation](docs/TESTING-M31.md) covers transfer changes
 and fixes for clipboard keyboard focus and accessible instructions.
+Mobile wallet guidance also offers progress and a selected page link when
+clipboard access fails. [M32 validation](docs/TESTING-M32.md) covers full gateway
+URLs, route changes, menu closure and stale clipboard replies.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

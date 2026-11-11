@@ -6,9 +6,12 @@ import { CopyDetails } from '../../src/features/activity/CopyDetails.tsx';
 import { AddressLine } from '../../src/features/bridge/AddressLine.tsx';
 import { ReferenceCopy } from '../../src/ui/ReferenceCopy.tsx';
 import { ReceivingAddress } from '../../src/ui/ReceivingAddress.tsx';
+import { PageLinkCopy } from '../../src/ui/PageLinkCopy.tsx';
 import { ALICE, ETH } from '../helpers/moveSetup.ts';
 
 const controls = [
+  { name: 'page link', element: <PageLinkCopy />, action: 'Copy page link', field: 'Page link',
+    pending: 'Copying page link...', failed: 'Could not copy automatically. Select the page link and copy it into your wallet app browser.' },
   { name: 'Activity details', element: <CopyDetails value="Full saved details" />, action: 'Copy details', field: 'Activity details',
     pending: 'Copying details...', failed: 'Could not copy automatically. Select the details and copy them by hand.' },
   { name: 'transaction reference', element: <ReferenceCopy identity="one" value={`0x${'ab'.repeat(32)}`} label="Sending reference" />, action: 'Copy Sending reference', field: 'Sending reference',
