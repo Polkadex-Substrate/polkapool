@@ -22,6 +22,14 @@ test('swap review retains keyboard wrapping while Details opens and closes', asy
   await heading.focus(); await page.keyboard.press('Tab'); await expect(close).toBeFocused();
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
   await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  const reviewButton = page.getByRole('button', { name: COPY['swap.review'], exact: true });
+  await expect(reviewButton).toBeFocused();
+  for (const action of [COPY['swap.cancel'], COPY['wallet.close']]) {
+    await page.keyboard.press('Enter'); await expect(heading).toBeFocused();
+    await dialog.getByRole('button', { name: action, exact: true }).click();
+    await expect(dialog).toHaveCount(0); await expect(reviewButton).toBeFocused();
+    await expect(page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` })).toHaveValue('10');
+  }
   expect(wallet.signed).toHaveLength(0);
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
   expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);

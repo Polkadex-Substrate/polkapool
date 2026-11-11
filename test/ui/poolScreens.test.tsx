@@ -63,7 +63,7 @@ async function start(o: { held?: bigint } = {}) {
 describe('Pool screen', () => {
   test('empty amount actions focus the relevant input, and forms do not submit a transaction', async () => {
     const { user, m } = await start({ held: 1n });
-    expect(screen.getByText(t('pool.shareTiny'))).toBeTruthy();
+    expect(await screen.findByText(t('pool.shareTiny'))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: t('swap.cta.enterAmount') }));
     expect(document.activeElement).toBe(screen.getByLabelText(/You add PDEX/));
     await user.type(screen.getByLabelText(/You add tUSDT/), '1'); await user.clear(screen.getByLabelText(/You add tUSDT/));

@@ -1,5 +1,11 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M36 review focus return](TESTING-M36.md) restores the
+review opener on cancellation without overriding another focused control. Four
+regressions failed before implementation. Later characterizations cover missing
+or disabled openers and StrictMode behavior; the Swap integration preserves
+the amount. The notes record an async Pool assertion correction and validation.
+
 Follow-up, 2026-11-11: [M35 review Details focus](TESTING-M35.md) excludes
 controls concealed by collapsed disclosures from modal wrap targets. Five
 regressions failed before implementation. An outgoing bridge review test
