@@ -1703,3 +1703,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     inside the wrapper so focus and click cannot accidentally reopen it.
     Escape/Close retain explicit focus return. Unmounting the panel invalidates
     unfinished clipboard replies. See `docs/TESTING-M33.md` for TDD evidence.
+
+157. **Swap settings dismisses on outside focus without resetting protection
+    (M34).** The non-modal panel closes when focus leaves both it and its
+    trigger, preserving the destination. Reopening retains valid or invalid
+    custom protection and its validation. Escape/Close explicitly return focus;
+    trigger focus alone does not close, preventing a click-reopen race.
+    See `docs/TESTING-M34.md` for TDD and validation evidence.

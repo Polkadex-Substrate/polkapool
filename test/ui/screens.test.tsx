@@ -702,3 +702,37 @@ describe('Activity page', () => {
     expect(screen.queryByRole('button', { name: COPY['activity.dismiss'] })).toBeNull();
   });
 });
+
+describe('Settings keyboard dismissal', () => {
+  test.each(['1.2', '9'])('Tab beyond settings dismisses without losing custom protection %s', async (value) => {
+    const user = userEvent.setup(); const m = mount(); await settle(m.timers);
+    const gear = screen.getByRole('button', { name: COPY['swap.settings'] });
+    await user.click(gear);
+    const panel = screen.getByRole('group', { name: COPY['swap.settingsTitle'] });
+    await user.click(within(panel).getByRole('radio', { name: COPY['swap.protection.custom'] }));
+    const field = within(panel).getByLabelText(COPY['swap.protection.customLabel']);
+    await user.clear(field); await user.type(field, value);
+    expect(document.activeElement).toBe(field);
+    // The minimum-balance checkbox is the final tab stop in these settings.
+    act(() => { within(panel).getByRole('checkbox').focus(); }); await user.tab();
+    const destination = document.activeElement;
+    expect(destination).not.toBe(document.body); expect(panel.contains(destination)).toBe(false);
+    expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBeNull();
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    await user.click(gear);
+    const reopened = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
+    expect((reopened.getByLabelText(COPY['swap.protection.customLabel']) as HTMLInputElement).value).toBe(value);
+    expect(reopened.queryByText(COPY['protection.invalid']) !== null).toBe(value === '9');
+  });
+
+  test('Shift+Tab beyond the settings trigger closes the panel without redirecting focus', async () => {
+    const user = userEvent.setup(); const m = mount(); await settle(m.timers);
+    const gear = screen.getByRole('button', { name: COPY['swap.settings'] }); await user.click(gear);
+    const panel = screen.getByRole('group', { name: COPY['swap.settingsTitle'] });
+    act(() => { within(panel).getByRole('button', { name: COPY['wallet.close'] }).focus(); });
+    await user.tab({ shift: true }); expect(document.activeElement).toBe(gear);
+    await user.tab({ shift: true }); expect(document.activeElement).not.toBe(gear);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBeNull();
+  });
+});
