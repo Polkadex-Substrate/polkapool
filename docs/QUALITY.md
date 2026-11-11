@@ -164,6 +164,12 @@ remain covered by their unchanged assertions; M31 fixes the underlying focus
 and description behavior. See [M31 validation](TESTING-M31.md) for the failing
 tests, CI evidence and local execution limits.
 
+M32 adds plain and Ethereum-only mobile wallet handoff scenarios at 320 px,
+covering exact page URLs, clipboard failures, keyboard focus, axe, route changes
+and reload. Nine acceptance cases failed before implementation. The full check
+retains 100% coverage. See [M32 validation](TESTING-M32.md) for results and local
+browser restrictions. PR #35's final CI and merge runs passed.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

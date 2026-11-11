@@ -603,6 +603,7 @@ pre.call {
 .reference-copy { display: flex; flex: 1 1 200px; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .reference-copy-status { flex-basis: 100%; }
 .input.reference-copy-field { width: 100%; min-width: 0; padding: 8px; resize: none; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.page-link-copy { display: grid; gap: 8px; min-width: 0; }
 
 /* ---- Pool ---------------------------------------------------------------- */
 

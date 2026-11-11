@@ -12,6 +12,7 @@ import type { WalletPhase } from '../features/swap/view.ts';
 import { AccountDot, CheckIcon, ChevronIcon, CloseIcon, WalletIcon } from './icons.tsx';
 import { Listbox, focusListbox } from './Listbox.tsx';
 import { ReceivingAddress } from './ReceivingAddress.tsx';
+import { PageLinkCopy } from './PageLinkCopy.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 
 const noSub = (): (() => void) => () => {};
@@ -45,18 +46,12 @@ export function useWalletMenu(): MenuState {
   return useContext(MenuCtx);
 }
 
-async function copyPageLink(): Promise<boolean> {
-  try { await navigator.clipboard.writeText(window.location.href); return true; } catch { return false; }
-}
-
 /** J7: a phone browser with no Polkadex wallet gets told where the wallet is. */
 function PhoneGuidance({ kind }: { kind: 'openInApp' | 'evmOnly' }) {
-  const [copied, setCopied] = useState(false);
   return (
     <div className="connect-none phone-guidance">
       <p>{t(kind === 'evmOnly' ? 'wallet.mobile.evmOnly' : 'wallet.mobile.openInApp')}</p>
-      <button type="button" className="btn btn-secondary btn-sm" onClick={() => { void copyPageLink().then(setCopied); }}>{t('wallet.copyLink')}</button>
-      <p role="status" className="muted small">{copied ? t('wallet.copied') : ''}</p>
+      <PageLinkCopy />
     </div>
   );
 }
