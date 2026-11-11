@@ -142,7 +142,8 @@ export class MoveController {
   private polling = false;
   private pollLifetime = 0;
   private journeySaved = true;
-  private historyReadable = true;
+  /** Initial load result, retained for this controller's lifetime even if storage later recovers. */
+  readonly historyReadable: boolean;
   private offWallet: (() => void) | null = null;
   private offRuntime: (() => void) | null = null;
   private connecting = false;
@@ -151,6 +152,7 @@ export class MoveController {
   private market: { head: Head | null; protectionBps: number | null; crossCheck: CrossCheckRun | null } = { head: null, protectionBps: null, crossCheck: null };
   constructor(d: MoveDeps) {
     this.d = d;
+    this.historyReadable = d.storage !== null;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
       review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,

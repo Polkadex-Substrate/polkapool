@@ -1622,3 +1622,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     cannot hide the other's failure. History that failed its initial load, or
     unreadable rows that could not be set aside, must not be overwritten by a
     retry. See `docs/TESTING-M25.md` for evidence and recovery limits.
+
+149. **Protected history needs reload recovery, not a save retry (M26).**
+    A failed initial history read remains incomplete for that store/controller's
+    lifetime, even if later storage reads succeed. Activity explains why saving
+    is paused and suppresses retries that cannot write without risking preserved
+    data. The same guidance applies when unreadable rows could not be set aside.
+    Empty and filtered views account for unavailable move history, and successful
+    exports after failed initial loads explicitly report their partial scope.
+    Users retain the available backup, restore storage access, reload the
+    preserved history and import the backup. The app never initiates that reload
+    automatically or treats recovery as proof of a transaction outcome. See
+    `docs/TESTING-M26.md` for test-first evidence and execution limits.

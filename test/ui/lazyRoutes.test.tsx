@@ -47,7 +47,7 @@ test.each([true, false])('Activity is usable before wallet initialization, with 
   mount('/activity', available ? memoryStorage() : null);
   expect(await screen.findByRole('heading', { name: t('activity.connectTitle') })).toBeTruthy();
   expect(screen.getByText(t('activity.localOnly'))).toBeTruthy();
-  expect(!!screen.queryByText(t('activity.unsavable'))).toBe(!available);
+  expect(!!screen.queryByText(t('activity.save.local.blocked'))).toBe(!available);
   expect((screen.getByRole('button', { name: t('activity.export') }) as HTMLButtonElement).disabled).toBe(true);
 });
 

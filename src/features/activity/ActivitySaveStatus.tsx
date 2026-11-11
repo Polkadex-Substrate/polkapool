@@ -10,14 +10,15 @@ export function ActivitySaveStatus({ activity, move }: { activity: ActivityStore
   const localSaved = useSyncExternalStore(activity.subscribe, () => activity.writable(), () => activity.writable());
   const movesSaved = useSyncExternalStore(move?.subscribe ?? noSub, () => move?.getSnapshot().historySaved ?? true, () => true);
   return <>
-    <SaveStatus owner={activity} kind="local" saved={localSaved} retry={() => activity.retrySave()} />
-    {move && <SaveStatus owner={move} kind="moves" saved={movesSaved} retry={() => move.retrySaveHistory()} />}
+    <SaveStatus owner={activity} kind="local" saved={localSaved} blocked={!activity.readable || !activity.unreadableKept} retry={() => activity.retrySave()} />
+    {move && <SaveStatus owner={move} kind="moves" saved={movesSaved} blocked={!move.historyReadable || !move.getSnapshot().unreadableKept} retry={() => move.retrySaveHistory()} />}
   </>;
 }
 
-function SaveStatus({ owner, kind, saved, retry }: { owner: object; kind: 'local' | 'moves'; saved: boolean; retry: () => boolean }) {
+function SaveStatus({ owner, kind, saved, blocked, retry }: { owner: object; kind: 'local' | 'moves'; saved: boolean; blocked: boolean; retry: () => boolean }) {
   const [tried, setTried] = useState(false);
   useEffect(() => { setTried(false); }, [owner]);
+  if (blocked) return <p className="note note-warn" role="alert">{t(`activity.save.${kind}.blocked`)}</p>;
   if (saved && !tried) return null;
   return <div className={saved ? 'note' : 'note note-warn'}>
     {!saved && <>

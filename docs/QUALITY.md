@@ -105,6 +105,12 @@ complete in-memory backups while filtered, keyboard retry at 320 px with axe,
 restored storage and reload. No transaction is submitted. See
 [M25 validation](TESTING-M25.md) for TDD evidence and execution limits.
 
+M26 adds two browser scenarios for initially inaccessible local and move
+history. They export new in-memory records with the keyboard at 320 px, check
+partial-backup guidance and axe, then reload and re-import the backup alongside
+the preserved history without a submission. See [M26 validation](TESTING-M26.md)
+for test-first evidence, CI infrastructure findings and local execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

@@ -142,6 +142,9 @@ reloads and complete finalized scans before reporting expiry.
 Activity reports failed browser saves and offers separate retry controls for
 swap/pool and move history. [M25 validation](docs/TESTING-M25.md) covers unsaved
 backups, safe retries, checkpoint status and reloads.
+When history could not load safely, Activity explains how to preserve a backup
+and recover it through reload and import. [M26 validation](docs/TESTING-M26.md)
+covers protected history, incomplete exports and recovery without overwrites.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
