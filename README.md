@@ -136,6 +136,9 @@ imports and full backups while filters are active.
 Network move rechecks show progress, distinguish read failures from transfer
 outcomes, and explain when another check is running. [M23 validation](docs/TESTING-M23.md)
 covers retries, missing references, stale responses and reloads.
+Swap and pool Activity checks share pending reads and preserve newer records.
+[M24 validation](docs/TESTING-M24.md) covers duplicate prevention, stale replies,
+reloads and complete finalized scans before reporting expiry.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

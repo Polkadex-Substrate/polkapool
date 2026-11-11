@@ -4,11 +4,8 @@ import { ReloadPageButton } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
-import { txStep } from '../../core/lifecycle/txMachine.ts';
-import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, shortAddress, symbolOf } from '../swap/format.ts';
-import { poolResult } from '../../core/pool/plan.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
@@ -16,6 +13,7 @@ import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
+import { recheckActivity } from './recheck.ts';
 import { filterLocalActivity, filterMoves, type ActivityFilter } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
@@ -94,7 +92,7 @@ export function ActivityPage() {
     for (const r of list) {
       if (needsRecheck(r) && !checked.current.has(r.id)) {
         checked.current.add(r.id);
-        void recheck(svc, r);
+        void recheckActivity(svc, r);
       }
     }
   }, [svc, list]);
@@ -256,40 +254,17 @@ function collectUnreadable(svc: AppServicesValue): UnreadableRow[] {
   return mergeUnreadable(readUnreadable(storage, net.id, now), pending, now).list;
 }
 
-async function recheck(svc: AppServicesValue, r: ActivityRecord): Promise<'found' | 'notFound' | 'expired' | 'error'> {
-  const leg = r.legs[0];
-  if (!svc.session || !leg.txHash || leg.sentBlock === undefined) return 'error';
-  try {
-    const v = await svc.session.verify(leg.txHash, leg.sentBlock);
-    const state0 = { name: r.state, ...(leg.note ? { note: leg.note } : {}) };
-    const ev = v.found
-      ? { type: 'recheck' as const, result: { found: true as const, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } }
-      : { type: 'recheck' as const, result: { found: false as const, eraExpired: v.eraExpired } };
-    // A record left in 'signing' (the page closed while the wallet was open) is treated as sent.
-    const base = state0.name === 'signing' ? { name: 'broadcast' as const } : state0;
-    const next = txStep(base, ev);
-    const amounts = { ...r.amounts };
-    if (v.found && v.swap && r.kind === 'swap') { amounts.inActual = v.swap.amountIn.toString(); amounts.outActual = v.swap.amountOut.toString(); }
-    if (v.found && v.liquidity && r.kind !== 'swap') {
-      const res = poolResult({ kind: r.kind === 'poolAdd' ? 'add' : 'remove', pair: [svc.net.assets.PDEX.kind, svc.net.assets.USDT?.kind ?? 'Native'], lpTokenId: svc.net.pool.lpTokenId }, v.liquidity);
-      if (res.kind === 'amounts') { amounts.pdexActual = res.pdex.toString(); amounts.usdtActual = res.usdt.toString(); amounts.sharesActual = res.shares.toString(); }
-    }
-    if (v.found && v.feePaid !== null) amounts.feePaid = v.feePaid.toString();
-    const { note: _was, ...legRest } = leg;
-    const legNext = { ...legRest, state: next.name, ...(next.note ? { note: next.note } : {}), ...(v.found ? { blockHash: v.blockHash, blockNumber: v.blockNumber } : {}),
-      ...(next.failure ? { error: { code: next.failure.code, copyKey: mapFailureCode(next.failure.code).main } } : {}) };
-    svc.activity.upsert({ ...r, state: next.name, updatedMs: svc.factories.now(), legs: [legNext], amounts });
-    return v.found ? 'found' : v.eraExpired ? 'expired' : 'notFound';
-  } catch {
-    return 'error';
-  }
-}
-
 function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) {
   const [note, setNote] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const generation = useRef(0);
   const [copied, setCopied] = useState<'ok' | 'shown' | null>(null);
   const net = svc.net;
   const leg0 = r.legs[0];
+  useEffect(() => {
+    setNote(null); setChecking(false);
+    return () => { generation.current++; };
+  }, [svc.activity, svc.session, leg0.txHash, leg0.sentBlock]);
   const line = txLine({ name: r.state, ...(leg0.note ? { note: leg0.note } : {}), ...(leg0.error ? { failure: { code: leg0.error.code } } : {}) }, false);
   const amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up'): string | null => (r.amounts[k] ? amountText(net, BigInt(r.amounts[k] as string), asset, round) : null);
   const lineKey = r.kind !== 'swap' && line.copyKey === 'tx.checkWallet' ? 'pool.tx.checkWallet' : line.copyKey;
@@ -299,9 +274,13 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
     try { await navigator.clipboard.writeText(details); setCopied('ok'); } catch { setCopied('shown'); }
   };
   const onCheck = async (): Promise<void> => {
-    setNote(t('activity.checking'));
-    const res = await recheck(svc, r);
-    setNote(res === 'found' ? t('activity.found') : res === 'expired' ? t('activity.notFoundExpired') : res === 'notFound' ? t('activity.notFound') : t('activity.checkFailed'));
+    const request = ++generation.current;
+    setChecking(true); setNote(t('activity.checking'));
+    const res = await recheckActivity(svc, r);
+    if (request !== generation.current) return;
+    setChecking(false);
+    const keys = { found: 'activity.found', expired: 'activity.notFoundExpired', notFound: 'activity.notFound', error: 'activity.checkFailed', stale: 'activity.checkStale', unchanged: 'activity.checkUnchanged' } as const;
+    setNote(t(keys[res]));
   };
   return (
     <li className="activity-item">
@@ -318,14 +297,14 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
       <div className="row">
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void onCopy(); }}>{t('activity.copy')}</button>
         {r.legs[0].txHash && r.legs[0].sentBlock !== undefined && svc.session && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
         )}
         {dismissible(r) && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismiss')}</button>
         )}
       </div>
+      <div role="status" aria-label={t('activity.checkStatus')} aria-live="polite" className="small">{note && <p>{note}</p>}</div>
       <div role="status" aria-live="polite" className="small">
-        {note && <p>{note}</p>}
         {copied === 'ok' && <p>{t('activity.copied')}</p>}
         {copied === 'shown' && <pre className="call">{details}</pre>}
       </div>

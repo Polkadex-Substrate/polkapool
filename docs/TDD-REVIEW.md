@@ -1,5 +1,14 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-10: [M24 Activity rechecks](TESTING-M24.md) shares automatic
+and manual reads, disables duplicate clicks, preserves newer records and
+discards stale feedback. Fifteen acceptance tests failed before implementation
+and passed afterward. Two additional failing scan regressions drove a fix
+requiring complete finalized history before reporting expiry. Fourteen passing
+characterizations cover request identity, boundaries, retries and reference
+changes. M23's browser scenarios passed in PR #27 CI; M24's two scenarios
+remain blocked locally by Chromium's macOS launch permission.
+
 Follow-up, 2026-11-10: [M23 bridge rechecks](TESTING-M23.md) adds visible
 checking, pending, complete, error and busy outcomes to saved network moves.
 Twenty-three acceptance tests and four later restart/replacement regressions

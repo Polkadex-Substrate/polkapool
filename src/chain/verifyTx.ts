@@ -28,10 +28,12 @@ export async function verifyByHash(
   const target = txHash.toLowerCase();
   const best = await src.bestNumber();
   const finalized = await src.finalizedNumber();
-  const last = Math.min(best, sentBlock + mortalityBlocks + 1);
+  const end = sentBlock + mortalityBlocks + 1;
+  const last = Math.min(best, end);
+  let complete = true;
   for (let n = sentBlock; n <= last; n++) {
     const hash = await src.blockHash(n);
-    if (!hash) continue;
+    if (!hash) { complete = false; continue; }
     const hashes = await src.extrinsicHashes(hash);
     const index = hashes.findIndex((h) => h.toLowerCase() === target);
     if (index < 0) continue;
@@ -41,7 +43,9 @@ export async function verifyByHash(
     const fee = readFeePaid(mine);
     return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine), liquidity: readLiquidity(mine), feePaid: fee ? fee.fee : null };
   }
-  return { found: false, eraExpired: best > sentBlock + mortalityBlocks, scannedTo: last };
+  // Absence is conclusive only after every block in the sending window was
+  // readable and final. A pruned block or an advancing best head proves nothing.
+  return { found: false, eraExpired: complete && finalized >= end && last === end, scannedTo: last };
 }
 
 /** BlockSource over a polkadot.js api (duck-typed so tests use fakes). */

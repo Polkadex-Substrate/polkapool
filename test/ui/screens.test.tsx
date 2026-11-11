@@ -638,7 +638,7 @@ describe('Activity page', () => {
     expect(screen.getByText(t('activity.actual', { paid: '10 PDEX', received: '1.7866 tUSDT' }))).toBeTruthy();
     expect(screen.getByText(COPY['tx.done'])).toBeTruthy();
   });
-  test('"Check on the network" says when nothing was found and the record can no longer land', async () => {
+  test('an empty network check preserves a finalized record without claiming nothing happened', async () => {
     const user = userEvent.setup();
     const storage = withAlice();
     storage.setItem('polkapool:v1:polkadex-testnet:activity', JSON.stringify([record('finalized')]));
@@ -648,7 +648,8 @@ describe('Activity page', () => {
     await settle(m.timers);
     await user.click(screen.getByRole('button', { name: COPY['activity.verify'] }));
     await settle();
-    expect(screen.getByText(COPY['activity.notFoundExpired'])).toBeTruthy();
+    expect(screen.getByText(COPY['activity.checkUnchanged'])).toBeTruthy();
+    expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!)[0].state).toBe('finalized');
     expect(screen.getByRole('button', { name: COPY['activity.copy'] })).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY['activity.export'] })).toBeTruthy();
   });
