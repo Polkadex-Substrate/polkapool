@@ -18,7 +18,16 @@ function exposedByDetails(element: HTMLElement): boolean {
 }
 
 export function useModalDialog(box: RefObject<HTMLElement>, first: RefObject<HTMLElement>, onClose: () => void): void {
-  useEffect(() => { first.current?.focus(); }, [first]);
+  useEffect(() => {
+    const opener = document.activeElement, dialog = box.current;
+    first.current?.focus();
+    return () => {
+      // A new screen or an intentional focus move owns focus now. A removed
+      // or disabled opener (for example after submission) cannot receive it.
+      if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(':disabled')
+        && (dialog?.contains(document.activeElement) || document.activeElement === document.body)) opener.focus();
+    };
+  }, [box, first]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { onClose(); return; }

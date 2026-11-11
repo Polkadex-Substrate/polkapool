@@ -736,3 +736,13 @@ describe('Settings keyboard dismissal', () => {
     expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBeNull();
   });
 });
+
+test('cancelling a real swap review returns to Review and preserves the entered amount', async () => {
+  const user = userEvent.setup(); const m = mount(); await settle();
+  await act(async () => { m.f.emitHead(10); await flush(); }); await connectFromTopBar(user);
+  const pay = screen.getByLabelText(/You pay/); await user.type(pay, '10'); await settle(m.timers);
+  const review = screen.getByRole('button', { name: COPY['swap.review'] }); await user.click(review);
+  await screen.findByRole('dialog'); await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(review);
+  expect((pay as HTMLInputElement).value).toBe('10');
+});

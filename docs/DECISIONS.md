@@ -1716,3 +1716,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     first direct summary remains exposed in a collapsed section; nested
     descendants must be exposed by all ancestors. Eligibility is recomputed
     on Tab, preserving native disclosure changes. See `docs/TESTING-M35.md`.
+
+159. **Review cleanup returns focus only when the dialog still owns it (M36).**
+    Record the opener before initial heading focus. On cleanup, restore a
+    connected, enabled opener only if focus remains in the old dialog or has
+    fallen to the body. Preserve another screen or control’s focus. Removed
+    and disabled openers are skipped. See `docs/TESTING-M36.md`.

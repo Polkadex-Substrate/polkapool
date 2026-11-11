@@ -184,6 +184,11 @@ including a real outgoing bridge review with disabled Confirm. A mobile Swap
 review browser case checks shared keyboard behavior without signing. See
 [M35 validation](TESTING-M35.md) for TDD evidence and execution limits.
 
+M36 extends the mobile review browser case with Escape/Cancel/Close focus
+return and keyboard reopening without signatures. Four failing tests drove
+the shared lifecycle change. See [M36 validation](TESTING-M36.md) for coverage,
+focus-ownership characterizations and browser limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
