@@ -17,6 +17,7 @@ import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
 import { recheckActivity } from './recheck.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
+import { CopyDetails } from './CopyDetails.tsx';
 import { filterLocalActivity, filterMoves, type ActivityFilter } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
@@ -294,7 +295,6 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
   const [note, setNote] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const generation = useRef(0);
-  const [copied, setCopied] = useState<'ok' | 'shown' | null>(null);
   const net = svc.net;
   const leg0 = r.legs[0];
   useEffect(() => {
@@ -306,9 +306,6 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
   const lineKey = r.kind !== 'swap' && line.copyKey === 'tx.checkWallet' ? 'pool.tx.checkWallet' : line.copyKey;
   const { title, summary, from, to } = describeRecord(svc, r, amt);
   const details = detailLines(r).map(([k, v]) => `${hasCopy(k) ? tKey(k) : k}: ${v}`).join('\n');
-  const onCopy = async (): Promise<void> => {
-    try { await navigator.clipboard.writeText(details); setCopied('ok'); } catch { setCopied('shown'); }
-  };
   const onCheck = async (): Promise<void> => {
     const request = ++generation.current;
     setChecking(true); setNote(t('activity.checking'));
@@ -331,19 +328,15 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
       <p className="activity-amounts">{summary}</p>
       <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
       <div className="row">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void onCopy(); }}>{t('activity.copy')}</button>
         {r.legs[0].txHash && r.legs[0].sentBlock !== undefined && svc.session && (
           <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
         )}
         {dismissible(r) && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismiss')}</button>
         )}
+        <CopyDetails value={details} />
       </div>
       <div role="status" aria-label={t('activity.checkStatus')} aria-live="polite" className="small">{note && <p>{note}</p>}</div>
-      <div role="status" aria-live="polite" className="small">
-        {copied === 'ok' && <p>{t('activity.copied')}</p>}
-        {copied === 'shown' && <pre className="call">{details}</pre>}
-      </div>
     </li>
   );
 }

@@ -149,6 +149,13 @@ that allow the recovery UI to open without supplying a usable bridge route.
 This fixture is validated through the real client and is not release 394 data;
 normal spec 393 readiness checks and production gates remain unchanged.
 
+M30 adds two browser scenarios for Activity detail copying: real clipboard
+writes by keyboard and selected manual text after denied or missing clipboard
+access. They cover action/field tab order, pending replies after filtering,
+reload, unchanged history, 320 px layout and axe, with no signatures or
+submissions. See [M30 validation](TESTING-M30.md) for test-first evidence and
+execution limits. M29's later CI run passed all 72 browser scenarios.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

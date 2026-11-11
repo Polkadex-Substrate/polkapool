@@ -1669,3 +1669,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     failure. Optional CI report hosting has a bounded, warning-only failure;
     browser tests remain mandatory. See `docs/TESTING-M29.md` for TDD evidence
     and execution limits.
+
+153. **Clipboard feedback belongs to the current record and copied value
+    (M30).** Activity detail copying disables duplicate requests, reports
+    progress and offers selected read-only text after clipboard failure.
+    Reference and detail controls share lifecycle handling. Changing the value
+    or removing the control invalidates unfinished replies; restoring a row
+    cannot inherit old feedback. Copy state never changes saved history or
+    transaction state. Keyboard order follows the action buttons before the
+    manual field. See `docs/TESTING-M30.md` for TDD and validation evidence.
