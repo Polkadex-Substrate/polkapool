@@ -142,6 +142,9 @@ reloads and complete finalized scans before reporting expiry.
 Activity reports failed browser saves and offers separate retry controls for
 swap/pool and move history. [M25 validation](docs/TESTING-M25.md) covers unsaved
 backups, safe retries, checkpoint status and reloads.
+When history could not load safely, Activity explains how to preserve a backup
+and recover it through reload and import. [M26 validation](docs/TESTING-M26.md)
+covers protected history, incomplete exports and recovery without overwrites.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
@@ -188,7 +191,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
 | `bundle-budget` | the first load exceeds the budget, raw or gzip (measured + 10%, `scripts/guards/bundle-budget.conf`; how to re-measure is in that file) |
 | `swap-first-load` | a chunk in the Swap first load (the entry graph of `dist/index.html`: scripts, modulepreloads and static imports) holds Ethereum wallet or bridge code (EIP-6963, `eth_*` calls, a viem-style library); also fails if the marker list is stale and no chunk holds the code (FR-W2) |
-| `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Warning only until `scripts/release/pin-actions.sh` has been run on a Mac and `ACTIONS_PINNED_MODE` is set to `fail` in `scripts/guards/actions-pinned.conf` |
+| `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Enforced with `ACTIONS_PINNED_MODE="fail"`; use `scripts/release/pin-actions.sh` when reviewing action upgrades. |
 
 ## Scripts to run against the testnet (on a machine that can reach it)
 

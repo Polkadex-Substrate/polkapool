@@ -5,6 +5,16 @@
 Playwright (pinned, exact version) drives a real Chromium against a
 production build of the app. Nothing needs a live chain or the internet.
 
+CI uses the official Playwright Noble container with browsers and system
+libraries preinstalled, pinned by version and digest. Both jobs use Ubuntu
+24.04 hosts; JavaScript actions use Node 24, while app commands still use the
+Node 22 range in `package.json`. When updating Playwright, update the container
+version and verified registry digest too: `test/guards/browserCi.test.ts`
+checks agreement with the lockfile. The browser report uploads only if it
+exists, including after a passing run. See the CI follow-up in
+[M26 validation](TESTING-M26.md) for the package-mirror failure and regression
+evidence. Initial setup still requires registry and npm access.
+
 How it works:
 
 - `e2e/support/globalSetup.ts` builds a copy of the app in a temp folder with
@@ -104,6 +114,12 @@ See [M24 validation](TESTING-M24.md) for TDD evidence and execution limits.
 complete in-memory backups while filtered, keyboard retry at 320 px with axe,
 restored storage and reload. No transaction is submitted. See
 [M25 validation](TESTING-M25.md) for TDD evidence and execution limits.
+
+M26 adds two browser scenarios for initially inaccessible local and move
+history. They export new in-memory records with the keyboard at 320 px, check
+partial-backup guidance and axe, then reload and re-import the backup alongside
+the preserved history without a submission. See [M26 validation](TESTING-M26.md)
+for test-first evidence, CI infrastructure findings and local execution limits.
 
 ## Bundle budget
 

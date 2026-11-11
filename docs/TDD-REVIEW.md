@@ -1,5 +1,14 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M26 protected-history recovery](TESTING-M26.md)
+replaces ineffective save retries with recovery guidance, accounts for failed
+move-history loads in empty and filtered views, and labels incomplete exports.
+Nine acceptance regressions failed before implementation and passed afterward.
+Recovery checks preserve on-disk history through export, reload and re-import.
+The main check passes with 100% coverage. Local browser execution remains
+blocked by macOS; M25's CI and its retry failed during Ubuntu dependency
+installation with a package-mirror DNS error, before browser tests began.
+
 Follow-up, 2026-11-10: [M25 Activity save recovery](TESTING-M25.md) exposes
 failed persistence, retries the current in-memory history and preserves failed
 checkpoint status independently of move-history writes. Thirteen cases were

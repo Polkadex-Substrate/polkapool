@@ -518,8 +518,9 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
 - `dist/_headers`: generated from `src/config`; do not edit.
 - `bash scripts/release/ipfs-pack.sh`: section 10.
 - `bash scripts/release/pin-actions.sh`: pins the CI workflow actions by commit
-  SHA (run it on your Mac, where GitHub is reachable; `--dry-run` first), then
-  set `ACTIONS_PINNED_MODE="fail"` in `scripts/guards/actions-pinned.conf`.
+  SHA after selecting reviewed release tags (`--dry-run` first). CI actions
+  are already pinned; keep `ACTIONS_PINNED_MODE="fail"` in
+  `scripts/guards/actions-pinned.conf` when upgrading them.
 - Browser tests and Lighthouse: `docs/QUALITY.md`.
 - `wrangler.jsonc`: the two environments and the not-found Worker
   (`main`: `worker/index.ts`, run only on a miss; section 6); wrangler is

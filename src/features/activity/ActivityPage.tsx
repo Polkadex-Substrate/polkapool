@@ -104,7 +104,8 @@ export function ActivityPage() {
 
   // An empty local-operation list is not an empty account history. Wait for
   // moves and all storage reads before making that claim.
-  const complete = !movesPending && svc.activity.readable && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
+  const historyLoaded = svc.activity.readable && svc.move?.historyReadable !== false;
+  const complete = !movesPending && historyLoaded && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
   const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && complete;
 
   const onExport = (): void => {
@@ -124,6 +125,7 @@ export function ActivityPage() {
       a.click();
       URL.revokeObjectURL(url);
       if (rows.length > 0) setMessage(t('activity.exportUnreadable', { n: String(rows.length) }));
+      if (!historyLoaded) setMessage(t('activity.exportPartial'));
     } catch {
       setMessage(t('activity.exportFailed'));
     }
@@ -186,7 +188,6 @@ export function ActivityPage() {
       {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
       {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}
       {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
-      {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
       <ActivitySaveStatus key={svc.net.id} activity={svc.activity} move={svc.move} />
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>

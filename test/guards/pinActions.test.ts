@@ -147,8 +147,8 @@ describe('actions-pinned guard', () => {
   }
   const PINNED = `steps:\n  - uses: actions/checkout@${SHA_CHECKOUT} # v4\n  - uses: ./local\n  - uses: docker://alpine@sha256:${'e'.repeat(64)}\n  # uses: actions/checkout@v4 in a comment\n`;
 
-  test('warn mode (the default while the repo is not pinned yet): WARNs naming file and line, exits 0', () => {
-    const r = guard(WORKFLOW);
+  test('explicit warn mode WARNs naming file and line, exits 0', () => {
+    const r = guard(WORKFLOW, { ACTIONS_PINNED_MODE: 'warn' });
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:6: actions\/checkout@v4 is not pinned by commit SHA/);
     expect(r.out).toMatch(/WARN actions-pinned: \.github\/workflows\/ci\.yml:9: actions\/setup-node@v4 is not pinned/);
@@ -177,7 +177,7 @@ describe('actions-pinned guard', () => {
     const none = guard(null);
     expect(none.code).toBe(1);
     expect(none.out).toMatch(/FAIL actions-pinned: no \.github\/workflows folder under /);
-    const ci = guard(WORKFLOW, { GITHUB_ACTIONS: 'true' });
+    const ci = guard(WORKFLOW, { GITHUB_ACTIONS: 'true', ACTIONS_PINNED_MODE: 'warn' });
     expect(ci.out).toMatch(/::warning file=\.github\/workflows\/ci\.yml,line=6::actions\/checkout@v4 is not pinned by commit SHA/);
   });
 

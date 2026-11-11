@@ -237,10 +237,10 @@ describe('how the suite is wired', () => {
       expect(readFileSync(join(REPO, 'e2e', f), 'utf8'), f).not.toMatch(/\.only\(|\.skip\(|test\.fixme|test\.fail\(/);
     }
   });
-  test('CI installs a browser and runs the suite as its own job', () => {
+  test('CI supplies a preinstalled browser and runs the suite as its own job', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
     expect(ci).toMatch(/^  e2e:/m);
-    expect(ci).toMatch(/npx playwright install --with-deps chromium/);
+    expect(ci).toMatch(/image: mcr\.microsoft\.com\/playwright:v[\d.]+-noble@sha256:[a-f0-9]{64}/);
     expect(ci).toMatch(/npm run test:e2e/);
   });
 });
