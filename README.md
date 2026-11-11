@@ -181,6 +181,10 @@ Cancelling a transaction review returns focus to its opener when it is still
 available. [M36 validation](docs/TESTING-M36.md) covers focus ownership, repeated
 cancellation and preserved swap amounts.
 
+Pool settings now follows the same keyboard dismissal behavior as Swap,
+preserving protection and form input. [M37 validation](docs/TESTING-M37.md)
+covers deposit and withdrawal settings.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
