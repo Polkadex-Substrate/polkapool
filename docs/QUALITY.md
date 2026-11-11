@@ -127,6 +127,12 @@ swap reference, check axe and reload. Saving does not authorize continuing
 the transfer, and neither scenario signs or submits a transaction. See
 [M27 validation](TESTING-M27.md) for TDD evidence and execution limits.
 
+M28 adds two browser scenarios for Activity file imports: keyboard cancellation
+with focus restoration, a newer file superseding an older pending read, and
+navigation discarding an unfinished import. They check storage and reload,
+320 px layout and axe without signing or submitting transactions. See
+[M28 validation](TESTING-M28.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

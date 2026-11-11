@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
 import { ReloadPageButton } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -69,6 +69,20 @@ export function ActivityPage() {
   const asideCount = aside ? aside.length : null;
   const notKept = !moveKept || svc?.activity.unreadableKept === false;
   const [message, setMessage] = useState<string | null>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const importVersion = useRef(0), importServices = useRef(svc);
+  const importInput = useRef<HTMLInputElement>(null);
+  const cancelImport = useRef<HTMLButtonElement>(null);
+  const activity = svc?.activity;
+  // A completed read uses the latest committed controller, including one that loaded while
+  // reading. Only a different history scope (or leaving this page) cancels the import;
+  // wallet/account changes do not change this browser-wide backup's scope.
+  useLayoutEffect(() => { importServices.current = svc; }, [svc]);
+  useLayoutEffect(() => {
+    setReading(false); setImportMessage(null);
+    return () => { importVersion.current++; };
+  }, [net, storage, activity]);
   const checked = useRef(new Set<string>());
 
   const account = w?.selected?.address ?? null;
@@ -131,42 +145,54 @@ export function ActivityPage() {
       setMessage(t('activity.exportFailed'));
     }
   };
+  const endRead = (): void => {
+    // Keep the keyboard position when the focused Cancel control disappears.
+    if (document.activeElement === cancelImport.current) importInput.current!.focus();
+    setReading(false);
+  };
   const onImport = async (file: File | undefined): Promise<void> => {
     if (!file) return;
+    const version = ++importVersion.current;
+    setReading(true); setImportMessage(null);
     let text: string;
     try {
       if (file.size > 2_000_000) throw new Error('size');
       text = await file.text();
     } catch {
-      setMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
+      if (version !== importVersion.current) return;
+      endRead(); setImportMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
     }
+    if (version !== importVersion.current) return;
+    endRead();
+    // Losing services invalidates the version in the scope cleanup above.
+    const current = importServices.current!;
     let bundle: unknown;
     try { bundle = JSON.parse(text); } catch { /* legacy parser reports the rejected input */ }
     if (bundle && typeof bundle === 'object' && !Array.isArray(bundle)) {
       const b = bundle as Record<string, unknown>;
-      if (b.v !== 2 || b.network !== svc.net.id || !Array.isArray(b.activity) || !Array.isArray(b.moves)) {
-        setMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
+      if (b.v !== 2 || b.network !== current.net.id || !Array.isArray(b.activity) || !Array.isArray(b.moves)) {
+        setImportMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
       }
       // The file's set-aside rows are kept here as they are, so a round trip loses none of them.
-      const now = svc.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
+      const now = current.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
       let keptLine: string | null = null;
       if (rows.length) {
         try {
-          const { refused } = keepImported(storage!, svc.net.id, rows, now);
+          const { refused } = keepImported(current.factories.storage!, current.net.id, rows, now);
           if (refused > 0) keptLine = t('activity.importUnreadableCapped', { n: String(refused) });
         } catch { keptLine = t('activity.importUnreadableFailed'); } // no storage throws here too
         setAsideTick((n) => n + 1);
       }
-      const local = svc.activity.importText(JSON.stringify(b.activity));
+      const local = current.activity.importText(JSON.stringify(b.activity));
       // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
       // counting as skipped, and the person is told to import the file again (review H1).
-      const checked = movesPending ? parseMoves(JSON.stringify(b.moves), svc.net) : null;
-      const moved = svc.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length };
+      const checked = current.net.bridge && !current.move ? parseMoves(JSON.stringify(b.moves), current.net) : null;
+      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length };
       const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) });
-      setMessage([line, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
+      setImportMessage([line, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
     }
-    const r = svc.activity.importText(text);
-    setMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
+    const r = current.activity.importText(text);
+    setImportMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
   };
 
   return (
@@ -177,11 +203,18 @@ export function ActivityPage() {
           <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0 && asideCount === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
-            <input type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
+            <input ref={importInput} type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
         </div>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
+      <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
+        {reading ? <p className="note">{t('activity.importReading')}</p>
+          : importMessage?.split('\n').map((line) => <p key={line} className="note">{line}</p>)}
+      </div>
+      {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
+        importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));
+      }}>{t('activity.cancelImport')}</button>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
       {movesPending && (svc.moveLoadFailed
         ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={svc.loadMove}>{t('move.retryLoad')}</button><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>

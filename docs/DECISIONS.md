@@ -1646,3 +1646,14 @@ the same date. Each entry says what differs, why, and what follows from it.
     old checkpoint or create an unreadable null-checkpoint record. Valid
     recovery details remain outside Activity exports. See `docs/TESTING-M27.md`
     for test-first evidence, reload checks and execution limits.
+
+151. **Only the current Activity file read may import records (M28).** A new
+    selection, cancellation, leaving Activity or replacing its network/store/
+    storage invalidates pending results and failures before any writes. A
+    completed read uses the current committed move controller, including one
+    loaded or replaced during reading. Account changes do not alter the
+    browser-wide backup scope. Reading progress and cancellation feedback
+    are separate from export feedback; removing a focused Cancel control
+    returns focus to Import. Cancellation discards an unfinished read, not
+    records already merged. See `docs/TESTING-M28.md` for TDD evidence and
+    browser execution limits.
