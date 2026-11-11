@@ -1,5 +1,14 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M28 Activity import lifecycle](TESTING-M28.md) adds
+reading progress and cancellation, prevents stale files from changing history
+after another selection or navigation, and imports into the current bridge
+controller. Twelve acceptance regressions and three subsequent focus cases
+failed before implementation and passed after their fixes. Thirteen passing
+characterizations preserve account filtering, concurrent history updates,
+file formats and export feedback. Local browser execution remains blocked
+by macOS launch permissions; PR #31's CI was still queued at review time.
+
 Follow-up, 2026-11-11: [M27 staged-swap save recovery](TESTING-M27.md) adds
 independent save retries and reference copying, prevents overwriting recovery
 data after an initial read failure, and clears completed recovery records
