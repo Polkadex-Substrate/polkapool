@@ -156,6 +156,14 @@ reload, unchanged history, 320 px layout and axe, with no signatures or
 submissions. See [M30 validation](TESTING-M30.md) for test-first evidence and
 execution limits. M29's later CI run passed all 72 browser scenarios.
 
+M31 adds incoming/outgoing bridge address-copy scenarios with real clipboard
+writes, selected fallbacks, keyboard order, filtering, reload, 320 px layout
+and axe. Reference and receiving-address scenarios also check retained focus
+and computed manual-field descriptions. PR #34's two M30 browser failures
+remain covered by their unchanged assertions; M31 fixes the underlying focus
+and description behavior. See [M31 validation](TESTING-M31.md) for the failing
+tests, CI evidence and local execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

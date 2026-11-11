@@ -158,6 +158,9 @@ partial backups with unreadable records, resource cleanup and CI report uploads.
 Activity detail copying shows progress, prevents duplicate requests and offers
 selected manual text when clipboard access fails. [M30 validation](docs/TESTING-M30.md)
 covers current-record feedback, keyboard order and account/navigation changes.
+Bridge recipient and contract addresses also offer progress and selected
+manual copying. [M31 validation](docs/TESTING-M31.md) covers transfer changes
+and fixes for clipboard keyboard focus and accessible instructions.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

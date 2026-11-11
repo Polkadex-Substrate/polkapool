@@ -40,10 +40,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 test('keyboard copying announces progress, blocks repeated clicks and reports success only after the full details reach the clipboard', async () => {
   const user = userEvent.setup(), m = await open(), d = deferred(); clipboard(d.write);
   expect(status().textContent).toBe(''); copy().focus(); await user.keyboard('{Enter}'); fireEvent.click(copy());
-  expect(d.write).toHaveBeenCalledOnce(); expect(copy().disabled).toBe(true); expect(status().textContent).toBe('Copying details...');
+  expect(d.write).toHaveBeenCalledOnce(); expect(copy().getAttribute('aria-disabled')).toBe('true'); expect(status().textContent).toBe('Copying details...');
   const value = d.write.mock.calls[0]![0];
   for (const full of [ALICE, HASH, '0xaaaa1111', '1000000000000', '1000000']) expect(value).toContain(full);
-  await d.finish('resolve'); expect(status().textContent).toBe('Copied.'); expect(copy().disabled).toBe(false);
+  await d.finish('resolve'); expect(status().textContent).toBe('Copied.'); expect(copy().getAttribute('aria-disabled')).toBe('false');
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 
@@ -57,7 +57,7 @@ test.each(['denied', 'missing', 'throws'] as const)('%s clipboard offers selecte
   expect(text.selectionStart).toBe(0); expect(text.selectionEnd).toBe(value.length);
   for (const full of [ALICE, HASH, '0xaaaa1111', '1000000000000']) expect(value).toContain(full);
   expect(status().textContent).toBe('Could not copy automatically. Select the details and copy them by hand.');
-  expect(text.getAttribute('aria-describedby')).toBe(status().id);
+  expect(text.getAttribute('aria-describedby')).toBe(`${status().id}-message`);
   const write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   await act(async () => { fireEvent.click(copy()); });
   expect(write).toHaveBeenCalledExactlyOnceWith(value); expect(status().textContent).toBe('Copied.');
@@ -66,7 +66,7 @@ test.each(['denied', 'missing', 'throws'] as const)('%s clipboard offers selecte
 
 test.each(['resolve', 'reject'] as const)('a copy that later %ss cannot report or select the updated record; a new attempt copies the current details', async (outcome) => {
   const m = await open(), d = deferred(); clipboard(d.write); fireEvent.click(copy()); update(m);
-  expect(status().textContent).toBe(''); expect(copy().disabled).toBe(false); copy().focus();
+  expect(status().textContent).toBe(''); expect(copy().getAttribute('aria-disabled')).toBe('false'); copy().focus();
   const write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   await act(async () => { fireEvent.click(copy()); }); expect(status().textContent).toBe('Copied.');
   expect(write.mock.calls[0]![0]).toContain(NEXT); expect(write.mock.calls[0]![0]).not.toContain(HASH);
@@ -118,7 +118,7 @@ test.each(['resolve', 'reject'] as const)('a removed row ignores late %s after f
     if (change === 'filter') fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     else if (change === 'remove') act(() => { m.services().activity.upsert(record()); });
     else await act(async () => { await m.router.navigate('/activity'); await flush(); });
-    expect(status().textContent).toBe(''); expect(copy().disabled).toBe(false);
+    expect(status().textContent).toBe(''); expect(copy().getAttribute('aria-disabled')).toBe('false');
   }
   expect(JSON.parse(m.services().activity.exportText())).toEqual(JSON.parse(saved)); expect(m.f.sent).toHaveLength(0);
 });
@@ -139,7 +139,7 @@ test.each(['resolve', 'reject'] as const)('an account change or disconnect canno
       expect(write.mock.calls[0]![0]).toContain(BOB); expect(write.mock.calls[0]![0]).not.toContain(ALICE);
     }
     await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); });
-    expect(status().textContent).toBe(''); expect(copy().disabled).toBe(false);
+    expect(status().textContent).toBe(''); expect(copy().getAttribute('aria-disabled')).toBe('false');
   }
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
@@ -151,13 +151,13 @@ test.each(['missing', 'throws'] as const)('retrying a still-%s clipboard restore
   await act(async () => { fireEvent.click(copy()); }); field().setSelectionRange(3, 8); copy().focus();
   await act(async () => { fireEvent.click(copy()); });
   expect(document.activeElement).toBe(field()); expect(field().selectionStart).toBe(0); expect(field().selectionEnd).toBe(field().value.length);
-  expect(copy().disabled).toBe(false);
+  expect(copy().getAttribute('aria-disabled')).toBe('false');
 });
 
 test('an unchanged record refresh preserves its pending copy and never writes clipboard feedback into the saved history', async () => {
   const m = await open(), saved = m.services().activity.exportText(), d = deferred(); clipboard(d.write); fireEvent.click(copy());
   act(() => { m.services().activity.upsert({ ...record() }); });
-  expect(status().textContent).toBe('Copying details...'); expect(copy().disabled).toBe(true);
+  expect(status().textContent).toBe('Copying details...'); expect(copy().getAttribute('aria-disabled')).toBe('true');
   await d.finish('resolve'); expect(status().textContent).toBe('Copied.');
   expect(JSON.parse(m.services().activity.exportText())).toEqual(JSON.parse(saved)); expect(JSON.parse(m.storage.getItem(activityKey(TESTNET.id))!)).toEqual(JSON.parse(saved));
   expect(m.f.sent).toHaveLength(0);

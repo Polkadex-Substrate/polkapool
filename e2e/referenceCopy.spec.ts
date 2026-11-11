@@ -39,11 +39,13 @@ for (const denied of [false, true]) {
       await expect(status).toHaveText(COPY['reference.failed']);
       const field = history.getByRole('textbox', { name: COPY['move.reference'] });
       await expect(field).toHaveValue(reference); await expect(field).toHaveAttribute('readonly', ''); await expect(field).toBeFocused();
+      await expect(field).toHaveAccessibleDescription(COPY['reference.failed']);
       expect(await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(reference);
       const width = await field.evaluate((el) => [el.scrollWidth, el.clientWidth]); expect(width[0]!).toBeLessThanOrEqual(width[1]!);
     } else {
       await expect(status).toHaveText(COPY['activity.copied']);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(reference);
+      await expect(copy).toBeFocused();
     }
     await expect(copy).toBeEnabled();
     await expect(history.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();

@@ -44,10 +44,10 @@ test('copy waits for the clipboard promise and disables repeated clicks while it
   panel(); clipboard(write);
   const button = screen.getByRole('button', { name: buttonName }) as HTMLButtonElement;
   fireEvent.click(button); fireEvent.click(button);
-  expect(write).toHaveBeenCalledOnce(); expect(button.disabled).toBe(true);
+  expect(write).toHaveBeenCalledOnce(); expect(button.getAttribute('aria-disabled')).toBe('true');
   expect(status().textContent).toBe('Copying address...');
   await act(async () => { finish(); });
-  expect(status().textContent).toBe('Polkadex address copied.'); expect(button.disabled).toBe(false);
+  expect(status().textContent).toBe('Polkadex address copied.'); expect(button.getAttribute('aria-disabled')).toBe('false');
 });
 
 test.each(['denied', 'missing', 'throws'] as const)('%s clipboard selects the complete address for manual copying, then allows retry', async (kind) => {

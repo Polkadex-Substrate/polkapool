@@ -876,6 +876,9 @@ export const COPY = Object.freeze({
   'move.explorerLink': 'View {address} on {explorer}',
   'move.copy': 'Copy',
   'move.copyAddress': 'Copy address {address}',
+  'move.addressField': 'Address {address}',
+  'move.addressCopyStatus': 'Address copy status for {address}',
+  'move.copyingAddress': 'Copying address...',
   'move.copied': 'Copied.',
   'move.copyFailed': 'Could not copy. Select the address and copy it by hand.',
   // m10-polish end

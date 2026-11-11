@@ -95,7 +95,7 @@ test('every address in the review has a Copy button whose accessible name contai
   }
   await user.click(within(dialog).getByRole('button', { name: t('move.copyAddress', { address: CONTRACT }) }));
   expect(written).toEqual([CONTRACT]);
-  expect(within(dialog).getByText(t('move.copied')).getAttribute('role')).toBe('status');
+  expect(within(dialog).getByRole('status', { name: t('move.addressCopyStatus', { address: CONTRACT }) }).textContent).toBe(t('move.copied'));
 });
 
 test('a copy that the browser refuses says so and asks for a manual copy', async () => {
@@ -104,6 +104,34 @@ test('a copy that the browser refuses says so and asks for a manual copy', async
   await user.click(within(dialog).getByRole('button', { name: t('move.copyAddress', { address: TOKEN }) }));
   expect(within(dialog).getByText(t('move.copyFailed'))).toBeTruthy();
   expect(written).toEqual([]);
+});
+
+// M31 integration characterizations after the address-copy acceptance cases passed.
+test('review fallback selects each complete wallet or contract address without confirming or sending the transfer', async () => {
+  const { m, dialog, user } = await openReview(); detailsOf(dialog).open = true; clipboardFails = true;
+  for (const address of [ALICE, CONTRACT, TOKEN, SEPOLIA.host, ETH]) {
+    await user.click(within(dialog).getByRole('button', { name: t('move.copyAddress', { address }) }));
+    const field = within(dialog).getByRole('textbox', { name: t('move.addressField', { address }) }) as HTMLTextAreaElement;
+    expect(field.readOnly).toBe(true); expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(address);
+    expect(document.activeElement).toBe(field); await user.keyboard('{Tab}');
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: t('move.copyAddress', { address }) }));
+  }
+  expect(screen.getByRole('dialog')).toBe(dialog); expect(written).toEqual([]);
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
+
+test.each(['resolve', 'reject'] as const)('closing and reopening review discards a contract copy that later %ss', async (outcome) => {
+  const { m, dialog, user } = await openReview(); detailsOf(dialog).open = true;
+  let resolve!: () => void, reject!: (reason: Error) => void;
+  vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(() => new Promise<void>((ok, fail) => { resolve = ok; reject = fail; }));
+  await user.click(within(dialog).getByRole('button', { name: t('move.copyAddress', { address: TOKEN }) }));
+  await user.keyboard('{Escape}'); expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('move.review') })); const next = await screen.findByRole('dialog');
+  detailsOf(next).open = true; const close = within(next).getByRole('button', { name: t('wallet.close') }); close.focus();
+  await act(async () => { if (outcome === 'resolve') resolve(); else reject(new Error('denied')); });
+  expect(document.activeElement).toBe(close); expect(within(next).getByRole('status', { name: t('move.addressCopyStatus', { address: TOKEN }) }).textContent).toBe('');
+  expect(within(next).queryByRole('textbox')).toBeNull();
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 
 test('AddressLine alone: no clipboard in the browser is a refused copy, and a non-Ethereum address is never linked', async () => {

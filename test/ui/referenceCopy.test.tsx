@@ -34,10 +34,10 @@ test('copying waits for clipboard completion and prevents repeated requests', as
   let finish!: () => void;
   const write = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
   tracker(); clipboard(write); fireEvent.click(button()); fireEvent.click(button());
-  expect(write).toHaveBeenCalledOnce(); expect(button().disabled).toBe(true);
+  expect(write).toHaveBeenCalledOnce(); expect(button().getAttribute('aria-disabled')).toBe('true');
   expect(status().textContent).toBe('Copying reference...');
   await act(async () => { finish(); });
-  expect(status().textContent).toBe('Copied.'); expect(button().disabled).toBe(false);
+  expect(status().textContent).toBe('Copied.'); expect(button().getAttribute('aria-disabled')).toBe('false');
 });
 
 test.each(['denied', 'missing', 'throws'] as const)('%s clipboard offers the full selected reference for manual copying and permits retry', async (kind) => {
@@ -49,7 +49,7 @@ test.each(['denied', 'missing', 'throws'] as const)('%s clipboard offers the ful
   expect(field.value).toBe(HASH); expect(field.readOnly).toBe(true);
   expect(document.activeElement).toBe(field); expect(field.selectionStart).toBe(0); expect(field.selectionEnd).toBe(HASH.length);
   expect(status().textContent).toBe('Could not copy automatically. Select the reference and copy it by hand.');
-  expect(field.getAttribute('aria-describedby')).toBe(status().id);
+  expect(field.getAttribute('aria-describedby')).toBe(`${status().id}-message`);
   const write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   await act(async () => { fireEvent.click(button()); });
   expect(write).toHaveBeenCalledExactlyOnceWith(HASH); expect(status().textContent).toBe('Copied.');
@@ -61,7 +61,7 @@ test.each(['resolve', 'reject'] as const)('a previous hash copy that later %ss c
   const write = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve, reject) => { finish = resolve; fail = () => reject(new Error('denied')); })).mockResolvedValue(undefined);
   const p = tracker(); clipboard(write); fireEvent.click(button());
   p.props.txHash = NEXT; p.rerender();
-  expect(status().textContent).toBe(''); expect(button().disabled).toBe(false); button().focus();
+  expect(status().textContent).toBe(''); expect(button().getAttribute('aria-disabled')).toBe('false'); button().focus();
   await act(async () => { if (result === 'resolve') finish(); else fail(); });
   expect(status().textContent).toBe(''); expect(document.activeElement).toBe(button());
   expect(screen.queryByRole('textbox')).toBeNull();
@@ -118,5 +118,5 @@ test.each(['missing', 'throws'] as const)('retrying a still-%s clipboard selects
   await act(async () => { fireEvent.click(button()); });
   expect(document.activeElement).toBe(field);
   expect(field.selectionStart).toBe(0); expect(field.selectionEnd).toBe(HASH.length);
-  expect(button().disabled).toBe(false);
+  expect(button().getAttribute('aria-disabled')).toBe('false');
 });
