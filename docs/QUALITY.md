@@ -121,6 +121,12 @@ partial-backup guidance and axe, then reload and re-import the backup alongside
 the preserved history without a submission. See [M26 validation](TESTING-M26.md)
 for test-first evidence, CI infrastructure findings and local execution limits.
 
+M27 adds two browser scenarios for failed staged-swap recovery saves. They
+retry from Across networks or Activity with the keyboard at 320 px, copy the
+swap reference, check axe and reload. Saving does not authorize continuing
+the transfer, and neither scenario signs or submits a transaction. See
+[M27 validation](TESTING-M27.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

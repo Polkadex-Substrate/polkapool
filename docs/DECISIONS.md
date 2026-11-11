@@ -1634,3 +1634,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     preserved history and import the backup. The app never initiates that reload
     automatically or treats recovery as proof of a transaction outcome. See
     `docs/TESTING-M26.md` for test-first evidence and execution limits.
+
+150. **Staged-swap recovery has its own persistence status (M27).** Saving
+    move history cannot imply that the swap checkpoint was saved. Across
+    networks and Activity offer a separate retry of the latest recovery state
+    and the connected owner's swap reference. A retry does not verify a swap,
+    authorize continuation, request a signature or send a transaction. Failed
+    initial reads and unpreserved unreadable rows block writes for the
+    controller's lifetime. Clearing writes empty text, already understood as
+    absent by both readers, so a retry of a failed clear cannot resurrect an
+    old checkpoint or create an unreadable null-checkpoint record. Valid
+    recovery details remain outside Activity exports. See `docs/TESTING-M27.md`
+    for test-first evidence, reload checks and execution limits.

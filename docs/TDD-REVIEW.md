@@ -1,5 +1,14 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M27 staged-swap save recovery](TESTING-M27.md) adds
+independent save retries and reference copying, prevents overwriting recovery
+data after an initial read failure, and clears completed recovery records
+without a false unreadable warning on reload. Eleven acceptance cases failed
+before their fixes; eight passing characterizations cover lifecycle and
+recovery details. The broader suite also caught and verified a fix for
+duplicate Activity notices. PR #30's main and browser CI passed; M27's new
+browser scenarios remain blocked locally by macOS launch permissions.
+
 Follow-up, 2026-11-11: [M26 protected-history recovery](TESTING-M26.md)
 replaces ineffective save retries with recovery guidance, accounts for failed
 move-history loads in empty and filtered views, and labels incomplete exports.

@@ -10,6 +10,7 @@ import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
 import { MoveHistory } from '../bridge/MoveRecords.tsx';
+import { SwapRecoverySaveStatus } from '../bridge/SwapRecoverySaveStatus.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
@@ -189,6 +190,7 @@ export function ActivityPage() {
       {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}
       {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
       <ActivitySaveStatus key={svc.net.id} activity={svc.activity} move={svc.move} />
+      {svc.move && <SwapRecoverySaveStatus key={`recovery:${svc.net.id}`} c={svc.move} />}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {!account && (

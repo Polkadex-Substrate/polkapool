@@ -145,6 +145,9 @@ backups, safe retries, checkpoint status and reloads.
 When history could not load safely, Activity explains how to preserve a backup
 and recover it through reload and import. [M26 validation](docs/TESTING-M26.md)
 covers protected history, incomplete exports and recovery without overwrites.
+Staged-swap recovery has its own save retry and reference-copy control in
+Across networks and Activity. [M27 validation](docs/TESTING-M27.md) covers
+late references, protected recovery data and safe reloads after saving.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

@@ -52,7 +52,7 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().checkpoint === null).toBe(state === 'failed'); expect(f.chain.send).not.toHaveBeenCalled();
     if (state === 'failed') {
       expect(f.c.getSnapshot().workspace).toMatchObject({ stage: 'move', swapFirst: true });
-      expect(JSON.parse(f.storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint).toBeNull();
+      expect(f.storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
     }
     f.c.stop();
   });

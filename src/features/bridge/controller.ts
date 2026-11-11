@@ -88,6 +88,8 @@ export interface MoveSnapshot {
   busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
   /** History persistence is independent of the staged swap checkpoint. `saved` requires both. */
   historySaved: boolean;
+  /** Persistence of the staged swap's recovery details, independent of move history. */
+  journeySaved: boolean;
   /**
    * False when saved rows this build cannot read could not be set aside at start
    * (full or unreadable storage). The move and journey keys are then never written,
@@ -141,7 +143,8 @@ export class MoveController {
   private stopped = true;
   private polling = false;
   private pollLifetime = 0;
-  private journeySaved = true;
+  /** A failed initial recovery read must never permit overwriting its unknown contents. */
+  readonly journeyReadable: boolean;
   /** Initial load result, retained for this controller's lifetime even if storage later recovers. */
   readonly historyReadable: boolean;
   private offWallet: (() => void) | null = null;
@@ -153,8 +156,9 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.historyReadable = d.storage !== null;
+    this.journeyReadable = d.storage !== null;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, unreadableKept: true,
+      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
@@ -171,7 +175,7 @@ export class MoveController {
       const journey = raw ? readJourney(raw, d.net, d.hash) : null;
       if (raw && !journey) aside.push({ key: this.journeyKey(), raw, reason: reasonOf(raw, d.net.genesisHash, JOURNEY_MAX) });
       if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
-    } catch { this.journeySaved = false; this.s.saved = false; }
+    } catch { this.journeyReadable = false; this.s.journeySaved = false; this.s.saved = false; }
     if (aside.length) {
       try { keepUnreadable(d.storage!, d.net.id, aside, d.now()); }
       catch { this.s = { ...this.s, unreadableKept: false, error: 'move.unreadableNotKept' }; }
@@ -207,13 +211,19 @@ export class MoveController {
   }
   confirmRecipient(on: boolean): void { this.update({ recipientConfirmed: on }); }
   private saveJourney(): void {
+    let journeySaved = false;
     try {
-      if (!this.d.storage || !this.s.unreadableKept) throw new Error('storage');
-      this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }));
-      this.journeySaved = true;
-    } catch { this.journeySaved = false; }
-    this.update({ saved: this.s.historySaved && this.journeySaved });
+      if (!this.d.storage || !this.journeyReadable || !this.s.unreadableKept) throw new Error('storage');
+      // Empty text is an absent journey to both readers; a null checkpoint
+      // inside a JSON object would instead look like an unreadable record.
+      this.d.storage.setItem(this.journeyKey(), this.s.checkpoint
+        ? JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }) : '');
+      journeySaved = true;
+    } catch { /* Preserve the in-memory recovery details and expose the failed save. */ }
+    this.update({ journeySaved, saved: this.s.historySaved && journeySaved });
   }
+  /** Retries only the latest recovery state, including a cleared checkpoint. Never checks or sends a transaction. */
+  retrySaveJourney(): boolean { this.saveJourney(); return this.s.journeySaved; }
   observeSwap(swap: SwapSnapshot): void {
     this.market = { head: swap.head ?? null, protectionBps: swap.protectionError === null && Number.isInteger(swap.protectionBps) ? swap.protectionBps : null, crossCheck: swap.crossCheck ?? null };
     const tx = swap.tx, old = this.s.checkpoint;
@@ -262,20 +272,20 @@ export class MoveController {
   private record(r: MoveRecord, activate = true): void {
     const history = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
     const historySaved = this.saveHistory(history);
-    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, historySaved, saved: historySaved && this.journeySaved });
+    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, historySaved, saved: historySaved && this.s.journeySaved });
   }
   exportHistory(): string { return encodeMoves(this.s.history); }
   /** Saves history only: no read, signing request, or change to the active move/checkpoint. */
   retrySaveHistory(): boolean {
     const historySaved = this.saveHistory(this.s.history);
-    this.update({ historySaved, saved: historySaved && this.journeySaved });
+    this.update({ historySaved, saved: historySaved && this.s.journeySaved });
     return historySaved;
   }
   importHistory(text: string): { added: number; rejected: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
     const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
     const history = [...this.s.history, ...added], saved = this.saveHistory(history);
-    this.update({ history, historySaved: saved, saved: saved && this.journeySaved });
+    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved });
     return { added: added.length, rejected: parsed.rejected, saved };
   }
   start(): void {
