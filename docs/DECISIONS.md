@@ -1585,3 +1585,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     updates participate in the current filter, while Export retains the full
     browser backup for the network, including other accounts. No query or
     filter is persisted. See `docs/TESTING-M22.md` for TDD evidence and limits.
+
+146. **A manual network-move check has an outcome separate from the transfer
+    (M23).** The controller returns pending, complete, error, busy or unavailable.
+    Complete can mean a verified failed transaction; a transport error retains
+    the previous status. Busy never claims the requested move was checked and
+    does not queue another read. The UI disables duplicate clicks, explains
+    missing references and keeps temporary feedback scoped to its record,
+    network, reference and controller. Stopping invalidates a read even if the
+    controller subsequently restarts. Manual checks still reverify the source,
+    retain the active transfer and never submit a transaction. Feedback is not
+    persisted or exported. See `docs/TESTING-M23.md` for test-first evidence,
+    browser scenarios and execution limits.

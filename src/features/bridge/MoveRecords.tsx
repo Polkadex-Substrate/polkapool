@@ -1,13 +1,13 @@
 // The saved moves and the progress of one move. Shown on the Activity page
 // and in the Move screen. No Ethereum code here (FR-W2): this file is part of
 // the first load, so it only reads the controller it is handed.
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
-import type { MoveController, MoveRecord } from './controller.ts';
+import type { MoveCheckResult, MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
 import { validMoveWindow } from './history.ts';
 import { AddressLine } from './AddressLine.tsx';
@@ -34,6 +34,24 @@ function historyTitle(svc: AppServicesValue, r: MoveRecord): string {
 function windowText(seconds: number): string {
   if (seconds % 3600 !== 0) return t(seconds === 1 ? 'move.windowSecond' : 'move.windowSeconds', { seconds: String(seconds) });
   return t(seconds === 3600 ? 'move.windowHour' : 'move.expiryValue', { hours: String(seconds / 3600) });
+}
+
+/** Keyed to one transfer/reference: late replies cannot label a different row or a remounted page. */
+function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; hasReference: boolean }) {
+  const [result, setResult] = useState<MoveCheckResult | 'checking' | null>(null);
+  const generation = useRef(0);
+  useEffect(() => { setResult(null); return () => { generation.current++; }; }, [c]);
+  async function check() {
+    const request = ++generation.current;
+    setResult('checking');
+    let next: MoveCheckResult;
+    try { next = await c.poll(id); } catch { next = 'error'; }
+    if (request === generation.current) setResult(next);
+  }
+  return <>
+    <button className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
+    <p className="muted small" role="status" aria-label={t('move.checkStatus')} aria-live="polite">{!hasReference ? t('move.check.missing') : result ? tKey(`move.check.${result}`) : ''}</p>
+  </>;
 }
 
 export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
@@ -67,6 +85,6 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('move.viewSource')}</a>}
     {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, r.id)}>{t('move.recover')}</button></div>}
-    <button className="btn btn-secondary" onClick={() => void c.poll(r.id)}>{t('move.recheck')}</button>
+    <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
   </div>;
 }
