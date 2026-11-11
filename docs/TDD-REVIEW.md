@@ -1,5 +1,11 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M33 wallet keyboard dismissal](TESTING-M33.md) closes
+the non-modal wallet panel when focus leaves its wrapper. Four regressions
+failed before implementation; two passing characterizations retain trigger
+toggling, Escape and manual-copy selection. Coverage remains 100%; browser
+execution limits and full validation are recorded in the sprint notes.
+
 Follow-up, 2026-11-11: [M32 mobile wallet handoff](TESTING-M32.md) replaces
 silent page-link clipboard failures with progress and selected manual text.
 Nine acceptance cases failed before implementation; seven passing
