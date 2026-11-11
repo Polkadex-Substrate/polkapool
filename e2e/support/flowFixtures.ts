@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { COPY, t } from '../../src/copy/en.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { amountText, shortAddress } from '../../src/features/swap/format.ts';
-import { loadFixture } from './fakeChain.ts';
+import { loadFixture, type ChainFixture } from './fakeChain.ts';
 import { defaultSeed, FakeNode } from './fakeNode.ts';
 import { test as base, expect } from './fixtures.ts';
 import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from './wallet.ts';
@@ -17,15 +17,16 @@ const FIXTURE = loadFixture(fileURLToPath(new URL('../../', import.meta.url)));
 /** Block time of the fake chain: quotes stay fresh (the app re-quotes on every head) without slowing the run. */
 export const BLOCK_MS = 1500;
 
-export const test = base.extend<{ wallet: E2eWallet; node: FakeNode }>({
-  wallet: [async ({ page }, use) => {
-    const wallet = await e2eWallet(FIXTURE);
+export const test = base.extend<{ wallet: E2eWallet; node: FakeNode; chainFixture: ChainFixture }>({
+  chainFixture: [FIXTURE, { option: true }],
+  wallet: [async ({ page, chainFixture }, use) => {
+    const wallet = await e2eWallet(chainFixture);
     await page.exposeFunction(SIGN_BRIDGE, (payload: Parameters<E2eWallet['signPayload']>[0]) => wallet.signPayload(payload));
     await page.addInitScript(injectWallet, { address: wallet.address, name: E2E_ACCOUNT_NAME, bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
     await use(wallet);
   }, { auto: true }],
-  node: [async ({ chain, wallet }, use) => {
-    const node = new FakeNode(FIXTURE, { seed: defaultSeed(wallet.publicKey), blockTimeMs: BLOCK_MS });
+  node: [async ({ chain, wallet, chainFixture }, use) => {
+    const node = new FakeNode(chainFixture, { seed: defaultSeed(wallet.publicKey), blockTimeMs: BLOCK_MS });
     chain.attach = (send) => node.connect(send);
     await use(node);
     node.stop();

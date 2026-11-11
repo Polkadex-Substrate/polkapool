@@ -37,7 +37,7 @@ for (const kind of ['local', 'moves'] as const) {
     await connectWallet(page, wallet);
     await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
     await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
-    await page.getByLabel(COPY['activity.import']).setInputFiles({ name: 'activity.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+    await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name: 'activity.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
     await expect(page.getByText(COPY[`activity.save.${kind}.warning`], { exact: true })).toBeVisible();
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).length, key)).toBe(1);
     await page.getByRole('searchbox', { name: COPY['activity.search'] }).fill('no-match');

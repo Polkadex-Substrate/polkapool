@@ -15,6 +15,11 @@ exists, including after a passing run. See the CI follow-up in
 [M26 validation](TESTING-M26.md) for the package-mirror failure and regression
 evidence. Initial setup still requires registry and npm access.
 
+Report uploads have a three-minute timeout and are optional. If hosting fails,
+CI emits a warning pointing to the browser-test log. Installation and browser
+test failures remain blocking. [M29 validation](TESTING-M29.md) records the
+artifact-finalization 404 that motivated this change and the regression checks.
+
 How it works:
 
 - `e2e/support/globalSetup.ts` builds a copy of the app in a temp folder with
@@ -132,6 +137,17 @@ with focus restoration, a newer file superseding an older pending read, and
 navigation discarding an unfinished import. They check storage and reload,
 320 px layout and axe without signing or submitting transactions. See
 [M28 validation](TESTING-M28.md) for TDD evidence and execution limits.
+
+M29 adds two browser scenarios for backup downloads: retry after a blocked
+click with keyboard focus preserved, and a partial backup retaining unreadable
+rows through download, reload and reimport. They check file contents,
+all-account scope despite filters, named feedback, 320 px layout and axe.
+See [M29 validation](TESTING-M29.md) for TDD evidence and execution limits.
+That sprint also corrects PR #32's ambiguous Import selectors and empty-region
+waits. M27 recovery-save scenarios opt into synthetic metadata declarations
+that allow the recovery UI to open without supplying a usable bridge route.
+This fixture is validated through the real client and is not release 394 data;
+normal spec 393 readiness checks and production gates remain unchanged.
 
 ## Bundle budget
 

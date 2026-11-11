@@ -1,8 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
+import { fileURLToPath } from 'node:url';
 import { COPY, t } from '../src/copy/en.ts';
 import { journeyKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { loadFixture } from './support/fakeChain.ts';
+import { recoveryFixture } from './support/recoveryFixture.ts';
+
+test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
 const FAILURE_KEY = 'e2e-m27-recovery-save-failure';
 const HASH = `0x${'77'.repeat(32)}`;

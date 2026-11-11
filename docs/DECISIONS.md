@@ -1657,3 +1657,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     returns focus to Import. Cancellation discards an unfinished read, not
     records already merged. See `docs/TESTING-M28.md` for TDD evidence and
     browser execution limits.
+
+152. **Backup feedback describes the download request and its actual scope
+    (M29).** Export includes all accounts and hidden records for the network,
+    but excludes valid staged-swap recovery details. A successful click cannot
+    prove the file was saved. Each attempt replaces previous export feedback;
+    partial-history and preserved-unreadable notices appear together. Context
+    replacement clears the old feedback, while wallet changes and filters
+    leave the backup scope intact. Download links are attached temporarily,
+    and allocated URLs are released after a short grace period even on request
+    failure. Optional CI report hosting has a bounded, warning-only failure;
+    browser tests remain mandatory. See `docs/TESTING-M29.md` for TDD evidence
+    and execution limits.

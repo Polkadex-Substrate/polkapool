@@ -42,7 +42,7 @@ test('Activity filters at 320 px are keyboard reachable, keep complete backups a
   await search.fill(newest.hash);
   await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toBeVisible();
   await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toHaveCount(0);
-  await page.getByLabel(COPY['activity.import']).setInputFiles({ name: 'activity.json', mimeType: 'application/json',
+  await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name: 'activity.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ v: 2, network: NET.id, activity: [], moves: [newest] })) });
   await expect(page.getByText(newest.hash, { exact: true })).toBeVisible(); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
   await search.fill('no-matches');

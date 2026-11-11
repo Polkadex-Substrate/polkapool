@@ -152,6 +152,9 @@ Activity file imports show reading progress and can be cancelled. A newer
 selection or navigation away discards an unfinished read.
 [M28 validation](docs/TESTING-M28.md) covers stale-file protection, controller
 loading, keyboard focus and backups that retain their browser-wide scope.
+Activity exports explain their scope and report download requests separately
+from browser saves. [M29 validation](docs/TESTING-M29.md) covers download retries,
+partial backups with unreadable records, resource cleanup and CI report uploads.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
