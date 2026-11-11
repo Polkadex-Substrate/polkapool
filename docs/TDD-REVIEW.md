@@ -1,5 +1,18 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M29 backup downloads](TESTING-M29.md) describes Export's
+scope, replaces stale download feedback, preserves simultaneous partial and
+unreadable-record notices, and cleans up download resources after success or
+failure. Fourteen UI regressions failed before implementation; ten passing
+characterizations retain full backups and independent history-save status.
+A further failing workflow regression separates optional report-hosting
+failures from mandatory browser tests after a verified GitHub artifact 404.
+PR #32 then completed with 61 browser passes and nine setup failures. M29
+corrects exact Import matching, empty-section waits and the recovery tests'
+metadata preconditions. A real-client regression verifies the synthetic
+recovery fixture without weakening production runtime gates. Local Chromium
+launch remains blocked; corrected browser cases still require hosted execution.
+
 Follow-up, 2026-11-11: [M28 Activity import lifecycle](TESTING-M28.md) adds
 reading progress and cancellation, prevents stale files from changing history
 after another selection or navigation, and imports into the current bridge

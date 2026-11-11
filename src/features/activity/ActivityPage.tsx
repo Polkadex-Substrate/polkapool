@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
 import { ReloadPageButton } from '../../ui/reload.tsx';
+import { downloadJson } from '../../ui/download.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
@@ -68,13 +69,14 @@ export function ActivityPage() {
   }, [svc, moves, moveKept, asideTick]);
   const asideCount = aside ? aside.length : null;
   const notKept = !moveKept || svc?.activity.unreadableKept === false;
-  const [message, setMessage] = useState<string | null>(null);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const importVersion = useRef(0), importServices = useRef(svc);
   const importInput = useRef<HTMLInputElement>(null);
   const cancelImport = useRef<HTMLButtonElement>(null);
   const activity = svc?.activity;
+  useLayoutEffect(() => { setExportMessage(null); }, [net, storage, activity, svc?.move]);
   // A completed read uses the latest committed controller, including one that loaded while
   // reading. Only a different history scope (or leaving this page) cancels the import;
   // wallet/account changes do not change this browser-wide backup's scope.
@@ -129,20 +131,14 @@ export function ActivityPage() {
       if (svc.move) movesText = svc.move.exportHistory();
       else if (movesPending) movesText = encodeMoves(readStoredMoves(storage, svc.net).records);
       rows = collectUnreadable(svc);
-    } catch { setMessage(t('activity.movesUnreadable')); return; }
+    } catch { setExportMessage(t('activity.movesUnreadable')); return; }
     try {
       const text = JSON.stringify({ v: 2, network: svc.net.id, activity: JSON.parse(svc.activity.exportText()), moves: JSON.parse(movesText), ...partitionUnreadable(rows) });
-      const blob = new Blob([text], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `polkapool-activity-${svc.net.id}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      if (rows.length > 0) setMessage(t('activity.exportUnreadable', { n: String(rows.length) }));
-      if (!historyLoaded) setMessage(t('activity.exportPartial'));
+      downloadJson(text, `polkapool-activity-${svc.net.id}.json`);
+      setExportMessage([t('activity.exportRequested'), ...(!historyLoaded ? [t('activity.exportPartial')] : []),
+        ...(rows.length > 0 ? [t('activity.exportUnreadable', { n: String(rows.length) })] : [])].join('\n'));
     } catch {
-      setMessage(t('activity.exportFailed'));
+      setExportMessage(t('activity.exportFailed'));
     }
   };
   const endRead = (): void => {
@@ -200,7 +196,7 @@ export function ActivityPage() {
       <div className="card-head">
         <h1 id="activity-title" className="card-title">{t('nav.activity')}</h1>
         <div className="toolbar">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0 && asideCount === 0}>{t('activity.export')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" aria-describedby="activity-export-scope activity-export-recovery" onClick={onExport} disabled={records.length === 0 && moves.length === 0 && storedCount === 0 && asideCount === 0}>{t('activity.export')}</button>
           <label className="btn btn-ghost btn-sm file">
             {t('activity.import')}
             <input ref={importInput} type="file" accept="application/json,.json" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ''; }} />
@@ -208,6 +204,8 @@ export function ActivityPage() {
         </div>
       </div>
       <p className="muted small">{t('activity.localOnly')}</p>
+      <p id="activity-export-scope" className="muted small">{t('activity.exportScope')}</p>
+      <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
           : importMessage?.split('\n').map((line) => <p key={line} className="note">{line}</p>)}
@@ -225,7 +223,7 @@ export function ActivityPage() {
       <ActivitySaveStatus key={svc.net.id} activity={svc.activity} move={svc.move} />
       {svc.move && <SwapRecoverySaveStatus key={`recovery:${svc.net.id}`} c={svc.move} />}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
-      <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
+      <div role="status" aria-live="polite" aria-label={t('activity.exportStatus')}>{exportMessage?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {!account && (
         <div className="empty">
           <EmptyIcon kind="wallet" className="empty-icon" />

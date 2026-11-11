@@ -39,7 +39,7 @@ for (const kind of ['local', 'moves'] as const) {
     const original = await page.evaluate((key) => localStorage.getItem(key), failedKey);
     const incoming = { v: 2, network: NET.id, activity: kind === 'local' ? [{ ...local, id: 'bbbb1111', createdMs: 2000 }] : [],
       moves: kind === 'moves' ? [{ ...move, id: 'secondmove', created: 2000 }] : [] };
-    await page.getByLabel(COPY['activity.import']).setInputFiles({ name: 'activity.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)) });
+    await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name: 'activity.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(incoming)) });
     await expect(page.getByRole('listitem')).toHaveCount(2);
     await page.getByRole('searchbox', { name: COPY['activity.search'] }).fill('no-match');
     await expect(page.getByText(COPY['activity.noMatchesPartial'], { exact: true })).toBeVisible();
@@ -52,7 +52,7 @@ for (const kind of ['local', 'moves'] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
     await page.reload(); await expect(page.getByRole('listitem')).toHaveCount(2); await expect(warning).toHaveCount(0);
-    await page.getByLabel(COPY['activity.import']).setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(exported) });
+    await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(exported) });
     await expect(page.getByRole('listitem')).toHaveCount(3);
     await page.reload(); await expect(page.getByRole('listitem')).toHaveCount(3);
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);

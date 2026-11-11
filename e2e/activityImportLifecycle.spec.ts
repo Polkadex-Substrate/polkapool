@@ -39,7 +39,7 @@ function backup(account: string, id: string) {
 }
 const status = (page: Page) => page.getByRole('status', { name: COPY['activity.importStatus'] });
 const navigate = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true }).click();
-const upload = (page: Page, text: string, name: string) => page.getByLabel(COPY['activity.import']).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+const upload = (page: Page, text: string, name: string) => page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 const release = (page: Page, name: string) => page.evaluate((name) => window.releaseActivityFile(name), name);
 async function stored(page: Page) {
   return page.evaluate(({ local, move, unreadable }) => ({
@@ -53,14 +53,14 @@ test('a file import can be cancelled by keyboard and superseded at 320 px withou
   await holdFileReads(page); await page.setViewportSize({ width: 320, height: 700 });
   await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   await connectWallet(page, wallet); await navigate(page, COPY['nav.activity']);
-  await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
+  await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
   const old = backup(wallet.address, 'aaaa1111'), latest = backup(wallet.address, 'bbbb2222');
   await upload(page, old, 'held-cancel.json'); await expect(status(page)).toHaveText(COPY['activity.importReading']);
   const cancel = page.getByRole('button', { name: COPY['activity.cancelImport'] }); await cancel.focus();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
   await page.keyboard.press('Enter'); await expect(status(page)).toHaveText(COPY['activity.importCancelled']);
-  await expect(page.getByLabel(COPY['activity.import'])).toBeFocused();
+  await expect(page.getByLabel(COPY['activity.import'], { exact: true })).toBeFocused();
   await release(page, 'held-cancel.json'); expect(await stored(page)).toEqual({ local: [], moves: [], unreadable: null });
   await expect(status(page)).toHaveText(COPY['activity.importCancelled']);
   await upload(page, old, 'held-old.json'); await upload(page, latest, 'latest.json');
@@ -77,7 +77,7 @@ test('a file import can be cancelled by keyboard and superseded at 320 px withou
 test('leaving Activity discards a delayed file and returning permits a fresh import', async ({ page, wallet, node, watch }) => {
   await holdFileReads(page); await open(page, '/', COPY['nav.swap']);
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible(); await connectWallet(page, wallet);
-  await navigate(page, COPY['nav.activity']); await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
+  await navigate(page, COPY['nav.activity']); await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
   await upload(page, backup(wallet.address, 'aaaa1111'), 'held-navigation.json'); await expect(status(page)).toHaveText(COPY['activity.importReading']);
   await navigate(page, COPY['nav.swap']); await release(page, 'held-navigation.json');
   expect(await stored(page)).toEqual({ local: [], moves: [], unreadable: null });
