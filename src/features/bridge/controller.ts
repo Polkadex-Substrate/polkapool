@@ -86,6 +86,8 @@ export interface MoveSnapshot {
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
   busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  /** History persistence is independent of the staged swap checkpoint. `saved` requires both. */
+  historySaved: boolean;
   /**
    * False when saved rows this build cannot read could not be set aside at start
    * (full or unreadable storage). The move and journey keys are then never written,
@@ -139,6 +141,8 @@ export class MoveController {
   private stopped = true;
   private polling = false;
   private pollLifetime = 0;
+  private journeySaved = true;
+  private historyReadable = true;
   private offWallet: (() => void) | null = null;
   private offRuntime: (() => void) | null = null;
   private connecting = false;
@@ -148,7 +152,7 @@ export class MoveController {
   constructor(d: MoveDeps) {
     this.d = d;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, unreadableKept: true,
+      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
@@ -159,13 +163,13 @@ export class MoveController {
       if (loaded.records.length || loaded.rejected) {
         this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
-    } catch { this.s.error = 'move.historyInvalid'; }
+    } catch { this.historyReadable = false; this.s.error = 'move.historyInvalid'; }
     try {
       const raw = d.storage?.getItem(this.journeyKey());
       const journey = raw ? readJourney(raw, d.net, d.hash) : null;
       if (raw && !journey) aside.push({ key: this.journeyKey(), raw, reason: reasonOf(raw, d.net.genesisHash, JOURNEY_MAX) });
       if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
-    } catch { this.s.saved = false; }
+    } catch { this.journeySaved = false; this.s.saved = false; }
     if (aside.length) {
       try { keepUnreadable(d.storage!, d.net.id, aside, d.now()); }
       catch { this.s = { ...this.s, unreadableKept: false, error: 'move.unreadableNotKept' }; }
@@ -204,7 +208,9 @@ export class MoveController {
     try {
       if (!this.d.storage || !this.s.unreadableKept) throw new Error('storage');
       this.d.storage.setItem(this.journeyKey(), JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }));
-    } catch { this.update({ saved: false }); }
+      this.journeySaved = true;
+    } catch { this.journeySaved = false; }
+    this.update({ saved: this.s.historySaved && this.journeySaved });
   }
   observeSwap(swap: SwapSnapshot): void {
     this.market = { head: swap.head ?? null, protectionBps: swap.protectionError === null && Number.isInteger(swap.protectionBps) ? swap.protectionBps : null, crossCheck: swap.crossCheck ?? null };
@@ -247,20 +253,27 @@ export class MoveController {
   }
   private saveHistory(history: MoveRecord[]): boolean {
     let saved = false;
-    // Never over rows that could not be set aside (unreadableKept false): the unsaved notice shows instead.
-    try { if (this.d.storage && this.s.unreadableKept) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
+    // Never replace history that failed to load, or rows that could not be set aside.
+    try { if (this.d.storage && this.historyReadable && this.s.unreadableKept) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
     return saved;
   }
   private record(r: MoveRecord, activate = true): void {
     const history = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
-    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, saved: this.saveHistory(history) });
+    const historySaved = this.saveHistory(history);
+    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, historySaved, saved: historySaved && this.journeySaved });
   }
   exportHistory(): string { return encodeMoves(this.s.history); }
+  /** Saves history only: no read, signing request, or change to the active move/checkpoint. */
+  retrySaveHistory(): boolean {
+    const historySaved = this.saveHistory(this.s.history);
+    this.update({ historySaved, saved: historySaved && this.journeySaved });
+    return historySaved;
+  }
   importHistory(text: string): { added: number; rejected: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
     const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
     const history = [...this.s.history, ...added], saved = this.saveHistory(history);
-    this.update({ history, saved });
+    this.update({ history, historySaved: saved, saved: saved && this.journeySaved });
     return { added: added.length, rejected: parsed.rejected, saved };
   }
   start(): void {

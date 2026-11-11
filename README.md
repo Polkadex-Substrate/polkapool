@@ -139,6 +139,9 @@ covers retries, missing references, stale responses and reloads.
 Swap and pool Activity checks share pending reads and preserve newer records.
 [M24 validation](docs/TESTING-M24.md) covers duplicate prevention, stale replies,
 reloads and complete finalized scans before reporting expiry.
+Activity reports failed browser saves and offers separate retry controls for
+swap/pool and move history. [M25 validation](docs/TESTING-M25.md) covers unsaved
+backups, safe retries, checkpoint status and reloads.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.

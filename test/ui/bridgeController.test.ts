@@ -73,7 +73,8 @@ describe('move review, submission and resume', () => {
     expect(new MoveController(f.deps).getSnapshot().error).toBe('move.historyInvalid');
     vi.spyOn(f.storage, 'getItem').mockImplementation(() => { throw new Error('private mode'); });
     const c = new MoveController(f.deps); expect(c.getSnapshot()).toMatchObject({ history: [], checkpoint: null, saved: false, error: 'move.historyInvalid' });
-    expect(c.importHistory('[]').saved).toBe(true);
+    expect(c.importHistory('[]').saved).toBe(false);
+    expect(f.storage.m.get('polkapool:v2:polkadex-testnet:moves')).toBe('[{}]');
     vi.spyOn(f.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); }); expect(c.importHistory('[]').saved).toBe(false);
   });
   test.each(['missing', 'pending', 'failed', 'empty', 'error', 'lateError', 'lateSuccess'] as const)('saved swap verification handles %s without approving a new move', async (mode) => {

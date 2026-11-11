@@ -14,6 +14,7 @@ import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
 import { recheckActivity } from './recheck.ts';
+import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { filterLocalActivity, filterMoves, type ActivityFilter } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
@@ -186,6 +187,7 @@ export function ActivityPage() {
       {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}
       {notKept && <p className="note note-warn" role="alert">{t('activity.unreadableNotKept')}</p>}
       {!svc.activity.readable && <p className="note note-warn">{t('activity.unsavable')}</p>}
+      <ActivitySaveStatus key={svc.net.id} activity={svc.activity} move={svc.move} />
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       <div role="status" aria-live="polite">{message?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
       {!account && (

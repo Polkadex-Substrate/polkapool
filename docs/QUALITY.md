@@ -100,6 +100,11 @@ recovery, 320 px layout with axe, reload, and a pool record whose scan has a
 missing block. A complete finalized scan is required before reporting expiry.
 See [M24 validation](TESTING-M24.md) for TDD evidence and execution limits.
 
+`e2e/activitySaveRecovery.spec.ts` checks failed local or move-history writes,
+complete in-memory backups while filtered, keyboard retry at 320 px with axe,
+restored storage and reload. No transaction is submitted. See
+[M25 validation](TESTING-M25.md) for TDD evidence and execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

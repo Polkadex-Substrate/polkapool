@@ -1610,3 +1610,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     nothing happened to a record whose included outcome is still unknown.
     Checks remain read-only network operations. See `docs/TESTING-M24.md` for
     test-first evidence, browser scenarios and validation limits.
+
+148. **Activity persistence is separate from network outcomes (M25).** A
+    successful network read does not establish that its result was saved in
+    this browser. Activity observes local and move-history write status and
+    offers separate retries of their current full in-memory records. Retries
+    include hidden accounts and filtered records, preserve removals and do not
+    read the network or submit transactions. Export does not clear a failed
+    browser save. Move history has its own save flag; the existing aggregate
+    move flag also requires checkpoint persistence, so one successful write
+    cannot hide the other's failure. History that failed its initial load, or
+    unreadable rows that could not be set aside, must not be overwritten by a
+    retry. See `docs/TESTING-M25.md` for evidence and recovery limits.

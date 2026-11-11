@@ -1,5 +1,15 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-10: [M25 Activity save recovery](TESTING-M25.md) exposes
+failed persistence, retries the current in-memory history and preserves failed
+checkpoint status independently of move-history writes. Thirteen cases were
+confirmed failing against the M24 source after correcting one lazy-route test
+wait, then passed with the implementation. Two further failing regressions
+drove protection against overwriting history that could not initially load.
+Eight passing characterizations cover store notifications, protected data and
+save-state independence. M24's PR #28 CI passed; M25's two browser scenarios
+remain blocked locally by Chromium's macOS launch permission.
+
 Follow-up, 2026-11-10: [M24 Activity rechecks](TESTING-M24.md) shares automatic
 and manual reads, disables duplicate clicks, preserves newer records and
 discards stale feedback. Fifteen acceptance tests failed before implementation
