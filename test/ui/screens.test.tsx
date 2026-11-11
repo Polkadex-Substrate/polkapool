@@ -575,7 +575,7 @@ describe('Activity page', () => {
     expect(screen.getByText(t('activity.someUnreadable', { n: '1' }))).toBeTruthy(); expect(verify).not.toHaveBeenCalled();
     expect(screen.getByText(t('activity.plannedIn', { pay: t('value.unknown'), min: t('value.unknown') }))).toBeTruthy();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied')); await user.click(screen.getByRole('button', { name: t('activity.copy') }));
-    expect(document.querySelector('pre')?.textContent).toContain('details.amount.custom: 1');
+    expect((screen.getByRole('textbox', { name: t('activity.details') }) as HTMLTextAreaElement).value).toContain('details.amount.custom: 1');
   });
   test.each(['found', 'pending', 'error', 'failed'] as const)('manual history check explains %s and copy details has a visible fallback', async (result) => {
     const user = userEvent.setup(), storage = withAlice();
@@ -588,7 +588,7 @@ describe('Activity page', () => {
     await settle(); await settle(m.timers); await user.click(screen.getByRole('button', { name: t('activity.verify') })); await settle();
     expect(screen.getByText(t(result === 'pending' ? 'activity.notFound' : result === 'error' ? 'activity.checkFailed' : 'activity.found'))).toBeTruthy();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
-    await user.click(screen.getByRole('button', { name: t('activity.copy') })); expect(document.querySelector('pre.call')?.textContent).toContain(TX_HASH);
+    await user.click(screen.getByRole('button', { name: t('activity.copy') })); expect((screen.getByRole('textbox', { name: t('activity.details') }) as HTMLTextAreaElement).value).toContain(TX_HASH);
     await user.click(screen.getByRole('button', { name: t('activity.copy') })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
   });
   test.each(['poolAdd', 'poolRemove'] as const)('rechecking %s uses its pool event and displays its actual amounts', async (kind) => {

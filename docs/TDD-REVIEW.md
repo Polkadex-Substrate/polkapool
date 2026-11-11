@@ -1,5 +1,14 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M30 Activity detail copying](TESTING-M30.md) adds
+pending feedback, duplicate prevention, selected manual text and protection
+against stale clipboard replies. Nine acceptance regressions failed before
+implementation; a subsequent failing keyboard regression drove action/field
+tab order. Seven passing characterizations cover lifecycle and persistence.
+The shared clipboard hook retains existing reference-copy behavior. PR #33's
+later CI run passed both jobs and all 72 browser scenarios; M30's browser
+execution and final check results are recorded in its validation document.
+
 Follow-up, 2026-11-11: [M29 backup downloads](TESTING-M29.md) describes Export's
 scope, replaces stale download feedback, preserves simultaneous partial and
 unreadable-record notices, and cleans up download resources after success or

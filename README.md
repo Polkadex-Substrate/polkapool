@@ -155,6 +155,9 @@ loading, keyboard focus and backups that retain their browser-wide scope.
 Activity exports explain their scope and report download requests separately
 from browser saves. [M29 validation](docs/TESTING-M29.md) covers download retries,
 partial backups with unreadable records, resource cleanup and CI report uploads.
+Activity detail copying shows progress, prevents duplicate requests and offers
+selected manual text when clipboard access fails. [M30 validation](docs/TESTING-M30.md)
+covers current-record feedback, keyboard order and account/navigation changes.
 
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
