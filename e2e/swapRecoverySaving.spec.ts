@@ -1,0 +1,60 @@
+import AxeBuilder from '@axe-core/playwright';
+import { COPY, t } from '../src/copy/en.ts';
+import { journeyKey } from '../src/features/bridge/shared.ts';
+import { connection, cspViolations, open } from './support/fixtures.ts';
+import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+
+const FAILURE_KEY = 'e2e-m27-recovery-save-failure';
+const HASH = `0x${'77'.repeat(32)}`;
+for (const destination of ['swap', 'activity'] as const) {
+  test(`${destination} retries a late swap-reference save at 320 px and reloads without authorizing the next transfer`, async ({ page, context, wallet, node, watch }) => {
+    const key = journeyKey(NET.id);
+    const journey = { network: NET.genesisHash,
+      checkpoint: { id: 'recovery1', account: wallet.address, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 1 },
+      form: { direction: 'out', asset: 'USDT', text: '1', recipient: '' } };
+    await page.addInitScript(({ key, journey, failureKey }) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(journey));
+      if (sessionStorage.getItem(failureKey) === null) sessionStorage.setItem(failureKey, '1');
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, value) {
+        if (this === localStorage && k === key && sessionStorage.getItem(failureKey) === '1') throw new DOMException('test quota', 'QuotaExceededError');
+        set.call(this, k, value);
+      };
+    }, { key, journey, failureKey: FAILURE_KEY });
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet); await page.getByRole('button', { name: COPY['move.across'] }).click();
+    await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).fill(HASH);
+    await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
+    await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toBeVisible();
+    if (destination === 'activity') {
+      await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+      await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toBeVisible();
+    }
+    const retry = page.getByRole('button', { name: COPY['move.recovery.retry'] });
+    const feedback = page.getByRole('status', { name: COPY['move.recovery.status'] });
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(feedback).toHaveText(COPY['move.recovery.failed']);
+    expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBeNull();
+    await page.getByRole('button', { name: t('reference.copy', { reference: COPY['move.recovery.reference'] }) }).click();
+    await expect(page.getByRole('status', { name: t('reference.status', { reference: COPY['move.recovery.reference'] }) })).toHaveText(COPY['activity.copied']);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(HASH);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
+    await page.evaluate((failureKey) => sessionStorage.setItem(failureKey, ''), FAILURE_KEY);
+    await retry.click(); await expect(feedback).toHaveText(COPY['move.recovery.success']);
+    await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toHaveCount(0);
+    expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBe(HASH);
+    await page.reload(); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    if (destination === 'activity') {
+      await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
+      await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
+    }
+    await page.getByRole('button', { name: COPY['move.across'] }).click();
+    await expect(page.getByText(COPY['move.restoreSwap'], { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: COPY['move.continueMove'] })).toBeDisabled();
+    await expect(retry).toHaveCount(0); await expect(feedback).toHaveCount(0);
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+  });
+}

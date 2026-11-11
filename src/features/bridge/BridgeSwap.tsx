@@ -13,6 +13,7 @@ import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
 import type { MoveController, MoveReview } from './controller.ts';
 import { MoveProgress } from './MoveRecords.tsx';
+import { SwapRecoverySaveStatus } from './SwapRecoverySaveStatus.tsx';
 import { AddressLine } from './AddressLine.tsx';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
@@ -191,7 +192,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       </>}
       {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain, ...(error ? {} : s.errorVars) })}</p>}
       {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
-      {!s.saved && <p role="alert">{t('move.notSaved')}</p>}
+      {!s.historySaved && <p role="alert">{t('move.notSaved')}</p>}
+      <SwapRecoverySaveStatus c={c} />
       {!s.unreadableKept && s.error !== 'move.unreadableNotKept' && <p role="alert">{t('move.unreadableNotKept')}</p>}
     </section>
     {stage !== 'move' && !restoring && localSwap}

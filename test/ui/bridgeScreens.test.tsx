@@ -261,7 +261,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await user.click(within(await screen.findByRole('dialog')).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   expect(resumed.chain.send).toHaveBeenCalledOnce();
-  expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint).toBeNull();
+  expect(storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
 });
 test('without the release fee settings the Across tab is disabled with an upgrade note and no move can start', async () => {
   const m = mount(memoryStorage(), false), user = userEvent.setup();
