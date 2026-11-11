@@ -2,11 +2,8 @@
 # the same-machine reproducibility check. No secrets are used or needed; the
 # token is read-only.
 #
-# TODO(before the repository is public): pin every action by full commit SHA
-# (a tag can be moved; a SHA cannot). They are pinned by major version for now
-# because the SHAs could not be verified from the build sandbox. On a Mac:
-# bash scripts/release/pin-actions.sh, then set ACTIONS_PINNED_MODE="fail" in
-# scripts/guards/actions-pinned.conf (the guard only warns until then).
+# Actions are pinned to verified Node 24-compatible release commits. The
+# project's build/test Node version remains the package.json engines range.
 name: ci
 
 on:
@@ -23,16 +20,16 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4 # TODO: pin by commit SHA before public
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Node
-        uses: actions/setup-node@v4 # TODO: pin by commit SHA before public
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '>=22.10.0 <23'
           cache: npm
@@ -59,19 +56,24 @@ jobs:
   # Browser end-to-end tests (PRD NFR-17, NFR-21): a production build served by
   # vite preview, the chain faked in memory from the spec 393 metadata, axe on
   # every route, reflow at 320 px, and the chaos drills (RPC unreachable, wrong
-  # genesis, bad or missing status file, RPC drop). Its own job so the browser
-  # download never slows the main check. Needs no secrets and no live chain.
+  # genesis, bad or missing status file, RPC drop). The official image includes
+  # browsers and system libraries, so this job needs no Ubuntu mirror access.
+  # Keep its version aligned with the lockfile (test/guards/browserCi.test.ts).
+  # Needs no secrets and no live chain.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --init --ipc=host
     steps:
       - name: Checkout
-        uses: actions/checkout@v4 # TODO: pin by commit SHA before public
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Node
-        uses: actions/setup-node@v4 # TODO: pin by commit SHA before public
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '>=22.10.0 <23'
           cache: npm
@@ -79,15 +81,12 @@ jobs:
       - name: Install (exact lockfile, no install scripts)
         run: npm ci --ignore-scripts
 
-      - name: Browser (Chromium and its system libraries)
-        run: npx playwright install --with-deps chromium
-
       - name: End-to-end tests
         run: npm run test:e2e
 
-      - name: Keep the report when a test failed
-        if: failure()
-        uses: actions/upload-artifact@v4 # TODO: pin by commit SHA before public
+      - name: Keep the browser report when available
+        if: ${{ !cancelled() && hashFiles('playwright-report/**') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: playwright-report/

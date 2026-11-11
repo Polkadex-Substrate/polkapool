@@ -109,3 +109,31 @@ do not establish an application regression or a browser-test pass.
 No dependencies, coverage exclusions or ignore hints were added. No live
 testnet transaction or relayer delivery was performed. Move-history recovery
 still does not retry or export a valid staged-swap checkpoint.
+
+## CI follow-up: dependency installation and runner warnings
+
+PR #30 repeated the package-mirror DNS failure. The browser job now uses
+the [official Playwright image](https://playwright.dev/docs/docker), with
+Chromium and its system libraries already installed. Version 1.64.1 matches
+all three Playwright packages in the lockfile; its multi-platform image digest
+was verified against Microsoft Container Registry and pinned in the workflow.
+There is no runtime package-mirror installation step. This still requires
+access to the image registry, npm and GitHub services.
+
+Both jobs explicitly use Ubuntu 24.04 so the `ubuntu-latest` migration cannot
+silently change their host OS. Checkout 7.0.1, setup-node 7.1.0 and
+upload-artifact 7.0.2 are pinned to release commits whose `action.yml` declares
+Node 24. The app's Node 22 engines range remains unchanged. Action SHA pinning
+is now enforced by the existing guard. Reports upload on success or failure
+only when a report exists, and never after cancellation.
+
+Five workflow regressions failed before the changes, then passed; one passing
+characterization preserves the mandatory full browser suite and lockfile
+install. The focused workflow, action-pinning and Node-floor suites passed
+all 23 tests. The image/lockfile check will reject a Playwright upgrade that
+does not also update the container version.
+
+The follow-up `npm run check` passed 3,188 tests across 157 files with the two
+existing fixture skips, 100% coverage in all four metrics and all 15 guards.
+The workflow also parses as YAML. Browser execution of the container change
+is validated separately by the updated pull-request CI run.

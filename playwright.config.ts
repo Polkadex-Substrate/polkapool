@@ -1,7 +1,7 @@
 // Browser end-to-end suite (PRD NFR-17, NFR-21; LLD 9.3, 9.5). Separate from
 // the unit suite: vitest only includes test/**, so nothing here runs in
 // `npm test` or counts toward coverage. Run with `npm run test:e2e`; it needs
-// a Chromium (CI installs one; locally: npx playwright install chromium).
+// Chromium (preinstalled in the CI image; locally: npx playwright install chromium).
 // The app under test is a production build served by `vite preview`
 // (e2e/support/globalSetup.ts) and the chain is an in-memory fake built on the
 // committed spec 393 metadata, so no test needs a live chain or the internet.
