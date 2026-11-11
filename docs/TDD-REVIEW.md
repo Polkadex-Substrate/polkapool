@@ -1,5 +1,11 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M35 review Details focus](TESTING-M35.md) excludes
+controls concealed by collapsed disclosures from modal wrap targets. Five
+regressions failed before implementation. An outgoing bridge review test
+checks disabled confirmation and disclosure changes; a browser regression
+covers the shared hook in Swap. Scope and validation limits are documented.
+
 Follow-up, 2026-11-11: [M34 settings keyboard dismissal](TESTING-M34.md) makes
 Swap settings close when keyboard focus leaves, preserving protection values
 and validation. Three failing regressions drove the change. Existing typing,

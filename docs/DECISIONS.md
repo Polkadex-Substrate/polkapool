@@ -1710,3 +1710,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     custom protection and its validation. Escape/Close explicitly return focus;
     trigger focus alone does not close, preventing a click-reopen race.
     See `docs/TESTING-M34.md` for TDD and validation evidence.
+
+158. **Review focus wrapping respects closed Details ancestors (M35).** Hidden
+    address controls cannot be wrap targets when Confirm is disabled. Only the
+    first direct summary remains exposed in a collapsed section; nested
+    descendants must be exposed by all ancestors. Eligibility is recomputed
+    on Tab, preserving native disclosure changes. See `docs/TESTING-M35.md`.

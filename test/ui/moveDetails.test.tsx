@@ -31,7 +31,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const MAINNET_LIKE = { ...TESTNET, bridge: { ...SEPOLIA, explorerUrl: 'https://etherscan.io', explorerName: 'Etherscan' } };
 
-async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: string = TOKEN) {
+async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: string = TOKEN, recipient = ETH) {
   const m = mountApp({ net }); await settle(m); const user = setup();
   vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(token);
   const quote = await EvmBridge.prototype.quote({} as never, ETH, ETH, 1n);
@@ -40,7 +40,7 @@ async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: 
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   if (direction === 'out') {
     await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-    await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+    await user.type(screen.getByLabelText(t('move.recipient')), recipient);
   }
   await user.click(await screen.findByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
@@ -180,4 +180,20 @@ test('when the Ethereum token address is the gateway itself (as for a PDEX move)
   const row = d.getByText(t('move.detailsToken')).closest('div')!;
   expect(within(row).getByText(t('move.detailsTokenSame'))).toBeTruthy();
   expect(row.textContent).not.toContain(CONTRACT);
+});
+
+// Integration characterization after the shared focus-trap regressions passed.
+test('outgoing review wraps to collapsed Details until the pasted recipient is confirmed', async () => {
+  const { user, dialog } = await openReview(TESTNET, 'out', TOKEN, `0x${'34'.repeat(20)}`);
+  const confirm = within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  const summary = within(dialog).getByText(t('move.details'));
+  within(dialog).getByRole('heading').focus(); await user.tab({ shift: true });
+  expect(document.activeElement).toBe(summary);
+  // happy-dom does not implement the summary's native Enter toggle.
+  const details = summary.closest('details')!; details.open = true;
+  within(dialog).getByRole('heading').focus(); await user.tab({ shift: true });
+  expect(details.contains(document.activeElement)).toBe(true); expect(document.activeElement).not.toBe(summary);
+  details.open = false; within(dialog).getByRole('heading').focus(); await user.tab({ shift: true });
+  expect(document.activeElement).toBe(summary);
 });

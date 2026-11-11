@@ -1,0 +1,28 @@
+import AxeBuilder from '@axe-core/playwright';
+import { COPY } from '../src/copy/en.ts';
+import { connection, cspViolations } from './support/fixtures.ts';
+import { connectWallet, expect, test } from './support/flowFixtures.ts';
+
+test('swap review retains keyboard wrapping while Details opens and closes', async ({ page, wallet, watch }) => {
+  await page.setViewportSize({ width: 320, height: 700 }); await page.goto('/');
+  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible(); await connectWallet(page, wallet);
+  await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('10');
+  await page.getByRole('button', { name: COPY['swap.review'], exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: COPY['swap.reviewTitle'] });
+  const heading = dialog.getByRole('heading');
+  const confirm = dialog.getByRole('button', { name: COPY['swap.confirm'], exact: true });
+  const close = dialog.getByRole('button', { name: COPY['wallet.close'], exact: true });
+  const summary = dialog.locator('summary');
+  await expect(heading).toBeFocused(); await expect(confirm).toBeEnabled();
+  await page.keyboard.press('Shift+Tab'); await expect(confirm).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(close).toBeFocused();
+  await summary.focus(); await page.keyboard.press('Enter'); await expect(dialog.locator('details')).toHaveAttribute('open', '');
+  await heading.focus(); await page.keyboard.press('Shift+Tab'); await expect(confirm).toBeFocused();
+  await summary.focus(); await page.keyboard.press('Enter'); await expect(dialog.locator('details')).not.toHaveAttribute('open', '');
+  await heading.focus(); await page.keyboard.press('Tab'); await expect(close).toBeFocused();
+  expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+  expect(wallet.signed).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
+  expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+});
