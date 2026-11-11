@@ -153,7 +153,8 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     wasInUse.current = inUse;
   }, [inUse, setOpen]);
 
-  // Opening moves focus into the menu; Escape and a click outside close it.
+  // This is a non-modal panel: focus may leave naturally. Dismiss without
+  // returning focus when the user moves to another control outside the wrapper.
   useEffect(() => {
     if (!open) return undefined;
     // The open panel is mounted before this effect and always has its Close button. Focus goes to
@@ -162,12 +163,17 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
     };
-    const onDown = (e: PointerEvent): void => {
+    const onOutside = (e: Event): void => {
       if (wrap.current && e.target instanceof Node && !wrap.current.contains(e.target)) setOpen(false);
     };
     document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onDown);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDown); };
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('focusin', onOutside);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('focusin', onOutside);
+    };
   }, [open, setOpen]);
 
   const selected = s?.selected ?? null;

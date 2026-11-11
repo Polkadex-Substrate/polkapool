@@ -165,6 +165,10 @@ Mobile wallet guidance also offers progress and a selected page link when
 clipboard access fails. [M32 validation](docs/TESTING-M32.md) covers full gateway
 URLs, route changes, menu closure and stale clipboard replies.
 
+The wallet panel dismisses when keyboard focus moves outside it, preserving
+the destination and discarding late clipboard replies. [M33 validation](docs/TESTING-M33.md)
+covers forward/backward navigation and reopening.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and

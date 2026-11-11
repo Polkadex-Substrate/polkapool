@@ -170,6 +170,11 @@ and reload. Nine acceptance cases failed before implementation. The full check
 retains 100% coverage. See [M32 validation](TESTING-M32.md) for results and local
 browser restrictions. PR #35's final CI and merge runs passed.
 
+M33 adds two browser cases for wallet-panel keyboard dismissal, pending
+clipboard replies, reopening and retained focus. Four failing regressions drove
+the change; all coverage thresholds remain unchanged. See [M33 validation](TESTING-M33.md)
+for results and browser execution limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

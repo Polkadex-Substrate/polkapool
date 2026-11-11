@@ -1696,3 +1696,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     focus. Router/history navigation and menu closure discard stale feedback;
     copying never initiates a wallet request or writes application storage.
     See `docs/TESTING-M32.md` for test-first evidence and validation limits.
+
+156. **The non-modal wallet panel closes when focus leaves its wrapper (M33).**
+    Keyboard users can continue to the page without leaving an open panel
+    behind. Outside focus dismisses without redirecting focus. The trigger is
+    inside the wrapper so focus and click cannot accidentally reopen it.
+    Escape/Close retain explicit focus return. Unmounting the panel invalidates
+    unfinished clipboard replies. See `docs/TESTING-M33.md` for TDD evidence.
