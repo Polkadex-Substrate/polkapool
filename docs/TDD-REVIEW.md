@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M43 initial-letter wallet navigation](TESTING-M43.md)
+adds focus-only navigation by name initial. Four regressions failed before
+implementation; compatibility checks preserve shortcuts, composition and
+explicit selection. Browser and full validation are recorded in the notes.
+
 Follow-up, 2026-11-11: [M42 wallet-list keyboard position](TESTING-M42.md)
 preserves the focused option across list updates without selecting it. Two
 regressions failed before implementation; passing characterizations cover

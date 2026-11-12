@@ -1759,3 +1759,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     fallback for keyboard entry. Selection itself does not change. With focus
     outside, retain the selected/first entry point without stealing focus.
     See `docs/TESTING-M42.md` for TDD evidence and validation.
+
+166. **Initial-letter wallet navigation moves focus without selection (M43).**
+    A Unicode letter or number finds the next name with that initial, ignoring
+    case and wrapping through matches. Repeated letters cycle. Enter/Space
+    still activate; modifier shortcuts and composition remain untouched.
+    This is not buffered search. See `docs/TESTING-M43.md` for TDD and limits.
