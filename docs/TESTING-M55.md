@@ -46,6 +46,25 @@ the expanded cases still require CI or unrestricted local execution.
 The reproducible-build check passed across 41 byte-identical output files,
 including the release digest that incorporates Worker sources.
 
+## CI fixture correction
+
+[CI job 131015712676](https://github.com/Polkadex-Substrate/polkapool/actions/runs/43168438859/job/131015712676)
+reported `Items shown: 3` where the browser scenario expected one pending row.
+The fixture had persisted delivered/approved bridge states, but the production
+history reader deliberately resets every hashed bridge record to `source`
+until it is verified again. The correct reloaded distribution is three pending,
+zero completed and one stopped local swap. Production filtering is unchanged.
+
+The browser fixture and its expected counts now live in a shared test helper.
+A new test sends those exact records through the production history readers,
+account scoping and status filters. Pending and completed expectations failed
+before correction; all four helper tests and all 51 focused tests now pass.
+The browser scenario also explicitly checks the empty completed view before
+exporting all four records. Browser confirmation requires CI because of the
+local Chromium startup restriction described above.
+The full post-fix `npm run check` passes: 3,545 tests in 180 files, two existing
+skips, unchanged 100% coverage, type checking, build and all 15 release guards.
+
 ## Run locally
 
 Use Node 22 and npm 10.9.x:
