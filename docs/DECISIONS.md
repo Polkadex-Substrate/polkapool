@@ -1838,3 +1838,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     name prefixes within 700 ms; repeated initials cycle and unmatched prefixes
     fall back to the latest initial. Navigation and leaving the list reset the
     prefix. Enter/Space remain explicit activation. See `docs/TESTING-M57.md`.
+
+181. **Diagnose the runtime before invoking npm (M58).** Use a read-only shell
+    check so missing libraries and unsupported Node/npm versions are distinct
+    from app failures. Report selected executable paths and preserve stderr.
+    Document worktree ownership rather than forcing duplicate checkouts.
+    See `docs/TESTING-M58.md` and `docs/STARTUP.md`.

@@ -1,5 +1,9 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M58 startup checks](TESTING-M58.md)
+adds a shell diagnostic before npm and carries the post-merge storage-test fix.
+Failure-first tests cover broken runtimes and stderr warnings.
+
 Follow-up, 2026-11-12: [M57 wallet name typeahead](TESTING-M57.md)
 adds prefix navigation while preserving repeated-letter cycling and explicit
 selection. Four acceptance cases failed first; runtime coverage remains 100%.

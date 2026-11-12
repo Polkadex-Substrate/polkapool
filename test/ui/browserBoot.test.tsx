@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Storage } from 'happy-dom';
 import { TESTNET } from '../../src/config/networks.ts';
 import { browserFactories } from '../../src/ui/factories.ts';
 import { browserStorage } from '../../src/features/activity/store.ts';
@@ -10,7 +11,9 @@ vi.mock('../../src/chain/swapSession.ts', () => ({ createChainSession: mocks.ses
 vi.mock('react-dom/client', () => ({ createRoot: () => ({ render: mocks.render }) }));
 vi.mock('../../src/App.tsx', () => ({ App: () => null }));
 vi.mock('../../src/config/validate.ts', () => ({ validateNetwork: mocks.validate }));
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.clear(); document.body.innerHTML = ''; });
+// Each test owns its storage; restoring host globals must not read host storage.
+beforeEach(() => { vi.stubGlobal('localStorage', new Storage()); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); document.body.innerHTML = ''; });
 test('browser factories expose deterministic dependencies and retain connection failures', async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {}); const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.useFakeTimers(); const f = browserFactories(), callback = vi.fn();
@@ -46,4 +49,23 @@ test('boot refuses a frame whose top property throws', async () => {
   const real = window; vi.stubGlobal('window', { self: real, get top() { throw new Error('cross origin'); }, location: { pathname: '/' } });
   document.body.innerHTML = '<div id="root"></div>'; mocks.render.mockClear(); await import('../../src/main.tsx');
   expect(mocks.render.mock.calls[0]![0].props.children.props.framed).toBe(true);
+});
+
+// Reproduce environments where the original host storage is unavailable.
+// The suite teardown must not touch that host object after restoring globals.
+describe.each(['missing', 'denied'])('host localStorage is %s', (mode) => {
+  let original: PropertyDescriptor | undefined;
+  beforeAll(() => {
+    original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+      get() { if (mode === 'denied') throw new Error('denied'); return undefined; } });
+  });
+  afterAll(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+  test('restoring globals leaves unavailable storage safe for boot and teardown', () => {
+    vi.unstubAllGlobals();
+    expect(browserStorage()).toBeNull();
+  });
 });

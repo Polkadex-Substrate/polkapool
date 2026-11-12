@@ -49,11 +49,17 @@ and `docs/TESTING-M3.md` for the manual test checklists.
 Node 22.10 or newer within Node 22 (earlier Node 22 releases ship npm 10.8), and npm 10.9 (the npm Node 22.10 and later ship). The SBOM bytes depend on the npm line, so another npm is refused twice: `npm ci` stops first (`.npmrc` has `engine-strict`, so it prints `EBADENGINE`), and `npm run build` would stop second. The fix is the same either way: `npm install -g npm@10.9`, then run again.
 
 ```
-npm ci --ignore-scripts
-cp -n .env.example .env.local
-npm run diagnose
+bash scripts/check-runtime.sh &&
+npm ci --ignore-scripts &&
+cp -n .env.example .env.local &&
+npm run diagnose &&
 npm run dev
 ```
+
+The shell check runs even when Node cannot start and reports the selected
+Node/npm paths and supported versions. It does not install or repair anything.
+For a missing Homebrew library or an already-checked-out branch, see
+[startup troubleshooting](docs/STARTUP.md). The `&&` chain stops on failure.
 
 Open the printed address. The build targets testnet unless `NETWORK=polkadex`.
 
