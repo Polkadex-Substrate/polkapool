@@ -54,3 +54,19 @@ Both cases were blocked before page startup by macOS Chromium
 `MachPortRendezvousServer ... Permission denied (1100)`. No browser assertion
 ran locally. CI must run the updated browser test; prior PR CI does not validate
 this change. No real wallet transaction or relayer delivery was performed.
+
+## Follow-up: browser boot teardown with unavailable host storage
+
+A user reported four failures from `localStorage.clear()` in the suite's
+`afterEach`. The original four cases passed under local Node 22.23.0, including
+with experimental Web Storage enabled; the user's exact host configuration
+was not established. Added missing-storage and throwing-storage regressions;
+both failed in the original teardown before the fix.
+
+The suite now creates a fresh Happy DOM Storage fixture before each test and
+restores globals without reading host storage afterward. The privacy-mode test
+still explicitly denies storage access. Application behavior is unchanged.
+All six focused cases pass with and without `--experimental-webstorage`.
+The full check passed: 3,562 tests, two existing skips, 181 files, 100% runtime
+coverage in all four metrics and all 15 guards. Strict typecheck was repeated
+successfully after making regression descriptor restoration handle absence.
