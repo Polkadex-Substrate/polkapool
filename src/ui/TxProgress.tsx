@@ -37,7 +37,9 @@ export function TxProgress(p: {
   const line = txLine(p.state, p.retracted);
   const succeeded = txSucceeded(p.state);
   const terminalOrDone = line.terminal || succeeded;
-  useEffect(() => { if (terminalOrDone) heading.current?.focus(); }, [terminalOrDone]);
+  // Results announce through the live region without taking focus from a
+  // control the user is operating while the transaction settles.
+  useEffect(() => { if (terminalOrDone && document.activeElement === document.body) heading.current?.focus(); }, [terminalOrDone]);
   const key = (k: string): string => p.keyOverrides?.[k] ?? k;
   const explorer = p.net.explorer.extrinsicUrl && p.txHash ? p.net.explorer.extrinsicUrl.replace('{hash}', p.txHash) : null;
   const steps = trackerSteps(p.state);

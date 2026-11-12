@@ -1,0 +1,39 @@
+import { COPY } from '../src/copy/en.ts';
+import { connection, cspViolations } from './support/fixtures.ts';
+import { connectWallet, expect, test } from './support/flowFixtures.ts';
+import { EXTENSION_KEY } from './support/wallet.ts';
+
+test('a swap result preserves focus moved to navigation while the wallet is pending', async ({ page, wallet, node, watch }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.exposeFunction('__waitForTrackerFocus', () => pending);
+  try {
+    await page.setViewportSize({ width: 320, height: 700 }); await page.goto('/');
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible(); await page.evaluate((key) => {
+      const state = window as unknown as {
+        __waitForTrackerFocus: () => Promise<void>;
+        injectedWeb3: Record<string, { enable: (...args: unknown[]) => Promise<{ signer: { signPayload: (payload: unknown) => Promise<unknown> } }> }>;
+      };
+      const extension = state.injectedWeb3[key]!, enable = extension.enable;
+      extension.enable = async (...args) => {
+        const api = await enable(...args), sign = api.signer.signPayload;
+        api.signer.signPayload = async (payload) => { await state.__waitForTrackerFocus(); return sign(payload); };
+        return api;
+      };
+    }, EXTENSION_KEY);
+    await connectWallet(page, wallet);
+    await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('10');
+    await page.getByRole('button', { name: COPY['swap.review'], exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: COPY['swap.confirm'], exact: true }).click();
+    await expect(page.getByText(COPY['tx.waitingWallet'], { exact: true })).toBeVisible();
+    const outside = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true });
+    await outside.focus(); await expect(outside).toBeFocused();
+    release();
+    await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+    await expect(outside).toBeFocused();
+    await expect(page.locator('.tracker-status')).toHaveAttribute('aria-live', 'polite');
+    expect(wallet.signed).toHaveLength(1); expect(node.included).toHaveLength(1);
+    expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
+    expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+  } finally { release(); }
+});

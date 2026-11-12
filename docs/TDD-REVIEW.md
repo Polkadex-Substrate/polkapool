@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M48 transaction-result focus ownership](TESTING-M48.md)
+keeps asynchronous results from taking focus away from an active control.
+Twelve regression cases failed before the fix; heading fallback remains covered.
+
+
 Follow-up, 2026-11-11: [M47 empty wallet-list navigation](TESTING-M47.md)
 prevents navigation events on empty lists from throwing. Four failing
 regressions cover safe no-op behavior and navigation after choices return.
