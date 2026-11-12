@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -288,4 +288,38 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   m.f.setBalances({ native, usdt: { balance: 1_000_000n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(12); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('0.999999'); expect(m.f.sent).toHaveLength(0);
+});
+
+
+test.each(['id', 'account', 'absent', 'known', 'same'] as const)('swap recovery draft follows checkpoint identity: %s', async (change) => {
+  const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  const c = m.services().move!, before = c.getSnapshot(); let snapshot = before;
+  vi.spyOn(c, 'getSnapshot').mockImplementation(() => snapshot);
+  const recover = vi.spyOn(c, 'recoverSwapHash').mockImplementation(() => {});
+  const field = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement;
+  field.focus(); fireEvent.change(field, { target: { value: TX_HASH } });
+  const checkpoint = before.checkpoint!;
+  snapshot = { ...before, checkpoint: change === 'absent' ? null : { ...checkpoint,
+    ...(change === 'id' ? { id: 'local2' } : {}),
+    ...(change === 'account' ? { account: encodeSs58(new Uint8Array(32).fill(8), hash) } : {}),
+    ...(change === 'known' ? { hash: TX_HASH } : {}),
+  } };
+  act(() => c.setWorkspace({}));
+  if (change === 'absent' || change === 'known') {
+    expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
+    snapshot = { ...before }; act(() => c.setWorkspace({}));
+  }
+  const current = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement;
+  expect(current.value).toBe(change === 'same' ? TX_HASH : '');
+  if (change === 'same') { expect(current).toBe(field); expect(document.activeElement).toBe(field); }
+  expect(recover).not.toHaveBeenCalled(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+  if (change === 'account') expect((screen.getByRole('button', { name: t('move.recover') }) as HTMLButtonElement).disabled).toBe(true);
+  else {
+    const fresh = `0x${'cd'.repeat(32)}`; fireEvent.change(current, { target: { value: fresh } });
+    await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(recover).toHaveBeenCalledExactlyOnceWith(fresh);
+  }
 });
