@@ -1850,3 +1850,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     never reclaim focus; programmatic retries leave outside focus alone.
     Preserve existing lazy-page cancellation and service lifetime rules.
     See `docs/TESTING-M59.md`.
+
+183. **Code-load retry uses one focus rule (M60).** Share RetryLoadButton
+    across deferred pages, network sessions, bridge screen/controller loads,
+    and Activity bridge-history loads. Move focused-button activation to main
+    before removal; leave outside focus and retry callbacks unchanged.
+    See `docs/TESTING-M60.md`.

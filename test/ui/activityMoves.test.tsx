@@ -87,9 +87,12 @@ test('when the Move chunk fails, Activity shows the failure with Retry, Export s
   expect((await cap.read()).moves).toHaveLength(1);
   const calls = load.mock.calls.length;
   offline = false;
-  await user.click(screen.getByRole('button', { name: t('move.retryLoad') }));
+  screen.getByRole('button', { name: t('move.retryLoad') }).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('main'));
   await act(async () => { await flush(); });
   await waitFor(() => expect(screen.queryByText(t('activity.movesLoadFailed'))).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole('main'));
   expect(load.mock.calls.length).toBe(calls + 1);
   expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
   await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle([{ ...savedMove, id: 'record2' }])], 'a.json', { type: 'application/json' }));

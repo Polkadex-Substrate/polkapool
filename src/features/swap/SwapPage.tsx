@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
-import { ReloadPageButton, SessionLoadFailed } from '../../ui/reload.tsx';
+import { RetryLoadButton, ReloadPageButton, SessionLoadFailed } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
@@ -66,7 +66,7 @@ class ChunkBoundary extends Component<{ children: ReactNode; onRetry?: () => voi
   retry = (): void => { this.setState({ failed: false }); this.props.onRetry?.(); };
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><button type="button" className="btn btn-secondary" onClick={this.retry}>{t('move.retryLoad')}</button><ReloadPageButton /></div></section>;
+    return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={this.retry} /><ReloadPageButton /></div></section>;
   }
 }
 
