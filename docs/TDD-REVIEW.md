@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M39 wallet discovery lifecycle](TESTING-M39.md) cancels
+deferred discovery when the screen closes and prevents duplicate requests.
+Three regressions failed before implementation; all 12 bridge-wallet screen
+tests pass afterward. The notes record the interrupted environment and limits.
+
 Follow-up, 2026-11-11: [M38 Ethereum chooser dismissal](TESTING-M38.md) adds
 scoped Escape handling, focus return for Close, and accessible expanded state.
 Three regressions failed before implementation. Dismissal tests verify no

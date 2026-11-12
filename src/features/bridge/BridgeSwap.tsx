@@ -104,9 +104,16 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const connectWith = (w: EvmWallet | null) => { setPicking(false); void c.connect(w?.provider ?? null, w ? evmName(w) : ''); };
   // Wallets answer the request a moment later; reading the snapshot on the next tick lets the
   // announcers win over the legacy window.ethereum entry that is shown until they do.
+  const discoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (discoveryTimer.current !== null) clearTimeout(discoveryTimer.current);
+    discoveryTimer.current = null;
+  }, [store]);
   const connectEvm = () => {
+    if (discoveryTimer.current !== null) return;
     store.request();
-    setTimeout(() => {
+    discoveryTimer.current = setTimeout(() => {
+      discoveryTimer.current = null;
       const list = store.getSnapshot();
       if (list.length > 1) { setPicking(true); return; }
       connectWith(list[0] ?? null);

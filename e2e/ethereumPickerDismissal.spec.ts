@@ -43,3 +43,32 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
   expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });
+
+test('leaving Across networks cancels deferred wallet discovery and a later click can connect', async ({ page, wallet, node, watch }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { ethereum: unknown; discoveryRequests: number; accountRequests: number };
+    state.discoveryRequests = 0; state.accountRequests = 0;
+    window.addEventListener('eip6963:requestProvider', () => { state.discoveryRequests++; });
+    state.ethereum = { request: async () => { state.accountRequests++; throw { code: 4001, message: 'Test wallet declined' }; } };
+  });
+  await page.goto('/'); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  const across = page.getByRole('button', { name: COPY['move.across'], exact: true });
+  const local = page.getByRole('button', { name: COPY['move.local'], exact: true });
+  const connect = page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true });
+  await across.click(); await expect(connect).toBeVisible();
+  const before = await page.evaluate(() => (window as unknown as { discoveryRequests: number }).discoveryRequests);
+  // Dispatch in one task to exercise the interval before the discovery timer runs.
+  await page.evaluate(({ connect, local }) => {
+    (connect as HTMLButtonElement).click(); (connect as HTMLButtonElement).click(); (connect as HTMLButtonElement).click();
+    (local as HTMLButtonElement).click();
+  }, { connect: await connect.elementHandle(), local: await local.elementHandle() });
+  await expect(connect).toHaveCount(0);
+  await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  expect(await page.evaluate(() => (window as unknown as { discoveryRequests: number }).discoveryRequests)).toBe(before + 1);
+  expect(await page.evaluate(() => (window as unknown as { accountRequests: number }).accountRequests)).toBe(0);
+  await across.click(); await connect.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { accountRequests: number }).accountRequests)).toBe(1);
+  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
+  expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+});

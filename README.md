@@ -189,6 +189,10 @@ The Ethereum wallet chooser supports Escape and Close with focus return,
 without requesting a wallet. [M38 validation](docs/TESTING-M38.md) covers
 keyboard reopening and accessible chooser state.
 
+Leaving Across networks cancels pending wallet discovery; repeated clicks
+share one discovery attempt. [M39 validation](docs/TESTING-M39.md) covers stale
+account prompts, timer cleanup and fresh attempts.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and

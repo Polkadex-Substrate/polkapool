@@ -1734,3 +1734,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     trigger exposes expanded state and the chooser ID. Existing arrow-key
     selection remains unchanged; dismissal cannot request accounts or signing.
     See `docs/TESTING-M38.md` for TDD evidence and validation limits.
+
+162. **The bridge screen owns pending wallet-discovery work (M39).** Cancel
+    its discovery timer on unmount or store replacement; ignore repeated
+    clicks while it is scheduled. Reset the reference on completion and cleanup
+    so later attempts work. This prevents a deferred account request after
+    navigation without claiming to cancel an already-open provider prompt.
+    See `docs/TESTING-M39.md` for test-first evidence and validation.
