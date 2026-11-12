@@ -35,14 +35,14 @@ const setSearch = (text: string) => fireEvent.change(search(), { target: { value
 const setType = (value: string) => fireEvent.change(type(), { target: { value } });
 const noMatches = () => screen.queryByRole('heading', { name: 'No matching activity' });
 
-async function open(options: { pending?: boolean; unreadable?: boolean } = {}) {
+async function open(options: { pending?: boolean; unreadable?: boolean; moves?: ReturnType<typeof savedMove>[] } = {}) {
   let releaseMoves = () => {};
   if (options.pending) {
     const real = loaders.controller, gate = new Promise<void>((resolve) => { releaseMoves = resolve; });
     vi.spyOn(loaders, 'controller').mockImplementation(async () => { await gate; return real(); });
   }
   const storage = memoryStorage(); storage.setItem(activityKey(TESTNET.id), JSON.stringify(locals));
-  storage.setItem(movesKey(TESTNET.id), encodeMoves(options.unreadable ? [usdt, pdex, other, { future: true } as any] : [usdt, pdex, other]));
+  storage.setItem(movesKey(TESTNET.id), encodeMoves(options.unreadable ? [usdt, pdex, other, { future: true } as any] : options.moves ?? [usdt, pdex, other]));
   const m = mountApp({ storage }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('heading', { name: 'Activity' });
@@ -54,7 +54,7 @@ test('Activity offers named type and search controls and counts only the selecte
   const m = await open();
   expect(screen.getByRole('search', { name: 'Filter activity' })).toBeTruthy();
   expect(search().placeholder).toBe('Asset, network, address or reference'); expect(search().maxLength).toBe(200);
-  expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Pool deposits', 'Pool withdrawals', 'Network moves']);
+  expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Pool deposits', 'Pool withdrawals', 'Network moves', 'Incoming transfers', 'Outgoing transfers', 'Token approvals']);
   expect(count()).toBe('Items shown: 5'); expect(screen.getAllByRole('listitem')).toHaveLength(5);
   expect(screen.queryByText(other.hash!)).toBeNull(); expect(m.f.sent).toHaveLength(0);
 });
@@ -172,4 +172,21 @@ test.each([['poolAdd', 'Pool deposits', 'b'], ['poolRemove', 'Pool withdrawals',
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 5');
   expect(m.services().activity.getSnapshot()).toEqual(before);
+});
+
+
+test.each([['moveIn', 'Incoming transfers', 'incoming'], ['moveOut', 'Outgoing transfers', 'usdt'], ['approval', 'Token approvals', 'approval']])('%s filters bridge actions without exposing another account', async (kind, label, id) => {
+  const incoming = savedMove({ id: 'incoming', hash: HASH('1'), state: 'delivered', sender: ETH, recipient: ALICE,
+    form: { direction: 'in', asset: 'USDT', text: '1', recipient: ALICE }, evmTx: { from: ETH, to: ETH, data: '0x4800', value: '0x0' } });
+  const approval = { ...incoming, id: 'approval', hash: HASH('2'), approval: true, state: 'approved' as const, timeoutSeconds: null };
+  const m = await open({ moves: [usdt, incoming, approval, other] }), user = userEvent.setup();
+  const before = m.services().move!.getSnapshot().history;
+  await user.selectOptions(type(), screen.getByRole('option', { name: label }));
+  expect(type().value).toBe(kind); expect(count()).toBe('Items shown: 1');
+  setSearch(`Sepolia ${id}`); expect(count()).toBe('Items shown: 1');
+  expect(screen.queryByText(other.hash!)).toBeNull();
+  setSearch('no-match'); expect(count()).toBe('Items shown: 0');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(count()).toBe('Items shown: 6'); setType('move'); expect(count()).toBe('Items shown: 3');
+  expect(m.services().move!.getSnapshot().history).toEqual(before);
 });

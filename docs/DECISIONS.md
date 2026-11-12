@@ -1817,3 +1817,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     deposit and withdrawal filters while retaining all pool changes. Apply
     existing search/account rules; exports always contain the full saved
     history. See `docs/TESTING-M53.md`.
+
+177. **Approval history is distinct from transfer direction (M54).** Add
+    incoming/outgoing transfer and token-approval filters, excluding approvals
+    from both transfer-specific views. Keep Network moves as the combined
+    view and exports complete. See `docs/TESTING-M54.md`.

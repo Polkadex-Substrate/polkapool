@@ -77,3 +77,16 @@ test.each(['poolAdd', 'poolRemove'] as const)('%s matches only its pool operatio
   expect(filterMoves([savedMove()], TESTNET, kind, '')).toEqual([]);
   expect(filterLocalActivity(records, TESTNET, 'pool', '')).toEqual([remove, add]);
 });
+
+test.each(['moveIn', 'moveOut', 'approval'] as const)('%s selects only its bridge action, keeping approvals distinct from transfers', (kind) => {
+  const outgoing = savedMove({ id: 'outgoing' });
+  const incoming = savedMove({ id: 'incoming', sender: ETH, recipient: ALICE, form: { direction: 'in', asset: 'USDT', text: '1', recipient: ALICE } });
+  const approval = { ...incoming, id: 'approval', approval: true };
+  const records = Object.freeze([outgoing, approval, incoming]);
+  const wanted = kind === 'moveIn' ? incoming : kind === 'moveOut' ? outgoing : approval;
+  expect(filterMoves(records, TESTNET, kind, '')).toEqual([wanted]);
+  expect(filterMoves(records, TESTNET, kind, `Sepolia USDT ${wanted.id}`)).toEqual([wanted]);
+  expect(filterMoves(records, TESTNET, kind, 'no-match')).toEqual([]);
+  expect(filterLocalActivity([local], TESTNET, kind, '')).toEqual([]);
+  expect(filterMoves(records, TESTNET, 'move', '')).toEqual(records);
+});

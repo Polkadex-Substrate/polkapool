@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M54 bridge activity filters](TESTING-M54.md)
+separates incoming transfers, outgoing transfers and token approvals. Seven
+acceptance checks failed first; the combined view and complete exports remain.
+
+
 Follow-up, 2026-11-11: [M53 pool activity filters](TESTING-M53.md)
 adds deposit/withdrawal choices alongside all pool changes. Five acceptance
 checks failed first; search, account scoping and complete backups remain covered.
