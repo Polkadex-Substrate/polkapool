@@ -1,5 +1,9 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M57 wallet name typeahead](TESTING-M57.md)
+adds prefix navigation while preserving repeated-letter cycling and explicit
+selection. Four acceptance cases failed first; runtime coverage remains 100%.
+
 Follow-up, 2026-11-12: [M56 Activity order](TESTING-M56.md)
 adds oldest-first viewing within each history section without mutating saved
 records. Three acceptance tests failed first; reset and export behavior remain covered.

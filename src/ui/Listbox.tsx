@@ -25,6 +25,7 @@ export function focusListbox(root: HTMLElement): boolean {
 
 export function Listbox({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
+  const typed = useRef({ text: '', at: 0 });
   // Preserve keyboard navigation during account refreshes or wallet announcements.
   // Outside the list, use the selected option (or first) as the entry point.
   useEffect(() => {
@@ -46,18 +47,27 @@ export function Listbox({ label, className, children }: { label: string; classNa
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = all.length - 1;
     else {
-      // Initial-letter navigation moves focus only; Enter/Space still select.
-      if (!/^[\p{L}\p{N}]$/u.test(e.key)) return;
+      // Name prefixes move focus only; Enter/Space still select.
+      if (!/^[\p{L}\p{N}]$/u.test(e.key)) { typed.current.text = ''; return; }
       const ordered = [...all.slice(at + 1), ...all.slice(0, at + 1)];
-      const target = ordered.find((option) => option.textContent!.trim().toLowerCase().startsWith(e.key.toLowerCase()));
+      const now = Date.now(), letter = e.key.toLowerCase();
+      const previous = now - typed.current.at < 700 ? typed.current.text : '';
+      let prefix = previous === letter ? letter : previous + letter;
+      const matches = (option: HTMLElement) => option.textContent!.trim().toLowerCase().startsWith(prefix);
+      // Extending a name keeps the current match; repeated initials cycle.
+      let target = (prefix.length > letter.length ? all.slice(Math.max(at, 0)).concat(all.slice(0, Math.max(at, 0))) : ordered).find(matches);
+      if (!target) { prefix = letter; target = ordered.find(matches); }
+      typed.current = { text: prefix, at: now };
       if (target) { e.preventDefault(); target.focus(); }
       return;
     }
+    typed.current.text = '';
     e.preventDefault();
     all[next]!.focus();
   };
   return (
     <ul ref={ref} role="listbox" aria-label={label} className={className} onKeyDown={onKeyDown}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) typed.current.text = ''; }}
       onFocus={(e) => rove(e.currentTarget, e.target as HTMLElement)}>
       {children}
     </ul>
