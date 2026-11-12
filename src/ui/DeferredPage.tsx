@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { t } from '../copy/en.ts';
 import { pageLoaders, type DeferredPage as PageName, type PageProps } from './pageLoaders.ts';
-import { ReloadPageButton } from './reload.tsx';
+import { RetryLoadButton, ReloadPageButton } from './reload.tsx';
 
 /** Mounted with a route key, below the persistent wallet and transaction services. */
 export function DeferredPage({ page, net, build }: PageProps & { page: PageName }) {
@@ -25,12 +25,7 @@ export function DeferredPage({ page, net, build }: PageProps & { page: PageName 
       <h1 className="card-title">{name}</h1>
       <p className="issue issue-block" role="alert">{t('page.loadFailed', { page: name })}</p>
       <div className="row">
-        <button type="button" className="btn btn-secondary" onClick={(e) => {
-          // This button disappears during retry. Keep keyboard position in the
-          // persistent main region; a later result must not reclaim focus.
-          if (document.activeElement === e.currentTarget) e.currentTarget.closest<HTMLElement>('main')?.focus();
-          setAttempt((n) => n + 1);
-        }}>{t('move.retryLoad')}</button>
+        <RetryLoadButton onRetry={() => setAttempt((n) => n + 1)} />
         <ReloadPageButton />
       </div>
     </section>

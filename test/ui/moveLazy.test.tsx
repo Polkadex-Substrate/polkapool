@@ -67,9 +67,12 @@ test('when the Move screen chunk cannot be fetched the page says so and Retry fe
   const m = mountApp(); await settle(m); const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect(await screen.findByText(t('move.loadFailed'))).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: t('move.retryLoad') }));
+  screen.getByRole('button', { name: t('move.retryLoad') }).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('main'));
   expect(await screen.findByRole('heading', { name: t('move.title') })).toBeTruthy();
   expect(screen.queryByText(t('move.loadFailed'))).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('main'));
   expect(m.services().move).not.toBeNull();
 });
 
@@ -80,9 +83,12 @@ test('when the controller chunk cannot be fetched the Move screen says so and Re
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect(await screen.findByText(t('move.loadFailed'))).toBeTruthy();
   expect(m.services().move).toBeNull();
-  await user.click(screen.getByRole('button', { name: t('move.retryLoad') }));
+  screen.getByRole('button', { name: t('move.retryLoad') }).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('main'));
   await waitFor(() => expect(m.services().move).not.toBeNull());
   expect(screen.queryByText(t('move.loadFailed'))).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('main'));
 });
 
 test.each(['resolves', 'rejects'] as const)('leaving the app while the controller chunk is still loading, and then it %s, changes nothing', async (how) => {

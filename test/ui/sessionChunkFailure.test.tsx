@@ -49,15 +49,19 @@ test.each([['/', 'nav.swap'], ['/pool', 'nav.pool']])('on %s a failed session ch
   expect(reload).toHaveBeenCalledOnce();
 });
 
-test('Try again on a failed session chunk dials again', async () => {
+test.each(['/', '/pool'])('Try again on %s retains main focus while dialing again', async (path) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   mocks.connect.mockResolvedValue(client());
-  mount('/');
+  mount(path);
   await act(async () => { await flush(); await flush(); });
   const dials = mocks.connect.mock.calls.length;
-  await userEvent.setup().click(await screen.findByRole('button', { name: t('move.retryLoad') }));
+  const user = userEvent.setup();
+  (await screen.findByRole('button', { name: t('move.retryLoad') })).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('main'));
   await act(async () => { await flush(); await flush(); });
   expect(mocks.connect.mock.calls.length).toBeGreaterThan(dials);
+  expect(document.activeElement).toBe(screen.getByRole('main'));
 });
 
 test('a client that cannot close after a failed session chunk does not hide the load failure', async () => {

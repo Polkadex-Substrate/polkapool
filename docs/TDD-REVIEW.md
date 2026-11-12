@@ -1,5 +1,9 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M60 code-load recovery focus](TESTING-M60.md)
+shares the tested retry behavior across network-session, bridge and Activity
+load failures. Five integration regressions failed before implementation.
+
 Follow-up, 2026-11-12: [M59 deferred-page retry focus](TESTING-M59.md)
 keeps keyboard position in main when Try again disappears. Eight regressions
 failed first; delayed results respect focus moved to navigation.
