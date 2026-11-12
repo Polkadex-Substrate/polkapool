@@ -1,5 +1,9 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M59 deferred-page retry focus](TESTING-M59.md)
+keeps keyboard position in main when Try again disappears. Eight regressions
+failed first; delayed results respect focus moved to navigation.
+
 Follow-up, 2026-11-12: [M58 startup checks](TESTING-M58.md)
 adds a shell diagnostic before npm and carries the post-merge storage-test fix.
 Failure-first tests cover broken runtimes and stderr warnings.

@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { appRoutes } from '../../src/App.tsx';
 import { TESTNET } from '../../src/config/networks.ts';
 import { pageLoaders, type PageModule } from '../../src/ui/pageLoaders.ts';
+import { DeferredPage } from '../../src/ui/DeferredPage.tsx';
 import { pageReload } from '../../src/ui/reload.tsx';
 import { t } from '../../src/copy/en.ts';
 import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
@@ -147,4 +148,59 @@ test.each(['resolve', 'reject'] as const)('unmounting the app before a page %ss 
   await act(async () => { if (outcome === 'resolve') d.resolve({ default: () => <h1>Late pool</h1> }); else d.reject(new Error('offline')); });
   expect(screen.queryByText('Late pool')).toBeNull();
   expect(errors).not.toHaveBeenCalled();
+});
+
+for (const outcome of ['resolve', 'reject'] as const) {
+  test.each(pages)(`retrying /%s keeps keyboard focus in main when the download ${outcome}s`, async (page) => {
+    const d = deferred();
+    vi.spyOn(pageLoaders, page).mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(d.promise);
+    const m = mount(`/${page}`), user = userEvent.setup();
+    const retry = await screen.findByRole('button', { name: t('move.retryLoad') });
+    retry.focus(); await user.keyboard('{Enter}');
+    const main = screen.getByRole('main');
+    expect(document.activeElement).toBe(main);
+    expect(screen.getByRole('status', { name: loading(page) })).toBeTruthy();
+    await act(async () => {
+      if (outcome === 'resolve') d.resolve({ default: () => <h1>Recovered page</h1> });
+      else d.reject(new Error('still offline'));
+    });
+    expect(document.activeElement).toBe(main);
+    // The next Tab enters the recovered content or its recovery actions.
+    if (outcome === 'reject') {
+      await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: t('move.retryLoad') }));
+    }
+    expect(m.f.sent).toHaveLength(0);
+  });
+}
+
+test.each(['resolve', 'reject'] as const)('a retry that later %ss does not reclaim focus from the navigation', async (outcome) => {
+  const d = deferred();
+  vi.spyOn(pageLoaders, 'help').mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(d.promise);
+  mount('/help'); const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: t('move.retryLoad') }));
+  const link = within(screen.getByRole('navigation', { name: t('nav.main') })).getByRole('link', { name: t('nav.swap') });
+  link.focus();
+  await act(async () => {
+    if (outcome === 'resolve') d.resolve({ default: () => <h1>Recovered page</h1> });
+    else d.reject(new Error('still offline'));
+  });
+  expect(document.activeElement).toBe(link);
+});
+
+test('programmatic retry does not move focus away from another control', async () => {
+  vi.spyOn(pageLoaders, 'help').mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(() => {}));
+  mount('/help'); const retry = await screen.findByRole('button', { name: t('move.retryLoad') });
+  const link = within(screen.getByRole('navigation', { name: t('nav.main') })).getByRole('link', { name: t('nav.swap') });
+  link.focus(); act(() => { retry.click(); });
+  expect(document.activeElement).toBe(link);
+});
+
+test('retry remains usable when rendered without the application main landmark', async () => {
+  const d = deferred();
+  vi.spyOn(pageLoaders, 'help').mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(d.promise);
+  render(<DeferredPage page="help" net={TESTNET} build={{ version: 'test', commit: 'abc', network: TESTNET.id }} />);
+  await userEvent.setup().click(await screen.findByRole('button', { name: t('move.retryLoad') }));
+  expect(screen.getByRole('status', { name: loading('help') })).toBeTruthy();
+  await act(async () => { d.resolve({ default: () => <h1>Recovered page</h1> }); });
+  expect(screen.getByRole('heading', { name: 'Recovered page' })).toBeTruthy();
 });
