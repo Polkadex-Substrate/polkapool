@@ -67,12 +67,14 @@ test('Activity filters at 320 px are keyboard reachable, keep complete backups a
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(2);
-  await type.focus(); await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: COPY['activity.clearFilters'] })).toBeFocused();
+  await type.focus(); await page.keyboard.press('Tab'); await expect(page.getByRole('combobox', { name: COPY['activity.status'] })).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: COPY['activity.clearFilters'] })).toBeFocused();
   await page.keyboard.press('Enter'); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
   await expect(count).toHaveText(t('activity.resultCount', { n: '3' }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
-  await type.selectOption('pool'); await search.fill('something'); await page.reload();
+  await type.selectOption('pool'); await search.fill('something'); await page.getByRole('combobox', { name: COPY['activity.status'] }).selectOption('stopped'); await page.reload();
+  await expect(page.getByRole('combobox', { name: COPY['activity.status'] })).toHaveValue('all');
   await expect(count).toHaveText(t('activity.resultCount', { n: '3' })); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
@@ -138,14 +140,22 @@ test('bridge action filters at 320 px distinguish approvals and retain all recor
   const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
   const count = page.getByRole('status', { name: COPY['activity.results'] });
   await expect(count).toHaveText(t('activity.resultCount', { n: '4' }));
+  const status = page.getByRole('combobox', { name: COPY['activity.status'] });
+  for (const [value, n] of [['pending', '1'], ['completed', '2'], ['stopped', '1']] as const) {
+    await status.selectOption(value); await expect(count).toHaveText(t('activity.resultCount', { n }));
+  }
+  await status.selectOption('all');
+
   for (const [kind, id] of [['moveIn', 'incoming'], ['moveOut', 'filtermove'], ['approval', 'approval']] as const) {
     await type.selectOption(kind); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
     await search.fill(`${NET.bridge!.chainName} ${id}`); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
     await search.fill('');
   }
+  await status.selectOption('completed');
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(3);
+  await status.selectOption('all');
   await type.selectOption('move'); await expect(count).toHaveText(t('activity.resultCount', { n: '3' }));
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
