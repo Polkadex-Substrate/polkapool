@@ -34,7 +34,9 @@ export function useModalDialog(box: RefObject<HTMLElement>, first: RefObject<HTM
       if (e.key === 'Escape') { onClose(); return; }
       if (e.key !== 'Tab' || !box.current) return;
       // Tab stops only: [tabindex="-1"] (the heading that takes initial focus) is not one.
-      const items = Array.from(box.current.querySelectorAll<HTMLElement>(TABBABLE)).filter(exposedByDetails);
+      const items = Array.from(box.current.querySelectorAll<HTMLElement>(TABBABLE)).filter((element) =>
+        !element.matches(':disabled') && Number(element.getAttribute('tabindex')) >= 0
+        && !element.closest('[hidden], [inert]') && exposedByDetails(element));
       if (items.length === 0) return;
       const firstItem = items[0] as HTMLElement;
       const lastItem = items[items.length - 1] as HTMLElement;

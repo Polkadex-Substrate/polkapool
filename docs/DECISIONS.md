@@ -1777,3 +1777,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     trap also leaves composing Tab alone. Normal dismissal and focus return
     remain unchanged. Native listeners read `isComposing`; React handlers
     read the native keyboard event. See `docs/TESTING-M45.md` for validation.
+
+169. **Unavailable review controls are not Tab boundaries (M46).** Recompute
+    disabled, hidden/inert ancestor and explicit negative-tabindex filtering
+    on every Tab event, alongside closed Details filtering. Restored controls
+    rejoin navigation immediately. See `docs/TESTING-M46.md`.
