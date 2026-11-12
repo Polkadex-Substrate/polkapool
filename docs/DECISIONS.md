@@ -1812,3 +1812,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     activity by local label/ID and bridge activity by both local and remote
     names. Preserve literal partial matching, all-term matching, account/type
     filters and complete backups. See `docs/TESTING-M52.md`.
+
+176. **Pool history can be narrowed by operation (M53).** Offer separate
+    deposit and withdrawal filters while retaining all pool changes. Apply
+    existing search/account rules; exports always contain the full saved
+    history. See `docs/TESTING-M53.md`.

@@ -54,7 +54,7 @@ test('Activity offers named type and search controls and counts only the selecte
   const m = await open();
   expect(screen.getByRole('search', { name: 'Filter activity' })).toBeTruthy();
   expect(search().placeholder).toBe('Asset, network, address or reference'); expect(search().maxLength).toBe(200);
-  expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Network moves']);
+  expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Pool deposits', 'Pool withdrawals', 'Network moves']);
   expect(count()).toBe('Items shown: 5'); expect(screen.getAllByRole('listitem')).toHaveLength(5);
   expect(screen.queryByText(other.hash!)).toBeNull(); expect(m.f.sent).toHaveLength(0);
 });
@@ -159,4 +159,17 @@ test('network search scopes to the connected account and combines with asset and
   setType('pool'); expect(count()).toBe('Items shown: 0');
   setSearch(TESTNET.label); expect(count()).toBe('Items shown: 2');
   setType('all'); expect(count()).toBe('Items shown: 5');
+});
+
+
+test.each([['poolAdd', 'Pool deposits', 'b'], ['poolRemove', 'Pool withdrawals', 'c']])('%s separates pool operations without changing the saved history', async (kind, label, digit) => {
+  const m = await open(), user = userEvent.setup();
+  const before = m.services().activity.getSnapshot();
+  await user.selectOptions(type(), screen.getByRole('option', { name: label }));
+  expect(type().value).toBe(kind); expect(count()).toBe('Items shown: 1');
+  setSearch(`${TESTNET.label} ${digit.repeat(8)}`); expect(count()).toBe('Items shown: 1');
+  setSearch('no-match'); expect(count()).toBe('Items shown: 0');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 5');
+  expect(m.services().activity.getSnapshot()).toEqual(before);
 });

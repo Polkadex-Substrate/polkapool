@@ -3,7 +3,7 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { symbolOf } from '../swap/format.ts';
 
-export type ActivityFilter = 'all' | 'swap' | 'pool' | 'move';
+export type ActivityFilter = 'all' | 'swap' | 'pool' | 'poolAdd' | 'poolRemove' | 'move';
 
 /** Literal terms only: search never interprets a reference as a regular expression. */
 function search(query: string): (fields: readonly string[]) => boolean {
@@ -14,7 +14,7 @@ function search(query: string): (fields: readonly string[]) => boolean {
 /** Callers scope records to the selected account first; filtering preserves their order. */
 export function filterLocalActivity(records: readonly ActivityRecord[], net: Readonly<PolkadexNetworkConfig>, kind: ActivityFilter, query: string): ActivityRecord[] {
   const matches = search(query);
-  return records.filter((r) => (kind === 'all' || (kind === 'swap' && r.kind === 'swap') || (kind === 'pool' && r.kind !== 'swap'))
+  return records.filter((r) => (kind === 'all' || kind === r.kind || (kind === 'pool' && r.kind !== 'swap'))
     && matches([net.label, net.id, r.account, r.id, r.supportCode, r.legs[0].txHash ?? '', 'PDEX', 'USDT', symbolOf(net, 'PDEX'), symbolOf(net, 'USDT')]));
 }
 
