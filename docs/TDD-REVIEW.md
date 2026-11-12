@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M52 Activity network search](TESTING-M52.md)
+adds configured local/remote network names to literal search terms while
+retaining account scoping and complete exports. Six acceptance checks failed first.
+
+
 Follow-up, 2026-11-11: [M51 bridge source explorer links](TESTING-M51.md)
 uses configured incoming explorer names and supports outbound transaction
 templates. Three failing regressions drove the links; shipped templates stay unchanged.

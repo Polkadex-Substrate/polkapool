@@ -15,12 +15,13 @@ function search(query: string): (fields: readonly string[]) => boolean {
 export function filterLocalActivity(records: readonly ActivityRecord[], net: Readonly<PolkadexNetworkConfig>, kind: ActivityFilter, query: string): ActivityRecord[] {
   const matches = search(query);
   return records.filter((r) => (kind === 'all' || (kind === 'swap' && r.kind === 'swap') || (kind === 'pool' && r.kind !== 'swap'))
-    && matches([r.account, r.id, r.supportCode, r.legs[0].txHash ?? '', 'PDEX', 'USDT', symbolOf(net, 'PDEX'), symbolOf(net, 'USDT')]));
+    && matches([net.label, net.id, r.account, r.id, r.supportCode, r.legs[0].txHash ?? '', 'PDEX', 'USDT', symbolOf(net, 'PDEX'), symbolOf(net, 'USDT')]));
 }
 
 export function filterMoves(records: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>, kind: ActivityFilter, query: string): MoveRecord[] {
   const matches = search(query);
   return records.filter((r) => (kind === 'all' || kind === 'move') && matches([
+    net.label, net.id, net.bridge?.chainName ?? '',
     r.sender, r.recipient, r.id, r.hash ?? '', r.commitment ?? '', r.form.asset, symbolOf(net, r.form.asset),
     ...(r.sell ? ['PDEX', symbolOf(net, 'PDEX')] : []),
   ]));

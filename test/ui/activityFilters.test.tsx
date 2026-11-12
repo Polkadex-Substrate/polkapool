@@ -53,7 +53,7 @@ async function open(options: { pending?: boolean; unreadable?: boolean } = {}) {
 test('Activity offers named type and search controls and counts only the selected account', async () => {
   const m = await open();
   expect(screen.getByRole('search', { name: 'Filter activity' })).toBeTruthy();
-  expect(search().placeholder).toBe('Asset, address or reference'); expect(search().maxLength).toBe(200);
+  expect(search().placeholder).toBe('Asset, network, address or reference'); expect(search().maxLength).toBe(200);
   expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Network moves']);
   expect(count()).toBe('Items shown: 5'); expect(screen.getAllByRole('listitem')).toHaveLength(5);
   expect(screen.queryByText(other.hash!)).toBeNull(); expect(m.f.sent).toHaveLength(0);
@@ -148,4 +148,15 @@ test('a delayed history load fills the filtered result without resetting the cur
   await act(async () => { m.releaseMoves(); await flush(); });
   expect(await screen.findByText(usdt.hash!)).toBeTruthy();
   expect(type().value).toBe('move'); expect(search().value).toBe(usdt.hash); expect(count()).toBe('Items shown: 1');
+});
+
+
+test('network search scopes to the connected account and combines with asset and type filters', async () => {
+  await open(); setSearch('sEpOlIa'); expect(count()).toBe('Items shown: 2');
+  expect(screen.queryByText(other.hash!)).toBeNull();
+  setSearch('Sepolia PDEX'); expect(count()).toBe('Items shown: 1');
+  expect(screen.getByText(pdex.hash!)).toBeTruthy();
+  setType('pool'); expect(count()).toBe('Items shown: 0');
+  setSearch(TESTNET.label); expect(count()).toBe('Items shown: 2');
+  setType('all'); expect(count()).toBe('Items shown: 5');
 });
