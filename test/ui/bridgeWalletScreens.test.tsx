@@ -5,7 +5,7 @@
 // when the app browser has no Ethereum wallet (J7).
 
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -23,7 +23,7 @@ const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repe
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148';
 const SVG = 'data:image/svg+xml;base64,PHN2Zy8+';
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 function evmProvider(account: string, start = '0xaa36a7') {
   let chain = start;
@@ -198,4 +198,37 @@ test('the Ethereum connection trigger exposes its expanded chooser relationship'
   const picker = await screen.findByRole('group', { name: t('move.chooseEthereum') });
   expect(trigger.getAttribute('aria-expanded')).toBe('true'); expect(trigger.getAttribute('aria-controls')).toBe(picker.id);
   await user.keyboard('{Escape}'); expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+
+test('leaving Across networks cancels deferred discovery before it can request an Ethereum account', async () => {
+  const provider = evmProvider(ETH), m = mount({ ethereum: provider });
+  const user = userEvent.setup(); await openMove(m, user); vi.useFakeTimers();
+  fireEvent.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  fireEvent.click(screen.getByRole('button', { name: t('move.local') }));
+  await act(async () => { await vi.runAllTimersAsync(); });
+  expect(provider.request).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+});
+
+test('rapid connection clicks perform one discovery request and allow a fresh request after cancellation', async () => {
+  const provider = evmProvider(ETH), m = mount({ ethereum: provider });
+  const user = userEvent.setup(); await openMove(m, user); vi.useFakeTimers();
+  const before = m.requested.length, trigger = screen.getByRole('button', { name: t('move.connectEthereum') });
+  fireEvent.click(trigger); fireEvent.click(trigger); fireEvent.click(trigger);
+  expect(m.requested.length - before).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: t('move.local') }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('move.across') })); await vi.runAllTimersAsync(); });
+  fireEvent.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await act(async () => { await vi.runAllTimersAsync(); });
+  expect(provider.request.mock.calls.filter(([arg]) => arg.method === 'eth_requestAccounts')).toHaveLength(1);
+});
+
+test('leaving a multiple-wallet discovery clears its pending timer', async () => {
+  const a = evmProvider(ETH), b = evmProvider(ETH2);
+  const m = mount({ announce: [{ uuid: 'a', name: 'Alpha', rdns: 'app.alpha', provider: a }, { uuid: 'b', name: 'Beta', rdns: 'app.beta', provider: b }] });
+  const user = userEvent.setup(); await openMove(m, user); vi.useFakeTimers();
+  fireEvent.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  expect(vi.getTimerCount()).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: t('move.local') }));
+  expect(vi.getTimerCount()).toBe(0);
+  expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled();
 });

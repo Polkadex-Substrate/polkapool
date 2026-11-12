@@ -197,6 +197,10 @@ M38 adds a mobile Ethereum wallet chooser scenario with keyboard dismissal,
 reopening, axe and no provider requests or signatures. Three failing tests
 drove the change. See [M38 validation](TESTING-M38.md) for evidence and limits.
 
+M39 adds a browser scenario for cancelled discovery, repeated clicks and a
+fresh attempt with a deliberately declining fake wallet. Three failing
+regressions drove timer ownership and cleanup. See [M39 validation](TESTING-M39.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
