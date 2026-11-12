@@ -217,6 +217,10 @@ M43 extends the mobile Ethereum chooser with initial-letter navigation while
 retaining zero provider requests. Four failing acceptance cases and five
 compatibility cases cover the shared list. See [M43 validation](TESTING-M43.md).
 
+M44 extends the Ethereum chooser browser case with Control+Home/End focus
+preservation. Sixteen failing regressions cover modifier/composition navigation
+without consuming the event or selecting a wallet. See [M44 validation](TESTING-M44.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

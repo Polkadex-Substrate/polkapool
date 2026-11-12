@@ -209,6 +209,10 @@ In wallet/account lists, press a name’s initial to move focus; repeat it to
 cycle through matches. Enter or Space still selects. [M43 validation](docs/TESTING-M43.md)
 covers initial-letter navigation and shortcut compatibility.
 
+Wallet lists leave modified navigation shortcuts and input-method composition
+to the browser. [M44 validation](docs/TESTING-M44.md) covers this alongside
+normal wallet navigation.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
