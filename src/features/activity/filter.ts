@@ -3,7 +3,7 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { symbolOf } from '../swap/format.ts';
 
-export type ActivityFilter = 'all' | 'swap' | 'pool' | 'poolAdd' | 'poolRemove' | 'move';
+export type ActivityFilter = 'all' | 'swap' | 'pool' | 'poolAdd' | 'poolRemove' | 'move' | 'moveIn' | 'moveOut' | 'approval';
 
 /** Literal terms only: search never interprets a reference as a regular expression. */
 function search(query: string): (fields: readonly string[]) => boolean {
@@ -20,9 +20,12 @@ export function filterLocalActivity(records: readonly ActivityRecord[], net: Rea
 
 export function filterMoves(records: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>, kind: ActivityFilter, query: string): MoveRecord[] {
   const matches = search(query);
-  return records.filter((r) => (kind === 'all' || kind === 'move') && matches([
-    net.label, net.id, net.bridge?.chainName ?? '',
-    r.sender, r.recipient, r.id, r.hash ?? '', r.commitment ?? '', r.form.asset, symbolOf(net, r.form.asset),
-    ...(r.sell ? ['PDEX', symbolOf(net, 'PDEX')] : []),
-  ]));
+  return records.filter((r) => {
+    const action = r.approval ? 'approval' : r.form.direction === 'in' ? 'moveIn' : 'moveOut';
+    return (kind === 'all' || kind === 'move' || kind === action) && matches([
+      net.label, net.id, net.bridge?.chainName ?? '',
+      r.sender, r.recipient, r.id, r.hash ?? '', r.commitment ?? '', r.form.asset, symbolOf(net, r.form.asset),
+      ...(r.sell ? ['PDEX', symbolOf(net, 'PDEX')] : []),
+    ]);
+  });
 }
