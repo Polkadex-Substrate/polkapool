@@ -1782,3 +1782,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     disabled, hidden/inert ancestor and explicit negative-tabindex filtering
     on every Tab event, alongside closed Details filtering. Restored controls
     rejoin navigation immediately. See `docs/TESTING-M46.md`.
+
+170. **Empty wallet lists do not consume navigation (M47).** When no options
+    exist, return before preventing default or attempting focus. Restored
+    choices retain the normal roving tab stop and explicit selection behavior.
+    See `docs/TESTING-M47.md`.

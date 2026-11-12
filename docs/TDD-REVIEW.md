@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M47 empty wallet-list navigation](TESTING-M47.md)
+prevents navigation events on empty lists from throwing. Four failing
+regressions cover safe no-op behavior and navigation after choices return.
+
+
 Follow-up, 2026-11-11: [M46 unavailable review controls](TESTING-M46.md)
 excludes hidden, inert, disabled and negative-tabindex controls from review
 wrapping. Five retained regressions failed before the minimal fix.
