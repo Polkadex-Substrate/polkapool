@@ -34,6 +34,13 @@ test('Activity filters at 320 px are keyboard reachable, keep complete backups a
   const type = page.getByRole('combobox', { name: COPY['activity.type'] });
   const count = page.getByRole('status', { name: COPY['activity.results'] });
   await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
+  await expect(search).toHaveAttribute('placeholder', COPY['activity.searchHint']);
+  await search.fill(`${NET.bridge!.chainName.toUpperCase()} USDT`);
+  await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
+  await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  await search.fill(NET.label); await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
+  await search.fill('');
+
   await search.focus(); await page.keyboard.press('Tab'); await expect(type).toBeFocused();
   await type.selectOption('move'); await search.fill(HASH.toUpperCase());
   await expect(count).toHaveText(t('activity.resultCount', { n: '1' })); await expect(page.getByText(HASH, { exact: true })).toBeVisible();

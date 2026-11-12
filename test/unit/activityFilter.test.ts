@@ -28,7 +28,11 @@ test('a combined swap and move matches both assets, including the configured PDE
   const plain = savedMove(), combined = savedMove({ id: 'sale', sell: { amountIn: '1', minOut: '1', quoteOut: '1', tokenFee: '0', actualOut: null, leftover: null } });
   const records = Object.freeze([plain, combined]);
   expect(filterMoves(records, renamed, 'move', 'pDeX tUSDT')).toEqual([combined]);
-  expect(filterMoves(records, renamed, 'all', 'POLKA')).toEqual([combined]);
+  // Network names also participate in literal partial matching: POLKA now
+  // matches Polkadex as well as the configured token symbol.
+  expect(filterMoves(records, renamed, 'all', 'POLKA')).toEqual([plain, combined]);
+  const distinct = { ...renamed, assets: { ...renamed.assets, PDEX: { ...renamed.assets.PDEX, symbol: 'SPECIAL' } } };
+  expect(filterMoves(records, distinct, 'all', 'SPECIAL')).toEqual([combined]);
   expect(filterMoves(records, renamed, 'all', ' \t\n ')).toEqual([plain, combined]);
   expect(records).toEqual([plain, combined]);
 });
@@ -40,4 +44,26 @@ test('search terms must belong to the same record, and filtering preserves the c
   expect(filterMoves(records, TESTNET, 'all', 'first bbbbb')).toEqual([]);
   expect(filterMoves(records, TESTNET, 'all', '.*')).toEqual([]);
   expect(filterLocalActivity([local], TESTNET, 'all', ' \t\n ')).toEqual([local]);
+});
+
+test('local activity matches the configured network name and identifier, combined with references', () => {
+  const net = { ...TESTNET, label: 'Local Test Chain' };
+  for (const query of ['LOCAL TEST CHAIN', TESTNET.id, 'Local abcd1234']) {
+    expect(filterLocalActivity([local], net, 'all', query)).toEqual([local]);
+  }
+  expect(filterLocalActivity([local], net, 'all', 'Sepolia')).toEqual([]);
+});
+test.each(['in', 'out'] as const)('%s moves match both configured network names with existing search terms', (direction) => {
+  const net = { ...TESTNET, label: 'Local Test Chain', bridge: { ...TESTNET.bridge!, chainName: 'Remote Test Chain' } };
+  const record = savedMove({ form: { direction, asset: 'USDT', text: '1', recipient: ALICE } });
+  for (const query of ['Local Test Chain', TESTNET.id, 'REMOTE TEST CHAIN', 'Remote USDT', 'local remote']) {
+    expect(filterMoves([record], net, 'move', query)).toEqual([record]);
+  }
+  expect(filterMoves([record], net, 'pool', 'Remote')).toEqual([]);
+  expect(filterMoves([record], net, 'all', 'Sepolia')).toEqual([]);
+});
+test('moves without bridge config still match the local network without inventing a remote name', () => {
+  const net = { ...TESTNET, label: 'Local Test Chain', bridge: null }, record = savedMove();
+  expect(filterMoves([record], net, 'all', 'Local Test Chain')).toEqual([record]);
+  expect(filterMoves([record], net, 'all', 'undefined')).toEqual([]);
 });

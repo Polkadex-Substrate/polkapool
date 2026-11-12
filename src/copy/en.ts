@@ -526,7 +526,7 @@ export const COPY = Object.freeze({
   'activity.localTitle': 'Swaps and pool changes',
   'activity.filterTitle': 'Filter activity',
   'activity.search': 'Search activity',
-  'activity.searchHint': 'Asset, address or reference',
+  'activity.searchHint': 'Asset, network, address or reference',
   'activity.type': 'Activity type',
   'activity.type.all': 'All activity',
   'activity.type.swap': 'Swaps',
