@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 export function useClipboard(value: string) {
   const field = useRef<HTMLTextAreaElement>(null), generation = useRef(0);
   const busy = useRef(false);
+  const focusOwner = useRef<Element | null>(null);
   // A new attempt also restores selection after repeated synchronous failures.
   const [state, setState] = useState<{ phase: 'idle' | 'pending' | 'copied' | 'failed'; request: number }>({ phase: 'idle', request: 0 });
   useEffect(() => () => { generation.current++; }, []);
   useEffect(() => {
-    if (state.phase === 'failed') { field.current!.focus(); field.current!.select(); }
+    if (state.phase === 'failed' && document.activeElement === focusOwner.current) { field.current!.focus(); field.current!.select(); }
   }, [state]);
 
   async function copy() {
@@ -16,6 +17,8 @@ export function useClipboard(value: string) {
     // blocks repeated keyboard/click events before React renders progress.
     if (busy.current) return;
     busy.current = true;
+    // A delayed rejection must not take focus back from another control.
+    focusOwner.current = document.activeElement;
     const request = ++generation.current;
     setState({ phase: 'pending', request });
     try {

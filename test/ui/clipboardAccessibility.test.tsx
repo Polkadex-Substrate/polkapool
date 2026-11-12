@@ -45,3 +45,22 @@ test.each(controls)('$name stays focusable while busy, blocks repeat requests an
   await user.keyboard('{Tab}'); const next = screen.getByRole('button', { name: 'Next action' }); expect(document.activeElement).toBe(next);
   await act(async () => { finish(); }); expect(document.activeElement).toBe(next); expect(copy.getAttribute('aria-disabled')).toBe('false');
 });
+
+test.each(controls)('$name late failure leaves focus on the next action and keeps manual copying available', async (c) => {
+  const user = userEvent.setup(); let reject!: (reason: Error) => void;
+  const write = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
+  render(<>{c.element}<button type="button">Next action</button></>);
+  vi.stubGlobal('navigator', { clipboard: { writeText: write } });
+  const copy = screen.getByRole('button', { name: c.action }); copy.focus(); await user.keyboard('{Enter}');
+  await user.tab(); const next = screen.getByRole('button', { name: 'Next action' }); expect(document.activeElement).toBe(next);
+  await act(async () => { reject(new Error('denied')); });
+  expect(document.activeElement).toBe(next);
+  const field = screen.getByRole('textbox', { name: c.field, description: c.failed }) as HTMLTextAreaElement;
+  expect(field.readOnly).toBe(true); expect(field.value.length).toBeGreaterThan(0);
+  expect(copy.getAttribute('aria-disabled')).toBe('false'); expect(write).toHaveBeenCalledOnce();
+  // A deliberate retry can still select the complete fallback.
+  vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } });
+  copy.focus(); await user.keyboard('{Enter}');
+  const retriedField = screen.getByRole('textbox', { name: c.field }) as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(retriedField); expect(retriedField.value.slice(retriedField.selectionStart, retriedField.selectionEnd)).toBe(field.value);
+});
