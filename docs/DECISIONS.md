@@ -1787,3 +1787,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     exist, return before preventing default or attempting focus. Restored
     choices retain the normal roving tab stop and explicit selection behavior.
     See `docs/TESTING-M47.md`.
+
+171. **Transaction results respect current keyboard focus (M48).** Focus the
+    tracker heading only when the document body owns focus. Preserve focused
+    controls inside or outside the tracker, while retaining polite result
+    announcements. See `docs/TESTING-M48.md`.
