@@ -1741,3 +1741,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     so later attempts work. This prevents a deferred account request after
     navigation without claiming to cancel an already-open provider prompt.
     See `docs/TESTING-M39.md` for test-first evidence and validation.
+
+163. **Ethereum choices dismiss when the user moves outside them (M40).**
+    The chooser and its trigger form the focus/pointer boundary. Outside
+    departure preserves the destination; Escape/Close explicitly return to
+    the trigger. Listener cleanup follows visibility. No dismissal requests
+    a provider. See `docs/TESTING-M40.md` for test-first evidence and limits.

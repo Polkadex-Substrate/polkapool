@@ -123,6 +123,20 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const connectTrigger = useRef<HTMLButtonElement>(null), pickerId = useId();
   const dismissPicker = () => { setPicking(false); connectTrigger.current?.focus(); };
   useEffect(() => { if (picking) focusListbox(pickerBox.current!); }, [picking]);
+  useEffect(() => {
+    if (!picking) return;
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && !pickerBox.current?.contains(target) && !connectTrigger.current?.contains(target)) setPicking(false);
+    };
+    // Non-modal: preserve focus at the user's destination rather than returning it.
+    document.addEventListener('focusin', outside);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [picking]);
   return <>
     <section className="card move-card" aria-labelledby="move-title">
       <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title')}</h1>

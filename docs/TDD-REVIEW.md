@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M40 Ethereum chooser focus](TESTING-M40.md) adds
+outside-focus and pointer dismissal without redirecting focus or requesting
+a provider. Three tests failed before implementation; the 15-case bridge-wallet
+screen suite passes. M39 discovery regressions remain enabled.
+
 Follow-up, 2026-11-11: [M39 wallet discovery lifecycle](TESTING-M39.md) cancels
 deferred discovery when the screen closes and prevents duplicate requests.
 Three regressions failed before implementation; all 12 bridge-wallet screen

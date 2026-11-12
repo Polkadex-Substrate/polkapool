@@ -232,3 +232,25 @@ test('leaving a multiple-wallet discovery clears its pending timer', async () =>
   expect(vi.getTimerCount()).toBe(0);
   expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled();
 });
+
+test.each(['forward', 'backward', 'pointer'] as const)('%s departure dismisses Ethereum choices without selecting a provider or stealing focus', async (kind) => {
+  const a = evmProvider(ETH), b = evmProvider(ETH2);
+  const m = mount({ announce: [{ uuid: 'a', name: 'Alpha', rdns: 'app.alpha', provider: a }, { uuid: 'b', name: 'Beta', rdns: 'app.beta', provider: b }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  const trigger = screen.getByRole('button', { name: t('move.connectEthereum') }); await user.click(trigger);
+  const picker = await screen.findByRole('group', { name: t('move.chooseEthereum') });
+  if (kind === 'forward') {
+    within(picker).getByRole('button', { name: t('wallet.close') }).focus(); await user.tab();
+  } else if (kind === 'backward') {
+    await user.tab({ shift: true }); expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).not.toBeNull();
+    await user.tab({ shift: true });
+  } else await user.click(screen.getByPlaceholderText('0.00'));
+  const destination = document.activeElement;
+  expect(destination).not.toBe(document.body); expect(destination).not.toBe(trigger); expect(picker.contains(destination)).toBe(false);
+  expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+  await user.click(trigger); const reopened = await screen.findByRole('group', { name: t('move.chooseEthereum') });
+  expect(document.activeElement).toBe(within(reopened).getByRole('option', { name: 'Alpha' }));
+});
