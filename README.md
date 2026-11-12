@@ -197,6 +197,10 @@ The Ethereum chooser also closes when keyboard focus or a pointer moves
 outside it, preserving the destination. [M40 validation](docs/TESTING-M40.md)
 covers dismissal without provider requests and keyboard reopening.
 
+Delayed clipboard failures preserve focus when users have moved to another
+control, while keeping manual copying available. [M41 validation](docs/TESTING-M41.md)
+covers all five shared copy controls and retries.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and

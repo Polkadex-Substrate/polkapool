@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M41 clipboard focus ownership](TESTING-M41.md) prevents
+a delayed copy failure from taking focus back after the user moves elsewhere.
+Five regressions failed before implementation. Manual fallbacks remain available,
+and deliberate retries still select the full value. Validation is recorded.
+
 Follow-up, 2026-11-11: [M40 Ethereum chooser focus](TESTING-M40.md) adds
 outside-focus and pointer dismissal without redirecting focus or requesting
 a provider. Three tests failed before implementation; the 15-case bridge-wallet

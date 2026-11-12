@@ -1747,3 +1747,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     departure preserves the destination; Escape/Close explicitly return to
     the trigger. Listener cleanup follows visibility. No dismissal requests
     a provider. See `docs/TESTING-M40.md` for test-first evidence and limits.
+
+164. **Delayed clipboard failure preserves deliberate focus movement (M41).**
+    Each copy attempt records its focused element. Automatically focus/select
+    the fallback only if that element still owns focus. Otherwise expose the
+    fallback and instructions without moving focus. A retry records a fresh
+    focus owner. See `docs/TESTING-M41.md` for TDD evidence and validation.

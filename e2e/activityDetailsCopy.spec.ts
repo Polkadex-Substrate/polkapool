@@ -56,7 +56,7 @@ for (const denied of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
 
-    // Leave a clipboard request pending, hide the row, then settle it after remount.
+    // A late rejection must preserve deliberate focus movement; then test row removal.
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: () => new Promise<void>((resolve, reject) => {
         (window as unknown as { finishDetailsCopy: (fail: boolean) => void }).finishDetailsCopy = (fail) => fail ? reject(new Error('denied')) : resolve();
@@ -64,6 +64,11 @@ for (const denied of [false, true]) {
     } }));
     await copy(page).click(); await expect(copy(page)).toBeDisabled(); await expect(status(page)).toHaveText(COPY['activity.copying']);
     const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
+    await search.focus();
+    await page.evaluate(() => (window as unknown as { finishDetailsCopy: (fail: boolean) => void }).finishDetailsCopy(true));
+    await expect(search).toBeFocused(); await expect(status(page)).toHaveText(COPY['activity.copyFailed']);
+    await expect(page.getByRole('textbox', { name: COPY['activity.details'] })).toHaveValue(details);
+    await copy(page).click(); await expect(status(page)).toHaveText(COPY['activity.copying']);
     await search.fill('no-match'); await expect(copy(page)).toHaveCount(0);
     await page.getByRole('button', { name: COPY['activity.clearFilters'] }).click(); await expect(status(page)).toHaveText('');
     await search.focus(); await page.evaluate((fail) => (window as unknown as { finishDetailsCopy: (fail: boolean) => void }).finishDetailsCopy(fail), denied);

@@ -205,6 +205,10 @@ M40 extends the mobile Ethereum chooser browser case with forward/backward
 Tab departure and outside pointer dismissal. Three failing screen tests drive
 focus preservation and reopening without providers. See [M40 validation](TESTING-M40.md).
 
+M41 extends both Activity detail browser scenarios with delayed clipboard
+rejection while search retains focus. Five failing tests cover the shared copy
+controls and intentional retries. See [M41 validation](TESTING-M41.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
