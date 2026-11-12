@@ -1771,3 +1771,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     move wallet focus or have their default action prevented. Apply this to
     arrows and Home/End as well as initials. Ordinary explicit selection is
     unchanged. See `docs/TESTING-M44.md` for test-first evidence and limits.
+
+168. **Composition events cannot dismiss transaction UI (M45).** Ignore
+    composing Escape in settings, wallet menus and reviews; the modal focus
+    trap also leaves composing Tab alone. Normal dismissal and focus return
+    remain unchanged. Native listeners read `isComposing`; React handlers
+    read the native keyboard event. See `docs/TESTING-M45.md` for validation.

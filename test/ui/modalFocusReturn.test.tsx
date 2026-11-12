@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode, useRef, useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useModalDialog } from '../../src/ui/useModalDialog.ts';
 
@@ -61,4 +61,13 @@ test('an unrendered review tolerates missing refs without disturbing another foc
   document.body.append(opener, other); opener.focus(); const view = render(<Empty />);
   other.focus(); view.unmount(); expect(document.activeElement).toBe(other);
   opener.remove(); other.remove();
+});
+
+test.each(['Escape', 'Tab'])('a composing %s does not close the review or move focus', async (key) => {
+  const user = userEvent.setup(); render(<App />); await user.click(screen.getByRole('button', { name: 'Review swap' }));
+  const heading = screen.getByRole('heading');
+  const event = new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true });
+  fireEvent(heading, event); expect(event.defaultPrevented).toBe(false);
+  expect(screen.getByRole('dialog')).toBeTruthy(); expect(document.activeElement).toBe(heading);
+  await user.keyboard('{Escape}'); expect(screen.queryByRole('dialog')).toBeNull();
 });

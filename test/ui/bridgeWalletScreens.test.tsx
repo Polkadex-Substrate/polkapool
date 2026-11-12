@@ -268,3 +268,14 @@ test('a later Ethereum wallet announcement preserves the navigated choice withou
   expect(within(picker).getAllByRole('option').filter((option) => option.tabIndex === 0)).toEqual([beta]);
   expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled(); expect(c.request).not.toHaveBeenCalled();
 });
+
+test('composition Escape keeps Ethereum choices open without requesting a wallet', async () => {
+  const a = evmProvider(ETH), b = evmProvider(ETH2);
+  const m = mount({ announce: [{ uuid: 'a', name: 'Alpha', rdns: 'app.alpha', provider: a }, { uuid: 'b', name: 'Beta', rdns: 'app.beta', provider: b }] });
+  const user = userEvent.setup(); await openMove(m, user); const trigger = screen.getByRole('button', { name: t('move.connectEthereum') }); await user.click(trigger);
+  const panel = await screen.findByRole('group', { name: t('move.chooseEthereum') }); const option = within(panel).getByRole('option', { name: 'Alpha' });
+  const event = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }); fireEvent(option, event);
+  expect(event.defaultPrevented).toBe(false); expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBe(panel);
+  expect(document.activeElement).toBe(option); expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}'); expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull(); expect(document.activeElement).toBe(trigger);
+});

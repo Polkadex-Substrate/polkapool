@@ -16,6 +16,8 @@ for (const [mode, value] of [['add', '1.2'], ['remove', '9']] as const) {
     const field = panel.getByRole('textbox', { name: COPY['swap.protection.customLabel'] });
     const custom = panel.getByRole('radio', { name: COPY['swap.protection.custom'], exact: true });
     await gear.focus(); await page.keyboard.press('Enter'); await custom.check(); await field.fill(value);
+    await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+    await expect(panel).toBeVisible(); await expect(field).toBeFocused(); await expect(field).toHaveValue(value);
     await page.keyboard.press('Tab'); await expect(panel).toHaveCount(0); await expect(gear).toHaveAttribute('aria-expanded', 'false');
     expect(await page.evaluate(() => document.activeElement !== document.body && !document.activeElement?.closest('.settings-anchor'))).toBe(true);
     await gear.click(); await expect(custom).toBeChecked(); await expect(custom).toBeFocused(); await expect(field).toHaveValue(value);

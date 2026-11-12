@@ -27,6 +27,8 @@ for (const ethereumOnly of [false, true]) {
     const field = menu.getByRole('textbox', { name: COPY['wallet.pageLink'] });
     await expect(menu.getByText(COPY[ethereumOnly ? 'wallet.mobile.evmOnly' : 'wallet.mobile.openInApp'])).toBeVisible();
     await expect(menu.getByRole('button', { name: COPY['wallet.close'] })).toBeFocused();
+    await menu.getByRole('button', { name: COPY['wallet.close'] }).dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+    await expect(menu).toBeVisible();
     await page.keyboard.press('Tab'); await expect(copy).toBeFocused(); await page.keyboard.press('Enter');
     if (ethereumOnly) {
       await expect(status).toHaveText(COPY['wallet.linkCopyFailed']); await expect(field).toHaveValue(page.url());

@@ -746,3 +746,15 @@ test('cancelling a real swap review returns to Review and preserves the entered 
   expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(review);
   expect((pay as HTMLInputElement).value).toBe('10');
 });
+
+test('composition Escape preserves custom Swap protection and the open settings panel', async () => {
+  const user = userEvent.setup(); const m = mount(); await settle(m.timers);
+  const trigger = screen.getByRole('button', { name: COPY['swap.settings'] }); await user.click(trigger);
+  const panel = screen.getByRole('group', { name: COPY['swap.settingsTitle'] });
+  await user.click(within(panel).getByRole('radio', { name: COPY['swap.protection.custom'] }));
+  const field = within(panel).getByLabelText(COPY['swap.protection.customLabel']); await user.type(field, '1.2');
+  fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+  expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBe(panel); expect(document.activeElement).toBe(field);
+  expect((field as HTMLInputElement).value).toBe('1.2');
+  await user.keyboard('{Escape}'); expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBeNull(); expect(document.activeElement).toBe(trigger);
+});

@@ -30,6 +30,7 @@ export function useModalDialog(box: RefObject<HTMLElement>, first: RefObject<HTM
   }, [box, first]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.isComposing) return;
       if (e.key === 'Escape') { onClose(); return; }
       if (e.key !== 'Tab' || !box.current) return;
       // Tab stops only: [tabindex="-1"] (the heading that takes initial focus) is not one.

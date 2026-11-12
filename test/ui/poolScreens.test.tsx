@@ -345,3 +345,13 @@ describe('Pool settings keyboard dismissal', () => {
     expect(screen.queryByRole('group', { name: t('swap.settingsTitle') })).toBeNull();
   });
 });
+
+test('composition Escape keeps Pool protection settings open', async () => {
+  const { user } = await start(); const trigger = screen.getByRole('button', { name: t('swap.settings') }); await user.click(trigger);
+  const panel = screen.getByRole('group', { name: t('swap.settingsTitle') });
+  await user.click(within(panel).getByRole('radio', { name: t('swap.protection.custom') }));
+  const field = within(panel).getByLabelText(t('swap.protection.customLabel')); await user.type(field, '1.2');
+  fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+  expect(screen.queryByRole('group', { name: t('swap.settingsTitle') })).toBe(panel); expect(document.activeElement).toBe(field);
+  await user.keyboard('{Escape}'); expect(screen.queryByRole('group', { name: t('swap.settingsTitle') })).toBeNull(); expect(document.activeElement).toBe(trigger);
+});

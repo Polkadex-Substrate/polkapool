@@ -12,7 +12,9 @@ for (const value of ['1.2', '9']) {
     const custom = panel.getByRole('radio', { name: COPY['swap.protection.custom'], exact: true });
     const field = panel.getByRole('textbox', { name: COPY['swap.protection.customLabel'] });
     await gear.focus(); await page.keyboard.press('Enter');
-    await custom.check(); await field.fill(value); await expect(field).toBeFocused();
+    await custom.check(); await field.fill(value);
+    await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+    await expect(panel).toBeVisible(); await expect(field).toBeFocused(); await expect(field).toHaveValue(value);
     await panel.getByRole('checkbox').focus(); await page.keyboard.press('Tab');
     await expect(panel).toHaveCount(0); await expect(gear).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('textbox', { name: /You pay/ })).toBeFocused();

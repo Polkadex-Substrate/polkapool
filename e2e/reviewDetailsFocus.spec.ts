@@ -14,6 +14,10 @@ test('swap review retains keyboard wrapping while Details opens and closes', asy
   const close = dialog.getByRole('button', { name: COPY['wallet.close'], exact: true });
   const summary = dialog.locator('summary');
   await expect(heading).toBeFocused(); await expect(confirm).toBeEnabled();
+  for (const key of ['Escape', 'Tab']) {
+    await heading.dispatchEvent('keydown', { key, isComposing: true });
+    await expect(dialog).toBeVisible(); await expect(heading).toBeFocused();
+  }
   await page.keyboard.press('Shift+Tab'); await expect(confirm).toBeFocused();
   await page.keyboard.press('Tab'); await expect(close).toBeFocused();
   await summary.focus(); await page.keyboard.press('Enter'); await expect(dialog.locator('details')).toHaveAttribute('open', '');

@@ -161,7 +161,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     // the account list (the connected account, else the first) when there is one.
     if (!focusListbox(panel.current!)) panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
+      if (!e.isComposing && e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
     };
     const onOutside = (e: Event): void => {
       if (wrap.current && e.target instanceof Node && !wrap.current.contains(e.target)) setOpen(false);
