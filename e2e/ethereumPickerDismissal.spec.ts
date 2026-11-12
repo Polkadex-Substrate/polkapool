@@ -36,6 +36,18 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
     await expect(picker).toHaveCount(0); await expect(trigger).toBeFocused(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   }
   await page.keyboard.press('Enter'); await expect(picker.getByRole('option', { name: 'Alpha' })).toBeFocused();
+  for (const departure of ['forward', 'backward', 'pointer']) {
+    if (departure === 'forward') {
+      await picker.getByRole('button', { name: COPY['wallet.close'] }).focus(); await page.keyboard.press('Tab');
+    } else if (departure === 'backward') {
+      await page.keyboard.press('Shift+Tab'); await expect(trigger).toBeFocused(); await expect(picker).toBeVisible();
+      await page.keyboard.press('Shift+Tab');
+    } else await page.getByPlaceholder('0.00', { exact: true }).click();
+    await expect(picker).toHaveCount(0); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    await expect(trigger).not.toBeFocused();
+    await trigger.click(); await expect(picker.getByRole('option', { name: 'Alpha' })).toBeFocused();
+  }
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { pickerRequests: number }).pickerRequests)).toBe(0);

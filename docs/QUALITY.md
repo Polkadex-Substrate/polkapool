@@ -201,6 +201,10 @@ M39 adds a browser scenario for cancelled discovery, repeated clicks and a
 fresh attempt with a deliberately declining fake wallet. Three failing
 regressions drove timer ownership and cleanup. See [M39 validation](TESTING-M39.md).
 
+M40 extends the mobile Ethereum chooser browser case with forward/backward
+Tab departure and outside pointer dismissal. Three failing screen tests drive
+focus preservation and reopening without providers. See [M40 validation](TESTING-M40.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
