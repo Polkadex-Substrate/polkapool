@@ -1822,3 +1822,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     incoming/outgoing transfer and token-approval filters, excluding approvals
     from both transfer-specific views. Keep Network moves as the combined
     view and exports complete. See `docs/TESTING-M54.md`.
+
+178. **Activity status filters preserve outcome uncertainty (M55).** Keep
+    in-block and unconfirmed local records, and unknown/source/delivery moves,
+    pending. Completed means finalized locally or delivered/approved for
+    bridge records; rejected/failed/invalid/dropped are stopped. Combine with
+    type/search and keep complete exports. See `docs/TESTING-M55.md`.

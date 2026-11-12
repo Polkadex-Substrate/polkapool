@@ -90,3 +90,20 @@ test.each(['moveIn', 'moveOut', 'approval'] as const)('%s selects only its bridg
   expect(filterLocalActivity([local], TESTNET, kind, '')).toEqual([]);
   expect(filterMoves(records, TESTNET, 'move', '')).toEqual(records);
 });
+
+test.each(['pending', 'completed', 'stopped'] as const)('local status %s treats inclusion and uncertain outcomes as pending', (status) => {
+  const states = ['built', 'signing', 'broadcast', 'inBlock', 'unconfirmed', 'finalized', 'rejected', 'failed', 'invalid', 'dropped'] as const;
+  const records = states.map((state) => ({ ...local, id: state, state }));
+  const wanted = status === 'pending' ? states.slice(0, 5) : status === 'completed' ? ['finalized'] : states.slice(6);
+  expect(filterLocalActivity(records, TESTNET, 'all', '', status).map((r) => r.id)).toEqual(wanted);
+  expect(filterLocalActivity(records, TESTNET, 'move', '', status)).toEqual([]);
+  expect(filterLocalActivity(records, TESTNET, 'all', 'no-match', status)).toEqual([]);
+});
+test.each(['pending', 'completed', 'stopped'] as const)('bridge status %s keeps unknown outcomes pending and approvals distinct', (status) => {
+  const states = ['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed'] as const;
+  const records = states.map((state) => savedMove({ id: state, state, approval: state === 'approved' }));
+  const wanted = status === 'pending' ? states.slice(0, 3) : status === 'completed' ? states.slice(3, 5) : ['failed'];
+  expect(filterMoves(records, TESTNET, 'all', '', status).map((r) => r.id)).toEqual(wanted);
+  expect(filterMoves(records, TESTNET, 'swap', '', status)).toEqual([]);
+  expect(filterMoves(records, TESTNET, 'all', 'no-match', status)).toEqual([]);
+});

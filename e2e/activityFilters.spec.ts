@@ -1,33 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { activityFilterFixture, ACTIVITY_FILTER_HASH, BRIDGE_STATUS_COUNTS } from './support/activityFilterFixture.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import { activityKey } from '../src/core/activity/activity.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 
-const HASH = `0x${'ab'.repeat(32)}`;
+const HASH = ACTIVITY_FILTER_HASH;
 async function seed(page: Page, account: string, pools = false, bridgeActions = false) {
-  const recipient = `0x${'11'.repeat(20)}`;
-  const move = { id: 'filtermove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
-    sender: account, recipient, amount: '1000000', received: '1000000',
-    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
-    created: 1000, firstBlock: 0, hash: HASH, commitment: null, callHex: '0x4800', evmTx: null, approval: false, state: 'source', timeoutSeconds: 3600 };
-  const local = { v: 1, id: 'abcd1234', network: NET.id, account, kind: 'swap', createdMs: 1000, updatedMs: 1000,
-    state: 'failed', legs: [{ chain: 'polkadex', kind: 'swap', state: 'failed' }],
-    amounts: { in: '1000000000000', outMin: '1000000' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'test', supportCode: '0xabcd1234' };
-  const records = [local, ...(pools ? ['poolAdd', 'poolRemove'].map((kind, i) => ({ ...local,
-    id: i === 0 ? 'dddd1111' : 'eeee2222', kind, pair: undefined,
-    legs: [{ chain: 'polkadex', kind, state: 'failed' }],
-    amounts: { pdex: '1000000000000', usdt: '1000000', pdexMin: '1', usdtMin: '1', shares: '10' },
-    supportCode: i === 0 ? '0xdddd1111' : '0xeeee2222',
-  })) : [])];
-  const incoming = { ...move, id: 'incoming', sender: recipient, recipient: account, hash: `0x${'cd'.repeat(32)}`,
-    form: { ...move.form, direction: 'in', recipient: account }, state: 'delivered',
-    evmTx: { from: recipient, to: recipient, data: move.callHex, value: '0x0' } };
-  const approval = { ...incoming, id: 'approval', hash: `0x${'ef'.repeat(32)}`, approval: true, state: 'approved', timeoutSeconds: null };
-  const moves = bridgeActions ? [move, incoming, approval] : [move];
+  const { move, records, moves } = activityFilterFixture(account, pools, bridgeActions);
   await page.addInitScript(({ moveKey, localKey, moves, records }) => {
     if (!localStorage.getItem(moveKey)) localStorage.setItem(moveKey, JSON.stringify(moves));
     if (!localStorage.getItem(localKey)) localStorage.setItem(localKey, JSON.stringify(records));
@@ -67,12 +50,14 @@ test('Activity filters at 320 px are keyboard reachable, keep complete backups a
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(2);
-  await type.focus(); await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: COPY['activity.clearFilters'] })).toBeFocused();
+  await type.focus(); await page.keyboard.press('Tab'); await expect(page.getByRole('combobox', { name: COPY['activity.status'] })).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: COPY['activity.clearFilters'] })).toBeFocused();
   await page.keyboard.press('Enter'); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
   await expect(count).toHaveText(t('activity.resultCount', { n: '3' }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
-  await type.selectOption('pool'); await search.fill('something'); await page.reload();
+  await type.selectOption('pool'); await search.fill('something'); await page.getByRole('combobox', { name: COPY['activity.status'] }).selectOption('stopped'); await page.reload();
+  await expect(page.getByRole('combobox', { name: COPY['activity.status'] })).toHaveValue('all');
   await expect(count).toHaveText(t('activity.resultCount', { n: '3' })); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
@@ -138,14 +123,24 @@ test('bridge action filters at 320 px distinguish approvals and retain all recor
   const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
   const count = page.getByRole('status', { name: COPY['activity.results'] });
   await expect(count).toHaveText(t('activity.resultCount', { n: '4' }));
+  const status = page.getByRole('combobox', { name: COPY['activity.status'] });
+  for (const [value, n] of BRIDGE_STATUS_COUNTS) {
+    await status.selectOption(value); await expect(count).toHaveText(t('activity.resultCount', { n }));
+  }
+  await status.selectOption('all');
+
   for (const [kind, id] of [['moveIn', 'incoming'], ['moveOut', 'filtermove'], ['approval', 'approval']] as const) {
     await type.selectOption(kind); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
     await search.fill(`${NET.bridge!.chainName} ${id}`); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
     await search.fill('');
   }
+  await status.selectOption('completed');
+  await expect(count).toHaveText(t('activity.resultCount', { n: '0' }));
+  await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toBeVisible();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(3);
+  await status.selectOption('all');
   await type.selectOption('move'); await expect(count).toHaveText(t('activity.resultCount', { n: '3' }));
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

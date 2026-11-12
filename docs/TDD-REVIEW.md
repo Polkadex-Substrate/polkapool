@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M55 Activity status filter](TESTING-M55.md)
+adds pending/uncertain, completed and stopped views. Seven acceptance tests
+failed first; included and uncertain transactions never count as completed.
+
+
 Follow-up, 2026-11-12: [M54 bridge activity filters](TESTING-M54.md)
 separates incoming transfers, outgoing transfers and token approvals. Seven
 acceptance checks failed first; the combined view and complete exports remain.

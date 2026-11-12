@@ -11,6 +11,7 @@ import { t } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 import { ALICE, BOB, ETH, COMMITMENT } from '../helpers/moveSetup.ts';
+import { EvmBridge } from '../../src/bridge/evm.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -189,4 +190,32 @@ test.each([['moveIn', 'Incoming transfers', 'incoming'], ['moveOut', 'Outgoing t
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(count()).toBe('Items shown: 6'); setType('move'); expect(count()).toBe('Items shown: 3');
   expect(m.services().move!.getSnapshot().history).toEqual(before);
+});
+
+test('status combines with type and search, and Clear filters restores all statuses', async () => {
+  await open(); const user = userEvent.setup();
+  const status = screen.getByRole('combobox', { name: 'Activity status' }) as HTMLSelectElement;
+  expect([...status.options].map((o) => o.text)).toEqual(['All statuses', 'Pending or uncertain', 'Completed', 'Stopped']);
+  await user.selectOptions(status, 'pending'); expect(count()).toBe('Items shown: 2');
+  setType('swap'); expect(count()).toBe('Items shown: 0');
+  await user.selectOptions(status, 'stopped'); expect(count()).toBe('Items shown: 1');
+  setSearch('no-match'); expect(count()).toBe('Items shown: 0');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(status.value).toBe('all'); expect(type().value).toBe('all'); expect(search().value).toBe('');
+  expect(count()).toBe('Items shown: 5');
+  await user.selectOptions(status, 'completed'); expect(count()).toBe('Items shown: 0');
+  expect(noMatches()).toBeTruthy(); expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
+});
+
+// Characterization: the filter follows the existing controller's verified updates.
+test('a delivered move leaves the pending filter without resetting its controls', async () => {
+  const m = await open(); const status = screen.getByRole('combobox', { name: 'Activity status' }) as HTMLSelectElement;
+  fireEvent.change(status, { target: { value: 'pending' } }); setType('move'); setSearch(usdt.hash!);
+  expect(count()).toBe('Items shown: 1');
+  vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
+  vi.spyOn(EvmBridge.prototype, 'delivered').mockResolvedValue(true);
+  await act(async () => { await m.services().move!.poll(usdt.id); });
+  expect(count()).toBe('Items shown: 0'); expect(status.value).toBe('pending'); expect(search().value).toBe(usdt.hash);
+  fireEvent.change(status, { target: { value: 'completed' } }); expect(count()).toBe('Items shown: 1');
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
