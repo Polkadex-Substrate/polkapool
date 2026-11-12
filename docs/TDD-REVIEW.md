@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M37 Pool settings dismissal](TESTING-M37.md) extends
+non-modal keyboard dismissal to Pool settings while retaining protection,
+validation and form input. Five failing regressions drove the change; the
+19-case Pool screen suite passes. Browser and full validation are documented.
+
 Follow-up, 2026-11-11: [M36 review focus return](TESTING-M36.md) restores the
 review opener on cancellation without overriding another focused control. Four
 regressions failed before implementation. Later characterizations cover missing

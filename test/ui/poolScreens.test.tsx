@@ -308,3 +308,40 @@ describe('Pool screen', () => {
     expect(m.f.sent).toHaveLength(0);
   });
 });
+
+describe('Pool settings keyboard dismissal', () => {
+  test.each([
+    ['add', '1.2'], ['add', '9'], ['remove', '1.2'], ['remove', '9'],
+  ] as const)('%s retains form input and custom protection %s after Tab dismissal', async (tab, value) => {
+    const { user, m } = await start({ held: LP_SUPPLY / 10n });
+    if (tab === 'add') await user.type(screen.getByLabelText(/You add PDEX/), '10');
+    else {
+      await user.click(screen.getByRole('radio', { name: t('pool.tab.remove') }));
+      await user.click(screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }));
+    }
+    const gear = screen.getByRole('button', { name: t('swap.settings') }); await user.click(gear);
+    const panel = screen.getByRole('group', { name: t('swap.settingsTitle') });
+    await user.click(within(panel).getByRole('radio', { name: t('swap.protection.custom') }));
+    const custom = within(panel).getByLabelText(t('swap.protection.customLabel'));
+    await user.clear(custom); await user.type(custom, value); expect(document.activeElement).toBe(custom);
+    await user.tab(); expect(document.activeElement).not.toBe(document.body); expect(panel.contains(document.activeElement)).toBe(false);
+    expect(screen.queryByRole('group', { name: t('swap.settingsTitle') })).toBeNull();
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    await user.click(gear); const reopened = within(screen.getByRole('group', { name: t('swap.settingsTitle') }));
+    expect((reopened.getByLabelText(t('swap.protection.customLabel')) as HTMLInputElement).value).toBe(value);
+    expect(reopened.queryByText(t('protection.invalid')) !== null).toBe(value === '9');
+    await user.keyboard('{Escape}'); expect(document.activeElement).toBe(gear);
+    if (tab === 'add') expect((screen.getByLabelText(/You add PDEX/) as HTMLInputElement).value).toBe('10');
+    else expect((screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }) as HTMLInputElement).checked).toBe(true);
+    expect(m.f.sent).toHaveLength(0);
+  });
+
+  test('backward exit dismisses settings without pulling focus back to the trigger', async () => {
+    const { user } = await start(); const gear = screen.getByRole('button', { name: t('swap.settings') }); await user.click(gear);
+    const panel = screen.getByRole('group', { name: t('swap.settingsTitle') });
+    act(() => { within(panel).getByRole('button', { name: t('wallet.close') }).focus(); });
+    await user.tab({ shift: true }); expect(document.activeElement).toBe(gear);
+    await user.tab({ shift: true }); expect(document.activeElement).not.toBe(gear); expect(document.activeElement).not.toBe(document.body);
+    expect(screen.queryByRole('group', { name: t('swap.settingsTitle') })).toBeNull();
+  });
+});

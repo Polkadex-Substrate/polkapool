@@ -1722,3 +1722,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     connected, enabled opener only if focus remains in the old dialog or has
     fallen to the body. Preserve another screen or control’s focus. Removed
     and disabled openers are skipped. See `docs/TESTING-M36.md`.
+
+160. **Pool settings shares Swap’s non-modal dismissal behavior (M37).** Focus
+    leaving the panel and trigger closes settings without redirecting focus.
+    Reopening retains protection, validation and deposit/withdrawal input.
+    The trigger stays inside the focus boundary to avoid click-reopen races.
+    See `docs/TESTING-M37.md` for test-first evidence and validation.

@@ -189,6 +189,10 @@ return and keyboard reopening without signatures. Four failing tests drove
 the shared lifecycle change. See [M36 validation](TESTING-M36.md) for coverage,
 focus-ownership characterizations and browser limits.
 
+M37 adds deposit and withdrawal Pool settings browser scenarios at 320 px,
+covering keyboard dismissal, retained values, validation and axe. Five failing
+screen regressions drove the change. See [M37 validation](TESTING-M37.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
