@@ -1833,3 +1833,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     defaults and offer stable oldest-first ordering within each existing
     section, after filtering. Sort copies, leave storage/backups untouched,
     and restore defaults on Clear filters. See `docs/TESTING-M56.md`.
+
+180. **Wallet typeahead narrows focus without selecting (M57).** Match typed
+    name prefixes within 700 ms; repeated initials cycle and unmatched prefixes
+    fall back to the latest initial. Navigation and leaving the list reset the
+    prefix. Enter/Space remain explicit activation. See `docs/TESTING-M57.md`.

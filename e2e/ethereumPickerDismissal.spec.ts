@@ -13,7 +13,7 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
   await page.setViewportSize({ width: 320, height: 700 });
   await page.addInitScript(() => {
     const state = window as unknown as { pickerRequests: number }; state.pickerRequests = 0;
-    const wallets = ['Alpha', 'Beta'].map((name) => ({
+    const wallets = ['Alpha', 'Beta', 'Bravo'].map((name) => ({
       info: { uuid: name, name, rdns: `app.${name.toLowerCase()}`, icon: '' },
       provider: { request: async () => { state.pickerRequests++; throw new Error('Wallet must not be requested'); } },
     }));
@@ -41,6 +41,10 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
       await expect(picker.getByRole('option', { name: 'Beta' })).toHaveAttribute('tabindex', '0');
       await expect(picker.getByRole('option', { name: 'Alpha' })).toHaveAttribute('tabindex', '-1');
     }
+    await page.keyboard.press('Home');
+    await page.keyboard.type('br'); await expect(picker.getByRole('option', { name: 'Bravo' })).toBeFocused();
+    await expect(picker.getByRole('option', { name: 'Bravo' })).toHaveAttribute('aria-selected', 'false');
+    await page.keyboard.press('Home');
     await page.keyboard.press('a'); await expect(picker.getByRole('option', { name: 'Alpha' })).toBeFocused();
     await page.keyboard.press('b'); await expect(picker.getByRole('option', { name: 'Beta' })).toBeFocused();
     await page.keyboard.press('Control+Home'); await expect(picker.getByRole('option', { name: 'Beta' })).toBeFocused();
