@@ -42,7 +42,14 @@ export function Listbox({ label, className, children }: { label: string; classNa
     else if (e.key === 'ArrowUp') next = (at - 1 + all.length) % all.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = all.length - 1;
-    else return;
+    else {
+      // Initial-letter navigation moves focus only; Enter/Space still select.
+      if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing || !/^[\p{L}\p{N}]$/u.test(e.key)) return;
+      const ordered = [...all.slice(at + 1), ...all.slice(0, at + 1)];
+      const target = ordered.find((option) => option.textContent!.trim().toLowerCase().startsWith(e.key.toLowerCase()));
+      if (target) { e.preventDefault(); target.focus(); }
+      return;
+    }
     e.preventDefault();
     all[next]!.focus();
   };

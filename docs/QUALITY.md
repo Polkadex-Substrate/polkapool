@@ -213,6 +213,10 @@ M42 extends the Ethereum chooser browser scenario with a late announcement
 while another option is focused. Two failing regressions verify preserved Tab
 position without account selection. See [M42 validation](TESTING-M42.md).
 
+M43 extends the mobile Ethereum chooser with initial-letter navigation while
+retaining zero provider requests. Four failing acceptance cases and five
+compatibility cases cover the shared list. See [M43 validation](TESTING-M43.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

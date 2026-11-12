@@ -41,6 +41,8 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
       await expect(picker.getByRole('option', { name: 'Beta' })).toHaveAttribute('tabindex', '0');
       await expect(picker.getByRole('option', { name: 'Alpha' })).toHaveAttribute('tabindex', '-1');
     }
+    await page.keyboard.press('a'); await expect(picker.getByRole('option', { name: 'Alpha' })).toBeFocused();
+    await page.keyboard.press('b'); await expect(picker.getByRole('option', { name: 'Beta' })).toBeFocused();
     if (action === 'Escape') await page.keyboard.press('Escape');
     else { await page.keyboard.press('Tab'); await expect(picker.getByRole('button', { name: COPY['wallet.close'] })).toBeFocused(); await page.keyboard.press('Enter'); }
     await expect(picker).toHaveCount(0); await expect(trigger).toBeFocused(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
