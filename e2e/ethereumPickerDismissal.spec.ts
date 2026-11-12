@@ -31,6 +31,16 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
     expect(await trigger.getAttribute('aria-controls')).toBe(await picker.getAttribute('id'));
     await expect(picker.getByRole('option', { name: 'Alpha' })).toBeFocused();
     await page.keyboard.press('ArrowDown'); await expect(picker.getByRole('option', { name: 'Beta' })).toBeFocused();
+    if (action === 'Escape') {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: {
+        info: { uuid: 'Gamma', name: 'Gamma', rdns: 'app.gamma', icon: '' },
+        provider: { request: async () => { (window as unknown as { pickerRequests: number }).pickerRequests++; throw new Error('Must not request'); } },
+      } })));
+      await expect(picker.getByRole('option', { name: 'Gamma' })).toBeVisible();
+      await expect(picker.getByRole('option', { name: 'Beta' })).toBeFocused();
+      await expect(picker.getByRole('option', { name: 'Beta' })).toHaveAttribute('tabindex', '0');
+      await expect(picker.getByRole('option', { name: 'Alpha' })).toHaveAttribute('tabindex', '-1');
+    }
     if (action === 'Escape') await page.keyboard.press('Escape');
     else { await page.keyboard.press('Tab'); await expect(picker.getByRole('button', { name: COPY['wallet.close'] })).toBeFocused(); await page.keyboard.press('Enter'); }
     await expect(picker).toHaveCount(0); await expect(trigger).toBeFocused(); await expect(trigger).toHaveAttribute('aria-expanded', 'false');

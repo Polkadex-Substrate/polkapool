@@ -209,6 +209,10 @@ M41 extends both Activity detail browser scenarios with delayed clipboard
 rejection while search retains focus. Five failing tests cover the shared copy
 controls and intentional retries. See [M41 validation](TESTING-M41.md).
 
+M42 extends the Ethereum chooser browser scenario with a late announcement
+while another option is focused. Two failing regressions verify preserved Tab
+position without account selection. See [M42 validation](TESTING-M42.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

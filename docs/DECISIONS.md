@@ -1753,3 +1753,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     the fallback only if that element still owns focus. Otherwise expose the
     fallback and instructions without moving focus. A retry records a fresh
     focus owner. See `docs/TESTING-M41.md` for TDD evidence and validation.
+
+165. **Wallet-list updates preserve the focused option as the Tab stop (M42).**
+    While focus is in the list, it takes precedence over selected/first-option
+    fallback for keyboard entry. Selection itself does not change. With focus
+    outside, retain the selected/first entry point without stealing focus.
+    See `docs/TESTING-M42.md` for TDD evidence and validation.

@@ -254,3 +254,17 @@ test.each(['forward', 'backward', 'pointer'] as const)('%s departure dismisses E
   await user.click(trigger); const reopened = await screen.findByRole('group', { name: t('move.chooseEthereum') });
   expect(document.activeElement).toBe(within(reopened).getByRole('option', { name: 'Alpha' }));
 });
+
+test('a later Ethereum wallet announcement preserves the navigated choice without requesting accounts', async () => {
+  const a = evmProvider(ETH), b = evmProvider(ETH2), c = evmProvider(ETH);
+  const m = mount({ announce: [{ uuid: 'a', name: 'Alpha', rdns: 'app.alpha', provider: a }, { uuid: 'b', name: 'Beta', rdns: 'app.beta', provider: b }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const picker = await screen.findByRole('group', { name: t('move.chooseEthereum') }); await user.keyboard('{ArrowDown}');
+  const beta = within(picker).getByRole('option', { name: 'Beta' }); expect(document.activeElement).toBe(beta);
+  act(() => { m.listeners.forEach((fn) => fn({ detail: { info: { uuid: 'c', name: 'Gamma', rdns: 'app.gamma', icon: '' }, provider: c } })); });
+  expect(within(picker).getByRole('option', { name: 'Gamma' })).toBeTruthy();
+  expect(document.activeElement).toBe(beta); expect(beta.tabIndex).toBe(0);
+  expect(within(picker).getAllByRole('option').filter((option) => option.tabIndex === 0)).toEqual([beta]);
+  expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled(); expect(c.request).not.toHaveBeenCalled();
+});
