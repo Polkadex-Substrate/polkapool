@@ -18,7 +18,7 @@ import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
 import { recheckActivity } from './recheck.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
-import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter } from './filter.ts';
+import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter, type ActivityOrder } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
@@ -246,7 +246,8 @@ function AccountHistory({ svc, list, moves, complete, showEmpty }: {
 }) {
   const [kind, setKind] = useState<ActivityFilter>('all'), [query, setQuery] = useState('');
   const [status, setStatus] = useState<ActivityStatusFilter>('all');
-  const visibleLocal = filterLocalActivity(list, svc.net, kind, query, status), visibleMoves = filterMoves(moves, svc.net, kind, query, status);
+  const [order, setOrder] = useState<ActivityOrder>('newest');
+  const visibleLocal = filterLocalActivity(list, svc.net, kind, query, status, order), visibleMoves = filterMoves(moves, svc.net, kind, query, status, order);
   const hasHistory = list.length + moves.length > 0, count = visibleLocal.length + visibleMoves.length;
   return <>
     {hasHistory && <>
@@ -258,7 +259,10 @@ function AccountHistory({ svc, list, moves, complete, showEmpty }: {
         <label><span className="small">{t('activity.status')}</span><select className="input" value={status} onChange={(e) => setStatus(e.currentTarget.value as ActivityStatusFilter)}>
           {(['all', 'pending', 'completed', 'stopped'] as const).map((value) => <option key={value} value={value}>{t(`activity.status.${value}`)}</option>)}
         </select></label>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); setStatus('all'); }}>{t('activity.clearFilters')}</button>
+        <label><span className="small">{t('activity.order')}</span><select className="input" value={order} onChange={(e) => setOrder(e.currentTarget.value as ActivityOrder)}>
+          {(['newest', 'oldest'] as const).map((value) => <option key={value} value={value}>{t(`activity.order.${value}`)}</option>)}
+        </select></label>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); setStatus('all'); setOrder('newest'); }}>{t('activity.clearFilters')}</button>
       </div>
       <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(count) })}</p>
     </>}

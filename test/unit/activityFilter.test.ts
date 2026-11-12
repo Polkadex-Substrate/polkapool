@@ -107,3 +107,20 @@ test.each(['pending', 'completed', 'stopped'] as const)('bridge status %s keeps 
   expect(filterMoves(records, TESTNET, 'swap', '', status)).toEqual([]);
   expect(filterMoves(records, TESTNET, 'all', 'no-match', status)).toEqual([]);
 });
+
+test('oldest-first local results preserve equal-time order and do not mutate history', () => {
+  const newest = { ...local, id: 'newest', createdMs: 30 }, first = { ...local, id: 'first', createdMs: 10 }, second = { ...local, id: 'second', createdMs: 10 };
+  const records = Object.freeze([newest, first, second]);
+  expect(filterLocalActivity(records, TESTNET, 'swap', '', 'all', 'oldest').map((r) => r.id)).toEqual(['first', 'second', 'newest']);
+  expect(filterLocalActivity(records, TESTNET, 'swap', '', 'all', 'newest')).toEqual([newest, first, second]);
+  expect(records).toEqual([newest, first, second]);
+  expect(filterLocalActivity(records, TESTNET, 'swap', 'newest', 'all', 'oldest')).toEqual([newest]);
+});
+test('oldest-first moves sort matching results without changing history or equal-time order', () => {
+  const newest = savedMove({ id: 'newest', created: 30 }), first = savedMove({ id: 'first', created: 10 }), second = savedMove({ id: 'second', created: 10 });
+  const records = Object.freeze([newest, first, second]);
+  expect(filterMoves(records, TESTNET, 'move', '', 'pending', 'oldest').map((r) => r.id)).toEqual(['first', 'second', 'newest']);
+  expect(filterMoves(records, TESTNET, 'move', '', 'all', 'newest')).toEqual([newest, first, second]);
+  expect(records).toEqual([newest, first, second]);
+  expect(filterMoves(records, TESTNET, 'move', 'newest', 'all', 'oldest')).toEqual([newest]);
+});
