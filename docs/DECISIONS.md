@@ -1797,3 +1797,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     recovery field by network and transfer ID, and discard its state when
     the form disappears. Updates to the same unresolved transfer retain its
     draft and focus. See `docs/TESTING-M49.md`.
+
+173. **Saved-swap recovery drafts follow checkpoint identity (M50).** Key the
+    field by network, checkpoint account and checkpoint ID; discard the draft
+    when recovery disappears. Preserve same-checkpoint edits and existing
+    account/busy restrictions. See `docs/TESTING-M50.md`.
