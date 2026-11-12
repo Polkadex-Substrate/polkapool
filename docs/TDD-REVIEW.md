@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M46 unavailable review controls](TESTING-M46.md)
+excludes hidden, inert, disabled and negative-tabindex controls from review
+wrapping. Five retained regressions failed before the minimal fix.
+
+
 Follow-up, 2026-11-11: [M45 composition-safe dismissal](TESTING-M45.md) guards
 settings, wallet menus and review keyboard handlers during input-method
 composition. Six regressions failed before implementation; all 105 focused
