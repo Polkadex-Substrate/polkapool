@@ -63,7 +63,11 @@ function RecoverReference({ c, id }: { c: MoveController; id: string }) {
 export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   if (!r) return null;
-  const sourceUrl = r.hash && r.form.direction === 'in' && svc.net.bridge ? explorerTxUrl({ explorerUrl: svc.net.bridge.explorerUrl }, r.hash) : null;
+  const sourceUrl = r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash)
+    ? r.form.direction === 'in'
+      ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
+      : svc.net.explorer.extrinsicUrl?.replace('{hash}', r.hash)
+    : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   const Heading = inHistory ? 'h3' : 'h2';
@@ -88,7 +92,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       <div><dt>{t('move.reference')}</dt><dd>{r.hash ? <ReferenceCopy identity={identity} value={r.hash} label={t('move.reference')} /> : t('value.unknown')}</dd></div>
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
-    {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('move.viewSource')}</a>}
+    {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
     {r.state === 'unknown' && !r.hash && <RecoverReference key={identity} c={c} id={r.id} />}
     <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
   </div>;

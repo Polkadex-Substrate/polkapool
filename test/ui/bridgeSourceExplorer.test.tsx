@@ -1,0 +1,46 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
+import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
+import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { ALICE, ETH, hash } from '../helpers/moveSetup.ts';
+import { savedMove } from '../helpers/savedMove.ts';
+
+afterEach(cleanup);
+const HASH = `0x${'aB'.repeat(32)}`;
+function setup(net: Readonly<PolkadexNetworkConfig>, record: MoveRecord) {
+  const snapshot = { record } as MoveSnapshot;
+  const poll = vi.fn(), recoverHash = vi.fn();
+  const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, poll, recoverHash } as unknown as MoveController;
+  const svc = { net, hash, factories: { now: () => 1000 } } as AppServicesValue;
+  render(<MemoryRouter><MoveProgress svc={svc} c={c} /></MemoryRouter>);
+  return { poll, recoverHash };
+}
+const incoming = () => savedMove({ hash: HASH, sender: ETH, recipient: ALICE, form: { direction: 'in', asset: 'USDT', text: '1', recipient: ALICE } });
+const configured = { ...TESTNET, explorer: { ...TESTNET.explorer, extrinsicUrl: 'https://explorer.example/transactions/{hash}?network=testnet' } };
+
+test.each(['Sepolia Etherscan', 'Custom Explorer'])('incoming source link names the configured %s', (name) => {
+  setup({ ...TESTNET, bridge: { ...TESTNET.bridge!, explorerName: name } }, incoming());
+  const link = screen.getByRole('link', { name: `View on ${name}` });
+  expect(link.getAttribute('href')).toBe(`${TESTNET.bridge!.explorerUrl}/tx/${HASH}`);
+  expect(link.getAttribute('target')).toBe('_blank'); expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+});
+test('outbound source link uses the configured Polkadex transaction template', () => {
+  const p = setup(configured, savedMove({ hash: HASH }));
+  const link = screen.getByRole('link', { name: 'View network record' });
+  expect(link.getAttribute('href')).toBe(`https://explorer.example/transactions/${HASH}?network=testnet`);
+  expect(link.getAttribute('target')).toBe('_blank'); expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(p.poll).not.toHaveBeenCalled(); expect(p.recoverHash).not.toHaveBeenCalled();
+});
+test.each([null, 'not-a-hash', '0x1234'])('a missing or malformed outbound reference %s has no source link', (reference) => {
+  setup(configured, savedMove({ hash: reference })); expect(screen.queryByRole('link', { name: 'View network record' })).toBeNull();
+});
+test('outbound sources stay unlinked when no Polkadex template is configured', () => {
+  setup(TESTNET, savedMove({ hash: HASH })); expect(screen.queryByRole('link', { name: 'View network record' })).toBeNull();
+});
+test('incoming sources stay unlinked when bridge configuration is absent', () => {
+  setup({ ...TESTNET, bridge: null }, incoming()); expect(screen.queryByRole('link')).toBeNull();
+});

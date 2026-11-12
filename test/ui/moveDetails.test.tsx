@@ -152,7 +152,7 @@ test('the progress view of a move has a Copy button for the recipient and its so
   const progress = (await screen.findAllByRole('status')).find((n) => n.className === 'move-progress')!;
   expect(within(progress).getByRole('button', { name: t('move.copyAddress', { address: ALICE }) })).toBeTruthy();
   expect(m.services().move).not.toBeNull();
-  const tx = within(progress).getByRole('link', { name: t('move.viewSource') });
+  const tx = within(progress).getByRole('link', { name: t('move.viewSource', { explorer: MAINNET_LIKE.bridge.explorerName }) });
   expect(tx.getAttribute('href')).toMatch(/^https:\/\/etherscan\.io\/tx\/0x[0-9a-f]{64}$/);
   expect(tx.getAttribute('rel')).toBe('noopener noreferrer');
 });
