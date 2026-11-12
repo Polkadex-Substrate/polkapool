@@ -38,6 +38,7 @@ export function Listbox({ label, className, children }: { label: string; classNa
     // Let the input method and browser own composition and modified shortcuts.
     if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
     const all = options(e.currentTarget);
+    if (all.length === 0) return;
     const at = all.indexOf(document.activeElement as HTMLElement);
     let next: number;
     if (e.key === 'ArrowDown') next = (at + 1) % all.length;
