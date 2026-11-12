@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { ReloadPageButton } from '../../ui/reload.tsx';
 import { ReceivingAddress } from '../../ui/ReceivingAddress.tsx';
@@ -113,6 +113,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     }, 0);
   };
   const pickerBox = useRef<HTMLDivElement>(null);
+  const connectTrigger = useRef<HTMLButtonElement>(null), pickerId = useId();
+  const dismissPicker = () => { setPicking(false); connectTrigger.current?.focus(); };
   useEffect(() => { if (picking) focusListbox(pickerBox.current!); }, [picking]);
   return <>
     <section className="card move-card" aria-labelledby="move-title">
@@ -153,16 +155,18 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         </fieldset>
         <div className="move-wallets">
           <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => menu.setOpen(true)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
-          <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
+          <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={pickerId} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
-        {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox}>
+        {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissPicker(); }
+        }}>
           <p className="small">{t('move.chooseEthereum')}</p>
           <Listbox label={t('move.chooseEthereum')} className="evm-picker">{evmWallets.map((w) => <li key={w.id} role="presentation">
             <button type="button" role="option" aria-selected={false} className="option" onClick={() => connectWith(w)}>
               {w.icon ? <img className="evm-icon" src={w.icon} alt="" /> : <span className="evm-icon" aria-hidden="true" />}<span>{evmName(w)}</span>
             </button></li>)}</Listbox>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPicking(false)}>{t('wallet.close')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={dismissPicker}>{t('wallet.close')}</button>
         </div>}
         {s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>}
         {s.evmWrongChain && <button className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}

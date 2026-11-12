@@ -185,6 +185,10 @@ Pool settings now follows the same keyboard dismissal behavior as Swap,
 preserving protection and form input. [M37 validation](docs/TESTING-M37.md)
 covers deposit and withdrawal settings.
 
+The Ethereum wallet chooser supports Escape and Close with focus return,
+without requesting a wallet. [M38 validation](docs/TESTING-M38.md) covers
+keyboard reopening and accessible chooser state.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and

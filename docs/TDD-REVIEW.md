@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M38 Ethereum chooser dismissal](TESTING-M38.md) adds
+scoped Escape handling, focus return for Close, and accessible expanded state.
+Three regressions failed before implementation. Dismissal tests verify no
+provider requests; the browser fixture provides no executable bridge route.
+
 Follow-up, 2026-11-11: [M37 Pool settings dismissal](TESTING-M37.md) extends
 non-modal keyboard dismissal to Pool settings while retaining protection,
 validation and form input. Five failing regressions drove the change; the

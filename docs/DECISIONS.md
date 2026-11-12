@@ -1728,3 +1728,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     Reopening retains protection, validation and deposit/withdrawal input.
     The trigger stays inside the focus boundary to avoid click-reopen races.
     See `docs/TESTING-M37.md` for test-first evidence and validation.
+
+161. **Ethereum wallet chooser dismissal never selects a provider (M38).**
+    Escape within the chooser and Close restore the connection trigger. The
+    trigger exposes expanded state and the chooser ID. Existing arrow-key
+    selection remains unchanged; dismissal cannot request accounts or signing.
+    See `docs/TESTING-M38.md` for TDD evidence and validation limits.
