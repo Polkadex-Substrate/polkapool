@@ -167,3 +167,35 @@ test('on a computer with no Ethereum wallet, no phone advice is shown', async ()
   expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
   expect(screen.queryByText(t('move.noEvmWalletPhone'))).toBeNull();
 });
+
+test.each(['Escape', 'Close'])('%s dismisses Ethereum wallet choices and restores the connection trigger without provider requests', async (action) => {
+  const a = evmProvider(ETH), b = evmProvider(ETH2);
+  const m = mount({ announce: [
+    { uuid: 'a', name: 'Alpha', rdns: 'app.alpha', provider: a },
+    { uuid: 'b', name: 'Beta', rdns: 'app.beta', provider: b },
+  ] });
+  const user = userEvent.setup(); await openMove(m, user);
+  const trigger = screen.getByRole('button', { name: t('move.connectEthereum') });
+  await user.click(trigger); const picker = await screen.findByRole('group', { name: t('move.chooseEthereum') });
+  await user.keyboard('{ArrowDown}');
+  if (action === 'Escape') await user.keyboard('{Escape}');
+  else await user.click(within(picker).getByRole('button', { name: t('wallet.close') }));
+  expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+  await user.keyboard('{Enter}'); const reopened = await screen.findByRole('group', { name: t('move.chooseEthereum') });
+  expect(document.activeElement).toBe(within(reopened).getByRole('option', { name: 'Alpha' }));
+});
+
+test('the Ethereum connection trigger exposes its expanded chooser relationship', async () => {
+  const m = mount({ announce: [
+    { uuid: 'a', name: 'Alpha', rdns: 'app.alpha', provider: evmProvider(ETH) },
+    { uuid: 'b', name: 'Beta', rdns: 'app.beta', provider: evmProvider(ETH2) },
+  ] });
+  const user = userEvent.setup(); await openMove(m, user);
+  const trigger = screen.getByRole('button', { name: t('move.connectEthereum') });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false'); await user.click(trigger);
+  const picker = await screen.findByRole('group', { name: t('move.chooseEthereum') });
+  expect(trigger.getAttribute('aria-expanded')).toBe('true'); expect(trigger.getAttribute('aria-controls')).toBe(picker.id);
+  await user.keyboard('{Escape}'); expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});

@@ -193,6 +193,10 @@ M37 adds deposit and withdrawal Pool settings browser scenarios at 320 px,
 covering keyboard dismissal, retained values, validation and axe. Five failing
 screen regressions drove the change. See [M37 validation](TESTING-M37.md).
 
+M38 adds a mobile Ethereum wallet chooser scenario with keyboard dismissal,
+reopening, axe and no provider requests or signatures. Three failing tests
+drove the change. See [M38 validation](TESTING-M38.md) for evidence and limits.
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and
