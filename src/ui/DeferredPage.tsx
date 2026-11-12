@@ -25,7 +25,12 @@ export function DeferredPage({ page, net, build }: PageProps & { page: PageName 
       <h1 className="card-title">{name}</h1>
       <p className="issue issue-block" role="alert">{t('page.loadFailed', { page: name })}</p>
       <div className="row">
-        <button type="button" className="btn btn-secondary" onClick={() => setAttempt((n) => n + 1)}>{t('move.retryLoad')}</button>
+        <button type="button" className="btn btn-secondary" onClick={(e) => {
+          // This button disappears during retry. Keep keyboard position in the
+          // persistent main region; a later result must not reclaim focus.
+          if (document.activeElement === e.currentTarget) e.currentTarget.closest<HTMLElement>('main')?.focus();
+          setAttempt((n) => n + 1);
+        }}>{t('move.retryLoad')}</button>
         <ReloadPageButton />
       </div>
     </section>

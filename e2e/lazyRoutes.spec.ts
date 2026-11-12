@@ -53,12 +53,17 @@ test('a missing Help chunk offers recovery; reloading restores its deep link and
   await page.goto('/#/help', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('alert')).toHaveText(t('page.loadFailed', { page: COPY['nav.help'] }));
   await expect(page.getByRole('navigation', { name: COPY['nav.main'] })).toBeVisible();
-  await page.getByRole('button', { name: COPY['move.retryLoad'], exact: true }).click();
+  const retry = page.getByRole('button', { name: COPY['move.retryLoad'], exact: true });
+  await retry.focus(); await page.keyboard.press('Enter');
   // Browsers cache rejected module fetches; a retry must remain recoverable.
   await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('main')).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(retry).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: COPY['move.reloadPage'], exact: true })).toBeFocused();
   await page.evaluate(() => localStorage.setItem('e2e-route-marker', 'saved'));
   available = true;
-  await page.getByRole('button', { name: COPY['move.reloadPage'], exact: true }).click();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'], exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe('#/help');

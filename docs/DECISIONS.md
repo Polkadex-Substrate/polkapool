@@ -1844,3 +1844,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     from app failures. Report selected executable paths and preserve stderr.
     Document worktree ownership rather than forcing duplicate checkouts.
     See `docs/TESTING-M58.md` and `docs/STARTUP.md`.
+
+182. **Page retry preserves keyboard position (M59).** Before removing a
+    focused Try again button, focus the persistent main landmark. Async results
+    never reclaim focus; programmatic retries leave outside focus alone.
+    Preserve existing lazy-page cancellation and service lifetime rules.
+    See `docs/TESTING-M59.md`.
