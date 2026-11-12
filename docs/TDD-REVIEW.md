@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M53 pool activity filters](TESTING-M53.md)
+adds deposit/withdrawal choices alongside all pool changes. Five acceptance
+checks failed first; search, account scoping and complete backups remain covered.
+
+
 Follow-up, 2026-11-11: [M52 Activity network search](TESTING-M52.md)
 adds configured local/remote network names to literal search terms while
 retaining account scoping and complete exports. Six acceptance checks failed first.

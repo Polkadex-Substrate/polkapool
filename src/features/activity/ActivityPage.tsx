@@ -252,7 +252,7 @@ function AccountHistory({ svc, list, moves, complete, showEmpty }: {
       <div role="search" aria-label={t('activity.filterTitle')} className="activity-filters">
         <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => setQuery(e.currentTarget.value)} /></label>
         <label><span className="small">{t('activity.type')}</span><select className="input" value={kind} onChange={(e) => setKind(e.currentTarget.value as ActivityFilter)}>
-          {(['all', 'swap', 'pool', 'move'] as const).map((value) => <option key={value} value={value}>{t(`activity.type.${value}`)}</option>)}
+          {(['all', 'swap', 'pool', 'poolAdd', 'poolRemove', 'move'] as const).map((value) => <option key={value} value={value}>{t(`activity.type.${value}`)}</option>)}
         </select></label>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); }}>{t('activity.clearFilters')}</button>
       </div>

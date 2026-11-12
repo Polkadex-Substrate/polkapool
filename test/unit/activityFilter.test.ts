@@ -67,3 +67,13 @@ test('moves without bridge config still match the local network without inventin
   expect(filterMoves([record], net, 'all', 'Local Test Chain')).toEqual([record]);
   expect(filterMoves([record], net, 'all', 'undefined')).toEqual([]);
 });
+
+test.each(['poolAdd', 'poolRemove'] as const)('%s matches only its pool operation and still combines search terms', (kind) => {
+  const add = { ...local, id: 'deposit', kind: 'poolAdd' as const }, remove = { ...local, id: 'withdrawal', kind: 'poolRemove' as const };
+  const records = Object.freeze([remove, local, add]); const wanted = kind === 'poolAdd' ? add : remove;
+  expect(filterLocalActivity(records, TESTNET, kind, '')).toEqual([wanted]);
+  expect(filterLocalActivity(records, TESTNET, kind, `${TESTNET.label} ${wanted.id}`)).toEqual([wanted]);
+  expect(filterLocalActivity(records, TESTNET, kind, 'no-matches')).toEqual([]);
+  expect(filterMoves([savedMove()], TESTNET, kind, '')).toEqual([]);
+  expect(filterLocalActivity(records, TESTNET, 'pool', '')).toEqual([remove, add]);
+});

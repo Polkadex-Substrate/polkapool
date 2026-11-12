@@ -531,6 +531,8 @@ export const COPY = Object.freeze({
   'activity.type.all': 'All activity',
   'activity.type.swap': 'Swaps',
   'activity.type.pool': 'Pool changes',
+  'activity.type.poolAdd': 'Pool deposits',
+  'activity.type.poolRemove': 'Pool withdrawals',
   'activity.type.move': 'Network moves',
   'activity.clearFilters': 'Clear filters',
   'activity.results': 'Activity results',
