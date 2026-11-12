@@ -52,7 +52,7 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   m.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
-  await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.click(screen.getByRole('button', { name: t('move.recover') }));
+  await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });
 function mount(storage = memoryStorage(), capable = true) {
@@ -291,7 +291,7 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
 });
 
 
-test.each(['id', 'account', 'absent', 'known', 'same'] as const)('swap recovery draft follows checkpoint identity: %s', async (change) => {
+test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap recovery draft follows checkpoint identity: %s', async (change) => {
   const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
     checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
   const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
@@ -303,7 +303,7 @@ test.each(['id', 'account', 'absent', 'known', 'same'] as const)('swap recovery 
   const field = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement;
   field.focus(); fireEvent.change(field, { target: { value: TX_HASH } });
   const checkpoint = before.checkpoint!;
-  snapshot = { ...before, checkpoint: change === 'absent' ? null : { ...checkpoint,
+  snapshot = { ...before, busy: change === 'busy', checkpoint: change === 'absent' ? null : { ...checkpoint,
     ...(change === 'id' ? { id: 'local2' } : {}),
     ...(change === 'account' ? { account: encodeSs58(new Uint8Array(32).fill(8), hash) } : {}),
     ...(change === 'known' ? { hash: TX_HASH } : {}),
@@ -314,10 +314,15 @@ test.each(['id', 'account', 'absent', 'known', 'same'] as const)('swap recovery 
     snapshot = { ...before }; act(() => c.setWorkspace({}));
   }
   const current = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement;
-  expect(current.value).toBe(change === 'same' ? TX_HASH : '');
+  expect(current.value).toBe(change === 'same' || change === 'busy' ? TX_HASH : '');
   if (change === 'same') { expect(current).toBe(field); expect(document.activeElement).toBe(field); }
   expect(recover).not.toHaveBeenCalled(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
-  if (change === 'account') expect((screen.getByRole('button', { name: t('move.recover') }) as HTMLButtonElement).disabled).toBe(true);
+  if (change === 'account' || change === 'busy') {
+    expect((screen.getByRole('button', { name: t('move.recover') }) as HTMLButtonElement).disabled).toBe(true);
+    current.focus(); await user.keyboard('{Enter}'); expect(recover).not.toHaveBeenCalled();
+    const form = current.closest('form'); expect(form).not.toBeNull();
+    expect(fireEvent.submit(form!)).toBe(false); expect(recover).not.toHaveBeenCalled();
+  }
   else {
     const fresh = `0x${'cd'.repeat(32)}`; fireEvent.change(current, { target: { value: fresh } });
     await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(recover).toHaveBeenCalledExactlyOnceWith(fresh);

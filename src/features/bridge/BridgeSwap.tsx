@@ -228,7 +228,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
 /** A saved swap owns its recovery draft only while it needs a reference. */
 function SwapRecoveryInput({ c, disabled }: { c: MoveController; disabled: boolean }) {
   const [hash, setHash] = useState('');
-  return <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" disabled={disabled} onClick={() => c.recoverSwapHash(hash)}>{t('move.recover')}</button></div>;
+  return <form onSubmit={(e) => { e.preventDefault(); if (!disabled) c.recoverSwapHash(hash); }}>
+    <label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label>
+    <button type="submit" className="btn btn-secondary" disabled={disabled}>{t('move.recover')}</button>
+  </form>;
 }
 
 function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: MoveReview; svc: AppServicesValue }) {

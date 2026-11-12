@@ -57,7 +57,10 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
 /** Recovery input belongs to one transfer and only to its unresolved state. */
 function RecoverReference({ c, id }: { c: MoveController; id: string }) {
   const [hash, setHash] = useState('');
-  return <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, id)}>{t('move.recover')}</button></div>;
+  return <form onSubmit={(e) => { e.preventDefault(); c.recoverHash(hash, id); }}>
+    <label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label>
+    <button type="submit" className="btn btn-secondary">{t('move.recover')}</button>
+  </form>;
 }
 
 export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {

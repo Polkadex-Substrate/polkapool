@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
@@ -42,4 +43,15 @@ test('same-transfer updates preserve the entered reference and focus', () => {
   p.update({ ...unknown(), received: '2' });
   expect(input()).toBe(field); expect(input().value).toBe(HASH); expect(document.activeElement).toBe(field);
   expect(p.recoverHash).not.toHaveBeenCalled();
+});
+
+test('Enter submits the current transfer reference without navigating', async () => {
+  const p = setup(), user = userEvent.setup();
+  p.update({ ...unknown(), id: 'current-transfer' });
+  await user.type(input(), HASH); await user.keyboard('{Enter}');
+  expect(p.recoverHash).toHaveBeenCalledExactlyOnceWith(HASH, 'current-transfer');
+  expect(input().value).toBe(HASH);
+  const form = input().closest('form'); expect(form).not.toBeNull();
+  expect(fireEvent.submit(form!)).toBe(false);
+  expect(p.recoverHash).toHaveBeenCalledTimes(2);
 });
