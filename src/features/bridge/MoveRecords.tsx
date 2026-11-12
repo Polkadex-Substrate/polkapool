@@ -54,9 +54,14 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
   </>;
 }
 
+/** Recovery input belongs to one transfer and only to its unresolved state. */
+function RecoverReference({ c, id }: { c: MoveController; id: string }) {
+  const [hash, setHash] = useState('');
+  return <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, id)}>{t('move.recover')}</button></div>;
+}
+
 export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
-  const [hash, setHash] = useState('');
   if (!r) return null;
   const sourceUrl = r.hash && r.form.direction === 'in' && svc.net.bridge ? explorerTxUrl({ explorerUrl: svc.net.bridge.explorerUrl }, r.hash) : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
@@ -84,7 +89,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('move.viewSource')}</a>}
-    {r.state === 'unknown' && !r.hash && <div><label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label><button className="btn btn-secondary" onClick={() => c.recoverHash(hash, r.id)}>{t('move.recover')}</button></div>}
+    {r.state === 'unknown' && !r.hash && <RecoverReference key={identity} c={c} id={r.id} />}
     <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
   </div>;
 }
