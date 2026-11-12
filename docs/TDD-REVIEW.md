@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M44 wallet keyboard shortcuts](TESTING-M44.md) moves
+modifier/composition protection ahead of arrow and Home/End handling. Sixteen
+regressions failed before implementation; all 54 focused list/wallet tests
+pass. Browser and input-method validation limits are recorded in the notes.
+
 Follow-up, 2026-11-11: [M43 initial-letter wallet navigation](TESTING-M43.md)
 adds focus-only navigation by name initial. Four regressions failed before
 implementation; compatibility checks preserve shortcuts, composition and

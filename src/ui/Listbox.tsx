@@ -35,6 +35,8 @@ export function Listbox({ label, className, children }: { label: string; classNa
     rove(list, stop);
   });
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>): void => {
+    // Let the input method and browser own composition and modified shortcuts.
+    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
     const all = options(e.currentTarget);
     const at = all.indexOf(document.activeElement as HTMLElement);
     let next: number;
@@ -44,7 +46,7 @@ export function Listbox({ label, className, children }: { label: string; classNa
     else if (e.key === 'End') next = all.length - 1;
     else {
       // Initial-letter navigation moves focus only; Enter/Space still select.
-      if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing || !/^[\p{L}\p{N}]$/u.test(e.key)) return;
+      if (!/^[\p{L}\p{N}]$/u.test(e.key)) return;
       const ordered = [...all.slice(at + 1), ...all.slice(0, at + 1)];
       const target = ordered.find((option) => option.textContent!.trim().toLowerCase().startsWith(e.key.toLowerCase()));
       if (target) { e.preventDefault(); target.focus(); }

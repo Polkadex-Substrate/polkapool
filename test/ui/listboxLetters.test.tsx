@@ -38,3 +38,13 @@ test('unmatched letters leave focus alone; Enter and Space remain explicit selec
   await user.keyboard('{Enter}'); expect(select).toHaveBeenLastCalledWith('Beta');
   await user.keyboard(' '); expect(select).toHaveBeenCalledTimes(2);
 });
+
+for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'isComposing']) {
+  test.each(['ArrowDown', 'ArrowUp', 'Home', 'End'])(`${modifier} + %s belongs to the browser or input method`, (key) => {
+    const select = setup(); const beta = screen.getByRole('option', { name: 'Beta' }); beta.focus();
+    const event = new KeyboardEvent('keydown', { key, [modifier]: true, bubbles: true, cancelable: true });
+    fireEvent(beta, event);
+    expect(event.defaultPrevented).toBe(false); expect(document.activeElement).toBe(beta);
+    expect(beta.tabIndex).toBe(0); expect(select).not.toHaveBeenCalled();
+  });
+}

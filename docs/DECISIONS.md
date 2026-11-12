@@ -1765,3 +1765,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     case and wrapping through matches. Repeated letters cycle. Enter/Space
     still activate; modifier shortcuts and composition remain untouched.
     This is not buffered search. See `docs/TESTING-M43.md` for TDD and limits.
+
+167. **Modified and composing keys are handled before wallet-list navigation
+    (M44).** Alt/Control/Meta shortcuts and input-method composition must not
+    move wallet focus or have their default action prevented. Apply this to
+    arrows and Home/End as well as initials. Ordinary explicit selection is
+    unchanged. See `docs/TESTING-M44.md` for test-first evidence and limits.
