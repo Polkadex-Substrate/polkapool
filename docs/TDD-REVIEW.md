@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M51 bridge source explorer links](TESTING-M51.md)
+uses configured incoming explorer names and supports outbound transaction
+templates. Three failing regressions drove the links; shipped templates stay unchanged.
+
+
 Follow-up, 2026-11-11: [M50 saved-swap recovery drafts](TESTING-M50.md)
 scopes the swap-before-bridge reference field to the saved swap and its account.
 Four failing regressions drove the reset behavior; same-swap edits persist.

@@ -137,7 +137,7 @@ export const COPY = Object.freeze({
   'move.expiryNote': 'If delivery is not confirmed within this window, the transfer expires. An expired transfer is not returned automatically; Help explains how to recover it.',
   'move.reference': 'Sending reference',
   'move.deliveryReference': 'Delivery reference',
-  'move.viewSource': 'View on Sepolia explorer',
+  'move.viewSource': 'View on {explorer}',
   'move.recheck': 'Check again',
   'move.check.action': 'Checking...',
   'move.checkStatus': 'Move check status',

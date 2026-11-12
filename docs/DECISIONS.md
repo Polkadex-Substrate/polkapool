@@ -1802,3 +1802,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     field by network, checkpoint account and checkpoint ID; discard the draft
     when recovery disappears. Preserve same-checkpoint edits and existing
     account/busy restrictions. See `docs/TESTING-M50.md`.
+
+174. **Bridge source links follow network configuration (M51).** Incoming
+    links name the configured Ethereum explorer; outbound links use the
+    Polkadex transaction template only when configured. Require a full hex
+    transaction hash and retain new-tab isolation. See `docs/TESTING-M51.md`.

@@ -34,7 +34,7 @@ test.each(['in', 'out'] as const)('%s moves let users copy sending and delivery 
   expect(write.mock.calls.map((call) => call[0])).toEqual([record.hash, record.commitment]);
   expect(status('Delivery').textContent).toBe('Copied.');
   expect(p.controller.poll).not.toHaveBeenCalled(); expect(p.controller.recoverHash).not.toHaveBeenCalled();
-  if (direction === 'in') expect(screen.getByRole('link', { name: 'View on Sepolia explorer' }).getAttribute('href')).toContain(record.hash);
+  if (direction === 'in') expect(screen.getByRole('link', { name: `View on ${TESTNET.bridge!.explorerName}` }).getAttribute('href')).toContain(record.hash);
 });
 
 test('a delivery-reference copy failure selects the commitment, not the sending hash or receiving address', async () => {
