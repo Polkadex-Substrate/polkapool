@@ -221,6 +221,10 @@ M44 extends the Ethereum chooser browser case with Control+Home/End focus
 preservation. Sixteen failing regressions cover modifier/composition navigation
 without consuming the event or selecting a wallet. See [M44 validation](TESTING-M44.md).
 
+M45 extends browser cases for settings, both wallet choosers and reviews with
+composing Escape/Tab events. Six failing UI tests drove the guards, while
+ordinary dismissal remains covered. See [M45 validation](TESTING-M45.md).
+
 ## Bundle budget
 
 `scripts/guards/bundle-budget.sh` measures the first load: the script and

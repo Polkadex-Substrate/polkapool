@@ -180,7 +180,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           {s.evmAccount && <button className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
         {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissPicker(); }
+          if (!e.nativeEvent.isComposing && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissPicker(); }
         }}>
           <p className="small">{t('move.chooseEthereum')}</p>
           <Listbox label={t('move.chooseEthereum')} className="evm-picker">{evmWallets.map((w) => <li key={w.id} role="presentation">

@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M45 composition-safe dismissal](TESTING-M45.md) guards
+settings, wallet menus and review keyboard handlers during input-method
+composition. Six regressions failed before implementation; all 105 focused
+UI tests pass. Synthetic-event and native input-method limits are documented.
+
 Follow-up, 2026-11-11: [M44 wallet keyboard shortcuts](TESTING-M44.md) moves
 modifier/composition protection ahead of arrow and Home/End handling. Sixteen
 regressions failed before implementation; all 54 focused list/wallet tests

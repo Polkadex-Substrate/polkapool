@@ -5,7 +5,7 @@
 // the phone guidance (J7) when no Polkadex wallet is in the browser.
 
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -157,4 +157,13 @@ test('with nobody connected yet, the first account is the tab stop and takes foc
   const [alice, bob] = within(screen.getByRole('listbox', { name: 'polkadot.js' })).getAllByRole('option');
   expect([alice!.tabIndex, bob!.tabIndex]).toEqual([0, -1]);
   expect(wallet.getSnapshot().selected).toBeNull();
+});
+
+test('composition Escape leaves the Polkadex wallet menu open; ordinary Escape closes it', async () => {
+  const user = userEvent.setup(); mount({});
+  const trigger = screen.getByRole('button', { name: t('wallet.getWallet') }); await user.click(trigger);
+  const panel = screen.getByRole('group'); const focused = document.activeElement;
+  fireEvent.keyDown(panel, { key: 'Escape', isComposing: true });
+  expect(screen.queryByRole('group')).toBe(panel); expect(document.activeElement).toBe(focused);
+  await user.keyboard('{Escape}'); expect(screen.queryByRole('group')).toBeNull(); expect(document.activeElement).toBe(trigger);
 });

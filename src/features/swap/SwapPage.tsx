@@ -174,7 +174,7 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
   }, []);
   useEffect(() => {
     const close = (): void => { onClose(); trigger.current?.focus(); };
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') close(); };
+    const onKey = (e: KeyboardEvent): void => { if (!e.isComposing && e.key === 'Escape') close(); };
     const onOutside = (e: Event): void => {
       const target = e.target;
       if (!(target instanceof Node)) return;
