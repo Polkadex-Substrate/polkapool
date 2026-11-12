@@ -1828,3 +1828,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     pending. Completed means finalized locally or delivered/approved for
     bridge records; rejected/failed/invalid/dropped are stopped. Combine with
     type/search and keep complete exports. See `docs/TESTING-M55.md`.
+
+179. **Activity ordering affects the view only (M56).** Retain newest-first
+    defaults and offer stable oldest-first ordering within each existing
+    section, after filtering. Sort copies, leave storage/backups untouched,
+    and restore defaults on Clear filters. See `docs/TESTING-M56.md`.

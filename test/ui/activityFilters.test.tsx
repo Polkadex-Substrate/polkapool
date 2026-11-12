@@ -219,3 +219,16 @@ test('a delivered move leaves the pending filter without resetting its controls'
   fireEvent.change(status, { target: { value: 'completed' } }); expect(count()).toBe('Items shown: 1');
   expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
+
+test('oldest-first ordering combines with filters and Clear filters restores newest first', async () => {
+  const m = await open(), user = userEvent.setup(); const before = m.services().move!.getSnapshot().history;
+  const order = screen.getByRole('combobox', { name: 'Activity order' }) as HTMLSelectElement;
+  expect([...order.options].map((o) => o.text)).toEqual(['Newest first', 'Oldest first']);
+  setType('move'); await user.selectOptions(order, 'oldest');
+  const rows = () => [...document.querySelectorAll('.move-history > li')].map((row) => row.textContent);
+  expect(rows()[0]).toContain(usdt.hash); expect(rows()[1]).toContain(pdex.hash);
+  setSearch(usdt.hash!); expect(count()).toBe('Items shown: 1'); expect(order.value).toBe('oldest');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(order.value).toBe('newest'); expect(rows()[0]).toContain(pdex.hash); expect(rows()[1]).toContain(usdt.hash);
+  expect(count()).toBe('Items shown: 5'); expect(m.services().move!.getSnapshot().history).toEqual(before);
+});

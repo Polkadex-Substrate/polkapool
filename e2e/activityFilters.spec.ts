@@ -46,17 +46,25 @@ test('Activity filters at 320 px are keyboard reachable, keep complete backups a
   await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name: 'activity.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ v: 2, network: NET.id, activity: [], moves: [newest] })) });
   await expect(page.getByText(newest.hash, { exact: true })).toBeVisible(); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
+  await search.fill('');
+  const order = page.getByRole('combobox', { name: COPY['activity.order'] });
+  const moveRows = page.locator('.move-history > li');
+  await expect(moveRows.first()).toContainText(newest.hash);
+  await order.selectOption('oldest'); await expect(moveRows.first()).toContainText(HASH);
+  await expect(moveRows.last()).toContainText(newest.hash);
   await search.fill('no-matches');
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(2);
   await type.focus(); await page.keyboard.press('Tab'); await expect(page.getByRole('combobox', { name: COPY['activity.status'] })).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(order).toBeFocused();
   await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: COPY['activity.clearFilters'] })).toBeFocused();
-  await page.keyboard.press('Enter'); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
+  await page.keyboard.press('Enter'); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all'); await expect(order).toHaveValue('newest');
   await expect(count).toHaveText(t('activity.resultCount', { n: '3' }));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
-  await type.selectOption('pool'); await search.fill('something'); await page.getByRole('combobox', { name: COPY['activity.status'] }).selectOption('stopped'); await page.reload();
+  await type.selectOption('pool'); await search.fill('something'); await page.getByRole('combobox', { name: COPY['activity.status'] }).selectOption('stopped'); await order.selectOption('oldest'); await page.reload();
+  await expect(order).toHaveValue('newest');
   await expect(page.getByRole('combobox', { name: COPY['activity.status'] })).toHaveValue('all');
   await expect(count).toHaveText(t('activity.resultCount', { n: '3' })); await expect(search).toHaveValue(''); await expect(type).toHaveValue('all');
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
