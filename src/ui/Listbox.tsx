@@ -25,11 +25,13 @@ export function focusListbox(root: HTMLElement): boolean {
 
 export function Listbox({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
-  // After every render: exactly one tab stop, the selected option or else the first.
+  // Preserve keyboard navigation during account refreshes or wallet announcements.
+  // Outside the list, use the selected option (or first) as the entry point.
   useEffect(() => {
     const list = ref.current!;
     const all = options(list);
-    const stop = all.find((o) => o.getAttribute('aria-selected') === 'true') ?? all[0];
+    const stop = all.find((o) => o === document.activeElement)
+      ?? all.find((o) => o.getAttribute('aria-selected') === 'true') ?? all[0];
     rove(list, stop);
   });
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>): void => {

@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M42 wallet-list keyboard position](TESTING-M42.md)
+preserves the focused option across list updates without selecting it. Two
+regressions failed before implementation; passing characterizations cover
+outside focus and a real late Ethereum wallet announcement.
+
 Follow-up, 2026-11-11: [M41 clipboard focus ownership](TESTING-M41.md) prevents
 a delayed copy failure from taking focus back after the user moves elsewhere.
 Five regressions failed before implementation. Manual fallbacks remain available,

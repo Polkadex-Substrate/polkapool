@@ -201,6 +201,10 @@ Delayed clipboard failures preserve focus when users have moved to another
 control, while keeping manual copying available. [M41 validation](docs/TESTING-M41.md)
 covers all five shared copy controls and retries.
 
+Wallet-list updates preserve the focused choice as the keyboard tab stop,
+without changing the selected account. [M42 validation](docs/TESTING-M42.md)
+covers late announcements and focus outside the list.
+
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
