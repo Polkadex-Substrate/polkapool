@@ -1792,3 +1792,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     tracker heading only when the document body owns focus. Preserve focused
     controls inside or outside the tracker, while retaining polite result
     announcements. See `docs/TESTING-M48.md`.
+
+172. **Recovery drafts belong to an unresolved transfer (M49).** Key the
+    recovery field by network and transfer ID, and discard its state when
+    the form disappears. Updates to the same unresolved transfer retain its
+    draft and focus. See `docs/TESTING-M49.md`.

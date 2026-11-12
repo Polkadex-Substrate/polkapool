@@ -1,5 +1,10 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-11: [M49 transfer-scoped recovery input](TESTING-M49.md)
+prevents a drafted sending reference from following a different transfer.
+Four failing regressions drove the change; same-transfer updates retain drafts.
+
+
 Follow-up, 2026-11-11: [M48 transaction-result focus ownership](TESTING-M48.md)
 keeps asynchronous results from taking focus away from an active control.
 Twelve regression cases failed before the fix; heading fallback remains covered.
