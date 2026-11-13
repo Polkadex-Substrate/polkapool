@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { ReceivingAddress } from '../../ui/ReceivingAddress.tsx';
@@ -211,7 +212,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         <button className="btn btn-secondary" onClick={() => setStage('move')}>{t('move.back')}</button>
         {restoring && <><p>{t('move.restoreSwap')}</p><button className="btn btn-secondary" disabled={s.busy || !s.checkpoint?.hash || s.checkpoint.account !== s.account} onClick={() => void c.checkPreviousSwap()}>{t('move.checkSwap')}</button></>}
         {restoring && s.checkpointFailed && <button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.retryFailedSwap()}>{t('move.retrySwap')}</button>}
-        {restoring && !s.checkpoint?.hash && <SwapRecoveryInput key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} c={c} disabled={s.busy || s.checkpoint?.account !== s.account} />}
+        {restoring && !s.checkpoint?.hash && <RecoveryReferenceForm key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} onRecover={(hash) => c.recoverSwapHash(hash)} disabled={s.busy || s.checkpoint?.account !== s.account} />}
         {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
       </>}
       {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain, ...(error ? {} : s.errorVars) })}</p>}
@@ -223,15 +224,6 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     {stage !== 'move' && !restoring && localSwap}
     {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}
   </>;
-}
-
-/** A saved swap owns its recovery draft only while it needs a reference. */
-function SwapRecoveryInput({ c, disabled }: { c: MoveController; disabled: boolean }) {
-  const [hash, setHash] = useState('');
-  return <form onSubmit={(e) => { e.preventDefault(); if (!disabled) c.recoverSwapHash(hash); }}>
-    <label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label>
-    <button type="submit" className="btn btn-secondary" disabled={disabled}>{t('move.recover')}</button>
-  </form>;
 }
 
 function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: MoveReview; svc: AppServicesValue }) {

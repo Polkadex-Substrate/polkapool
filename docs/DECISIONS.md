@@ -1862,3 +1862,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     navigation and retain the saved-swap busy/account guard at submission.
     Recovery remains read-only with respect to network transactions.
     See `docs/TESTING-M61.md`.
+
+185. **Recovery format errors belong to their field (M62).** Use one keyed
+    reference form for transfers and saved swaps. Reject malformed references
+    locally with linked, announced feedback; clear feedback on editing or a
+    record change. Keep controller validation and all network checks intact.
+    See `docs/TESTING-M62.md`.

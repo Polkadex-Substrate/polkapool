@@ -148,6 +148,7 @@ export const COPY = Object.freeze({
   'move.check.busy': 'Another network check is in progress. Try again shortly.',
   'move.check.unavailable': 'This move could not be checked. Keep its reference and try again.',
   'move.check.missing': 'A sending reference is needed to check this move.',
+  'move.invalidReference': 'Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).',
   'move.recoverHash': 'Reference from your sending wallet',
   'move.recover': 'Track this transaction',
   'move.reviewTitle': 'Review your move',
