@@ -1856,3 +1856,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     and Activity bridge-history loads. Move focused-button activation to main
     before removal; leave outside focus and retry callbacks unchanged.
     See `docs/TESTING-M60.md`.
+
+184. **Reference recovery supports native form submission (M61).** Enter and
+    the recovery button invoke the same existing controller path. Prevent page
+    navigation and retain the saved-swap busy/account guard at submission.
+    Recovery remains read-only with respect to network transactions.
+    See `docs/TESTING-M61.md`.

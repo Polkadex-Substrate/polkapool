@@ -1,5 +1,9 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M61 recovery forms](TESTING-M61.md)
+adds Enter submission for saved transfer and swap references. Four checks
+failed first; disabled recovery and identity-scoped drafts remain covered.
+
 Follow-up, 2026-11-12: [M60 code-load recovery focus](TESTING-M60.md)
 shares the tested retry behavior across network-session, bridge and Activity
 load failures. Five integration regressions failed before implementation.

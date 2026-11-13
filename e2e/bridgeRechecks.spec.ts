@@ -65,7 +65,7 @@ test('an unknown move needs its sending reference before rechecking; recovery su
   await connectWallet(page, wallet); await activity(page);
   await expect(check(page)).toBeDisabled(); await expect(feedback(page)).toHaveText(COPY['move.check.missing']);
   await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).fill(HASH);
-  await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
+  await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).press('Enter');
   await expect(check(page)).toBeEnabled(); await pending(page);
   await expect(page.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
   await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');

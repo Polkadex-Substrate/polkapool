@@ -31,7 +31,7 @@ for (const destination of ['swap', 'activity'] as const) {
     await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet); await page.getByRole('button', { name: COPY['move.across'] }).click();
     await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).fill(HASH);
-    await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
+    await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).press('Enter');
     await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toBeVisible();
     if (destination === 'activity') {
       await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
