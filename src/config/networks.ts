@@ -165,6 +165,18 @@ export const NETWORKS: Readonly<Record<NetworkId, Readonly<PolkadexNetworkConfig
   polkadex: MAINNET,
 });
 
+/**
+ * The HFT asset id a move of `asset` uses on this network: the bridge's native
+ * id for PDEX, the pool's asset id for USDT (never another token named USDT).
+ * Null for PDEX when the network has no bridge, and for USDT when it has no USDT.
+ */
+export function moveAssetId(net: Readonly<PolkadexNetworkConfig>, asset: AssetKey): string | null {
+  // USDT's id is an Assets pallet id, known without a bridge config, so saved
+  // USDT moves stay readable when the current config has no bridge (DECISIONS 142).
+  if (asset !== 'PDEX') return net.assets.USDT?.assetsPalletId ?? null;
+  return net.bridge?.nativeAssetId ?? null;
+}
+
 export function getNetwork(id: NetworkId): Readonly<PolkadexNetworkConfig> {
   return NETWORKS[id];
 }

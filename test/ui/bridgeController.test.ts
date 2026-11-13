@@ -127,7 +127,7 @@ describe('move review, submission and resume', () => {
   });
   test.each([
     ['offline', 'move.offline'], ['wallet', 'move.connectPolkadex'], ['ethereum', 'move.connectEthereum'], ['mismatch', 'move.routeMismatch'],
-    ['recipient', 'move.invalid'], ['amount', 'move.amountInvalid'], ['precision', 'move.precision'], ['nativeMinimum', 'move.receivingBalance'],
+    ['recipient', 'move.evmAddress'], ['amount', 'move.amountInvalid'], ['precision', 'move.precision'], ['nativeMinimum', 'move.receivingBalance'],
     ['frozenToken', 'move.receivingBalance'], ['localAddress', 'move.invalid'], ['tokenBudget', 'move.balance'], ['nativeBudget', 'move.balance'],
   ] as const)('preflight refuses %s with a useful reason', async (kind, error) => {
     const f = setup(); await f.c.connect(f.provider);
@@ -154,7 +154,7 @@ describe('move review, submission and resume', () => {
   test('an outgoing collector does not pay its own token fee and may use the connected EVM recipient', async () => {
     const f = setup(); await f.c.connect(f.provider); f.c.setAccount({ address: BOB, signer: {} }); f.c.setForm({ direction: 'out', recipient: '' });
     await f.c.review(); expect(f.c.getSnapshot().review).toMatchObject({ tokenFee: 0n, recipient: ETH });
-    f.events.get('accountsChanged')!(); await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.invalid'); f.c.stop();
+    f.events.get('accountsChanged')!(); await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.evmAddress'); f.c.stop();
   });
   test.each(['halt', 'cancel', 'stop'])('a %s while reading the submission head prevents signing', async (change) => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
@@ -418,9 +418,9 @@ describe('move capability', () => {
     await expect(f.c.checkRoute('USDT')).rejects.toThrow('move.upgradeRequired');
     expect(f.chain.route).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled();
   });
-  test('a move review states the 24 hour delivery window that goes into the call', async () => {
+  test('a move review states the delivery window that goes into the call (testnet: none, 0)', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review();
-    expect(f.c.getSnapshot().review?.timeoutSeconds).toBe(86400); expect(SEPOLIA.timeoutSeconds).toBe(86400);
+    expect(f.c.getSnapshot().review?.timeoutSeconds).toBe(0); expect(SEPOLIA.timeoutSeconds).toBe(0);
   });
 });
 describe('Ethereum wallet changes (M4)', () => {
@@ -444,7 +444,7 @@ describe('Ethereum wallet changes (M4)', () => {
     fire(f, 'accountsChanged', [OTHER]);
     expect(f.c.getSnapshot()).toMatchObject({ review: null, evmAccount: address(OTHER), error: 'move.evmAccountChanged' });
     fire(f, 'accountsChanged', ['not an address']);
-    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, error: 'move.evmDisconnected' });
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, error: 'move.evmWalletAddress' });
     expect(f.events.size).toBe(0); f.c.stop();
   });
   test('a network change blocks review until the wallet is back; then the account is read again', async () => {

@@ -1,4 +1,4 @@
-import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import { moveAssetId, type PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { MoveRecord, SellFacts } from './controller.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
 import { sameAccount, type Blake2b512 } from '../../core/encoding/ss58.ts';
@@ -9,10 +9,11 @@ export function movesForAccount(records: readonly MoveRecord[], account: string 
   return records.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash))
     .sort((a, b) => b.created - a.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
+import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 
 const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed']);
-const address = /^0x[0-9a-fA-F]{40}$/;
-const evmAddress = (x: unknown): x is string => typeof x === 'string' && address.test(x);
+/** Exactly 20 bytes (runtime 394 does not check the HFT recipient length). */
+const evmAddress = (x: unknown): x is string => evmAddressProblem(x) === null;
 const hash = /^0x[0-9a-fA-F]{64}$/;
 const bytes = /^0x(?:[0-9a-fA-F]{2})+$/;
 const amount = /^(0|[1-9]\d{0,38})$/;
@@ -21,7 +22,7 @@ const object = (x: unknown): x is Record<string, any> => !!x && typeof x === 'ob
 const localAddress = (x: unknown): x is string => typeof x === 'string' && /^[1-9A-HJ-NP-Za-km-z]{40,60}$/.test(x);
 
 /** Historical durations need not match today's settings; conversion to milliseconds must stay exact. */
-export const validMoveWindow = (n: unknown): n is number => count(n) && n > 0 && n <= Math.floor(Number.MAX_SAFE_INTEGER / 1000);
+export const validMoveWindow = (n: unknown): n is number => count(n) && n <= Math.floor(Number.MAX_SAFE_INTEGER / 1000);
 
 /** A saved sale keeps its reviewed figures; what happened is read again from the chain. */
 function sellOf(x: unknown): SellFacts | null | undefined {
@@ -74,10 +75,10 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
     || typeof r.callHex !== 'string' || !bytes.test(r.callHex) || r.callHex.length > 10000
     || (r.hash !== null && (typeof r.hash !== 'string' || !hash.test(r.hash)))
     || (r.commitment !== null && (typeof r.commitment !== 'string' || !hash.test(r.commitment)))
-    || p.asset !== f.asset || p.assetId !== (f.asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId)
+    || p.asset !== f.asset || p.assetId !== moveAssetId(net, f.asset)
     || p.localDecimals !== net.assets[f.asset as 'PDEX' | 'USDT']?.decimals
     || !count(p.evmDecimals) || p.evmDecimals > 30 || !count(p.spec)
-    || typeof p.contract !== 'string' || !address.test(p.contract) || !localAddress(p.collector)
+    || !evmAddress(p.contract) || !localAddress(p.collector)
     || typeof p.tokenFee !== 'string' || !amount.test(p.tokenFee)
     || !(incoming ? evmAddress(r.sender) && localAddress(r.recipient) : localAddress(r.sender) && evmAddress(r.recipient))) {
     return false;
@@ -95,7 +96,8 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
 function cleanMove(r: Record<string, any>): MoveRecord {
   const f = r.form, p = r.route, incoming = f.direction === 'in', sell = sellOf(r.sell) as SellFacts | null;
   const clean: MoveRecord = {
-    id: r.id, network: r.network, form: { direction: f.direction, asset: f.asset, text: f.text, recipient: f.recipient },
+    id: r.id, network: r.network, // A typed recipient that is not exactly 20 bytes never returns to the form.
+    form: { direction: f.direction, asset: f.asset, text: f.text, recipient: evmAddress(f.recipient) ? f.recipient : '' },
     sender: r.sender, recipient: r.recipient, amount: r.amount, received: r.received,
     route: { asset: p.asset, assetId: p.assetId, contract: p.contract, localDecimals: p.localDecimals, evmDecimals: p.evmDecimals,
       tokenFee: BigInt(p.tokenFee), collector: p.collector, spec: p.spec },

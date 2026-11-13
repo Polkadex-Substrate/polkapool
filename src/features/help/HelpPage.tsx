@@ -22,6 +22,16 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.support', 'help.support'],
 ];
 
+/**
+ * A network whose moves use timeout 0 (testnet) has no delivery deadline:
+ * "Transfer expired" cannot happen there, so Help answers "a transfer has not
+ * arrived" instead, and the times answer names no window.
+ */
+function faqFor(net?: Readonly<PolkadexNetworkConfig>) {
+  if (net?.bridge?.timeoutSeconds !== 0) return FAQ;
+  return FAQ.map(([q, a]): readonly [CopyKey, CopyKey] => q === 'help.q.expired' ? ['help.q.noDeadline', 'help.noDeadline'] : q === 'help.q.times' ? [q, 'help.timesNoDeadline'] : [q, a]);
+}
+
 /** Limits named in the answers, from config: the delivery window and the protection maximum. */
 function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; max: string } {
   const seconds = net?.bridge?.timeoutSeconds;
@@ -39,7 +49,7 @@ export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexN
       <p className="muted">{t('placeholder.help')}</p>
       {net && build && <RealAppPanel net={net} build={build} loadRelease={loadRelease} />}
       <div className="faq">
-        {FAQ.map(([q, a]) => (
+        {faqFor(net).map(([q, a]) => (
           <details key={q} className="faq-item">
             <summary>{t(q)}<ChevronIcon className="chev" /></summary>
             <p>{t(a, vars)}</p>

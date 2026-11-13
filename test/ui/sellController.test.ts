@@ -44,7 +44,7 @@ describe('sell review: one batch of the exact-in swap and a move of the minimum 
     expect(r).toMatchObject({ amount: send10, received: send10, tokenFee: 100n, networkFee: 20000n, recipient: ETH });
     const plan = vi.mocked(f.chain.describeSell!).mock.calls[0]![0];
     expect(plan.swap).toMatchObject({ kind: 'exactIn', path: ['Native', { WithId: '777001' }], amountIn: 10n * P, amountOutMin: min10, sendTo: ALICE, keepAlive: true });
-    expect(plan.move).toMatchObject({ assetId: '777001', destination: { Evm: 11155111 }, recipient: ETH, amount: send10, timeout: 86400 });
+    expect(plan.move).toMatchObject({ assetId: '777001', destination: { Evm: 11155111 }, recipient: ETH, amount: send10, timeout: 0 });
     expect(r.callHex).toBe(vi.mocked(f.chain.describeSell!).mock.results[0]!.value); expect(f.chain.describe).not.toHaveBeenCalled(); f.c.stop();
   });
   test('the move fee collector pays no fee, so it sends the whole minimum', async () => {

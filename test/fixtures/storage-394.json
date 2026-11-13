@@ -1,0 +1,19 @@
+{
+ "note": "Raw SCALE storage values (state_getStorage results) on the testnet at runtime 394, as printed by scripts/spikes/bridge-394-check.mjs on the CEO's Mac on 2026-11-09 (genesis matches the app config). Key arguments are written out; tests compute the storage keys. Hand copied from that run: regenerate rather than edit.",
+ "specVersion": 394,
+ "chainId": 11155111,
+ "entries": [
+  { "item": "IsmpParams.FeeCollector", "args": [], "value": "0x400f1119cf98cb8fabc176e3cea808a092ade34749d9fd4446e531fa3a9e880c", "printed": "esnDPLH736mkWfgPXdvz5tpb5Vqs2prstqMBbPY6FnCNFDAgR" },
+  { "item": "IsmpParams.Coprocessor", "args": [], "value": "0x02a90f0000", "printed": "{\"kusama\":4009}" },
+  { "item": "IsmpParams.BridgeFees", "args": ["0", { "Evm": 11155111 }], "value": "0x0060defb740500000000000000000000" },
+  { "item": "IsmpParams.BridgeFees", "args": ["777001", { "Evm": 11155111 }], "value": "0x40420f00000000000000000000000000" },
+  { "item": "HyperFungibleToken.TokenContracts", "args": [{ "Evm": 11155111 }, "0"], "value": "0x509c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9" },
+  { "item": "HyperFungibleToken.TokenContracts", "args": [{ "Evm": 11155111 }, "777001"], "value": "0x5048224cdca08dbeb1b388ad1d408584c23e33db3b" },
+  { "item": "HyperFungibleToken.ContractToAsset", "args": [{ "Evm": 11155111 }, "0x48224cdca08dbeb1b388ad1d408584c23e33db3b"], "value": "0x29db0b00000000000000000000000000" },
+  { "item": "HyperFungibleToken.ContractToAsset", "args": [{ "Evm": 11155111 }, "0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9"], "value": "0x00000000000000000000000000000000", "printed": "0" },
+  { "item": "HyperFungibleToken.Precisions", "args": ["0", { "Evm": 11155111 }], "value": "0x12", "printed": "18" },
+  { "item": "HyperFungibleToken.Precisions", "args": ["777001", { "Evm": 11155111 }], "value": "0x06", "printed": "6" },
+  { "item": "HyperFungibleToken.NativeAssets", "args": ["0"], "value": "0x01", "printed": "true" },
+  { "item": "HyperFungibleToken.NativeAssets", "args": ["777001"], "value": "0x01", "printed": "true" }
+ ]
+}

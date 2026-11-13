@@ -14,6 +14,7 @@ import { validMoveWindow } from './history.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
+import { supportCodeOf } from '../../core/activity/activity.ts';
 
 /** The page passes the history for its selected wallet, including while controller notifications catch up. */
 export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController; records: readonly MoveRecord[] }) {
@@ -64,6 +65,8 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       : svc.net.explorer.extrinsicUrl?.replace('{hash}', r.hash)
     : null;
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
+  // A saved window of 0 is no timeout (runtime 394 testnet): no expiry and no refund path; say what to do instead.
+  const noDeadline = r.timeoutSeconds === 0;
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   const Heading = inHistory ? 'h3' : 'h2';
   const identity = `${r.network}:${r.id}`;
@@ -76,13 +79,15 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     <p>{tKey(`move.state.${r.state}`)}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
-    {r.state === 'delivery' && (windowSeconds === null
+    {r.state === 'delivery' && (noDeadline
+      ? <><p className="muted">{t('move.noDeadline', { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link></>
+      : windowSeconds === null
       ? <p className="muted">{t('move.windowUnknownNote')}</p>
       : elapsed
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
       : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
     <dl className="kv">
-      {!r.approval && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
+      {!r.approval && !noDeadline && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine key={identity} address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
       <div><dt>{t('move.reference')}</dt><dd>{r.hash ? <ReferenceCopy identity={identity} value={r.hash} label={t('move.reference')} /> : t('value.unknown')}</dd></div>
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}

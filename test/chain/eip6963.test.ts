@@ -105,7 +105,7 @@ describe('EvmWalletStore', () => {
 });
 
 describe('ensureChain', () => {
-  const C = { chainId: 11155111, chainName: 'Sepolia', rpcUrl: 'https://rpc.example', explorerUrl: 'https://scan.example' };
+  const C = { chainId: 11155111, chainName: 'Sepolia', rpcUrl: 'https://rpc.example', explorerUrl: 'https://scan.example', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 } };
   function wallet(o: { chain?: string; switchError?: unknown; addError?: unknown; after?: string } = {}) {
     let chain = o.chain ?? '0x1';
     const calls: string[] = [];

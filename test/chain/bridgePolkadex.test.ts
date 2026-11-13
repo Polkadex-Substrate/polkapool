@@ -5,13 +5,15 @@ import { createBridgeChain, tokenSent, type MovePlan } from '../../src/bridge/po
 import type { PolkadexClient } from '../../src/chain/client.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import * as submission from '../../src/chain/submit.ts';
+import { WRONG_EVM } from '../helpers/evmAddresses.ts';
 
 const CONTRACT = `0x${'12'.repeat(20)}`, COMMITMENT = `0x${'34'.repeat(32)}`;
 const codec = (v: unknown) => ({ toString: () => String(v), toHex: () => String(v) });
 const some = (v: unknown) => ({ isSome: true, isNone: false, unwrap: () => codec(v) });
 function setup() {
   const hft = {
-    tokenContracts: vi.fn(async () => some(CONTRACT)), precisions: vi.fn(async () => some(6)),
+    // The registry gives each asset its configured Sepolia token (route() refuses any other).
+    tokenContracts: vi.fn(async (_dest: unknown, id: string) => some(id === TESTNET.bridge!.nativeAssetId ? TESTNET.bridge!.tokens.PDEX : TESTNET.bridge!.tokens.USDT)), precisions: vi.fn(async () => some(6)),
     contractToAsset: vi.fn(async () => some('777001')),
   };
   const params: Record<string, any> = { bridgeFees: vi.fn(async () => some(0)), feeCollector: vi.fn(async () => some('collector')), coprocessor: vi.fn(async () => some('KUSAMA-4009')) };
@@ -90,9 +92,9 @@ describe('Polkadex HFT route and encoding', () => {
   });
   test('reads exact pool asset 777001, both registry directions, precisions and explicitly configured zero fee', async () => {
     const f = setup(), r = await f.chain.route('USDT');
-    expect(r).toMatchObject({ assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 0n });
+    expect(r).toMatchObject({ assetId: '777001', contract: TESTNET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: 0n });
     expect(f.hft.tokenContracts).toHaveBeenCalledWith({ Evm: 11155111 }, '777001');
-    expect(f.hft.contractToAsset).toHaveBeenCalledWith({ Evm: 11155111 }, CONTRACT);
+    expect(f.hft.contractToAsset).toHaveBeenCalledWith({ Evm: 11155111 }, TESTNET.bridge!.tokens.USDT);
     expect(f.params.bridgeFees).toHaveBeenCalledWith('777001', { Evm: 11155111 });
     f.hft.contractToAsset.mockResolvedValue(some('7'));
     await expect(f.chain.route('USDT')).rejects.toThrow('routeMismatch');
@@ -162,6 +164,35 @@ describe('Polkadex HFT route and encoding', () => {
     await expect(f.chain.source(hash, 10, '0x4800', 'other')).rejects.toThrow('changed');
     f.api.query.system.events = async () => [event(1, 'system', 'ExtrinsicFailed', ['failed'])];
     expect(await f.chain.source(hash, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
+  });
+});
+describe('the HFT send recipient is exactly 20 bytes at the encoding boundary', () => {
+  const plan = (recipient: unknown): MovePlan => ({ assetId: '777001', destination: { Evm: 11155111 }, recipient: recipient as string, amount: 1n, timeout: 0, relayerFee: 0n, callData: null });
+  const swap = { from: 'Native', to: { WithId: '777001' } } as any;
+  test.each(WRONG_EVM)('refuses %s before any call is built, priced or signed', async (_name, value) => {
+    const f = setup(), built = vi.fn(() => ({ method: codec('0x4800'), paymentInfo: async () => ({ partialFee: codec(1) }) }));
+    f.api.tx.hyperFungibleToken.send = built; f.api.tx.utility = { batchAll: vi.fn() };
+    const spy = vi.spyOn(submission, 'submit');
+    try {
+      expect(() => f.chain.describe(plan(value))).toThrow('move.evmAddress');
+      await expect(f.chain.fee(plan(value), 'sender')).rejects.toThrow('move.evmAddress');
+      expect(() => f.chain.send(plan(value), '0x4800', { address: 'sender', signer: {} }, { emit() {} })).toThrow('move.evmAddress');
+      expect(() => f.chain.describeSell!({ swap, move: plan(value) })).toThrow('move.evmAddress');
+      await expect(f.chain.sellFee!({ swap, move: plan(value) }, 'sender')).rejects.toThrow('move.evmAddress');
+      expect(() => f.chain.sendSell!({ swap, move: plan(value) }, '0x4800', { address: 'sender', signer: {} }, { emit() {} })).toThrow('move.evmAddress');
+      expect(built).not.toHaveBeenCalled(); expect(f.api.tx.utility.batchAll).not.toHaveBeenCalled(); expect(spy).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
+  });
+  test('the encoded call carries exactly the 20 address bytes, lower case, with the real 393 metadata', () => {
+    const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8'));
+    const registry = new TypeRegistry(), md = new Metadata(registry, fx.metadata);
+    registry.setMetadata(md); const decorated = expandMetadata(registry, md);
+    const f = setup(); f.api.tx.hyperFungibleToken.send = (p: MovePlan) => ({ method: decorated.tx.hyperFungibleToken!.send!(p) });
+    const mixed = '0x52908400098527886E0F7030069857D2E4169EE7';
+    const decoded = registry.createType('Call', f.chain.describe(plan(mixed)));
+    const recipient = (decoded.args[0] as any).recipient.toU8a(true) as Uint8Array;
+    expect(recipient.length).toBe(20);
+    expect((decoded.args[0]!.toJSON() as any).recipient).toBe(mixed.toLowerCase());
   });
 });
 describe('move capability from live metadata', () => {

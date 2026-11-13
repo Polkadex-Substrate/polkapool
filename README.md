@@ -256,6 +256,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | Guard | Fails when |
 |---|---|
 | `keyed-url` | a URL in source or `dist/` carries an API key or token, or names a dead RPC vendor |
+| `config-literals` | an asset or token id, chain id, `0x` + 40 hex address or decimals value is written outside `src/config`, the tests (`test/`, `e2e/`) and the docs (mainnet will have different ones) |
 | `banned-words` | user copy uses a word from the PRD glossary's banned list, or a component carries its own text |
 | `dashes` | an en or em dash appears in any of this repo's files |
 | `core-purity` | `src/core` imports anything outside `src/core` or touches `window`, `document`, `fetch`, `localStorage` and similar |
@@ -267,6 +268,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `no-test-signer` | a test signer marker or a well-known dev key is in `src/` or `dist/` |
 | `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
 | `bundle-budget` | the first load exceeds the budget, raw or gzip (measured + 10%, `scripts/guards/bundle-budget.conf`; how to re-measure is in that file) |
+| `tracked-paths` | the git index holds a path named `node_modules`, or a symlink that points outside the repository (a worktree once committed one, which `.gitignore`'s `node_modules/` does not match) |
 | `swap-first-load` | a chunk in the Swap first load (the entry graph of `dist/index.html`: scripts, modulepreloads and static imports) holds Ethereum wallet or bridge code (EIP-6963, `eth_*` calls, a viem-style library); also fails if the marker list is stale and no chunk holds the code (FR-W2) |
 | `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Enforced with `ACTIONS_PINNED_MODE="fail"`; use `scripts/release/pin-actions.sh` when reviewing action upgrades. |
 

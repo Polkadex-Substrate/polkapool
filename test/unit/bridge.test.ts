@@ -47,7 +47,7 @@ describe('HFT narrow Ethereum ABI', () => {
     expect(hex(args).slice(10 * 64, 11 * 64)).toBe(hex(to));
     expect(uint(args, 11)).toBe(0n);
     expect(sendCall('quote', p).slice(10)).toBe(data.slice(10));
-    expect(() => sendCall('send', { ...p, timeout: 0 })).toThrow('timeout');
+    expect(() => sendCall('send', { ...p, timeout: -1 })).toThrow('timeout'); expect(uint(`0x${sendCall('send', { ...p, timeout: 0 }).slice(10)}`, 4)).toBe(0n);
     expect(bytesCall('supportedChain(bytes)', dest)).toBe(call('supportedChain(bytes)', word(32n), word(14n), hex(dest).padEnd(64, '0')));
   });
   test('rejects malformed responses instead of using zero/default values', () => {
