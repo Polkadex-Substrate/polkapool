@@ -1995,3 +1995,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     Ethereum side, so only the review can check it. A test keeps every other
     40-hex check out of `src` (configuration validation and the explorer
     link builder excepted).
+193. **The 394 TokenSent layout is proven; where the fee is taken is not
+    (audit MON-12).** `test/chain/bridge394Events.test.ts` encodes events by
+    the recorded 394 metadata and decodes them through polkadot.js: TokenSent
+    is (from, to, amount, dest, commitment), so the app's delivery reference
+    (field 4) and sent amount (field 2) are read from the right places, and
+    the recipient is bounded at 32 bytes on chain, so the 20-byte rule (186)
+    is the app's own. The fee is a separate `BridgeFeePaid` event (from,
+    collector, asset, dest, fee) and the live `BridgeFees` values decode as
+    1 tUSDT and 6 PDEX, in the moved asset. Nothing in the metadata or the
+    storage says whether that fee is taken on top of `amount` (what the
+    review assumes) or out of it; the live run sheet's step 7 settles it.
+    Until that result is recorded here, `sellAsOneApproval` stays off (104),
+    and the decoded events replace the hand-written `TokenSent` fixture as
+    the proof of the layout that 104 asked for.
