@@ -76,3 +76,17 @@ test('validation feedback belongs to the transfer that was edited', async () => 
   p.update({ ...unknown(), id: 'another-transfer' });
   expect(screen.queryByRole('alert')).toBeNull(); expect(input().value).toBe('');
 });
+
+test.each(['click', 'keyboard'] as const)('invalid recovery activated by %s focuses the field on every attempt', async (activation) => {
+  const p = setup(), user = userEvent.setup(), field = input();
+  fireEvent.change(field, { target: { value: '0x123' } });
+  const button = screen.getByRole('button', { name: t('move.recover') });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    button.focus();
+    if (activation === 'click') await user.click(button);
+    else await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('0x123');
+    expect(p.recoverHash).not.toHaveBeenCalled();
+  }
+});
