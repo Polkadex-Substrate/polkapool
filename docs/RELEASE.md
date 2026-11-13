@@ -241,10 +241,15 @@ bash scripts/release/verify-live.sh testnet
 ```
 
 It checks that `version.json` and `release-manifest.json` match the build,
-that `index.html` is byte-identical (Cloudflare changed nothing), that the
+that `index.html` is byte-identical (Cloudflare changed nothing), that every
+file the release manifest lists (every script chunk, font, the SBOM; not
+`_headers`, which Cloudflare reads and does not serve) is served with its
+manifest sha256, one request each, that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
 `Cache-Control: no-store` (never `index.html`, never immutable), and
-that `status.json` is served. Every line must say `OK`. This is also the
+that `status.json` is served. When the last deploy uploaded a status file
+(`.deploy/site/status.json` exists), not serving it is a `FAIL`; only a
+`NO_STATUS=1` deploy gets the info line instead. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
 

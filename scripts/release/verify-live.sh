@@ -7,8 +7,10 @@
 # nothing else is compared); version.json and release-manifest.json match dist; the served
 # index.html is byte-identical to dist/index.html (so Cloudflare injected
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
+# every file the release manifest lists is served with its sha256 (not a sample);
 # security headers present; hashed assets immutable; a missing asset is a 404 with no-store; status.json served
-# (and identical to .deploy/site/status.json when that exists).
+# (and identical to .deploy/site/status.json when that exists; when the last deploy
+# uploaded one, not serving it is a FAIL, otherwise an info line).
 # Before any check it prints which addresses the host resolves to on THIS
 # machine (dig, then macOS dscacheutil, then getent: the first that answers),
 # and if none does it stops with that one reason. Every failed request prints
@@ -133,6 +135,36 @@ else
   if [ -z "$ASSET" ]; then bad "dist/index.html names no entry script (./assets/*.js)"; else bad "could not fetch the entry script $ASSET ($(why))"; fi
 fi
 
+# Every file the release manifest lists, fetched and hashed (audit REL-2): a
+# changed chunk, font or SBOM is caught, not only index.html and the entry
+# script. The served manifest was compared with dist above; these hashes come
+# from dist's copy. _headers and _redirects are read by Cloudflare and never
+# served (their effect is the header checks above); index.html is served at /
+# (html_handling auto-trailing-slash redirects /index.html there).
+awk '
+  /^  "files": \[/ { on = 1; next }
+  on && /^  \]/ { on = 0 }
+  on && /"path": "/ { p = $0; sub(/.*"path": "/, "", p); sub(/".*/, "", p) }
+  on && /"sha256": "/ { h = $0; sub(/.*"sha256": "/, "", h); sub(/".*/, "", h); print h " " p }
+' dist/release-manifest.json > "$TMP/manifest.files"
+SERVED_N=0; SERVED_BAD=0
+while read -r want path; do
+  case "$path" in _headers|_redirects) continue ;; index.html) url="$BASE/" ;; *) url="$BASE/$path" ;; esac
+  SERVED_N=$((SERVED_N + 1))
+  # version.json was fetched (with retries) at the start; its served bytes are hashed, not fetched again.
+  if [ "$path" = "version.json" ]; then
+    got="$( [ -f "$TMP/version.json" ] && sha_of "$TMP/version.json" )"
+    if [ "$got" != "$want" ]; then SERVED_BAD=$((SERVED_BAD + 1)); bad "version.json served differs from the release manifest (sha256 ${got:-none}, want $want)"; fi
+  elif fetch -f "$url" -o "$TMP/served.file"; then
+    got="$(sha_of "$TMP/served.file")"
+    if [ "$got" != "$want" ]; then SERVED_BAD=$((SERVED_BAD + 1)); bad "$path served differs from the release manifest (sha256 $got, want $want)"; fi
+  else
+    SERVED_BAD=$((SERVED_BAD + 1)); bad "could not fetch $path listed in the release manifest ($(why))"
+  fi
+done < "$TMP/manifest.files"
+if [ "$SERVED_N" -eq 0 ]; then bad "dist/release-manifest.json lists no files to compare; rebuild the release (scripts/release/build.sh)"
+elif [ "$SERVED_BAD" -eq 0 ]; then ok "all $SERVED_N files in the release manifest are served byte-identical"; fi
+
 # A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback),
 # and no browser may keep it: Cache-Control no-store, set by the not-found Worker
 # (worker/index.ts). The asset layer would send it under the /assets/* immutable rule.
@@ -151,9 +183,12 @@ if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" &
     ok "status.json served"
   fi
   grep -qi '^access-control-allow-origin: *\*' "$TMP/status.headers" || bad "status.json is not readable cross-origin"
+elif [ -f .deploy/site/status.json ]; then
+  # The last deploy uploaded one (deploy-cloudflare.sh rebuilds .deploy/site each time): it must be served.
+  bad "status.json was deployed (.deploy/site/status.json) but is not served with its signatures ($(why))"
 else
   SNOTE=""; [ "$CURL_CODE" = "000" ] && SNOTE=" ($(why))"
-  echo "     verify-live: no signed status.json is served; new swaps stay off until one is deployed (expected before the key ceremony)$SNOTE"
+  echo "     verify-live: no signed status.json is served; new swaps stay off until one is deployed (expected before the key ceremony, a NO_STATUS deploy)$SNOTE"
 fi
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL verify-live: $FAILS problem(s) on $HOST"; exit 1; fi
