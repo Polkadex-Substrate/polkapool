@@ -2,6 +2,7 @@
 // and in the Move screen. No Ethereum code here (FR-W2): this file is part of
 // the first load, so it only reads the controller it is handed.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { Link } from 'react-router-dom';
 import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
@@ -54,15 +55,6 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
   </>;
 }
 
-/** Recovery input belongs to one transfer and only to its unresolved state. */
-function RecoverReference({ c, id }: { c: MoveController; id: string }) {
-  const [hash, setHash] = useState('');
-  return <form onSubmit={(e) => { e.preventDefault(); c.recoverHash(hash, id); }}>
-    <label>{t('move.recoverHash')}<input className="input" value={hash} onChange={(e) => setHash(e.target.value)} /></label>
-    <button type="submit" className="btn btn-secondary">{t('move.recover')}</button>
-  </form>;
-}
-
 export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
   if (!r) return null;
@@ -96,7 +88,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
-    {r.state === 'unknown' && !r.hash && <RecoverReference key={identity} c={c} id={r.id} />}
+    {r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
     <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
   </div>;
 }

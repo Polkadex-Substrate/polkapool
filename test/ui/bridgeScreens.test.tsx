@@ -52,6 +52,11 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   m.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
+  const field = screen.getByLabelText(t('move.recoverHash'));
+  await user.type(field, 'invalid'); await user.keyboard('{Enter}');
+  expect(screen.getByRole('alert').textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
+  expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
+  await user.clear(field); expect(screen.queryByRole('alert')).toBeNull();
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });

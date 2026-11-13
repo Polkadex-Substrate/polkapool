@@ -1,5 +1,9 @@
 # Review and TDD validation, 2026-11-02
 
+Follow-up, 2026-11-12: [M62 recovery validation](TESTING-M62.md)
+adds field-linked format errors to transfer and saved-swap recovery. Six checks
+failed first; record identity and disabled-submission rules remain covered.
+
 Follow-up, 2026-11-12: [M61 recovery forms](TESTING-M61.md)
 adds Enter submission for saved transfer and swap references. Four checks
 failed first; disabled recovery and identity-scoped drafts remain covered.

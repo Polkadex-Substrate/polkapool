@@ -55,3 +55,24 @@ test('Enter submits the current transfer reference without navigating', async ()
   expect(fireEvent.submit(form!)).toBe(false);
   expect(p.recoverHash).toHaveBeenCalledTimes(2);
 });
+
+test.each(['', '0x123', `0x${'gg'.repeat(32)}`, `0X${'ab'.repeat(32)}`])('invalid transfer reference %s has field-linked feedback and never reaches recovery', async (value) => {
+  const p = setup(), user = userEvent.setup();
+  fireEvent.change(input(), { target: { value } }); input().focus();
+  await user.keyboard('{Enter}');
+  expect(p.recoverHash).not.toHaveBeenCalled();
+  const error = screen.getByRole('alert');
+  expect(error.textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
+  expect(input().getAttribute('aria-invalid')).toBe('true');
+  expect(input().getAttribute('aria-describedby')).toBe(error.id);
+  fireEvent.change(input(), { target: { value: `  ${HASH}  ` } });
+  expect(screen.queryByRole('alert')).toBeNull(); expect(input().getAttribute('aria-invalid')).not.toBe('true');
+  await user.keyboard('{Enter}'); expect(p.recoverHash).toHaveBeenCalledExactlyOnceWith(HASH, unknown().id);
+});
+
+test('validation feedback belongs to the transfer that was edited', async () => {
+  const p = setup(), user = userEvent.setup(); input().focus(); await user.keyboard('{Enter}');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  p.update({ ...unknown(), id: 'another-transfer' });
+  expect(screen.queryByRole('alert')).toBeNull(); expect(input().value).toBe('');
+});
