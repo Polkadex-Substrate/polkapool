@@ -9,7 +9,7 @@ import { outcomeFromEvents, readSwapExecuted, type EventRecordLike } from '../ch
 import { buildSwapTx, type SwapPlan } from '../chain/swapTx.ts';
 import { moveAssetId, type PolkadexNetworkConfig } from '../config/networks.ts';
 import { asciiHex, address } from './abi.ts';
-import { evmAddress20 } from '../core/bridge/evmAddress.ts';
+import { evmRecipient20 } from '../core/bridge/evmAddress.ts';
 
 export interface Route {
   asset: AssetKey; assetId: string; contract: string; localDecimals: number; evmDecimals: number;
@@ -64,8 +64,6 @@ export function sellFacts(events: readonly EventRecordLike[], sender: string, ne
   if (sent.length === 1) { try { out.sentAmount = BigInt(String(sent[0]!.event.data[2])); } catch { /* unreadable: unknown */ } }
   return out;
 }
-/** The encoding boundary: the HFT recipient is plain Bytes on chain, so exactly 20 bytes is checked here. */
-const checked = (p: MovePlan): MovePlan => ({ ...p, recipient: evmAddress20(p.recipient) });
 const required = (v: any): any => {
   if (!v || v.isNone === true || v.isSome !== true) throw new Error('move.notRegistered');
   return v.unwrap();
@@ -73,6 +71,12 @@ const required = (v: any): any => {
 
 export function createBridgeChain(client: PolkadexClient): BridgeChain {
   const net = client.network, config = net.bridge;
+  /**
+   * The encoding boundary: the HFT recipient is plain Bytes on chain, so exactly
+   * 20 bytes is checked here, and never the host or a configured token contract.
+   */
+  const contracts = config ? [config.host, config.tokens.PDEX, config.tokens.USDT] : [];
+  const checked = (p: MovePlan): MovePlan => ({ ...p, recipient: evmRecipient20(p.recipient, contracts) });
   const api = (): any => {
     if (!config || client.state() !== 'connected') throw new Error('move.offline');
     return client.api();

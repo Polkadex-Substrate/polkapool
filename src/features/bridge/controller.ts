@@ -10,7 +10,7 @@ import { capVerdict } from '../../core/bridge/caps.ts';
 import { percentText, symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
-import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
+import { evmAddressProblem, evmRecipientProblem } from '../../core/bridge/evmAddress.ts';
 import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
 import type { Head, SendHandlers } from '../../chain/swapSession.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -502,6 +502,7 @@ export class MoveController {
       callHex = (evm.approval ?? evm.send).data;
     } else {
       const token = outToken = await d.evm.checkRoute(route);
+      this.refuseContractRecipient(recipient, route, token);
       // A listed bridge contract could never pay out; a listed recipient could never receive.
       await this.listed(form.asset, token, route.contract, 'move.contractListed');
       blockList = await this.listed(form.asset, token, recipient, 'move.recipientListed');
@@ -527,6 +528,11 @@ export class MoveController {
    * the fresh minimum is at least the reviewed one, so the same call is
    * approved; a worse price produces new figures and a new review.
    */
+  /** Tokens sent to a contract the move itself uses can never be claimed (MON-4). */
+  private refuseContractRecipient(recipient: string, route: Route, token: string): void {
+    const bridge = this.d.net.bridge!;
+    if (evmRecipientProblem(recipient, [route.contract, token, bridge.host, bridge.tokens.PDEX, bridge.tokens.USDT]) === 'contract') throw new Error('move.evmRecipientContract');
+  }
   private async prepareSell(form: MoveForm, route: Route, account: SwapAccount, recipient: string, pasted: boolean, pin?: MoveReview): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge!, bridge = d.net.bridge!, usdt = d.net.assets.USDT!;
     if (!d.routeAllowed('out')) throw new Error('move.paused');
@@ -557,6 +563,7 @@ export class MoveController {
     const cap = bridge.advisoryCaps.out.USDT;
     if (capVerdict(amounts.send, cap) === 'over') throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbolOf(d.net, 'USDT')}` });
     const token = await d.evm.checkRoute(route);
+    this.refuseContractRecipient(recipient, route, token);
     await this.listed('USDT', token, route.contract, 'move.contractListed');
     const blockList = await this.listed('USDT', token, recipient, 'move.recipientListed');
     const quoteOut = keep ? keep.sell!.quoteOut : q.amountOut, impactBps = keep ? keep.sell!.impactBps : q.impactBps;

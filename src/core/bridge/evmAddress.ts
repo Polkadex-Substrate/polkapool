@@ -20,3 +20,21 @@ export function evmAddress20(value: unknown): `0x${string}` {
   if (evmAddressProblem(value) !== null) throw new Error('move.evmAddress');
   return (value as string).toLowerCase() as `0x${string}`;
 }
+
+/**
+ * Why `value` cannot receive a move: not 20 bytes, or one of `contracts` (the
+ * token gateway contract, the underlying token, the ISMP host or a pinned
+ * token). Tokens sent to a contract the move itself uses can never be claimed.
+ */
+export function evmRecipientProblem(value: unknown, contracts: readonly string[]): EvmAddressProblem | 'contract' | null {
+  const problem = evmAddressProblem(value);
+  if (problem !== null) return problem;
+  const lower = (value as string).toLowerCase();
+  return contracts.some((c) => c.toLowerCase() === lower) ? 'contract' : null;
+}
+
+/** `evmAddress20`, and also throws 'move.evmRecipientContract' when the address is one of `contracts`. */
+export function evmRecipient20(value: unknown, contracts: readonly string[]): `0x${string}` {
+  if (evmRecipientProblem(value, contracts) === 'contract') throw new Error('move.evmRecipientContract');
+  return evmAddress20(value);
+}

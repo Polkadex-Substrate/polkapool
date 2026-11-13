@@ -1980,3 +1980,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     of that fault against the 394 metadata and the same raw values
     (`test/chain/bridge394Route.test.ts`, `test/fixtures/storage-394.json`).
     PDEX moves stay offered as before; `sellAsOneApproval` stays off (104).
+192. **A contract the move uses is never its Ethereum recipient (audit
+    MON-4).** The 20-byte rule (186) lets through any 20-byte address, and a
+    move out to the route's token gateway contract, the underlying ERC-20,
+    the ISMP host or either pinned Sepolia token (191) is a certain loss: no
+    wallet can claim it. `evmRecipientProblem` in
+    `src/core/bridge/evmAddress.ts`, the same module every entry point and
+    the boundary already use for the 20-byte rule, names such an address
+    `contract`. The review (moves out and the one-approval sell) refuses it
+    with `move.evmRecipientContract` right after the route's token is read,
+    before anything is described, priced or signed, and `createBridgeChain`
+    refuses the host and both pinned tokens again where it encodes the send,
+    whoever the caller is. The underlying ERC-20 is known only on the
+    Ethereum side, so only the review can check it. A test keeps every other
+    40-hex check out of `src` (configuration validation and the explorer
+    link builder excepted).
