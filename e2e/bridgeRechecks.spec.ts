@@ -65,7 +65,9 @@ test('an unknown move needs its sending reference before rechecking; recovery su
   await connectWallet(page, wallet); await activity(page);
   await expect(check(page)).toBeDisabled(); await expect(feedback(page)).toHaveText(COPY['move.check.missing']);
   const reference = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
-  await reference.fill('0x123'); await reference.press('Enter');
+  await reference.fill('0x123');
+  await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
+  await expect(reference).toBeFocused();
   const invalid = page.getByRole('alert').filter({ hasText: COPY['move.invalidReference'] });
   await expect(invalid).toBeVisible(); await expect(reference).toHaveAttribute('aria-invalid', 'true');
   await expect(reference).toHaveAttribute('aria-describedby', (await invalid.getAttribute('id'))!);

@@ -53,7 +53,9 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   m.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
   const field = screen.getByLabelText(t('move.recoverHash'));
-  await user.type(field, 'invalid'); await user.keyboard('{Enter}');
+  await user.type(field, 'invalid');
+  await user.click(screen.getByRole('button', { name: t('move.recover') }));
+  expect(document.activeElement).toBe(field);
   expect(screen.getByRole('alert').textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
   expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
   await user.clear(field); expect(screen.queryByRole('alert')).toBeNull();
