@@ -214,7 +214,12 @@ and says so), use `NO_STATUS=1` instead of `STATUS_FILE=...` (testnet only):
 NO_STATUS=1 bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
-The script refuses unless: the tree is clean; two builds are byte-identical
+The script refuses unless: the tree is clean; no Vite env file is present
+(`.env`, `.env.local`, `.env.production`, `.env.production.local`; git ignores
+them, so a clean tree does not show them) and `VITE_POLKADEX_RPC_URL` is not
+set, because Vite would build them into the release and its bytes would not
+match a clean clone (the release refuses rather than building with env files
+off, and names each one; `build.sh` refuses the same way); two builds are byte-identical
 (this also leaves `dist/` for the steps after it); the unit tests pass; every guard passes; the build names this network and
 commit; the status file is accepted by the app's own rules for at least 24 h
 more and its sequence is higher than the one live at the target (the script

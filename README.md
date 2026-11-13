@@ -51,7 +51,6 @@ Node 22.10 or newer within Node 22 (earlier Node 22 releases ship npm 10.8), and
 ```
 bash scripts/check-runtime.sh &&
 npm ci --ignore-scripts &&
-cp -n .env.example .env.local &&
 npm run diagnose &&
 npm run dev
 ```
@@ -63,7 +62,8 @@ For a missing Homebrew library or an already-checked-out branch, see
 
 Open the printed address. The build targets testnet unless `NETWORK=polkadex`.
 
-The public testnet RPC is `wss://polkadex-testnet.polkadex.ee`.
+The public testnet RPC is `wss://polkadex-testnet.polkadex.ee`; it is the
+default, so no `.env.local` is needed (`.env.example` shows the variable).
 Set `VITE_POLKADEX_RPC_URL` in `.env.local` to override it. Restart the dev
 server after edits; production builds need rebuilding. This value is bundled
 into the app and its Content Security Policy, so use a public `wss://` URL
@@ -71,6 +71,11 @@ without credentials or API keys. The endpoint must serve the configured
 testnet genesis; the override does not change chain identity or asset IDs.
 The override is for testnet only: a build prints the override it uses, and a
 mainnet build (`NETWORK=polkadex`) with it set fails instead of honouring it.
+A release build (`scripts/release/build.sh`, `repro-check.sh` and so the
+deploy) refuses while `.env`, `.env.local`, `.env.production` or
+`.env.production.local` exists or `VITE_POLKADEX_RPC_URL` is set, and names
+each one: Vite would read them into the release, which would then differ from
+a clean clone of the same commit. Move the file out of the repository first.
 The Status page shows the configured address even while offline.
 
 `npm run diagnose` checks DNS, the websocket, runtime metadata, genesis and
