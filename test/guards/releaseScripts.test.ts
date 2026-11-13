@@ -231,3 +231,44 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
     expect(bad).toEqual([]);
   });
 });
+
+describe('a Vite env file never changes release bytes silently (audit REL-3)', () => {
+  // In a throwaway copy of the release scripts, never the real checkout. A fake
+  // npm records whether a build was started; mainnet-nulls is stubbed to pass.
+  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}) {
+    const dir = mkdtempSync(join(TMP, 'envfiles-')), bin = join(dir, 'bin');
+    for (const d of [bin, join(dir, 'scripts/release/lib'), join(dir, 'scripts/guards')]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(dir, 'scripts/release', script), readFileSync(join(REPO, 'scripts/release', script)));
+    for (const f of readdirSync(join(REPO, 'scripts/release/lib'))) writeFileSync(join(dir, 'scripts/release/lib', f), readFileSync(join(REPO, 'scripts/release/lib', f)));
+    writeFileSync(join(dir, 'scripts/guards/mainnet-nulls.sh'), 'exit 0\n');
+    writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\necho "npm $*" >> "${join(dir, 'npm.calls')}"\nexit 1\n`); chmodSync(join(bin, 'npm'), 0o755);
+    for (const f of files) writeFileSync(join(dir, f), 'VITE_POLKADEX_RPC_URL=wss://override.example\n');
+    const clean = { ...process.env }; delete clean.VITE_POLKADEX_RPC_URL; delete clean.NETWORK;
+    const r = spawnSync('bash', [join(dir, 'scripts/release', script)], { encoding: 'utf8', cwd: dir, env: { ...clean, PATH: `${bin}:${process.env.PATH}`, NETWORK: 'polkadex-testnet', ...env } });
+    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, built: existsSync(join(dir, 'npm.calls')) };
+  }
+  test.each(['.env', '.env.local', '.env.production', '.env.production.local'])('build.sh refuses while %s exists, names it, and builds nothing', (file) => {
+    const r = release('build.sh', [file]);
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain(`FAIL build: ${file} is present; Vite would read it into the build`);
+  });
+  test('build.sh refuses VITE_POLKADEX_RPC_URL set in the environment, without printing its value', () => {
+    const r = release('build.sh', [], { VITE_POLKADEX_RPC_URL: 'wss://user:secret@override.example' });
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain('FAIL build: VITE_POLKADEX_RPC_URL is set in the environment');
+    expect(r.out).not.toMatch(/secret|override\.example/);
+  });
+  test('two files are both named', () => {
+    const r = release('build.sh', ['.env', '.env.local']);
+    expect(r.out).toContain('FAIL build: .env is present'); expect(r.out).toContain('FAIL build: .env.local is present');
+  });
+  test('files Vite does not read for a release (.env.example, .env.development) do not stop it', () => {
+    const r = release('build.sh', ['.env.example', '.env.development']);
+    expect(r.out).not.toMatch(/is present; Vite would read it/); expect(r.built).toBe(true);
+  });
+  test('repro-check (which the deploy runs) refuses the same way, so a deploy from such a checkout stops', () => {
+    const r = release('repro-check.sh', ['.env.local']);
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain('FAIL repro-check: .env.local is present; Vite would read it into the build');
+  });
+});
