@@ -29,14 +29,14 @@ test('an imported allowance approval never adopts a claimed transfer window', ()
   expect(restored.records[0]).toMatchObject({ approval: true, timeoutSeconds: null, state: 'source', commitment: null });
 });
 
-test.each([0, -1, 0.5, '3600', true, [], {}, Number.MAX_SAFE_INTEGER, 9_007_199_254_741].map((value) => [value]))('an invalid saved window %j is rejected and its original record retained', (timeoutSeconds) => {
+test.each([-1, 0.5, '3600', true, [], {}, Number.MAX_SAFE_INTEGER, 9_007_199_254_741].map((value) => [value]))('an invalid saved window %j is rejected and its original record retained', (timeoutSeconds) => {
   const raw = JSON.stringify({ ...JSON.parse(encodeMoves([savedMove()]))[0], timeoutSeconds });
   const parsed = parseMovesKeeping(raw, TESTNET);
   expect(parsed.records).toEqual([]); expect(parsed.rejected).toBe(1);
   expect(parsed.unreadable).toHaveLength(1); expect(parsed.unreadable[0]!.raw).toBe(raw);
 });
 
-test.each([1, 3600, 86400, 172800, 9_007_199_254_740])('a valid historical window %s does not depend on today\'s config range', (timeoutSeconds) => {
+test.each([0, 1, 3600, 86400, 172800, 9_007_199_254_740])('a valid historical window %s does not depend on today\'s config range (0 is no timeout, DECISIONS 187)', (timeoutSeconds) => {
   const parsed = parseMoves(encodeMoves([savedMove({ timeoutSeconds })]), TESTNET);
   expect(parsed.rejected).toBe(0); expect(parsed.records[0]).toHaveProperty('timeoutSeconds', timeoutSeconds);
 });
@@ -53,7 +53,7 @@ test.each(['unknown', 'source', 'approved', 'failed', 'delivered'] as const)('%s
   expect(deliveryWindowElapsed(savedMove({ state }), 100_000_000)).toBe(false);
 });
 
-test.each([undefined, null, 0, -1, NaN, Infinity])('an unknown or invalid window %s never infers expiry', (timeoutSeconds) => {
+test.each([undefined, null, 0, -1, NaN, Infinity])('an unknown, invalid or no-timeout (0) window %s never infers expiry', (timeoutSeconds) => {
   const record = savedMove();
   if (timeoutSeconds === undefined) delete record.timeoutSeconds;
   else record.timeoutSeconds = timeoutSeconds;

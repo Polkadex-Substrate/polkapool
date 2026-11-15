@@ -30,6 +30,138 @@ also listed in `src/config/contracts.ts`. No keyed RPC or indexer is required.
 The Sepolia host was taken from the exchange frontend's testnet configuration;
 the app checks each registered HFT contract's `host()` against it before use.
 
+## Runtime 394 readiness check (run this first)
+
+Testnet moved to runtime 394 on 2026-11-08. The app keeps its capability
+gate: **Across networks** opens only when the live metadata has the HFT send
+call and the `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor`
+storages, and each route still checks its registration both ways. Before
+anyone tests a transfer, run the read-only check from the repository root:
+
+```sh
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs --write
+```
+
+It needs no wallet and no secret, and sends nothing. It prints the spec
+version; whether `Ismp`, `IsmpParams` (with the `BridgeFees` entries and the
+`FeeCollector` value), `HyperFungibleToken` and `TokenGateway` are present;
+the HFT registrations for Sepolia and so which local asset an arrival of the
+tUSDT contract mints (it must be `777001`, the pool asset; on 393 it was `6`);
+the `send` call signature (recipient and timeout types); and READY or NOT
+READY. It exits 0 only when the gate would open, both PDEX and the pool
+USDT are registered both ways and both have a bridge fee set. The second line also writes
+`test/fixtures/metadata-394.json` (named after the spec the chain runs);
+commit that file, then replace the hand-written `TokenSent` fixture as
+described below. Send the full output to the CTO team before the bridge is
+tested for real.
+
+The first run on 2026-11-09 printed "registered but does not map back; NOT
+READY" for both tokens. That was the check misreading storage, not the
+chain: it read each stored value as plain hex, so the contract kept its SCALE
+length byte (`0x50`, 20 bytes) and the asset ids and fees were read the wrong
+way round. It now decodes values from SCALE bytes; on the same live values
+it says READY (tests use them, `test/fixtures/storage-394.json`). The app
+itself reads storage through polkadot.js and never had this fault (tested
+against the 394 metadata and these values).
+
+Chain team notes for 394 (2026-11-08): tUSDT is asset `777001` with 6
+decimals. The runtime does not yet check the Ethereum address length, so the
+app refuses any recipient that is not exactly 20 bytes (0x and 40 hex
+characters) before a review, and again at the call it encodes. Sends use
+timeout 0 (no deadline, see below). Some chain swap fixes come later, so very
+large amounts and pool creation may change a little; the app's limits stay as
+they are (DECISIONS 190). A tUSDT faucet is coming.
+
+## Live testnet run sheet (runtime 394)
+
+What the live testnet holds on 2026-11-09 (the CEO's readiness run): spec
+394, transaction version 3, genesis matching the app. Bridge fees
+(`IsmpParams.BridgeFees`, to Sepolia `11155111`): tUSDT `777001` is
+1,000,000 base units, which is **1 tUSDT** at 6 decimals; PDEX `0` is
+6,000,000,000,000, which is **6 PDEX** at 12 decimals. Fee collector
+`esnDPLH736mkWfgPXdvz5tpb5Vqs2prstqMBbPY6FnCNFDAgR`. Decimals: tUSDT 6 on
+both sides; PDEX 12 on Polkadex and 18 on Sepolia. PDEX moves are already
+offered in the app (the token list has PDEX and tUSDT); this run uses tUSDT
+only.
+
+What the 1 tUSDT fee means: it is the Polkadex side's fee for moving tUSDT
+out, set by governance and read live at every review. The app shows it as
+"Move fee", adds it to the amount ("Total tokens spent") and requires your
+tUSDT balance to cover amount + 1 tUSDT + the token minimum, plus PDEX for
+the network fee. It assumes the chain takes the fee on top of the amount;
+this run is where that is confirmed. If the connected account is the fee
+collector, the fee shows as 0. Moving in, the fee is the Sepolia contract's
+own `feeOf`, shown in that review.
+
+Timeout 0: testnet sends carry timeout 0, which in Hyperbridge means no
+deadline. A transfer cannot expire, is never refunded by timeout, and the
+review says "None. This transfer cannot expire". If it is never delivered it
+stays waiting; nothing comes back on its own.
+
+Before you start, on your Mac, from the polkapool checkout:
+
+```sh
+git log -1 --oneline
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
+npm run dev
+```
+
+The check must end with READY and print "Bridge fee for USDT (pool asset)
+777001: 1 tUSDT" and "Bridge fee for PDEX (native) 0: 6 PDEX". Stop if it
+says NOT READY and send the output to the CTO team.
+
+You need: a Polkadex testnet account with at least 3 tUSDT and some PDEX (3
+PDEX covers the one-PDEX minimum and network fees), and an Ethereum wallet on
+Sepolia with a little Sepolia ETH for the return leg.
+
+1. Polkadex to Sepolia, 1 tUSDT. Open the app, Swap, **Across networks**.
+   Direction "Polkadex testnet to Ethereum Sepolia", token tUSDT, amount 1,
+   receiving address your Sepolia wallet (connect it, or type it and tick
+   "This is my address on Sepolia"). Review must show: Move fee 1 tUSDT,
+   Total tokens spent 2 tUSDT, Tokens received after delivery 1 tUSDT,
+   Delivery window "None. This transfer cannot expire", Token gateway
+   contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`. Approve once in
+   the Polkadex wallet.
+2. Expect "Sent. Waiting for confirmation on the receiving network" with a
+   Sending reference and, once finalized, a Delivery reference. Delivery
+   can take 20 minutes or longer. Your Polkadex tUSDT should drop by 2 (1
+   moved, 1 fee); write down the before and after balances.
+3. Find it on Polkadex. There is no testnet explorer of our own
+   (explorer.polkadex.ee is mainnet only). Open Polkadot.js Apps on the
+   testnet,
+   https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Fpolkadex-testnet.polkadex.ee#/explorer
+   and search the block that included the Sending reference (Activity shows
+   it); the extrinsic is `hyperFungibleToken.send` with a
+   `hyperFungibleToken.TokenSent` event (from, to, amount, dest,
+   commitment; the commitment is the Delivery reference) and a
+   `hyperFungibleToken.BridgeFeePaid` event whose fee must be 1000000 for
+   asset 777001, paid to the collector above.
+4. Find it on Sepolia. On https://sepolia.etherscan.io open your receiving
+   address, tab Token transfers: 1 tUSDT from contract
+   `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` once delivered. The app
+   shows "Received" only after the destination receipt, never from the
+   balance alone.
+5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Ethereum Sepolia to Polkadex
+   testnet", token tUSDT, amount 0.5, receiving address your connected
+   Polkadex account. If the review asks for a token permission first,
+   approve that, wait, and review again; then send. The review shows the
+   Sepolia contract's move fee and the delivery fee in ETH.
+6. Find it on Sepolia: the Ethereum transaction hash the app shows opens on
+   https://sepolia.etherscan.io (Status Success, To the tUSDT contract).
+   Then on Polkadex, once delivered: Polkadot.js Apps (link above),
+   Network, Explorer, recent events, `hyperFungibleToken.TokenReceived`
+   with your account as beneficiary; your tUSDT (asset 777001, never
+   another asset) rises by what the review said you receive.
+7. Send the CTO team: the check output, both reviews (screenshots), the four
+   references, the balances before and after on both sides, and the time
+   each leg took. Report at once if a fee other than 1 tUSDT was taken, if
+   it was taken out of the amount rather than on top (Sepolia receives less
+   than 1 tUSDT), or if an arrival credited any asset other than 777001.
+
+If a leg has not arrived after a day: do not send again. Copy the support
+code from Activity and send it with the references.
+
 ## Deployment requirements
 
 - The configured Polkadex genesis must match. The app checks capabilities,
@@ -52,7 +184,13 @@ the app checks each registered HFT contract's `host()` against it before use.
   (`register_token` for `777001` and its Sepolia contract, both directions),
   or recreate the PDEX/USDT pool on asset `6` and point the network config at
   it. Until then the USDT route fails its registration check and only PDEX
-  moves are available.
+  moves are available. Done on 394: the live registry maps `777001` to
+  Sepolia contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` and back,
+  and PDEX `0` to `0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9` and back.
+- The registered Sepolia token contracts are also pinned in
+  `src/config/bridge.ts` (`tokens`). A route whose registry entry is any
+  other contract is refused even if it maps back, so a re-registration on
+  chain needs a config change and a release (DECISIONS 191).
 - On Sepolia, the registered HFT contract must point to the configured host
   and `SUBSTRATE-PDEX` peer `pall_hft`. Token decimals must agree with the
   Polkadex precision registry. USDT must expose the wrapper's `underlying()`;
@@ -142,16 +280,30 @@ than the displayed move fee and small enough to test comfortably.
   wallet's transaction reference into the tracking field. An error after a
   submission request must stay unknown, even without a hash. Recovery checks
   sender and exact call data before accepting the source transaction.
-- Let a delivery remain unconfirmed: after one hour it shows delayed. Once
-  its saved reviewed window has elapsed since the request was started, it
-  shows a clock-based estimate and links to Help, "Transfer expired: how to
-  recover". The current setting is 24 hours (`timeoutSeconds` 86400 in
-  `src/config/bridge.ts`); changing it does not alter existing recorded windows.
-  Older records without a saved window show that it is unknown, without using
-  today's setting. Neither a device clock nor a saved duration proves expiry
-  or a refund. Tracking continues and can still confirm delivery. Automatic
-  proof construction and refund submission are not implemented in this
-  version; use the manual route below. See [M19 validation](TESTING-M19.md).
+- Delivery deadline. Testnet sends use timeout 0 (`timeoutSeconds` 0 in
+  `src/config/bridge.ts`, chain team note of 2026-11-08 for runtime 394). In
+  Hyperbridge 0 means no timeout: the transfer cannot expire and is never
+  refunded by timeout. Check: the review shows "Delivery window: None. This
+  transfer cannot expire" and says it is not returned automatically if never
+  delivered. A move left waiting (stop the relayer, or check one that is slow)
+  stays "Sent. Waiting for confirmation on the receiving network" with the
+  no-deadline note, the support code and a link to Help, "A transfer has not
+  arrived: what to do", however long it waits. It never shows expired,
+  delayed-then-expired, or refunded, and no refund path is offered. The
+  Ethereum call carries timeout 0 too (moves in). Each record keeps the window
+  it was reviewed with, so a saved 0 stays "no timeout" after a reload, an
+  export and import, and in Activity.
+- A record saved with a positive window (a network configured with 1 to 24
+  hours; 0 is refused on mainnet until decided, or an older record) shows
+  delayed after one hour. Once its saved reviewed window has elapsed since the
+  request was started, it shows a clock-based estimate and links to Help,
+  "Transfer expired: how to recover". Changing the setting does not alter
+  existing recorded windows. Older records without a saved window show that
+  it is unknown, without using today's setting. Neither a device clock nor a
+  saved duration proves expiry or a refund. Tracking continues and can still
+  confirm delivery. Automatic proof construction and refund submission are
+  not implemented in this version; use the manual route below. See
+  [M19 validation](TESTING-M19.md).
 - Stop after a local swap: its tokens stay on Polkadex. After reload, return
   to Across networks and use **Check previous swap**. The app verifies the
   finalized transaction's signer, exact call, token pair and receiving
@@ -164,6 +316,14 @@ than the displayed move fee and small enough to test comfortably.
   inbound swap. Changing accounts must invalidate recovered proceeds.
 
 ## Manual recovery of an expired transfer
+
+Not possible on testnet: its sends use timeout 0, so a transfer cannot
+expire and there is no timeout to prove. A testnet transfer that is never
+delivered stays in flight; take its transfer reference, delivery reference
+and support code from Activity to the chain team, who check the relayer and
+the destination's consensus client. What follows applies only to a network
+configured with a delivery window (none today; the mainnet window is a
+decision still to make, DECISIONS 187).
 
 The sending side has already taken the tokens (escrowed for PDEX, burnt or
 escrowed for a wrapped token) when the source transaction succeeds. If the

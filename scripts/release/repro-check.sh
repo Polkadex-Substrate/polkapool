@@ -15,6 +15,10 @@ manifest() {
   (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do $SHA "$f"; done)
 }
 
+# Two builds that read the same .env.local agree with each other and still
+# differ from a clean clone: refuse before building (audit REL-3).
+. scripts/release/lib/vite-env.sh
+refuse_vite_env repro-check || exit 1
 rm -rf .repro && mkdir -p .repro
 check=0
 npm run build >/dev/null 2>&1 || check=$?

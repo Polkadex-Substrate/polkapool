@@ -1,0 +1,57 @@
+// Never sign with an Ethereum address that is not exactly 20 bytes: a typed
+// or pasted recipient, the address the Ethereum wallet hands over, and the
+// sell batch all stop before any wallet, with copy that says what is wrong.
+import { describe, expect, test, vi } from 'vitest';
+import { ETH, moveSetup } from '../helpers/moveSetup.ts';
+import { WRONG_EVM } from '../helpers/evmAddresses.ts';
+import { t } from '../../src/copy/en.ts';
+
+const typed = WRONG_EVM.filter(([, v]) => typeof v === 'string' && v !== `0x${'00'.repeat(20)}`) as ReadonlyArray<readonly [string, string]>;
+
+describe('a typed or pasted Ethereum recipient', () => {
+  test.each(typed)('%s is refused before any wallet with the 20-byte copy', async (_name, value) => {
+    const f = moveSetup(); f.c.setForm({ direction: 'out', recipient: value }); await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.evmAddress' });
+    expect(f.chain.describe).not.toHaveBeenCalled(); expect(f.chain.fee).not.toHaveBeenCalled(); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('a 20-byte address with a broken mixed-case checksum is still refused, with the check-the-address copy', async () => {
+    const f = moveSetup(); f.c.setForm({ direction: 'out', recipient: '0x52908400098527886e0F7030069857D2E4169EE7' }); await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.invalid' }); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('the sell batch refuses the same way before the batch is described', async () => {
+    const f = moveSetup({ sell: true }); f.c.setForm({ recipient: `0x${'00'.repeat(12)}${'ab'.repeat(20)}` }); await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.evmAddress' });
+    expect(f.chain.describeSell).not.toHaveBeenCalled(); expect(f.chain.sendSell).not.toHaveBeenCalled(); f.c.stop();
+  });
+  test('the copy says how long an Ethereum address is', () => {
+    expect(t('move.evmAddress')).toMatch(/0x/); expect(t('move.evmAddress')).toMatch(/40/);
+    expect(t('move.evmWalletAddress')).toMatch(/20 bytes|40/);
+  });
+});
+
+describe('the address the Ethereum wallet hands over', () => {
+  const bad = `0x${'00'.repeat(12)}${'11'.repeat(20)}`;
+  test('connect refuses a wallet account that is not 20 bytes and keeps no account', async () => {
+    const f = moveSetup(); vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [bad]);
+    await f.c.connect(f.provider);
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress' }); f.c.stop();
+  });
+  test('an account change to a wrong-length address disconnects with the same copy', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider); expect(f.c.getSnapshot().evmAccount).toBe(ETH);
+    (f.events.get('accountsChanged') as unknown as (list: unknown) => void)([bad]);
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress' }); f.c.stop();
+  });
+  test('a network switch back that returns a wrong-length account disconnects with the same copy', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider);
+    vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [bad]);
+    (f.events.get('chainChanged') as unknown as (id: unknown) => void)('0xaa36a7');
+    await vi.waitFor(() => expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress' })); f.c.stop();
+  });
+  test('an explicit switch that returns a wrong-length account keeps no account', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider);
+    (f.events.get('chainChanged') as unknown as (id: unknown) => void)('0x1');
+    vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : method === 'eth_accounts' ? [bad] : null);
+    await f.c.switchEvmChain();
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress' }); f.c.stop();
+  });
+});

@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,10 +70,14 @@ exit 0
 
 const INDEX = '<!doctype html><script type="module" src="./assets/index-abc.js"></script>';
 const VERSION = '{"commit": "abc1234"}\n';
-const MANIFEST = '{"filesDigest": "0123abcd",\n  "workerDigest": "feed5678",\n  "workerFiles": []}\n';
+// Every file of the release, as the manifest lists it (postbuild.mjs layout: workerFiles, then files).
+const SITE: Record<string, string> = { '_headers': '/*\n  X-Frame-Options: DENY\n', 'assets/index-abc.js': 'x', 'assets/Pool-def.js': 'export const pool = 1;\n', 'index.html': INDEX, 'version.json': VERSION };
+const sha256 = (body: string) => createHash('sha256').update(body).digest('hex');
+const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n      "sha256": "${sha256(body)}",\n      "size": ${Buffer.byteLength(body)}\n    }`;
+const MANIFEST = `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(SITE).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string }
+interface Setup { site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -88,16 +93,18 @@ function run(setup: Setup = {}) {
   for (const d of [repo, join(fake, 'site')]) {
     writeFileSync(join(d, d === repo ? 'dist/index.html' : 'index.html'), INDEX);
     writeFileSync(join(d, d === repo ? 'dist/version.json' : 'version.json'), VERSION);
-    writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), MANIFEST);
+    writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), setup.manifest ?? MANIFEST);
   }
+  // The served copy of every release file (Cloudflare consumes _headers and does not serve it).
+  for (const [p, body] of Object.entries({ ...SITE, ...setup.site })) if (p !== '_headers' && p !== 'index.html' && p !== 'version.json') writeFileSync(join(fake, 'site', p), body);
+  if (setup.deployedStatus !== undefined) { mkdirSync(join(repo, '.deploy/site'), { recursive: true }); writeFileSync(join(repo, '.deploy/site/status.json'), setup.deployedStatus); }
   if (setup.liveVersion !== undefined) writeFileSync(join(fake, 'site/version.json'), setup.liveVersion);
   if (setup.noEntry) writeFileSync(join(repo, 'dist/index.html'), '<!doctype html>'), writeFileSync(join(fake, 'site/index.html'), '<!doctype html>');
-  writeFileSync(join(fake, 'site/assets/index-abc.js'), 'x');
   writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
   writeFileSync(join(fake, 'h-asset'), 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n');
   writeFileSync(join(fake, 'h-miss'), setup.missHeaders ?? 'HTTP/2 404\r\ncache-control: no-store, max-age=0\r\ncontent-type: text/plain; charset=utf-8\r\n');
   writeFileSync(join(fake, 'h-status'), 'HTTP/2 200\r\naccess-control-allow-origin: *\r\n');
-  if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), '{"body":"{}","sigs":[]}');
+  if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? '{"body":"{}","sigs":[]}');
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
   const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), 'testnet'], {
@@ -260,5 +267,60 @@ describe('verify-live.sh: a missing file is a 404 that no browser keeps', () => 
       expect(r.code, h).toBe(1);
       expect(r.out).toMatch(/is a 404 that browsers may keep \((cache-control: no-cache|no Cache-Control header)\); want no-store/);
     }
+  });
+});
+
+describe('verify-live.sh: every served release file is compared (audit REL-2)', () => {
+  const evil = '\nfetch("https://evil.example/x");\n';
+  test('a clean run hashes every file the manifest lists, except _headers which Cloudflare does not serve', () => {
+    const r = run({ resolvers: DIG_OK });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: all 4 files in the release manifest are served byte-identical/);
+    expect(r.calls).toMatch(/\/assets\/Pool-def\.js$/m); expect(r.calls).not.toMatch(/_headers/);
+  });
+  test('one changed byte in a chunk that is not the entry script fails, naming the file', () => {
+    const r = run({ resolvers: DIG_OK, site: { 'assets/Pool-def.js': 'export const pool = 2;\n' } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: assets\/Pool-def\.js served differs from the release manifest \(sha256 [0-9a-f]{64}, want [0-9a-f]{64}\)/);
+    expect(r.out).not.toMatch(/serves this release unchanged/);
+  });
+  test('the audit proof: every script file changed while index.html, version.json and the manifest match', () => {
+    const r = run({ resolvers: DIG_OK, site: { 'assets/index-abc.js': `x${evil}`, 'assets/Pool-def.js': `${SITE['assets/Pool-def.js']}${evil}` } });
+    expect(r.code).toBe(1);
+    for (const f of ['assets/index-abc.js', 'assets/Pool-def.js']) expect(r.out).toContain(`FAIL verify-live: ${f} served differs from the release manifest`);
+  });
+  test('a manifest file that is not served fails with what curl said', () => {
+    const r = run({ resolvers: DIG_OK, remove: ['assets/Pool-def.js'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: could not fetch assets\/Pool-def\.js listed in the release manifest \(curl exit 22, HTTP 404: /);
+  });
+  test('a manifest that lists no files cannot vouch for anything and fails', () => {
+    const r = run({ resolvers: DIG_OK, manifest: '{"filesDigest": "0123abcd",\n  "workerDigest": "feed5678",\n  "workerFiles": []}\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: dist\/release-manifest\.json lists no files to compare/);
+  });
+});
+
+describe('verify-live.sh: a deployed status file must be served (audit REL-2)', () => {
+  const STATUS = '{"body":"{}","sigs":[]}';
+  test('deployed (.deploy/site/status.json) but not served: FAIL, never an info line', () => {
+    const r = run({ resolvers: DIG_OK, deployedStatus: STATUS, noStatus: true });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json was deployed \(\.deploy\/site\/status\.json\) but is not served/);
+    expect(r.out).not.toMatch(/no signed status\.json is served/);
+  });
+  test('deployed but served without signatures: FAIL', () => {
+    const r = run({ resolvers: DIG_OK, deployedStatus: STATUS, statusBody: '<!doctype html>' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json was deployed \(\.deploy\/site\/status\.json\) but is not served/);
+  });
+  test('deployed and served identical: OK', () => {
+    const r = run({ resolvers: DIG_OK, deployedStatus: STATUS });
+    expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served/);
+  });
+  test('a NO_STATUS deploy (nothing in .deploy/site) keeps the info line and passes', () => {
+    const r = run({ resolvers: DIG_OK, noStatus: true });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/no signed status\.json is served; new swaps stay off until one is deployed/);
   });
 });

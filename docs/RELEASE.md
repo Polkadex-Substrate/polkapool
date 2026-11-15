@@ -214,7 +214,12 @@ and says so), use `NO_STATUS=1` instead of `STATUS_FILE=...` (testnet only):
 NO_STATUS=1 bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
-The script refuses unless: the tree is clean; two builds are byte-identical
+The script refuses unless: the tree is clean; no Vite env file is present
+(`.env`, `.env.local`, `.env.production`, `.env.production.local`; git ignores
+them, so a clean tree does not show them) and `VITE_POLKADEX_RPC_URL` is not
+set, because Vite would build them into the release and its bytes would not
+match a clean clone (the release refuses rather than building with env files
+off, and names each one; `build.sh` refuses the same way); two builds are byte-identical
 (this also leaves `dist/` for the steps after it); the unit tests pass; every guard passes; the build names this network and
 commit; the status file is accepted by the app's own rules for at least 24 h
 more and its sequence is higher than the one live at the target (the script
@@ -241,10 +246,15 @@ bash scripts/release/verify-live.sh testnet
 ```
 
 It checks that `version.json` and `release-manifest.json` match the build,
-that `index.html` is byte-identical (Cloudflare changed nothing), that the
+that `index.html` is byte-identical (Cloudflare changed nothing), that every
+file the release manifest lists (every script chunk, font, the SBOM; not
+`_headers`, which Cloudflare reads and does not serve) is served with its
+manifest sha256, one request each, that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
 `Cache-Control: no-store` (never `index.html`, never immutable), and
-that `status.json` is served. Every line must say `OK`. This is also the
+that `status.json` is served. When the last deploy uploaded a status file
+(`.deploy/site/status.json` exists), not serving it is a `FAIL`; only a
+`NO_STATUS=1` deploy gets the info line instead. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
 checked out and built.
 

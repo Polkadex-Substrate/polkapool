@@ -7,8 +7,9 @@ import { apiBlockSource, verifyByHash } from '../chain/verifyTx.ts';
 import { swapResult } from '../core/swap/review.ts';
 import { outcomeFromEvents, readSwapExecuted, type EventRecordLike } from '../chain/events.ts';
 import { buildSwapTx, type SwapPlan } from '../chain/swapTx.ts';
-import type { PolkadexNetworkConfig } from '../config/networks.ts';
+import { moveAssetId, type PolkadexNetworkConfig } from '../config/networks.ts';
 import { asciiHex, address } from './abi.ts';
+import { evmRecipient20 } from '../core/bridge/evmAddress.ts';
 
 export interface Route {
   asset: AssetKey; assetId: string; contract: string; localDecimals: number; evmDecimals: number;
@@ -70,11 +71,17 @@ const required = (v: any): any => {
 
 export function createBridgeChain(client: PolkadexClient): BridgeChain {
   const net = client.network, config = net.bridge;
+  /**
+   * The encoding boundary: the HFT recipient is plain Bytes on chain, so exactly
+   * 20 bytes is checked here, and never the host or a configured token contract.
+   */
+  const contracts = config ? [config.host, config.tokens.PDEX, config.tokens.USDT] : [];
+  const checked = (p: MovePlan): MovePlan => ({ ...p, recipient: evmRecipient20(p.recipient, contracts) });
   const api = (): any => {
     if (!config || client.state() !== 'connected') throw new Error('move.offline');
     return client.api();
   };
-  const sellTx = (a: any, p: SellPlan): any => a.tx.utility.batchAll([buildSwapTx(a, p.swap), a.tx.hyperFungibleToken.send(p.move)]);
+  const sellTx = (a: any, p: SellPlan): any => { const move = checked(p.move); return a.tx.utility.batchAll([buildSwapTx(a, p.swap), a.tx.hyperFungibleToken.send(move)]); };
   const submitReviewed = (a: any, tx: any, reviewed: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle => {
     if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
     return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
@@ -97,7 +104,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       const a = api();
       const final = await a.rpc.chain.getFinalizedHead();
       const latest = (await a.rpc.chain.getHeader()).hash;
-      const assetId = asset === 'PDEX' ? '0' : net.assets.USDT?.assetsPalletId;
+      const assetId = moveAssetId(net, asset);
       if (!assetId || !a.tx.hyperFungibleToken?.send) throw new Error('move.notRegistered');
       const read = async (block: unknown) => {
         const at = await a.at(block);
@@ -109,7 +116,9 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
           at.query.ismpParams.bridgeFees(assetId, dest), at.query.ismpParams.feeCollector(), at.query.ismpParams.coprocessor(),
         ]);
         const peer = required(coprocessor).toString();
+        // Bytes: toHex() is the 20 bytes without the SCALE length prefix.
         const contract = address(required(token).toHex());
+        if (contract !== config!.tokens[asset].toLowerCase()) throw new Error('move.routeMismatch');
         const reverse = required(await at.query.hyperFungibleToken.contractToAsset(dest, contract)).toString();
         if (reverse !== assetId) throw new Error('move.routeMismatch');
         const localDecimals = asset === 'PDEX' ? Number(a.registry.chainDecimals[0]) : Number((await at.query.assets.metadata(assetId)).decimals.toString());
@@ -129,12 +138,12 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       }
       return stable.route;
     },
-    describe: (p) => String(api().tx.hyperFungibleToken.send(p).method.toHex()),
-    async fee(p, sender) { return BigInt((await api().tx.hyperFungibleToken.send(p).paymentInfo(sender)).partialFee.toString()); },
-    send(p, reviewed, account, h) { const a = api(); return submitReviewed(a, a.tx.hyperFungibleToken.send(p), reviewed, account, h); },
-    describeSell: (p) => String(sellTx(api(), p).method.toHex()),
-    async sellFee(p, sender) { return BigInt((await sellTx(api(), p).paymentInfo(sender)).partialFee.toString()); },
-    sendSell(p, reviewed, account, h) { const a = api(); return submitReviewed(a, sellTx(a, p), reviewed, account, h); },
+    describe: (p) => { const plan = checked(p); return String(api().tx.hyperFungibleToken.send(plan).method.toHex()); },
+    async fee(p, sender) { const plan = checked(p); return BigInt((await api().tx.hyperFungibleToken.send(plan).paymentInfo(sender)).partialFee.toString()); },
+    send(p, reviewed, account, h) { const plan = checked(p), a = api(); return submitReviewed(a, a.tx.hyperFungibleToken.send(plan), reviewed, account, h); },
+    describeSell: (p) => { checked(p.move); return String(sellTx(api(), p).method.toHex()); },
+    async sellFee(p, sender) { checked(p.move); return BigInt((await sellTx(api(), p).paymentInfo(sender)).partialFee.toString()); },
+    sendSell(p, reviewed, account, h) { checked(p.move); const a = api(); return submitReviewed(a, sellTx(a, p), reviewed, account, h); },
     async head() { return Number((await api().rpc.chain.getHeader()).number.toString()); },
     async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
       const a = api(), src = apiBlockSource(a);

@@ -51,7 +51,6 @@ Node 22.10 or newer within Node 22 (earlier Node 22 releases ship npm 10.8), and
 ```
 bash scripts/check-runtime.sh &&
 npm ci --ignore-scripts &&
-cp -n .env.example .env.local &&
 npm run diagnose &&
 npm run dev
 ```
@@ -63,7 +62,8 @@ For a missing Homebrew library or an already-checked-out branch, see
 
 Open the printed address. The build targets testnet unless `NETWORK=polkadex`.
 
-The public testnet RPC is `wss://polkadex-testnet.polkadex.ee`.
+The public testnet RPC is `wss://polkadex-testnet.polkadex.ee`; it is the
+default, so no `.env.local` is needed (`.env.example` shows the variable).
 Set `VITE_POLKADEX_RPC_URL` in `.env.local` to override it. Restart the dev
 server after edits; production builds need rebuilding. This value is bundled
 into the app and its Content Security Policy, so use a public `wss://` URL
@@ -71,6 +71,11 @@ without credentials or API keys. The endpoint must serve the configured
 testnet genesis; the override does not change chain identity or asset IDs.
 The override is for testnet only: a build prints the override it uses, and a
 mainnet build (`NETWORK=polkadex`) with it set fails instead of honouring it.
+A release build (`scripts/release/build.sh`, `repro-check.sh` and so the
+deploy) refuses while `.env`, `.env.local`, `.env.production` or
+`.env.production.local` exists or `VITE_POLKADEX_RPC_URL` is set, and names
+each one: Vite would read them into the release, which would then differ from
+a clean clone of the same commit. Move the file out of the repository first.
 The Status page shows the configured address even while offline.
 
 `npm run diagnose` checks DNS, the websocket, runtime metadata, genesis and
@@ -256,6 +261,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | Guard | Fails when |
 |---|---|
 | `keyed-url` | a URL in source or `dist/` carries an API key or token, or names a dead RPC vendor |
+| `config-literals` | an asset or token id, chain id, `0x` + 40 hex address or decimals value is written outside `src/config`, the tests (`test/`, `e2e/`) and the docs (mainnet will have different ones) |
 | `banned-words` | user copy uses a word from the PRD glossary's banned list, or a component carries its own text |
 | `dashes` | an en or em dash appears in any of this repo's files |
 | `core-purity` | `src/core` imports anything outside `src/core` or touches `window`, `document`, `fetch`, `localStorage` and similar |
@@ -267,6 +273,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `no-test-signer` | a test signer marker or a well-known dev key is in `src/` or `dist/` |
 | `no-dev-bypass` | the development-only status bypass marker is in `dist/`, or the status gate is missing from `dist/` |
 | `bundle-budget` | the first load exceeds the budget, raw or gzip (measured + 10%, `scripts/guards/bundle-budget.conf`; how to re-measure is in that file) |
+| `tracked-paths` | the git index holds a path named `node_modules`, or a symlink that points outside the repository (a worktree once committed one, which `.gitignore`'s `node_modules/` does not match) |
 | `swap-first-load` | a chunk in the Swap first load (the entry graph of `dist/index.html`: scripts, modulepreloads and static imports) holds Ethereum wallet or bridge code (EIP-6963, `eth_*` calls, a viem-style library); also fails if the marker list is stale and no chunk holds the code (FR-W2) |
 | `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Enforced with `ACTIONS_PINNED_MODE="fail"`; use `scripts/release/pin-actions.sh` when reviewing action upgrades. |
 

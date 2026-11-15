@@ -70,7 +70,8 @@ test('a token allowance approval has no delivery window row or warning', () => {
 });
 
 test('Help distinguishes the setting for new moves from saved transfers and does not treat the device clock as proof', () => {
-  render(<HelpPage net={TESTNET} />);
+  // A network with a 24 hour window; testnet sends use timeout 0 and Help answers differently there (noDeadline.test.tsx).
+  render(<HelpPage net={{ ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } }} />);
   const answer = screen.getByText(t('help.q.expired')).closest('details')!.textContent!;
   expect(answer).toContain('New moves'); expect(answer).toContain('24 hours');
   expect(answer).toContain('older transfers'); expect(answer).toContain('device clock');

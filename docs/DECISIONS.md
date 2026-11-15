@@ -1427,6 +1427,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     same-arity widening such as u32 to u64 is not caught); and the fee-in-USDT
     assetId encoding (Some, WithId, u128) is pinned by a test. Surfacing the
     refusal at connect time instead of at approve is not done.
+    Also amended: the `tracked-paths` guard (index holds no path named
+    node_modules and no symlink out of the repository) after a worktree
+    committed a node_modules symlink that the directory-only ignore line
+    `node_modules/` did not match; the line is now `node_modules`.
     (rejected: refusing only by name, which would also block a harmless
     field-less extension; leaving it to the node, which would reject the
     transaction only after the wallet had asked the person to approve it.)
@@ -1534,7 +1538,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 142. **Delivery-window guidance belongs to the saved transfer (M19).** The
     controller stores the reviewed `timeoutSeconds` before the wallet request
     for incoming moves, outgoing moves and the combined sell. An allowance
-    approval stores null. History retains valid positive whole-second durations
+    approval stores null. History retains valid whole-second durations (0 is no timeout, 187)
     independently of today's configuration, with an exact-millisecond bound;
     malformed rows follow the existing preservation path. Older records with
     no duration normalize to null and remain trackable. Progress and backups
@@ -1868,3 +1872,140 @@ the same date. Each entry says what differs, why, and what follows from it.
     locally with linked, announced feedback; clear feedback on editing or a
     record change. Keep controller validation and all network checks intact.
     See `docs/TESTING-M62.md`.
+
+## Runtime 394 bridge readiness (chain team note, 2026-11-08)
+
+186. **An Ethereum address is exactly 20 bytes, checked by the app (A).**
+    The HFT `send` recipient is plain `Bytes` (393 metadata) and testnet 394
+    does not check its length, so a 32-byte left-padded word or a byte too
+    many or too few would be accepted on chain and the tokens could not be
+    claimed. `src/core/bridge/evmAddress.ts` (`evmAddressProblem`,
+    `evmAddress20`) accepts only 0x and 40 hex characters, not the zero
+    address. It is applied where an address enters a move: the typed or
+    pasted recipient (copy `move.evmAddress`, before the EIP-55 checksum,
+    which keeps `move.invalid`), the account the Ethereum wallet gives on
+    connect, account change, network change and switch
+    (`move.evmWalletAddress`, the wallet is disconnected), restored move
+    records (sender, recipient, contract and wallet call; a typed form
+    recipient that fails is restored as empty, never as the row being
+    dropped) and the restored journey. The bridge chain applies it again to
+    the plan it encodes (`describe`, `fee`, `send` and the sell batch), so
+    nothing is built, priced or signed with a wrong-length recipient even if
+    a caller skipped the check. Moves in send to a 32-byte Polkadex key,
+    which is correct and not touched.
+187. **Bridge timeout from config per network; testnet 0 (B).** The chain
+    team asked for timeout 0 on testnet sends; in Hyperbridge 0 is no
+    timeout. `SEPOLIA.timeoutSeconds` is 0 and goes into both directions'
+    calls (the Ethereum `sendCall` now accepts 0, still refuses negative or
+    fractional). With 0 there is no expiry detection (`deliveryWindowElapsed` is false),
+    no expired state and no refund-by-timeout path: the review says "None.
+    This transfer cannot expire" and drops the "expired move is refunded"
+    sentence; tracking keeps "waiting for delivery" with copy that it cannot
+    expire and is not returned automatically, the support code and a Help
+    link ("A transfer has not arrived: what to do", which replaces the
+    expired answer on such a network). `validateConfig` accepts 0 on a
+    testnet only; any other value stays within 1 to 24 hours. Mainnet has no
+    bridge configuration yet, so nothing was changed there: its window is a
+    decision still to make (0 has no refund path; a window makes stuck
+    transfers recoverable but needs the manual recovery in
+    `docs/TESTING-BRIDGE.md` to be proved first). Each record keeps the
+    timeout it was reviewed and sent with (142), so a saved 0 reads as "no
+    timeout" on reload, import and in Activity, never as a missing or
+    invalid window, and `deliveryWindowElapsed` is false for it; records
+    saved with a positive window keep that window. No testnet move could be
+    sent with the old 24 hour window, because the capability gate was closed
+    on 393.
+188. **Network values only in `src/config`, enforced by a guard (C).**
+    Mainnet will have different asset ids and contract addresses, so a value
+    written anywhere else would silently carry testnet's into a mainnet
+    build. `scripts/guards/config-literals.sh` fails on an asset or token id
+    (`WithId`, `assetId`, `asset(6)`, a ternary like `? '0' :`, the known
+    777001 and 256008), a chain id (`chainId`, `Evm`, 11155111, 0xaa36a7), a
+    0x and 40 hex characters address, or a nonzero decimals literal, in any
+    code-like file outside `src/config`, `test/`, `e2e/` (test fixtures),
+    `scripts/guards` and the docs; comment lines are not read. It was proved
+    failing on each kind before it ran on the real tree, where it found five:
+    PDEX's HFT id `'0'` in the bridge chain and in the move history reader
+    (now `BridgeConfig.nativeAssetId` through `moveAssetId(net, asset)`),
+    Ether's 18 decimals and name in the wallet add-network request and the
+    review's fee line (now `BridgeConfig.nativeCurrency`; the Polkadex side
+    reads `assets.PDEX.decimals`), and the tUSDT id in the live quote spike
+    (now read from `TESTNET`). Share counts shown with 0 decimals are an
+    integer display, not a network value, and are not flagged.
+189. **Runtime 394 readiness is reported by a read-only check; the gate stays
+    (D).** Testnet runs 394 and the chain team says the bridge can go ahead,
+    but no 394 metadata is in this repo, so nothing here can prove the fee
+    storages, the send signature or which asset an arrival mints. The app
+    already accepts 394: `minSpecVersion` is a minimum (393), the move
+    capability is read from the live metadata (`ready()`: the HFT send call
+    and the `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor`
+    storages), and every route checks its registration both ways
+    (`contractToAsset` must give back `777001`; on 393 the bridged USDT was
+    asset 6, which the app refuses). Tests now pin that a 394 surface opens
+    the swap, pool and move capabilities. `scripts/spikes/bridge-394-check.mjs`
+    (pure parts in `bridge394.mjs`, tested on the 393 fixture and over a fake
+    `call` with no socket) prints the spec, the pallets, the fee storage
+    values, the HFT registrations and the asset an arrival mints, the send
+    signature (393: recipient `Bytes`, timeout `u64`), and READY or NOT
+    READY, and with `--write` saves `metadata-<spec>.json`. The bridge is not
+    enabled for real until the CEO's run says READY; `sellAsOneApproval`
+    stays off (104) until the 394 fixture replaces the hand-written
+    `TokenSent` one.
+190. **Chain swap fixes still to come (E).** The chain team expects later
+    fixes to change very large swap amounts and pool creation a little. The
+    app is not changed for them: its existing limits stay as they are, namely
+    the price protection cap (5%), the price change warning and refusal, the
+    single-source swap cap, the move advisory caps (10,000 tUSDT each way on
+    testnet) and the refusal to offer the first deposit into an empty pool
+    ("The first deposit sets the price, so this app does not offer it"). The
+    swap reference tests (DECISIONS 1) are to be rerun against the testnet after
+    those fixes land, before any limit is raised.
+191. **The registered Sepolia token contracts are pinned in config (F, G).**
+    The CEO's run on 2026-11-09 read the live 394 registry: tUSDT `777001`
+    is Sepolia contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` and
+    PDEX `0` is `0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9`, each mapping
+    back to its asset, with bridge fees of 1 tUSDT and 6 PDEX. Until now
+    the app took the contract from the registry alone (checked both ways
+    and against the configured host), so a governance re-registration to
+    another contract that also maps back would have been followed silently.
+    `BridgeConfig.tokens` now holds both addresses, `route()` refuses any
+    other contract (`move.routeMismatch`) and `validateConfig` requires two
+    distinct nonzero 20-byte addresses. The cost is that a legitimate
+    re-registration needs a config change and a release; for a money path
+    that is the intended trade. The same run showed the readiness check
+    (189) misread storage values as plain hex, keeping the SCALE length
+    byte of the contract and reading integers the wrong way round, so it
+    said NOT READY; it now decodes from bytes and says READY on those
+    values. The app reads storage through polkadot.js and was proved free
+    of that fault against the 394 metadata and the same raw values
+    (`test/chain/bridge394Route.test.ts`, `test/fixtures/storage-394.json`).
+    PDEX moves stay offered as before; `sellAsOneApproval` stays off (104).
+192. **A contract the move uses is never its Ethereum recipient (audit
+    MON-4).** The 20-byte rule (186) lets through any 20-byte address, and a
+    move out to the route's token gateway contract, the underlying ERC-20,
+    the ISMP host or either pinned Sepolia token (191) is a certain loss: no
+    wallet can claim it. `evmRecipientProblem` in
+    `src/core/bridge/evmAddress.ts`, the same module every entry point and
+    the boundary already use for the 20-byte rule, names such an address
+    `contract`. The review (moves out and the one-approval sell) refuses it
+    with `move.evmRecipientContract` right after the route's token is read,
+    before anything is described, priced or signed, and `createBridgeChain`
+    refuses the host and both pinned tokens again where it encodes the send,
+    whoever the caller is. The underlying ERC-20 is known only on the
+    Ethereum side, so only the review can check it. A test keeps every other
+    40-hex check out of `src` (configuration validation and the explorer
+    link builder excepted).
+193. **The 394 TokenSent layout is proven; where the fee is taken is not
+    (audit MON-12).** `test/chain/bridge394Events.test.ts` encodes events by
+    the recorded 394 metadata and decodes them through polkadot.js: TokenSent
+    is (from, to, amount, dest, commitment), so the app's delivery reference
+    (field 4) and sent amount (field 2) are read from the right places, and
+    the recipient is bounded at 32 bytes on chain, so the 20-byte rule (186)
+    is the app's own. The fee is a separate `BridgeFeePaid` event (from,
+    collector, asset, dest, fee) and the live `BridgeFees` values decode as
+    1 tUSDT and 6 PDEX, in the moved asset. Nothing in the metadata or the
+    storage says whether that fee is taken on top of `amount` (what the
+    review assumes) or out of it; the live run sheet's step 7 settles it.
+    Until that result is recorded here, `sellAsOneApproval` stays off (104),
+    and the decoded events replace the hand-written `TokenSent` fixture as
+    the proof of the layout that 104 asked for.

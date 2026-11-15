@@ -55,6 +55,9 @@ export function unreadableJourney(storage: { getItem(key: string): string | null
   return { key, raw, reason: reasonOf(raw, net.genesisHash, JOURNEY_MAX) };
 }
 
-/** Guidance from the saved duration and device clock only, never proof of expiry or a refund. */
+/**
+ * Guidance from the saved duration and device clock only, never proof of expiry or a refund.
+ * A saved window of 0 is no timeout (Hyperbridge, runtime 394 testnet): such a transfer never expires.
+ */
 export const deliveryWindowElapsed = (r: MoveRecord, now: number): boolean => r.state === 'delivery' && validMoveWindow(r.timeoutSeconds)
-  && Number.isSafeInteger(now) && now - r.created >= r.timeoutSeconds * 1000;
+  && r.timeoutSeconds > 0 && Number.isSafeInteger(now) && now - r.created >= r.timeoutSeconds * 1000;

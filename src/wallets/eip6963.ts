@@ -146,7 +146,10 @@ export class EvmWalletStore {
   }
 }
 
-export interface ChainParams { chainId: number; chainName: string; rpcUrl: string; explorerUrl: string }
+export interface ChainParams {
+  chainId: number; chainName: string; rpcUrl: string; explorerUrl: string;
+  nativeCurrency: Readonly<{ name: string; symbol: string; decimals: number }>;
+}
 
 function errorCode(e: unknown): number | null {
   const c = (e as { code?: unknown } | null)?.code;
@@ -179,7 +182,7 @@ export async function ensureChain(p: Eip1193, c: ChainParams, isCurrent: () => b
     try {
       await p.request({ method: 'wallet_addEthereumChain', params: [{
         chainId, chainName: c.chainName, rpcUrls: [c.rpcUrl], blockExplorerUrls: [c.explorerUrl],
-        nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+        nativeCurrency: { ...c.nativeCurrency },
       }] });
     } catch (e2) {
       throw new Error(errorCode(e2) === 4001 ? 'move.switchRejected' : 'move.wrongNetwork');

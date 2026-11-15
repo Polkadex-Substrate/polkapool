@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+// Testnet bridge sends use timeout 0 (chain team, 2026-11-08). In Hyperbridge
+// 0 means no timeout: a transfer cannot expire and is never refunded by
+// timeout. The app says so honestly: no expiry detection, no "expired" state,
+// no refund-by-timeout path, and Help and support for a transfer that has not
+// arrived. Mainnet keeps an explicit window; 0 is refused there until decided.
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { blake2AsU8a } from '@polkadot/util-crypto';
+import { TESTNET } from '../../src/config/networks.ts';
+import { SEPOLIA } from '../../src/config/bridge.ts';
+import { validateConfig } from '../../src/config/validate.ts';
+import { sendCall } from '../../src/bridge/abi.ts';
+import { deliveryWindowElapsed } from '../../src/features/bridge/shared.ts';
+import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
+import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
+import { HelpPage } from '../../src/features/help/HelpPage.tsx';
+import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
+import { supportCodeOf } from '../../src/core/activity/activity.ts';
+import { t } from '../../src/copy/en.ts';
+import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { moveSetup } from '../helpers/moveSetup.ts';
+
+afterEach(() => cleanup());
+const HASH = `0x${'ab'.repeat(32)}`;
+
+describe('configuration', () => {
+  test('testnet sends with timeout 0, from config', () => {
+    expect(SEPOLIA.timeoutSeconds).toBe(0); expect(TESTNET.bridge!.timeoutSeconds).toBe(0);
+    expect(validateConfig(TESTNET)).toEqual([]);
+  });
+  test('0 is testnet only; any other value stays inside the 1 to 24 hour window', () => {
+    const at = (timeoutSeconds: number, isTestnet = true) => validateConfig({ ...TESTNET, isTestnet, bridge: { ...TESTNET.bridge!, timeoutSeconds } }).join(';');
+    expect(at(0, false)).toMatch(/timeoutSeconds 0 \(no timeout\) is allowed on a testnet only/);
+    expect(at(-1)).toMatch(/timeoutSeconds out of range/); expect(at(1)).toMatch(/timeoutSeconds out of range/);
+    expect(at(3600)).not.toMatch(/timeoutSeconds/); expect(at(86400)).not.toMatch(/timeoutSeconds/);
+  });
+  test('the Ethereum send call encodes timeout 0; a negative or fractional timeout is refused', () => {
+    const p = { dest: '0x01', to: `0x${'11'.repeat(32)}`, amount: 5n, timeout: 0, relayerFee: 0n };
+    const words = sendCall('send', p).slice(10).match(/.{64}/g)!;
+    // head (offset), then the tuple: dest offset, to offset, amount, timeout, relayerFee, data offset.
+    expect(BigInt(`0x${words[3]}`)).toBe(5n); expect(BigInt(`0x${words[4]}`)).toBe(0n);
+    expect(() => sendCall('send', { ...p, timeout: -1 })).toThrow('timeout');
+    expect(() => sendCall('send', { ...p, timeout: 1.5 })).toThrow('timeout');
+    expect(sendCall('send', { ...p, timeout: 3600 })).not.toBe(sendCall('send', p));
+  });
+});
+
+describe('the move', () => {
+  test('a Polkadex to Ethereum move and the one-approval sell put timeout 0 into the call', async () => {
+    const f = moveSetup(); f.c.setForm({ direction: 'out' }); await f.c.review();
+    expect(f.c.getSnapshot().review).toMatchObject({ timeoutSeconds: 0, plan: { timeout: 0 } }); f.c.stop();
+    const g = moveSetup({ sell: true }); await g.c.review();
+    expect(g.c.getSnapshot().review).toMatchObject({ timeoutSeconds: 0, plan: { timeout: 0 } }); g.c.stop();
+  });
+  test('with no deadline a delivery never expires, however old', () => {
+    // Each record keeps the window it was reviewed with (DECISIONS 142); a saved 0 is no timeout.
+    const r = { state: 'delivery', created: 0 } as MoveRecord;
+    expect(deliveryWindowElapsed({ ...r, timeoutSeconds: 0 }, Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(deliveryWindowElapsed({ ...r, timeoutSeconds: 3600 }, 3_600_001)).toBe(true);
+  });
+});
+
+describe('tracking and Help say it cannot expire and what to do', () => {
+  const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
+  const progress = (now: number, record: Partial<MoveRecord> = {}, net = TESTNET) => {
+    // The record was reviewed and sent with the network's window (saved per record, DECISIONS 142).
+    const r = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: net.bridge!.timeoutSeconds, ...record } as unknown as MoveRecord;
+    const snap = { account: owner, record: r, history: [r] } as unknown as MoveSnapshot;
+    const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
+    const svc = { net, hash, factories: { now: () => now } } as unknown as AppServicesValue;
+    const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={svc} c={c} /> }, { path: '/help', element: <p>help page</p> }]);
+    render(<RouterProvider router={router} />);
+  };
+  test('waiting for delivery, long after a day: no expired state, honest copy, Help and the support code', () => {
+    progress(30 * 86_400_000);
+    expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
+    expect(screen.getByText(t('move.noDeadline', { code: supportCodeOf(HASH, 'late') }))).toBeTruthy();
+    expect(screen.getByRole('link', { name: t('help.q.noDeadline') }).getAttribute('href')).toBe('/help');
+    expect(document.body.textContent).not.toMatch(/expired|delivery window/i);
+    expect(screen.queryByRole('link', { name: t('help.q.expired') })).toBeNull();
+  });
+  test('without a reference yet, the support code comes from the record id', () => {
+    progress(2, { hash: null });
+    expect(screen.getByText(t('move.noDeadline', { code: supportCodeOf(undefined, 'late') }))).toBeTruthy();
+  });
+  test('a network with a window still says "can take around 20 minutes" within the first hour', () => {
+    progress(1000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } });
+    expect(screen.getByText(t('move.wait'))).toBeTruthy(); expect(screen.queryByText(t('move.noDeadline', { code: supportCodeOf(HASH, 'late') }))).toBeNull();
+  });
+  test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
+    const text = t('move.noDeadline', { code: '0x12345678' });
+    expect(text).toMatch(/cannot expire/); expect(text).toMatch(/not returned automatically/); expect(text).toMatch(/Do not send again/);
+    expect(text).toMatch(/Help/); expect(text).toMatch(/support code 0x12345678/);
+  });
+  test('Help answers "a transfer has not arrived" instead of "expired", and the times answer names no window', () => {
+    render(<HelpPage net={TESTNET} />);
+    const answer = (q: string) => screen.getByText(q).closest('details')!.querySelector('p')!.textContent!;
+    expect(screen.queryByText(t('help.q.expired'))).toBeNull();
+    expect(answer(t('help.q.noDeadline'))).toBe(t('help.noDeadline'));
+    expect(t('help.noDeadline')).toMatch(/cannot expire/); expect(t('help.noDeadline')).toMatch(/support/);
+    expect(answer(t('help.q.times'))).toBe(t('help.timesNoDeadline'));
+    expect(document.body.textContent).not.toMatch(/delivery window|\{/);
+  });
+});

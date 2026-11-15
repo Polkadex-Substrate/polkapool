@@ -48,7 +48,8 @@ export const returnedAddress = (data: string): string => {
 };
 export interface EvmSend { dest: string; to: string; amount: bigint; timeout: number; relayerFee: bigint }
 export function sendCall(method: 'send' | 'quote', p: EvmSend): string {
-  if (!Number.isSafeInteger(p.timeout) || p.timeout <= 0) throw new Error('timeout');
+  // 0 is no timeout in Hyperbridge (testnet config); otherwise a whole number of seconds.
+  if (!Number.isSafeInteger(p.timeout) || p.timeout < 0) throw new Error('timeout');
   const dest = bytes(p.dest), to = bytes(p.to);
   const tuple = word(192n) + word(BigInt(192 + dest.length / 2)) + word(p.amount)
     + word(BigInt(p.timeout)) + word(p.relayerFee) + word(BigInt(192 + (dest.length + to.length) / 2))

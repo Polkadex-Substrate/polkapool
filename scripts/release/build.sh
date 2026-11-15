@@ -4,6 +4,9 @@
 #   NETWORK=polkadex bash scripts/release/build.sh   (refused while mainnet config has nulls)
 # Writes dist/ with version.json, _headers and release-manifest.json, and
 # prints the manifest's filesDigest. Exit 0 = built, 1 = refused or failed.
+# Refuses while .env, .env.local, .env.production or .env.production.local
+# exists or VITE_POLKADEX_RPC_URL is set (lib/vite-env.sh): Vite would read
+# them into the release.
 #
 # IPFS backup address (later, not part of the Cloudflare deploy): pack the
 # SAME dist into a CAR and pin it; the CID is then quoted next to filesDigest.
@@ -15,6 +18,9 @@ case "$NETWORK" in
   polkadex-testnet|polkadex) ;;
   *) echo "FAIL build: set NETWORK=polkadex-testnet or NETWORK=polkadex (got '${NETWORK}')"; exit 1 ;;
 esac
+# No .env file or RPC override may reach release bytes (audit REL-3).
+. scripts/release/lib/vite-env.sh
+refuse_vite_env build || { echo "FAIL build: nothing was built"; exit 1; }
 check=0
 RELEASE_NETWORK="$NETWORK" bash scripts/guards/mainnet-nulls.sh || check=$?
 if [ "$check" -ne 0 ]; then
