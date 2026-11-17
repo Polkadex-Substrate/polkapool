@@ -113,6 +113,8 @@ export interface MoveSnapshot {
    */
   unchecked: readonly string[];
 }
+/** How far along a move is; a read never saves a lower stage (audit MON-18). */
+const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3 });
 /** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
 export const MOVE_READERS = 3;
 export interface MoveDeps {
@@ -342,11 +344,20 @@ export class MoveController {
       try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
       // A stopped controller's readers end here; stop() has already reset the count.
       if (this.stopped || lifetime !== this.pollLifetime) return;
-      if (next) { this.readDone(id); this.record(next, false); }
+      if (next) { this.readDone(id); this.record(this.noDowngrade(next), false); }
     }
     this.readers--;
   }
   private readDone(id: string): void { this.s = { ...this.s, unchecked: this.s.unchecked.filter((v) => v !== id) }; }
+  /**
+   * What a read may save (audit MON-18, UI-13): never a state earlier than the
+   * stored one, and nothing over a finished move; failure is saved only on proof.
+   */
+  private noDowngrade(next: MoveRecord): MoveRecord {
+    const stored = this.s.history.find((v) => v.id === next.id)!;
+    if (finalMove(stored)) return stored;
+    return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
+  }
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
   private async read(r: MoveRecord): Promise<MoveRecord> {
     const next = { ...r };
@@ -718,6 +729,8 @@ export class MoveController {
   }
   async poll(id?: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
+    // A finished move is not read again: nothing a read answers can change it (audit UI-13).
+    if (id && this.s.history.some((v) => v.id === id && finalMove(v))) return 'complete';
     if (this.polling) return 'busy';
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;
@@ -728,13 +741,14 @@ export class MoveController {
       if (r?.hash && !finalMove(r)) {
         const next = await this.read(r);
         if (!this.stopped && lifetime === this.pollLifetime && this.s.history.some((v) => v.id === r.id)) {
-          this.readDone(r.id); this.record(next, false); this.update({ error: null });
-          return finalMove(next) ? 'complete' : 'pending';
+          const saved = this.noDowngrade(next);
+          this.readDone(r.id); this.record(saved, false); this.update({ error: null });
+          return finalMove(saved) ? 'complete' : 'pending';
         }
       }
     } catch (e) {
       if (!this.stopped && lifetime === this.pollLifetime && r && this.s.history.some((v) => v.id === r.id)) {
-        if (failure(e) === 'move.failed') { this.readDone(r.id); this.record({ ...r, state: 'failed' }, false); }
+        if (failure(e) === 'move.failed') { this.readDone(r.id); this.record(this.noDowngrade({ ...r, state: 'failed' }), false); }
         this.update({ error: failure(e) });
         return failure(e) === 'move.failed' ? 'complete' : 'error';
       }

@@ -10,7 +10,7 @@ import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { MoveCheckResult, MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
-import { validMoveWindow } from './history.ts';
+import { finalMove, validMoveWindow } from './history.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
@@ -94,6 +94,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
     {r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
-    <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+    {/* A finished move is not checked again (audit UI-13). */}
+    {!finalMove(r) && <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />}
   </div>;
 }

@@ -22,11 +22,11 @@ const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
 describe('the controller never saves a downgrade from a read', () => {
   test.each(['delivered', 'failed', 'approved'] as const)('a manual check of a %s move reads nothing and keeps it', async (state) => {
     const f = moveSetup({ storage: stored(savedMove({ id: 'old', created: 10 }), savedMove({ id: 'done', state, created: 5 })) });
-    await settle(); vi.mocked(f.chain.source).mockClear();
+    await settle(); vi.mocked(f.chain.source).mockClear(); vi.mocked(f.evm.delivered).mockClear();
     const before = f.c.getSnapshot().history.find((r) => r.id === 'done');
     expect(await f.c.poll('done')).toBe('complete');
     expect(f.c.getSnapshot().history.find((r) => r.id === 'done')).toEqual(before);
-    expect(f.chain.source).not.toHaveBeenCalled(); expect(f.evm.delivered).not.toHaveBeenCalledWith(expect.anything());
+    expect(f.chain.source).not.toHaveBeenCalled(); expect(f.evm.delivered).not.toHaveBeenCalled();
     f.c.stop();
   });
   test('a manual check of a move in delivery that the sending node answers "not yet" keeps delivery and its reference', async () => {

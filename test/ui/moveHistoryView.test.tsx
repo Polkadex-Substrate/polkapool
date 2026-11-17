@@ -32,10 +32,10 @@ test('an incoming receipt identifies the asset, both networks, exact reviewed un
 });
 
 test('an outgoing receipt keeps its local precision and rechecks that exact saved move', () => {
-  const record = savedMove({ amount: '1234567', state: 'failed' }); const c = show([record]);
+  const record = savedMove({ amount: '1234567', state: 'delivery' }); const c = show([record]);
   expect(screen.getByRole('heading', { level: 3, name: 'Move tUSDT from Polkadex testnet to Sepolia' })).toBeTruthy();
   expect(screen.getByText('Reviewed transfer amount: 1.234567 tUSDT')).toBeTruthy();
-  expect(screen.getByText(t('move.state.failed'))).toBeTruthy();
+  expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: t('move.recheck') })); expect(c.poll).toHaveBeenCalledExactlyOnceWith(record.id);
 });
 

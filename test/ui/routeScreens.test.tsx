@@ -48,7 +48,8 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledOnce();
   m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
-  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  // Delivered: a finished move offers no further check (audit UI-13).
+  expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'active')]);
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');

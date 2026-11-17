@@ -299,7 +299,8 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
-  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  // Delivered: a finished move offers no further check (audit UI-13).
+  expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   const native = { free: 1000n * P, reserved: 0n, frozen: 0n };
   m.f.setBalances({ native, usdt: { balance: 1n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(11); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
