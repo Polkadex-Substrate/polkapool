@@ -19,7 +19,7 @@
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "guards": "bash scripts/guards/run-all.sh",
-    "audit": "npm audit --audit-level=high",
+    "audit": "node scripts/release/audit-check.mjs",
     "audit:report": "npm audit --audit-level=moderate",
     "check": "npm run typecheck && npm run build && npm run test:coverage && npm run guards",
     "release:build": "bash scripts/release/build.sh",

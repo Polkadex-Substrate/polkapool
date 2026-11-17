@@ -265,3 +265,22 @@ The Lighthouse CLI is deliberately not a dependency: it pulls a very large
 tree that would have to be pinned and audited for a tool that only runs by
 hand. If a scripted run is wanted later, pin an exact version of `lighthouse`
 as a dev dependency in its own commit with its lockfile audit.
+
+## Dependency audit exceptions
+
+`npm run audit` runs `scripts/release/audit-check.mjs`. It fails on any high or
+critical advisory unless `audit-exceptions.json` (repo root) lists it. Rules:
+
+- Production dependencies (`npm audit --omit=dev`) never get an exception; a
+  high or critical there always fails.
+- Each exception has `id` (GHSA), `package`, `reason`, `scope` (exactly
+  `"dev only"`, proved by the script) and `expires` (YYYY-MM-DD, at most 30 days
+  ahead).
+- An expired exception fails the build. So does one that no longer matches any
+  finding ("remove the stale exception"): when a patched release lands, delete
+  the entry.
+- Who decides: the CTO, per entry, in the pull request that adds or renews it.
+  To renew, set a new `expires` (at most 30 days out) and restate why in
+  `reason`; never extend past 30 days.
+- Do not run `npm audit fix --force` to silence an advisory: it downgrades the
+  build tools.

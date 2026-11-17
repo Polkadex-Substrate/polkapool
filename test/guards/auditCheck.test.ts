@@ -112,7 +112,7 @@ describe('audit-check', () => {
   test('a production high fails even when it is not excepted at all', () => {
     const r = run({ full: report([['evil', OTHER, 'high']]), prod: report([['evil', OTHER, 'high']]), exceptions: [] });
     expect(r.code).toBe(1);
-    expect(r.out).toContain('production');
+    expect(r.out).toContain('PRODUCTION');
     expect(r.out).toContain(OTHER);
   });
 
