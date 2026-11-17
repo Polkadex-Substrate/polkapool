@@ -15,7 +15,7 @@ import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function setup(records: MoveRecord[], history = false) {
-  const snapshot = { account: ALICE, record: records[0], history: records } as MoveSnapshot;
+  const snapshot = { account: ALICE, record: records[0], history: records, unchecked: [] } as unknown as MoveSnapshot;
   const controller = { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn(), recoverHash: vi.fn() } as unknown as MoveController;
   const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
   const content = () => <MemoryRouter>{history ? <MoveHistory svc={svc} c={controller} records={snapshot.history} /> : <MoveProgress svc={svc} c={controller} />}</MemoryRouter>;

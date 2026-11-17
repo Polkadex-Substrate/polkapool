@@ -16,7 +16,7 @@ const HASH = `0x${'ab'.repeat(32)}`;
 const unknown = () => savedMove({ hash: null, commitment: null, state: 'unknown' });
 const input = () => screen.getByRole('textbox', { name: t('move.recoverHash') }) as HTMLInputElement;
 function setup() {
-  const snapshot = { record: unknown() } as MoveSnapshot;
+  const snapshot = { record: unknown(), unchecked: [] } as unknown as MoveSnapshot;
   const recoverHash = vi.fn();
   const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, recoverHash, poll: vi.fn() } as unknown as MoveController;
   const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;

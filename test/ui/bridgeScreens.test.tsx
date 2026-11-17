@@ -221,7 +221,8 @@ test('Activity exports moves with local history and imports them for read-only s
   await act(async () => { await restored.router.navigate('/activity'); });
   await user.upload(await screen.findByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
   await act(async () => { await flush(); });
-  expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.source'))).toBeTruthy();
+  // An imported move is not presented as current until it has been read (audit UI-3).
+  expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.unchecked'))).toBeTruthy();
   expect(restored.send).not.toHaveBeenCalled(); expect(restored.chain.send).not.toHaveBeenCalled();
 });
 test('swap then move requires finalized actual proceeds; an unavailable route stops before the swap', async () => {

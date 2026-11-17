@@ -15,7 +15,7 @@ import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 function setup(record = savedMove()) {
-  const snapshot = { record } as MoveSnapshot;
+  const snapshot = { record, unchecked: [] } as unknown as MoveSnapshot;
   const poll = vi.fn().mockResolvedValue('pending');
   const controller = () => ({ getSnapshot: () => snapshot, subscribe: () => () => {}, poll, recoverHash: vi.fn() }) as unknown as MoveController;
   let c = controller();
@@ -100,7 +100,7 @@ test.each(['resolve', 'reject'] as const)('disconnecting Activity discards a lat
 });
 
 test('Activity reports a background check as busy; filtering away a pending manual check discards only its feedback', async () => {
-  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove()]));
+  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ state: 'source', commitment: null })]));
   const m = mountApp({ storage }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('button', { name: 'Check again' }); await act(flush);

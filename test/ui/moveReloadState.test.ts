@@ -109,6 +109,19 @@ describe('own saved moves after a reload', () => {
     expect(f.c.getSnapshot().unchecked).toEqual([]);
     f.c.stop();
   });
+  test('a move already read by "Check again" is not read again by the pass', async () => {
+    const rows = Array.from({ length: 5 }, (_, i) => savedMove({ id: `m${i}`, state: 'source', created: 9000 - i, commitment: null, hash: `0x${String(i + 1).repeat(64)}` }));
+    const releases: Array<() => void> = [];
+    const f = moveSetup({ storage: stored(...rows), sourceGate: () => new Promise((done) => { releases.push(() => done({ state: 'pending' })); }) });
+    await flush(); expect(releases).toHaveLength(4);
+    releases.shift()!(); await settle(); // the regular check of the newest
+    const manual = f.c.poll('m4'); await flush(); releases.pop()!(); expect(await manual).toBe('pending');
+    releases.splice(0).forEach((r) => r()); await settle();
+    const reads = vi.mocked(f.chain.source).mock.calls.map((c) => c[0]);
+    expect(reads.filter((h) => h === rows[4]!.hash)).toHaveLength(1);
+    expect(f.c.getSnapshot().unchecked).toEqual([]);
+    f.c.stop();
+  });
   test('the newest move in progress is marked until its regular check has read it', async () => {
     const f = moveSetup({ storage: stored(savedMove({ id: 'b', state: 'source', commitment: null })) });
     expect(f.c.getSnapshot().unchecked).toEqual(['b']);

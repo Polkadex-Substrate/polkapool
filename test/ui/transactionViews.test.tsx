@@ -28,7 +28,7 @@ const HASH = `0x${'ab'.repeat(32)}`;
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test('move history shows only this wallet, explains long delivery delays and allows hash recovery', async () => {
   const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash), user = userEvent.setup();
-  let snap = { account: null, record: null, history: [] } as unknown as MoveSnapshot;
+  let snap = { account: null, record: null, history: [], unchecked: [] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
   const service = { ...svc, hash, factories: { now: () => 7200000 } } as AppServicesValue;
   const view = render(<><MoveHistory svc={service} c={c} records={movesForAccount(snap.history, snap.account, hash)} /><MoveProgress svc={service} c={c} /></>); expect(view.container.textContent).toBe('');
@@ -119,7 +119,7 @@ test('formatting has safe labels before the token configuration exists', () => {
 test('a delivery past its recorded window offers recovery help even without current bridge config', async () => {
   const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
   const record: any = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: 86400 };
-  const snap = { account: owner, record, history: [record] } as unknown as MoveSnapshot;
+  const snap = { account: owner, record, history: [record], unchecked: [] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
   const service = { ...svc, net: WINDOWED, hash, factories: { now: () => 86_400_002 } } as AppServicesValue;
   const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={service} c={c} /> }, { path: '/help', element: <p>help page</p> }]);

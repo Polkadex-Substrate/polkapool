@@ -323,15 +323,16 @@ describe('move review, submission and resume', () => {
     await f.c.connect(f.provider); vi.mocked(f.evm.quote).mockRejectedValue(new Error('move.feeUnavailable'));
     await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.feeUnavailable'); f.c.stop();
   });
-  test('source success waits for destination receipt; reload re-verifies source and never resends', async () => {
+  test('source success waits for destination receipt; reload keeps the delivered state without reading again and never resends', async () => {
     const f = setup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     vi.mocked(f.evm.sent).mockResolvedValue(COMMITMENT); await f.c.poll();
     expect(f.c.getSnapshot().record?.state).toBe('delivery');
     vi.mocked(f.chain.delivered).mockResolvedValue(true); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('delivered');
     f.c.stop();
-    const resumed = new MoveController(f.deps);
-    expect(resumed.getSnapshot().record?.state).toBe('source'); expect(resumed.getSnapshot().record?.commitment).toBeNull();
+    const resumed = new MoveController(f.deps), reads = vi.mocked(f.evm.sent).mock.calls.length;
+    expect(resumed.getSnapshot().record?.state).toBe('delivered'); expect(resumed.getSnapshot().record?.commitment).toBe(COMMITMENT);
     resumed.start(); await flush(); expect(resumed.getSnapshot().record?.state).toBe('delivered');
+    expect(f.evm.sent).toHaveBeenCalledTimes(reads); expect(resumed.pending()).toBe(false);
     expect(f.evm.send).toHaveBeenCalledTimes(1); resumed.stop();
   });
   test('wallet rejection is retryable; a lost broadcast response stays unknown, not failed', async () => {

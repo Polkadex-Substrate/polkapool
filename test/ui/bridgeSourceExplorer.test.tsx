@@ -12,7 +12,7 @@ import { savedMove } from '../helpers/savedMove.ts';
 afterEach(cleanup);
 const HASH = `0x${'aB'.repeat(32)}`;
 function setup(net: Readonly<PolkadexNetworkConfig>, record: MoveRecord) {
-  const snapshot = { record } as MoveSnapshot;
+  const snapshot = { record, unchecked: [] } as unknown as MoveSnapshot;
   const poll = vi.fn(), recoverHash = vi.fn();
   const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, poll, recoverHash } as unknown as MoveController;
   const svc = { net, hash, factories: { now: () => 1000 } } as AppServicesValue;

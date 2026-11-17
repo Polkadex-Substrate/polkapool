@@ -22,7 +22,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, parseMoves } from './history.ts';
+import { encodeMoves, finalMove, parseMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -107,7 +107,14 @@ export interface MoveSnapshot {
   /** When the current guided route was opened (records started before it belong to an earlier journey). */
   routeSince: number;
   checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
+  /**
+   * Saved moves still in progress that have not been read from the networks in
+   * this visit (audit UI-3): their saved state is not presented as current.
+   */
+  unchecked: readonly string[];
 }
+/** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
+export const MOVE_READERS = 3;
 export interface MoveDeps {
   net: Readonly<PolkadexNetworkConfig>; session: ChainSession; evm: EvmBridge; hash: Blake2b512;
   storage: StorageLike | null; now(): number; randomId(): string;
@@ -142,6 +149,8 @@ function walletAccount(list: unknown): string {
   return address(first as string);
 }
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
+/** Saved moves with a reference that are still in progress: read again in this visit before their state is shown as current. */
+const unread = (rows: readonly MoveRecord[]): string[] => rows.filter((r) => r.hash && !finalMove(r)).map((r) => r.id);
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
@@ -161,6 +170,9 @@ export class MoveController {
   private offWallet: (() => void) | null = null;
   private offRuntime: (() => void) | null = null;
   private connecting = false;
+  /** Saved moves waiting for the reload pass, and how many readers of this lifetime run. */
+  private queue: string[] = [];
+  private readers = 0;
   private s: MoveSnapshot;
   /** What the swap screen knows: the head, the price protection and the cross-check (read for the sell). */
   private market: { head: Head | null; protectionBps: number | null; crossCheck: CrossCheckRun | null } = { head: null, protectionBps: null, crossCheck: null };
@@ -171,14 +183,14 @@ export class MoveController {
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
       review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
-      pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
+      pastedRecipient: '', recipientConfirmed: false, routeSince: 0, unchecked: [] };
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
     const aside: NewUnreadableRow[] = [];
     try {
       const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
       aside.push(...loaded.unreadable);
       if (loaded.records.length || loaded.rejected) {
-        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+        this.s = { ...this.s, history: loaded.records, unchecked: unread(loaded.records), ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.historyReadable = false; this.s.error = 'move.historyInvalid'; }
     try {
@@ -296,17 +308,67 @@ export class MoveController {
     const parsed = parseMoves(text, this.d.net);
     const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
     const history = [...this.s.history, ...added], saved = this.saveHistory(history);
-    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved });
+    // Imported rows are read by "Check again", or by the reload pass on the next visit.
+    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added)] });
     return { added: added.length, rejected: parsed.rejected, saved };
   }
   start(): void {
     this.stopped = false;
     this.offRuntime = this.d.session.onRuntimeChange(() => { this.version++; this.update({ review: null, error: 'move.changed' }); });
     void this.poll();
+    // The active move is read by the regular check above; the reload pass reads the rest.
+    this.sweep(this.s.unchecked.filter((id) => id !== this.s.record?.id));
   }
   stop(): void {
     this.stopped = true; this.pollLifetime++; this.version++; this.offRuntime?.(); this.offWallet?.();
+    this.queue = []; this.readers = 0;
     if (this.timer !== null) this.d.clearTimeout(this.timer);
+  }
+  /**
+   * The reload pass (audit UI-3, MON-8): every saved move still in progress is
+   * read from the networks, at most MOVE_READERS at a time. A read error leaves
+   * the row marked as not checked; it never sets the Move screen's error.
+   */
+  private sweep(ids: readonly string[]): void {
+    this.queue = [...ids];
+    const lifetime = this.pollLifetime;
+    while (this.readers < MOVE_READERS && this.queue.length) { this.readers++; void this.reader(lifetime); }
+  }
+  private async reader(lifetime: number): Promise<void> {
+    for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
+      if (!this.s.unchecked.includes(id)) continue;
+      const r = this.s.history.find((v) => v.id === id)!;
+      let next: MoveRecord | null;
+      try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
+      // A stopped controller's readers end here; stop() has already reset the count.
+      if (this.stopped || lifetime !== this.pollLifetime) return;
+      if (next) { this.readDone(id); this.record(next, false); }
+    }
+    this.readers--;
+  }
+  private readDone(id: string): void { this.s = { ...this.s, unchecked: this.s.unchecked.filter((v) => v !== id) }; }
+  /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
+  private async read(r: MoveRecord): Promise<MoveRecord> {
+    const next = { ...r };
+    if (r.state === 'source') {
+      if (r.form.direction === 'in') {
+        if (r.approval) {
+          if (await this.d.evm.receipt(r.hash!, r.evmTx!)) next.state = 'approved';
+        } else {
+          const commitment = await this.d.evm.sent(r.hash!, r.evmTx!);
+          if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
+        }
+      } else {
+        const result = await this.d.session.bridge!.source(r.hash!, r.firstBlock, r.callHex, r.sender, !!r.sell);
+        if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
+        else if (result.state === 'failed') next.state = 'failed';
+      }
+    }
+    if (next.state === 'delivery' && next.commitment) {
+      const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
+      next.state = arrived ? 'delivered' : 'delivery';
+    }
+    return next;
   }
   setAccount(a: SwapAccount | null): void {
     if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
@@ -317,7 +379,7 @@ export class MoveController {
     this.version++; this.update({ form: { ...this.s.form, ...p }, review: null, error: null, recipientConfirmed: false });
     if (this.s.checkpoint) this.saveJourney();
   }
-  pending(): boolean { return !!this.s.record && !['approved', 'failed', 'delivered'].includes(this.s.record.state); }
+  pending(): boolean { return !!this.s.record && !finalMove(this.s.record); }
   /**
    * The one-approval sell (FR-R4) is offered only behind its flag, the sell
    * route flag, the batch and move calls in the live runtime, the move fee
@@ -663,34 +725,16 @@ export class MoveController {
     const original = id ? this.s.history.find((v) => v.id === id) : this.s.record;
     const r = id && original?.hash ? { ...original, state: 'source' as const, commitment: null } : original;
     try {
-      if (r?.hash && !['failed', 'approved', 'delivered'].includes(r.state)) {
-        let next = { ...r };
-        if (r.state === 'source') {
-          if (r.form.direction === 'in') {
-            if (r.approval) {
-              if (await this.d.evm.receipt(r.hash, r.evmTx!)) next.state = 'approved';
-            } else {
-              const commitment = await this.d.evm.sent(r.hash, r.evmTx!);
-              if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
-            }
-          } else {
-            const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
-            if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
-            else if (result.state === 'failed') next.state = 'failed';
-          }
-        }
-        if (next.state === 'delivery' && next.commitment) {
-          const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
-          next.state = arrived ? 'delivered' : 'delivery';
-        }
+      if (r?.hash && !finalMove(r)) {
+        const next = await this.read(r);
         if (!this.stopped && lifetime === this.pollLifetime && this.s.history.some((v) => v.id === r.id)) {
-          this.record(next, false); this.update({ error: null });
-          return ['failed', 'approved', 'delivered'].includes(next.state) ? 'complete' : 'pending';
+          this.readDone(r.id); this.record(next, false); this.update({ error: null });
+          return finalMove(next) ? 'complete' : 'pending';
         }
       }
     } catch (e) {
       if (!this.stopped && lifetime === this.pollLifetime && r && this.s.history.some((v) => v.id === r.id)) {
-        if (failure(e) === 'move.failed') this.record({ ...r, state: 'failed' }, false);
+        if (failure(e) === 'move.failed') { this.readDone(r.id); this.record({ ...r, state: 'failed' }, false); }
         this.update({ error: failure(e) });
         return failure(e) === 'move.failed' ? 'complete' : 'error';
       }

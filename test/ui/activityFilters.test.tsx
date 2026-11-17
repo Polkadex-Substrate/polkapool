@@ -95,7 +95,8 @@ test.each(['loading', 'unreadable'] as const)('%s history keeps its warning and 
 });
 
 test('a verified delivery reference becomes searchable as tracking updates', async () => {
-  const m = await open(); setType('move'); setSearch(COMMITMENT);
+  // Read again from the sending network: no delivery reference is saved yet.
+  const m = await open({ moves: [usdt, pdex, other].map((r) => ({ ...r, state: 'source' as const, commitment: null })) }); setType('move'); setSearch(COMMITMENT);
   expect(noMatches()).toBeTruthy();
   vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
   await act(async () => { await m.services().move!.poll(usdt.id); });

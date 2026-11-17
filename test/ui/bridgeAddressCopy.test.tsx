@@ -34,7 +34,7 @@ function addressLine(address = MIXED) {
   const view = render(content()); return { props, view, rerender: () => view.rerender(content()) };
 }
 function progress(history = false) {
-  const snapshot = { account: ALICE, record: savedMove(), history: [] } as unknown as MoveSnapshot;
+  const snapshot = { account: ALICE, record: savedMove(), history: [], unchecked: [] } as unknown as MoveSnapshot;
   const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn(), recoverHash: vi.fn() } as unknown as MoveController;
   const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
   const content = () => <MemoryRouter>{history ? <MoveHistory svc={svc} c={c} records={snapshot.history} /> : <MoveProgress svc={svc} c={c} />}</MemoryRouter>;

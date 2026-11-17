@@ -67,7 +67,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
   const progress = (now: number, record: Partial<MoveRecord> = {}, net = TESTNET) => {
     // The record was reviewed and sent with the network's window (saved per record, DECISIONS 142).
     const r = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: net.bridge!.timeoutSeconds, ...record } as unknown as MoveRecord;
-    const snap = { account: owner, record: r, history: [r] } as unknown as MoveSnapshot;
+    const snap = { account: owner, record: r, history: [r], unchecked: [] } as unknown as MoveSnapshot;
     const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
     const svc = { net, hash, factories: { now: () => now } } as unknown as AppServicesValue;
     const router = createMemoryRouter([{ path: '/', element: <MoveProgress svc={svc} c={c} /> }, { path: '/help', element: <p>help page</p> }]);

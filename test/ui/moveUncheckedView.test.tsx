@@ -14,7 +14,7 @@ import { savedMove } from '../helpers/savedMove.ts';
 afterEach(cleanup);
 const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
 function controller(records: MoveRecord[], unchecked: string[]) {
-  const snapshot = { account: ALICE, history: records, record: records[0] ?? null, unchecked } as MoveSnapshot;
+  const snapshot = { account: ALICE, history: records, record: records[0] ?? null, unchecked } as unknown as MoveSnapshot;
   return { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn() } as unknown as MoveController;
 }
 

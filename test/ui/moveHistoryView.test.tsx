@@ -12,7 +12,7 @@ import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(cleanup);
 function show(records: MoveRecord[], bridge = TESTNET.bridge) {
-  const snapshot = { account: ALICE, history: records } as MoveSnapshot;
+  const snapshot = { account: ALICE, history: records, unchecked: [] } as unknown as MoveSnapshot;
   const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn() } as unknown as MoveController;
   const svc = { net: { ...TESTNET, bridge }, hash, factories: { now: () => 1000 } } as AppServicesValue;
   render(<MemoryRouter><MoveHistory svc={svc} c={c} records={records} /></MemoryRouter>);

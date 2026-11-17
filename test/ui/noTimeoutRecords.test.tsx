@@ -66,7 +66,7 @@ test('a reloaded timeout 0 delivery is shown as having no deadline, not as an un
   const f = reloaded(); const saved = f.c.getSnapshot().history[0]; f.c.stop();
   expect(saved).toBeDefined();
   const record = { ...saved!, state: 'delivery' as const };
-  const snap = { record, history: [record] } as unknown as MoveSnapshot;
+  const snap = { record, history: [record], unchecked: [] } as unknown as MoveSnapshot;
   const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
   const svc = { net: TESTNET, hash, factories: { now: () => 30 * 86_400_000 } } as unknown as AppServicesValue;
   render(<MemoryRouter><MoveProgress svc={svc} c={c} /></MemoryRouter>);

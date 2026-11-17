@@ -81,17 +81,17 @@ test('local operations and network moves have separate named sections', async ()
 });
 
 test('bridge history is newest first, uses a stable ID tie break, and reorders after import without rewriting stored order', async () => {
-  const old = savedMove({ id: 'old', created: 1000, hash: `0x${'11'.repeat(32)}` });
-  const z = savedMove({ id: 'z', created: 3000, hash: `0x${'22'.repeat(32)}` });
-  const a = savedMove({ id: 'a', created: 3000, hash: `0x${'33'.repeat(32)}` });
-  const other = savedMove({ id: 'other', sender: BOB, created: 5000, hash: `0x${'44'.repeat(32)}` });
+  const old = savedMove({ id: 'old', state: 'source', commitment: null, created: 1000, hash: `0x${'11'.repeat(32)}` });
+  const z = savedMove({ id: 'z', state: 'source', commitment: null, created: 3000, hash: `0x${'22'.repeat(32)}` });
+  const a = savedMove({ id: 'a', state: 'source', commitment: null, created: 3000, hash: `0x${'33'.repeat(32)}` });
+  const other = savedMove({ id: 'other', state: 'source', commitment: null, sender: BOB, created: 5000, hash: `0x${'77'.repeat(32)}` });
   const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([old, z, a, other]));
   const m = mountApp({ storage }); await open(m);
   const history = await screen.findByRole('region', { name: t('move.historyTitle') });
   const references = () => within(history).getAllByText(/^0x[0-9a-f]{64}$/).map((el) => el.textContent);
   expect(references()).toEqual([a.hash, z.hash, old.hash]);
   expect(m.services().move!.getSnapshot().history.map((r) => r.id)).toEqual(['old', 'z', 'a', 'other']);
-  const newest = savedMove({ id: 'newest', created: 9000, hash: `0x${'55'.repeat(32)}` });
+  const newest = savedMove({ id: 'newest', state: 'source', commitment: null, created: 9000, hash: `0x${'55'.repeat(32)}` });
   act(() => { m.services().move!.importHistory(encodeMoves([newest])); });
   expect(references()).toEqual([newest.hash, a.hash, z.hash, old.hash]);
   expect(m.services().move!.getSnapshot().history.map((r) => r.id)).toEqual(['old', 'z', 'a', 'other', 'newest']);
@@ -102,7 +102,7 @@ test('bridge history is newest first, uses a stable ID tie break, and reorders a
 function laggingHistory() {
   let walletSnapshot: any = { status: 'connected', selected: { address: ALICE, source: 'custom', signer: {} }, extensions: ['custom'],
     accounts: [], enabled: ['custom'], pending: null, error: null, errorSource: null, missing: false, env: DESKTOP };
-  const snapshot = { account: ALICE, record: savedMove(), history: [savedMove()], unreadableKept: true };
+  const snapshot = { account: ALICE, record: savedMove(), history: [savedMove()], unreadableKept: true, unchecked: [] };
   const storage = memoryStorage();
   const svc = { net: TESTNET, hash, factories: { storage, now: () => 1000 }, activity: new ActivityStore(storage, TESTNET.id), session: null,
     move: { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn() }, loadMove: vi.fn(), moveLoadFailed: false,

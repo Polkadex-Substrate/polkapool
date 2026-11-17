@@ -44,7 +44,7 @@ export function readStoredMoves(storage: { getItem(key: string): string | null }
   const key = current != null ? movesKey(net.id) : legacyMovesKey(net.id);
   const raw = current ?? storage?.getItem(key);
   if (!raw) return { records: [], rejected: 0, unreadable: [] };
-  const p = parseMovesKeeping(raw, net);
+  const p = parseMovesKeeping(raw, net, true);
   return { records: p.records, rejected: p.rejected, unreadable: p.unreadable.map((u) => ({ key, ...u })) };
 }
 

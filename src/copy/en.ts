@@ -123,6 +123,7 @@ export const COPY = Object.freeze({
   'move.state.delivered': 'Received. Delivery is confirmed on the receiving network.',
   'move.state.approved': 'Token permission confirmed. Review the move again for its latest fee, then approve sending.',
   'move.state.failed': 'This transaction did not complete. Review the details before trying again.',
+  'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',
   'move.wait': 'Delivery can take around 20 minutes or longer. You can leave this page; tracking resumes when you return.',
   'move.delayed': 'Delivery is taking longer. Time passing does not prove a refund or a failed delivery. Keep this reference and check again; do not send a replacement.',
   'move.expired': 'This transfer was started at least {window} ago, the delivery window you reviewed. Delivery is still unconfirmed. Your device clock cannot confirm expiry or a refund. Keep this reference and see the recovery steps in Help.',

@@ -2009,3 +2009,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     Until that result is recorded here, `sellAsOneApproval` stays off (104),
     and the decoded events replace the hand-written `TokenSent` fixture as
     the proof of the layout that 104 asked for.
+194. **This app's own saved moves keep their last known final state, and a
+    reload reads every move still in progress (audit UI-3, MON-8).** The
+    rule "storage is not trusted, every row with a reference returns to the
+    sending network" made every finished move look unfinished after a
+    reload, gave the status filter wrong answers, and could lock the Move
+    screen behind a read of an old block that a pruning node no longer has.
+    Rows read from this app's own key now keep `delivered`, `approved` and
+    `failed`, and a `delivery` row keeps its delivery reference (and a sale
+    its settled figures); other rows in progress still start again from the
+    sending network. Imported files keep the old rule: every row with a
+    reference starts again. At start the newest move is read by the regular
+    check and every other move in progress by a reload pass, at most three
+    reads at a time (`MOVE_READERS`), cancelled by `stop()`. Until a row has
+    been read in this visit it says "Not checked yet in this visit" instead
+    of its saved state; a failed read leaves it so and never sets the Move
+    screen's error. Imported rows are read by "Check again", or by the pass
+    on the next visit.
