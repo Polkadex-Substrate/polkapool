@@ -388,6 +388,8 @@ export const COPY = Object.freeze({
   'tx.checkingChain': 'We could not confirm this yet; checking on chain.',
   'tx.sendUnknown': 'You approved this in your wallet, but the network did not answer. It may still go through.',
   'tx.sendUnknownSecond': 'Check Activity before you try again. We are checking on chain.',
+  'tx.failedInBlock': 'The network says this did not go through, but that answer is not final yet.',
+  'tx.failedInBlockSecond': 'Waiting for the final confirmation before calling it failed. Do not try again yet.',
   'tx.checkWallet': 'This swap was not seen on the network. Check your wallet for its status.',
   'err.walletRejected.main': 'Approval cancelled. Nothing was sent.',
   'runtime.checking': 'Checking the network update. Approvals are paused until this check finishes.',

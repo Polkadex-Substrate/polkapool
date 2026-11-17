@@ -536,12 +536,16 @@ describe('review, approval and the result', () => {
     expect(s.ctl.getSnapshot().tx?.state.name).toBe('rejected');
     expect(s.activity.getSnapshot()[0]?.state).toBe('rejected');
   });
-  test('price protection hit: failed with the pallet error recorded', async () => {
+  test('price protection hit: failed with the pallet error recorded once final; before that it waits (audit MON-6)', async () => {
     s = await ready();
     s.ctl.openReview();
     await s.ctl.confirm();
+    const outcome = { ok: false, failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } } as const;
     s.f.sent[0]!.h.emit({ type: 'pool', status: 'Ready' });
-    s.f.sent[0]!.h.emit({ type: 'inBlock', blockHash: '0xb', outcome: { ok: false, failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } } });
+    s.f.sent[0]!.h.emit({ type: 'inBlock', blockHash: '0xb', outcome });
+    expect(s.activity.getSnapshot()[0]!).toMatchObject({ state: 'unconfirmed', legs: [{ note: 'failedInBlock' }] });
+    expect(s.activity.getSnapshot()[0]!.legs[0].error).toBeUndefined();
+    s.f.sent[0]!.h.emit({ type: 'finalized', blockHash: '0xb', outcome });
     const rec = s.activity.getSnapshot()[0]!;
     expect(rec.state).toBe('failed');
     expect(rec.legs[0].error).toEqual({ code: 'assetConversion.ProvidedMinimumNotSufficientForSwap', copyKey: 'err.priceMoved.main' });

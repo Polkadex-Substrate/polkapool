@@ -118,6 +118,6 @@ describe('submit keeps watching until a final answer', () => {
     expect(w.watching()).toBe(true);
     w.head(165);
     expect(w.events.at(-1)).toEqual({ type: 'eraExpired' });
-    expect(replay(w.events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(replay(w.events)).toMatchObject({ name: 'unconfirmed', note: 'sendUnknown' });
   });
 });

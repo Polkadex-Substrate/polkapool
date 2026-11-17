@@ -2096,3 +2096,21 @@ the same date. Each entry says what differs, why, and what follows from it.
     notice on a network without a delivery deadline links to "A transfer
     has not arrived", the question Help shows there (`noDeliveryDeadline`
     decides both).
+200. **A pool "Dropped" or "Usurped" status and a failure in a block that is
+    not final settle nothing (audit MON-5, MON-6).** Dropped means only that
+    this node's pool let the transaction go; if it was gossiped, another node
+    can still include it until the era ends, so "Nothing happened and no fee
+    was charged. Try again" could lead to two swaps or two deposits. After
+    sending, Dropped and Usurped now give `unconfirmed` with note
+    `sendUnknown`, the same "It may still go through. Check Activity before
+    you try again" wording and the same by-hash settlement as a submit with
+    no answer; the head watch keeps running, and only a by-hash find, or a
+    conclusive not-found after the era (`verifyByHash` `eraExpired`), ends
+    it. The live head rule alone no longer calls it dropped once this node
+    has let it go. Likewise an `ExtrinsicFailed` seen at InBlock is
+    `unconfirmed` with the new note `failedInBlock` ("The network says this
+    did not go through, but that answer is not final yet"), the watch keeps
+    running, a Retracted returns it to `broadcast`, and only a failure at
+    Finalized (or a by-hash find in a final block) is `failed`. Activity
+    rows accept the new note. Codes `pool.Dropped` and `pool.Usurped` are
+    still mapped for rows saved by older builds.
