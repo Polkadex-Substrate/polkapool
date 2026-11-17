@@ -6,12 +6,12 @@ import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 
 const HASH = `0x${'ab'.repeat(32)}`;
-async function seed(page: Page, account: string, missing = false) {
+async function seed(page: Page, account: string, missing = false, sent = { callHex: '0x4800', block: 0 }) {
   const recipient = `0x${'11'.repeat(20)}`;
   const move = { id: 'recheckmove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
     sender: account, recipient, amount: '1000000', received: '1000000',
     route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
-    created: 1000, firstBlock: 0, hash: missing ? null : HASH, commitment: null, callHex: '0x4800', evmTx: null,
+    created: 1000, firstBlock: sent.block, hash: missing ? null : HASH, commitment: null, callHex: sent.callHex, evmTx: null,
     approval: false, state: missing ? 'unknown' : 'source', timeoutSeconds: 3600 };
   await page.addInitScript(({ key, move }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([move]));
@@ -59,8 +59,10 @@ test('a saved move shows checking and pending feedback at 320 px, then resets fe
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });
 
-test('an unknown move needs its sending reference before rechecking; recovery survives reload without sending again', async ({ page, wallet, node, watch }) => {
-  await seed(page, wallet.address, true);
+test('an unknown move needs its sending reference before rechecking; only a reference the network holds is kept, and recovery survives reload without sending again', async ({ page, wallet, node, watch }) => {
+  // The transaction a wallet sent outside the app; the move names its call and block (audit UI-2).
+  const placed = node.placeForeign(wallet.address);
+  await seed(page, wallet.address, true, placed);
   await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   await connectWallet(page, wallet); await activity(page);
   await expect(check(page)).toBeDisabled(); await expect(feedback(page)).toHaveText(COPY['move.check.missing']);
@@ -72,12 +74,18 @@ test('an unknown move needs its sending reference before rechecking; recovery su
   await expect(invalid).toBeVisible(); await expect(reference).toHaveAttribute('aria-invalid', 'true');
   await expect(reference).toHaveAttribute('aria-describedby', (await invalid.getAttribute('id'))!);
   await expect(check(page)).toBeDisabled();
-  await reference.fill(`  ${HASH}  `); await expect(invalid).toHaveCount(0);
+  await reference.fill(HASH); await expect(invalid).toHaveCount(0); await reference.press('Enter');
+  const missing = page.getByRole('alert').filter({ hasText: COPY['move.referenceNotFound'] });
+  await expect(missing).toBeVisible(); await expect(reference).toHaveValue(HASH); await expect(reference).toBeFocused();
+  await expect(reference).toHaveAttribute('aria-describedby', (await missing.getAttribute('id'))!);
+  await expect(check(page)).toBeDisabled();
+  await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);
   await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).press('Enter');
   await expect(check(page)).toBeEnabled(); await pending(page);
   await expect(page.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: COPY['move.changeReference'], exact: true })).toBeVisible();
   await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');
-  await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  await expect(page.getByText(placed.hash, { exact: true })).toBeVisible();
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });

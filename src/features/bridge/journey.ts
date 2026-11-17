@@ -7,6 +7,8 @@ export interface SwapCheckpoint {
   id: string; account: string; from: AssetKey; to: AssetKey; callHex: string;
   hash: string | null; firstBlock: number;
   sourceMoveId?: string;
+  /** The reference was typed in and verified (audit UI-2); it can be changed until the swap result is known. */
+  entered?: boolean;
 }
 /** The longest saved journey text that is read; a longer one is refused. */
 export const JOURNEY_MAX = 20000;
@@ -24,7 +26,7 @@ export function readJourney(text: string, net: Readonly<PolkadexNetworkConfig>, 
       || (incoming ? typeof c.sourceMoveId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(c.sourceMoveId) : f.direction !== 'out')
       || f.asset !== (incoming ? c.from : c.to) || typeof f.text !== 'string' || f.text.length > 100
       || (f.recipient !== '' && evmAddressProblem(f.recipient) !== null)) return null;
-    return { checkpoint: { id: c.id, account: c.account, from: c.from, to: c.to, callHex: c.callHex, hash: c.hash, firstBlock: c.firstBlock, ...(incoming ? { sourceMoveId: c.sourceMoveId } : {}) },
+    return { checkpoint: { id: c.id, account: c.account, from: c.from, to: c.to, callHex: c.callHex, hash: c.hash, firstBlock: c.firstBlock, ...(incoming ? { sourceMoveId: c.sourceMoveId } : {}), ...(c.entered === true ? { entered: true } : {}) },
       form: { direction: incoming ? 'in' : 'out', asset: f.asset, text: f.text, recipient: f.recipient } };
   } catch { return null; }
 }

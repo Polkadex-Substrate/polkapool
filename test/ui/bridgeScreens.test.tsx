@@ -60,8 +60,11 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   expect(screen.getByRole('alert').textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
   expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
   await user.clear(field); expect(screen.queryByRole('alert')).toBeNull();
+  // The reference is saved and checked only once a block of the window holds it (audit UI-2).
+  m.chain.locate = vi.fn(async () => true);
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
-  expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+  await waitFor(() => expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'));
+  expect(m.chain.locate).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });
 function mount(storage = memoryStorage(), capable = true, net: Readonly<PolkadexNetworkConfig> = TESTNET) {
   const f = fakeSession(), timers = manualTimers();
@@ -320,7 +323,7 @@ test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap r
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   const c = m.services().move!, before = c.getSnapshot(); let snapshot = before;
   vi.spyOn(c, 'getSnapshot').mockImplementation(() => snapshot);
-  const recover = vi.spyOn(c, 'recoverSwapHash').mockImplementation(() => {});
+  const recover = vi.spyOn(c, 'recoverSwapHash').mockResolvedValue(null);
   const field = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement;
   field.focus(); fireEvent.change(field, { target: { value: TX_HASH } });
   const checkpoint = before.checkpoint!;

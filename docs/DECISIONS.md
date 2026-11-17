@@ -2166,3 +2166,29 @@ the same date. Each entry says what differs, why, and what follows from it.
     such a row again from the sending network. Where the fee is taken (the
     first half of MON-12) is unchanged and still waits for the live run
     sheet (DECISIONS 193).
+204. **A typed sending reference is kept only once its network holds it as
+    this move's transaction, and a typed-in one can be changed (audit
+    UI-2).** The recovery form saved any well-formed reference: one wrong
+    character or another transaction's reference was stored, the form went
+    away, and the move read "waiting for confirmation" for ever. Now the
+    reference is looked up first. On Ethereum (`EvmBridge.match`) the node
+    must know a transaction under it with the saved sender, contract, data
+    and value; on Polkadex (`BridgeChain.locate`) a block of the sending
+    window, up to the best head, must hold it with the saved call and signer
+    (a staged swap's checkpoint uses the same lookup with its swap call and
+    account). Best blocks count: a signed extrinsic with the exact call and
+    signer is this transaction, and finality is settled by the normal reads
+    afterwards. A reference that is not found (yet), belongs to another
+    transaction or cannot be read now is not saved: the field keeps the
+    typed text with a message tied to it ("not found", "different
+    transaction", "could not be checked"). A verified reference is saved
+    with `entered: true` (kept in the store, backups and the journey; only
+    `true` is read back). While such a move is still waiting for its sending
+    network (`source`, no delivery reference), or such a swap has no known
+    result, "Change reference" reopens the form; the new reference is
+    verified the same way. A read of the old reference that ends after a
+    change is discarded, and a move confirmed while a new reference is being
+    checked keeps its own. References this app received from the wallet are
+    never offered for change. The e2e fake node can place a transaction
+    signed outside the app (`placeForeign`) so the recovery specs use a
+    reference the chain really holds.

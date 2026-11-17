@@ -24,12 +24,14 @@ import { memoryStorage } from '../helpers/fakeSession.ts';
 let node: FakeNode;
 afterEach(() => { cleanup(); node?.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const fixture = recoveryFixture(loadFixture(join(dirname(fileURLToPath(import.meta.url)), '..', '..')));
-const HASH = `0x${'77'.repeat(32)}`, KEY = journeyKey(TESTNET.id), timeout = { timeout: 15_000 };
+const KEY = journeyKey(TESTNET.id), timeout = { timeout: 15_000 };
 
 test.each(['swap', 'activity'] as const)('%s recovery saves a late hash through the browser fixture and reload still requires verification', async (destination) => {
   vi.stubEnv('DEV', false);
   const wallet = await e2eWallet(fixture), user = userEvent.setup(), storage = memoryStorage();
   node = new FakeNode(fixture, { seed: defaultSeed(wallet.publicKey), blockTimeMs: 1500 });
+  // The reference is saved only once a block of the window holds it with the swap's call and account (audit UI-2).
+  const placed = node.placeForeign(wallet.address, false), HASH = placed.hash;
   class NodeSocket {
     onopen: (() => void) | null = null;
     onclose: ((event: { code: number; reason: string }) => void) | null = null;
@@ -45,7 +47,7 @@ test.each(['swap', 'activity'] as const)('%s recovery saves a late hash through 
   vi.stubGlobal(SIGN_BRIDGE, async (p: never) => wallet.signPayload(p));
   injectWallet({ address: wallet.address, name: E2E_ACCOUNT_NAME, bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
   storage.setItem(KEY, JSON.stringify({ network: TESTNET.genesisHash,
-    checkpoint: { id: 'recovery1', account: wallet.address, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 1 },
+    checkpoint: { id: 'recovery1', account: wallet.address, from: 'PDEX', to: 'USDT', callHex: placed.callHex, hash: null, firstBlock: placed.block },
     form: { direction: 'out', asset: 'USDT', text: '1', recipient: '' } }));
   const set = storage.setItem.bind(storage), write = vi.spyOn(storage, 'setItem').mockImplementation((key, value) => { if (key === KEY) throw new Error('quota'); set(key, value); });
   const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];

@@ -156,6 +156,8 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     // How a failed move ended is kept while it is still the saved state.
     ...(r.ended && state === 'failed' ? { ended: r.ended } : {}),
     ...(state === 'unreadable' ? { sourceBlock: r.sourceBlock } : {}),
+    // A reference typed in and verified stays changeable (audit UI-2); only true is kept.
+    ...(r.entered === true ? { entered: true } : {}),
   };
   return clean;
 }

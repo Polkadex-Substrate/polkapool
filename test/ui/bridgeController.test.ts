@@ -120,8 +120,8 @@ describe('move review, submission and resume', () => {
     f.c.observeSwap(snap); describe.mockImplementation(() => { throw new Error('runtime changed'); });
     snap.tx!.record.legs[0].sentBlock = 11; expect(() => f.c.observeSwap(snap)).not.toThrow();
     f.c.recoverSwapHash('bad'); expect(f.c.getSnapshot().error).toBe('move.invalid');
-    f.chain.localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2n }));
-    f.c.recoverSwapHash(TX); await flush();
+    f.chain.localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2n })); f.chain.locate = vi.fn(async () => true);
+    await f.c.recoverSwapHash(TX); await flush();
     expect(f.chain.localSwap).toHaveBeenCalledWith(TX, 11, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(f.c.getSnapshot().recovered).toBe(2n);
     expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
@@ -204,7 +204,7 @@ describe('move review, submission and resume', () => {
     const active = f.c.getSnapshot().record!;
     const older = { ...active, id: 'older', hash: null, state: 'unknown' };
     f.c.importHistory(JSON.stringify([older], (_, v) => typeof v === 'bigint' ? v.toString() : v));
-    f.c.recoverHash(TX, 'older'); await flush();
+    vi.spyOn(f.evm, 'match').mockResolvedValue('found'); await f.c.recoverHash(TX, 'older'); await flush();
     expect(f.c.getSnapshot().history.find((r) => r.id === 'older')?.hash).toBe(TX);
     expect(f.c.getSnapshot().record?.id).toBe(active.id); expect(f.evm.send).toHaveBeenCalledOnce(); f.c.stop();
   });
@@ -341,7 +341,7 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().record?.state).toBe('failed'); await f.c.review();
     vi.mocked(f.evm.send).mockRejectedValue(new Error('connection lost')); f.c.confirmRecipient(true); await f.c.confirm();
     expect(f.c.getSnapshot().record?.state).toBe('unknown'); expect(f.c.pending()).toBe(true);
-    f.c.recoverHash(TX); expect(f.c.getSnapshot().record?.hash).toBe(TX); f.c.stop();
+    vi.spyOn(f.evm, 'match').mockResolvedValue('found'); await f.c.recoverHash(TX); expect(f.c.getSnapshot().record?.hash).toBe(TX); f.c.stop();
   });
   test('insufficient PDEX for fees blocks both sending and opening the review', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' });

@@ -2,7 +2,7 @@
 // and in the Move screen. No Ethereum code here (FR-W2): this file is part of
 // the first load, so it only reads the controller it is handed.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
+import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { Link } from 'react-router-dom';
 import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
@@ -111,6 +111,8 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
     {foreign && <p className="issue issue-block">{t('move.pinMismatch')}</p>}
     {!foreign && c && r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}
+    {!foreign && c && r.entered && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
     {/* A finished move is not checked again (audit UI-13). */}
     {!foreign && !finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
       : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}

@@ -43,6 +43,13 @@ export interface BridgeChain {
   describeSell?(plan: SellPlan): string;
   sellFee?(plan: SellPlan, sender: string): Promise<bigint>;
   sendSell?(plan: SellPlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
+  /**
+   * Audit UI-2: true when a block of the sending window, up to the best head,
+   * holds this reference with the expected signed call and signer. Another
+   * call or signer under it throws move.changed. Finality is settled later by
+   * the normal reads.
+   */
+  locate?(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<boolean>;
   localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>;
   delivered(commitment: string): Promise<boolean>;
 }
@@ -164,6 +171,18 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       const result = swapResult({ requested: { from: net.assets[from]!.kind, to: net.assets[to]!.kind }, executed: found.swap });
       if (result.kind !== 'amounts' || result.received <= 0n) throw new Error('move.changed');
       return { state: 'complete', received: result.received };
+    },
+    async locate(hash, firstBlock, expectedCall, sender) {
+      const a = api(), src = apiBlockSource(a), best = await src.bestNumber();
+      for (let n = firstBlock; n <= Math.min(best, firstBlock + net.limits.mortalityBlocks + 1); n++) {
+        const block = await src.blockHash(n);
+        if (!block) continue;
+        const tx = (await a.rpc.chain.getBlock(block)).block.extrinsics.find((x: any) => String(x.hash.toHex()).toLowerCase() === hash.toLowerCase());
+        if (!tx) continue;
+        if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
+        return true;
+      }
+      return false;
     },
     async source(hash, firstBlock, expectedCall, sender, withSwap = false) {
       const a = api(), src = apiBlockSource(a), final = await src.finalizedNumber();

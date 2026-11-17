@@ -83,6 +83,11 @@ export interface MoveRecord {
   ended?: 'notSent';
   /** With state 'unreadable' only: the final Polkadex block that holds the sending transaction (audit MON-12). */
   sourceBlock?: number;
+  /**
+   * The reference was typed in by the person and verified (audit UI-2,
+   * DECISIONS 204); it can be changed until the sending network confirms.
+   */
+  entered?: boolean;
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
@@ -119,6 +124,12 @@ export interface MoveSnapshot {
 }
 /** How far along a move is; a read never saves a lower stage (audit MON-18). */
 const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3, unreadable: 3 });
+const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
+/**
+ * A move with no reference yet, or with a typed-in one the sending network
+ * has not confirmed, takes a typed reference (audit UI-2).
+ */
+const referenceOpen = (r: MoveRecord): boolean => (!r.hash && r.state === 'unknown') || (r.entered === true && r.state === 'source' && !r.commitment);
 /** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
 export const MOVE_READERS = 3;
 export interface MoveDeps {
@@ -289,12 +300,45 @@ export class MoveController {
       workspace: { ...this.s.workspace, stage: 'move', swapFirst: this.s.form.direction === 'out' } });
     this.saveJourney();
   }
-  recoverSwapHash(hash: string): void {
+  /** A staged swap's reference can be given, or a typed-in one changed while no result is known (audit UI-2). */
+  private swapReferenceOpen(c: SwapCheckpoint | null): c is SwapCheckpoint {
+    return !!c && c.account === this.s.account && !this.stopped
+      && (!c.hash || (c.entered === true && this.s.recovered === null && !this.s.checkpointFailed));
+  }
+  /**
+   * Saves a swap reference typed by the person only once a block of the
+   * sending window holds it with the swap's call and account (audit UI-2).
+   * Returns null when saved (or nothing to do), else the reason for the field.
+   */
+  async recoverSwapHash(hash: string): Promise<string | null> {
     const c = this.s.checkpoint;
-    if (!c || c.hash || c.account !== this.s.account || this.s.busy || this.stopped) return;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
-    this.update({ checkpoint: { ...c, hash: hash.trim() }, recovered: null }); this.saveJourney();
+    if (!this.swapReferenceOpen(c) || this.s.busy) return null;
+    const reference = hash.trim();
+    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    const problem = await this.checkReference(reference, 'out', c.firstBlock, c.callHex, c.account, null);
+    if (problem) return problem;
+    const now = this.s.checkpoint;
+    if (now?.id !== c.id || !this.swapReferenceOpen(now)) return null;
+    this.update({ checkpoint: { ...now, hash: reference, entered: true }, recovered: null, checkpointFailed: false }); this.saveJourney();
     void this.checkPreviousSwap();
+    return null;
+  }
+  /**
+   * Looks a typed reference up on its sending network (audit UI-2): on
+   * Ethereum the transaction must be the saved one field by field, on
+   * Polkadex a block of the window must hold it with the saved call and
+   * signer. Null when it does, else the reason shown at the field.
+   */
+  private async checkReference(hash: string, direction: Direction, firstBlock: number, callHex: string, sender: string, evmTx: EvmTransaction | null): Promise<string | null> {
+    try {
+      if (direction === 'in') {
+        const found = await this.d.evm.match(hash, evmTx!);
+        return found === 'found' ? null : found === 'missing' ? 'move.referenceNotFound' : 'move.referenceOther';
+      }
+      const bridge = this.d.session.bridge;
+      if (!bridge?.locate) return 'move.referenceUnchecked';
+      return await bridge.locate(hash, firstBlock, callHex, sender) ? null : 'move.referenceNotFound';
+    } catch (e) { return failure(e) === 'move.changed' ? 'move.referenceOther' : 'move.referenceUnchecked'; }
   }
   /**
    * Never replace history that failed to load, or rows that could not be set aside.
@@ -377,7 +421,8 @@ export class MoveController {
    */
   private noDowngrade(next: MoveRecord): MoveRecord {
     const stored = this.s.history.find((v) => v.id === next.id)!;
-    if (finalMove(stored)) return stored;
+    // A read of a reference that was changed meanwhile says nothing about the new one (audit UI-2).
+    if (finalMove(stored) || stored.hash !== next.hash) return stored;
     return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
   }
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
@@ -684,11 +729,22 @@ export class MoveController {
     finally { this.update({ busy: false }); }
   }
   closeReview(): void { this.version++; this.update({ review: null }); }
-  recoverHash(hash: string, id?: string): void {
+  /**
+   * Saves a sending reference typed by the person only once its network
+   * confirms it is this move's transaction (audit UI-2, DECISIONS 204).
+   * Returns null when saved (or nothing to do), else the reason for the field.
+   */
+  async recoverHash(hash: string, id?: string): Promise<string | null> {
     const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
-    if (!r || r.hash || r.state !== 'unknown' || pinMismatch(r, this.d.net)) return;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
-    this.record({ ...r, hash: hash.trim(), state: 'source' }, false); void this.poll(r.id);
+    if (!r || !referenceOpen(r) || pinMismatch(r, this.d.net) || this.stopped) return null;
+    const reference = hash.trim();
+    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    const problem = await this.checkReference(reference, r.form.direction, r.firstBlock, r.callHex, r.sender, r.evmTx);
+    if (problem) return problem;
+    const now = this.s.history.find((v) => v.id === r.id)!;
+    if (this.stopped || !referenceOpen(now)) return null;
+    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true }, false); void this.poll(r.id);
+    return null;
   }
   async confirm(): Promise<void> {
     const review = this.s.review;

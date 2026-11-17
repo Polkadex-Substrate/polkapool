@@ -197,6 +197,24 @@ export class FakeNode {
   /** The next block that includes a transaction first applies this swap by MOVER (a price move between quote and inclusion). */
   armFrontRun(from: Asset, amountIn: bigint): void { this.frontRun = { from, amountIn }; }
 
+  /**
+   * Places a transaction signed (with a placeholder signature) by `address` in
+   * a new final block, as a wallet the app did not drive would have sent it:
+   * the recovery tests look its reference up (audit UI-2). It is not an app
+   * submission, so `included` does not list it and nothing is applied; `ok`
+   * picks the outcome event. Returns its reference, call and block number.
+   */
+  placeForeign(address: string, ok = true): { hash: string; callHex: string; block: number } {
+    const ext = this.registry.createType('Extrinsic', this.d.tx.system.remark('0x00'));
+    ext.signFake(address, { blockHash: this.fx.genesisHash, genesisHash: this.fx.genesisHash, nonce: 0,
+      runtimeVersion: this.registry.createType('RuntimeVersion', { specVersion: this.fx.specVersion, transactionVersion: 3 }) } as never);
+    const hex = ext.toHex();
+    const block = this.produceBlock([{ hex, events: [ok ? { section: 'system', method: 'ExtrinsicSuccess', data: {} }
+      : { section: 'system', method: 'ExtrinsicFailed', data: { dispatchError: { Other: null } } }] }]);
+    this.finalize(block.number);
+    return { hash: blake2AsHex(hexToU8a(hex)), callHex: ext.method.toHex(), block: block.number };
+  }
+
   /** Produces (and finalizes) one empty block now. */
   tick(): Block { const b = this.produceBlock([]); this.finalize(b.number); return b; }
 

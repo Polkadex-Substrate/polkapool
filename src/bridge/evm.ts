@@ -137,6 +137,21 @@ export class EvmBridge {
     if (BigInt(r.status) !== 1n) throw new Error('move.failed');
     return r;
   }
+  /**
+   * What a typed reference names (audit UI-2): 'found' only when the node
+   * knows a transaction under it with the saved sender, contract, data and
+   * value; 'missing' when it knows none; 'other' for anything else.
+   */
+  async match(hash: string, expected: EvmTransaction): Promise<'found' | 'missing' | 'other'> {
+    await this.identity();
+    const tx = await this.rpc('eth_getTransactionByHash', [hash]);
+    if (!tx) return 'missing';
+    const same = (a: unknown, b: string): boolean => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
+    try {
+      return same(tx.from, expected.from) && same(tx.to, expected.to) && same(tx.input, expected.data)
+        && BigInt(tx.value) === BigInt(expected.value) ? 'found' : 'other';
+    } catch { return 'other'; }
+  }
   async sent(hash: string, tx: EvmTransaction): Promise<string | null> {
     const receipt = await this.receipt(hash, tx);
     if (!receipt) return null;

@@ -54,10 +54,10 @@ test('export and import keep a timeout 0 record', () => {
   fresh.c.stop();
 });
 
-test('the recovery form attaches a reference to a reloaded timeout 0 record that had none', () => {
+test('the recovery form attaches a verified reference to a reloaded timeout 0 record that had none', async () => {
   const f = reloaded([savedMove({ timeoutSeconds: 0, hash: null, commitment: null, state: 'unknown' })]);
   expect(f.c.getSnapshot().history).toHaveLength(1);
-  f.c.recoverHash(TX, 'savedmove');
+  f.chain.locate = vi.fn(async () => true); await f.c.recoverHash(TX, 'savedmove');
   expect(f.c.getSnapshot().history[0]).toMatchObject({ hash: TX, state: 'source', timeoutSeconds: 0 });
   f.c.stop();
 });
