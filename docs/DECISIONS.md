@@ -2221,3 +2221,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     cancelled move reads it again from the chain. Applies to token approvals
     too. A dropped transaction whose nonce is never used again stays waiting:
     it can still be sent, and nothing proves otherwise.
+206. **A staged swap that never left the wallet clears its checkpoint, and a
+    restored one with no reference can be set aside (audit UI-1).** The
+    checkpoint was made as soon as the swap appeared, with no reference, and
+    only a confirmed move cleared it; after "Approval cancelled" and "Swap
+    again" the swap form was hidden behind "Check the previous swap", whose
+    check needs a reference that does not exist, and the guided routes had
+    no way on. Now, when the checkpoint's own swap ends `rejected`, or
+    `invalid` or `dropped` with no reference, the checkpoint is cleared and
+    saved as absent, and no checkpoint is made for such a swap; the stage is
+    kept, so the swap form comes back and Buy's "Continue to swap" shows
+    again. A swap with a reference keeps its checkpoint: it may have reached
+    the network. A restored checkpoint with no reference (the page closed
+    while the wallet prompt was open) says that it was never sent if the
+    wallet did not approve it, and offers "It was never sent, start again",
+    which clears it without reading or sending anything; the reference form
+    stays beside it for a swap the wallet did approve.

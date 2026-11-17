@@ -287,8 +287,15 @@ export class MoveController {
     const incoming = this.s.workspace.stage === 'localIn';
     if (!tx || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
       || (incoming ? tx.from !== this.s.record?.form.asset : tx.to !== this.s.workspace.outAsset)))) return;
+    // Audit UI-1: a swap cancelled in the wallet, or refused with no reference,
+    // never reached the network. It holds nothing to check: its checkpoint is
+    // cleared so the swap form comes back, and none is made for it.
+    const state = tx.state?.name, leg = tx.record.legs[0];
+    if (state === 'rejected' || ((state === 'invalid' || state === 'dropped') && !leg.txHash)) {
+      if (old?.id === tx.record.id) { this.update({ checkpoint: null, recovered: null, checkpointFailed: false }); this.saveJourney(); }
+      return;
+    }
     const sourceMoveId = incoming ? this.s.record!.id : old?.sourceMoveId;
-    const leg = tx.record.legs[0];
     const checkpoint: SwapCheckpoint = { id: tx.record.id, account: tx.record.account, from: tx.from, to: tx.to,
       callHex: old?.id === tx.record.id ? old.callHex : this.d.session.describe(tx.plan).callHex, hash: leg.txHash ?? null, firstBlock: leg.sentBlock ?? swap.head?.number ?? 0,
       ...(sourceMoveId ? { sourceMoveId } : {}) };
@@ -306,6 +313,16 @@ export class MoveController {
       this.update({ recovered: result.state === 'complete' ? result.received ?? null : null, checkpointFailed: result.state === 'failed', error: result.state === 'failed' ? 'move.failed' : null });
     } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) }); }
     finally { this.update({ busy: false }); }
+  }
+  /**
+   * Audit UI-1: a restored swap with no reference is set aside as never sent
+   * when the person says so; the stage is kept, so the swap form comes back.
+   * Nothing is read or sent. The reference form stays the other way out.
+   */
+  discardUnsentSwap(): void {
+    const c = this.s.checkpoint;
+    if (!c || c.hash || this.stopped || this.s.busy || c.account !== this.s.account) return;
+    this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: null }); this.saveJourney();
   }
   retryFailedSwap(): void {
     if (!this.s.checkpointFailed || this.stopped || this.s.busy || this.s.checkpoint?.account !== this.s.account) return;
