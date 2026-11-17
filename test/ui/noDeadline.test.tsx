@@ -66,7 +66,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
   const hash = (b: Uint8Array) => blake2AsU8a(b, 512), owner = encodeSs58(new Uint8Array(32).fill(7), hash);
   const progress = (now: number, record: Partial<MoveRecord> = {}, net = TESTNET) => {
     // The record was reviewed and sent with the network's window (saved per record, DECISIONS 142).
-    const r = { id: 'late', form: { direction: 'out' }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: net.bridge!.timeoutSeconds, ...record } as unknown as MoveRecord;
+    const r = { id: 'late', form: { direction: 'out', asset: 'USDT' }, route: { contract: net.bridge!.tokens.USDT }, sender: owner, recipient: `0x${'11'.repeat(20)}`, created: 1, hash: HASH, state: 'delivery', commitment: HASH, timeoutSeconds: net.bridge!.timeoutSeconds, ...record } as unknown as MoveRecord;
     const snap = { account: owner, record: r, history: [r], unchecked: [] } as unknown as MoveSnapshot;
     const c = { subscribe: () => () => {}, getSnapshot: () => snap, recoverHash: vi.fn(), poll: vi.fn() } as unknown as MoveController;
     const svc = { net, hash, factories: { now: () => now } } as unknown as AppServicesValue;

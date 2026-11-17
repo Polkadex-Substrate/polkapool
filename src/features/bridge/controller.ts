@@ -22,7 +22,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, parseMoves } from './history.ts';
+import { encodeMoves, finalMove, parseMoves, pinMismatch } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -151,8 +151,11 @@ function walletAccount(list: unknown): string {
   return address(first as string);
 }
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
-/** Saved moves with a reference that are still in progress: read again in this visit before their state is shown as current. */
-const unread = (rows: readonly MoveRecord[]): string[] => rows.filter((r) => r.hash && !finalMove(r)).map((r) => r.id);
+/**
+ * Saved moves with a reference that are still in progress: read again in this visit before their state is shown as current.
+ * A row naming an unpinned token contract is never read (review S1 L2).
+ */
+const unread = (rows: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>): string[] => rows.filter((r) => r.hash && !finalMove(r) && !pinMismatch(r, net)).map((r) => r.id);
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
@@ -189,10 +192,11 @@ export class MoveController {
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
     const aside: NewUnreadableRow[] = [];
     try {
-      const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
+      // The newest saved move is the active one, unless it names an unpinned contract (review S1 L2): that one is never tracked.
+      const loaded = readStoredMoves(d.storage, d.net), newest = loaded.records[0], r = newest && !pinMismatch(newest, d.net) ? newest : undefined;
       aside.push(...loaded.unreadable);
       if (loaded.records.length || loaded.rejected) {
-        this.s = { ...this.s, history: loaded.records, unchecked: unread(loaded.records), ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+        this.s = { ...this.s, history: loaded.records, unchecked: unread(loaded.records, d.net), ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.historyReadable = false; this.s.error = 'move.historyInvalid'; }
     try {
@@ -325,7 +329,7 @@ export class MoveController {
     const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
     const { saved, history } = this.saveHistory([...this.s.history, ...added]);
     // Imported rows are read by "Check again", or by the reload pass on the next visit.
-    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added)] });
+    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
     return { added: added.length, rejected: parsed.rejected, saved };
   }
   start(): void {
@@ -676,7 +680,7 @@ export class MoveController {
   closeReview(): void { this.version++; this.update({ review: null }); }
   recoverHash(hash: string, id?: string): void {
     const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
-    if (!r || r.hash || r.state !== 'unknown') return;
+    if (!r || r.hash || r.state !== 'unknown' || pinMismatch(r, this.d.net)) return;
     if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
     this.record({ ...r, hash: hash.trim(), state: 'source' }, false); void this.poll(r.id);
   }
@@ -745,6 +749,8 @@ export class MoveController {
     if (this.stopped) return 'unavailable';
     // A finished move is not read again: nothing a read answers can change it (audit UI-13).
     if (id && this.s.history.some((v) => v.id === id && finalMove(v))) return 'complete';
+    // Nor is one naming an unpinned token contract (review S1 L2).
+    if (id && this.s.history.some((v) => v.id === id && pinMismatch(v, this.d.net))) return 'unavailable';
     if (this.polling) return 'busy';
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;

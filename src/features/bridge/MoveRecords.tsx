@@ -10,7 +10,8 @@ import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { MoveCheckResult, MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
-import { finalMove, validMoveWindow } from './history.ts';
+import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
+import { noDeliveryDeadline } from '../../config/networks.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
@@ -66,8 +67,10 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
 export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean }) {
   const s = useSyncExternalStore(c ? c.subscribe : noSub, c ? c.getSnapshot : noSnapshot, c ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
   if (!r) return null;
+  // A row naming a token contract other than the pinned one is shown as saved and never tracked (review S1 L2).
+  const foreign = pinMismatch(r, svc.net);
   // Read in this visit only through the controller; a saved row shown without one is not checked yet.
-  const unchecked = s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r);
+  const unchecked = !foreign && (s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r));
   const sourceUrl = r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
@@ -93,7 +96,8 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       : windowSeconds === null
       ? <p className="muted">{t('move.windowUnknownNote')}</p>
       : elapsed
-      ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
+      // A record with a saved window on a network without a deadline links to the question Help shows there (review S1 L3).
+      ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
       : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
     <dl className="kv">
       {/* A move in names its Polkadex account as the receiving wallet below (audit UI-4). */}
@@ -104,9 +108,10 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
-    {c && r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {foreign && <p className="issue issue-block">{t('move.pinMismatch')}</p>}
+    {!foreign && c && r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
     {/* A finished move is not checked again (audit UI-13). */}
-    {!finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+    {!foreign && !finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
       : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
   </div>;
 }

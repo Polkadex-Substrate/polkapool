@@ -32,7 +32,7 @@ function backup(account: string, id: string) {
     legs: [{ chain: 'polkadex', kind: 'poolAdd', state: 'finalized' }], amounts: {}, appCommit: 'test', supportCode: '0xabcd1234' };
   const move = { id: `move-${id}`, network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
     sender: account, recipient, amount: '1000000', received: '1000000',
-    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
+    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
     created: 1000, firstBlock: 0, hash: null, commitment: null, callHex: '0x4800', evmTx: null, approval: false, state: 'unknown', timeoutSeconds: 3600 };
   return JSON.stringify({ v: 2, network: NET.id, activity: [local], moves: [move],
     otherUnreadable: [{ key: 'future', raw: JSON.stringify({ future: id }), reason: 'invalid', firstSeen: 1 }] });

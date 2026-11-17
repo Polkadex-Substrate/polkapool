@@ -50,6 +50,13 @@ describe('the pinned token contract (review S1 L2)', () => {
     expect(f.c.getSnapshot().history.map((r) => r.id)).toEqual(['f']);
     f.c.stop();
   });
+  test('nor is a reference recovered into it', () => {
+    const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([foreign({ id: 'u', state: 'unknown', hash: null, commitment: null })]));
+    const f = moveSetup({ storage });
+    f.c.recoverHash(`0x${'ab'.repeat(32)}`, 'u');
+    expect(f.c.getSnapshot().history[0]).toMatchObject({ hash: null, state: 'unknown' });
+    f.c.stop();
+  });
   test('Activity shows it as saved with a warning and no Check again or recovery', () => {
     const rows = [foreign({ id: 'f', state: 'source', commitment: null }), foreign({ id: 'u', state: 'unknown', hash: null, commitment: null, created: 10 })];
     const snapshot = { account: ALICE, history: rows, unchecked: [] } as unknown as MoveSnapshot;

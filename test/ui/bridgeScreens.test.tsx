@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +16,7 @@ import { loaders } from '../../src/features/bridge/loaders.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
-const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, COMMITMENT = `0x${'33'.repeat(32)}`;
+const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT, COMMITMENT = `0x${'33'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
 // The Move screen and controller are lazy chunks; load them once up front so a
 // cold transform never lands inside a test's wait (the app's import() then

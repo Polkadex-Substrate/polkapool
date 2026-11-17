@@ -11,7 +11,7 @@ for (const legacy of [false, true]) {
     const record = {
       id: 'savedwindow', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
       sender: wallet.address, recipient, amount: '1000000', received: '1000000',
-      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
+      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
       created: Date.now() - 48 * 3600_000, firstBlock: 0, hash, commitment: hash, callHex: '0x4800', evmTx: null,
       approval: false, state: 'delivered', ...(legacy ? {} : { timeoutSeconds: 3600 }),
     };

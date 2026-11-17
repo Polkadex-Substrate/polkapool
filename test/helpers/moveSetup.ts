@@ -16,7 +16,8 @@ import { fakeSession, headAt, manualTimers, memoryStorage } from './fakeSession.
 
 export const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 export const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
-export const ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, TOKEN = `0x${'55'.repeat(20)}`;
+// The route contract is the testnet USDT token pinned in config, so restored rows pass the pin (review S1 L2).
+export const ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT, TOKEN = `0x${'55'.repeat(20)}`;
 export const TX = `0x${'33'.repeat(32)}`, COMMITMENT = `0x${'44'.repeat(32)}`;
 export const usdtRoute: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100n, collector: BOB, spec: 394 };
 

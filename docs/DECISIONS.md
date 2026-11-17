@@ -2080,3 +2080,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     Nothing happened and no fee was charged." A pruned or missing block, a
     head that has not reached the end of the window, or a window that is not
     final yet leave the saved state as it is. `finalized` never changes.
+199. **A saved move naming an unpinned token contract is kept, flagged and
+    never tracked (review S1 L2).** Restored and imported rows were checked
+    for 20-byte addresses only, so a crafted backup could show a tracked
+    "delivered" move that went through another contract. Refusing such a
+    row would set it aside as unreadable; instead it is kept and listed as
+    saved, with "This saved move names a token contract this app does not
+    use", and the controller never reads, rechecks or recovers it and never
+    makes it the active move (so it cannot lock the Move screen). The rule
+    (`pinMismatch`): the route's contract must be `config.tokens[asset]`
+    (any letter case), and a move in must call that contract; an approval
+    targets the underlying token, which only Ethereum knows. With no bridge
+    in the config nothing is pinned or tracked. Test and e2e fixtures now
+    name the pinned testnet token. Separately (review S1 L3), the expired
+    notice on a network without a delivery deadline links to "A transfer
+    has not arrived", the question Help shows there (`noDeliveryDeadline`
+    decides both).

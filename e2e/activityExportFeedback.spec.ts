@@ -21,7 +21,7 @@ async function seed(page: Page, account: string, partial = false) {
   const recipient = `0x${'11'.repeat(20)}`;
   const move = { id: 'firstmove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
     sender: account, recipient, amount: '1000000', received: '1000000',
-    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
+    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
     created: 1000, firstBlock: 0, hash: null, commitment: null, callHex: '0x4800', evmTx: null, approval: false, state: 'unknown', timeoutSeconds: 3600 };
   const locals = [local, { ...local, id: 'bbbb2222', account: other }];
   const unreadable = [{ key: 'future', raw: '{"unknown":true}', reason: 'invalid', firstSeen: 1 }];

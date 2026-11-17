@@ -153,6 +153,7 @@ export const COPY = Object.freeze({
   'move.check.busy': 'Another network check is in progress. Try again shortly.',
   'move.check.unavailable': 'This move could not be checked. Keep its reference and try again.',
   'move.check.missing': 'A sending reference is needed to check this move.',
+  'move.pinMismatch': 'This saved move names a token contract this app does not use. It is shown as saved, and is not checked or tracked.',
   'move.check.offline': 'Shown as last saved in this browser. Checking and recovery need the Polkadex connection.',
   'move.invalidReference': 'Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).',
   'move.recoverHash': 'Reference from your sending wallet',

@@ -188,6 +188,15 @@ export function savedMoveAssetId(net: Readonly<PolkadexNetworkConfig>, asset: As
   return moveAssetId(net, asset) ?? (asset === 'PDEX' ? '0' : null);
 }
 
+/**
+ * True when this network's moves use timeout 0 (Hyperbridge reads it as no
+ * timeout): nothing expires, so Help answers "a transfer has not arrived"
+ * instead of "transfer expired", and links to Help must use that question.
+ */
+export function noDeliveryDeadline(net?: Readonly<PolkadexNetworkConfig>): boolean {
+  return net?.bridge?.timeoutSeconds === 0;
+}
+
 export function getNetwork(id: NetworkId): Readonly<PolkadexNetworkConfig> {
   return NETWORKS[id];
 }

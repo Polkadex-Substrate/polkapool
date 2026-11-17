@@ -12,7 +12,7 @@ test('bridge-only Activity identifies and orders this account’s transfers thro
   const saved = (id: string, created: number, amount: string, sender = wallet.address) => ({
     id, network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
     sender, recipient, amount, received: amount,
-    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: sender, spec: 394 },
+    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: sender, spec: 394 },
     created, firstBlock: 0, hash: `0x${'ab'.repeat(32)}`, commitment: null, callHex: '0x4800', evmTx: null,
     approval: false, state: 'delivered', timeoutSeconds: 3600,
   });

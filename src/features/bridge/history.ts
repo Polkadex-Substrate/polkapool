@@ -44,6 +44,21 @@ function sellOf(x: unknown, own = false): SellFacts | null | undefined {
   return { amountIn: x.amountIn, minOut: x.minOut, quoteOut: x.quoteOut, tokenFee: x.tokenFee, actualOut: settled(x.actualOut), leftover: settled(x.leftover) };
 }
 
+/**
+ * True when a saved row names a token contract other than the one pinned in
+ * config for its asset (review S1 L2), or a move in calls another contract.
+ * An approval's own target is the underlying token, which only Ethereum knows.
+ * Such a row is kept and shown as saved, with a warning, and never tracked:
+ * a crafted backup must not show a tracked delivery through another contract.
+ * Without a bridge nothing is pinned and nothing is tracked.
+ */
+export function pinMismatch(r: MoveRecord, net: Readonly<PolkadexNetworkConfig>): boolean {
+  if (!net.bridge) return false;
+  const contract = r.route.contract.toLowerCase();
+  return contract !== net.bridge.tokens[r.form.asset].toLowerCase()
+    || (r.form.direction === 'in' && !r.approval && r.evmTx !== null && r.evmTx.to.toLowerCase() !== contract);
+}
+
 /** States after which nothing more happens to a move. */
 export const FINAL_MOVE_STATES: readonly MoveRecord['state'][] = Object.freeze(['delivered', 'approved', 'failed']);
 export const finalMove = (r: Pick<MoveRecord, 'state'>): boolean => FINAL_MOVE_STATES.includes(r.state);
