@@ -288,28 +288,42 @@ export class MoveController {
     this.update({ checkpoint: { ...c, hash: hash.trim() }, recovered: null }); this.saveJourney();
     void this.checkPreviousSwap();
   }
-  private saveHistory(history: MoveRecord[]): boolean {
-    let saved = false;
-    // Never replace history that failed to load, or rows that could not be set aside.
-    try { if (this.d.storage && this.historyReadable && this.s.unreadableKept) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
-    return saved;
+  /**
+   * Never replace history that failed to load, or rows that could not be set aside.
+   * Another tab may have saved since this one read (audit MON-11): the stored
+   * moves are read again, any row this build cannot read is set aside first
+   * (else nothing is written), and the other tab's moves and further-along
+   * states are kept. Returns the merged history, or this one when not saved.
+   */
+  private saveHistory(history: MoveRecord[]): { saved: boolean; history: MoveRecord[] } {
+    if (!this.d.storage || !this.historyReadable || !this.s.unreadableKept) return { saved: false, history };
+    try {
+      const stored = readStoredMoves(this.d.storage, this.d.net);
+      if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
+      const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
+      const merged = history.map((m) => { const s = theirs.get(m.id); theirs.delete(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
+      merged.push(...theirs.values());
+      this.d.storage.setItem(this.key(), encodeMoves(merged));
+      return { saved: true, history: merged };
+    } catch { return { saved: false, history }; } // the person sees the unsaved notice
   }
   private record(r: MoveRecord, activate = true): void {
-    const history = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
-    const historySaved = this.saveHistory(history);
-    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, historySaved, saved: historySaved && this.s.journeySaved });
+    const next = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
+    const { saved: historySaved, history } = this.saveHistory(next), current = this.s.record;
+    const latest = (id: string): MoveRecord => history.find((v) => v.id === id)!;
+    this.update({ history, record: activate ? latest(r.id) : current && latest(current.id), historySaved, saved: historySaved && this.s.journeySaved });
   }
   exportHistory(): string { return encodeMoves(this.s.history); }
   /** Saves history only: no read, signing request, or change to the active move/checkpoint. */
   retrySaveHistory(): boolean {
-    const historySaved = this.saveHistory(this.s.history);
-    this.update({ historySaved, saved: historySaved && this.s.journeySaved });
+    const { saved: historySaved, history } = this.saveHistory(this.s.history), current = this.s.record;
+    this.update({ history, record: current && history.find((v) => v.id === current.id)!, historySaved, saved: historySaved && this.s.journeySaved });
     return historySaved;
   }
   importHistory(text: string): { added: number; rejected: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
     const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
-    const history = [...this.s.history, ...added], saved = this.saveHistory(history);
+    const { saved, history } = this.saveHistory([...this.s.history, ...added]);
     // Imported rows are read by "Check again", or by the reload pass on the next visit.
     this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added)] });
     return { added: added.length, rejected: parsed.rejected, saved };

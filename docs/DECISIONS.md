@@ -2026,3 +2026,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     of its saved state; a failed read leaves it so and never sets the Move
     screen's error. Imported rows are read by "Check again", or by the pass
     on the next visit.
+195. **Saving merges with what another tab saved (audit MON-11).** Activity
+    and move records used to be written as this tab's whole in-memory list,
+    so a tab opened earlier could write its older list over a transfer
+    another tab had just saved, and the reference and delivery reference
+    were gone. Each save now reads the stored list first. Activity keeps the
+    stored rows, takes this tab's copy of a row unless the stored one has a
+    later `updatedMs`, adds this tab's new rows, and leaves out a row this
+    tab dismissed; a row this tab did not touch that the store no longer
+    holds was dismissed elsewhere and stays out. Moves (never deleted) keep
+    every row from both, and for a row in both the further-along state wins
+    (the same stages as the no-downgrade rule). A stored row this build
+    cannot read is set aside before the merge is written, and when it
+    cannot be, or the stored list cannot be read, nothing is written and the
+    unsaved notice shows, as for any failed save. There is no `storage`
+    event listener: another tab's rows appear here on this tab's next save
+    or reload, which is enough for "never lose a record".

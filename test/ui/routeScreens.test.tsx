@@ -36,7 +36,8 @@ test('route buttons follow their flags and need a configured bridge', async () =
 test('Buy runs the staged journey with one tracker: move in, then a separately reviewed swap', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('route.buy') }));
-  expect(screen.getByRole('heading', { name: t('route.buy') })).toBeTruthy();
+  // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
+  expect(await screen.findByRole('heading', { name: t('route.buy') })).toBeTruthy();
   expect(screen.getByText(t('route.buyIntro', { chain: 'Sepolia' }))).toBeTruthy();
   expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(t('move.token'))).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
