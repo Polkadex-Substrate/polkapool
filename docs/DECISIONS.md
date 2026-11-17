@@ -2055,3 +2055,15 @@ the same date. Each entry says what differs, why, and what follows from it.
     names its sending Polkadex account; a move in already names it as the
     receiving wallet. Filters, search and the status filter apply to what is
     listed. Changing the account still starts a fresh view.
+197. **Saved moves are shown from storage while the Move controller is not
+    there (audit UI-10, review S1 L1).** During an RPC outage, which is when
+    people open Activity, or while the Move chunk loads or after it failed,
+    the page said "Move history needs a connection" and listed none of the
+    saved transfers. Activity now lists the moves `readStoredMoves` reads
+    (the controller's own parser), as last saved: a row in progress says
+    "Not checked yet", Check again is disabled and recovery is not offered,
+    with the reason on the row. The live rows replace them when the
+    controller arrives. On a config without a bridge there is never a
+    controller: saved moves are listed and exported the same way, and a
+    PDEX row is read with the native token's id '0' (`savedMoveAssetId`),
+    as before release 394, instead of being set aside as unreadable.

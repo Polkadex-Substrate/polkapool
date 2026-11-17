@@ -146,11 +146,13 @@ test('searching and switching type never initiates another network check or writ
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 
-test('a delayed history load fills the filtered result without resetting the current search', async () => {
+test('a delayed history load replaces the saved rows in the filtered result without resetting the current search', async () => {
   const m = await open({ pending: true }); setType('move'); setSearch(usdt.hash!);
-  expect(noMatches()).toBeTruthy(); expect(screen.getByText('Only the activity available now has been searched.')).toBeTruthy();
+  // While the history loads the saved move is listed as stored, read-only (audit UI-10).
+  expect(noMatches()).toBeNull(); expect(screen.getByText(usdt.hash!)).toBeTruthy(); expect(screen.getByText(t('move.check.offline'))).toBeTruthy();
+  expect(count()).toBe('Items shown: 1');
   await act(async () => { m.releaseMoves(); await flush(); });
-  expect(await screen.findByText(usdt.hash!)).toBeTruthy();
+  expect(await screen.findByText(usdt.hash!)).toBeTruthy(); expect(screen.queryByText(t('move.check.offline'))).toBeNull();
   expect(type().value).toBe('move'); expect(search().value).toBe(usdt.hash); expect(count()).toBe('Items shown: 1');
 });
 

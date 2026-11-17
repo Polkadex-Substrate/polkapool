@@ -16,8 +16,15 @@ import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 
-/** The page passes the history for its selected wallet, including while controller notifications catch up. */
-export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController; records: readonly MoveRecord[] }) {
+const noSub = (): (() => void) => () => {};
+const noSnapshot = (): null => null;
+
+/**
+ * The page passes the history to list, including while controller notifications catch up.
+ * Without a controller (the Move chunk or the connection is not there, audit UI-10)
+ * the rows are the saved ones, shown as last saved, with their actions disabled.
+ */
+export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController | null; records: readonly MoveRecord[] }) {
   return <section className="activity-section" aria-label={t('move.historyTitle')}>
     {records.length > 0 && <><h2 className="section-title">{t('move.historyTitle')}</h2>
       <ul className="activity move-history" role="list" aria-label={t('move.historyTitle')}>
@@ -56,9 +63,11 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
   </>;
 }
 
-export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
-  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
+export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean }) {
+  const s = useSyncExternalStore(c ? c.subscribe : noSub, c ? c.getSnapshot : noSnapshot, c ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
   if (!r) return null;
+  // Read in this visit only through the controller; a saved row shown without one is not checked yet.
+  const unchecked = s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r);
   const sourceUrl = r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
@@ -76,7 +85,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p>{s.unchecked.includes(r.id) ? t('move.state.unchecked') : tKey(`move.state.${r.state}`)}</p>
+    <p>{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state}`)}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (noDeadline
@@ -95,8 +104,9 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
-    {r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {c && r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
     {/* A finished move is not checked again (audit UI-13). */}
-    {!finalMove(r) && <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />}
+    {!finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+      : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
   </div>;
 }

@@ -83,9 +83,12 @@ test('a filtered result updates when delayed bridge history arrives without clea
   try {
     await type.selectOption('move'); await search.fill(HASH);
     await expect(page.getByText(COPY['activity.movesLoading'], { exact: true })).toBeVisible();
-    await expect(page.getByText(COPY['activity.noMatchesPartial'], { exact: true })).toBeVisible();
+    // The saved move is listed as stored, read-only, while its history loads (audit UI-10).
+    await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+    await expect(page.getByText(COPY['move.check.offline'], { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toHaveCount(0);
   } finally { release(); }
+  await expect(page.getByText(COPY['move.check.offline'], { exact: true })).toHaveCount(0);
   await expect(page.getByText(HASH, { exact: true })).toBeVisible();
   await expect(search).toHaveValue(HASH); await expect(type).toHaveValue('move');
   await expect(page.getByRole('status', { name: COPY['activity.results'] })).toHaveText(t('activity.resultCount', { n: '1' }));

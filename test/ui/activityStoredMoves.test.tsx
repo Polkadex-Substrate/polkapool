@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey, readStoredMoves } from '../../src/features/bridge/shared.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { savedMoveAssetId, TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { ETH, ALICE } from '../helpers/moveSetup.ts';
@@ -78,4 +78,10 @@ test('with no bridge in the config, a saved PDEX move is readable, listed read-o
 test('with no bridge in the config, a PDEX row with another asset id is still refused', () => {
   const storage = seeded([{ ...pdexIn, route: { ...pdexIn.route, assetId: '5' } }]);
   expect(readStoredMoves(storage, { ...TESTNET, bridge: null }).rejected).toBe(1);
+});
+
+test('the id a saved row must carry: the configured one, PDEX falls back to the native id only, USDT has none without the asset', () => {
+  expect(savedMoveAssetId(TESTNET, 'PDEX')).toBe(TESTNET.bridge!.nativeAssetId);
+  expect(savedMoveAssetId({ ...TESTNET, bridge: null }, 'PDEX')).toBe('0');
+  expect(savedMoveAssetId({ ...TESTNET, assets: { ...TESTNET.assets, USDT: null } }, 'USDT')).toBeNull();
 });

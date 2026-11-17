@@ -57,13 +57,16 @@ export function ActivityPage() {
   // from this browser, so the page never presents a partial history as complete (review H1).
   const movesPending = hasBridge && !svc?.move;
   const storage = svc?.factories.storage ?? null, net = svc?.net;
-  // How many saved moves Export can carry without the controller; null when the storage cannot be read
-  // (Export then stays enabled so a click says why it stops instead of writing a file without them).
-  const stored = useMemo((): number | null => {
-    if (!net) return 0;
-    try { return readStoredMoves(storage, net).records.length; } catch { return null; }
+  // The saved moves as this browser holds them: listed (read-only, audit UI-10) and exported while
+  // there is no controller (its chunk loading or failed, no connection yet, or no bridge in the config).
+  // Null when the storage cannot be read (Export then stays enabled so a click says why it stops
+  // instead of writing a file without them).
+  const stored = useMemo((): MoveRecord[] | null => {
+    if (!net) return noMoves;
+    try { return readStoredMoves(storage, net).records; } catch { return null; }
   }, [storage, net, moves]);
-  const storedCount = movesPending ? stored : 0;
+  const storedCount = svc?.move ? 0 : stored?.length ?? null;
+  const listed = svc?.move ? moves : stored ?? noMoves;
   // Saved rows this build cannot read (review N1 fix check): the ones already set aside plus any still
   // only in their own store, never counted twice. Export carries them as they are; null when unreadable.
   const moveKept = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().unreadableKept ?? true, () => true);
@@ -95,8 +98,8 @@ export function ActivityPage() {
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
   const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty;
-  const moveList = account ? movesForAccount(moves, account, hash) : movesNewestFirst(moves);
-  const otherMoves = account ? movesNewestFirst(moves.filter((r) => !moveList.includes(r))) : [];
+  const moveList = account ? movesForAccount(listed, account, hash) : movesNewestFirst(listed);
+  const otherMoves = account ? movesNewestFirst(listed.filter((r) => !moveList.includes(r))) : [];
 
   // Records left in built or signing with no transaction hash past the
   // mortality window can never be found from here: "check your wallet".
@@ -134,8 +137,8 @@ export function ActivityPage() {
   const onExport = (): void => {
     let movesText = '[]', rows: UnreadableRow[];
     try {
-      if (svc.move) movesText = svc.move.exportHistory();
-      else if (movesPending) movesText = encodeMoves(readStoredMoves(storage, svc.net).records);
+      // Without a controller the saved moves are exported as stored, also on a config without a bridge (review S1 L1).
+      movesText = svc.move ? svc.move.exportHistory() : encodeMoves(readStoredMoves(storage, svc.net).records);
       rows = collectUnreadable(svc);
     } catch { setExportMessage(t('activity.movesUnreadable')); return; }
     try {
@@ -275,7 +278,7 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
       </div>
       <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(count) })}</p>
     </>}
-    {svc.move && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} />}
+    {(svc.move || visibleMoves.length > 0) && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} />}
     {hasHistory && count === 0 && <div className="empty">
       <h2 className="empty-title">{t('activity.noMatches')}</h2>
       <p className="muted">{t(complete ? 'activity.noMatchesHint' : 'activity.noMatchesPartial')}</p>
