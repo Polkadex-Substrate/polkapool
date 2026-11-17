@@ -143,8 +143,11 @@ test('bridge action filters at 320 px distinguish approvals and retain all recor
     await search.fill('');
   }
   await status.selectOption('completed');
+  await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
+  await search.fill('nomatchanywhere');
   await expect(count).toHaveText(t('activity.resultCount', { n: '0' }));
   await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toBeVisible();
+  await search.fill('');
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(3);

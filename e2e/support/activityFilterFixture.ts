@@ -1,8 +1,9 @@
 import { TESTNET as NET } from '../../src/config/networks.ts';
 
 export const ACTIVITY_FILTER_HASH = `0x${'ab'.repeat(32)}`;
-// Stored bridge outcomes are untrusted until reverified after reload.
-export const BRIDGE_STATUS_COUNTS = [['pending', '3'], ['completed', '0'], ['stopped', '1']] as const;
+// This app's own saved final states are kept after a reload (audit MON-8): the
+// move in progress is pending, the delivery and the approval completed, the swap stopped.
+export const BRIDGE_STATUS_COUNTS = [['pending', '1'], ['completed', '2'], ['stopped', '1']] as const;
 
 /** Browser records before the production history readers normalize reload state. */
 export function activityFilterFixture(account: string, pools = false, bridgeActions = false) {

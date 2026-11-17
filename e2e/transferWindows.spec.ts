@@ -28,9 +28,9 @@ for (const legacy of [false, true]) {
     const row = history.locator('.kv > div').filter({ has: page.getByText(COPY['move.reviewedWindow'], { exact: true }) });
     const label = legacy ? COPY['move.windowUnknown'] : COPY['move.windowHour'];
     await expect(row).toContainText(label);
-    // A stored completion claim and an old timestamp cannot establish an outcome.
-    await expect(history.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
-    await expect(history.getByText(COPY['move.state.delivered'], { exact: true })).toHaveCount(0);
+    // This app's own saved delivery is kept and not read again (audit MON-8); an old timestamp changes nothing.
+    await expect(history.getByText(COPY['move.state.delivered'], { exact: true })).toBeVisible();
+    await expect(history.getByText(COPY['move.state.source'], { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
 
@@ -39,11 +39,11 @@ for (const legacy of [false, true]) {
     const download = await pendingDownload;
     const backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
     expect(backup.moves).toHaveLength(1);
-    expect(backup.moves[0]).toMatchObject({ id: record.id, hash, timeoutSeconds: legacy ? null : 3600, state: 'source' });
+    expect(backup.moves[0]).toMatchObject({ id: record.id, hash, timeoutSeconds: legacy ? null : 3600, state: 'delivered' });
     await page.reload();
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await expect(row).toContainText(label);
-    await expect(history.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
+    await expect(history.getByText(COPY['move.state.delivered'], { exact: true })).toBeVisible();
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
     expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
