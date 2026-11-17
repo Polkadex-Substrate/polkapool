@@ -131,8 +131,10 @@ test('account changes and disconnect discard filters and do not expose the previ
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(BOB, 'polkadot-js'); });
   expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 1');
   expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.queryByText(usdt.hash!)).toBeNull();
+  // With no wallet every saved move is listed (audit UI-4), with fresh filters; swaps and pool changes are not.
   setSearch('none'); act(() => { wallet.disconnect(); });
-  expect(screen.queryByRole('searchbox')).toBeNull(); expect(screen.queryByText(other.hash!)).toBeNull();
+  expect(search().value).toBe(''); expect(count()).toBe('Items shown: 3');
+  expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.getByText(usdt.hash!)).toBeTruthy();
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); });
   expect(search().value).toBe(''); expect(type().value).toBe('all'); expect(count()).toBe('Items shown: 5');
 });

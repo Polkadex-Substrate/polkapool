@@ -84,11 +84,12 @@ test.each(['resolve', 'reject'] as const)('disconnecting from Activity invalidat
   let finish!: () => void, fail!: () => void;
   vi.stubGlobal('navigator', { clipboard: { writeText: () => new Promise<void>((resolve, reject) => { finish = resolve; fail = () => reject(new Error('denied')); }) } });
   fireEvent.click(action);
+  // With no wallet the move is still listed (audit UI-4), as a new row: the pending copy is discarded.
   act(() => { m.services().wallet!.disconnect(); });
-  expect(screen.queryByRole('button', { name: 'Copy Sending reference' })).toBeNull();
+  expect(status('Sending').textContent).toBe('');
   const other = screen.getByRole('heading', { name: 'Activity' }); other.setAttribute('tabindex', '-1'); other.focus();
   await act(async () => { if (result === 'resolve') finish(); else fail(); });
-  expect(screen.queryByRole('status', { name: 'Sending reference copy status' })).toBeNull(); expect(document.activeElement).toBe(other);
+  expect(status('Sending').textContent).toBe(''); expect(document.activeElement).toBe(other);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); m.services().wallet!.select(ALICE, 'polkadot-js'); });
   expect(status('Sending').textContent).toBe(''); expect(screen.getByText(savedMove().hash!)).toBeTruthy();
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();

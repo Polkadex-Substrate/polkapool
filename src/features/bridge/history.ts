@@ -2,14 +2,22 @@ import { moveAssetId, type PolkadexNetworkConfig } from '../../config/networks.t
 import type { MoveRecord, SellFacts } from './controller.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
 import { sameAccount, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 
-/** Display-only selection: never reorder the controller's tracking or backup data. */
+/**
+ * Display-only order, newest first; never reorders the controller's tracking
+ * or backup data (with no wallet connected Activity lists every saved move
+ * this way, audit UI-4).
+ */
+export function movesNewestFirst(records: readonly MoveRecord[]): MoveRecord[] {
+  return [...records].sort((a, b) => b.created - a.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** The moves of one Polkadex account, newest first: the recipient of a move in, the sender of a move out. */
 export function movesForAccount(records: readonly MoveRecord[], account: string | null, hash: Blake2b512 | null): MoveRecord[] {
   if (!account || !hash) return [];
-  return records.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash))
-    .sort((a, b) => b.created - a.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return movesNewestFirst(records.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash)));
 }
-import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 
 const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed']);
 /** Exactly 20 bytes (runtime 394 does not check the HFT recipient length). */

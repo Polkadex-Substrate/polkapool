@@ -14,7 +14,7 @@ import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import { SwapRecoverySaveStatus } from '../bridge/SwapRecoverySaveStatus.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
-import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
+import { encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../bridge/history.ts';
 import { recheckActivity } from './recheck.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
@@ -38,8 +38,12 @@ const noMoves: MoveRecord[] = [];
  * from a server of ours: records still in progress are re-checked once when
  * the page opens, and any record can be checked again by hand.
  *
- * Records are shown for the connected account only; with no account
- * connected the page asks for one instead of listing every account's swaps.
+ * Swaps and pool changes are shown for the connected account only; with no
+ * account connected the page asks for one instead of listing every account's
+ * swaps. Moves across networks never need a connection (audit UI-4): with no
+ * account every saved move is listed, and with one its moves are listed and
+ * the moves of other Polkadex accounts (a pasted address has no wallet here)
+ * are counted and shown on request; each move names its Polkadex account.
  */
 export function ActivityPage() {
   const svc = useAppServices();
@@ -91,7 +95,8 @@ export function ActivityPage() {
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
   const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty;
-  const moveList = movesForAccount(moves, account, hash);
+  const moveList = account ? movesForAccount(moves, account, hash) : movesNewestFirst(moves);
+  const otherMoves = account ? movesNewestFirst(moves.filter((r) => !moveList.includes(r))) : [];
 
   // Records left in built or signing with no transaction hash past the
   // mortality window can never be found from here: "check your wallet".
@@ -124,7 +129,7 @@ export function ActivityPage() {
   // moves and all storage reads before making that claim.
   const historyLoaded = svc.activity.readable && svc.move?.historyReadable !== false;
   const complete = !movesPending && historyLoaded && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
-  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && complete;
+  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && otherMoves.length === 0 && complete;
 
   const onExport = (): void => {
     let movesText = '[]', rows: UnreadableRow[];
@@ -235,21 +240,25 @@ export function ActivityPage() {
           </div>
         </div>
       )}
-      {account && <AccountHistory key={`${svc.net.id}:${account}`} svc={svc} list={list} moves={moveList} complete={complete} showEmpty={showEmpty} />}
+      <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty} />
     </section>
   );
 }
 
 /** Filters are local to this account view; tracking and backups keep the full history. */
-function AccountHistory({ svc, list, moves, complete, showEmpty }: {
-  svc: AppServicesValue; list: readonly ActivityRecord[]; moves: readonly MoveRecord[]; complete: boolean; showEmpty: boolean;
+function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: {
+  svc: AppServicesValue; list: readonly ActivityRecord[]; moves: readonly MoveRecord[]; others: readonly MoveRecord[]; complete: boolean; showEmpty: boolean;
 }) {
   const [kind, setKind] = useState<ActivityFilter>('all'), [query, setQuery] = useState('');
   const [status, setStatus] = useState<ActivityStatusFilter>('all');
   const [order, setOrder] = useState<ActivityOrder>('newest');
+  const [showOthers, setShowOthers] = useState(false);
+  const moves = showOthers ? movesNewestFirst([...own, ...others]) : own;
   const visibleLocal = filterLocalActivity(list, svc.net, kind, query, status, order), visibleMoves = filterMoves(moves, svc.net, kind, query, status, order);
   const hasHistory = list.length + moves.length > 0, count = visibleLocal.length + visibleMoves.length;
   return <>
+    {others.length > 0 && <p className="muted small">{t('activity.otherMoves', { n: String(others.length) })}{' '}
+      <button type="button" className="btn btn-ghost btn-sm" aria-expanded={showOthers} onClick={() => setShowOthers(!showOthers)}>{t(showOthers ? 'activity.hideOtherMoves' : 'activity.showOtherMoves')}</button></p>}
     {hasHistory && <>
       <div role="search" aria-label={t('activity.filterTitle')} className="activity-filters">
         <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => setQuery(e.currentTarget.value)} /></label>

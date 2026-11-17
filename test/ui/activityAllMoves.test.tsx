@@ -38,14 +38,22 @@ test('with no wallet connected, every saved move is listed with its Polkadex add
   expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
 });
 
-test('with one account connected, moves of other addresses are still listed and the page is never "no activity"', async () => {
+test('with one account connected, moves of other accounts are counted and shown on request, and the page is never "no activity"', async () => {
   const s = memoryStorage(); s.setItem(movesKey(TESTNET.id), encodeMoves([bobOut]));
   const m = mountApp({ storage: s }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
+  await screen.findByText(t('activity.otherMoves', { n: '1' }));
+  expect(screen.queryByText(bobOut.hash!)).toBeNull();
+  const show = screen.getByRole('button', { name: t('activity.showOtherMoves') });
+  expect(show.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(show);
   const history = await screen.findByRole('region', { name: t('move.historyTitle') });
   expect(within(history).getByText(bobOut.hash!)).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('activity.hideOtherMoves') }).getAttribute('aria-expanded')).toBe('true');
   expect(polkadexRow(within(history).getByRole('listitem')).textContent).toContain(BOB);
   expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: t('activity.hideOtherMoves') }));
+  expect(screen.queryByText(bobOut.hash!)).toBeNull();
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 

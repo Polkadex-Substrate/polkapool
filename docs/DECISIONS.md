@@ -2042,3 +2042,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     unsaved notice shows, as for any failed save. There is no `storage`
     event listener: another tab's rows appear here on this tab's next save
     or reload, which is enough for "never lose a record".
+196. **Saved moves never need a connection to be seen (audit UI-4).** The
+    selected wallet scoped both Activity sections (M20, 145), so a move sent
+    to a pasted Polkadex address, made exactly for people with no Polkadex
+    wallet in this browser, was listed nowhere, and with another account
+    connected the page could say "No activity yet". Swaps and pool changes
+    stay scoped to the connected account. Moves: with no wallet connected
+    every saved move of the network is listed; with one connected its moves
+    are listed as before and the moves of other Polkadex accounts are
+    counted on a line with a "Show them" control that lists them too, so the
+    page never claims an empty history while moves are saved. A move out
+    names its sending Polkadex account; a move in already names it as the
+    receiving wallet. Filters, search and the status filter apply to what is
+    listed. Changing the account still starts a fresh view.

@@ -115,11 +115,12 @@ function laggingHistory() {
   } };
 }
 
-test.each([BOB, null])('switching to %s immediately hides the previous account while its controller catches up', (account) => {
+test.each([BOB, null])('switching to %s immediately rescopes the moves while its controller catches up', (account) => {
   const p = laggingHistory(); expect(screen.getByText(savedMove().hash!)).toBeTruthy();
-  p.select(account); expect(screen.queryByText(savedMove().hash!)).toBeNull();
-  if (account) expect(empty()).toBeTruthy();
-  else { expect(empty()).toBeNull(); expect(screen.getByText(t('activity.connectPrompt'))).toBeTruthy(); }
+  p.select(account); expect(empty()).toBeNull();
+  // Another account sees the previous account's move as a count only; with none connected every saved move is listed (audit UI-4).
+  if (account) { expect(screen.queryByText(savedMove().hash!)).toBeNull(); expect(screen.getByText(t('activity.otherMoves', { n: '1' }))).toBeTruthy(); }
+  else { expect(screen.getByText(savedMove().hash!)).toBeTruthy(); expect(screen.getByText(t('activity.connectPrompt'))).toBeTruthy(); }
 });
 
 test('the same public key under another SS58 prefix retains its bridge history', () => {

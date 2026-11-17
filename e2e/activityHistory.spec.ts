@@ -32,7 +32,10 @@ test('bridge-only Activity identifies and orders this account’s transfers thro
   await expect(list.getByRole('heading', { level: 3 })).toHaveText([
     'Move tUSDT from Polkadex testnet to Sepolia', 'Move tUSDT from Polkadex testnet to Sepolia',
   ]);
-  await expect(list.getByText(COPY['move.state.source'], { exact: true })).toHaveCount(2);
+  // Own saved deliveries stay delivered (audit MON-8); the other account's move is counted, not listed (audit UI-4).
+  await expect(list.getByText(COPY['move.state.delivered'], { exact: true })).toHaveCount(2);
+  await expect(page.getByText(t('activity.otherMoves', { n: '1' }))).toBeVisible();
+  await expect(list.getByText(COPY['move.polkadexAccount'], { exact: true })).toHaveCount(2);
   await expect(page.getByText(COPY['move.progressTitle'], { exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
