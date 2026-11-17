@@ -349,3 +349,21 @@ test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap r
     await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(recover).toHaveBeenCalledExactlyOnceWith(fresh);
   }
 });
+test('a typed-in swap reference can be changed until the swap result is known (audit UI-2)', async () => {
+  const OTHER = `0x${'66'.repeat(32)}`, storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10, entered: true }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('move.changeReference') }));
+  const field = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement; expect(document.activeElement).toBe(field);
+  m.chain.locate = vi.fn(async () => false);
+  await user.type(field, OTHER); await user.click(screen.getByRole('button', { name: t('move.recover') }));
+  expect(await screen.findByText(t('move.referenceNotFound'))).toBeTruthy(); expect(field.value).toBe(OTHER);
+  expect(m.chain.locate).toHaveBeenCalledWith(OTHER, 10, '0x2e00', ALICE); expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint.hash).toBe(TX_HASH);
+  m.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
+  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: t('move.changeReference') })).toBeNull());
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled();
+});
