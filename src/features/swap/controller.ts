@@ -17,7 +17,7 @@ import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
-import { initialTx, isTerminal, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
+import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
 import { presignDecision, quoteView, type QuoteView } from '../../core/quotes/refresh.ts';
 import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } from '../../core/swap/confirmNotice.ts';
@@ -154,6 +154,11 @@ export class SwapController {
   private stored: { number: number; reserves: PoolReserves; savedMs: number } | null = null;
   private reviewSeq = 0;
   private verifying: string | null = null;
+  /** The transaction in flight: its lifecycle input and its by-hash check (audit MON-7). */
+  private live: { id: string; event(e: TxEvent): void; settle(): void } | null = null;
+  /** The newest head number seen, and the one at the last by-hash check: an unknown outcome is checked again every SETTLE_EVERY_BLOCKS. */
+  private seenHead = 0;
+  private settleHead = 0;
   private firstOfSession = true;
   private review: ReviewState | null = null;
   private tx: TxView | null = null;
@@ -183,7 +188,7 @@ export class SwapController {
   start(): void {
     this.stopped = false; // React StrictMode mounts, unmounts and mounts again
     const s = this.d.session;
-    this.unsubs.push(s.onState((c) => { this.conn = c; this.emit(); }));
+    this.unsubs.push(s.onState((c) => { const was = this.conn; this.conn = c; this.followConnection(was, c); this.emit(); }));
     this.unsubs.push(s.onRuntimeChange(() => {
       this.fee = null;
       if (this.review) { this.review = null; this.notice = 'conn.upgraded'; }
@@ -370,6 +375,7 @@ export class SwapController {
     if (this.head && h.number < this.head.number) return;
     this.head = h;
     this.headAtMs = this.monoNow();
+    this.settleOnHead(h.number);
     this.emit(); // the displayed quote may now be one block old: "Updating"
     void this.refreshAtHead(h);
   }
@@ -595,18 +601,20 @@ export class SwapController {
       // Included but its events could not be read, or sent with no answer: settle it by hash on the network.
       if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update);
     };
+    const event = (e: TxEvent): void => update((t) => {
+      const state = txStep(t.state, e);
+      const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
+      const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
+      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+      return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
+    });
+    this.live = { id, event, settle: () => { void this.settleByHash(id, update); } };
     try {
       this.d.session.send(r.plan, r.call.callHex, account, {
         beforeWallet: () => {
           if (this.stopped || this.account?.address !== account.address || !this.d.statusAllows()) throw new Error('Cancelled before wallet approval');
         },
-        emit: (e: TxEvent) => update((t) => {
-          const state = txStep(t.state, e);
-          const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
-          const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
-          const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
-          return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
-        }),
+        emit: event,
         onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
         onTxHash: (hash) => update((t) => /^0x[0-9a-fA-F]{64}$/.test(hash)
           ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
@@ -628,16 +636,46 @@ export class SwapController {
     this.emit();
   }
 
+  /**
+   * Audit MON-7: when the socket drops the live watch is gone, so the
+   * transaction in flight is told ('disconnected'); when it is back it is
+   * settled by hash, and settleOnHead keeps doing that while it is unknown.
+   */
+  private followConnection(was: string, now: string): void {
+    const t = this.tx, live = this.live;
+    if (!t || !live || live.id !== t.record.id || isTerminal(t.state)) return;
+    if (was === 'connected' && now !== 'connected') live.event({ type: 'disconnected' });
+    else if (was !== 'connected' && now === 'connected') live.settle();
+  }
+
+  private settleOnHead(n: number): void {
+    const t = this.tx, live = this.live;
+    this.seenHead = n;
+    if (!t || !live || live.id !== t.record.id || t.state.name !== 'unconfirmed' || t.state.note === 'noHash' || n - this.settleHead < SETTLE_EVERY_BLOCKS) return;
+    live.settle();
+  }
+
   /** One by-hash check of the swap in flight; its answer goes through the same lifecycle rules. */
   private async settleByHash(id: string, update: (fn: (t: TxView) => TxView) => void): Promise<void> {
     const leg = this.tx?.record.legs[0];
     if (!leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
     this.verifying = id;
+    this.settleHead = this.seenHead;
     const v = await this.d.session.verify(leg.txHash, leg.sentBlock).catch(() => null);
     this.verifying = null;
-    // Not found, or found with events that still say nothing: it stays
-    // "checking" (no retry loop from here); Activity checks again on its next visit.
-    if (this.stopped || !v || !v.found || v.outcome.ok === null) return;
+    // Not found in an open window, or found with events that still say nothing: it
+    // stays "checking"; settleOnHead checks again a few blocks later (audit MON-7).
+    if (this.stopped || !v) return;
+    if (!v.found) {
+      // Conclusively in no final block of its window: the lifecycle rules decide (dropped or removed).
+      if (v.eraExpired) update((t) => {
+        const state = txStep(t.state, { type: 'recheck', result: { found: false, eraExpired: true } });
+        const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
+        return { ...t, state, record: { ...t.record, legs: [{ ...t.record.legs[0], ...(err ? { error: err } : {}) }] } };
+      });
+      return;
+    }
+    if (v.outcome.ok === null) return;
     update((t) => {
       const state = txStep(t.state, { type: 'recheck', result: { found: true, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } });
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;

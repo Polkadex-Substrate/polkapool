@@ -109,7 +109,7 @@ describe('events that do not apply are ignored, terminal states never move', () 
   test.each([
     ['built', { type: 'walletRejected' }], ['built', { type: 'pool', status: 'Ready' }], ['built', { type: 'eraExpired' }],
     ['signing', { type: 'openWallet' }], ['broadcast', { type: 'thrown', failure: { code: 'x' } }],
-    ['broadcast', { type: 'pool', status: 'Retracted' }], ['broadcast', { type: 'disconnected' }], ['broadcast', { type: 'pool', status: 'FinalityTimeout' }],
+    ['broadcast', { type: 'pool', status: 'Retracted' }], ['broadcast', { type: 'pool', status: 'FinalityTimeout' }],
     ['inBlock', { type: 'pool', status: 'Ready' }], ['inBlock', { type: 'eraExpired' }], ['inBlock', { type: 'pool', status: 'Invalid' }],
     ['built', { type: 'inBlock', blockHash: '0x', outcome: OK }], ['built', { type: 'finalized', blockHash: '0x', outcome: OK }],
     ['unconfirmed', { type: 'pool', status: 'Retracted' }], ['unconfirmed', { type: 'pool', status: 'Dropped' }],

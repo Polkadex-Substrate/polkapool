@@ -105,3 +105,31 @@ for (const kind of ['swap', 'pool'] as const) {
     } finally { ctl.stop(); }
   });
 }
+
+for (const kind of ['swap', 'pool'] as const) {
+  test(`${kind}: a move between two states that are not connected neither tells nor reads`, async () => {
+    const { f, ctl, h } = await setup(kind);
+    try {
+      h.emit({ type: 'pool', status: 'Broadcast' });
+      const verify = vi.spyOn(f.session, 'verify');
+      f.setState('connecting'); await flush();
+      const calls = verify.mock.calls.length;
+      f.setState('offline'); await flush();
+      expect(verify.mock.calls.length).toBe(calls);
+      expect(ctl.getSnapshot().tx?.state).toMatchObject({ name: 'unconfirmed', note: 'sendUnknown' });
+    } finally { ctl.stop(); }
+  });
+  test(`${kind}: a late conclusive not-found never changes a transaction that finished meanwhile`, async () => {
+    const { f, ctl, h } = await setup(kind);
+    try {
+      let resolve!: (v: VerifyResult) => void;
+      vi.spyOn(f.session, 'verify').mockImplementation(() => new Promise((r) => { resolve = r; }));
+      h.emit({ type: 'pool', status: 'Broadcast' });
+      f.setState('reconnecting'); f.setState('connected'); await flush();
+      h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } });
+      resolve({ found: false, eraExpired: true, scannedTo: 75 }); await flush();
+      expect(ctl.getSnapshot().tx?.state.name).toBe('finalized');
+      expect(ctl.getSnapshot().tx?.record.legs[0].error).toBeUndefined();
+    } finally { ctl.stop(); }
+  });
+}

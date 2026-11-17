@@ -60,6 +60,13 @@ export interface TxState {
 
 export const initialTx = (): TxState => ({ name: 'built' });
 
+/**
+ * While a transaction's outcome is unknown (the socket dropped, the pool let it
+ * go, its events could not be read), the screen settles it by hash again at
+ * most once every this many heads (audit MON-7).
+ */
+export const SETTLE_EVERY_BLOCKS = 10;
+
 export function isTerminal(s: TxState): boolean {
   return TERMINAL_STATES.includes(s.name);
 }
@@ -127,6 +134,8 @@ export function txStep(s: TxState, e: TxEvent): TxState {
     case 'eraExpired':
       return s.name === 'broadcast' ? next('dropped', { failure: { code: 'era.Expired' } }) : ignore(s);
     case 'disconnected':
+      // The link went after sending: the live watch is gone, so it may or may not go through (audit MON-7).
+      if (s.name === 'broadcast') return next('unconfirmed', { note: 'sendUnknown' });
       return s.name === 'inBlock' ? next('unconfirmed', s.blockHash ? { blockHash: s.blockHash } : {}) : ignore(s);
     case 'recheck': {
       if (s.name !== 'broadcast' && s.name !== 'inBlock' && s.name !== 'unconfirmed') return ignore(s);

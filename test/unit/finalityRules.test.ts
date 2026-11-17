@@ -62,6 +62,9 @@ describe('MON-6: a failure seen in a block that is not final is not terminal', (
     const s = replay([...sent, { type: 'inBlock', blockHash: '0xa', outcome: FAIL }, { type: 'finalized', blockHash: '0xa', outcome: FAIL }]);
     expect(s).toEqual({ name: 'failed', blockHash: '0xa', failure: FAIL.failure });
   });
+  test('a failure reported with no block hash keeps no block hash', () => {
+    expect(replay([...sent, { type: 'inBlock', blockHash: '', outcome: FAIL }])).toEqual({ name: 'unconfirmed', note: 'failedInBlock' });
+  });
   test('a by-hash find in a block that is not final is not terminal either', () => {
     const s: TxState = { name: 'broadcast' };
     expect(txStep(s, { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: FAIL } })).toEqual({ name: 'unconfirmed', blockHash: '0x7', note: 'failedInBlock' });

@@ -2114,3 +2114,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     Finalized (or a by-hash find in a final block) is `failed`. Activity
     rows accept the new note. Codes `pool.Dropped` and `pool.Usurped` are
     still mapped for rows saved by older builds.
+201. **A dropped socket tells the transaction in flight, and an unknown
+    outcome is settled by hash again every 10 heads (audit MON-7).** After
+    a reconnect the client makes a new api object, so the old status and
+    head subscriptions never fire again and the tracker said "Sent" for
+    ever. The swap and pool screens now follow the connection: leaving
+    `connected` feeds `disconnected` to the transaction in flight (`broadcast`
+    becomes `unconfirmed` with note `sendUnknown`, `inBlock` becomes
+    `unconfirmed`), and coming back runs one by-hash check. While the state
+    is `unconfirmed` (any note but `noHash`) the check runs again once every
+    `SETTLE_EVERY_BLOCKS` (10) heads, so a pool Dropped or a lost link is
+    settled on screen without a reload. The by-hash check now also applies a
+    conclusive not-found (`eraExpired`) through the same lifecycle rules as
+    Activity (dropped with `era.Expired`, or `era.Removed` for one seen in a
+    block); a not-found in an open window, or a block that cannot be read,
+    leaves it as it is. Nothing is read for a finished transaction.
