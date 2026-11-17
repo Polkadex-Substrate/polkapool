@@ -443,6 +443,7 @@ export const COPY = Object.freeze({
   'err.notAccepted.second': 'Try again. If it repeats, contact support with code {code}.',
   'err.dropped.main': 'The network dropped this. Nothing happened and no fee was charged.',
   'err.dropped.second': 'Try again.',
+  'err.removed.main': 'This was added to the network, then removed again. Nothing happened and no fee was charged.',
   'err.moveNotSetUp.main': 'Moving USDT is not set up on this network. Nothing was moved.',
   'err.moveNotSetUp.second': 'See Status.',
   'err.moveNotEnough.main': 'Not enough USDT for this move. Nothing was moved.',

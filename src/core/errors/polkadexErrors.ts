@@ -209,6 +209,8 @@ export function classifyPoolRejection(message: string): PoolRejection {
 
 export const WALLET_REJECTED: UserError = Object.freeze({ main: 'err.walletRejected.main', spent: 'nothing', code: 'wallet.Rejected' });
 export const DROPPED: UserError = Object.freeze({ main: 'err.dropped.main', second: 'err.dropped.second', spent: 'nothing', action: 'retry', code: 'pool.Dropped' });
+/** Included in a block that the network then dropped, and never included again (audit MON-13). */
+export const REMOVED: UserError = Object.freeze({ main: 'err.removed.main', second: 'err.dropped.second', spent: 'nothing', action: 'retry', code: 'era.Removed' });
 export const REPLACED: UserError = Object.freeze({ main: 'err.replaced.main', spent: 'nothing', code: 'pool.Usurped' });
 
 export const UNKNOWN_EXTENSION: UserError = Object.freeze({ main: 'err.unknownExtension.main', spent: 'nothing', code: 'sign.UnknownExtension' });
@@ -224,12 +226,13 @@ const POOL_REJECTIONS: readonly PoolRejection[] = ['Payment', 'BadProof', 'Stale
 
 /**
  * A lifecycle failure code (core/lifecycle TxFailure.code) back to copy.
- * Codes: pool.<Rejection|Invalid|Dropped|Usurped>, era.Expired,
+ * Codes: pool.<Rejection|Invalid|Dropped|Usurped>, era.Expired, era.Removed,
  * wallet.Rejected, <section>.<Name>, token.<Name>, arithmetic.<Name>.
  */
 export function mapFailureCode(code: string): UserError {
   if (code === 'wallet.Rejected') return WALLET_REJECTED;
   if (code === 'pool.Dropped' || code === 'era.Expired') return DROPPED;
+  if (code === REMOVED.code) return REMOVED;
   if (code === 'pool.Usurped') return REPLACED;
   if (code === UNKNOWN_EXTENSION.code) return UNKNOWN_EXTENSION;
   if (code === 'pool.Invalid') return mapPoolRejection('Other');
@@ -249,6 +252,6 @@ export function allErrorCopyKeys(): string[] {
   const add = (u: { main: string; second?: string }): void => { keys.add(u.main); if (u.second) keys.add(u.second); };
   Object.values(DISPATCH_ERROR_TABLE).forEach(add);
   (['Payment', 'BadProof', 'Stale', 'Future', 'ExhaustsResources', 'Other'] as PoolRejection[]).forEach((r) => add(mapPoolRejection(r)));
-  [WALLET_REJECTED, DROPPED, REPLACED, UNEXPECTED, SEND_UNKNOWN, UNKNOWN_EXTENSION].forEach(add);
+  [WALLET_REJECTED, DROPPED, REMOVED, REPLACED, UNEXPECTED, SEND_UNKNOWN, UNKNOWN_EXTENSION].forEach(add);
   return [...keys].sort();
 }

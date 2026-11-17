@@ -75,14 +75,17 @@ describe('reorgs, drops, link loss', () => {
     expect(s2).toEqual({ name: 'unconfirmed', blockHash: '0x5', note: 'outcomeUnknown' });
     expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0x5' });
     expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: FAIL } }).name).toBe('failed');
-    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: true } })).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown', ignored: true });
+    // In none of the readable, final blocks of its window: its block was reorganised away (audit MON-13).
+    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Removed' } });
+    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: false } })).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown', ignored: true });
   });
   test('reload resume: re-check finds it failed, finds it in a block, or finds nothing past the era', () => {
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: FAIL } }).name).toBe('failed');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: OK } }).name).toBe('inBlock');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: false, eraExpired: true } }).name).toBe('dropped');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: false, eraExpired: false } })).toEqual({ name: 'broadcast', ignored: true });
-    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'inBlock', ignored: true });
+    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Removed' } });
+    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: false } })).toEqual({ name: 'inBlock', ignored: true });
   });
 });
 
@@ -135,7 +138,8 @@ describe('signed but the node never answered (sendUnknown)', () => {
     expect(txStep(s, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0xb', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0xb' });
     expect(txStep(s, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
     expect(txStep(s, { type: 'recheck', result: { found: false, eraExpired: false } }).ignored).toBe(true);
-    // An included transaction whose final confirmation was not seen is never dropped by an era check.
-    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: true } }).ignored).toBe(true);
+    // An included transaction absent from every readable, final block of its window was removed (audit MON-13).
+    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Removed' } });
+    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: false } }).ignored).toBe(true);
   });
 });

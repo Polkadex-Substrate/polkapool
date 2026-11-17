@@ -129,6 +129,10 @@ export function txStep(s: TxState, e: TxEvent): TxState {
       if (r.found) return applyOutcome(r.blockHash, r.outcome, r.finalized ? 'finalized' : 'inBlock');
       // Not found after the era: it can never land, so nothing was spent.
       if (r.eraExpired && (s.name === 'broadcast' || (s.name === 'unconfirmed' && s.note === 'sendUnknown'))) return next('dropped', { failure: { code: 'era.Expired' } });
+      // Seen in a block, then in none of the readable, final blocks of its window: the block was
+      // reorganised away and the transaction never landed again, so nothing happened (audit MON-13).
+      // eraExpired is false whenever a block was pruned or not final, which proves nothing.
+      if (r.eraExpired && (s.name === 'inBlock' || (s.name === 'unconfirmed' && s.note !== 'noHash'))) return next('dropped', { failure: { code: 'era.Removed' } });
       return ignore(s);
     }
   }

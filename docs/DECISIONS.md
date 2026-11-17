@@ -2067,3 +2067,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     controller: saved moves are listed and exported the same way, and a
     PDEX row is read with the native token's id '0' (`savedMoveAssetId`),
     as before release 394, instead of being set aside as unreadable.
+198. **A conclusive not-found removes a swap that was seen in a block (audit
+    MON-13).** The recheck rule kept "went through" for a record saved as
+    in a block, or included with final confirmation not seen, whatever the
+    network answered, because a by-hash scan used to prove nothing.
+    `verifyByHash` is now strict: `eraExpired` is true only when every block
+    of the sending window was readable and final and the transaction is in
+    none of them. For such a record (`inBlock`, or `unconfirmed` other than
+    `noHash`) that answer now means its block was reorganised away and it
+    never landed again: the record becomes `dropped` with code
+    `era.Removed`, "This was added to the network, then removed again.
+    Nothing happened and no fee was charged." A pruned or missing block, a
+    head that has not reached the end of the window, or a window that is not
+    final yet leave the saved state as it is. `finalized` never changes.
