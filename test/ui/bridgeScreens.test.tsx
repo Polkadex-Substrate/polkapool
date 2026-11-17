@@ -370,3 +370,31 @@ test('a typed-in swap reference can be changed until the swap result is known (a
   await waitFor(() => expect(screen.queryByRole('button', { name: t('move.changeReference') })).toBeNull());
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled();
 });
+test('a staged swap cancelled in the wallet shows the swap form again after "Swap again", never a check of a swap that was not sent (audit UI-1)', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
+  const { move, swap } = m.services();
+  await act(async () => { swap!.setText('10'); m.timers.runAll(); await flush(); swap!.openReview(); await swap!.confirm(); });
+  expect(move!.getSnapshot().checkpoint).toMatchObject({ hash: null });
+  await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
+  expect(move!.getSnapshot().checkpoint).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('swap.again') }));
+  expect(document.getElementById('swap-pay')).not.toBeNull();
+  expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
+  expect(m.f.sent).toHaveLength(1); expect(m.chain.send).not.toHaveBeenCalled();
+});
+test('a restored swap with no reference can be set aside as never sent, and the swap form comes back (audit UI-1)', async () => {
+  const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.getByText(t('move.restoreSwap'))).toBeTruthy(); expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
+  expect(screen.getByText(t('move.neverSentNote'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.neverSent') }));
+  expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(document.getElementById('swap-pay')).not.toBeNull();
+  expect(storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.localSwap).not.toHaveBeenCalled();
+});
