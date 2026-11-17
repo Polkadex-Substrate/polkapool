@@ -9,6 +9,17 @@ export interface Eip1193 {
 }
 export type Rpc = (method: string, params: unknown[]) => Promise<any>;
 export interface EvmTransaction { from: string; to: string; data: string; value: string }
+/** The sender's nonce of a sent transaction, and the first block a transaction using it can be in (audit MON-10). */
+export interface EvmNonce { nonce: number; since: number }
+/**
+ * What used a nonce (audit MON-10): 'pending' while no final transaction has
+ * used it, or when the saved one did; 'replaced' by the same call under another
+ * reference (sped up); 'cancelled' by a different transaction; 'unknown' when
+ * a final transaction used it but which one could not be read.
+ */
+export type EvmReplacement = { kind: 'pending' | 'unknown' } | { kind: 'replaced' | 'cancelled'; hash: string };
+const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
+const same = (a: unknown, b: string): boolean => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
 export interface EvmQuote {
   token: string; tokenFee: bigint; value: bigint; allowance: bigint; balance: bigint;
   nativeBalance: bigint; gasFee: bigint; approvalGasFee: bigint; approval: EvmTransaction | null; send: EvmTransaction;
@@ -146,11 +157,54 @@ export class EvmBridge {
     await this.identity();
     const tx = await this.rpc('eth_getTransactionByHash', [hash]);
     if (!tx) return 'missing';
-    const same = (a: unknown, b: string): boolean => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
     try {
       return same(tx.from, expected.from) && same(tx.to, expected.to) && same(tx.input, expected.data)
         && BigInt(tx.value) === BigInt(expected.value) ? 'found' : 'other';
     } catch { return 'other'; }
+  }
+  /**
+   * The sender's nonce of a sent transaction, read once (audit MON-10), with
+   * the block to start looking from: its block when it is in one, else the
+   * current head. Null while the node does not know the reference.
+   */
+  async nonce(hash: string, expected: EvmTransaction): Promise<EvmNonce | null> {
+    await this.identity();
+    const tx = await this.rpc('eth_getTransactionByHash', [hash]);
+    if (!tx) return null;
+    if (!same(tx.from, expected.from)) throw new Error('move.changed');
+    const since = tx.blockNumber ? tx.blockNumber : await this.rpc('eth_blockNumber', []);
+    return { nonce: Number(BigInt(tx.nonce)), since: Number(BigInt(since)) };
+  }
+  /**
+   * Which final transaction used the saved nonce (audit MON-10). The sender's
+   * final transaction count passes the nonce in exactly one block; that block
+   * is found by halving the range from `since` to the final head, and its
+   * transaction with this sender and nonce is compared with the saved call.
+   * Nothing is guessed: a count read before the nonce is known to be used
+   * throws, and any later read that fails, or a block without such a
+   * transaction, is 'unknown'.
+   */
+  async replacement(hash: string, expected: EvmTransaction, at: EvmNonce): Promise<EvmReplacement> {
+    await this.identity();
+    const nonce = BigInt(at.nonce), tag = (n: number): string => `0x${n.toString(16)}`;
+    const used = async (block: string): Promise<boolean> => BigInt(await this.rpc('eth_getTransactionCount', [expected.from, block])) > nonce;
+    if (!await used('finalized')) return { kind: 'pending' };
+    try {
+      const final = Number(BigInt((await this.rpc('eth_getBlockByNumber', ['finalized', false])).number));
+      // Used before the place this move was sent from: not this nonce's story.
+      if (at.since > final || (at.since > 0 && await used(tag(at.since - 1)))) return { kind: 'unknown' };
+      let low = at.since, high = final;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (await used(tag(middle))) high = middle; else low = middle + 1;
+      }
+      const block = await this.rpc('eth_getBlockByNumber', [tag(low), true]);
+      const tx = (block.transactions as any[]).find((t) => same(t.from, expected.from) && BigInt(t.nonce) === nonce);
+      if (!tx || !REFERENCE.test(tx.hash)) return { kind: 'unknown' };
+      if (same(tx.hash, hash)) return { kind: 'pending' };
+      const call = same(tx.to, expected.to) && same(tx.input, expected.data) && BigInt(tx.value) === BigInt(expected.value);
+      return { kind: call ? 'replaced' : 'cancelled', hash: tx.hash };
+    } catch { return { kind: 'unknown' }; }
   }
   async sent(hash: string, tx: EvmTransaction): Promise<string | null> {
     const receipt = await this.receipt(hash, tx);

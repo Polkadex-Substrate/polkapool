@@ -2192,3 +2192,32 @@ the same date. Each entry says what differs, why, and what follows from it.
     never offered for change. The e2e fake node can place a transaction
     signed outside the app (`placeForeign`) so the recovery specs use a
     reference the chain really holds.
+205. **An Ethereum transfer whose nonce a final transaction used without its
+    receipt is followed, ended or said, never left waiting (audit MON-10).**
+    A wallet "speed up" or "cancel" sends another transaction with the same
+    nonce under a new reference, and a dropped transaction's nonce is taken
+    by the next one the wallet sends; the saved reference then never gets a
+    receipt, the move stayed at "source" and blocked every new move. Now the
+    sender's nonce is read once after sending (`EvmBridge.nonce`, with the
+    block to start looking from: its block, else the head at that time) and
+    saved as `evmNonce`. While the original reference has no final receipt,
+    `EvmBridge.replacement` asks whether the sender's final transaction count
+    has passed the nonce; if so it halves the range from that block to the
+    final head to find the block where the count passed it, and compares that
+    block's transaction with this sender and nonce with the saved call (to,
+    data, value). The same call under another reference (sped up) is
+    followed under that reference to delivery, with `replacement` keeping the
+    original as evidence; a different call ends the move as failed with
+    `ended: 'cancelled'` ("nothing moved, the fee for that other transaction
+    may have been charged"), which frees the Move screen. When a final
+    transaction used the nonce but which one cannot be read (a pruned or
+    failing history read, no such transaction in the block), the record says
+    so (`replacement.by` null), stays waiting, and the reference form opens;
+    a reference typed there must be this move's call (UI-2) and carry the
+    saved nonce, so an earlier identical transfer is refused. A count read
+    that fails before the nonce is known to be used changes nothing, and a
+    nonce the node does not know yet is asked again on the next check. Only
+    the original reference is asked about, so a backup restored with a
+    cancelled move reads it again from the chain. Applies to token approvals
+    too. A dropped transaction whose nonce is never used again stays waiting:
+    it can still be sent, and nothing proves otherwise.

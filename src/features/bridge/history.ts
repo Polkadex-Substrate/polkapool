@@ -126,7 +126,14 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
     if (!object(tx) || tx.from !== r.sender || !evmAddress(tx.to) || tx.data !== r.callHex
       || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(tx.value)) return false;
   } else if (r.evmTx !== null || r.approval) return false;
-  if (r.ended !== undefined && (r.ended !== 'notSent' || r.state !== 'failed')) return false;
+  if (r.ended !== undefined && (!['notSent', 'cancelled'].includes(r.ended) || r.state !== 'failed')) return false;
+  // Audit MON-10: only a move in has an Ethereum nonce or a replacement; a
+  // cancelled one names the transaction that took its nonce and keeps its own.
+  const rep = r.replacement;
+  if (r.evmNonce !== undefined && (!incoming || !object(r.evmNonce) || !count(r.evmNonce.nonce) || !count(r.evmNonce.since))) return false;
+  if (rep !== undefined && (!incoming || !object(rep) || typeof rep.original !== 'string' || !hash.test(rep.original)
+    || (rep.by !== null && (typeof rep.by !== 'string' || !hash.test(rep.by))) || (r.hash !== rep.original && r.hash !== rep.by))) return false;
+  if (r.ended === 'cancelled' && (!rep || rep.by === null || r.hash !== rep.original)) return false;
   // An unreadable move names where it was found (audit MON-12), and only it does.
   if ((r.state === 'unreadable') !== (r.sourceBlock !== undefined) || (r.sourceBlock !== undefined && !count(r.sourceBlock))) return false;
   const sell = sellOf(r.sell);
@@ -158,6 +165,8 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     ...(state === 'unreadable' ? { sourceBlock: r.sourceBlock } : {}),
     // A reference typed in and verified stays changeable (audit UI-2); only true is kept.
     ...(r.entered === true ? { entered: true } : {}),
+    ...(r.evmNonce ? { evmNonce: { nonce: r.evmNonce.nonce, since: r.evmNonce.since } } : {}),
+    ...(r.replacement ? { replacement: { original: r.replacement.original, by: r.replacement.by } } : {}),
   };
   return clean;
 }

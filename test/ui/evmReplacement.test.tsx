@@ -12,7 +12,7 @@ import { EvmBridge, type EvmTransaction } from '../../src/bridge/evm.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { MoveHistory } from '../../src/features/bridge/MoveRecords.tsx';
-import { parseMovesKeeping } from '../../src/features/bridge/history.ts';
+import { encodeMoves, parseMovesKeeping } from '../../src/features/bridge/history.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { t } from '../../src/copy/en.ts';
 import { flush } from '../helpers/fakeSession.ts';
@@ -35,7 +35,7 @@ function rpcWith(o: { usedAt?: number; final?: number; tx?: Record<string, unkno
     if (method === 'eth_getTransactionByHash') return o.pending === undefined ? { hash: TX, from: ETH, nonce: q(7n), blockNumber: null } : o.pending;
     if (method === 'eth_getBlockByNumber') {
       if (params[0] === 'finalized') return { number: q(BigInt(final)) };
-      return { number: params[0], transactions: o.tx === null ? [] : [{ hash: `0x${'99'.repeat(32)}`, from: `0x${'22'.repeat(20)}`, nonce: q(7n) }, o.tx ?? { hash: NEW, from: ETH, nonce: q(7n), ...call, input: call.data }] };
+      return { number: params[0], transactions: o.tx === null ? [] : [{ hash: `0x${'99'.repeat(32)}`, from: `0x${'22'.repeat(20)}`, nonce: q(7n) }, o.tx ?? { hash: NEW, nonce: q(7n), ...call, input: call.data }] };
     }
     if (method === 'eth_getTransactionCount') {
       const tag = params[1] as string, at = tag === 'finalized' ? final : Number(BigInt(tag));
@@ -66,7 +66,7 @@ describe('EvmBridge: the nonce and what used it', () => {
     expect(await r.evm.replacement(TX, call, { nonce: 7, since: 150 })).toEqual({ kind: 'cancelled', hash: CANCEL });
   });
   test('our own transaction used it: its receipt decides, nothing is replaced', async () => {
-    const r = rpcWith({ usedAt: 170, tx: { hash: TX, from: ETH, nonce: q(7n), ...call, input: call.data } });
+    const r = rpcWith({ usedAt: 170, tx: { hash: TX, nonce: q(7n), ...call, input: call.data } });
     expect(await r.evm.replacement(TX, call, { nonce: 7, since: 150 })).toEqual({ kind: 'pending' });
   });
   test.each([
@@ -143,7 +143,7 @@ describe('the Move screen', () => {
   test('saved shapes: only moves in carry a nonce or a replacement, and only well-formed ones', () => {
     const row = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
       evmTx: call, callHex: call.data, commitment: null, state: 'source', evmNonce: { nonce: 7, since: 150 }, replacement: { original: TX, by: null } });
-    const parse = (r: unknown) => parseMovesKeeping(JSON.stringify([r]), TESTNET, true);
+    const parse = (r: unknown) => parseMovesKeeping(encodeMoves([r as never]), TESTNET, true);
     expect(parse(row).records[0]).toMatchObject({ evmNonce: { nonce: 7, since: 150 }, replacement: { original: TX, by: null } });
     expect(parse({ ...row, evmNonce: { nonce: -1, since: 1 } }).rejected).toBe(1);
     expect(parse({ ...row, evmNonce: 7 }).rejected).toBe(1);

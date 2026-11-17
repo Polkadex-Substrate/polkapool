@@ -20,7 +20,7 @@ import { planSell, sellLeftover } from '../../core/bridge/sell.ts';
 import { minReceived } from '../../core/amm/protection.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quotes/integrity.ts';
 import { impactLevel } from '../../config/limits.ts';
-import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
+import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
 import { encodeMoves, finalMove, parseMoves, pinMismatch } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
@@ -79,8 +79,12 @@ export interface MoveRecord {
   timeoutSeconds?: number | null;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
-  /** With state 'failed' only: 'notSent' when it never reached the network, so nothing was spent (audit MON-9). */
-  ended?: 'notSent';
+  /**
+   * With state 'failed' only: 'notSent' when it never reached the network, so
+   * nothing was spent (audit MON-9); 'cancelled' when a different transaction
+   * from the Ethereum wallet used its nonce, so it can never be sent (audit MON-10).
+   */
+  ended?: 'notSent' | 'cancelled';
   /** With state 'unreadable' only: the final Polkadex block that holds the sending transaction (audit MON-12). */
   sourceBlock?: number;
   /**
@@ -88,6 +92,14 @@ export interface MoveRecord {
    * DECISIONS 204); it can be changed until the sending network confirms.
    */
   entered?: boolean;
+  /** Moves in only: the sender's nonce of the Ethereum transaction, read once after sending (audit MON-10). */
+  evmNonce?: EvmNonce;
+  /**
+   * Moves in only: a final transaction used the nonce without the saved
+   * reference (audit MON-10). `by` is the transaction that did (the followed
+   * one when sped up, the other one when cancelled), null when not found yet.
+   */
+  replacement?: { original: string; by: string | null };
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
@@ -129,7 +141,8 @@ const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
  * A move with no reference yet, or with a typed-in one the sending network
  * has not confirmed, takes a typed reference (audit UI-2).
  */
-const referenceOpen = (r: MoveRecord): boolean => (!r.hash && r.state === 'unknown') || (r.entered === true && r.state === 'source' && !r.commitment);
+const referenceOpen = (r: MoveRecord): boolean => (!r.hash && r.state === 'unknown')
+  || ((r.entered === true || r.replacement?.by === null) && r.state === 'source' && !r.commitment);
 /** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
 export const MOVE_READERS = 3;
 export interface MoveDeps {
@@ -329,11 +342,13 @@ export class MoveController {
    * Polkadex a block of the window must hold it with the saved call and
    * signer. Null when it does, else the reason shown at the field.
    */
-  private async checkReference(hash: string, direction: Direction, firstBlock: number, callHex: string, sender: string, evmTx: EvmTransaction | null): Promise<string | null> {
+  private async checkReference(hash: string, direction: Direction, firstBlock: number, callHex: string, sender: string, evmTx: EvmTransaction | null, evmNonce?: EvmNonce): Promise<string | null> {
     try {
       if (direction === 'in') {
         const found = await this.d.evm.match(hash, evmTx!);
-        return found === 'found' ? null : found === 'missing' ? 'move.referenceNotFound' : 'move.referenceOther';
+        if (found !== 'found') return found === 'missing' ? 'move.referenceNotFound' : 'move.referenceOther';
+        // Once the nonce is known, an earlier transfer with the same call is not this one (audit MON-10).
+        return !evmNonce || (await this.d.evm.nonce(hash, evmTx!))?.nonce === evmNonce.nonce ? null : 'move.referenceOther';
       }
       const bridge = this.d.session.bridge;
       if (!bridge?.locate) return 'move.referenceUnchecked';
@@ -410,7 +425,7 @@ export class MoveController {
       try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
       // A stopped controller's readers end here; stop() has already reset the count.
       if (this.stopped || lifetime !== this.pollLifetime) return;
-      if (next) { this.readDone(id); this.record(this.noDowngrade(next), false); }
+      if (next) { this.readDone(id); this.record(this.noDowngrade(next, r.hash), false); }
     }
     this.readers--;
   }
@@ -419,10 +434,11 @@ export class MoveController {
    * What a read may save (audit MON-18, UI-13): never a state earlier than the
    * stored one, and nothing over a finished move; failure is saved only on proof.
    */
-  private noDowngrade(next: MoveRecord): MoveRecord {
+  private noDowngrade(next: MoveRecord, from: string | null): MoveRecord {
     const stored = this.s.history.find((v) => v.id === next.id)!;
     // A read of a reference that was changed meanwhile says nothing about the new one (audit UI-2).
-    if (finalMove(stored) || stored.hash !== next.hash) return stored;
+    // The read itself may follow a replacing reference (audit MON-10): `from` is the one it began with.
+    if (finalMove(stored) || stored.hash !== from) return stored;
     return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
   }
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
@@ -436,6 +452,7 @@ export class MoveController {
           const commitment = await this.d.evm.sent(r.hash!, r.evmTx!);
           if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
         }
+        if (next.state === 'source') await this.followNonce(next);
       } else {
         const result = await this.d.session.bridge!.source(r.hash!, r.firstBlock, r.callHex, r.sender, !!r.sell);
         if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
@@ -449,6 +466,27 @@ export class MoveController {
       next.state = arrived ? 'delivered' : 'delivery';
     }
     return next;
+  }
+  /**
+   * Audit MON-10 (DECISIONS 205): an Ethereum transaction sped up, cancelled or dropped never
+   * gets a receipt under the saved reference. Its nonce is read once; while
+   * the original reference is followed and has no final receipt, the final
+   * transaction that used the nonce is looked for. The same call under another
+   * reference is followed instead, a different one ends the move as cancelled,
+   * and one not found is said, with a way to enter the new reference. A read
+   * that fails changes nothing; the next check asks again.
+   */
+  private async followNonce(next: MoveRecord): Promise<void> {
+    try {
+      if (!next.evmNonce) { const nonce = await this.d.evm.nonce(next.hash!, next.evmTx!); if (nonce) next.evmNonce = nonce; return; }
+      // Only the original reference is asked about; a replacing one is read by its receipt.
+      if (next.replacement && next.hash !== next.replacement.original) return;
+      const found = await this.d.evm.replacement(next.hash!, next.evmTx!, next.evmNonce);
+      const original = next.replacement?.original ?? next.hash!;
+      if (found.kind === 'replaced') { next.hash = found.hash; next.replacement = { original, by: found.hash }; }
+      else if (found.kind === 'cancelled') { next.state = 'failed'; next.ended = 'cancelled'; next.replacement = { original, by: found.hash }; }
+      else if (found.kind === 'unknown') next.replacement = { original, by: null };
+    } catch { /* read again on the next check */ }
   }
   setAccount(a: SwapAccount | null): void {
     if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
@@ -739,11 +777,13 @@ export class MoveController {
     if (!r || !referenceOpen(r) || pinMismatch(r, this.d.net) || this.stopped) return null;
     const reference = hash.trim();
     if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
-    const problem = await this.checkReference(reference, r.form.direction, r.firstBlock, r.callHex, r.sender, r.evmTx);
+    const problem = await this.checkReference(reference, r.form.direction, r.firstBlock, r.callHex, r.sender, r.evmTx, r.evmNonce);
     if (problem) return problem;
     const now = this.s.history.find((v) => v.id === r.id)!;
     if (this.stopped || !referenceOpen(now)) return null;
-    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true }, false); void this.poll(r.id);
+    // A reference entered for a replaced transaction is the one that replaced it (audit MON-10).
+    const replacement = now.replacement ? { replacement: { original: now.replacement.original, by: reference } } : {};
+    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true, ...replacement }, false); void this.poll(r.id);
     return null;
   }
   async confirm(): Promise<void> {
@@ -829,14 +869,14 @@ export class MoveController {
       if (r?.hash && !finalMove(r)) {
         const next = await this.read(r);
         if (!this.stopped && lifetime === this.pollLifetime && this.s.history.some((v) => v.id === r.id)) {
-          const saved = this.noDowngrade(next);
+          const saved = this.noDowngrade(next, r.hash);
           this.readDone(r.id); this.record(saved, false); this.update({ error: null });
           return finalMove(saved) ? 'complete' : 'pending';
         }
       }
     } catch (e) {
       if (!this.stopped && lifetime === this.pollLifetime && r && this.s.history.some((v) => v.id === r.id)) {
-        if (failure(e) === 'move.failed') { this.readDone(r.id); this.record(this.noDowngrade({ ...r, state: 'failed' }), false); }
+        if (failure(e) === 'move.failed') { this.readDone(r.id); this.record(this.noDowngrade({ ...r, state: 'failed' }, r.hash), false); }
         this.update({ error: failure(e) });
         return failure(e) === 'move.failed' ? 'complete' : 'error';
       }
