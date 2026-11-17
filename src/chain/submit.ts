@@ -175,8 +175,10 @@ export function submit(
         const signed = tx.isSigned === true;
         const event = eventForThrow(err, signed);
         // The hash the library would have reported, so Activity and the
-        // by-hash check can find the transaction if it did go out.
-        if (event.type === 'sendUnknown' && !hashReported && onTxHash && tx.hash) {
+        // by-hash check can find the transaction if it did go out. A node
+        // refusal after the approval keeps it too: the sending window then
+        // decides it (audit MON-9).
+        if (signed && !hashReported && onTxHash && tx.hash) {
           try { onTxHash(tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
         }
         emit(event);

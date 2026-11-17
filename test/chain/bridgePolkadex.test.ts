@@ -65,7 +65,7 @@ describe('Polkadex HFT route and encoding', () => {
     f.api.rpc.chain.getBlockHash = async () => codec('0x0000');
     expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'pending' });
     f.api.rpc.chain.getBlockHash = async () => codec('0xblock'); f.api.rpc.chain.getBlock = async () => ({ block: { extrinsics: [] } });
-    expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
+    expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'expired' });
     expect(await f.chain.localSwap!(COMMITMENT, 10, '0x2e00', 'sender', 'PDEX', 'USDT')).toEqual({ state: 'pending' });
     f.api.rpc.chain.getBlock = async () => ({ block: { extrinsics: [{ hash: codec(COMMITMENT), signer: 'sender', method: codec('0x4800') }] } });
     expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'pending' });

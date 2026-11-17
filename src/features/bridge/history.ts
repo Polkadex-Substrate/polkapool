@@ -126,6 +126,7 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
     if (!object(tx) || tx.from !== r.sender || !evmAddress(tx.to) || tx.data !== r.callHex
       || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(tx.value)) return false;
   } else if (r.evmTx !== null || r.approval) return false;
+  if (r.ended !== undefined && (r.ended !== 'notSent' || r.state !== 'failed')) return false;
   const sell = sellOf(r.sell);
   return !(sell === undefined || (sell && (incoming || f.asset !== 'USDT')));
 }
@@ -150,6 +151,8 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     evmTx: incoming ? { from: r.evmTx.from, to: r.evmTx.to, data: r.evmTx.data, value: r.evmTx.value } : null,
     state, sell,
     timeoutSeconds: r.approval ? null : r.timeoutSeconds ?? null,
+    // How a failed move ended is kept while it is still the saved state.
+    ...(r.ended && state === 'failed' ? { ended: r.ended } : {}),
   };
   return clean;
 }

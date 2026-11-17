@@ -79,6 +79,8 @@ export interface MoveRecord {
   timeoutSeconds?: number | null;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
+  /** With state 'failed' only: 'notSent' when it never reached the network, so nothing was spent (audit MON-9). */
+  ended?: 'notSent';
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
@@ -391,6 +393,7 @@ export class MoveController {
         const result = await this.d.session.bridge!.source(r.hash!, r.firstBlock, r.callHex, r.sender, !!r.sell);
         if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
         else if (result.state === 'failed') next.state = 'failed';
+        else if (result.state === 'expired') { next.state = 'failed'; next.ended = 'notSent'; }
       }
     }
     if (next.state === 'delivery' && next.commitment) {
@@ -729,6 +732,12 @@ export class MoveController {
               // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
               if (e.type === 'walletRejected' || (e.type === 'thrown' && !walletRequested)) {
                 this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : e.failure.code === UNKNOWN_EXTENSION.code ? UNKNOWN_EXTENSION.main : 'move.failed' });
+              } else if (e.type === 'thrown') {
+                // Audit MON-9: the node refused it after the wallet request. An approved
+                // transaction has its reference and the sending window decides it; with
+                // none, nothing was approved and nothing can reach the network.
+                if (this.s.record!.hash) this.update({ error: 'move.nodeRefused' });
+                else { this.record({ ...this.s.record!, state: 'failed', ended: 'notSent' }); this.update({ error: 'move.notSent' }); }
               }
             },
           };

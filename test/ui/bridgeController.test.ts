@@ -365,14 +365,18 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().record?.state).toBe('failed');
     expect(f.c.pending()).toBe(false); f.c.stop();
   });
-  test('Polkadex preparation failure is retryable, but a lost submission response stays pending', async () => {
+  test('Polkadex preparation failure is retryable; a refusal after the wallet request ends as never sent, or is tracked by its reference (audit MON-9)', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
     expect(f.c.getSnapshot().record?.state).toBe('failed');
     await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.handlers().onWalletRequest!();
     f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
-    expect(f.c.getSnapshot().record?.state).toBe('unknown');
+    expect(f.c.getSnapshot().record).toMatchObject({ state: 'failed', ended: 'notSent' });
+    expect(f.c.pending()).toBe(false);
+    await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.handlers().onWalletRequest!(); f.handlers().onTxHash!(TX);
+    f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
     f.handlers().emit({ type: 'eraExpired' });
+    expect(f.c.getSnapshot().record?.state).toBe('source');
     expect(f.c.pending()).toBe(true); f.c.stop();
   });
   test.each(['account', 'cancel', 'halt', 'stop'])('the final Polkadex signing guard refuses after %s', async (change) => {

@@ -2129,3 +2129,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     Activity (dropped with `era.Expired`, or `era.Removed` for one seen in a
     block); a not-found in an open window, or a block that cannot be read,
     leaves it as it is. Nothing is read for a finished transaction.
+202. **A Polkadex move refused by the node after the wallet request ends,
+    and says whether anything was spent (audit MON-9).** A `thrown` event
+    after the wallet request was ignored, so the record stayed `unknown`
+    with no reference, asked for one the user did not have and locked the
+    Move screen. `submit` now reports the transaction's own hash whenever a
+    signed transaction throws (not only for a submit with no answer), so a
+    node refusal after the approval (fees, outdated, temporarily banned,
+    bad proof) is tracked by its reference: the screen says "The network
+    refused this transfer... we confirm that once its sending window has
+    passed", and `source()` settles it. A sending window that is complete,
+    final and without the transaction now answers `expired` (it used to say
+    `failed`), saved as `failed` with `ended: 'notSent'`: "This transfer
+    never reached the network. Nothing was sent and no fee was charged."
+    The refusal is not trusted as proof on its own because "temporarily
+    banned" and similar answers can follow an earlier copy that did land.
+    A throw with nothing approved (no signature, so no reference) can never
+    reach the network and ends at once as `notSent`. A transaction found
+    failed in the window stays a plain `failed`. `ended` is accepted only
+    on a failed row and kept by this app's own store.

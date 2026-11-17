@@ -22,7 +22,8 @@ export interface MovePlan {
 /** One approval: utility.batch_all([swap exact-in, hyperFungibleToken.send]) (PRD FR-R4). */
 export interface SellPlan { swap: SwapPlan; move: MovePlan }
 export interface SourceResult {
-  state: 'pending' | 'failed' | 'sent'; commitment?: string;
+  /** expired: every block of the sending window is final and none holds it, so nothing was sent (audit MON-9). */
+  state: 'pending' | 'failed' | 'sent' | 'expired'; commitment?: string;
   /** Sell batches only: the executed swap's amount out and the amount the move took. */
   swapOut?: bigint; sentAmount?: bigint;
 }
@@ -179,7 +180,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         if (outcome.ok === true && commitment) return { state: 'sent', commitment, ...(withSwap ? sellFacts(events, sender, net) : {}) };
         return { state: 'pending' };
       }
-      return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'failed' : 'pending' };
+      return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'expired' : 'pending' };
     },
     async delivered(commitment) {
       if (!/^0x[0-9a-fA-F]{64}$/.test(commitment)) throw new Error('move.invalid');
