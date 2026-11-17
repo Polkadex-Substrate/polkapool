@@ -39,7 +39,8 @@ jobs:
 
       # Moderate advisories are reported but do not fail the build: an upstream
       # advisory alone should not block unrelated work. High and critical
-      # advisories fail it on every pull request and on main.
+      # advisories fail it on every pull request and on main, except the dated
+      # dev-only entries in audit-exceptions.json (docs/QUALITY.md).
       - name: Dependency vulnerabilities, moderate and above (report only)
         run: npm run audit:report
         continue-on-error: true
