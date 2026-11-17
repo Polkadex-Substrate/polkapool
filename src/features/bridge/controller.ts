@@ -74,13 +74,15 @@ export interface MoveRecord {
   id: string; network: string; form: MoveForm; sender: string; recipient: string;
   amount: string; received: string; route: Route; created: number; firstBlock: number;
   hash: string | null; commitment: string | null; evmTx: EvmTransaction | null; callHex: string;
-  approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed';
+  approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed' | 'unreadable';
   /** The reviewed duration, not a proven on-chain expiry. Absent on older records; null for token approvals. */
   timeoutSeconds?: number | null;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
   /** With state 'failed' only: 'notSent' when it never reached the network, so nothing was spent (audit MON-9). */
   ended?: 'notSent';
+  /** With state 'unreadable' only: the final Polkadex block that holds the sending transaction (audit MON-12). */
+  sourceBlock?: number;
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
@@ -116,7 +118,7 @@ export interface MoveSnapshot {
   unchecked: readonly string[];
 }
 /** How far along a move is; a read never saves a lower stage (audit MON-18). */
-const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3 });
+const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3, unreadable: 3 });
 /** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
 export const MOVE_READERS = 3;
 export interface MoveDeps {
@@ -394,6 +396,7 @@ export class MoveController {
         if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
         else if (result.state === 'failed') next.state = 'failed';
         else if (result.state === 'expired') { next.state = 'failed'; next.ended = 'notSent'; }
+        else if (result.state === 'unreadable') { next.state = 'unreadable'; next.sourceBlock = result.block!; }
       }
     }
     if (next.state === 'delivery' && next.commitment) {

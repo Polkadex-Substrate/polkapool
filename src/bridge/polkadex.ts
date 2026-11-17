@@ -22,8 +22,11 @@ export interface MovePlan {
 /** One approval: utility.batch_all([swap exact-in, hyperFungibleToken.send]) (PRD FR-R4). */
 export interface SellPlan { swap: SwapPlan; move: MovePlan }
 export interface SourceResult {
-  /** expired: every block of the sending window is final and none holds it, so nothing was sent (audit MON-9). */
-  state: 'pending' | 'failed' | 'sent' | 'expired'; commitment?: string;
+  /**
+   * expired: every block of the sending window is final and none holds it, so nothing was sent (audit MON-9).
+   * unreadable: in final block `block`, but its result or delivery reference could not be read (audit MON-12).
+   */
+  state: 'pending' | 'failed' | 'sent' | 'expired' | 'unreadable'; commitment?: string; block?: number;
   /** Sell batches only: the executed swap's amount out and the amount the move took. */
   swapOut?: bigint; sentAmount?: bigint;
 }
@@ -178,7 +181,9 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         if (outcome.ok === false) return { state: 'failed' };
         const commitment = tokenSent(events);
         if (outcome.ok === true && commitment) return { state: 'sent', commitment, ...(withSwap ? sellFacts(events, sender, net) : {}) };
-        return { state: 'pending' };
+        // Audit MON-12: final, but no readable result or reference. A read error gets a bounded
+        // wait (one sending window of final blocks); after it the answer is what can be shown.
+        return final > n + net.limits.mortalityBlocks ? { state: 'unreadable', block: n } : { state: 'pending' };
       }
       return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'expired' : 'pending' };
     },

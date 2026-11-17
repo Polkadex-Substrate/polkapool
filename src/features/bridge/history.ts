@@ -19,7 +19,7 @@ export function movesForAccount(records: readonly MoveRecord[], account: string 
   return movesNewestFirst(records.filter((r) => sameAccount(r.form.direction === 'in' ? r.recipient : r.sender, account, hash)));
 }
 
-const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed']);
+const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed', 'unreadable']);
 /** Exactly 20 bytes (runtime 394 does not check the HFT recipient length). */
 const evmAddress = (x: unknown): x is string => evmAddressProblem(x) === null;
 const hash = /^0x[0-9a-fA-F]{64}$/;
@@ -60,7 +60,7 @@ export function pinMismatch(r: MoveRecord, net: Readonly<PolkadexNetworkConfig>)
 }
 
 /** States after which nothing more happens to a move. */
-export const FINAL_MOVE_STATES: readonly MoveRecord['state'][] = Object.freeze(['delivered', 'approved', 'failed']);
+export const FINAL_MOVE_STATES: readonly MoveRecord['state'][] = Object.freeze(['delivered', 'approved', 'failed', 'unreadable']);
 export const finalMove = (r: Pick<MoveRecord, 'state'>): boolean => FINAL_MOVE_STATES.includes(r.state);
 
 /** Imported history is tracking input only. Every transaction with a hash
@@ -127,6 +127,8 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
       || typeof tx.value !== 'string' || !/^0x[0-9a-fA-F]{1,64}$/.test(tx.value)) return false;
   } else if (r.evmTx !== null || r.approval) return false;
   if (r.ended !== undefined && (r.ended !== 'notSent' || r.state !== 'failed')) return false;
+  // An unreadable move names where it was found (audit MON-12), and only it does.
+  if ((r.state === 'unreadable') !== (r.sourceBlock !== undefined) || (r.sourceBlock !== undefined && !count(r.sourceBlock))) return false;
   const sell = sellOf(r.sell);
   return !(sell === undefined || (sell && (incoming || f.asset !== 'USDT')));
 }
@@ -153,6 +155,7 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     timeoutSeconds: r.approval ? null : r.timeoutSeconds ?? null,
     // How a failed move ended is kept while it is still the saved state.
     ...(r.ended && state === 'failed' ? { ended: r.ended } : {}),
+    ...(state === 'unreadable' ? { sourceBlock: r.sourceBlock } : {}),
   };
   return clean;
 }

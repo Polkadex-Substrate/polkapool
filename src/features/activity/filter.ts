@@ -15,7 +15,8 @@ function localStatus(r: ActivityRecord): ActivityStatusFilter {
 }
 function moveStatus(r: MoveRecord): ActivityStatusFilter {
   return r.state === 'delivered' || r.state === 'approved' ? 'completed'
-    : r.state === 'failed' ? 'stopped' : 'pending';
+    // An unreadable move is no longer followed (audit MON-12): it is listed with the stopped ones.
+    : r.state === 'failed' || r.state === 'unreadable' ? 'stopped' : 'pending';
 }
 
 /** Literal terms only: search never interprets a reference as a regular expression. */

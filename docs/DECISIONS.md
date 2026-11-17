@@ -2148,3 +2148,21 @@ the same date. Each entry says what differs, why, and what follows from it.
     reach the network and ends at once as `notSent`. A transaction found
     failed in the window stays a plain `failed`. `ended` is accepted only
     on a failed row and kept by this app's own store.
+203. **A sending transaction whose delivery reference cannot be read ends
+    as `unreadable`, with its position (audit MON-12 second half, review S1
+    M1).** `source()` answered `pending` for ever when the move out was in a
+    final block with `ExtrinsicSuccess` but no readable `TokenSent` (or with
+    events that could not be read at all), so `pending()` locked the Move
+    screen. It now waits one sending window of final blocks after the one
+    that holds it (a bounded allowance for a read error), then answers
+    `unreadable` with that block number. The move is saved in the new final
+    state `unreadable` with `sourceBlock`, is never read again, frees the
+    Move screen, is listed with the stopped moves, and says "This transfer
+    is recorded on Polkadex, but this app could not read its result or its
+    delivery reference, so it cannot follow it any further. Check the
+    receiving wallet, and this record in the explorer, before you send
+    again", with its reference, its explorer link and its position. Only an
+    `unreadable` row may carry `sourceBlock`. An imported file still starts
+    such a row again from the sending network. Where the fee is taken (the
+    first half of MON-12) is unchanged and still waits for the live run
+    sheet (DECISIONS 193).

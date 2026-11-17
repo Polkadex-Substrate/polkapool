@@ -14,6 +14,7 @@ import { MoveHistory } from '../../src/features/bridge/MoveRecords.tsx';
 import { finalMove, parseMovesKeeping } from '../../src/features/bridge/history.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { t } from '../../src/copy/en.ts';
+import { filterMoves } from '../../src/features/activity/filter.ts';
 import { hash, moveSetup, TX } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 
@@ -78,4 +79,10 @@ describe('the Move screen', () => {
     expect(screen.getByText(t('move.sourcePositionValue', { number: '12' }))).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   });
+});
+
+test('Activity lists an unreadable move with the stopped ones, not as pending', () => {
+  const rows = [savedMove({ id: 'u', state: 'unreadable', sourceBlock: 12, commitment: null })];
+  expect(filterMoves(rows, TESTNET, 'all', '', 'stopped')).toHaveLength(1);
+  expect(filterMoves(rows, TESTNET, 'all', '', 'pending')).toHaveLength(0);
 });
