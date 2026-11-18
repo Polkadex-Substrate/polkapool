@@ -10,7 +10,9 @@ import { TokenIcon } from './icons.tsx';
  * the issue region the field is described by, an optional hint id and an optional Max.
  */
 export function TokenPanel(p: {
-  id: string; name: string; label: string; asset: 'PDEX' | 'USDT'; net: Readonly<PolkadexNetworkConfig>; inputRef: RefObject<HTMLInputElement>;
+  id: string; name: string; label: string; asset: 'PDEX' | 'USDT';
+  net: Readonly<PolkadexNetworkConfig>;
+  inputRef: RefObject<HTMLInputElement>;
   value: string; computed: boolean; tag: string | null; updating: boolean; balance: string;
   onChange: (e: ChangeEvent<HTMLInputElement>) => void;
   issueId: string; hintId?: string;
