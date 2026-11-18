@@ -48,6 +48,8 @@ async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await settle(m);
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('heading', { name: t('nav.activity') });
+  // The page is a lazy chunk whose loading fallback has the same heading: wait for the page itself.
+  await screen.findByLabelText(t('activity.import'));
 }
 
 test('the saved record used here is one the Move controller accepts', () => {
