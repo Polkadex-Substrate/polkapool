@@ -5,7 +5,9 @@
 // lifecycle, results from LiquidityAdded / LiquidityRemoved, the position
 // after, and the Activity record.
 
-import { HEAD_STALL_MS } from '../../src/core/swap/confirmNotice.ts';
+import { headStallMs } from '../../src/core/swap/confirmNotice.ts';
+
+const HEAD_STALL_MS = headStallMs(12_000); // five block times on the testnet's 12 s blocks (audit MON-20)
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { PoolController } from '../../src/features/pool/controller.ts';
@@ -739,6 +741,10 @@ describe('a new head during confirm: the review never vanishes silently', () => 
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(0);
     expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedConnection', checking: false });
+  });
+  test('two missed heads at 12 s blocks (45 s) are not a stall: Confirm goes on (audit MON-20)', async () => {
+    s = await readyAdd(); s.ctl.openReview(); s.clock.t += 45_000;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull();
   });
   test('no new head for exactly the stall limit is still a live stream: Confirm goes on', async () => {
     s = await readyAdd(); s.ctl.openReview(); s.clock.t += HEAD_STALL_MS;

@@ -29,6 +29,8 @@ export interface FakeOptions {
   quoteOffset?: bigint; // runtime quote off by this many base units (consistency mismatch)
   selfCheck?: string[];
   maxConsumers?: number;
+  /** The block time the network reports (audit MON-20); the testnet's 12 s when absent. */
+  blockTimeMs?: number;
   lpSupply?: bigint | null;
   held?: bigint;
 }
@@ -65,6 +67,7 @@ export function fakeSession(o: FakeOptions = {}) {
     subscribeHeads: (cb) => { heads.add(cb); return () => { heads.delete(cb); }; },
     selfCheck: async () => selfCheckProblems,
     maxConsumers: () => maxConsumers,
+    blockTimeMs: () => o.blockTimeMs ?? TESTNET.limits.blockTimeMs,
     reserves: async () => [reserves[0], reserves[1]],
     async quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome> {
       counts.quote++;

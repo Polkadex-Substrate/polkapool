@@ -5,7 +5,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { STORED_REFERENCE_MAX_AGE_MS, SwapController } from '../../src/features/swap/controller.ts';
-import { HEAD_STALL_MS } from '../../src/core/swap/confirmNotice.ts';
+import { headStallMs } from '../../src/core/swap/confirmNotice.ts';
+
+const HEAD_STALL_MS = headStallMs(12_000); // five block times on the testnet's 12 s blocks (audit MON-20)
 import { feeWithBuffer } from '../../src/core/amounts/balances.ts';
 import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
@@ -137,6 +139,14 @@ describe('before a swap can be reviewed', () => {
   test('prices and balances both unreadable: the notice says the connection is the problem', async () => {
     s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline')); vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline'));
     await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedConnection', checking: false }); expect(s.f.sent).toHaveLength(0);
+  });
+  test('two missed heads at 12 s blocks (45 s) are not a stall: Confirm goes on (audit MON-20)', async () => {
+    s = await ready(); s.ctl.openReview(); s.clock.t += 45_000;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull(); expect(s.f.sent).toHaveLength(1);
+  });
+  test('the stall limit follows the block time the network reports (audit MON-20)', async () => {
+    s = await ready({ blockTimeMs: 6_000 }); s.ctl.openReview(); s.clock.t += 30_001;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled' });
   });
   test('no new head for exactly the stall limit is still a live stream: Confirm goes on', async () => {
     s = await ready(); s.ctl.openReview(); s.clock.t += HEAD_STALL_MS;
