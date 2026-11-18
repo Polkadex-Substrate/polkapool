@@ -183,6 +183,8 @@ export function preflightAdd(c: AddContext): AddPreflight {
   if (!c.state) return result(idle('reading', 'pool.reading'));
   const built = planAdd(c.state, c.side, c.amount.value, c.protection.bps, c.account ?? '', c.pair);
   if (!built.ok) {
+    // Past the pallet's u128 maths (audit MON-21): no deposit this size can go through.
+    if (built.error === 'overflow') return result(block('tooLarge', 'pool.tooLarge', null));
     // The pool is not empty here (environment), and the amount is above zero, so only 'tooSmall' remains.
     const min = smallestAdd(c.state, c.side) as bigint;
     return result(block('tooSmall', 'err.shareTooSmall.main', 'err.shareTooSmall.second', { min: amt(min, c.side, 'up') }));
