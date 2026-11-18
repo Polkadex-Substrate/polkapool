@@ -127,7 +127,7 @@ git show --no-patch --format=fuller "$TAG" 2>/dev/null | sed -n '1,14p'
 echo
 if [ "$SIGNED" -eq 1 ]; then
   echo "This script does not push. When you have checked the tag, run:"
-  echo "  git push origin $TAG"
+  echo "  git push main $TAG"
   if [ -z "$VERSION_ID" ]; then
     echo "After the deploy, record the Cloudflare version id it printed:"
     echo "  bash scripts/release/tag-release.sh --record $TAG <cloudflare-version-id>"
@@ -137,6 +137,6 @@ if [ "$SIGNED" -eq 1 ]; then
   exit 0
 fi
 echo "Anyone can make an unsigned tag. Set up a signing key (docs/RELEASE.md section 6a), delete this tag with"
-echo "'git tag -d $TAG' if it has not been pushed, and run this again. To publish it unsigned anyway: git push origin $TAG"
+echo "'git tag -d $TAG' if it has not been pushed, and run this again. To publish it unsigned anyway: git push main $TAG"
 echo "WARN tag-release: $TAG is an UNSIGNED annotated tag on $SHORT (no signing key configured: git config user.signingkey)"
 exit 2

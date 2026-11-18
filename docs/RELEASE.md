@@ -458,7 +458,7 @@ for both networks:
 ```
 cd ~/Projects/Polkadex/polkapool
 bash scripts/release/tag-release.sh v0.1.0-testnet
-git push origin v0.1.0-testnet
+git push main v0.1.0-testnet
 ```
 
 The name is `vX.Y.Z-testnet` or `vX.Y.Z-mainnet` and must match the network
