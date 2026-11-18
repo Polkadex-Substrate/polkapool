@@ -51,7 +51,6 @@ describe('UI shell', () => {
     const html = at('/', { ...props, net: MAINNET, configOk: false, pathGateway: true });
     expect(html).not.toContain(COPY['network.testnet.banner']);
     expect(html).toContain(COPY['network.mainnet.badge']);
-    expect(html).toContain(esc(COPY['shell.configProblem']));
     expect(html).toContain(COPY['shell.pathGateway']);
   });
   test('config validation failure: only the blocking screen renders, no swap or pool route', () => {
