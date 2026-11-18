@@ -140,6 +140,10 @@ describe('Swap screen', () => {
     await user.click(d.getByRole('button', { name: COPY['swap.confirm'] }));
     await settle();
     expect(m.f.sent).toHaveLength(1);
+    // UI-11 5a: the tracker replaced the sheet and the form, so its heading takes focus and describes itself with the first status line.
+    const trackerTitle = document.querySelector('.tracker-title') as HTMLElement;
+    expect(document.activeElement).toBe(trackerTitle);
+    expect(trackerTitle.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id); expect(document.querySelector('.tracker-status')!.id).not.toBe('');
     const status = screen.getByText(COPY['tx.waitingWallet']);
     expect(status.closest('[aria-live="polite"]')).toBeTruthy(); // announced through the live region
 

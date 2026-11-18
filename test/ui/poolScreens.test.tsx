@@ -175,6 +175,9 @@ describe('Pool screen', () => {
     await settle();
     expect(m.f.sent).toHaveLength(1);
     expect(screen.getByText(COPY['pool.tx.titleAdd'])).toBeTruthy();
+    // UI-11 5a: the same focus rule as the swap tracker.
+    expect(document.activeElement).toBe(document.querySelector('.tracker-title'));
+    expect(document.querySelector('.tracker-title')!.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id);
     expect(screen.getByText(COPY['tx.waitingWallet'])).toBeTruthy();
 
     const h = m.f.sent[0]!.h;
