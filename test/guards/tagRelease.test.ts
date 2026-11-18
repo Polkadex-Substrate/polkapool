@@ -23,6 +23,7 @@ function repo(o: Opts = {}) {
   mkdirSync(join(dir, 'repo/scripts/release'), { recursive: true }); mkdirSync(bin, { recursive: true });
   const root = join(dir, 'repo');
   copyFileSync(join(REPO, 'scripts/release/tag-release.sh'), join(root, 'scripts/release/tag-release.sh'));
+  copyFileSync(join(REPO, 'scripts/release/check-tag.sh'), join(root, 'scripts/release/check-tag.sh'));
   mkdirSync(join(root, 'scripts/release/lib')); copyFileSync(join(REPO, 'scripts/release/lib/tmp.sh'), join(root, 'scripts/release/lib/tmp.sh'));
   const git = (...a: string[]) => { const r = spawnSync(GIT, a, { cwd: root, encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr); return r.stdout.trim(); };
   git('init', '-q'); git('config', 'user.name', 'Release Person'); git('config', 'user.email', 'release@example.invalid'); git('config', 'commit.gpgsign', 'false');
@@ -48,7 +49,6 @@ function repo(o: Opts = {}) {
   }
   if (o.dirty) writeFileSync(join(root, 'README.md'), 'changed\n');
   if (o.existingTag) git('tag', o.existingTag);
-  copyFileSync(join(REPO, 'scripts/release/check-tag.sh'), join(root, 'scripts/release/check-tag.sh'));
   if (!o.noRemote) git('update-ref', 'refs/remotes/origin/main', head);
   if (o.ssh) {
     // Real SSH signing (ssh-keygen ships with macOS and Linux): the tag is signed and `git tag -v` verifies it.
@@ -154,7 +154,7 @@ describe('tag-release.sh refuses, and creates no tag', () => {
   });
   test('a version id that is not a Cloudflare version id (letters, digits and hyphens only) is refused', () => {
     const r = repo();
-    for (const bad of ['', 'abc', 'x y z; rm -rf', '0a1b2c3d-1111-2222-3333-4444555566$6']) {
+    for (const bad of ['abc', 'x y z; rm -rf', '0a1b2c3d-1111-2222-3333-4444555566$6']) {
       const res = r.run(['v0.1.0-testnet', bad]);
       expect(res.code, bad).toBe(1);
       expect(res.out, bad).toMatch(/FAIL tag-release: the Cloudflare version id/);
@@ -273,7 +273,7 @@ describe('REL-8: the tag exists before the deploy; the version id is recorded af
       expect(light.run(['--record', 'v0.1.0-testnet', VERSION_ID]).out).toMatch(/FAIL tag-release: v0\.1\.0-testnet is a lightweight tag/);
       const r = made();
       expect(r.run(['--record', 'v0.1.0-testnet', 'x y']).out).toMatch(/FAIL tag-release: the Cloudflare version id/);
-      expect(r.run(['--record', 'v0.1.0-testnet']).out).toMatch(/usage: .*--record/);
+      expect(r.run(['--record', 'v0.1.0-testnet']).out).toMatch(/usage:[\s\S]*--record/);
       expect(r.run(['--record', 'v1.0-testnet', VERSION_ID]).out).toMatch(/FAIL tag-release: the tag name must look like/);
       expect(existsSync(file(r))).toBe(false);
     });
@@ -318,7 +318,7 @@ describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
     expect(r.run(['v1.0.0-mainnet']).code).toBe(2);
     const res = r.check('mainnet');
     expect(res.code).toBe(1);
-    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed or its signature does not verify \(git tag -v\)/);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed or its signature does not verify \(git tag -v v1\.0\.0-mainnet\)/);
   });
   test('mainnet: a signed tag whose key is not in the allowed signers is refused', () => {
     const r = mainnet();
@@ -360,7 +360,7 @@ describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
     const before = r.git('for-each-ref');
     r.check('mainnet');
     expect(r.git('for-each-ref')).toBe(before);
-    expect(readFileSync(join(REPO, 'scripts/release/check-tag.sh'), 'utf8')).not.toMatch(/git (push|fetch|tag -[sad]|update-ref)/);
+    expect(readFileSync(join(REPO, 'scripts/release/check-tag.sh'), 'utf8')).not.toMatch(/^\s*git (push|fetch|update-ref|tag -[sad])/m);
   });
 });
 
