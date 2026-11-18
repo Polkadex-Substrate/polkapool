@@ -56,6 +56,20 @@ describe('move review, submission and resume', () => {
     }
     f.c.stop();
   });
+  // Review S2 M2: a swap that got a reference but never landed (dropped, invalid after broadcast,
+  // refused by the node after signing) is cleared once its whole sending window is final without it.
+  test.each(['dropped', 'invalid', 'unconfirmed'] as const)('a staged swap %s with a reference that its final sending window never held clears its checkpoint', async (name) => {
+    const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
+    vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
+    f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, state: { name }, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
+    expect(f.c.getSnapshot().checkpoint?.hash).toBe(TX);
+    f.chain.localSwap = vi.fn(async () => ({ state: 'expired' as const }));
+    await f.c.checkPreviousSwap();
+    expect(f.c.getSnapshot()).toMatchObject({ checkpoint: null, recovered: null, checkpointFailed: false, error: 'move.swapNotIncluded', busy: false });
+    expect(f.c.getSnapshot().workspace.stage).toBe('localOut');
+    expect(f.storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
+    expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
+  });
   test('status transport errors stop signing and missing storage remains visible', async () => {
     const f = setup(memoryStorage(), async () => { throw new Error('offline'); }); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     expect(f.c.getSnapshot().error).toBe('move.paused'); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();

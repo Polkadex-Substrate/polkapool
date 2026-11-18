@@ -64,9 +64,11 @@ describe('Polkadex HFT route and encoding', () => {
     const f = setup(); f.api.rpc.chain.getHeader = async () => ({ number: codec(10000) });
     f.api.rpc.chain.getBlockHash = async () => codec('0x0000');
     expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'pending' });
+    expect(await f.chain.localSwap!(COMMITMENT, 10, '0x2e00', 'sender', 'PDEX', 'USDT')).toEqual({ state: 'pending' });
     f.api.rpc.chain.getBlockHash = async () => codec('0xblock'); f.api.rpc.chain.getBlock = async () => ({ block: { extrinsics: [] } });
     expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'expired' });
-    expect(await f.chain.localSwap!(COMMITMENT, 10, '0x2e00', 'sender', 'PDEX', 'USDT')).toEqual({ state: 'pending' });
+    // Review S2 M2: a staged swap absent from a complete, final sending window can never be included.
+    expect(await f.chain.localSwap!(COMMITMENT, 10, '0x2e00', 'sender', 'PDEX', 'USDT')).toEqual({ state: 'expired' });
     f.api.rpc.chain.getBlock = async () => ({ block: { extrinsics: [{ hash: codec(COMMITMENT), signer: 'sender', method: codec('0x4800') }] } });
     // Found long final with no readable result: unreadable at its position, never pending for ever (audit MON-12).
     expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'unreadable', block: 10 });
