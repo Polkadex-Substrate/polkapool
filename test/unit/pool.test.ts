@@ -8,7 +8,7 @@ import {
   expectedOut, linkedAmount, maxRemove, planAdd, planRemove, poolIsEmpty, poolPresign, poolResult, shareAfterBps, sharesForPercent,
   simulateAdd, simulateRemove, smallestAdd, smallestRemove, MINT_MIN_LIQUIDITY, type PoolState,
 } from '../../src/core/pool/plan.ts';
-import { maxBurnForReserveLeft } from '../../src/core/amm/liquidity.ts';
+import { addLiquidityAmounts, maxBurnForReserveLeft } from '../../src/core/amm/liquidity.ts';
 import { poolPrices, positionOf } from '../../src/core/pool/position.ts';
 import { addRoom, maxAdd, preflightAdd, preflightRemove, sharesText, type AddContext, type RemoveContext } from '../../src/core/pool/preflight.ts';
 import type { AssetKindJson } from '../../src/core/encoding/assetKind.ts';
@@ -427,5 +427,36 @@ describe('withdrawal pre-flight', () => {
     expect(preflightRemove(remCtx({ held: null })).maxShares).toBeNull();
     expect(preflightRemove(remCtx({ state: null })).maxShares).toBeNull();
     expect(preflightRemove(remCtx({ pool: 'none' })).maxShares).toBeNull();
+  });
+});
+
+describe('deposit maths overflows where the pallet does (audit MON-21)', () => {
+  // The pallet's mul_div works in u128 (HigherPrecisionBalance) and answers
+  // Overflow past 2^128 - 1; the local replay must refuse the same deposits.
+  const BIG: PoolState = { reservePdex: 10n ** 18n, reserveUsdt: 10n ** 12n, lpSupply: 10n ** 15n };
+  test('shares: amount x supply above u128 is Overflow, not a share count', () => {
+    // 1e24 x 1e15 = 1e39 > 2^128 (about 3.4e38); the other side's quote, 1e24 x 1e12, still fits.
+    expect(simulateAdd({ pdexDesired: 10n ** 24n, usdtDesired: 10n ** 18n, pdexMin: 0n, usdtMin: 0n }, BIG)).toEqual({ ok: false, error: 'Overflow' });
+    expect(addLiquidityAmounts(10n ** 24n, 10n ** 18n, BIG.reservePdex, BIG.reserveUsdt, BIG.lpSupply)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('the other side: amount x reserve above u128 is Overflow', () => {
+    expect(simulateAdd({ pdexDesired: 10n ** 27n, usdtDesired: 10n ** 30n, pdexMin: 0n, usdtMin: 0n }, BIG)).toEqual({ ok: false, error: 'Overflow' });
+    expect(simulateAdd({ pdexDesired: 10n ** 30n, usdtDesired: 10n ** 27n, pdexMin: 0n, usdtMin: 0n }, { ...BIG, reservePdex: 10n ** 12n, reserveUsdt: 10n ** 18n })).toEqual({ ok: false, error: 'Overflow' });
+    expect(addLiquidityAmounts(10n ** 27n, 10n ** 30n, BIG.reservePdex, BIG.reserveUsdt, BIG.lpSupply)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('shares on the second side alone above u128 is Overflow too (the pallet computes both)', () => {
+    // a1 x R2 fits, so the second side is the one desired; 1e29 x 1e10 = 1e39 overflows, 0 x 1e10 does not.
+    expect(addLiquidityAmounts(1n, 10n ** 29n, 1n, 10n ** 30n, 10n ** 10n)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('an empty pool: a1 x a2 above u128 is Overflow', () => {
+    expect(addLiquidityAmounts(10n ** 20n, 10n ** 19n, 0n, 0n, 0n)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('the plan and the pre-flight refuse it before the wallet, as too large', () => {
+    expect(planAdd(BIG, 'PDEX', 10n ** 24n, 50, ME, PAIR)).toEqual({ ok: false, error: 'overflow' });
+    expect(planAdd(BIG, 'PDEX', 10n ** 27n, 50, ME, PAIR)).toEqual({ ok: false, error: 'overflow' });
+    expect(firstAdd({ state: BIG, side: 'PDEX', amount: { ok: true, value: 10n ** 24n }, typedDecimals: 12 })).toMatchObject({ code: 'tooLarge', copyKey: 'pool.tooLarge' });
+  });
+  test('realistic deposits are unchanged', () => {
+    expect(simulateAdd({ pdexDesired: 100n * P, usdtDesired: 20_000_000n, pdexMin: 0n, usdtMin: 0n }, ST).ok).toBe(true);
   });
 });
