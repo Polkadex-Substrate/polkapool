@@ -183,7 +183,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       </ol>}
       <p className="note">{t('move.separate')}</p>
       {stage === 'move' && <>
-        <form noValidate onSubmit={(e) => { e.preventDefault(); void (reviewable ? c.review() : startOut()); }}>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); if (pending || s.busy || checking || !svc.approvalsAllowed) return; void (reviewable ? c.review() : startOut()); }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
           {!route && <>
             <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); c.clearError(); }}>
