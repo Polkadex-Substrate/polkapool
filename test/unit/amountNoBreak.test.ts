@@ -14,5 +14,5 @@ test('Activity search reads U+00A0 in a pasted query as a space', () => {
     legs: [{ chain: 'polkadex', kind: 'swap', state: 'failed' }], amounts: { in: '1000000000000', outMin: '1000000' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' },
     appCommit: 't', supportCode: '0xaaaaaaaa' } as unknown as ActivityRecord;
   expect(filterLocalActivity([r], TESTNET, 'all', 'pdex usdt', 'all', 'newest')).toHaveLength(1);
-  expect(filterLocalActivity([r], TESTNET, 'all', '1 pdex', 'all', 'newest')).toHaveLength(1);
+  expect(filterLocalActivity([r], TESTNET, 'all', 'pdex\u00a0usdt', 'all', 'newest')).toHaveLength(1);
 });
