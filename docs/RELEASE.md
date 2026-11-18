@@ -237,6 +237,22 @@ both in the release notes. The Status page of the app shows the same
 
 When done, close the terminal window (this drops the token from memory).
 
+## 5a. Fresh install before a release build
+
+The release build refuses a `node_modules` that differs from `package-lock.json`
+(`scripts/release/lib/node-modules-check.mjs`, run by `build.sh` and
+`repro-check.sh`, so by the deploy). After a branch switch, a dependabot
+checkout or any local edit, run this first:
+
+```
+npm ci --ignore-scripts
+```
+
+The check compares versions, tarball addresses and integrity strings and the
+installed `package.json` of each package. It cannot see an edit inside a
+package that keeps its version, so for the release itself always start from a
+fresh `npm ci --ignore-scripts`.
+
 ## 6. Check the live site
 
 The deploy runs this at the end; run it again any time, on your Mac, from the

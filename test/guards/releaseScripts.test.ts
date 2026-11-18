@@ -4,6 +4,7 @@
 // happen before anything is built or any network is touched.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -287,5 +288,41 @@ describe('a Vite env file never changes release bytes silently (audit REL-3)', (
   });
   test.each(['build.sh', 'repro-check.sh'] as const)('%s proceeds to the build when node_modules matches the lockfile (REL-9)', (script) => {
     expect(release(script, []).built).toBe(true);
+  });
+});
+
+describe('REL-5: status-rewrap.mjs and the legacy-key offer in status-sign.mjs', () => {
+  const legacy = (name: string) => {
+    const f = join(TMP, name);
+    writeFileSync(f, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'correct horse battery staple' }) as string, { mode: 0o600 });
+    return f;
+  };
+  test('status-rewrap needs --key and --out, refuses the repo, an existing output, a test key and a non-terminal', () => {
+    expect(node('status-rewrap.mjs', []).err).toMatch(/--key <file> and --out <file> are required/);
+    const old = legacy('legacy-1.pem');
+    expect(node('status-rewrap.mjs', ['--key', old, '--out', join(REPO, 'k.pem')]).err).toMatch(/inside a git repository/);
+    writeFileSync(join(TMP, 'exists.pem'), 'x');
+    expect(node('status-rewrap.mjs', ['--key', old, '--out', join(TMP, 'exists.pem')]).err).toMatch(/already exists/);
+    const test_ = node('status-rewrap.mjs', ['--key', join(TMP, 'a.pem'), '--out', join(TMP, 'new-a.pem')]);
+    expect(test_.code).toBe(1);
+    expect(test_.err).toMatch(/test key or an unencrypted key; there is nothing to re-wrap/);
+    const nonTty = node('status-rewrap.mjs', ['--key', old, '--out', join(TMP, 'new-1.pem')]);
+    expect(nonTty.code).toBe(1);
+    expect(nonTty.err).toMatch(/not an interactive terminal/);
+    expect(existsSync(join(TMP, 'new-1.pem'))).toBe(false);
+  });
+  test('status-sign warns about a legacy key file and offers status-rewrap (source wiring; the prompt itself needs a terminal)', () => {
+    const src = readFileSync(join(REPO, 'scripts/release/status-sign.mjs'), 'utf8');
+    expect(src).toContain('isLegacyEncryptedKey(pem)');
+    expect(src).toContain('legacyKeyNotice()');
+    expect(src).toContain("askConfirm('Type REWRAP");
+    const keygen = readFileSync(join(REPO, 'scripts/release/status-keygen.mjs'), 'utf8');
+    expect(keygen).toContain('MIN_PASSPHRASE_CHARS');
+  });
+  test('the key ceremony section of RELEASE.md states the 16 character floor and the re-wrap command', () => {
+    const d = readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
+    expect(d).toContain('at least 16 characters');
+    expect(d).toContain('status-rewrap.mjs');
+    expect(d).toMatch(/scrypt/);
   });
 });
