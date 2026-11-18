@@ -82,7 +82,7 @@ describe('submit end to end through the reducer', () => {
     expect(dropped.state).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
     expect(dropped.captured.unsubscribed).toBeUndefined();
   });
-  test('era expiry from the head subscription drops a transaction that never landed', async () => {
+  test('era expiry from the head subscription makes a transaction that never landed unknown, for the by-hash check (audit MON-14)', async () => {
     let headCb: ((n: number) => void) | null = null;
     const events: TxEvent[] = [];
     const h = submit(fakeTx([{ status: status('Ready'), events: [] }]), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
