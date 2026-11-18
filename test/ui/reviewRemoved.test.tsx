@@ -24,24 +24,24 @@ const warn = () => document.querySelector('p.note.note-warn');
 test('free 10, paying 9.4, fee 0.01, keep-minimum off: "0 PDEX", the row note and the removed warning, never 0.59', () => {
   const v = sheet({ free: 10n * P, paid: 94n * P / 10n, fee: P / 100n, keepAlive: false });
   const r = row(v);
-  expect(r.querySelector('dd')!.textContent).toContain('0 PDEX');
-  expect(r.querySelector('span.dd-note')!.textContent).toBe(t('swap.leftAfterRemoved', { amount: '0.59 PDEX' }));
-  expect(r.querySelector('dd')!.firstChild!.textContent).toBe('0 PDEX');
-  expect(warn()!.textContent).toBe(t('swap.review.removedWarn', { amount: '0.59 PDEX', walletMin: '1 PDEX' }));
-  expect(screen.queryByText(t('swap.keepMinWarn', { walletMin: '1 PDEX' }))).toBeNull(); expect(warn()!.getAttribute('role')).toBeNull();
+  expect(r.querySelector('dd')!.textContent).toContain('0\u00a0PDEX');
+  expect(r.querySelector('span.dd-note')!.textContent).toBe(t('swap.leftAfterRemoved', { amount: '0.59\u00a0PDEX' }));
+  expect(r.querySelector('dd')!.firstChild!.textContent).toBe('0\u00a0PDEX');
+  expect(warn()!.textContent).toBe(t('swap.review.removedWarn', { amount: '0.59\u00a0PDEX', walletMin: '1\u00a0PDEX' }));
+  expect(screen.queryByText(t('swap.keepMinWarn', { walletMin: '1\u00a0PDEX' }))).toBeNull(); expect(warn()!.getAttribute('role')).toBeNull();
 });
 test('keep-minimum off with the remainder at or above the minimum, or exactly zero: amount as today and the old warning, no row note', () => {
   for (const paid of [5n * P, 899n * P / 100n]) {
     const v = sheet({ free: 10n * P, paid, fee: P / 100n, keepAlive: false });
-    expect(row(v).querySelector('span.dd-note')).toBeNull(); expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1 PDEX' })); cleanup();
+    expect(row(v).querySelector('span.dd-note')).toBeNull(); expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1\u00a0PDEX' })); cleanup();
   }
   const zero = sheet({ free: 10n * P, paid: 10n * P - P / 100n, fee: P / 100n, keepAlive: false });
-  expect(row(zero).querySelector('dd')!.textContent).toContain('0 PDEX'); expect(row(zero).querySelector('span.dd-note')).toBeNull();
-  expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1 PDEX' }));
+  expect(row(zero).querySelector('dd')!.textContent).toContain('0\u00a0PDEX'); expect(row(zero).querySelector('span.dd-note')).toBeNull();
+  expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1\u00a0PDEX' }));
 });
 test('keep-minimum on: no warning, no note. Fee unknown: not known yet and the old warning', () => {
   const on = sheet({ free: 10n * P, paid: 5n * P, fee: P / 100n, keepAlive: true });
   expect(warn()).toBeNull(); expect(row(on).querySelector('span.dd-note')).toBeNull(); cleanup();
   const unknown = sheet({ free: 10n * P, paid: 94n * P / 10n, fee: null, keepAlive: false });
-  expect(row(unknown).querySelector('dd')!.textContent).toContain(t('value.unknown')); expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1 PDEX' }));
+  expect(row(unknown).querySelector('dd')!.textContent).toContain(t('value.unknown')); expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1\u00a0PDEX' }));
 });
