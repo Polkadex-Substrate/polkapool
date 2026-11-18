@@ -31,8 +31,9 @@ export function DeferredPage({ page, net, build }: PageProps & { page: PageName 
     </section>
   );
   return (
-    <section className="card page-card" role="status" aria-live="polite" aria-label={t('page.loading', { page: name })}>
-      <h1 className="card-title">{t('page.loading', { page: name })}</h1>
+    <section className="card page-card">
+      <h1 className="card-title">{name}</h1>
+      <p className="muted" role="status">{t('page.loading', { page: name })}</p>
     </section>
   );
 }

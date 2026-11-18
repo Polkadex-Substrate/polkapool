@@ -93,8 +93,8 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
         </div>
       </header>
       {connection === 'connected' && svc.capabilities?.signing.ok === false && (
-        <div className="strip strip-warn" role="alert" aria-label={t('runtime.approvals')}>
-          <span className="strip-text">{tKey(svc.capabilities.signing.reason, {}, 'runtime.approvalsUnavailable')} {t('runtime.readsAvailable')}</span>
+        <div className="strip strip-warn">
+          <span className="strip-text" role="alert" aria-label={t('runtime.approvals')}>{tKey(svc.capabilities.signing.reason, {}, 'runtime.approvalsUnavailable')} {t('runtime.readsAvailable')}</span>
           {(svc.capabilities.signing.reason === 'runtime.approvalsUnavailable' || svc.capabilities.signing.reason === 'runtime.updateDelayed') && <ReloadPageButton />}
         </div>
       )}

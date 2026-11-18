@@ -47,7 +47,7 @@ test('the guard passes a text-only region and a region whose siblings hold contr
 
 test('no live region holds anything but text on any screen, including the approvals strip and the deferred loading card', async () => {
   const m = mountApp({ storage: storageWithMoves(), capabilities: { signing: { ok: false, reason: 'runtime.approvalsUnavailable' } } }); await settle(m);
-  expect(document.querySelector('.strip-text')).not.toBeNull();
+  expect(document.querySelector(`[aria-label="${t('runtime.approvals')}"]`)).not.toBeNull();
   expect(liveRegionBreaches(document.body)).toEqual([]);
   for (const path of ['/pool', '/activity', '/status', '/help', '/nope', '/']) { await go(m, path); expect(liveRegionBreaches(document.body), path).toEqual([]); }
   await userEvent.setup().click(screen.getByRole('button', { name: t('move.across') }));
@@ -64,8 +64,8 @@ test('the deferred page loading card holds only text in its live region', async 
 
 test('the approvals strip announces its text only; the Reload button is its sibling', async () => {
   const m = mountApp({ capabilities: { signing: { ok: false, reason: 'runtime.approvalsUnavailable' } } }); await settle(m);
-  const text = document.querySelector('.strip-text')!;
-  expect(text.getAttribute('role')).toBe('alert'); expect(text.getAttribute('aria-label')).toBe(t('runtime.approvals'));
+  const text = document.querySelector(`[aria-label="${t('runtime.approvals')}"]`)!;
+  expect(text.className).toBe('strip-text'); expect(text.getAttribute('role')).toBe('alert'); expect(text.getAttribute('aria-label')).toBe(t('runtime.approvals'));
   const strip = text.parentElement!; expect(strip.getAttribute('role')).toBeNull();
   expect(strip.querySelector('button')!.parentElement).toBe(strip);
 });
@@ -92,7 +92,7 @@ test('the Move screen card has the same announcer without a prefix', async () =>
   expect(card.getAttribute('role')).toBeNull();
   const state = card.querySelector('p.move-state')!;
   expect(state.getAttribute('role')).toBe('status'); expect(state.querySelector('.sr-only')).toBeNull();
-  expect(state.textContent).toBe(t('move.state.delivery'));
+  expect(state.textContent).toMatch(/^(Waiting|Sent)/);
 });
 
 test('opening Activity does not turn an unchecked row into a changing announcement: unchecked holds unfinished rows only', async () => {

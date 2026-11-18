@@ -149,7 +149,7 @@ test('AddressLine alone: no clipboard in the browser is a refused copy, and a no
 test('the progress view of a move has a Copy button for the recipient and its source link follows the config', async () => {
   const { m, user, dialog } = await openReview(MAINNET_LIKE as never);
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') })); await act(async () => { await flush(); });
-  const progress = (await screen.findAllByRole('status')).find((n) => n.className === 'move-progress')!;
+  const progress = (await screen.findByRole('heading', { name: t('move.progressTitle') })).closest('.move-progress') as HTMLElement;
   expect(within(progress).getByRole('button', { name: t('move.copyAddress', { address: ALICE }) })).toBeTruthy();
   expect(m.services().move).not.toBeNull();
   const tx = within(progress).getByRole('link', { name: t('move.viewSource', { explorer: MAINNET_LIKE.bridge.explorerName }) });
