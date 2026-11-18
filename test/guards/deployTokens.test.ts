@@ -52,12 +52,13 @@ function wranglerConfig(test: string, main: string) {
   return text.replace('FILL_TESTNET_STATUS_KV_ID', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
 }
 
-interface Run { env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string }
+interface Run { tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string }
 let n = 0;
 function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   const dir = join(TMP, `d${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), log = join(dir, 'calls.log');
   for (const d of [bin, join(repo, 'scripts/release'), join(repo, 'scripts/guards')]) mkdirSync(d, { recursive: true });
   copyFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), join(repo, 'scripts/release/deploy-cloudflare.sh'));
+  copyFileSync(join(REPO, 'scripts/release/check-tag.sh'), join(repo, 'scripts/release/check-tag.sh'));
   writeFileSync(join(repo, 'wrangler.jsonc'), wranglerConfig(o.kvTest ?? KV_TEST, KV_MAIN));
   writeFileSync(join(repo, '.gitignore'), '.deploy/\ndist/\n');
   const net = target === 'testnet' ? 'polkadex-testnet' : 'polkadex';
@@ -76,7 +77,25 @@ echo "OK   repro-check: stub"; exit 0`));
   put(join(bin, 'npx'), recorder('npx', log, 'echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0'));
   const git = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'release');
-  if (target === 'mainnet') git('tag', 'v9.9.9');
+  if (target === 'mainnet') {
+    // The release tag the deploy gate (scripts/release/check-tag.sh, audit REL-8) wants:
+    // annotated, made by tag-release.sh (message names commit and network), SSH-signed, on a pushed commit.
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    const kind = o.tag ?? 'signed';
+    if (kind !== 'unpushed') git('update-ref', 'refs/remotes/origin/main', head);
+    if (kind === 'lightweight') git('tag', 'v9.9.9-mainnet');
+    else if (kind !== 'none') {
+      const msg = `polkapool v9.9.9-mainnet\n\ncommit:        ${head}\nnetwork:       polkadex\n`;
+      if (kind === 'unsigned') git('tag', '-a', 'v9.9.9-mainnet', '-m', msg);
+      else {
+        const key = join(dir, 'key');
+        spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'rel@example.invalid', '-f', key]);
+        writeFileSync(join(dir, 'allowed_signers'), `rel@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
+        git('config', 'gpg.format', 'ssh'); git('config', 'user.signingkey', `${key}.pub`); git('config', 'gpg.ssh.allowedSignersFile', join(dir, 'allowed_signers'));
+        git('tag', '-s', 'v9.9.9-mainnet', '-m', msg);
+      }
+    }
+  }
   const r = spawnSync('bash', [join(repo, 'scripts/release/deploy-cloudflare.sh'), target], { cwd: repo, encoding: 'utf8', input: o.input ?? 'DEPLOY\n', env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, repo };
@@ -145,6 +164,32 @@ describe('deploy: one token per network, given to wrangler only (audit REL-4)', 
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL deploy: not deployed/);
     expect(r.calls.some((l) => l.startsWith('npx|'))).toBe(false);
+  });
+});
+
+describe('deploy: the mainnet release tag gate (audit REL-8)', () => {
+  const env = { CLOUDFLARE_API_TOKEN_MAINNET: T_MAIN };
+  test('mainnet with a signed tag made by tag-release.sh on a pushed commit deploys; step 2 prints the gate result', () => {
+    const r = deploy('mainnet', { env });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   check-tag: v9\.9\.9-mainnet is a signed tag/);
+  });
+  test.each([
+    ['none', /FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/],
+    ['lightweight', /FAIL check-tag: v9\.9\.9-mainnet is a lightweight tag/],
+    ['unsigned', /FAIL check-tag: v9\.9\.9-mainnet is not signed/],
+    ['unpushed', /FAIL check-tag: .* is on no remote branch/],
+  ] as const)('mainnet with %s tag is refused by check-tag.sh before any build, test or upload', (tag, re) => {
+    const r = deploy('mainnet', { env, tag });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(re);
+    expect(r.out).toMatch(/FAIL deploy: .*release tag/);
+    expect(r.calls.filter((l) => /^(repro-check|npm|npx)\|/.test(l))).toEqual([]);
+  });
+  test('testnet needs no tag', () => {
+    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   check-tag: testnet deploy; no release tag required/);
   });
 });
 
