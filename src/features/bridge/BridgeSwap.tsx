@@ -44,12 +44,18 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   useFocusMoveAfterReview(!!s.review, s.record?.id ?? null);
   // A staged swap's reference was just saved: Check previous swap is the next thing to do (UI-11 item 4b).
   const checkSwap = useRef<HTMLButtonElement>(null);
-  const swapSaving = useRef<{ hash: string | null } | null>(null);
+  // The button is enabled only once the check that follows the save ends, which can be much later: by then
+  // the person may be using another control, and focus is never pulled from a control in use (5b).
+  const swapSaving = useRef<{ hash: string | null; from: Element | null } | null>(null);
   useEffect(() => {
-    if (swapSaving.current && s.checkpoint?.hash !== swapSaving.current.hash && focusFirst([checkSwap.current])) swapSaving.current = null;
+    const plan = swapSaving.current;
+    if (!plan || s.checkpoint?.hash === plan.hash) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && at !== plan.from && at.isConnected) swapSaving.current = null;
+    else if (focusFirst([checkSwap.current])) swapSaving.current = null;
   });
   const recoverSwap = async (hash: string): Promise<string | null> => {
-    swapSaving.current = { hash: s.checkpoint?.hash ?? null };
+    swapSaving.current = { hash: s.checkpoint?.hash ?? null, from: document.activeElement };
     const answer = await c.recoverSwapHash(hash);
     if (answer) swapSaving.current = null;
     return answer;
