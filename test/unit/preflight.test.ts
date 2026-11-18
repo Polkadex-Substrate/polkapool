@@ -54,6 +54,25 @@ describe('the happy path', () => {
   });
 });
 
+describe('sell everything on a wallet the network cannot remove (audit MON-15)', () => {
+  // Pool shares or reserves are consumers: the wallet cannot be reaped, so a sale
+  // that would leave less than the minimum fails on chain and costs the fee.
+  const ten = (consumers?: number) => ({ native: { free: 10n * P, reserved: 0n, frozen: 0n, ...(consumers === undefined ? {} : { consumers }) }, usdt: { balance: 0n, status: 'none' as const } });
+  const v = 94n * P / 10n;
+  const sell = (consumers?: number) => ctx({ keepAlive: false, balances: ten(consumers), amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
+  test('with consumers it is refused before the wallet, naming the most that can be sold and the minimum', () => {
+    expect(first(sell(1))).toMatchObject({ code: 'keepMin', copyKey: 'err.keepMin.main', secondKey: 'err.keepMin.second', vars: { max: { amount: 9n * P - FEE_BUF, asset: 'PDEX', round: 'down' }, min: { amount: P, asset: 'PDEX', round: 'up' } } });
+  });
+  test('Max on such a wallet keeps the minimum, so Max passes', () => {
+    expect(preflightSwap(sell(2)).max).toBe(9n * P - FEE_BUF);
+  });
+  test('no consumers, or not read: selling everything stays allowed', () => {
+    expect(first(sell(0))).toBeNull();
+    expect(first(sell())).toBeNull();
+    expect(preflightSwap(sell(0)).max).toBe(10n * P - FEE_BUF);
+  });
+});
+
 describe('order: what the amount cannot fix comes first', () => {
   test.each([
     [{ configOk: false }, 'config', 'block'],
