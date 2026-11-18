@@ -118,9 +118,25 @@ cd ~/Projects/Polkadex/polkapool
 node --experimental-strip-types scripts/release/status-keygen.mjs --network polkadex-testnet --out ~/polkapool-status-testnet.pem
 ```
 
-It asks for a passphrase twice (at least 12 characters) and prints one line,
+It asks for a passphrase twice (at least 16 characters) and prints one line,
 `0x` followed by 64 characters. Send that line, and only that line, to the
 release person. Back up the `.pem` file offline. Never send it.
+
+The key file is encrypted with scrypt (N 2^17, so each passphrase guess costs
+about 128 MB and a fraction of a second) and AES-256-GCM, in a small versioned
+envelope. Key files made before this change (PBKDF2, 2048 rounds) still work:
+`status-sign.mjs` opens them, prints a warning and offers to save a stronger
+copy. You can also make one at any time, with a new passphrase if you like; the
+public key does not change and nothing is overwritten:
+
+```
+node --experimental-strip-types scripts/release/status-rewrap.mjs \
+  --key ~/polkapool-status-testnet.pem --out ~/polkapool-status-testnet.v2.pem
+```
+
+Check the new file by signing a drill intent with it, then replace the old file
+and every backup of it. Do this before the mainnet ceremony; a mainnet key
+should never be written in the old format.
 
 On the release person's Mac: open `src/config/statusKeys.ts` and paste the
 three lines into the three empty `'polkadex-testnet'` slots. Then:

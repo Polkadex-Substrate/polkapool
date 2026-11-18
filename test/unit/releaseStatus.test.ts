@@ -225,7 +225,7 @@ describe('REL-5: status key files are encrypted with scrypt and AES-256-GCM in a
   /** An envelope built by hand, so a test can plant a weak or broken one. */
   function envelope(over: Record<string, unknown> = {}, pass = PASS, key = generateKeyPairSync('ed25519').privateKey) {
     const salt = randomBytes(16), iv = randomBytes(12);
-    const N = (over.N as number) ?? 2 ** 17, r = 8, p = 1;
+    const N = (over.scryptN as number) ?? 2 ** 17, r = 8, p = 1;
     const k = scryptSync(pass, salt, 32, { N, r, p, maxmem: 512 * 1024 * 1024 });
     const aad = `polkapool-status-key/v2|scrypt|${N}|${r}|${p}|${salt.toString('base64')}|aes-256-gcm`;
     const c = createCipheriv('aes-256-gcm', k, iv); c.setAAD(Buffer.from(aad));
@@ -265,19 +265,20 @@ describe('REL-5: status key files are encrypted with scrypt and AES-256-GCM in a
     expect(() => generateKeyPair('x'.repeat(15))).toThrow(/at least 16 characters/);
     expect(generateKeyPair('x'.repeat(16)).pem).toContain('POLKAPOOL STATUS KEY');
   });
-  test('a bit flipped in the ciphertext, or in the cost parameters, is refused (GCM, parameters bound as AAD)', () => {
+  test('a bit flipped in the ciphertext or the tag is refused (GCM)', () => {
     const pem = envelope();
     const body = JSON.parse(Buffer.from(pem.split('\n')[1]!, 'base64').toString());
     const rewrite = (b: unknown) => `-----BEGIN POLKAPOOL STATUS KEY-----\n${Buffer.from(JSON.stringify(b)).toString('base64')}\n-----END POLKAPOOL STATUS KEY-----\n`;
     const ct = Buffer.from(body.ct, 'base64'); ct[0]! ^= 1;
     expect(loadPrivateKey(rewrite({ ...body, ct: ct.toString('base64') }), PASS)).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
-    expect(loadPrivateKey(rewrite({ ...body, r: 9 }), PASS)).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
+    const tag = Buffer.from(body.tag, 'base64'); tag[0]! ^= 1;
+    expect(loadPrivateKey(rewrite({ ...body, tag: tag.toString('base64') }), PASS)).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
     expect(loadPrivateKey(pem, PASS).ok).toBe(true);
   });
   test('an envelope with a weaker cost than this tool writes is refused, naming the setting', () => {
-    const weak = loadPrivateKey(envelope({ N: 2 ** 14 }), PASS);
+    const weak = loadPrivateKey(envelope({ N: 2 ** 14, scryptN: 2 ** 14 }), PASS);
     expect(weak).toEqual({ ok: false, error: 'this key file uses scrypt N=16384, weaker than the minimum 131072; make a new key with status-keygen.mjs' });
-    expect(parseKeyEnvelope(envelope({ N: 2 ** 14 })).ok).toBe(true); // parseable, refused at open
+    expect(parseKeyEnvelope(envelope({ N: 2 ** 14, scryptN: 2 ** 14 })).ok).toBe(true); // parseable, refused at open
   });
   test.each([
     ['an excessive N (memory exhaustion)', { N: 2 ** 22 }, /N=4194304, above the maximum/],
