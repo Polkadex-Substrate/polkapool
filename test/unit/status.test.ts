@@ -6,7 +6,7 @@ import { Keyring } from '@polkadot/keyring';
 import { cryptoWaitReady } from '@polkadot/util-crypto';
 import { u8aToHex } from '@polkadot/util';
 import {
-  FEATURES, MAX_VALIDITY_SECONDS, STATUS_DOMAIN, mayStart, parseStatusBody, statusMessageBytes, verifyStatus,
+  FEATURES, MAX_VALIDITY_SECONDS, STATUS_DOMAIN, mayStart, minCommitMet, parseStatusBody, statusMessageBytes, verifyStatus,
   type StatusBody, type StatusFile, type SigVerifier,
 } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
@@ -139,5 +139,16 @@ describe('mayStart: fail closed for new operations (FR-K2)', () => {
     expect(mayStart('swap', { kind: 'unverified', reason: 'notYetRead' }, NOW)).toBe(false);
     expect(mayStart('swap', { kind: 'unverified', reason: 'noKeys' }, NOW)).toBe(false);
     expect(mayStart('swap', { kind: 'verified', body: body() }, NOW + 3600)).toBe(false);
+  });
+});
+
+// Review S5 M2: the one minCommit rule, shared by the app and status-publish.sh's test.
+describe('minCommitMet', () => {
+  test('the app commit must start with minCommit; none set means met', () => {
+    expect(minCommitMet('abcdef012345', undefined)).toBe(true);
+    expect(minCommitMet('abcdef012345', 'abcdef0')).toBe(true);
+    expect(minCommitMet('abcdef012345', 'abcdef012345')).toBe(true);
+    expect(minCommitMet('abcdef012345', 'abcdef0123456789abcdef0123456789abcdef01')).toBe(false);
+    expect(minCommitMet('abcdef012345', 'ef012345')).toBe(false);
   });
 });

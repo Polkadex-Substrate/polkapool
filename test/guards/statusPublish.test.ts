@@ -18,6 +18,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { minCommitMet } from '../../src/core/status/statusFile.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
@@ -33,6 +34,9 @@ function node(script: string, args: string[]) {
   return r.stdout;
 }
 
+// Review S5 M2: the minCommit shapes a publisher may paste, against a live build abcdef012345.
+const LIVE_12 = 'abcdef012345';
+const MIN_CASES: [string, string][] = [['minExact', LIVE_12], ['minShort', 'abcdef0'], ['minFull', `${LIVE_12}6789abcdef0123456789abcdef01`], ['minSuffix', 'ef012345'], ['minOther', '1234567']];
 const pubs: string[] = [];
 const files: Record<string, string> = {};
 beforeAll(() => {
@@ -45,6 +49,7 @@ beforeAll(() => {
     files[name] = join(TMP, `${name}.json`);
   };
   make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2); make('min7', 7, 100, 'abcdef012345');
+  for (const [name, min] of MIN_CASES) make(name, 7, 100, min);
 }, 120_000);
 
 // The error lines are what wrangler 4.153 prints for a failed KV read
@@ -422,6 +427,23 @@ describe('status-publish.sh: review S3 lows', () => {
     expect(match.code, match.out).toBe(0);
     const unread = publish(files.min7!, { kv: files.s6! });
     expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the live commit could not be read');
+  });
+  test('review S5 M2: publish passes a minCommit exactly when the app would run under it (the app\'s own rule), a full SHA and a suffix included', () => {
+    expect(MIN_CASES.find(([n]) => n === 'minFull')![1]).toHaveLength(40);
+    for (const [name, min] of MIN_CASES) {
+      const r = publish(files[name]!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
+      expect(r.out).toContain(`minCommit: ${min}`);
+      if (minCommitMet(LIVE_12, min)) expect(r.code, `${name}\n${r.out}`).toBe(0);
+      else {
+        expect(r.code, `${name}\n${r.out}`).toBe(1);
+        expect(r.out).toContain(`FAIL status-publish: the file sets minCommit ${min} but the site runs commit ${LIVE_12}; the app would show "update required" to everyone.`);
+      }
+    }
+    expect(MIN_CASES.filter(([, min]) => minCommitMet(LIVE_12, min)).map(([n]) => n)).toEqual(['minExact', 'minShort']);
+  });
+  test('review S5 M2: a file with no minCommit says so, so a skipped check is never silent', () => {
+    const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
+    expect(r.code, r.out).toBe(0); expect(r.out).toContain('minCommit: none');
   });
   test('L8: a commented-out STATUS binding above the real one is skipped, as wrangler (JSONC) skips it', () => {
     const other = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
