@@ -2,7 +2,7 @@
 // person would run them, with throwaway test keys made in a temp dir (never
 // committed). Also the refusals of build.sh and deploy-cloudflare.sh that
 // happen before anything is built or any network is touched.
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,13 +25,22 @@ function bash(script: string, args: string[], env: Record<string, string>) {
 }
 
 describe('status key ceremony and signing, end to end with test keys', () => {
+  // The three test keys and the intent every test signs are made before any test, so the
+  // tests share no order (they used to be made by the first two tests; vitest --sequence.shuffle).
   const pubs: string[] = [];
-  test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
+  const made: Array<{ code: number; out: string }> = [];
+  beforeAll(() => {
     for (const n of ['a', 'b', 'c']) {
       const r = node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${n}.pem`), '--test-key']);
+      made.push(r); pubs.push(r.out.trim());
+    }
+    const now = Math.floor(Date.now() / 1000);
+    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
+  });
+  test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
+    for (const r of made) {
       expect(r.code).toBe(0);
       expect(r.out).toMatch(/^0x[0-9a-f]{64}\n$/);
-      pubs.push(r.out.trim());
     }
     expect(statSync(join(TMP, 'a.pem')).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(TMP, 'a.pem'), 'utf8')).toMatch(/^POLKAPOOL_TEST_SIGNER/);
@@ -48,8 +57,6 @@ describe('status key ceremony and signing, end to end with test keys', () => {
 
   test('two holders sign one intent; combine and verify accept it; the configured (empty) keys give the fill-after-ceremony error', () => {
     const keys = pubs.join(',');
-    const now = Math.floor(Date.now() / 1000);
-    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
     for (const n of ['a', 'b']) {
       const r = node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, `${n}.pem`), '--keys', keys, '--yes', '--out', join(TMP, `sig-${n}.json`)]);
       expect(r.code, r.err).toBe(0);

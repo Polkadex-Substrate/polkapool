@@ -3,7 +3,7 @@
 // and a fake polkadot.js extension: connect, type, review (decoded call),
 // approve, the live tracker, the result from the event, and Activity.
 
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -15,6 +15,7 @@ import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
 import { P, TX_HASH, fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import { WALLET_KEYS } from '../../src/wallets/session.ts';
+import { pageLoaders } from '../../src/ui/pageLoaders.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE42 = encodeSs58(Uint8Array.from({ length: 32 }, () => 7), hash, 42);
@@ -23,6 +24,9 @@ const c = (v: unknown) => ({ toString: () => String(v) });
 const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+// Pool, Activity, Status and Help are fetched when first opened. Fetched here once, before any
+// test, so no test depends on an earlier one having opened the page first (vitest --sequence.shuffle).
+beforeAll(async () => { await Promise.all(Object.values(pageLoaders).map((load) => load())); });
 
 function mount(o: { extension?: boolean; path?: string; storage?: ReturnType<typeof memoryStorage>; now?: number; pathGateway?: boolean } = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {}); // the dev-only status bypass says so once
@@ -519,10 +523,10 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     }
     expect(header.getByRole('status').getAttribute('aria-live')).toBe('polite');
     await user.click(header.getByRole('link', { name: /View connection details/ }));
-    expect(screen.getByRole('heading', { name: COPY['nav.status'] })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: COPY['nav.status'] })).toBeTruthy();
     expect(header.getByRole('status').textContent).toBe('Connected');
     await user.click(header.getByRole('link', { name: COPY['nav.pool'] }));
-    expect(screen.getByRole('heading', { name: COPY['nav.pool'] })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: COPY['nav.pool'] })).toBeTruthy();
     expect(header.getByRole('status').textContent).toBe('Connected');
   });
 
