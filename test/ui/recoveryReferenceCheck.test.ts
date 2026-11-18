@@ -48,6 +48,24 @@ describe('a Polkadex sending reference is checked before it is saved', () => {
     expect(row(f)).toMatchObject({ hash: TX, state: 'source', entered: true }); expect(stored(f)).toMatchObject({ hash: TX, state: 'source', entered: true });
     expect(f.chain.source).toHaveBeenCalledWith(TX, 10, '0x4800', ALICE, false); f.c.stop();
   });
+  // Review S2 L7: a reference saved for a row that is not the active one while another check runs
+  // is read once that check ends, not left until a manual check or a reload.
+  test('a reference saved while another check runs is read when that check ends', async () => {
+    const storage = memoryStorage();
+    storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ id: 'active', state: 'source', commitment: null, hash: OTHER, created: 2000 }),
+      savedMove({ hash: null, commitment: null, state: 'unknown' })]));
+    let release!: (v: { state: 'pending' }) => void;
+    const f = moveSetup({ storage, sourceGate: (hash) => hash === OTHER ? new Promise((done) => { release = done; }) : Promise.resolve({ state: 'sent', commitment: COMMITMENT }) });
+    try {
+      f.chain.locate = vi.fn(async () => true);
+      expect(await f.c.recoverHash(TX, 'savedmove')).toBeNull(); await flush();
+      expect(f.chain.source).not.toHaveBeenCalledWith(TX, 10, '0x4800', ALICE, false);
+      release({ state: 'pending' }); for (let i = 0; i < 6; i++) await flush();
+      expect(f.chain.source).toHaveBeenCalledWith(TX, 10, '0x4800', ALICE, false);
+      expect(row(f)).toMatchObject({ hash: TX, state: 'delivery', commitment: COMMITMENT });
+      expect(f.c.getSnapshot().unchecked).not.toContain('savedmove');
+    } finally { f.c.stop(); }
+  });
   test('a malformed reference is refused before any lookup', async () => {
     const f = saved({ hash: null, commitment: null, state: 'unknown' }); f.chain.locate = vi.fn(async () => true);
     expect(await f.c.recoverHash('0x12', 'savedmove')).toBe('move.invalidReference');
