@@ -33,7 +33,7 @@ for (const kind of ['local', 'moves'] as const) {
     await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
     const warning = page.getByText(COPY[`activity.save.${kind}.blocked`], { exact: true });
     await expect(warning).toBeVisible();
-    await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
+    await expect(page.getByRole('status', { name: COPY['activity.importStatus'] })).toBeAttached();
     await expect(page.getByRole('button', { name: COPY[`activity.save.${kind}.retry`] })).toHaveCount(0);
     await page.evaluate((key) => sessionStorage.setItem(key, ''), FAILURE_KEY);
     const original = await page.evaluate((key) => localStorage.getItem(key), failedKey);

@@ -183,7 +183,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       </ol>}
       <p className="note">{t('move.separate')}</p>
       {stage === 'move' && <>
-        <form noValidate onSubmit={(e) => { e.preventDefault(); if (reviewable) void c.review(); }}>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); void (reviewable ? c.review() : startOut()); }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
           {!route && <>
             <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); c.clearError(); }}>
@@ -222,7 +222,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
-        {!pending && <button type={reviewable ? 'submit' : 'button'} className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed} onClick={reviewable ? undefined : () => void startOut()}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {!pending && <button type="submit" className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}
         {leftover !== null && <div className="move-leftover">

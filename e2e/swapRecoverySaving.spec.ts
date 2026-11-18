@@ -53,7 +53,7 @@ for (const destination of ['swap', 'activity'] as const) {
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBe(HASH);
     await page.reload(); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     if (destination === 'activity') {
-      await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
+      await expect(page.getByRole('status', { name: COPY['activity.importStatus'] })).toBeAttached();
       await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
     }
     await page.getByRole('button', { name: COPY['move.across'] }).click();

@@ -102,16 +102,16 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
   await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
 }
-test('UI-22 Move: Enter does nothing while the primary is "Start swap" (it does not open a review)', async () => {
+test('UI-22 Move: Enter does what "Continue to swap" does, the same function the click calls', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
-  const form = screen.getByRole('button', { name: t('move.startSwap') }).closest('form')!;
-  const before = m.services().move!.getSnapshot();
-  fireEvent.submit(form);
-  await act(async () => { await flush(); });
-  expect(screen.queryByRole('dialog')).toBeNull(); expect(m.services().move!.getSnapshot().review).toBe(before.review);
-  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+  const button = screen.getByRole('button', { name: t('move.startSwap') });
+  expect(button.getAttribute('type')).toBe('submit');
+  vi.spyOn(m.services().move!, 'checkRoute').mockRejectedValue('offline');
+  fireEvent.submit(button.closest('form')!);
+  expect(await screen.findByText(t('move.routeUnchecked'))).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap handles %s without a new signing request', async (mode) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
@@ -391,8 +391,10 @@ test('a staged swap cancelled in the wallet shows the swap form again after "Swa
   expect(move!.getSnapshot().checkpoint).toMatchObject({ hash: null });
   await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
   expect(move!.getSnapshot().checkpoint).toBeNull();
+  // UI-24: with the swap card (and its tracker) under the Move card there is still exactly one h1.
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: t('swap.again') }));
-  expect(document.getElementById('swap-pay')).not.toBeNull();
+  expect(document.getElementById('swap-pay')).not.toBeNull(); expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
   expect(m.f.sent).toHaveLength(1); expect(m.chain.send).not.toHaveBeenCalled();
 });
