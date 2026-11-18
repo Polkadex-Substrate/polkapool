@@ -8,7 +8,7 @@ import { useWalletMenu } from '../../ui/WalletMenu.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
 import { Listbox, focusListbox } from '../../ui/Listbox.tsx';
 import { toDecimalString } from '../../core/amounts/format.ts';
-import { percentText, symbolOf } from '../swap/format.ts';
+import { percentText, shortAddress, symbolOf } from '../swap/format.ts';
 import type { AssetKey } from '../../config/networks.ts';
 import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from '../../wallets/eip6963.ts';
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
@@ -239,7 +239,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {/* Audit UI-1: a swap with no reference holds nothing to check; it can be set aside, the reference form stays the other way out. */}
         {restoring && !s.checkpoint?.hash && <><p className="muted">{t('move.neverSentNote')}</p>
           <button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.discardUnsentSwap()}>{t('move.neverSent')}</button></>}
-        {restoring && !s.checkpoint?.hash && <RecoveryReferenceForm key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint?.account !== s.account} />}
+        {restoring && !s.checkpoint?.hash && <RecoveryReferenceForm key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint?.account !== s.account} {...(s.checkpoint?.account && s.checkpoint.account !== s.account ? { otherAccount: shortAddress(s.checkpoint.account) } : {})} />}
         {/* A typed-in swap reference can be changed until the swap result is known (audit UI-2). */}
         {restoring && s.checkpoint?.hash && s.checkpoint.entered && s.recovered === null && !s.checkpointFailed && <ChangeReference key={`${svc.net.id}:${s.checkpoint.account}:${s.checkpoint.id}:${s.checkpoint.hash}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint.account !== s.account} />}
         {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}

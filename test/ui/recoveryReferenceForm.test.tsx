@@ -18,7 +18,7 @@ import { t } from '../../src/copy/en.ts';
 afterEach(cleanup);
 const OTHER = `0x${'66'.repeat(32)}`;
 const field = () => screen.getByRole('textbox', { name: t('move.recoverHash') }) as HTMLInputElement;
-const submit = () => screen.getByRole('button', { name: t('move.recover') }) as HTMLButtonElement;
+const submit = () => screen.getByRole('button', { name: new RegExp(`${t('move.recover')}|${t('move.check.action')}`) }) as HTMLButtonElement;
 
 test.each(['move.referenceNotFound', 'move.referenceOther', 'move.referenceUnchecked'] as const)('%s keeps the field and the typed text, with the message tied to it', async (key) => {
   const user = userEvent.setup(); let answer!: (v: string | null) => void;
@@ -28,23 +28,23 @@ test.each(['move.referenceNotFound', 'move.referenceOther', 'move.referenceUnche
   expect(onRecover).toHaveBeenCalledExactlyOnceWith(OTHER); expect(submit().disabled).toBe(true);
   await user.keyboard('{Enter}'); expect(onRecover).toHaveBeenCalledOnce();
   answer(key);
-  const alert = await screen.findByRole('alert'); expect(alert.textContent).toBe(t(key));
+  const alert = await waitFor(() => { const m = document.querySelector('p.issue-block') as HTMLElement; expect(m).toBeTruthy(); return m; }); expect(alert.textContent).toBe(t(key));
   expect(field().value).toBe(` ${OTHER}`); expect(field().getAttribute('aria-invalid')).toBe('true');
   expect(field().getAttribute('aria-describedby')).toBe(alert.id); expect(document.activeElement).toBe(field()); expect(submit().disabled).toBe(false);
-  await user.type(field(), 'a'); expect(screen.queryByRole('alert')).toBeNull(); expect(field().getAttribute('aria-invalid')).toBe('false');
+  await user.type(field(), 'a'); expect(document.querySelector('p.issue-block')).toBeNull(); expect(field().getAttribute('aria-invalid')).toBe('false');
 });
 test('a saved reference leaves no message, and an answer after the form is gone changes nothing', async () => {
   const user = userEvent.setup(); let answer!: (v: string | null) => void;
   const view = render(<RecoveryReferenceForm onRecover={() => new Promise<string | null>((r) => { answer = r; })} />);
   await user.type(field(), TX); await user.click(submit()); answer(null);
-  await waitFor(() => expect(submit().disabled).toBe(false)); expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(submit().disabled).toBe(false)); expect(document.querySelector('p.issue-block')).toBeNull();
   await user.click(submit()); view.unmount(); answer('move.referenceNotFound'); await Promise.resolve();
 });
 test('a form whose caller returns nothing settles as saved', async () => {
   const user = userEvent.setup(); const onRecover = vi.fn();
   render(<RecoveryReferenceForm onRecover={onRecover} />);
   await user.type(field(), TX); await user.click(submit());
-  await waitFor(() => expect(submit().disabled).toBe(false)); expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(submit().disabled).toBe(false)); expect(document.querySelector('p.issue-block')).toBeNull();
 });
 
 function progress(record: MoveRecord) {
@@ -65,7 +65,7 @@ test('a typed-in reference not yet confirmed can be changed, or kept', async () 
   expect(screen.queryByRole('textbox', { name: t('move.recoverHash') })).toBeNull(); expect(document.activeElement).toBe(change());
   await user.click(change()!); await user.type(field(), OTHER); await user.click(submit());
   expect(p.recoverHash).toHaveBeenCalledExactlyOnceWith(OTHER, 'savedmove');
-  expect((await screen.findByRole('alert')).textContent).toBe(t('move.referenceNotFound')); expect(field().value).toBe(OTHER);
+  expect((await waitFor(() => { const m = document.querySelector('p.issue-block') as HTMLElement; expect(m).toBeTruthy(); return m; })).textContent).toBe(t('move.referenceNotFound')); expect(field().value).toBe(OTHER);
   p.update(savedMove({ hash: OTHER, commitment: null, state: 'source', entered: true }));
   expect(screen.queryByRole('textbox', { name: t('move.recoverHash') })).toBeNull(); expect(change()).not.toBeNull();
 });

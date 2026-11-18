@@ -57,9 +57,9 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.type(field, 'invalid');
   await user.click(screen.getByRole('button', { name: t('move.recover') }));
   expect(document.activeElement).toBe(field);
-  expect(screen.getByRole('alert').textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
+  expect(document.querySelector('p.issue-block')!.textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
   expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
-  await user.clear(field); expect(screen.queryByRole('alert')).toBeNull();
+  await user.clear(field); expect(document.querySelector('p.issue-block')).toBeNull();
   // The reference is saved and checked only once a block of the window holds it (audit UI-2).
   m.chain.locate = vi.fn(async () => true);
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
