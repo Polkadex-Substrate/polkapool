@@ -133,6 +133,14 @@ describe('keyed-url (REL-15)', () => {
     expect(r.out).toMatch(/FAIL keyed-url: src\/a\.ts:1: https:\/\/rpc\.example\.org\/abcdefghij.*looks like a key/);
     expect(run('keyed-url', tree({ 'src/a.ts': "export const u = 'https://rpc.example.org/public-ws/v1';\n" })).code).toBe(0);
   });
+  test('review S5 L3: a key segment followed by a query or a fragment is refused too, for both the 20 and the 32 character rule', () => {
+    for (const u of ['https://host.example/a1b2c3d4e5f6g7h8i9j0k1l2?x=1', 'https://host.example/a1b2c3d4e5f6g7h8i9j0k1l2#top', 'https://host.example/abcdefghijklmnopqrstuvwxyzabcdef?x=1', 'https://host.example/abcdefghijklmnopqrstuvwxyzabcdef#top']) {
+      const r = run('keyed-url', tree({ 'src/a.ts': `export const u = '${u}';\n` }));
+      expect(r.code, `${u}\n${r.out}`).toBe(1);
+      expect(r.out).toMatch(/FAIL keyed-url: src\/a\.ts:1: https:\/\/host\.example\/.*looks like a key/);
+    }
+    expect(run('keyed-url', tree({ 'src/a.ts': "export const u = 'https://host.example/public-ws?x=1#top';\n" })).code).toBe(0);
+  });
 });
 
 describe('actions-pinned bypasses (REL-12)', () => {
@@ -160,6 +168,13 @@ describe('actions-pinned bypasses (REL-12)', () => {
     expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:4: container image mcr.example/playwright:v1 is not pinned by digest (@sha256:)');
     expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:6: container image postgres:16 is not pinned by digest (@sha256:)');
     expect(guard(wf(`jobs:\n  e2e:\n    container:\n      image: mcr.example/p:v1@sha256:${'b'.repeat(64)}\n`)).code).toBe(0);
+  });
+  test('review S5 L3: the string form of container (no image key) is refused without a digest, passes with one', () => {
+    const r = guard(wf('jobs:\n  e2e:\n    container: node:22\n  other:\n    container: "node:22-slim"\n'));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:3: container image node:22 is not pinned by digest (@sha256:)');
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:5: container image node:22-slim is not pinned by digest (@sha256:)');
+    expect(guard(wf(`jobs:\n  e2e:\n    container: node:22@sha256:${'c'.repeat(64)}\n  f:\n    container: { image: "node:22@sha256:${'d'.repeat(64)}" }\n`)).code).toBe(0);
   });
 });
 
