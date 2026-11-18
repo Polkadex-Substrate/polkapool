@@ -171,6 +171,7 @@ export const COPY = Object.freeze({
   'move.check.offline': 'Shown as last saved in this browser. Checking and recovery need the Polkadex connection.',
   'move.invalidReference': 'Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).',
   'move.recoverHash': 'Reference from your sending wallet',
+  'move.recovery.otherAccount': 'This swap was started with Polkadex account {address}. Connect that account to continue it.',
   'move.recover': 'Track this transaction',
   'move.referenceNotFound': 'No transaction with this reference was found on the sending network. Copy the reference again from your sending wallet, or try again in a minute if you sent it just now.',
   'move.referenceOther': 'This reference belongs to a different transaction. Copy the reference of this one from your sending wallet.',
