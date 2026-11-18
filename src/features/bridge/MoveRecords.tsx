@@ -77,7 +77,10 @@ function MoveCheck({ c, id, hasReference, buttonRef, onChecked, onLost }: { c: M
 
 export function MoveProgress({ svc, c, record, inHistory = false, keptNote = false, onChecked }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean; keptNote?: boolean; onChecked?: (id: string) => void }) {
   const s = useSyncExternalStore(c ? c.subscribe : noSub, c ? c.getSnapshot : noSnapshot, c ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
-  const heading = useRef<HTMLHeadingElement>(null), again = useRef<HTMLButtonElement>(null), saving = useRef<{ hash: string | null } | null>(null), lostCheck = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const saving = useRef<{ hash: string | null } | null>(null);
+  const lostCheck = useRef(false);
   const checkLost = useCallback(() => { lostCheck.current = true; }, []);
   // A reference the person just saved: the next thing to do is Check again, else the card heading (UI-11 item 4a).
   useLayoutEffect(() => {

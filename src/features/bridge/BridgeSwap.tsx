@@ -43,7 +43,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const [checking, setChecking] = useState(false);
   useFocusMoveAfterReview(!!s.review, s.record?.id ?? null);
   // A staged swap's reference was just saved: Check previous swap is the next thing to do (UI-11 item 4b).
-  const checkSwap = useRef<HTMLButtonElement>(null), swapSaving = useRef<{ hash: string | null } | null>(null);
+  const checkSwap = useRef<HTMLButtonElement>(null);
+  const swapSaving = useRef<{ hash: string | null } | null>(null);
   useEffect(() => {
     if (swapSaving.current && s.checkpoint?.hash !== swapSaving.current.hash && focusFirst([checkSwap.current])) swapSaving.current = null;
   });

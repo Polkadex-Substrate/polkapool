@@ -44,7 +44,7 @@ export function useRescueFocus(ref: RefObject<HTMLElement>): void {
   useLayoutEffect(() => () => { const row = ref.current; if (row?.contains(document.activeElement)) planRescue(row); }, [ref]);
 }
 
-const lostFocus = (): boolean => document.activeElement === document.body || document.activeElement === null;
+const lostFocus = (): boolean => document.activeElement === document.body;
 
 /**
  * Swap and Pool: Confirm replaces the sheet and the form with the tracker, so focus fell to body. The tracker's

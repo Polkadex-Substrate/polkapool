@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // UI-11: after each action, focus is on the element the design names, never on body.
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { activityKey, type ActivityRecord } from '../../src/core/activity/activity.ts';
@@ -65,6 +65,16 @@ test('Escape in the confirmation acts as Keep record', async () => {
   const m = await openActivity([unsent('a', 3000)]); const user = userEvent.setup();
   const row = rows()[0]!; await user.click(dismissOf(row)); await user.keyboard('{Escape}');
   expect(document.activeElement).toBe(dismissOf(row)); expect(m.services().activity.getSnapshot()).toHaveLength(1);
+});
+
+test('only a plain Escape acts as Keep record: other keys and a composing Escape do nothing', async () => {
+  await openActivity([unsent('a', 3000)]); const user = userEvent.setup();
+  const row = rows()[0]!; await user.click(dismissOf(row));
+  const group = within(row).getByRole('group', { name: t('activity.dismissConfirm') });
+  fireEvent.keyDown(group, { key: 'a' }); fireEvent.keyDown(group, { key: 'Escape', isComposing: true });
+  expect(within(row).getByRole('group', { name: t('activity.dismissConfirm') })).toBeTruthy();
+  fireEvent.keyDown(group, { key: 'Escape' });
+  expect(within(row).queryByRole('group')).toBeNull();
 });
 
 test('Remove record deletes and focus lands on the next row, else the previous row, else the page heading', async () => {

@@ -92,3 +92,12 @@ test('before the connection is up, Connecting stays', async () => {
   await act(async () => { await flush(); });
   expect(document.querySelector('.conn-line')!.textContent).toBe(t('conn.connecting'));
 });
+
+test.each(['resolves', 'rejects'] as const)('leaving before the chunk %s changes nothing', async (outcome) => {
+  let settle!: (ok: boolean) => void;
+  const m = mountApp({ loadHash: () => new Promise((resolve, reject) => { settle = (ok) => (ok ? resolve(hash) : reject(new Error('chunk'))); }) });
+  await act(async () => { await flush(); });
+  cleanup();
+  await act(async () => { settle(outcome === 'resolves'); await flush(); });
+  expect(m.services().hash).toBeNull();
+});

@@ -323,7 +323,10 @@ function collectUnreadable(svc: AppServicesValue): UnreadableRow[] {
 
 function ActivityItem({ svc, r, keptNote, onChecked }: { svc: AppServicesValue; r: ActivityRecord; keptNote: boolean; onChecked(id: string): void }) {
   const [note, setNote] = useState<string | null>(null);
-  const row = useRef<HTMLLIElement>(null), dismiss = useRef<HTMLButtonElement>(null), keep = useRef<HTMLButtonElement>(null), back = useRef(false);
+  const row = useRef<HTMLLIElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
   const [confirming, setConfirming] = useState(false), confirmId = useId();
   useRescueFocus(row);
   // Dismiss asks first; Keep record is the default and takes focus, and returns it to Dismiss.
