@@ -1,0 +1,62 @@
+// docs/RELEASE.md after audit REL-4 and REL-7 (CEO decisions 2026-11-17):
+// one deploy token per network, a separate KV-only status publisher token,
+// the status file in KV published by status-publish.sh, the one-time KV
+// migration, and the rollback rule. Every command block stays zsh-safe.
+import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const doc = readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
+const section = (start: string, end: string) => {
+  const a = doc.indexOf(start), b = doc.indexOf(end, a + 1);
+  expect(a, start).toBeGreaterThanOrEqual(0); expect(b, end).toBeGreaterThan(a);
+  return doc.slice(a, b);
+};
+
+describe('docs/RELEASE.md: tokens (audit REL-4)', () => {
+  test('section 1 makes three kinds of token per network with the minimum permissions, each Worker by name', () => {
+    const s = section('## 1. Cloudflare API tokens', '## 1b.');
+    for (const needle of ['CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET',
+      'polkapool-testnet', 'polkapool-mainnet', 'Workers Scripts, Edit', 'Workers Routes, Edit', 'Workers KV Storage, Edit']) expect(s, needle).toContain(needle);
+  });
+  test('the token is never exported into the shell: no export line, no direnv recipe that loads it', () => {
+    expect(doc).not.toMatch(/export CLOUDFLARE_API_TOKEN/);
+    expect(doc).not.toMatch(/read -rs CLOUDFLARE_API_TOKEN\b/);
+    expect(doc).not.toMatch(/^export CLOUDFLARE_[A-Z_]*TOKEN/m);
+  });
+  test('the deploy and publish lines pass the token on the command line of that one script', () => {
+    expect(doc).toContain('CLOUDFLARE_API_TOKEN_TESTNET="$T" bash scripts/release/deploy-cloudflare.sh testnet');
+    expect(doc).toContain('CLOUDFLARE_STATUS_TOKEN_TESTNET="$T" bash scripts/release/status-publish.sh testnet ~/polkapool-status.json');
+  });
+});
+
+describe('docs/RELEASE.md: the status file in KV (audit REL-7)', () => {
+  test('section 1b is the one-time migration: two namespaces, their ids in wrangler.jsonc, the first publish before the first KV deploy', () => {
+    const s = section('## 1b.', '## 2.');
+    for (const needle of ['polkapool-status-testnet', 'polkapool-status-mainnet', 'wrangler.jsonc', 'FILL_TESTNET_STATUS_KV_ID', 'FIRST_PUBLISH=1', 'status-publish.sh', 'deploy-cloudflare.sh']) expect(s, needle).toContain(needle);
+    expect(s.indexOf('FIRST_PUBLISH=1')).toBeLessThan(s.lastIndexOf('deploy-cloudflare.sh'));
+  });
+  test('no deploy carries a status file any more', () => {
+    expect(doc).not.toMatch(/STATUS_FILE=|NO_STATUS=1/);
+  });
+  test('section 7 switches with status-publish.sh only, and says the code is not touched', () => {
+    const s = section('## 7.', '## 8.');
+    expect(s).toContain('status-publish.sh');
+    expect(s).toMatch(/no build|never deploys/);
+  });
+  test('section 8: a rollback never changes the status, and never goes back to a version from before the KV change', () => {
+    const s = section('## 8.', '## 9.');
+    expect(s).toMatch(/does not change the status/);
+    expect(s).toMatch(/before the status moved to KV/);
+  });
+});
+
+describe('docs/RELEASE.md: command blocks are safe to paste into zsh', () => {
+  test('no line in a fenced block is a # comment', () => {
+    const blocks = doc.split('```').filter((_, i) => i % 2 === 1);
+    expect(blocks.length).toBeGreaterThan(10);
+    for (const b of blocks) for (const l of b.split('\n')) expect(l, l).not.toMatch(/^\s*#/);
+  });
+});
