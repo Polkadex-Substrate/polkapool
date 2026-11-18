@@ -1,18 +1,27 @@
-// Cloudflare Workers static assets. The app is files only; the one piece of
-// Worker code, worker/index.ts, runs only when no file matches a request and
-// answers it with a 404 that nothing may cache (docs/DECISIONS.md 128).
+// Cloudflare Workers static assets. The app is files only. The one piece of
+// Worker code, worker/index.ts, runs for two things: a request that matches no
+// file (a 404 that nothing may cache, docs/DECISIONS.md 128) and, first,
+// /status.json, which it reads from the STATUS KV namespace of the
+// environment (audit REL-7): the status switch is not part of a release, so a
+// code deploy or rollback never changes it and publishing it
+// (scripts/release/status-publish.sh) never deploys code.
 // Deploy ONLY through scripts/release/deploy-cloudflare.sh (docs/RELEASE.md):
-// it builds, checks, assembles .deploy/site (dist plus the signed
-// status.json) and then runs `wrangler deploy --env <testnet|mainnet>`.
-// The API token comes from CLOUDFLARE_API_TOKEN in the environment and is
+// it builds, checks, assembles .deploy/site (dist only; it refuses a
+// status.json there) and then runs `wrangler deploy --env <testnet|mainnet>`
+// with the token of that network (CLOUDFLARE_API_TOKEN_TESTNET or
+// CLOUDFLARE_API_TOKEN_MAINNET), passed to the wrangler process only and
 // never written to disk. There is no top-level deploy target on purpose:
 // `wrangler deploy` without --env has no route and the script refuses it.
+// The KV namespace ids are not secrets. Each is created once (docs/RELEASE.md
+// section 1b) and written here; the deploy and the publish script refuse an
+// id that is not 32 hex characters.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "polkapool",
   "compatibility_date": "2026-10-01",
-  // Runs only on a miss: there is no run_worker_first and no assets binding,
-  // so every real file is served by the asset layer with dist/_headers.
+  // Runs on a miss, and first for /status.json only (assets.run_worker_first);
+  // there is no assets binding, so every real file is served by the asset
+  // layer with dist/_headers.
   "main": "./worker/index.ts",
   // Without this flag a browser navigation to a missing file would be
   // answered by the asset layer (under the /assets/* immutable rule) instead
@@ -26,20 +35,27 @@
     // requests "/". "none" makes a missing file a real 404 (from the Worker
     // above), never index.html and never under the immutable header.
     "not_found_handling": "none",
-    "html_handling": "auto-trailing-slash"
+    "html_handling": "auto-trailing-slash",
+    // The Worker answers /status.json from KV even if a release holds a file
+    // of that name. A Worker version from before the KV change has no such
+    // rule and serves the status.json it was uploaded with: never roll back
+    // to one of those (docs/RELEASE.md section 8).
+    "run_worker_first": ["/status.json"]
   },
   "env": {
     "testnet": {
       "name": "polkapool-testnet",
       "workers_dev": false,
       "preview_urls": false,
-      "routes": [{ "pattern": "swap-testnet.polkadex.ee", "custom_domain": true }]
+      "routes": [{ "pattern": "swap-testnet.polkadex.ee", "custom_domain": true }],
+      "kv_namespaces": [{ "binding": "STATUS", "id": "FILL_TESTNET_STATUS_KV_ID" }]
     },
     "mainnet": {
       "name": "polkapool-mainnet",
       "workers_dev": false,
       "preview_urls": false,
-      "routes": [{ "pattern": "swap.polkadex.ee", "custom_domain": true }]
+      "routes": [{ "pattern": "swap.polkadex.ee", "custom_domain": true }],
+      "kv_namespaces": [{ "binding": "STATUS", "id": "FILL_MAINNET_STATUS_KV_ID" }]
     }
   }
 }

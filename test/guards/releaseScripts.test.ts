@@ -19,7 +19,8 @@ function node(script: string, args: string[]) {
 }
 function bash(script: string, args: string[], env: Record<string, string>) {
   const clean = { ...process.env };
-  delete clean.CLOUDFLARE_API_TOKEN; delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
+  for (const k of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET']) delete clean[k];
+  delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
   const r = spawnSync('bash', [join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO, env: { ...clean, ...env } });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
@@ -106,23 +107,23 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(main.out).toMatch(/mainnet value genesisHash is null/);
     expect(main.out).toMatch(/FAIL build: the polkadex configuration is not releasable/);
   });
-  test('deploy needs an environment name, the token, the account and a status decision; no token is ever printed', () => {
+  test('deploy needs an environment name, the token of that network and the account; no token is ever printed (the token rules: deployTokens.test.ts)', () => {
     expect(bash('deploy-cloudflare.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/deploy-cloudflare.sh testnet\|mainnet/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN is not set/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 'fake-token-value-123' }).out).toMatch(/CLOUDFLARE_ACCOUNT_ID is not set/);
-    const noStatus = bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_API_TOKEN: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc', NO_STATUS: '1' });
-    expect(noStatus.out).toMatch(/set STATUS_FILE=/);
-    expect(noStatus.out).not.toMatch(/fake-token-value-123/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'acc', STATUS_FILE: join(TMP, 'nope.json') }).out).toMatch(/does not exist/);
+    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_TESTNET is not set/);
+    expect(bash('deploy-cloudflare.sh', ['mainnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_MAINNET is not set/);
+    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123' }).out).toMatch(/CLOUDFLARE_ACCOUNT_ID is not set/);
+    const placeholder = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(placeholder.out).toMatch(/has no STATUS KV namespace id/);
+    expect(placeholder.out).not.toMatch(/fake-token-value-123/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
   });
   test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const c = JSON.parse(text);
-    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash' });
-    // The not-found Worker runs only on a miss: no run_worker_first, no assets
-    // binding, and every miss reaches it (navigations too), so no 404 is ever
-    // served by the asset layer under the /assets/* immutable rule.
+    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash', run_worker_first: ['/status.json'] });
+    // The not-found Worker runs on a miss and first for /status.json only (read
+    // from KV, audit REL-7); no assets binding, and every miss reaches it
+    // (navigations too), so no 404 is ever served under the /assets/* rule.
     expect(c.main).toBe('./worker/index.ts');
     expect(existsSync(join(REPO, c.main))).toBe(true);
     expect(c.compatibility_flags).toEqual(['assets_navigation_has_no_effect']);

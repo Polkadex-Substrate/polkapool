@@ -13,7 +13,10 @@
 // (nothing is set under /*).
 //
 // status.json is readable cross-origin (no credentials) so a copy of the app
-// at a backup address (IPFS) can still read the one live switch.
+// at a backup address (IPFS) can still read the one live switch. Since audit
+// REL-7 it is not a file of the release: worker/index.ts answers it from KV
+// with the same Cache-Control and CORS values (a Worker response does not get
+// these rules). The rule stays as a floor for any copy served as files.
 
 import { buildCsp } from '../../../src/config/csp.ts';
 import type { PolkadexNetworkConfig } from '../../../src/config/networks.ts';

@@ -77,7 +77,7 @@ const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n
 const MANIFEST = `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(SITE).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string }
+interface Setup { site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -97,13 +97,14 @@ function run(setup: Setup = {}) {
   }
   // The served copy of every release file (Cloudflare consumes _headers and does not serve it).
   for (const [p, body] of Object.entries({ ...SITE, ...setup.site })) if (p !== '_headers' && p !== 'index.html' && p !== 'version.json') writeFileSync(join(fake, 'site', p), body);
-  if (setup.deployedStatus !== undefined) { mkdirSync(join(repo, '.deploy/site'), { recursive: true }); writeFileSync(join(repo, '.deploy/site/status.json'), setup.deployedStatus); }
+  if (setup.deployedStatus !== undefined) { mkdirSync(join(repo, '.deploy/history'), { recursive: true }); writeFileSync(join(repo, '.deploy/history/testnet-status.json'), setup.deployedStatus); }
+  if (setup.oldSiteStatus) { mkdirSync(join(repo, '.deploy/site'), { recursive: true }); writeFileSync(join(repo, '.deploy/site/status.json'), setup.oldSiteStatus); }
   if (setup.liveVersion !== undefined) writeFileSync(join(fake, 'site/version.json'), setup.liveVersion);
   if (setup.noEntry) writeFileSync(join(repo, 'dist/index.html'), '<!doctype html>'), writeFileSync(join(fake, 'site/index.html'), '<!doctype html>');
   writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
   writeFileSync(join(fake, 'h-asset'), 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n');
   writeFileSync(join(fake, 'h-miss'), setup.missHeaders ?? 'HTTP/2 404\r\ncache-control: no-store, max-age=0\r\ncontent-type: text/plain; charset=utf-8\r\n');
-  writeFileSync(join(fake, 'h-status'), 'HTTP/2 200\r\naccess-control-allow-origin: *\r\n');
+  writeFileSync(join(fake, 'h-status'), setup.statusHeaders ?? 'HTTP/2 200\r\naccess-control-allow-origin: *\r\ncache-control: no-store, max-age=0\r\ncontent-type: application/json\r\n');
   if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? '{"body":"{}","sigs":[]}');
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
@@ -301,26 +302,46 @@ describe('verify-live.sh: every served release file is compared (audit REL-2)', 
   });
 });
 
-describe('verify-live.sh: a deployed status file must be served (audit REL-2)', () => {
+describe('verify-live.sh: the status file comes from KV through the site (audit REL-2, REL-7)', () => {
+  // The Worker serves /status.json from the STATUS KV namespace. The file this
+  // Mac last published (status-publish.sh keeps it in .deploy/history) is what
+  // the site must serve; a deploy no longer uploads one (.deploy/site is ignored).
   const STATUS = '{"body":"{}","sigs":[]}';
-  test('deployed (.deploy/site/status.json) but not served: FAIL, never an info line', () => {
+  test('published from this Mac (.deploy/history/testnet-status.json) but not served: FAIL, never an info line', () => {
     const r = run({ resolvers: DIG_OK, deployedStatus: STATUS, noStatus: true });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL verify-live: status\.json was deployed \(\.deploy\/site\/status\.json\) but is not served/);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json was published from this Mac \(\.deploy\/history\/testnet-status\.json\) but is not served/);
     expect(r.out).not.toMatch(/no signed status\.json is served/);
   });
-  test('deployed but served without signatures: FAIL', () => {
+  test('published but served without signatures: FAIL', () => {
     const r = run({ resolvers: DIG_OK, deployedStatus: STATUS, statusBody: '<!doctype html>' });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL verify-live: status\.json was deployed \(\.deploy\/site\/status\.json\) but is not served/);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json was published from this Mac .* but is not served/);
   });
-  test('deployed and served identical: OK', () => {
+  test('published and served identical: OK, and it says the file comes from KV', () => {
     const r = run({ resolvers: DIG_OK, deployedStatus: STATUS });
-    expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served/);
+    expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served from KV, identical to the file this Mac last published/);
   });
-  test('a NO_STATUS deploy (nothing in .deploy/site) keeps the info line and passes', () => {
+  test('served but different from what this Mac published: FAIL that says someone may have published since', () => {
+    const r = run({ resolvers: DIG_OK, deployedStatus: '{"body":"{\\"seq\\":1}","sigs":[]}' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json served differs from \.deploy\/history\/testnet-status\.json/);
+  });
+  test('an old .deploy/site/status.json (from a deploy before KV) is not what the check compares with', () => {
+    const r = run({ resolvers: DIG_OK, oldSiteStatus: '{"old":1,"sigs":[]}' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: status\.json served from KV/);
+  });
+  test('served without no-store, without CORS or not as JSON: each is a FAIL (the Worker sets all three)', () => {
+    const r = run({ resolvers: DIG_OK, statusHeaders: 'HTTP/2 200\r\ncache-control: public, max-age=3600\r\ncontent-type: text/html\r\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json is not served with Cache-Control no-store/);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json is not readable cross-origin/);
+    expect(r.out).toMatch(/FAIL verify-live: status\.json is not served as application\/json/);
+  });
+  test('nothing published from this Mac and nothing served: the info line (before the first publish), and it passes', () => {
     const r = run({ resolvers: DIG_OK, noStatus: true });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/no signed status\.json is served; new swaps stay off until one is deployed/);
+    expect(r.out).toMatch(/no signed status\.json is served; new swaps stay off until one is published to KV \(status-publish\.sh\)/);
   });
 });
