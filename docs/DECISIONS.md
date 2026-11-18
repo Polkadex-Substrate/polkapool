@@ -2560,3 +2560,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     Re-executing the script with the variable removed was not chosen: the
     token would still sit in the first process's start block until the
     exec, and the env line needed to pass it on would show it in ps.
+
+225. **One publisher at a time; the publish script reads KV three more
+    times and an unserved publish fails.**
+    Decision: status-publish.sh reads KV again right after PUBLISH and
+    stops, writing nothing, if the value differs from the one the floor was
+    checked against (or appeared in an empty namespace); after the write it
+    reads back as before; after the site check it reads KV once more and
+    fails if KV no longer holds the file it wrote. A site that does not
+    serve the file after seven tries is a FAIL, except with FIRST_PUBLISH=1
+    (the code live then is from before the KV Worker), which stays a WARN.
+    RELEASE.md section 7 says one person publishes at a time.
+
+    Why: review S3 M4. KV has no compare-and-set, and the prompt could wait
+    for any time between the floor read and the write, so two holders could
+    both succeed and leave the lower sequence in KV. The extra reads cannot
+    close the race but make the loser's run end in a FAIL that names it.
+    An unserved halt reported as WARN with exit 0 could be read as done.

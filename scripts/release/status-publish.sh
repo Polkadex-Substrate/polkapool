@@ -29,7 +29,8 @@
 # least 24 h left; its sequence is above the one in KV (read with the token;
 # an unreadable value stops it, never skips the floor) and above the one the
 # site serves (or this Mac last published); you type PUBLISH. Then it writes
-# the value, reads it back, and checks what the site serves.
+# the value, reads it back, checks what the site serves, and reads KV once
+# more (a second publisher at the same time makes one run FAIL; review S3 M4).
 set -o pipefail
 cd "$(dirname "$0")/../.." || exit 1
 ENV_NAME="${1:-}"
@@ -132,6 +133,19 @@ echo "Code:         not touched (no build, no deploy)"
 printf 'Type PUBLISH to continue: '
 read -r answer
 [ "$answer" = "PUBLISH" ] || die "not published"
+# KV has no compare-and-set, and the prompt can wait for any length of time.
+# Read KV again now: if it changed since step 3, another publish happened in
+# between, and the floor checked there no longer holds (review S3 M4).
+RECHECK="$WORK/$ENV_NAME-kv-recheck.json"
+CHANGED="the value in KV changed after it was read (another publish?). Nothing was written. Only one person publishes at a time (docs/RELEASE.md section 7): find out who published and what, then run again; the floor is then checked against the new value"
+check=0
+kv_get "$RECHECK" "$WORK/kv-get.log" || check=$?
+if [ "$check" -ne 0 ]; then
+  grep -Eq " - 404: " "$WORK/kv-get.log" || { tail -5 "$WORK/kv-get.log"; die "could not read KV again after PUBLISH (wrangler's message above); nothing was written. Run again."; }
+  [ ! -f "$CURRENT" ] || die "$CHANGED"
+else
+  [ -f "$CURRENT" ] && cmp -s "$RECHECK" "$CURRENT" || die "$CHANGED"
+fi
 
 step "5/5 write, read back, check the site"
 kv_guard
@@ -143,22 +157,35 @@ if [ "$check" -ne 0 ]; then
 fi
 check=0
 kv_get "$READBACK" "$WORK/kv-get.log" || check=$?
-unset PUBLISH_TOKEN
-[ "$check" -eq 0 ] && cmp -s "$READBACK" "$FILE" || die "the KV value read back is not the file just written; run again, and if it repeats, stop and check the namespace in the dashboard"
+[ "$check" -eq 0 ] && cmp -s "$READBACK" "$FILE" || die "the KV value read back is not the file just written: another publisher may have written at the same moment, or the write did not land. Stop, ask the other holders, check the namespace in the dashboard, and only then run again"
 echo "OK   status-publish: KV now holds this file (sequence $NEW_SEQ)"
 cp "$FILE" ".deploy/history/$ENV_NAME-status.json"
 printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NEW_SEQ" "$($SHA "$FILE" | cut -d' ' -f1)" >> ".deploy/history/$ENV_NAME-status.log"
 # KV is read at the edge with up to about 60 s of caching, so the site can
-# lag the write. A deployment from before the KV Worker still serves the file
-# it was uploaded with: then this check says so and the next deploy fixes it.
+# lag the write: the check retries for about a minute. A deployment from
+# before the KV Worker still serves the file it was uploaded with; that is
+# expected only for the first publish (FIRST_PUBLISH=1, section 1b).
 tries=0
+SERVED=""
 while :; do
-  curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$WORK/$ENV_NAME-site.json" "https://$HOST/status.json" 2>/dev/null && cmp -s "$WORK/$ENV_NAME-site.json" "$FILE" && { echo "OK   status-publish: https://$HOST/status.json serves it"; break; }
+  curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$WORK/$ENV_NAME-site.json" "https://$HOST/status.json" 2>/dev/null && cmp -s "$WORK/$ENV_NAME-site.json" "$FILE" && { echo "OK   status-publish: https://$HOST/status.json serves it"; SERVED=1; break; }
   tries=$((tries + 1))
-  if [ "$tries" -ge 7 ]; then
-    echo "WARN status-publish: https://$HOST/status.json does not serve this file yet. KV can take about a minute; check again with bash scripts/release/verify-live.sh $ENV_NAME. If the live code is from before the KV Worker, it still serves its uploaded file until the next deploy (docs/RELEASE.md section 1b)."
-    break
-  fi
+  [ "$tries" -ge 7 ] && break
   sleep "${STATUS_PUBLISH_RETRY_SLEEP:-10}"
 done
+# A last KV read, a minute after the write: a publisher that wrote after this
+# run's read back (two at once) is caught here, so both cannot end with OK.
+FINAL="$WORK/$ENV_NAME-kv-final.json"
+check=0
+kv_get "$FINAL" "$WORK/kv-get.log" || check=$?
+unset PUBLISH_TOKEN
+[ "$check" -eq 0 ] && cmp -s "$FINAL" "$FILE" || die "KV no longer holds the file this run wrote: someone published after it (another holder?), or the read failed. Only one person publishes at a time (docs/RELEASE.md section 7). Find out what KV holds now (bash scripts/release/verify-live.sh $ENV_NAME) before anything else"
+echo "OK   status-publish: KV still holds this file after the site check"
+if [ -z "$SERVED" ]; then
+  if [ "${FIRST_PUBLISH:-}" = "1" ]; then
+    echo "WARN status-publish: https://$HOST/status.json does not serve this file yet (FIRST_PUBLISH=1: the code live now is from before the KV Worker and serves the file it was uploaded with until the KV deploy, docs/RELEASE.md section 1b)."
+  else
+    die "https://$HOST/status.json does not serve this file after 7 tries (about a minute), although KV holds it. Run bash scripts/release/verify-live.sh $ENV_NAME in a minute; if it still differs, the live code may be from before the KV Worker (deploy, docs/RELEASE.md section 1b), or something else answers that address. Do not treat the switch as changed until it is served"
+  fi
+fi
 echo "Open the Status page of the app to see the new switch."

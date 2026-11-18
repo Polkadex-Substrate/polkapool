@@ -552,12 +552,26 @@ configured keys, network, at least 24 h left), reads the value in KV and
 refuses a sequence that is not higher than it (an unreadable value stops it;
 it is never skipped), also refuses one not higher than the file the site
 serves (or, if that cannot be read, the one this Mac last published), shows
-a summary and waits for `PUBLISH`. Then it writes only that KV value with
-`wrangler kv key put`, reads it back, and checks the site. KV can take about
-a minute to reach every Cloudflare location; if the last line is a `WARN`,
-run `bash scripts/release/verify-live.sh testnet` a minute later. The same
-file twice is not an error: it says KV already holds it and writes nothing.
-It never deploys, lists or rolls back code.
+a summary and waits for `PUBLISH`. Then it reads KV again (if the value
+changed since the first read, it stops and writes nothing), writes only that
+KV value with `wrangler kv key put`, reads it back, checks the site for about
+a minute (KV is cached at the edge for up to about 60 s), and reads KV once
+more. If the site still does not serve the file, the run ends with a `FAIL`
+(only the first publish to an empty namespace, section 1b, ends with a
+`WARN`): run `bash scripts/release/verify-live.sh testnet` a minute later and
+do not treat the switch as changed until it passes. The same file twice is
+not an error: it says KV already holds it and writes nothing. It never
+deploys, lists or rolls back code.
+
+One person publishes at a time. KV has no compare-and-set, so two holders
+publishing at the same moment can put an older sequence back: browsers that
+already saw the newer file then turn new operations off, and new visitors see
+the older one. Agree in the holders' channel who publishes before you start.
+The script narrows the window (it reads KV after `PUBLISH`, after the write
+and after the site check, and any change is a `FAIL` that names it), but it
+cannot close it. If a run fails that way, compare what KV holds now with what
+each of you meant to publish, and publish the right one with the next
+sequence.
 
 To switch new swaps off (maintenance or an incident): section 4 with
 `"swapsOpen": false` (and/or the others false), a `message`, and the next

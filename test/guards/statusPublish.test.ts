@@ -124,11 +124,8 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     const r = publish(files.s7!, { kv: files.s6! });
     expect(r.code, r.out).toBe(0);
     expect(r.kv).toBe(body(files.s7!));
-    expect(r.wrangler).toEqual([
-      '--no-install wrangler kv key get status.json --binding STATUS --env testnet --remote',
-      `--no-install wrangler kv key put status.json --path ${files.s7} --binding STATUS --env testnet --remote`,
-      '--no-install wrangler kv key get status.json --binding STATUS --env testnet --remote',
-    ]);
+    const get = '--no-install wrangler kv key get status.json --binding STATUS --env testnet --remote';
+    expect(r.wrangler).toEqual([get, get, `--no-install wrangler kv key put status.json --path ${files.s7} --binding STATUS --env testnet --remote`, get, get]);
     for (const line of r.calls) {
       const [name, , env] = line.split('|');
       expect(env!.trim(), line).toBe(name === 'npx' ? `CLOUDFLARE_API_TOKEN=${T_STATUS}` : '');
