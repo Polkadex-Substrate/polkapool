@@ -27,6 +27,9 @@ import {
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
 
+/** The most an import file may hold; the "too large" line names it from here. */
+const IMPORT_MAX_BYTES = 2_000_000;
+
 const noSub = (): (() => void) => () => {};
 const empty: ActivityRecord[] = [];
 const noMoves: MoveRecord[] = [];
@@ -80,6 +83,7 @@ export function ActivityPage() {
   const notKept = !moveKept || svc?.activity.unreadableKept === false;
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importFailed, setImportFailed] = useState(false);
   const [reading, setReading] = useState(false);
   const importVersion = useRef(0), importServices = useRef(svc);
   const importInput = useRef<HTMLInputElement>(null);
@@ -91,7 +95,7 @@ export function ActivityPage() {
   // wallet/account changes do not change this browser-wide backup's scope.
   useLayoutEffect(() => { importServices.current = svc; }, [svc]);
   useLayoutEffect(() => {
-    setReading(false); setImportMessage(null);
+    setReading(false); setImportMessage(null); setImportFailed(false);
     return () => { importVersion.current++; };
   }, [net, storage, activity]);
   const checked = useRef(new Set<string>());
@@ -159,26 +163,34 @@ export function ActivityPage() {
   const onImport = async (file: File | undefined): Promise<void> => {
     if (!file) return;
     const version = ++importVersion.current;
-    setReading(true); setImportMessage(null);
+    setReading(true); setImportMessage(null); setImportFailed(false);
+    // Every check runs before anything is stored, so "Nothing was added" is true on each line.
+    // No text from the file is ever shown.
+    const fail = (key: 'tooLarge' | 'unreadable' | 'wrongNetwork' | 'wrongVersion', vars: Record<string, string> = {}): void => {
+      setImportFailed(true); setImportMessage(t(`activity.import.${key}`, vars));
+    };
     let text: string;
+    if (file.size > IMPORT_MAX_BYTES) {
+      endRead(); fail('tooLarge', { size: `${IMPORT_MAX_BYTES / 1_000_000} MB` }); return;
+    }
     try {
-      if (file.size > 2_000_000) throw new Error('size');
       text = await file.text();
     } catch {
       if (version !== importVersion.current) return;
-      endRead(); setImportMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
+      endRead(); fail('unreadable'); return;
     }
     if (version !== importVersion.current) return;
     endRead();
     // Losing services invalidates the version in the scope cleanup above.
     const current = importServices.current!;
     let bundle: unknown;
-    try { bundle = JSON.parse(text); } catch { /* legacy parser reports the rejected input */ }
-    if (bundle && typeof bundle === 'object' && !Array.isArray(bundle)) {
+    try { bundle = JSON.parse(text); } catch { fail('unreadable'); return; }
+    if (!Array.isArray(bundle)) {
+      if (bundle === null || typeof bundle !== 'object') { fail('unreadable'); return; }
       const b = bundle as Record<string, unknown>;
-      if (b.v !== 2 || b.network !== current.net.id || !Array.isArray(b.activity) || !Array.isArray(b.moves)) {
-        setImportMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
-      }
+      if (b.v !== 2) { fail('wrongVersion'); return; }
+      if (b.network !== current.net.id) { fail('wrongNetwork', { network: current.net.label }); return; }
+      if (!Array.isArray(b.activity) || !Array.isArray(b.moves)) { fail('unreadable'); return; }
       // The file's set-aside rows are kept here as they are, so a round trip loses none of them.
       const now = current.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
       let keptLine: string | null = null;
@@ -218,7 +230,7 @@ export function ActivityPage() {
       <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
-          : importMessage?.split('\n').map((line) => <p key={line} className="note">{line}</p>)}
+          : importMessage?.split('\n').map((line) => <p key={line} className={importFailed ? 'note note-warn' : 'note'}>{line}</p>)}
       </div>
       {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
         importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));

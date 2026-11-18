@@ -107,7 +107,7 @@ test('a replacement move controller receives the import instead of the abandoned
 test('an oversized replacement invalidates the older read even though the new file is rejected', async () => {
   const f = setup(), old = deferredFile(); choose(old.file);
   choose(file('x'.repeat(2_000_001))); await finish(old); expectEmpty(f);
-  expect(status().textContent).toBe('Added 0. Skipped 1.');
+  expect(status().textContent).toBe(t('activity.import.tooLarge', { size: '2 MB' }));
 });
 
 // Characterizations of the guarded lifecycle and the existing merge/backup contracts.
@@ -152,12 +152,12 @@ test.each(['resolve', 'reject'] as const)('export feedback stays separate while 
   expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy(); expect(status().textContent).toBe('Reading activity file...');
   await finish(read, outcome === 'reject');
   expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy();
-  expect(status().textContent).toBe(outcome === 'reject' ? 'Added 0. Skipped 1.' : 'Added 2. Skipped 0.');
+  expect(status().textContent).toBe(outcome === 'reject' ? t('activity.import.unreadable') : 'Added 2. Skipped 0.');
 });
 
 test('a synchronous file read error ends progress and retains rejection feedback', () => {
   const f = setup(), input = file(); vi.spyOn(input, 'text').mockImplementation(() => { throw new Error('denied'); });
-  choose(input); expectEmpty(f); expect(status().textContent).toBe('Added 0. Skipped 1.');
+  choose(input); expectEmpty(f); expect(status().textContent).toBe(t('activity.import.unreadable'));
   expect(screen.queryByRole('button', { name: 'Cancel import' })).toBeNull();
 });
 

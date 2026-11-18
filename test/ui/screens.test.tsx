@@ -625,11 +625,14 @@ describe('Activity page', () => {
     fireEvent.change(input, { target: { files: [] } });
     await user.upload(input, new File([JSON.stringify([record('finalized')])], 'old.json', { type: 'application/json' })); await settle();
     expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
-    for (const contents of ['bad JSON', JSON.stringify({ v: 1 }), JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: [null] }), 'x'.repeat(2000001)]) {
-      await user.upload(input, new File([contents], 'bad.json', { type: 'application/json' })); await settle(); expect(screen.getByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeTruthy();
+    const reasons: [string, string][] = [['bad JSON', t('activity.import.unreadable')], [JSON.stringify({ v: 1 }), t('activity.import.wrongVersion')],
+      [JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: [null] }), t('activity.imported', { added: '0', skipped: '1' })],
+      ['x'.repeat(2000001), t('activity.import.tooLarge', { size: '2 MB' })]];
+    for (const [contents, line] of reasons) {
+      await user.upload(input, new File([contents], 'bad.json', { type: 'application/json' })); await settle(); expect(screen.getByText(line)).toBeTruthy();
     }
     const file = new File(['[]'], 'unreadable.json', { type: 'application/json' }); vi.spyOn(file, 'text').mockRejectedValue(new Error('denied'));
-    await user.upload(input, file); await settle(); expect(screen.getByText(t('activity.imported', { added: '0', skipped: '1' }))).toBeTruthy();
+    await user.upload(input, file); await settle(); expect(screen.getByText(t('activity.import.unreadable'))).toBeTruthy();
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { throw new Error('denied'); });
     await user.click(screen.getByRole('button', { name: t('activity.export') })); expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy();
   });
