@@ -56,13 +56,13 @@ test('Activity offers named type and search controls and counts only the selecte
   expect(screen.getByRole('search', { name: 'Filter activity' })).toBeTruthy();
   expect(search().placeholder).toBe('Asset, network, address or reference'); expect(search().maxLength).toBe(200);
   expect(type().value).toBe('all'); expect([...type().options].map((o) => o.text)).toEqual(['All activity', 'Swaps', 'Pool changes', 'Pool deposits', 'Pool withdrawals', 'Network moves', 'Incoming transfers', 'Outgoing transfers', 'Token approvals']);
-  expect(count()).toBe('Items shown: 5'); expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(count()).toBe('Items found: 5'); expect(screen.getAllByRole('listitem')).toHaveLength(5);
   expect(screen.queryByText(other.hash!)).toBeNull(); expect(m.f.sent).toHaveLength(0);
 });
 
 test.each([['swap', 1], ['pool', 2], ['move', 2]] as const)('%s filters the visible types without losing stored history', async (kind, n) => {
   const m = await open(); const before = m.services().activity.exportText(), moves = m.services().move!.exportHistory();
-  setType(kind); expect(count()).toBe(`Items shown: ${n}`); expect(screen.getAllByRole('listitem')).toHaveLength(n);
+  setType(kind); expect(count()).toBe(`Items found: ${n}`); expect(screen.getAllByRole('listitem')).toHaveLength(n);
   if (kind === 'swap') expect(screen.getByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }))).toBeTruthy();
   if (kind === 'pool') for (const key of ['activity.poolAddLine', 'activity.poolRemoveLine'] as const) expect(screen.getByText(t(key))).toBeTruthy();
   if (kind === 'move') expect(screen.getByText(pdex.hash!)).toBeTruthy();
@@ -70,20 +70,20 @@ test.each([['swap', 1], ['pool', 2], ['move', 2]] as const)('%s filters the visi
 });
 
 test.each([['pDeX', 4], ['tUsDt', 4], [ALICE, 5], [ETH, 1], ['aaaaaaaaaaaa', 1], ['0xcccccccc', 1]])('search %s matches assets, addresses and full or partial references', async (query, n) => {
-  await open(); setSearch(query); expect(count()).toBe(`Items shown: ${n}`); expect(screen.getAllByRole('listitem')).toHaveLength(n);
+  await open(); setSearch(query); expect(count()).toBe(`Items found: ${n}`); expect(screen.getAllByRole('listitem')).toHaveLength(n);
 });
 
 test('type and whitespace-separated search terms combine, and Clear filters restores all account activity', async () => {
   await open(); setType('move'); setSearch('  usdt\n  dddd  ');
-  expect(count()).toBe('Items shown: 1'); expect(screen.getByText(usdt.hash!)).toBeTruthy(); expect(screen.queryByText(pdex.hash!)).toBeNull();
+  expect(count()).toBe('Items found: 1'); expect(screen.getByText(usdt.hash!)).toBeTruthy(); expect(screen.queryByText(pdex.hash!)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 5');
+  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items found: 5');
 });
 
 test('no matches, including a literal regex character, never means no saved activity', async () => {
   await open(); setSearch('[');
   expect(noMatches()).toBeTruthy(); expect(screen.getByText('Try another search or activity type.')).toBeTruthy();
-  expect(count()).toBe('Items shown: 0'); expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
+  expect(count()).toBe('Items found: 0'); expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
   setSearch(other.hash!); expect(noMatches()).toBeTruthy(); expect(screen.queryByText(other.hash!)).toBeNull();
 });
 
@@ -100,7 +100,7 @@ test('a verified delivery reference becomes searchable as tracking updates', asy
   expect(noMatches()).toBeTruthy();
   vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
   await act(async () => { await m.services().move!.poll(usdt.id); });
-  expect(noMatches()).toBeNull(); expect(count()).toBe('Items shown: 1'); expect(screen.getByText(usdt.hash!)).toBeTruthy();
+  expect(noMatches()).toBeNull(); expect(count()).toBe('Items found: 1'); expect(screen.getByText(usdt.hash!)).toBeTruthy();
   expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 
@@ -109,7 +109,7 @@ test('a newly imported matching move appears in the current filter without resen
   setType('move'); setSearch(added.hash!); expect(noMatches()).toBeTruthy();
   const bundle = JSON.stringify({ v: 2, network: TESTNET.id, activity: [], moves: JSON.parse(encodeMoves([added])) });
   await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle], 'activity.json', { type: 'application/json' }));
-  expect(await screen.findByText(added.hash!)).toBeTruthy(); expect(count()).toBe('Items shown: 1');
+  expect(await screen.findByText(added.hash!)).toBeTruthy(); expect(count()).toBe('Items found: 1');
   expect(type().value).toBe('move'); expect(search().value).toBe(added.hash);
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
@@ -129,14 +129,14 @@ test('account changes and disconnect discard filters and do not expose the previ
   const wallet = m.services().wallet!, win = m.services().factories.win as any;
   win.injectedWeb3['polkadot-js'].enable = async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE }, { address: BOB }] } });
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(BOB, 'polkadot-js'); });
-  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 1');
+  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items found: 1');
   expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.queryByText(usdt.hash!)).toBeNull();
   // With no wallet every saved move is listed (audit UI-4), with fresh filters; swaps and pool changes are not.
   setSearch('none'); act(() => { wallet.disconnect(); });
-  expect(search().value).toBe(''); expect(count()).toBe('Items shown: 3');
+  expect(search().value).toBe(''); expect(count()).toBe('Items found: 3');
   expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.getByText(usdt.hash!)).toBeTruthy();
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); });
-  expect(search().value).toBe(''); expect(type().value).toBe('all'); expect(count()).toBe('Items shown: 5');
+  expect(search().value).toBe(''); expect(type().value).toBe('all'); expect(count()).toBe('Items found: 5');
 });
 
 test('searching and switching type never initiates another network check or writes a backup', async () => {
@@ -150,21 +150,21 @@ test('a delayed history load replaces the saved rows in the filtered result with
   const m = await open({ pending: true }); setType('move'); setSearch(usdt.hash!);
   // While the history loads the saved move is listed as stored, read-only (audit UI-10).
   expect(noMatches()).toBeNull(); expect(screen.getByText(usdt.hash!)).toBeTruthy(); expect(screen.getByText(t('move.check.offline'))).toBeTruthy();
-  expect(count()).toBe('Items shown: 1');
+  expect(count()).toBe('Items found: 1');
   await act(async () => { m.releaseMoves(); await flush(); });
   expect(await screen.findByText(usdt.hash!)).toBeTruthy(); expect(screen.queryByText(t('move.check.offline'))).toBeNull();
-  expect(type().value).toBe('move'); expect(search().value).toBe(usdt.hash); expect(count()).toBe('Items shown: 1');
+  expect(type().value).toBe('move'); expect(search().value).toBe(usdt.hash); expect(count()).toBe('Items found: 1');
 });
 
 
 test('network search scopes to the connected account and combines with asset and type filters', async () => {
-  await open(); setSearch('sEpOlIa'); expect(count()).toBe('Items shown: 2');
+  await open(); setSearch('sEpOlIa'); expect(count()).toBe('Items found: 2');
   expect(screen.queryByText(other.hash!)).toBeNull();
-  setSearch('Sepolia PDEX'); expect(count()).toBe('Items shown: 1');
+  setSearch('Sepolia PDEX'); expect(count()).toBe('Items found: 1');
   expect(screen.getByText(pdex.hash!)).toBeTruthy();
-  setType('pool'); expect(count()).toBe('Items shown: 0');
-  setSearch(TESTNET.label); expect(count()).toBe('Items shown: 2');
-  setType('all'); expect(count()).toBe('Items shown: 5');
+  setType('pool'); expect(count()).toBe('Items found: 0');
+  setSearch(TESTNET.label); expect(count()).toBe('Items found: 2');
+  setType('all'); expect(count()).toBe('Items found: 5');
 });
 
 
@@ -172,11 +172,11 @@ test.each([['poolAdd', 'Pool deposits', 'b'], ['poolRemove', 'Pool withdrawals',
   const m = await open(), user = userEvent.setup();
   const before = m.services().activity.getSnapshot();
   await user.selectOptions(type(), screen.getByRole('option', { name: label }));
-  expect(type().value).toBe(kind); expect(count()).toBe('Items shown: 1');
-  setSearch(`${TESTNET.label} ${digit.repeat(8)}`); expect(count()).toBe('Items shown: 1');
-  setSearch('no-match'); expect(count()).toBe('Items shown: 0');
+  expect(type().value).toBe(kind); expect(count()).toBe('Items found: 1');
+  setSearch(`${TESTNET.label} ${digit.repeat(8)}`); expect(count()).toBe('Items found: 1');
+  setSearch('no-match'); expect(count()).toBe('Items found: 0');
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 5');
+  expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items found: 5');
   expect(m.services().activity.getSnapshot()).toEqual(before);
 });
 
@@ -188,12 +188,12 @@ test.each([['moveIn', 'Incoming transfers', 'incoming'], ['moveOut', 'Outgoing t
   const m = await open({ moves: [usdt, incoming, approval, other] }), user = userEvent.setup();
   const before = m.services().move!.getSnapshot().history;
   await user.selectOptions(type(), screen.getByRole('option', { name: label }));
-  expect(type().value).toBe(kind); expect(count()).toBe('Items shown: 1');
-  setSearch(`Sepolia ${id}`); expect(count()).toBe('Items shown: 1');
+  expect(type().value).toBe(kind); expect(count()).toBe('Items found: 1');
+  setSearch(`Sepolia ${id}`); expect(count()).toBe('Items found: 1');
   expect(screen.queryByText(other.hash!)).toBeNull();
-  setSearch('no-match'); expect(count()).toBe('Items shown: 0');
+  setSearch('no-match'); expect(count()).toBe('Items found: 0');
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-  expect(count()).toBe('Items shown: 6'); setType('move'); expect(count()).toBe('Items shown: 3');
+  expect(count()).toBe('Items found: 6'); setType('move'); expect(count()).toBe('Items found: 3');
   expect(m.services().move!.getSnapshot().history).toEqual(before);
 });
 
@@ -201,14 +201,14 @@ test('status combines with type and search, and Clear filters restores all statu
   await open(); const user = userEvent.setup();
   const status = screen.getByRole('combobox', { name: 'Activity status' }) as HTMLSelectElement;
   expect([...status.options].map((o) => o.text)).toEqual(['All statuses', 'Pending or uncertain', 'Completed', 'Stopped']);
-  await user.selectOptions(status, 'pending'); expect(count()).toBe('Items shown: 2');
-  setType('swap'); expect(count()).toBe('Items shown: 0');
-  await user.selectOptions(status, 'stopped'); expect(count()).toBe('Items shown: 1');
-  setSearch('no-match'); expect(count()).toBe('Items shown: 0');
+  await user.selectOptions(status, 'pending'); expect(count()).toBe('Items found: 2');
+  setType('swap'); expect(count()).toBe('Items found: 0');
+  await user.selectOptions(status, 'stopped'); expect(count()).toBe('Items found: 1');
+  setSearch('no-match'); expect(count()).toBe('Items found: 0');
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(status.value).toBe('all'); expect(type().value).toBe('all'); expect(search().value).toBe('');
-  expect(count()).toBe('Items shown: 5');
-  await user.selectOptions(status, 'completed'); expect(count()).toBe('Items shown: 0');
+  expect(count()).toBe('Items found: 5');
+  await user.selectOptions(status, 'completed'); expect(count()).toBe('Items found: 0');
   expect(noMatches()).toBeTruthy(); expect(screen.queryByRole('heading', { name: t('activity.emptyTitle') })).toBeNull();
 });
 
@@ -216,12 +216,12 @@ test('status combines with type and search, and Clear filters restores all statu
 test('a delivered move leaves the pending filter without resetting its controls', async () => {
   const m = await open(); const status = screen.getByRole('combobox', { name: 'Activity status' }) as HTMLSelectElement;
   fireEvent.change(status, { target: { value: 'pending' } }); setType('move'); setSearch(usdt.hash!);
-  expect(count()).toBe('Items shown: 1');
+  expect(count()).toBe('Items found: 1');
   vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
   vi.spyOn(EvmBridge.prototype, 'delivered').mockResolvedValue(true);
   await act(async () => { await m.services().move!.poll(usdt.id); });
-  expect(count()).toBe('Items shown: 0'); expect(status.value).toBe('pending'); expect(search().value).toBe(usdt.hash);
-  fireEvent.change(status, { target: { value: 'completed' } }); expect(count()).toBe('Items shown: 1');
+  expect(count()).toBe('Items found: 0'); expect(status.value).toBe('pending'); expect(search().value).toBe(usdt.hash);
+  fireEvent.change(status, { target: { value: 'completed' } }); expect(count()).toBe('Items found: 1');
   expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 
@@ -232,8 +232,8 @@ test('oldest-first ordering combines with filters and Clear filters restores new
   setType('move'); await user.selectOptions(order, 'oldest');
   const rows = () => [...document.querySelectorAll('.move-history > li')].map((row) => row.textContent);
   expect(rows()[0]).toContain(usdt.hash); expect(rows()[1]).toContain(pdex.hash);
-  setSearch(usdt.hash!); expect(count()).toBe('Items shown: 1'); expect(order.value).toBe('oldest');
+  setSearch(usdt.hash!); expect(count()).toBe('Items found: 1'); expect(order.value).toBe('oldest');
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(order.value).toBe('newest'); expect(rows()[0]).toContain(pdex.hash); expect(rows()[1]).toContain(usdt.hash);
-  expect(count()).toBe('Items shown: 5'); expect(m.services().move!.getSnapshot().history).toEqual(before);
+  expect(count()).toBe('Items found: 5'); expect(m.services().move!.getSnapshot().history).toEqual(before);
 });
