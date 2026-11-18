@@ -97,7 +97,10 @@ describe('the reference maths (e2e/support/amm.ts) agrees with the app maths it 
   });
 });
 
-describe('the app, the real api and the injected e2e wallet against the fake node', () => {
+// One chain for the whole scenario: each step starts from the ledger, nonce and pool the step
+// before it left (the seeded balances first, the replayed nonce after a send). The order is part
+// of the test, so it is kept under vitest --sequence.shuffle.
+describe('the app, the real api and the injected e2e wallet against the fake node', { shuffle: false }, () => {
   let wallet: E2eWallet;
   let session: ChainSession;
   let account: PolkadexAccount;

@@ -134,8 +134,12 @@ export interface MoveSnapshot {
    */
   unchecked: readonly string[];
 }
-/** How far along a move is; a read never saves a lower stage (audit MON-18). */
-const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3, unreadable: 3 });
+/**
+ * How far along a move is; a read never saves a lower stage (audit MON-18).
+ * `unreadable` is absence of knowledge, not a result: a known delivery
+ * reference ranks above it, in a read and in a two-tab merge (review S2 M3, L1).
+ */
+const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, unreadable: 2, delivery: 3, delivered: 4, approved: 4, failed: 4 });
 const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
 /**
  * A move with no reference yet, or with a typed-in one the sending network
@@ -143,6 +147,11 @@ const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
  */
 const referenceOpen = (r: MoveRecord): boolean => (!r.hash && r.state === 'unknown')
   || ((r.entered === true || r.replacement?.by === null) && r.state === 'source' && !r.commitment);
+/**
+ * How long after sending a move in may stay unknown to the Ethereum node before
+ * its reference form opens (review S2 M4, DECISIONS 210).
+ */
+export const REFERENCE_UNSEEN_MS = 15 * 60_000;
 /** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
 export const MOVE_READERS = 3;
 export interface MoveDeps {
@@ -310,6 +319,9 @@ export class MoveController {
       if (!this.d.session.bridge?.localSwap) throw new Error('move.unavailable');
       const result = await this.d.session.bridge.localSwap(c.hash, c.firstBlock, c.callHex, c.account, c.from, c.to);
       if (version !== this.version || this.stopped || this.s.checkpoint !== c) return;
+      // Review S2 M2 (DECISIONS 208): never included in its final sending window, so nothing
+      // happened; the checkpoint is cleared and the stage kept, so the swap form comes back.
+      if (result.state === 'expired') { this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: 'move.swapNotIncluded' }); this.saveJourney(); return; }
       this.update({ recovered: result.state === 'complete' ? result.received ?? null : null, checkpointFailed: result.state === 'failed', error: result.state === 'failed' ? 'move.failed' : null });
     } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) }); }
     finally { this.update({ busy: false }); }
@@ -385,8 +397,17 @@ export class MoveController {
       const stored = readStoredMoves(this.d.storage, this.d.net);
       if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
       const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
-      const merged = history.map((m) => { const s = theirs.get(m.id); theirs.delete(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
-      merged.push(...theirs.values());
+      const merged = history.map((m) => { const s = theirs.get(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
+      // The stored order is the tracking order, newest first (review S2 M1, DECISIONS 207):
+      // a row only the other tab has goes in just before the next row of its stored order this tab
+      // also has, so a tab that has not seen a newer move never pushes it down.
+      const ours = new Set(history.map((m) => m.id));
+      let waiting: MoveRecord[] = [];
+      for (const v of stored.records) {
+        if (!ours.has(v.id)) { waiting.push(v); continue; }
+        merged.splice(merged.findIndex((m) => m.id === v.id), 0, ...waiting); waiting = [];
+      }
+      merged.push(...waiting);
       this.d.storage.setItem(this.key(), encodeMoves(merged));
       return { saved: true, history: merged };
     } catch { return { saved: false, history }; } // the person sees the unsaved notice
@@ -431,6 +452,9 @@ export class MoveController {
    */
   private sweep(ids: readonly string[]): void {
     this.queue = [...ids];
+    this.startReaders();
+  }
+  private startReaders(): void {
     const lifetime = this.pollLifetime;
     while (this.readers < MOVE_READERS && this.queue.length) { this.readers++; void this.reader(lifetime); }
   }
@@ -446,6 +470,12 @@ export class MoveController {
     }
     this.readers--;
   }
+  /** One more row for the reload pass, marked as not checked in this visit until it is read. */
+  private enqueue(id: string): void {
+    this.update({ unchecked: [...this.s.unchecked.filter((v) => v !== id), id] });
+    this.queue.push(id);
+    this.startReaders();
+  }
   private readDone(id: string): void { this.s = { ...this.s, unchecked: this.s.unchecked.filter((v) => v !== id) }; }
   /**
    * What a read may save (audit MON-18, UI-13): never a state earlier than the
@@ -455,8 +485,20 @@ export class MoveController {
     const stored = this.s.history.find((v) => v.id === next.id)!;
     // A read of a reference that was changed meanwhile says nothing about the new one (audit UI-2).
     // The read itself may follow a replacing reference (audit MON-10): `from` is the one it began with.
-    if (finalMove(stored) || stored.hash !== from) return stored;
-    return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
+    if (stored.hash !== from) return stored;
+    // A nonce saved while this read ran (review S2 M4) is kept: it belongs to the move, whatever its reference.
+    if (stored.evmNonce && !next.evmNonce) next = { ...next, evmNonce: stored.evmNonce };
+    // Check again on an unreadable move (review S2 M3, DECISIONS 209) keeps it unless the
+    // read proves where it went: sent with its delivery reference, or failed. Its position goes.
+    if (stored.state === 'unreadable') {
+      if (!['delivery', 'delivered'].includes(next.state) && (next.state !== 'failed' || next.ended)) return stored;
+      const { sourceBlock: _, ...proven } = next;
+      return proven;
+    }
+    if (finalMove(stored)) return stored;
+    // "Never sent" is no proof against a known delivery reference (review S2 L1, DECISIONS 211).
+    if (next.state === 'failed') return next.ended === 'notSent' && stored.commitment ? stored : next;
+    return STAGE[next.state] >= STAGE[stored.state] ? next : stored;
   }
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
   private async read(r: MoveRecord): Promise<MoveRecord> {
@@ -495,7 +537,16 @@ export class MoveController {
    */
   private async followNonce(next: MoveRecord): Promise<void> {
     try {
-      if (!next.evmNonce) { const nonce = await this.d.evm.nonce(next.hash!, next.evmTx!); if (nonce) next.evmNonce = nonce; return; }
+      if (!next.evmNonce) {
+        const nonce = await this.d.evm.nonce(next.hash!, next.evmTx!);
+        // Review S2 M4 (DECISIONS 210): a replacement with no transaction and no nonce only
+        // says the node did not know the reference; once it does, following goes on as before.
+        if (nonce) { next.evmNonce = nonce; if (next.replacement?.by === null && next.hash === next.replacement.original) delete next.replacement; }
+        // Unknown to the node long after sending: sped up, cancelled or dropped before the nonce was
+        // read. The reference form opens; it accepts only this move's call (audit UI-2).
+        else if (!next.replacement && this.d.now() - next.created >= REFERENCE_UNSEEN_MS) next.replacement = { original: next.hash!, by: null };
+        return;
+      }
       // Only the original reference is asked about; a replacing one is read by its receipt.
       if (next.replacement && next.hash !== next.replacement.original) return;
       const found = await this.d.evm.replacement(next.hash!, next.evmTx!, next.evmNonce);
@@ -504,6 +555,14 @@ export class MoveController {
       else if (found.kind === 'cancelled') { next.state = 'failed'; next.ended = 'cancelled'; next.replacement = { original, by: found.hash }; }
       else if (found.kind === 'unknown') next.replacement = { original, by: null };
     } catch { /* read again on the next check */ }
+  }
+  /** Review S2 M4: the nonce is read as soon as the wallet returns the reference, while the node knows it. */
+  private async readNonce(id: string, hash: string, tx: EvmTransaction): Promise<void> {
+    let nonce: EvmNonce | null;
+    try { nonce = await this.d.evm.nonce(hash, tx); } catch { return; } // the regular check asks again
+    const now = this.s.history.find((v) => v.id === id);
+    if (!nonce || this.stopped || now?.hash !== hash || now.evmNonce) return;
+    this.record({ ...now, evmNonce: nonce }, false);
   }
   setAccount(a: SwapAccount | null): void {
     if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
@@ -800,7 +859,9 @@ export class MoveController {
     if (this.stopped || !referenceOpen(now)) return null;
     // A reference entered for a replaced transaction is the one that replaced it (audit MON-10).
     const replacement = now.replacement ? { replacement: { original: now.replacement.original, by: reference } } : {};
-    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true, ...replacement }, false); void this.poll(r.id);
+    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true, ...replacement }, false);
+    // Busy with another check: the reload pass reads it once that ends (review S2 L7).
+    void this.poll(r.id).then((result) => { if (result === 'busy') this.enqueue(r.id); });
     return null;
   }
   async confirm(): Promise<void> {
@@ -835,6 +896,7 @@ export class MoveController {
       if (fresh.form.direction === 'in') {
         const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);
         this.record({ ...r, hash, state: 'source' });
+        void this.readNonce(r.id, hash, r.evmTx!);
       } else {
         let walletRequested = false;
         try {
@@ -873,7 +935,8 @@ export class MoveController {
   async poll(id?: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
     // A finished move is not read again: nothing a read answers can change it (audit UI-13).
-    if (id && this.s.history.some((v) => v.id === id && finalMove(v))) return 'complete';
+    // An unreadable one is read when asked: a later read may prove its result (review S2 M3).
+    if (id && this.s.history.some((v) => v.id === id && finalMove(v) && v.state !== 'unreadable')) return 'complete';
     // Nor is one naming an unpinned token contract (review S1 L2).
     if (id && this.s.history.some((v) => v.id === id && pinMismatch(v, this.d.net))) return 'unavailable';
     if (this.polling) return 'busy';

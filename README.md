@@ -71,6 +71,9 @@ without credentials or API keys. The endpoint must serve the configured
 testnet genesis; the override does not change chain identity or asset IDs.
 The override is for testnet only: a build prints the override it uses, and a
 mainnet build (`NETWORK=polkadex`) with it set fails instead of honouring it.
+A testnet build with the override keeps `npm run check` green: the meta CSP and
+the `_headers` CSP both name the override, so `npm run build` and the
+`release-files` guard agree with the startup above. Only a release build refuses it.
 A release build (`scripts/release/build.sh`, `repro-check.sh` and so the
 deploy) refuses while `.env`, `.env.local`, `.env.production` or
 `.env.production.local` exists or `VITE_POLKADEX_RPC_URL` is set, and names

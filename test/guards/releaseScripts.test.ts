@@ -2,8 +2,9 @@
 // person would run them, with throwaway test keys made in a temp dir (never
 // committed). Also the refusals of build.sh and deploy-cloudflare.sh that
 // happen before anything is built or any network is touched.
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,19 +20,29 @@ function node(script: string, args: string[]) {
 }
 function bash(script: string, args: string[], env: Record<string, string>) {
   const clean = { ...process.env };
-  delete clean.CLOUDFLARE_API_TOKEN; delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
+  for (const k of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET']) delete clean[k];
+  delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
   const r = spawnSync('bash', [join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO, env: { ...clean, ...env } });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
 describe('status key ceremony and signing, end to end with test keys', () => {
+  // The three test keys and the intent every test signs are made before any test, so the
+  // tests share no order (they used to be made by the first two tests; vitest --sequence.shuffle).
   const pubs: string[] = [];
-  test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
+  const made: Array<{ code: number; out: string }> = [];
+  beforeAll(() => {
     for (const n of ['a', 'b', 'c']) {
       const r = node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${n}.pem`), '--test-key']);
+      made.push(r); pubs.push(r.out.trim());
+    }
+    const now = Math.floor(Date.now() / 1000);
+    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
+  });
+  test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
+    for (const r of made) {
       expect(r.code).toBe(0);
       expect(r.out).toMatch(/^0x[0-9a-f]{64}\n$/);
-      pubs.push(r.out.trim());
     }
     expect(statSync(join(TMP, 'a.pem')).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(TMP, 'a.pem'), 'utf8')).toMatch(/^POLKAPOOL_TEST_SIGNER/);
@@ -48,8 +59,6 @@ describe('status key ceremony and signing, end to end with test keys', () => {
 
   test('two holders sign one intent; combine and verify accept it; the configured (empty) keys give the fill-after-ceremony error', () => {
     const keys = pubs.join(',');
-    const now = Math.floor(Date.now() / 1000);
-    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
     for (const n of ['a', 'b']) {
       const r = node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, `${n}.pem`), '--keys', keys, '--yes', '--out', join(TMP, `sig-${n}.json`)]);
       expect(r.code, r.err).toBe(0);
@@ -99,23 +108,36 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(main.out).toMatch(/mainnet value genesisHash is null/);
     expect(main.out).toMatch(/FAIL build: the polkadex configuration is not releasable/);
   });
-  test('deploy needs an environment name, the token, the account and a status decision; no token is ever printed', () => {
+  test('deploy needs an environment name and the account; no token is ever printed (the token rules: deployTokens.test.ts)', () => {
     expect(bash('deploy-cloudflare.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/deploy-cloudflare.sh testnet\|mainnet/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN is not set/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 'fake-token-value-123' }).out).toMatch(/CLOUDFLARE_ACCOUNT_ID is not set/);
-    const noStatus = bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_API_TOKEN: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc', NO_STATUS: '1' });
-    expect(noStatus.out).toMatch(/set STATUS_FILE=/);
-    expect(noStatus.out).not.toMatch(/fake-token-value-123/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'acc', STATUS_FILE: join(TMP, 'nope.json') }).out).toMatch(/does not exist/);
+    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
+    expect(bash('deploy-cloudflare.sh', ['mainnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
+    const placeholder = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(placeholder.out).toMatch(/has no STATUS KV namespace id/);
+    const tok = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(tok.code).toBe(1);
+    expect(tok.out).not.toMatch(/fake-token-value-123/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
+  });
+  test('review S3 L8: the scripts read the same STATUS namespace id from wrangler.jsonc as wrangler (JSONC) does, for both environments', () => {
+    const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
+    // No block comments (the awk in the scripts skips // lines only); then // lines are all JSONC adds here.
+    expect(text).not.toMatch(/^\s*\/\*/m);
+    const c = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
+    for (const env of ['testnet', 'mainnet']) {
+      const r = spawnSync('bash', ['-c', `. scripts/release/lib/wrangler.sh && wrangler_kv_id ${env}`], { cwd: REPO, encoding: 'utf8' });
+      expect(r.stdout.trim(), env).toBe(c.env[env].kv_namespaces[0].id);
+      expect(c.env[env].kv_namespaces).toHaveLength(1);
+      expect(c.env[env].kv_namespaces[0].binding).toBe('STATUS');
+    }
   });
   test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const c = JSON.parse(text);
-    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash' });
-    // The not-found Worker runs only on a miss: no run_worker_first, no assets
-    // binding, and every miss reaches it (navigations too), so no 404 is ever
-    // served by the asset layer under the /assets/* immutable rule.
+    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash', run_worker_first: ['/status.json'] });
+    // The not-found Worker runs on a miss and first for /status.json only (read
+    // from KV, audit REL-7); no assets binding, and every miss reaches it
+    // (navigations too), so no 404 is ever served under the /assets/* rule.
     expect(c.main).toBe('./worker/index.ts');
     expect(existsSync(join(REPO, c.main))).toBe(true);
     expect(c.compatibility_flags).toEqual(['assets_navigation_has_no_effect']);
@@ -235,12 +257,18 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
 describe('a Vite env file never changes release bytes silently (audit REL-3)', () => {
   // In a throwaway copy of the release scripts, never the real checkout. A fake
   // npm records whether a build was started; mainnet-nulls is stubbed to pass.
-  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}) {
+  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}, planted?: string) {
     const dir = mkdtempSync(join(TMP, 'envfiles-')), bin = join(dir, 'bin');
     for (const d of [bin, join(dir, 'scripts/release/lib'), join(dir, 'scripts/guards')]) mkdirSync(d, { recursive: true });
     writeFileSync(join(dir, 'scripts/release', script), readFileSync(join(REPO, 'scripts/release', script)));
     for (const f of readdirSync(join(REPO, 'scripts/release/lib'))) writeFileSync(join(dir, 'scripts/release/lib', f), readFileSync(join(REPO, 'scripts/release/lib', f)));
     writeFileSync(join(dir, 'scripts/guards/mainnet-nulls.sh'), 'exit 0\n');
+    // A consistent installed tree (empty), so the REL-9 check passes unless a test plants a difference.
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-a' } } }));
+    writeFileSync(join(dir, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/a': { version: planted ?? '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-a' } } }));
+    mkdirSync(join(dir, 'node_modules/a'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules/a/package.json'), JSON.stringify({ name: 'a', version: planted ?? '1.0.0' }));
     writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\necho "npm $*" >> "${join(dir, 'npm.calls')}"\nexit 1\n`); chmodSync(join(bin, 'npm'), 0o755);
     for (const f of files) writeFileSync(join(dir, f), 'VITE_POLKADEX_RPC_URL=wss://override.example\n');
     const clean = { ...process.env }; delete clean.VITE_POLKADEX_RPC_URL; delete clean.NETWORK;
@@ -270,5 +298,52 @@ describe('a Vite env file never changes release bytes silently (audit REL-3)', (
     const r = release('repro-check.sh', ['.env.local']);
     expect(r.code).toBe(1); expect(r.built).toBe(false);
     expect(r.out).toContain('FAIL repro-check: .env.local is present; Vite would read it into the build');
+  });
+
+  // Audit REL-9: a stale or hand-edited node_modules never reaches a release build.
+  test.each(['build.sh', 'repro-check.sh'] as const)('%s refuses a node_modules that differs from the lockfile, names the package, and builds nothing (REL-9)', (script) => {
+    const r = release(script, [], {}, '1.0.1');
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain('FAIL node-modules: node_modules/a is version 1.0.1 in node_modules but 1.0.0 in package-lock.json');
+    expect(r.out).toContain(`FAIL ${script === 'build.sh' ? 'build' : 'repro-check'}: node_modules does not match package-lock.json`);
+  });
+  test.each(['build.sh', 'repro-check.sh'] as const)('%s proceeds to the build when node_modules matches the lockfile (REL-9)', (script) => {
+    expect(release(script, []).built).toBe(true);
+  });
+});
+
+describe('REL-5: status-rewrap.mjs and the legacy-key offer in status-sign.mjs', () => {
+  const legacy = (name: string) => {
+    const f = join(TMP, name);
+    writeFileSync(f, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'correct horse battery staple' }) as string, { mode: 0o600 });
+    return f;
+  };
+  test('status-rewrap needs --key and --out, refuses the repo, an existing output, a test key and a non-terminal', () => {
+    expect(node('status-rewrap.mjs', []).err).toMatch(/--key <file> and --out <file> are required/);
+    const old = legacy('legacy-1.pem');
+    expect(node('status-rewrap.mjs', ['--key', old, '--out', join(REPO, 'k.pem')]).err).toMatch(/inside a git repository/);
+    writeFileSync(join(TMP, 'exists.pem'), 'x');
+    expect(node('status-rewrap.mjs', ['--key', old, '--out', join(TMP, 'exists.pem')]).err).toMatch(/already exists/);
+    const test_ = node('status-rewrap.mjs', ['--key', join(TMP, 'a.pem'), '--out', join(TMP, 'new-a.pem')]);
+    expect(test_.code).toBe(1);
+    expect(test_.err).toMatch(/test key or an unencrypted key; there is nothing to re-wrap/);
+    const nonTty = node('status-rewrap.mjs', ['--key', old, '--out', join(TMP, 'new-1.pem')]);
+    expect(nonTty.code).toBe(1);
+    expect(nonTty.err).toMatch(/not an interactive terminal/);
+    expect(existsSync(join(TMP, 'new-1.pem'))).toBe(false);
+  });
+  test('status-sign warns about a legacy key file and offers status-rewrap (source wiring; the prompt itself needs a terminal)', () => {
+    const src = readFileSync(join(REPO, 'scripts/release/status-sign.mjs'), 'utf8');
+    expect(src).toContain('isLegacyEncryptedKey(pem)');
+    expect(src).toContain('legacyKeyNotice()');
+    expect(src).toContain("askConfirm('Type REWRAP");
+    const keygen = readFileSync(join(REPO, 'scripts/release/status-keygen.mjs'), 'utf8');
+    expect(keygen).toContain('MIN_PASSPHRASE_CHARS');
+  });
+  test('the key ceremony section of RELEASE.md states the 16 character floor and the re-wrap command', () => {
+    const d = readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
+    expect(d).toContain('at least 16 characters');
+    expect(d).toContain('status-rewrap.mjs');
+    expect(d).toMatch(/scrypt/);
   });
 });

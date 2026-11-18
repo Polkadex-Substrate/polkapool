@@ -101,7 +101,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
       : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
     {/* Audit MON-10: a final transaction from the Ethereum wallet used this transfer's nonce. */}
-    {r.replacement && r.ended !== 'cancelled' && <p className={replacedUnknown ? 'issue issue-block' : 'muted'}>{t(replacedUnknown ? 'move.replacedUnknown' : 'move.replacedFollowing')}</p>}
+    {r.replacement && r.ended !== 'cancelled' && <p className={replacedUnknown ? 'issue issue-block' : 'muted'}>{t(replacedUnknown ? r.evmNonce ? 'move.replacedUnknown' : 'move.referenceUnseen' : 'move.replacedFollowing')}</p>}
     <dl className="kv">
       {/* A move in names its Polkadex account as the receiving wallet below (audit UI-4). */}
       {r.form.direction === 'out' && <div><dt>{t('move.polkadexAccount')}</dt><dd><AddressLine key={identity} address={r.sender} explorer={null} /></dd></div>}
@@ -116,8 +116,8 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
     {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}
     {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
-    {/* A finished move is not checked again (audit UI-13). */}
-    {!foreign && !finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+    {/* A finished move is not checked again (audit UI-13); an unreadable one can be (review S2 M3). */}
+    {!foreign && (!finalMove(r) || r.state === 'unreadable') && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
       : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
   </div>;
 }

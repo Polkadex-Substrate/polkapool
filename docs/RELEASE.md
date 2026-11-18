@@ -1,81 +1,195 @@
 # Release run sheet: Cloudflare Workers, status keys, status file
 
-Who this is for: the CEO (holds the Cloudflare account and token) and the
+Who this is for: the CEO (holds the Cloudflare account and the tokens) and the
 three status key holders. Every command block says where it runs. Blocks are
 written for macOS Terminal (zsh) and also work in bash 3.2. Paste a block as
 it is; none of them contains comments.
 
 Order for the first testnet release:
 
-1. Create the Cloudflare API token (once).
+1. Create the Cloudflare API tokens (once): a deploy token and a status
+   publisher token per network.
+1b. Create the two status KV namespaces and write their ids into
+   `wrangler.jsonc` (once).
 2. Turn off the Cloudflare features that change pages (once).
 3. Key ceremony: three holders each make a key; the public keys go into the repo.
 4. First signed status file.
-5. First deploy to swap-testnet.polkadex.ee.
+5. First publish of the status file to KV (section 7), then the first deploy
+   of the code to swap-testnet.polkadex.ee (section 5).
 6. Check the live site.
 
-Then, every week: re-sign the status file and redeploy (section 7). Rollback
-is section 8. Mainnet is section 11 and stays blocked until its config is filled.
+Then, every week: re-sign the status file and publish it (section 7; no
+deploy). Rollback is section 8. Mainnet is section 11 and stays blocked until
+its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
-built twice and compared byte for byte) plus the signed `status.json`, and one
-small Worker, `worker/index.ts` (with `worker/notFound.ts`), that answers only
-a request for a file that does not exist: a 404 that nothing may cache (see
-section 6). It holds no keys, no state and no bindings, and never sees a
-request for a real file. Its source and `wrangler.jsonc` are part of the
-release fingerprint: `filesDigest` covers them, and the deploy summary,
-`repro-check.sh` and `verify-live.sh` print the Worker source digest. There
-is no other server code. The token is read from your terminal session only and is
-never written to a file by these scripts.
+built twice and compared byte for byte), and one small Worker,
+`worker/index.ts` (with `worker/notFound.ts`), that answers two things: a
+request for a file that does not exist (a 404 that nothing may cache, see
+section 6), and `/status.json`, which it reads from the STATUS KV namespace
+of that network. It holds no keys, and it never sees a request for a real
+file. Its source and `wrangler.jsonc` are part of the release fingerprint:
+`filesDigest` covers them, and the deploy summary, `repro-check.sh` and
+`verify-live.sh` print the Worker source digest. There is no other server
+code.
+
+What is NOT deployed: the signed status file (the switch). It lives in KV
+and is changed only by `scripts/release/status-publish.sh` (section 7), which
+never builds or deploys code. A deploy or a rollback of the code never
+changes the switch, and flipping the switch never deploys code (audit
+REL-7).
+
+The deploy and publish scripts ask for the token themselves (or read it from
+the macOS Keychain) and give it to the `wrangler` process only. A token in the
+environment is refused: every program a script starts can read the
+environment it was started with, even after an `unset` (review S3 M2). The
+build, the tests and the guards run while no token exists anywhere (audit
+REL-4). Tokens are never written to a file.
 
 ---
 
-## 1. Cloudflare API token (once)
+## 1. Cloudflare API tokens (once)
 
-In the Cloudflare dashboard: My Profile, API Tokens, Create Token, Create
-Custom Token.
+Four tokens, made by the CEO, each for one job on one network. Keep them
+apart (a password manager entry each); never put one in a file, a chat or a
+ticket. In the Cloudflare dashboard: My Profile, API Tokens, Create Token,
+Create Custom Token, once for each row:
 
-- Token name: `polkapool-deploy`
-- Permissions, nothing else:
-  - Account, Workers Scripts, Edit
-  - Zone, Workers Routes, Edit
+| Token name (and its Keychain entry) | Asked for by | Permissions, nothing else |
+| --- | --- | --- |
+| `polkapool-deploy-testnet` | `deploy-cloudflare.sh testnet` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
+| `polkapool-deploy-mainnet` | `deploy-cloudflare.sh mainnet` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
+| `polkapool-status-testnet` | `status-publish.sh testnet` | Account, Workers KV Storage, Edit |
+| `polkapool-status-mainnet` | `status-publish.sh mainnet` | Account, Workers KV Storage, Edit |
+
+For every token:
+
 - Account Resources: Include, the Polkadex account only.
-- Zone Resources: Include, Specific zone, `polkadex.ee` only.
+- Zone Resources (deploy tokens): Include, Specific zone, `polkadex.ee` only.
+- Deploy tokens: as far as we know, Workers Scripts Edit is account wide, so
+  either deploy token can deploy either Worker with plain wrangler, and the
+  scripts cannot tell the two apart (they only see the token you paste). If
+  the token page lets you pick specific Workers (scripts), pick only
+  `polkapool-testnet` or `polkapool-mainnet`. Otherwise the networks are kept
+  apart only by keeping the two tokens apart, and a separate Cloudflare
+  account for mainnet is the real separation (write down which you did).
+- Status tokens: KV permissions cover every namespace in the account; there
+  is no per-namespace choice. A status token cannot deploy code and cannot
+  sign: the app accepts only files signed by two of the three key holders, so
+  the worst a stolen status token can do is delete the file (the app then
+  turns new operations off) or put back an older signed file that has not
+  expired (the publish script refuses that; the API would not). Keep it as
+  carefully as a deploy token.
 - Client IP Address Filtering: your current IP, if it is stable.
 - TTL: an end date (for example 90 days); make a new token when it ends.
+
+The scripts ask for the token by name (for example "Paste the testnet deploy
+token (polkapool-deploy-testnet; input hidden)"): paste exactly that one.
+They refuse any token variable in the environment (`CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_API_TOKEN_TESTNET`, `CLOUDFLARE_STATUS_TOKEN_TESTNET` and the
+like, from an older version of this sheet) and every other `CLOUDFLARE_*`,
+`CF_*` or `WRANGLER_*` variable except `CLOUDFLARE_ACCOUNT_ID`: run `unset`
+on each one named and remove it from `.envrc` or your shell profile.
 
 The first deploy attaches the hostname to the Worker as a Custom Domain and
 Cloudflare creates the DNS record and certificate itself. If wrangler stops
 with an authentication error that names a missing permission (for example
-Zone, DNS, Edit), either add exactly that one permission to the token, or add
-the Custom Domain once by hand (Workers and Pages, polkapool-testnet,
-Settings, Domains and Routes, Add, Custom Domain, `swap-testnet.polkadex.ee`)
-and deploy again. Do not create a manual DNS record for the hostname first;
-a Custom Domain needs the name to be free.
+Zone, DNS, Edit), either add exactly that one permission to that deploy
+token, or add the Custom Domain once by hand (Workers and Pages,
+polkapool-testnet, Settings, Domains and Routes, Add, Custom Domain,
+`swap-testnet.polkadex.ee`) and deploy again. Do not create a manual DNS
+record for the hostname first; a Custom Domain needs the name to be free. If
+the deploy stops naming Workers KV Storage, add Account, Workers KV Storage,
+Read to that deploy token (it binds the namespace by id and never writes it).
 
 Also note the Account ID (Workers and Pages overview, right-hand column). It
 is not a secret.
 
-Optional: keep the token in the macOS Keychain and load it with direnv. This
-saves pasting it for every deploy; the token never sits in a file. Store it
-once on your Mac (the command asks for the token and does not echo it):
+Optional: keep each token in the macOS Keychain instead of pasting it. Store
+it once on your Mac (the command asks for the token and does not echo it; one
+entry per token, named like the token):
 
 ```
-security add-generic-password -a "$USER" -s polkapool-cloudflare -w
+security add-generic-password -a "$USER" -s polkapool-deploy-testnet -w
 ```
 
-Then put these two lines in a file named `.envrc` in the repo folder, and run
-`direnv allow` once:
+Then put `TOKEN_FROM_KEYCHAIN=1` in front of the deploy or publish line: the
+script reads the entry named like the token at the moment it needs it,
+instead of asking, for example:
 
 ```
-export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s polkapool-cloudflare -w)"
-export CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here
+TOKEN_FROM_KEYCHAIN=1 CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
-`.envrc` and `.direnv/` are in `.gitignore`, and the `no-secrets` guard fails
-if an `.envrc` is tracked or sits in the tree without being ignored, so it
-cannot be committed by accident. The file holds no secret, only the lookup. In
-that case you can skip the `printf` token line in step 5 below.
+Do not load tokens with direnv or export them in a shell profile: every
+program started in that folder (`npm run dev`, `npm test`, an editor, an
+agent) would read them.
+
+## 1b. Status KV namespaces (once, before the first deploy of this version)
+
+The status file lives in one KV namespace per network. Create both once.
+
+In the Cloudflare dashboard: Storage and Databases, KV (Workers KV), Create
+a namespace. Name it `polkapool-status-testnet`. Create a second one named
+`polkapool-status-mainnet`. Each shows an ID of 32 hex characters (it is not
+a secret).
+
+Or with wrangler on your Mac, with a status token (it asks for the token and
+does not echo it). It runs in a new empty folder, so wrangler reads no `.env`
+or config file from the repository, and `--update-config=false` stops it from
+offering to edit a config (review S3 L1):
+
+```
+cd "$(mktemp -d)"
+printf 'Status token: '; read -rs T; echo
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here ~/Projects/Polkadex/polkapool/node_modules/.bin/wrangler kv namespace create polkapool-status-testnet --update-config=false
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here ~/Projects/Polkadex/polkapool/node_modules/.bin/wrangler kv namespace create polkapool-status-mainnet --update-config=false
+unset T
+cd ~/Projects/Polkadex/polkapool
+```
+
+If wrangler still asks "Would you like Wrangler to add it on your behalf?",
+answer no.
+
+Write the two IDs into `wrangler.jsonc` in place of
+`FILL_TESTNET_STATUS_KV_ID` (under `env.testnet.kv_namespaces`) and
+`FILL_MAINNET_STATUS_KV_ID` (under `env.mainnet.kv_namespaces`), run
+`npm run check`, and commit. Until then the deploy and the publish script
+refuse to run. The change is part of the Worker fingerprint, so it is a new
+release.
+
+Then, in this order (testnet shown; mainnet is the same with `mainnet`):
+
+1. Publish the current signed status file to the empty namespace. Its
+   sequence must be higher than the file the site serves today (the script
+   reads it): use the next sequence (section 4). `FIRST_PUBLISH=1` is only
+   for an empty namespace; the script refuses it once KV holds a file:
+
+```
+cd ~/Projects/Polkadex/polkapool
+FIRST_PUBLISH=1 CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
+```
+
+   It asks for the testnet status publisher token once the file has passed
+   the app's rules (paste it; it is not shown).
+
+   It ends with a `WARN` line saying the site does not serve the file yet:
+   the code live now is from before KV and serves the file it was uploaded
+   with. That is expected here.
+
+2. Deploy the release that contains the KV Worker (section 5). From then on
+   the Worker answers `/status.json` from KV:
+
+```
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
+```
+
+3. Run `bash scripts/release/verify-live.sh testnet` (section 6). It must say
+   `status.json served from KV, identical to the file this Mac last
+   published`.
+
+Write down the Cloudflare version id of that first KV deploy: section 8 never
+rolls back to a version older than it.
 
 ## 2. Cloudflare features that change pages (once per hostname)
 
@@ -118,9 +232,25 @@ cd ~/Projects/Polkadex/polkapool
 node --experimental-strip-types scripts/release/status-keygen.mjs --network polkadex-testnet --out ~/polkapool-status-testnet.pem
 ```
 
-It asks for a passphrase twice (at least 12 characters) and prints one line,
+It asks for a passphrase twice (at least 16 characters) and prints one line,
 `0x` followed by 64 characters. Send that line, and only that line, to the
 release person. Back up the `.pem` file offline. Never send it.
+
+The key file is encrypted with scrypt (N 2^17, so each passphrase guess costs
+about 128 MB and a fraction of a second) and AES-256-GCM, in a small versioned
+envelope. Key files made before this change (PBKDF2, 2048 rounds) still work:
+`status-sign.mjs` opens them, prints a warning and offers to save a stronger
+copy. You can also make one at any time, with a new passphrase if you like; the
+public key does not change and nothing is overwritten:
+
+```
+node --experimental-strip-types scripts/release/status-rewrap.mjs \
+  --key ~/polkapool-status-testnet.pem --out ~/polkapool-status-testnet.v2.pem
+```
+
+Check the new file by signing a drill intent with it, then replace the old file
+and every backup of it. Do this before the mainnet ceremony; a mainnet key
+should never be written in the old format.
 
 On the release person's Mac: open `src/config/statusKeys.ts` and paste the
 three lines into the three empty `'polkadex-testnet'` slots. Then:
@@ -190,31 +320,42 @@ with `OK`.
 
 ## 5. Deploy
 
-On your Mac. First set the token for this terminal window only; it is not
-saved anywhere and disappears when you close the window:
-
-```
-printf 'Cloudflare API token: '; read -rs CLOUDFLARE_API_TOKEN; echo; export CLOUDFLARE_API_TOKEN
-export CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here
-```
-
-Then, in the same window:
+On your Mac. The deploy line carries no token: after you type `DEPLOY` the
+script asks for the deploy token of that network (paste it; it is not shown),
+or reads it from the Keychain with `TOKEN_FROM_KEYCHAIN=1` (section 1):
 
 ```
 cd ~/Projects/Polkadex/polkapool
 git status
 npm ci --ignore-scripts
-STATUS_FILE=~/polkapool-status.json bash scripts/release/deploy-cloudflare.sh testnet
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
-To put the site up before the key ceremony (the app then keeps new swaps off
-and says so), use `NO_STATUS=1` instead of `STATUS_FILE=...` (testnet only):
+(`bash scripts/release/deploy-cloudflare.sh testnet` alone works when
+`CLOUDFLARE_ACCOUNT_ID` is already set in the window; the account id is not a
+secret.)
 
-```
-NO_STATUS=1 bash scripts/release/deploy-cloudflare.sh testnet
-```
+The deploy does not touch the status file: it stays as last published in KV
+(section 7). The site can go up before the key ceremony; with nothing in KV
+the app keeps new swaps off and says so.
 
-The script refuses unless: the tree is clean; no Vite env file is present
+The token exists only after `DEPLOY`, in an unexported shell variable, and
+only the `wrangler deploy` process gets it. wrangler starts with
+`--config` naming the committed `wrangler.jsonc` and an environment built from
+nothing (PATH, HOME, the token, the account id, the Cloudflare API address
+and metrics off). The script refuses, by name, at the start and again just
+before wrangler starts: any token variable in the environment; any other
+`CLOUDFLARE_*`, `CF_*` or `WRANGLER_*` variable except `CLOUDFLARE_ACCOUNT_ID`;
+any `.env` or `.env.*` file except `.env.example`, any `.dev.vars*`, a
+`wrangler.json` or `wrangler.toml`, a `.wrangler/deploy` folder (it redirects
+wrangler to another config) and an `.npmrc` that differs from the committed
+one. Git ignores most of these, so a clean tree does not show them, and a
+package in the build or the tests could write one; if one appears during the
+run, nothing is uploaded and you should find out what wrote it (review S3
+H1). It also refuses a `wrangler.jsonc` without the namespace id for this
+network (section 1b) and `STATUS_FILE` (the old way).
+
+Then it refuses unless: the tree is clean; no Vite env file is present
 (`.env`, `.env.local`, `.env.production`, `.env.production.local`; git ignores
 them, so a clean tree does not show them) and `VITE_POLKADEX_RPC_URL` is not
 set, because Vite would build them into the release and its bytes would not
@@ -222,20 +363,31 @@ match a clean clone (the release refuses rather than building with env files
 off, and names each one; `build.sh` refuses the same way; plain `npm run
 build` and `npm run check` do read these files, so a local build made with
 `.env.local` present is not the release's bytes); two builds are byte-identical
-(this also leaves `dist/` for the steps after it); the unit tests pass; every guard passes; the build names this network and
-commit; the status file is accepted by the app's own rules for at least 24 h
-more and its sequence is higher than the one live at the target (the script
-fetches `https://HOST/status.json`, read-only, and falls back to the file this
-Mac last deployed if that cannot be read, so a deploy from a different Mac or
-a fresh clone is still held to the live sequence); nothing
-secret-looking is in the upload. It then shows the target, commit,
-`filesDigest`, the Worker source digest and status file hash, and waits for you to type `DEPLOY`.
+(this also leaves `dist/` for the steps after it); the unit tests pass; every
+guard passes; the build names this network and commit; `dist/` holds no
+`status.json`; nothing secret-looking is in the upload. It then shows the
+target, commit, `filesDigest` and the Worker source digest, and waits for you
+to type `DEPLOY`.
 
 At the end it prints the Cloudflare version id and the `filesDigest`. Put
 both in the release notes. The Status page of the app shows the same
 `filesDigest` under "Release fingerprint", so anyone can compare.
 
-When done, close the terminal window (this drops the token from memory).
+## 5a. Fresh install before a release build
+
+The release build refuses a `node_modules` that differs from `package-lock.json`
+(`scripts/release/lib/node-modules-check.mjs`, run by `build.sh` and
+`repro-check.sh`, so by the deploy). After a branch switch, a dependabot
+checkout or any local edit, run this first:
+
+```
+npm ci --ignore-scripts
+```
+
+The check compares versions, tarball addresses and integrity strings and the
+installed `package.json` of each package. It cannot see an edit inside a
+package that keeps its version, so for the release itself always start from a
+fresh `npm ci --ignore-scripts`.
 
 ## 6. Check the live site
 
@@ -254,16 +406,18 @@ file the release manifest lists (every script chunk, font, the SBOM; not
 manifest sha256, one request each, that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
 `Cache-Control: no-store` (never `index.html`, never immutable), and
-that `status.json` is served. When the last deploy uploaded a status file
-(`.deploy/site/status.json` exists), not serving it is a `FAIL`; only a
-`NO_STATUS=1` deploy gets the info line instead. Every line must say `OK`. This is also the
-version monitor: run it on a schedule from a machine that has the release
-checked out and built. On a monitor machine that did not run the deploy,
-`.deploy/site/status.json` does not exist, so a status file the host stopped
-serving is only an info line there, not a `FAIL`. Copy the deployed
-`.deploy/site/status.json` to the same path on that machine (it is public)
-so the monitor fails when the live status file goes missing or differs; copy
-it again after every status update.
+that `status.json` is served from KV by the Worker with `no-store`, readable
+cross-origin, as JSON. When this Mac has published a status file
+(`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
+served file must be identical to it and not serving it is a `FAIL`; before
+the first publish it is an info line. Every line must say `OK`. This is also
+the version monitor: run it on a schedule from a machine that has the release
+checked out and built. On a monitor machine that did not publish,
+`.deploy/history/testnet-status.json` does not exist, so a status file the
+host stopped serving is only an info line there, not a `FAIL`. Copy the
+published file to the same path on that machine (it is public) so the
+monitor fails when the live status file goes missing or differs; copy it
+again after every publish.
 
 It starts with a block that says which addresses the host resolves to on your
 machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is
@@ -275,10 +429,10 @@ elsewhere" can be told apart from a certificate, proxy or DNS problem on your
 side; paste the whole output when you ask for help.
 
 The missing-file 404 comes from `worker/index.ts`, the only Worker code of
-the deploy. Cloudflare runs it only when no file matches a request (there is
-no `run_worker_first`), so every real file, `index.html` included, is still
-served by the static asset layer with `dist/_headers` and costs no Worker
-request. Without it Cloudflare answered a missing `/assets/` file under the
+the deploy. Cloudflare runs it only when no file matches a request, and first
+for `/status.json` alone (`run_worker_first` lists only that path), so every
+real file, `index.html` included, is still served by the static asset layer
+with `dist/_headers` and costs no Worker request. Without it Cloudflare answered a missing `/assets/` file under the
 `/assets/*` rule of `_headers` (`immutable`, one year), so a browser could keep
 a 404 for a chunk name and not see the file after a later deploy or a
 rollback. If the check says a missing asset "is a 404 that browsers may keep",
@@ -295,39 +449,76 @@ works around a broken setting for one run.
 
 ## 6a. Tag the release
 
-After the deploy and the live check, make the release tag on your Mac, from the
-clean checkout the release was built from. The deploy printed the Cloudflare
-version id; the script takes it as its second argument:
+Make the release tag BEFORE the deploy, on your Mac, from the clean checkout
+the release was built from (run `scripts/release/build.sh` first; it writes the
+`dist/` the tag describes). The Cloudflare version id does not exist yet, so the
+tag does not carry it; you record it after the deploy (below). One procedure
+for both networks:
 
 ```
 cd ~/Projects/Polkadex/polkapool
-bash scripts/release/tag-release.sh v0.1.0-testnet <cloudflare-version-id>
+bash scripts/release/tag-release.sh v0.1.0-testnet
+git push main v0.1.0-testnet
 ```
 
 The name is `vX.Y.Z-testnet` or `vX.Y.Z-mainnet` and must match the network
 `dist/` was built for. The script refuses a dirty tree, a `dist/` built from
-another commit than HEAD, a tag that already exists and a bad version id, and it
+another commit than HEAD, a tag that already exists and a bad name, and it
 never moves a tag. The tag message holds the commit, the network, the
-`filesDigest`, the SBOM sha256 and the Cloudflare version id, read from
-`dist/release-manifest.json` and `dist/version.json`.
+`filesDigest` and the SBOM sha256, read from `dist/release-manifest.json` and
+`dist/version.json`. (A version id already known may be passed as a second
+argument and is then written into the message.)
 
 Signing: with `git config user.signingkey` set, the script makes a signed tag
-(`git tag -s`). Set that up once (a GPG key, or an SSH key with
-`git config gpg.format ssh`) and keep the public key where readers can get it.
-Without a key it still makes an annotated tag (git signs it anyway when
-`tag.gpgSign` is true). The script reads the tag it made to say which it is:
-a signed tag ends with an `OK` line and exit 0; an unsigned one ends with a
-`WARN tag-release:` line and exit 2, so a checklist or script that checks
-either does not treat it as done. Delete it with `git tag -d <tag>` if it has
-not been pushed, set up the key, and run it again. A configured key that
-cannot sign stops the script rather than falling back to an unsigned tag.
+(`git tag -s`). A mainnet tag must be signed with an SSH key that is listed in
+`scripts/release/allowed-signers` as committed on main (review S3 M3); a GPG
+signature, or a key trusted only by your local git config, is refused by the
+gate. Without a key the script still makes an annotated tag (git signs it
+anyway when `tag.gpgSign` is true). The script reads the tag it made to say
+which it is: a signed tag ends with an `OK` line and exit 0; an unsigned one
+ends with a `WARN tag-release:` line and exit 2, so a checklist or script that
+checks either does not treat it as done. Delete it with `git tag -d <tag>` if
+it has not been pushed, set up the key, and run it again. A configured key
+that cannot sign stops the script rather than falling back to an unsigned tag.
+
+Set up SSH signing once, on your Mac (it uses your existing SSH key; make one
+with `ssh-keygen -t ed25519` if you have none, with a passphrase):
+
+```
+cd ~/Projects/Polkadex/polkapool
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/id_ed25519.pub
+printf '%s %s\n' "$(git config user.email)" "$(cat ~/.ssh/id_ed25519.pub)" >> scripts/release/allowed-signers
+git config gpg.ssh.allowedSignersFile "$PWD/scripts/release/allowed-signers"
+git diff scripts/release/allowed-signers
+```
+
+The diff must show one new line: your email, then your public key. Commit it
+on a branch, have it reviewed and merged into main like any change; the gate
+reads the file as committed in the release commit, never your local copy or
+your git config (the last `git config` line only lets `git tag -v` on your Mac
+check tags the same way). To remove a signer, delete their line the same way.
 
 The script never pushes. It prints the command; run it when you have looked at
-the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one):
+the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one).
+
+The gate: before a mainnet deploy, `bash scripts/release/check-tag.sh mainnet`
+(the deploy runs it in step 2) requires on HEAD a `vX.Y.Z-mainnet` tag that is
+annotated, was made by `tag-release.sh`, is SSH-signed by a key listed in
+`scripts/release/allowed-signers` as committed in HEAD, and HEAD on the remote
+main branch `main/main` (merged, not only pushed to another branch; run `git
+fetch main` first). A plain `git tag v1.0.0` is refused. A testnet deploy
+needs no tag.
+
+After the deploy, record the version id it printed, in a second step that
+leaves the tag alone:
 
 ```
-git push origin v0.1.0-testnet
+bash scripts/release/tag-release.sh --record v0.1.0-testnet <cloudflare-version-id>
 ```
+
+That writes `.deploy/history/release-<tag>.txt` (tag, commit, version id) and
+never overwrites a different id.
 
 Then fill `docs/RELEASE-NOTES-TEMPLATE.md` for the release (copy it, fill every
 `{{...}}`) and publish it with the tag. The same `filesDigest` is what the
@@ -336,45 +527,100 @@ must reproduce (section 10).
 
 ## 7. Weekly re-sign, and switching new swaps off
 
-The status file expires. Before it does (at least 24 h before; the deploy
-refuses less), repeat section 4 with `sequence` one higher and new times,
-then redeploy the SAME release with the new file (section 5, same tag or
-commit). The app code does not change; only `status.json` does.
+The status file expires. Before it does (at least 24 h before; the publish
+script refuses less), repeat section 4 with `sequence` one higher and new
+times, then publish it to KV. This is a status-only step: no build, no tests,
+no deploy, no clean tree needed, and the code that is live does not change.
+On your Mac. The line carries no token: once the file has passed the app's
+rules, the script asks for the status publisher token of that network (paste
+it; it is not shown), or reads it from the Keychain with
+`TOKEN_FROM_KEYCHAIN=1` (section 1):
+
+```
+cd ~/Projects/Polkadex/polkapool
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
+```
+
+(`bash scripts/release/status-publish.sh testnet ~/polkapool-status.json`
+alone works when `CLOUDFLARE_ACCOUNT_ID` is already set in the window.) Like
+the deploy, it refuses a token in the environment and every file or variable
+wrangler would read beyond its command line (section 5), before every
+wrangler call.
+
+The script checks the file with the app's own rules (signatures of the
+configured keys, network, at least 24 h left), reads the value in KV and
+refuses a sequence that is not higher than it (an unreadable value stops it;
+it is never skipped), also refuses one not higher than the file the site
+serves (or, if that cannot be read, the one this Mac last published), shows
+a summary and waits for `PUBLISH`. Then it reads KV again (if the value
+changed since the first read, it stops and writes nothing), writes only that
+KV value with `wrangler kv key put`, reads it back, checks the site for about
+a minute (KV is cached at the edge for up to about 60 s), and reads KV once
+more. If the site still does not serve the file, the run ends with a `FAIL`
+(only the first publish to an empty namespace, section 1b, ends with a
+`WARN`): run `bash scripts/release/verify-live.sh testnet` a minute later and
+do not treat the switch as changed until it passes. The same file twice is
+not an error: it says KV already holds it and writes nothing. It never
+deploys, lists or rolls back code.
+
+One person publishes at a time. KV has no compare-and-set, so two holders
+publishing at the same moment can put an older sequence back: browsers that
+already saw the newer file then turn new operations off, and new visitors see
+the older one. Agree in the holders' channel who publishes before you start.
+The script narrows the window (it reads KV after `PUBLISH`, after the write
+and after the site check, and any change is a `FAIL` that names it), but it
+cannot close it. If a run fails that way, compare what KV holds now with what
+each of you meant to publish, and publish the right one with the next
+sequence.
 
 To switch new swaps off (maintenance or an incident): section 4 with
 `"swapsOpen": false` (and/or the others false), a `message`, and the next
-sequence; then section 5. To turn everything off, set all three to false. To
-switch back on, the same with `true`. Two holders are always needed.
+sequence; then the publish above. To turn everything off, set all three to
+false. To switch back on, the same with `true`. Two holders are always
+needed. A broken build or a failing test does not block this.
 
 If nobody re-signs in time, the file expires and the app turns new
 operations off by itself. That is the intended direction.
 
 ## 8. Rollback
 
-Preferred, keeps the current status file: check out the previous release and
-deploy it with the current `STATUS_FILE` (in a window with the token set, as
-in section 5; this works for any release made with this pipeline). Use the
-real previous tag or commit in place of `v0.1.0`. Run `npm ci` after the
-checkout: an old tag can pin different dependencies, and the build and tests
-must use those, not the ones left from the newer release:
+A rollback changes the code only. It does not change the status: the Worker
+reads the status file from KV, which no deploy or rollback touches. To change
+the switch, publish (section 7).
+
+Preferred: check out the previous release and deploy it (in a window as in
+section 5; this works for any release made with this pipeline that already
+has the KV Worker). Use the real previous tag or commit in place of `v0.1.0`.
+Run `npm ci` after the checkout: an old tag can pin different dependencies,
+and the build and tests must use those, not the ones left from the newer
+release:
 
 ```
 cd ~/Projects/Polkadex/polkapool
 git checkout v0.1.0
 npm ci --ignore-scripts
-STATUS_FILE=~/polkapool-status.json bash scripts/release/deploy-cloudflare.sh testnet
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 git checkout -
 ```
 
-Emergency, fastest, one command: switch Cloudflare back to an earlier
-version. This also brings back the `status.json` that was deployed with that
-version; if it is older than the one people already saw, the app refuses it
-and keeps new swaps off until you redeploy with the current file. Run it in a
-window with the token set:
+Emergency, fastest: switch Cloudflare back to an earlier Worker version.
+Only to a version made after the status moved to KV: the first KV deploy's
+version id is written down in section 1b, and `.deploy/history/testnet.log`
+marks every deploy since with `status-in-kv`. A version made before the status moved to KV
+serves the `status.json` it was uploaded with, which can
+reopen what was halted for a visitor who never saw the newer file. Never roll
+back to one of those; deploy instead (above). The first line runs the
+scripts' own check for files and variables wrangler would read (section 5) and
+must end with `OK`; the deploy token goes to the wrangler commands only, with
+the committed config and the Cloudflare API address pinned:
 
 ```
-npx wrangler versions list --env testnet
-npx wrangler rollback paste-the-version-id-here --env testnet --message "rollback"
+cd ~/Projects/Polkadex/polkapool
+bash -c '. scripts/release/lib/wrangler.sh && wrangler_refuse rollback && echo "OK   nothing for wrangler to read besides wrangler.jsonc"'
+printf 'Testnet deploy token: '; read -rs T; echo
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_API_BASE_URL=https://api.cloudflare.com/client/v4 npx --no-install wrangler versions list --env testnet --config wrangler.jsonc
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_API_BASE_URL=https://api.cloudflare.com/client/v4 npx --no-install wrangler rollback paste-the-version-id-here --env testnet --message "rollback" --config wrangler.jsonc
+unset T
 ```
 
 Then run section 6 and announce it.
@@ -383,7 +629,9 @@ Then run section 6 and announce it.
 
 The app reads `https://swap-testnet.polkadex.ee/status.json` (mainnet:
 `https://swap.polkadex.ee/status.json`), served by the same Worker as the
-app, never cached (`no-store`), readable from other origins. A copy of the
+app from the STATUS KV namespace of that network (section 1b), never cached
+(`no-store`), readable from other origins. Nothing in KV is a 404 and a KV
+error is a 503; the app treats both as "off". A copy of the
 app at a backup address (IPFS) reads the same address. If that address cannot
 be reached, or the file is missing, expired, wrongly signed, for the wrong
 network or older than one already seen, the app turns new operations off and
@@ -498,12 +746,20 @@ The `_headers` file in `dist/` is harmless on IPFS; the meta CSP in
 and the deploy refuse it while any mainnet config value is null (genesis
 hash, spec version, USDT asset, pool, status keys and more). Mainnet needs
 its own key ceremony (section 3 with `--network polkadex` and the
-`polkadex` slots), its own status file, and a `v` tag on the commit:
+`polkadex` slots), its own status file published with its own status token
+(section 7 with `mainnet` and the `polkapool-status-mainnet` token), its own
+deploy token, and the signed release tag of section 6a on the commit, made
+before the deploy. The deploy refuses a mainnet release without it
+(`scripts/release/check-tag.sh mainnet`):
 
 ```
 cd ~/Projects/Polkadex/polkapool
-git tag v1.0.0
-STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudflare.sh mainnet
+bash scripts/release/tag-release.sh v1.0.0-mainnet
+git push main v1.0.0-mainnet
+git fetch main
+bash scripts/release/check-tag.sh mainnet
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh mainnet
+bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-id>
 ```
 
 ## Reference
@@ -539,7 +795,11 @@ STATUS_FILE=~/polkapool-status-mainnet.json bash scripts/release/deploy-cloudfla
   are already pinned; keep `ACTIONS_PINNED_MODE="fail"` in
   `scripts/guards/actions-pinned.conf` when upgrading them.
 - Browser tests and Lighthouse: `docs/QUALITY.md`.
-- `wrangler.jsonc`: the two environments and the not-found Worker
-  (`main`: `worker/index.ts`, run only on a miss; section 6); wrangler is
-  pinned in `package.json` (4.153.0).
-- Deploy history on this Mac: `.deploy/history/` (not committed).
+- `wrangler.jsonc`: the two environments, their STATUS KV namespaces
+  (section 1b) and the Worker (`main`: `worker/index.ts`, run on a miss and
+  first for `/status.json`; section 6); wrangler is pinned in `package.json`
+  (4.153.0).
+- Deploy history on this Mac: `.deploy/history/` (not committed):
+  `testnet.log` (one line per deploy), `testnet-status.json` and
+  `testnet-status.log` (the last status file this Mac published, and one line
+  per publish).

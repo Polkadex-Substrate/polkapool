@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MIN_PASSPHRASE_CHARS } from './status.ts';
 import { STATUS_KEY_SLOTS, statusKeysFrom, statusKeysProblem } from '../../../src/config/statusKeys.ts';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -118,4 +119,14 @@ export function askConfirm(prompt, word) {
       done(String(d).trim() === word);
     });
   });
+}
+
+/** Ask twice for a new passphrase (at least MIN_PASSPHRASE_CHARS) without echo. */
+export async function askNewPassphrase() {
+  note(`Choose a passphrase of at least ${MIN_PASSPHRASE_CHARS} characters. Write it down and keep it apart from the key file.`);
+  const first = await askHidden('New passphrase: ');
+  if (first.length < MIN_PASSPHRASE_CHARS) die(`the passphrase must be at least ${MIN_PASSPHRASE_CHARS} characters`);
+  const again = await askHidden('Same passphrase again: ');
+  if (again !== first) die('the two passphrases differ; nothing was written');
+  return first;
 }

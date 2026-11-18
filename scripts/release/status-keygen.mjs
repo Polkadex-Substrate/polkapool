@@ -1,7 +1,8 @@
 // Key ceremony, step 1, run by EACH key holder on their OWN machine, offline
 // if possible. Makes one ed25519 status key, writes the secret half to a file
 // you choose (outside any git repository, never overwritten, mode 0600,
-// encrypted with a passphrase you type), and prints ONLY the public key.
+// encrypted with a passphrase you type: scrypt and AES-256-GCM, audit REL-5),
+// and prints ONLY the public key.
 // Read that one line to the release person; it goes into
 // src/config/statusKeys.ts. Nothing is sent anywhere.
 //

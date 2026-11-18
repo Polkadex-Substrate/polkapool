@@ -11,8 +11,8 @@
 // message (null or a status.message.* name such as "maintenance").
 // The signature file holds no secret; send it to the release person.
 import { parseArgs } from 'node:util';
-import { bodyFromIntent, describeBody, isEncryptedKey, isTestKey, loadPrivateKey, parseIntent, publicKeyHex, signBody } from './lib/status.ts';
-import { askConfirm, askHidden, die, note, readText, resolveKeys, writeNew } from './lib/cli.mjs';
+import { bodyFromIntent, describeBody, isEncryptedKey, isLegacyEncryptedKey, isTestKey, legacyKeyNotice, loadPrivateKey, parseIntent, publicKeyHex, rewrapKey, signBody } from './lib/status.ts';
+import { askConfirm, askHidden, askNewPassphrase, die, insideGitTree, note, readText, resolveKeys, writeNew } from './lib/cli.mjs';
 
 const { values } = parseArgs({ options: {
   intent: { type: 'string' }, key: { type: 'string' }, out: { type: 'string' }, keys: { type: 'string' }, yes: { type: 'boolean', default: false },
@@ -28,8 +28,19 @@ for (const l of describeBody(body)) note(`  ${l}`);
 if (intent.expiresAt * 1000 <= Date.now()) die('this status has already expired; change expiresAt');
 
 const pem = readText(values.key, 'the key file');
-const key = loadPrivateKey(pem, isEncryptedKey(pem) ? await askHidden('Key passphrase: ') : null);
+const passphrase = isEncryptedKey(pem) ? await askHidden('Key passphrase: ') : null;
+const key = loadPrivateKey(pem, passphrase);
 if (!key.ok) die(key.error);
+if (isLegacyEncryptedKey(pem)) {
+  for (const l of legacyKeyNotice()) note(l);
+  const copy = `${values.key}.v2`;
+  if (!values.yes && !insideGitTree(copy) && (await askConfirm('Type REWRAP to save a stronger copy now (next to this file, ending .v2): ', 'REWRAP'))) {
+    const wrapped = rewrapKey(pem, passphrase, await askNewPassphrase());
+    if (!wrapped.ok) die(wrapped.error);
+    writeNew(copy, wrapped.value, 0o600);
+    note(`Saved ${copy}. Check it, then replace the old file and its backups with it.`);
+  }
+}
 if (isTestKey(pem)) note('WARNING: this is a TEST KEY (POLKAPOOL_TEST_SIGNER). The app will not accept it for a real network.');
 const pub = publicKeyHex(key.value);
 if (!keys.some((k) => k.toLowerCase() === pub)) die(`your key ${pub} is not one of the configured status keys for ${intent.network}`);

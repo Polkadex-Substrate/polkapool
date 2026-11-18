@@ -9,8 +9,10 @@
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
 # every file the release manifest lists is served with its sha256 (not a sample);
 # security headers present; hashed assets immutable; a missing asset is a 404 with no-store; status.json served
-# (and identical to .deploy/site/status.json when that exists; when the last deploy
-# uploaded one, not serving it is a FAIL, otherwise an info line).
+# from KV by the Worker with no-store, CORS and JSON (and identical to
+# .deploy/history/<env>-status.json, the file this Mac last published with
+# status-publish.sh, when that exists; then not serving it is a FAIL,
+# otherwise an info line).
 # Before any check it prints which addresses the host resolves to on THIS
 # machine (dig, then macOS dscacheutil, then getent: the first that answers),
 # and if none does it stops with that one reason. Every failed request prints
@@ -176,19 +178,24 @@ elif [ "$CODE" != "404" ]; then bad "/$MISS answered HTTP $CODE, want 404 (a mis
 elif printf '%s' "$MISS_CC" | grep -qi 'no-store' && ! printf '%s' "$MISS_CC" | grep -qi 'immutable'; then ok "a missing asset is a 404 with Cache-Control no-store (the not-found Worker answered)"
 else bad "/$MISS is a 404 that browsers may keep (${MISS_CC:-no Cache-Control header}); want no-store. The not-found Worker (worker/index.ts, wrangler.jsonc \"main\") did not answer it: check that this deploy included it (docs/RELEASE.md section 6)"; fi
 
+# The status file is not part of the release: the Worker reads it from the
+# STATUS KV namespace (audit REL-7). What the site serves must be the file
+# this Mac last published (status-publish.sh keeps it in .deploy/history).
+PUBLISHED=".deploy/history/$1-status.json"
 if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" && grep -q '"sigs"' "$TMP/status.json"; then
-  if [ -f .deploy/site/status.json ] && ! cmp -s "$TMP/status.json" .deploy/site/status.json; then
-    bad "status.json served differs from .deploy/site/status.json"
+  if [ -f "$PUBLISHED" ] && ! cmp -s "$TMP/status.json" "$PUBLISHED"; then
+    bad "status.json served differs from $PUBLISHED, the file this Mac last published (if someone published since, copy theirs to that path)"
   else
-    ok "status.json served"
+    ok "status.json served from KV$([ -f "$PUBLISHED" ] && echo ", identical to the file this Mac last published")"
   fi
+  grep -qi '^cache-control:.*no-store' "$TMP/status.headers" || bad "status.json is not served with Cache-Control no-store (the Worker, worker/index.ts, sets it)"
   grep -qi '^access-control-allow-origin: *\*' "$TMP/status.headers" || bad "status.json is not readable cross-origin"
-elif [ -f .deploy/site/status.json ]; then
-  # The last deploy uploaded one (deploy-cloudflare.sh rebuilds .deploy/site each time): it must be served.
-  bad "status.json was deployed (.deploy/site/status.json) but is not served with its signatures ($(why))"
+  grep -qi '^content-type: *application/json' "$TMP/status.headers" || bad "status.json is not served as application/json"
+elif [ -f "$PUBLISHED" ]; then
+  bad "status.json was published from this Mac ($PUBLISHED) but is not served with its signatures ($(why))"
 else
   SNOTE=""; [ "$CURL_CODE" = "000" ] && SNOTE=" ($(why))"
-  echo "     verify-live: no signed status.json is served; new swaps stay off until one is deployed (expected before the key ceremony, a NO_STATUS deploy)$SNOTE"
+  echo "     verify-live: no signed status.json is served; new swaps stay off until one is published to KV (status-publish.sh); expected before the key ceremony$SNOTE"
 fi
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL verify-live: $FAILS problem(s) on $HOST"; exit 1; fi

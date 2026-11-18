@@ -353,6 +353,70 @@ describe('lockfile-audit', () => {
     expect(r.out).toMatch(/node_modules\/a resolves from http:\/\/evil\.example/);
     expect(r.out).toMatch(/node_modules\/a dependencies "b": "latest" is unpinned/);
   });
+  const lockOf = (packages: Record<string, unknown>) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...packages } });
+  const pj = JSON.stringify({ dependencies: { react: '18.3.1' }, overrides: {} });
+  const good = (name: string, version: string, extra: Record<string, unknown> = {}) => ({
+    version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: 'sha512-x', ...extra,
+  });
+  test('REL-6: FAILS when a package resolves to another package\'s tarball, naming the package', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({
+        'node_modules/react': { ...good('scheduler', '0.23.2'), version: '18.3.1' },
+        'node_modules/scheduler': good('scheduler', '0.23.2'),
+      }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/react resolves to https:\/\/registry\.npmjs\.org\/scheduler\/-\/scheduler-0\.23\.2\.tgz, expected https:\/\/registry\.npmjs\.org\/react\/-\/react-18\.3\.1\.tgz/);
+  });
+  test('REL-6: FAILS when the tarball version differs from the entry version', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({ 'node_modules/react': { ...good('react', '18.3.0'), version: '18.3.1' } }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/react resolves to .*react-18\.3\.0\.tgz, expected .*react-18\.3\.1\.tgz/);
+  });
+  test('REL-6: FAILS on a link entry (a local path stands in for a registry package)', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({ 'node_modules/react': { resolved: '../evil', link: true } }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/react is a link to \.\.\/evil; links are not allowed/);
+  });
+  test('REL-6: scoped packages and nested copies are accepted when they match; a name field equal to the path is accepted', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({
+        'node_modules/@scope/pkg': good('@scope/pkg', '1.2.3', { name: '@scope/pkg' }),
+        'node_modules/a/node_modules/b': good('b', '2.0.0'),
+      }),
+    }));
+    expect(r.code, r.out).toBe(0);
+  });
+  test('REL-6 (review S3 M1): a name field that differs from the node_modules path FAILS, naming the path; npm ci would install that package under the path name', () => {
+    // The proven case: node_modules/isarray given "name": "inherits" and inherits' tarball and integrity.
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({
+        'node_modules/isarray': { ...good('inherits', '1.0.0'), name: 'inherits' },
+        'node_modules/a/node_modules/@s/b': { ...good('@s/c', '2.0.0'), name: '@s/c' },
+      }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL lockfile-audit: node_modules\/isarray has "name": "inherits", but its path installs it as isarray; npm ci would put another package's tarball there \(aliases are not allowed\)/);
+    expect(r.out).toMatch(/FAIL lockfile-audit: node_modules\/a\/node_modules\/@s\/b has "name": "@s\/c", but its path installs it as @s\/b/);
+    expect(r.out).not.toMatch(/^OK/m);
+  });
+  test('REL-6: a nested copy resolving to another package fails with the full path', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({ 'node_modules/a/node_modules/b': good('c', '2.0.0') }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/a\/node_modules\/b resolves to/);
+  });
   test('FAILS without a lockfile', () => {
     expect(run('lockfile-audit', tree({ 'package.json': '{}' })).out).toMatch(/package-lock\.json not found/);
   });

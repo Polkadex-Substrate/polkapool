@@ -37,6 +37,18 @@ describe('Activity in two tabs', () => {
     expect(stored.find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
     expect(b.getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
   });
+  // Review S2 L2: a finished row never moves on, so a later unfinished copy is stale whatever its time.
+  test('a later unfinished copy from a stale tab never replaces a finished row, whichever tab saves last', () => {
+    const storage = memoryStorage(), a = new ActivityStore(storage, NET);
+    a.upsert(rec('aaaa0001'));
+    const b = new ActivityStore(storage, NET);
+    a.upsert(rec('aaaa0001', { state: 'finalized', updatedMs: 5 }));
+    b.upsert(rec('aaaa0001', { state: 'inBlock', updatedMs: 9 }));
+    expect(new ActivityStore(storage, NET).getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
+    expect(b.getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
+    expect(a.retrySave()).toBe(true);
+    expect(new ActivityStore(storage, NET).getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
+  });
   test('a row dismissed in one tab is not brought back by the other tab\'s next save', () => {
     const storage = memoryStorage(); storage.setItem(AKEY, JSON.stringify([rec('aaaa0001'), rec('cccc0003')]));
     const a = new ActivityStore(storage, NET), b = new ActivityStore(storage, NET);
@@ -94,6 +106,33 @@ describe('moves in two tabs', () => {
     b.c.importHistory(encodeMoves([savedMove({ id: 'other' })]));
     expect(readStoredMoves(storage, TESTNET).records.find((r) => r.id === 'm')!.state).toBe('delivered');
     expect(b.c.getSnapshot().history.find((r) => r.id === 'm')!.state).toBe('delivered');
+    a.c.stop(); b.c.stop();
+  });
+  // Review S2 M1: the store's order is the tracking order (newest first, DECISIONS 143); a save by a
+  // tab that has not seen a newer move must not push that move down, or a reload tracks the wrong one.
+  test('an older tab\'s save keeps the newest in-flight move first, so a reload still tracks it', () => {
+    const storage = memoryStorage(); storage.setItem(MKEY, encodeMoves([savedMove({ id: 'old', state: 'delivered' })]));
+    const older = moveSetup({ storage });
+    storage.setItem(MKEY, encodeMoves([savedMove({ id: 'new', state: 'source', commitment: null, created: 2000 }), savedMove({ id: 'old', state: 'delivered' })]));
+    expect(older.c.retrySaveHistory()).toBe(true);
+    expect(readStoredMoves(storage, TESTNET).records.map((r) => r.id)).toEqual(['new', 'old']);
+    const fresh = moveSetup({ storage });
+    expect(fresh.c.getSnapshot().record?.id).toBe('new');
+    expect(fresh.c.pending()).toBe(true);
+    older.c.stop(); fresh.c.stop();
+  });
+  test('two tabs with a move each in flight settle on one order instead of swapping it on every save', () => {
+    const storage = memoryStorage(), base = savedMove({ id: 'base', state: 'delivered' });
+    storage.setItem(MKEY, encodeMoves([savedMove({ id: 'a', state: 'source', commitment: null }), base]));
+    const a = moveSetup({ storage });
+    storage.setItem(MKEY, encodeMoves([savedMove({ id: 'b', state: 'source', commitment: null }), base]));
+    const b = moveSetup({ storage });
+    const order = () => readStoredMoves(storage, TESTNET).records.map((r) => r.id);
+    a.c.retrySaveHistory(); const first = order();
+    b.c.retrySaveHistory(); expect(order()).toEqual(first);
+    a.c.retrySaveHistory(); expect(order()).toEqual(first);
+    b.c.retrySaveHistory(); expect(order()).toEqual(first);
+    expect(first.at(-1)).toBe('base');
     a.c.stop(); b.c.stop();
   });
   test('a move row the other tab wrote that this build cannot read is set aside before the merge is written', () => {

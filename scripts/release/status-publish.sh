@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# Publishes a signed status file (the switch for new swaps, pool additions and
+# moves) to the STATUS KV namespace of one network, where the Worker reads it
+# for /status.json (audit REL-7, docs/RELEASE.md section 7). Run on YOUR Mac
+# by the person who holds the status publisher token. bash 3.2 safe.
+#
+#   CLOUDFLARE_ACCOUNT_ID=... bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
+#
+# It changes ONLY that one KV value. It never builds, tests, deploys, lists or
+# rolls back code, so a broken toolchain or a red test cannot block a halt,
+# and a code rollback never changes what it published.
+#
+# The status publisher token (Workers KV Storage Edit only, docs/RELEASE.md
+# section 1) is NEVER taken from the environment (review S3 M2): every
+# program of the same user can read the environment a process starts with.
+# The script refuses every token variable, asks for the token once the file
+# passed the app's rules (or, with TOKEN_FROM_KEYCHAIN=1, reads the macOS
+# Keychain entry polkapool-status-testnet or polkapool-status-mainnet), keeps
+# it in an unexported shell variable, and gives it only to the wrangler
+# processes, as CLOUDFLARE_API_TOKEN (scripts/release/lib/wrangler.sh).
+#
+# Environment:
+#   CLOUDFLARE_ACCOUNT_ID  required; not a secret
+#   FIRST_PUBLISH=1        only for an empty namespace (the first publish);
+#                          refused when KV already holds a file
+#   STATUS_PUBLISH_RETRY_SLEEP  seconds between the site checks (default 10)
+#
+# Refuses unless: the app would accept the file for this network with at
+# least 24 h left; its sequence is above the one in KV (read with the token;
+# an unreadable value stops it, never skips the floor) and above the one the
+# site serves (or this Mac last published); you type PUBLISH. Then it writes
+# the value, reads it back, checks what the site serves, and reads KV once
+# more (a second publisher at the same time makes one run FAIL; review S3 M4).
+set -o pipefail
+cd "$(dirname "$0")/../.." || exit 1
+ENV_NAME="${1:-}"
+FILE="${2:-}"
+case "$ENV_NAME" in
+  testnet) NETWORK="polkadex-testnet"; HOST="swap-testnet.polkadex.ee" ;;
+  mainnet) NETWORK="polkadex"; HOST="swap.polkadex.ee" ;;
+  *) echo "usage: bash scripts/release/status-publish.sh testnet|mainnet <signed-status.json>"; exit 1 ;;
+esac
+die() { echo "FAIL status-publish: $1"; exit 1; }
+. scripts/release/lib/wrangler.sh
+step() { echo; echo "== $1"; }
+
+step "1/5 environment"
+# No token is read here: it is asked for at step 3, before the first KV
+# read. A token variable in the environment is refused by wrangler_refuse.
+unset PUBLISH_TOKEN
+[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set (Cloudflare dashboard, Workers and Pages, right-hand column)."
+# Files and variables wrangler would read that the release does not control
+# (review S3 H1); checked again before every wrangler call (wrangler_kv).
+check=0
+wrangler_refuse status-publish || check=$?
+[ "$check" -eq 0 ] || die "remove what is named above and run again; nothing has run yet"
+[ -n "$FILE" ] || die "give the signed status file: bash scripts/release/status-publish.sh $ENV_NAME <signed-status.json>"
+[ -f "$FILE" ] || die "$FILE does not exist"
+KV_ID="$(wrangler_kv_id "$ENV_NAME")"
+printf '%s' "$KV_ID" | grep -Eq '^[0-9a-f]{32}$' || die "wrangler.jsonc env.$ENV_NAME has no STATUS KV namespace id (32 hex characters; found '${KV_ID:-nothing}'). Create the namespace and write its id there first (docs/RELEASE.md section 1b)."
+echo "token: asked for before the first KV read (never from the environment; only wrangler gets it); account: $CLOUDFLARE_ACCOUNT_ID; target: $HOST ($NETWORK); STATUS KV namespace: $KV_ID"
+WORK=.deploy/publish
+mkdir -p "$WORK" .deploy/history
+CURRENT="$WORK/$ENV_NAME-kv-current.json"
+READBACK="$WORK/$ENV_NAME-kv-readback.json"
+rm -f "$CURRENT" "$READBACK"
+
+# kv_guard: runs before every wrangler call, never inside a redirect, so its
+# FAIL lines reach the terminal. A file can appear between two calls (review
+# S3 H1); then the run stops and nothing more is written.
+kv_guard() {
+  local check=0
+  wrangler_refuse status-publish || check=$?
+  [ "$check" -eq 0 ] || die "a file or variable wrangler would read appeared during the run (above); stopped before the next wrangler call. Find out what wrote it before you publish again"
+}
+# wrangler_kv ARG...: one wrangler kv call on the STATUS namespace of this environment.
+wrangler_kv() {
+  wrangler_run "$PUBLISH_TOKEN" kv key "$@" --binding STATUS --env "$ENV_NAME" --remote
+}
+# kv_get OUT LOG: the STATUS value of this environment into OUT; wrangler's own output into LOG.
+# A key that does not exist fails with wrangler's "Failed to fetch <url> - 404: Not Found";
+# any other failure (401, 403, network) is never read as "empty".
+kv_get() {
+  kv_guard
+  wrangler_kv get status.json > "$1" 2> "$2"
+}
+
+step "2/5 the file, with the app's rules"
+check=0
+node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
+[ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
+# The rules above are this checkout's (status keys, message keys, minCommit).
+# The live build may be another commit with other rules (review S3 L6): say so.
+LIVE_VERSION="$WORK/$ENV_NAME-live-version.json"
+rm -f "$LIVE_VERSION"
+HERE="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+if curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$LIVE_VERSION" "https://$HOST/version.json" 2>/dev/null; then
+  LIVE_COMMIT="$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' "$LIVE_VERSION" | head -1)"
+  if [ -n "$LIVE_COMMIT" ] && [ "$LIVE_COMMIT" = "$HERE" ]; then
+    echo "OK   status-publish: the site runs this checkout's commit $HERE"
+  else
+    echo "WARN status-publish: the site runs commit ${LIVE_COMMIT:-unknown}, this checkout is $HERE. The file was checked with this checkout's rules (message keys, minCommit); a message key or minCommit the live build does not know would turn new operations off for everyone. To check with the live rules, run this from a checkout of ${LIVE_COMMIT:-the live commit}."
+  fi
+else
+  echo "WARN status-publish: could not read https://$HOST/version.json, so the file was checked with this checkout's rules ($HERE), which may not be the live build's."
+fi
+
+wrangler_read_token PUBLISH_TOKEN "$ENV_NAME status publisher token" "polkapool-status-$ENV_NAME" status-publish "nothing was published" || exit 1
+
+step "3/5 sequence floor: KV and the site"
+check=0
+kv_get "$CURRENT" "$WORK/kv-get.log" || check=$?
+if [ "$check" -ne 0 ]; then
+  if grep -Eq " - 404: " "$WORK/kv-get.log"; then
+    rm -f "$CURRENT"
+    [ "${FIRST_PUBLISH:-}" = "1" ] || die "the STATUS KV namespace holds no status file. A wrong namespace id or account id also answers 404: check that namespace $KV_ID is in account $CLOUDFLARE_ACCOUNT_ID in the dashboard first (review S3 L3). If it is and this is the first publish to it, run again with FIRST_PUBLISH=1 (docs/RELEASE.md section 1b); otherwise stop and find out why it is empty."
+    echo "KV: empty (FIRST_PUBLISH=1; namespace $KV_ID in account $CLOUDFLARE_ACCOUNT_ID. If that pair is wrong, the write fails and nothing is published)"
+  else
+    tail -5 "$WORK/kv-get.log"
+    die "could not read the current status from KV (wrangler's message above). The floor is never skipped; fix the token or the network and run again."
+  fi
+else
+  [ "${FIRST_PUBLISH:-}" != "1" ] || die "FIRST_PUBLISH=1 is set but KV already holds a status file; run again without it."
+  if cmp -s "$CURRENT" "$FILE"; then
+    echo "OK   status-publish: KV already holds exactly this file; nothing to publish"
+    exit 0
+  fi
+  check=0
+  node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$CURRENT" --strict-previous "$FILE" > /dev/null || check=$?
+  [ "$check" -eq 0 ] || die "refused against the value in KV (reason above); nothing was published"
+fi
+LIVE="$(bash scripts/release/previous-status.sh "$ENV_NAME" "$HOST" .deploy)"
+if [ -f "$LIVE" ]; then
+  check=0
+  node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$LIVE" "$FILE" > /dev/null || check=$?
+  [ "$check" -eq 0 ] || die "refused against the file the site serves or this Mac last published, $LIVE (reason above); nothing was published"
+fi
+seq_of() { sed -n 's/.*\\"seq\\":\([0-9]*\).*/\1/p' "$1" | head -1; }
+NEW_SEQ="$(seq_of "$FILE")"
+if [ -f "$CURRENT" ]; then echo "sequence $(seq_of "$CURRENT") in KV, publishing $NEW_SEQ"; else echo "sequence: KV empty, publishing $NEW_SEQ"; fi
+
+step "4/5 confirm"
+if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
+echo "Publish to:   STATUS KV namespace $KV_ID (wrangler env $ENV_NAME), served at https://$HOST/status.json"
+echo "File:         $FILE"
+echo "sha256:       $($SHA "$FILE" | cut -d' ' -f1)"
+echo "Code:         not touched (no build, no deploy)"
+printf 'Type PUBLISH to continue: '
+read -r answer
+[ "$answer" = "PUBLISH" ] || die "not published"
+# KV has no compare-and-set, and the prompt can wait for any length of time.
+# Read KV again now: if it changed since step 3, another publish happened in
+# between, and the floor checked there no longer holds (review S3 M4).
+RECHECK="$WORK/$ENV_NAME-kv-recheck.json"
+CHANGED="the value in KV changed after it was read (another publish?). Nothing was written. Only one person publishes at a time (docs/RELEASE.md section 7): find out who published and what, then run again; the floor is then checked against the new value"
+check=0
+kv_get "$RECHECK" "$WORK/kv-get.log" || check=$?
+if [ "$check" -ne 0 ]; then
+  grep -Eq " - 404: " "$WORK/kv-get.log" || { tail -5 "$WORK/kv-get.log"; die "could not read KV again after PUBLISH (wrangler's message above); nothing was written. Run again."; }
+  [ ! -f "$CURRENT" ] || die "$CHANGED"
+else
+  [ -f "$CURRENT" ] && cmp -s "$RECHECK" "$CURRENT" || die "$CHANGED"
+fi
+
+step "5/5 write, read back, check the site"
+kv_guard
+check=0
+wrangler_kv put status.json --path "$FILE" > "$WORK/kv-put.log" 2>&1 || check=$?
+if [ "$check" -ne 0 ]; then
+  tail -5 "$WORK/kv-put.log"
+  die "wrangler kv key put failed (above); the live status is unchanged unless the message says otherwise. Run again."
+fi
+check=0
+kv_get "$READBACK" "$WORK/kv-get.log" || check=$?
+[ "$check" -eq 0 ] && cmp -s "$READBACK" "$FILE" || die "the KV value read back is not the file just written: another publisher may have written at the same moment, or the write did not land. Stop, ask the other holders, check the namespace in the dashboard, and only then run again"
+echo "OK   status-publish: KV now holds this file (sequence $NEW_SEQ)"
+cp "$FILE" ".deploy/history/$ENV_NAME-status.json"
+printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NEW_SEQ" "$($SHA "$FILE" | cut -d' ' -f1)" >> ".deploy/history/$ENV_NAME-status.log"
+# KV is read at the edge with up to about 60 s of caching, so the site can
+# lag the write: the check retries for about a minute. A deployment from
+# before the KV Worker still serves the file it was uploaded with; that is
+# expected only for the first publish (FIRST_PUBLISH=1, section 1b).
+tries=0
+SERVED=""
+while :; do
+  curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$WORK/$ENV_NAME-site.json" "https://$HOST/status.json" 2>/dev/null && cmp -s "$WORK/$ENV_NAME-site.json" "$FILE" && { echo "OK   status-publish: https://$HOST/status.json serves it"; SERVED=1; break; }
+  tries=$((tries + 1))
+  [ "$tries" -ge 7 ] && break
+  sleep "${STATUS_PUBLISH_RETRY_SLEEP:-10}"
+done
+# A last KV read, a minute after the write: a publisher that wrote after this
+# run's read back (two at once) is caught here, so both cannot end with OK.
+FINAL="$WORK/$ENV_NAME-kv-final.json"
+check=0
+kv_get "$FINAL" "$WORK/kv-get.log" || check=$?
+unset PUBLISH_TOKEN
+[ "$check" -eq 0 ] && cmp -s "$FINAL" "$FILE" || die "KV no longer holds the file this run wrote: someone published after it (another holder?), or the read failed. Only one person publishes at a time (docs/RELEASE.md section 7). Find out what KV holds now (bash scripts/release/verify-live.sh $ENV_NAME) before anything else"
+echo "OK   status-publish: KV still holds this file after the site check"
+if [ -z "$SERVED" ]; then
+  if [ "${FIRST_PUBLISH:-}" = "1" ]; then
+    echo "WARN status-publish: https://$HOST/status.json does not serve this file yet (FIRST_PUBLISH=1: the code live now is from before the KV Worker and serves the file it was uploaded with until the KV deploy, docs/RELEASE.md section 1b)."
+  else
+    die "https://$HOST/status.json does not serve this file after 7 tries (about a minute), although KV holds it. Run bash scripts/release/verify-live.sh $ENV_NAME in a minute; if it still differs, the live code may be from before the KV Worker (deploy, docs/RELEASE.md section 1b), or something else answers that address. Do not treat the switch as changed until it is served"
+  fi
+fi
+echo "Open the Status page of the app to see the new switch."

@@ -48,6 +48,23 @@ describe('a Polkadex sending reference is checked before it is saved', () => {
     expect(row(f)).toMatchObject({ hash: TX, state: 'source', entered: true }); expect(stored(f)).toMatchObject({ hash: TX, state: 'source', entered: true });
     expect(f.chain.source).toHaveBeenCalledWith(TX, 10, '0x4800', ALICE, false); f.c.stop();
   });
+  // Review S2 L7: a reference saved for a row that is not the active one while another check runs
+  // is read by the reload pass, not left until a manual check or a reload.
+  test('a reference saved while another check runs is still read', async () => {
+    const storage = memoryStorage();
+    storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ id: 'active', state: 'source', commitment: null, hash: OTHER, created: 2000 }),
+      savedMove({ hash: null, commitment: null, state: 'unknown' })]));
+    let release!: (v: { state: 'pending' }) => void;
+    const f = moveSetup({ storage, sourceGate: (hash) => hash === OTHER ? new Promise((done) => { release = done; }) : Promise.resolve({ state: 'sent', commitment: COMMITMENT }) });
+    try {
+      f.chain.locate = vi.fn(async () => true);
+      expect(await f.c.recoverHash(TX, 'savedmove')).toBeNull(); for (let i = 0; i < 6; i++) await flush();
+      release({ state: 'pending' }); await flush();
+      expect(f.chain.source).toHaveBeenCalledWith(TX, 10, '0x4800', ALICE, false);
+      expect(row(f)).toMatchObject({ hash: TX, state: 'delivery', commitment: COMMITMENT });
+      expect(f.c.getSnapshot().unchecked).not.toContain('savedmove');
+    } finally { f.c.stop(); }
+  });
   test('a malformed reference is refused before any lookup', async () => {
     const f = saved({ hash: null, commitment: null, state: 'unknown' }); f.chain.locate = vi.fn(async () => true);
     expect(await f.c.recoverHash('0x12', 'savedmove')).toBe('move.invalidReference');
@@ -92,11 +109,14 @@ describe('a typed-in reference can be changed until the sending network confirms
   });
   test('a read of the old reference that ends after a change does not bring it back', async () => {
     const f = saved({ hash: TX, commitment: null, state: 'source', entered: true }); await flush();
-    let finish!: (v: { state: 'sent'; commitment: string }) => void;
-    vi.mocked(f.chain.source).mockImplementation(() => new Promise((r) => { finish = r; }));
+    // Each source read waits for its own answer: the old reference's, then the new one's (review S2 L7 queues that read).
+    const finish: Array<(v: { state: 'sent'; commitment: string } | { state: 'pending' }) => void> = [];
+    vi.mocked(f.chain.source).mockImplementation(() => new Promise((r) => { finish.push(r); }));
     const read = f.c.poll('savedmove'); f.chain.locate = vi.fn(async () => true);
     expect(await f.c.recoverHash(OTHER, 'savedmove')).toBeNull();
-    finish({ state: 'sent', commitment: COMMITMENT }); await read; await flush();
+    finish[0]!({ state: 'sent', commitment: COMMITMENT }); await read; await flush();
+    for (const done of finish.slice(1)) done({ state: 'pending' });
+    await flush();
     expect(row(f)).toMatchObject({ hash: OTHER, state: 'source', commitment: null }); expect(stored(f)).toMatchObject({ hash: OTHER, state: 'source' }); f.c.stop();
   });
   test('a move the sending network confirms while a new reference is checked keeps its reference', async () => {

@@ -50,7 +50,8 @@ export interface BridgeChain {
    * the normal reads.
    */
   locate?(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<boolean>;
-  localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>;
+  /** expired: every block of the sending window is final and none holds it, so it never happened (review S2 M2). */
+  localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete' | 'expired'; received?: bigint }>;
   delivered(commitment: string): Promise<boolean>;
 }
 export function tokenSent(events: readonly EventRecordLike[]): string | null {
@@ -159,7 +160,9 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
       const a = api(), src = apiBlockSource(a);
       const found = await verifyByHash(src, hash, firstBlock, net.limits.mortalityBlocks, a.registry);
-      if (!found.found || !found.finalized) return { state: 'pending' };
+      // Review S2 M2 (DECISIONS 208): absent from a complete, final sending window, it can never be included.
+      if (!found.found) return { state: found.eraExpired ? 'expired' : 'pending' };
+      if (!found.finalized) return { state: 'pending' };
       const txs = (await a.rpc.chain.getBlock(found.blockHash)).block.extrinsics;
       const index = txs.findIndex((tx: any) => String(tx.hash.toHex()).toLowerCase() === hash.toLowerCase());
       const tx = txs[index];
@@ -195,7 +198,12 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         if (i < 0) continue;
         const tx = (await a.rpc.chain.getBlock(block)).block.extrinsics[i];
         if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
-        const events = (await src.events(block)).filter((e) => e.index === i).map((e) => e.record);
+        let all: Awaited<ReturnType<typeof src.events>>;
+        // Review S2 M3 (DECISIONS 209): a node that discarded the block's state throws here.
+        // Within the bounded wait below the error is retried by the next check; after it, unreadable.
+        try { all = await src.events(block); }
+        catch (e) { if (final > n + net.limits.mortalityBlocks) return { state: 'unreadable', block: n }; throw e; }
+        const events = all.filter((e) => e.index === i).map((e) => e.record);
         const outcome = outcomeFromEvents(events, a.registry).outcome;
         if (outcome.ok === false) return { state: 'failed' };
         const commitment = tokenSent(events);

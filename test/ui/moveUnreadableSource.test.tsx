@@ -15,7 +15,10 @@ import { finalMove, parseMovesKeeping } from '../../src/features/bridge/history.
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { t } from '../../src/copy/en.ts';
 import { filterMoves } from '../../src/features/activity/filter.ts';
-import { hash, moveSetup, TX } from '../helpers/moveSetup.ts';
+import { COMMITMENT, hash, moveSetup, TX } from '../helpers/moveSetup.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
+import { movesKey, readStoredMoves } from '../../src/features/bridge/shared.ts';
+import { memoryStorage } from '../helpers/fakeSession.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(cleanup);
@@ -30,6 +33,16 @@ function chainWith(events: unknown[]) {
     getBlock: async () => ({ block: { extrinsics: [{ hash: codec(TX), signer: 'sender', method: { toHex: () => '0x4800' } }] } }) } },
     query: { system: { events: async () => events } } };
   api.at = async () => api;
+  const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
+  return { chain, setFinal: (n: number) => { final = n; } };
+}
+function chainWithThrowingEvents() {
+  let final = 10;
+  const api: any = { registry: {}, rpc: { chain: {
+    getFinalizedHead: async () => '0xf', getHeader: async () => ({ number: codec(final) }),
+    getBlockHash: async () => codec('0xblock'),
+    getBlock: async () => ({ block: { extrinsics: [{ hash: codec(TX), signer: 'sender', method: { toHex: () => '0x4800' } }] } }) } } };
+  api.at = async () => { throw new Error('State already discarded for 0xblock'); };
   const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
   return { chain, setFinal: (n: number) => { final = n; } };
 }
@@ -50,8 +63,21 @@ describe('source(): success in a final block with no readable reference', () => 
   });
 });
 
+// Review S2 M3: a node that discarded the block's state throws on the events read. That
+// read gets the same bounded wait: an error to retry within it, unreadable after it.
+describe('source(): an events read that throws', () => {
+  test('rethrows within one sending window of final blocks, then answers unreadable at its position', async () => {
+    const failing = chainWithThrowingEvents();
+    await expect(failing.chain.source(TX, 10, '0x4800', 'sender')).rejects.toThrow('State already discarded');
+    failing.setFinal(10 + W);
+    await expect(failing.chain.source(TX, 10, '0x4800', 'sender')).rejects.toThrow('State already discarded');
+    failing.setFinal(11 + W);
+    expect(await failing.chain.source(TX, 10, '0x4800', 'sender')).toEqual({ state: 'unreadable', block: 10 });
+  });
+});
+
 describe('the Move screen', () => {
-  test('an unreadable source ends the move with its position; nothing is read again and the screen is free', async () => {
+  test('an unreadable source ends the move with its position; it is not read again by itself and the screen is free', async () => {
     const f = moveSetup(); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     try {
       f.handlers().onTxHash!(TX);
@@ -61,9 +87,16 @@ describe('the Move screen', () => {
       expect(r).toMatchObject({ state: 'unreadable', sourceBlock: 12, hash: TX, commitment: null });
       expect(finalMove(r)).toBe(true);
       expect(f.c.pending()).toBe(false);
+      // Never read again by itself (audit UI-13); Check again reads it once and keeps it without a proven result (review S2 M3).
       vi.mocked(f.chain.source).mockClear();
-      expect(await f.c.poll(r.id)).toBe('complete');
+      expect(await f.c.poll()).toBe('unavailable');
       expect(f.chain.source).not.toHaveBeenCalled();
+      for (const answer of [{ state: 'unreadable' as const, block: 12 }, { state: 'pending' as const }, { state: 'expired' as const }]) {
+        vi.mocked(f.chain.source).mockResolvedValueOnce(answer);
+        expect(await f.c.poll(r.id)).toBe('complete');
+        expect(f.c.getSnapshot().record).toMatchObject({ state: 'unreadable', sourceBlock: 12, commitment: null });
+      }
+      expect(f.chain.source).toHaveBeenCalledTimes(3);
       const own = parseMovesKeeping(f.c.exportHistory(), f.net, true);
       expect(own.records[0]).toMatchObject({ state: 'unreadable', sourceBlock: 12 });
       // An imported file is tracking input: it is read again from the sending network.
@@ -72,12 +105,36 @@ describe('the Move screen', () => {
       expect(parseMovesKeeping(JSON.stringify([{ ...JSON.parse(f.c.exportHistory())[0], state: 'delivery' }]), f.net, true).rejected).toBe(1);
     } finally { f.c.stop(); }
   });
+  test.each([
+    ['sent', { state: 'sent' as const, commitment: COMMITMENT }, 'delivery', 'pending'],
+    ['failed', { state: 'failed' as const }, 'failed', 'complete'],
+  ])('Check again on an unreadable move takes a proven %s result, without its position', async (_name, answer, state, result) => {
+    const storage = memoryStorage();
+    storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ id: 'u', state: 'unreadable', sourceBlock: 12, commitment: null })]));
+    const f = moveSetup({ storage });
+    try {
+      vi.mocked(f.chain.source).mockResolvedValue(answer);
+      expect(await f.c.poll('u')).toBe(result);
+      const r = f.c.getSnapshot().history.find((v) => v.id === 'u')!;
+      expect(r.state).toBe(state); expect(r.sourceBlock).toBeUndefined();
+      expect(readStoredMoves(storage, TESTNET).records.find((v) => v.id === 'u')).toMatchObject({ state });
+    } finally { f.c.stop(); }
+  });
+  test('an unreadable row offers Check again', () => {
+    const f = moveSetup();
+    try {
+      const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+      render(<MemoryRouter><MoveHistory svc={svc} c={f.c} records={[savedMove({ id: 'u', state: 'unreadable', sourceBlock: 12, commitment: null })]} /></MemoryRouter>);
+      expect(screen.getByRole('button', { name: t('move.recheck') })).toBeTruthy();
+    } finally { f.c.stop(); }
+  });
   test('the row says what is known and where to look', () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
     render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[savedMove({ id: 'u', state: 'unreadable', sourceBlock: 12, commitment: null })]} /></MemoryRouter>);
     expect(screen.getByText(t('move.state.unreadable'))).toBeTruthy();
     expect(screen.getByText(t('move.sourcePositionValue', { number: '12' }))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
+    // Without the Move controller, Check again is shown disabled, as for a move in progress.
+    expect((screen.getByRole('button', { name: t('move.recheck') }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

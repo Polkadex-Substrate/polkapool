@@ -1,0 +1,406 @@
+// scripts/release/status-publish.sh: the status switch, published on its own
+// (audit REL-7, CEO decision 2026-11-17). It checks the file with the app's
+// own rules (signatures of the configured keys, network, at least 24 h left)
+// and that its sequence is above the one in the STATUS KV namespace and the
+// one the site serves, asks for PUBLISH, and writes ONLY the KV value with
+// `wrangler kv key put`. It never deploys, lists or rolls back code. The
+// publisher token (KV write only) is never taken from the environment (review
+// S3 M2): the script asks for it (or reads the Keychain) and only the wrangler
+// process gets it; every other command it starts, and the start environment
+// of the script itself, hold no token.
+// Runs in a throwaway copy of the repository (scripts, src, wrangler.jsonc
+// with filled namespace ids, statusKeys.ts with three throwaway test keys),
+// with a fake wrangler (npx) that keeps the KV value in a file, a fake curl
+// that plays the site, and a node wrapper that records its environment.
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+
+const T_STATUS = 'tok-status-5f4e3d2c1b-SECRET';
+const VARS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_ACCOUNT_ID', 'FIRST_PUBLISH', 'STATUS_FILE'];
+const cleanEnv = () => { const e = { ...process.env }; for (const k of VARS) delete e[k]; return e; };
+
+function node(script: string, args: string[]) {
+  const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO });
+  if (r.status !== 0) throw new Error(`${script}: ${r.stderr}`);
+  return r.stdout;
+}
+
+const pubs: string[] = [];
+const files: Record<string, string> = {};
+beforeAll(() => {
+  for (const k of ['a', 'b', 'c']) pubs.push(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${k}.pem`), '--test-key']).trim());
+  const now = Math.floor(Date.now() / 1000);
+  const make = (name: string, seq: number, hours: number) => {
+    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null }));
+    for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
+    node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
+    files[name] = join(TMP, `${name}.json`);
+  };
+  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2);
+}, 120_000);
+
+// The error lines are what wrangler 4.153 prints for a failed KV read
+// (fetchKVGetValueBase: "Failed to fetch <url> - <status>: <statusText>").
+const FAKE_NPX = `#!/usr/bin/env bash
+{ printf 'npx|%s|' "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
+N=$(( $(cat "$FAKE/wcount" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$FAKE/wcount"
+{ echo "ARGS $*"; echo "CWD $(pwd -P)"; env; } > "$FAKE/wrangler-env-$N"
+[ "$1 $2" = "--no-install wrangler" ] || exit 99
+shift 2
+# Another publisher writes KV just before call N (review S3 M4): $FAKE/kv-at-call-N holds what it writes.
+[ -f "$FAKE/kv-at-call-$N" ] && cp "$FAKE/kv-at-call-$N" "$FAKE/kv"
+# Something else on the Mac writes a file into the repository after the first wrangler call (review S3 H1).
+if [ -f "$FAKE/plant-after-first" ] && [ "$N" = 1 ]; then f="$(cat "$FAKE/plant-after-first")"; mkdir -p "$(dirname "$f")"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > "$f"; fi
+case "$1 $2 $3" in
+  "kv key get")
+    if [ -f "$FAKE/kv-get-fails" ]; then echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 403: Forbidden" >&2; exit 1; fi
+    if [ -f "$FAKE/kv" ]; then cat "$FAKE/kv"; exit 0; fi
+    echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 404: Not Found" >&2; exit 1 ;;
+  "kv key put")
+    P=""; while [ $# -gt 0 ]; do [ "$1" = "--path" ] && P="$2"; shift; done
+    [ -f "$FAKE/kv-put-fails" ] && { echo "X [ERROR] put failed" >&2; exit 1; }
+    if [ -f "$FAKE/kv-put-corrupt" ]; then echo '{"sigs":"other"}' > "$FAKE/kv"; else cp "$P" "$FAKE/kv"; fi
+    echo "Writing the contents of $P to the key \\"status.json\\""; exit 0 ;;
+esac
+exit 98
+`;
+// The site: an old deployment serves its uploaded status file ($FAKE/live);
+// a deployment with the KV Worker serves the KV value.
+const FAKE_CURL = `#!/usr/bin/env bash
+{ printf 'curl|%s|' "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
+OUT=""; URL=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; case "$1" in https://*) URL="$1" ;; esac; shift; done
+# The live build's version.json (review S3 L6): $FAKE/version when present, else a 404.
+case "$URL" in */version.json) [ -f "$FAKE/version" ] && { cp "$FAKE/version" "$OUT"; exit 0; }; echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;; esac
+if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC="$FAKE/kv"; else echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi
+cp "$SRC" "$OUT"; exit 0
+`;
+
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
+let n = 0;
+function publish(file: string, o: Run = {}) {
+  const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
+  for (const d of [repo, bin, fake]) mkdirSync(d, { recursive: true });
+  for (const d of ['scripts', 'src']) cpSync(join(REPO, d), join(repo, d), { recursive: true });
+  for (const f of ['package.json', 'tsconfig.json']) cpSync(join(REPO, f), join(repo, f));
+  symlinkSync(join(REPO, 'node_modules'), join(repo, 'node_modules'));
+  const w = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
+  const wtext = w.replace('FILL_TESTNET_STATUS_KV_ID', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', 'fedcba9876543210fedcba9876543210');
+  writeFileSync(join(repo, 'wrangler.jsonc'), o.wranglerText ? o.wranglerText(wtext) : wtext);
+  const keysTs = join(repo, 'src/config/statusKeys.ts');
+  const k = readFileSync(keysTs, 'utf8');
+  const slot = "'polkadex-testnet': Object.freeze(['', '', ''] as const)";
+  expect(k).toContain(slot);
+  writeFileSync(keysTs, k.replace(slot, `'polkadex-testnet': Object.freeze(['${pubs.join("', '")}'] as const)`));
+  const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
+  // wrangler starts with an environment built from nothing (review S3 H1), so the fake carries its folder in its text.
+  put('npx', FAKE_NPX.replaceAll('$FAKE', fake)); put('curl', FAKE_CURL);
+  // The macOS Keychain (TOKEN_FROM_KEYCHAIN=1): prints the stored token for the one entry o.keychain names.
+  put('security', `#!/usr/bin/env bash\necho "security|$*|" >> "$FAKE/calls"\n[ "$1 $2 $3 $4" = "find-generic-password -s ${o.keychain ?? 'none'} -w" ] && { echo '${T_STATUS}'; exit 0; }\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`);
+  put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
+  if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
+  if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
+  for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
+  copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
+  for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
+  if (o.git) {
+    const g = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    g('init', '-q'); writeFileSync(join(repo, '.gitignore'), 'node_modules\n.deploy/\n'); g('add', '-A'); g('commit', '-qm', 'x');
+  }
+  if (o.liveCommit !== undefined) writeFileSync(join(fake, 'version'), JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: o.liveCommit === 'HEAD' ? spawnSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim() : o.liveCommit, network: 'polkadex-testnet' }));
+  for (const [k, f] of Object.entries(o.kvAtCall ?? {})) writeFileSync(join(fake, `kv-at-call-${k}`), readFileSync(f));
+  if (o.plantAfterFirst) writeFileSync(join(fake, 'plant-after-first'), join(repo, o.plantAfterFirst));
+  const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? `${o.token ?? T_STATUS}\n${o.answer ?? 'PUBLISH'}\n`,
+    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
+  const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : [];
+  const kv = existsSync(join(fake, 'kv')) ? readFileSync(join(fake, 'kv'), 'utf8') : null;
+  const wenv: string[][] = [];
+  for (let i = 1; existsSync(join(fake, `wrangler-env-${i}`)); i++) wenv.push(readFileSync(join(fake, `wrangler-env-${i}`), 'utf8').split('\n'));
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, kv, repo, wenv, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '').map((a) => a.replace(/ --config \S+$/, '')) };
+}
+const body = (f: string) => readFileSync(f, 'utf8');
+
+describe('status-publish.sh: a new status file goes to KV, nothing else', () => {
+  test('a higher sequence is checked, confirmed and written; only wrangler gets the publisher token; the KV value is read back', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.kv).toBe(body(files.s7!));
+    const get = '--no-install wrangler kv key get status.json --binding STATUS --env testnet --remote';
+    expect(r.wrangler).toEqual([get, get, `--no-install wrangler kv key put status.json --path ${files.s7} --binding STATUS --env testnet --remote`, get, get]);
+    for (const line of r.calls) {
+      const [name, , env] = line.split('|');
+      expect(env!.trim(), line).toBe(name === 'npx' ? `CLOUDFLARE_API_TOKEN=${T_STATUS}` : '');
+    }
+    expect(r.calls.some((l) => l.startsWith('node|'))).toBe(true);
+    expect(r.out).not.toMatch(/SECRET/);
+    expect(r.out).toMatch(/sequence 6 in KV, publishing 7/);
+    expect(r.out).toMatch(/OK   status-publish: KV now holds this file/);
+    expect(r.out).toMatch(/OK   status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json serves it/);
+    expect(readFileSync(join(r.repo, '.deploy/history/testnet-status.json'), 'utf8')).toBe(body(files.s7!));
+  });
+  test('flipping the switch never deploys, lists or rolls back code', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.wrangler.length).toBeGreaterThan(0);
+    for (const a of r.wrangler) expect(a).toMatch(/^--no-install wrangler kv key (get|put) status\.json /);
+    const src = readFileSync(join(REPO, 'scripts/release/status-publish.sh'), 'utf8');
+    expect(src).not.toMatch(/wrangler (deploy|rollback|versions)|npm (run|test|ci)|repro-check|build\.sh/);
+  });
+  test('a sequence not above the one in KV is refused and KV is not written', () => {
+    for (const f of [files.s6!, files.s5!]) {
+      const r = publish(f, { kv: files.s6! === f ? files.s7! : files.s6! });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/is not higher than the last published/);
+      expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+    }
+  });
+  test('the very same file already in KV: says so and writes nothing', () => {
+    const r = publish(files.s7!, { kv: files.s7! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/KV already holds exactly this file; nothing to publish/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('the site serves a higher sequence than KV (an older deployment with an uploaded file): that is the floor too', () => {
+    const r = publish(files.s6!, { kv: files.s5!, live: files.s7! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/is not higher than the last published 7/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('a file the app would refuse (less than 24 h left) is refused', () => {
+    const r = publish(files.short8!, { kv: files.s7! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/sooner than the 24 h minimum/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('an answer other than PUBLISH writes nothing', () => {
+    const r = publish(files.s7!, { kv: files.s6!, answer: 'yes' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: not published/);
+    expect(r.kv).toBe(body(files.s6!));
+  });
+  test('a read-back that differs is a FAIL; a failed write is a FAIL that says the live status is unchanged', () => {
+    const c = publish(files.s7!, { kv: files.s6!, fake: ['kv-put-corrupt'] });
+    expect(c.code).toBe(1);
+    expect(c.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written/);
+    const f = publish(files.s7!, { kv: files.s6!, fake: ['kv-put-fails'] });
+    expect(f.code).toBe(1);
+    expect(f.out).toMatch(/FAIL status-publish: wrangler kv key put failed/);
+    expect(f.kv).toBe(body(files.s6!));
+  });
+  test('the site still serves another file after the retries: a FAIL (review S3 M4); only the first publish, before the KV deploy, is a WARN', () => {
+    const r = publish(files.s7!, { kv: files.s5!, live: files.s6! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json does not serve this file after 7 tries/);
+    expect(r.out).not.toMatch(/^OK   status-publish: https/m);
+    const first = publish(files.s7!, { live: files.s6!, env: { FIRST_PUBLISH: '1' } });
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toMatch(/WARN status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json does not serve this file yet .*FIRST_PUBLISH/);
+  });
+});
+
+describe('status-publish.sh: the KV floor must be read, never guessed', () => {
+  test('a KV read that fails (not "key not found") stops it', () => {
+    const r = publish(files.s7!, { kv: files.s6!, fake: ['kv-get-fails'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: could not read the current status from KV/);
+    expect(r.out).toMatch(/- 403: Forbidden/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('an empty namespace needs FIRST_PUBLISH=1; with it the first file is written', () => {
+    const no = publish(files.s7!);
+    expect(no.code).toBe(1);
+    expect(no.out).toMatch(/FAIL status-publish: the STATUS KV namespace holds no status file.*FIRST_PUBLISH=1/);
+    expect(no.kv).toBeNull();
+    const yes = publish(files.s7!, { env: { FIRST_PUBLISH: '1' } });
+    expect(yes.code, yes.out).toBe(0);
+    expect(yes.kv).toBe(body(files.s7!));
+  });
+  test('FIRST_PUBLISH=1 when KV already holds a file is refused', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { FIRST_PUBLISH: '1' } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FIRST_PUBLISH=1 is set but KV already holds a status file/);
+  });
+  test('migration: the first KV publish must beat the file the old deployment still serves', () => {
+    const low = publish(files.s5!, { live: files.s6!, env: { FIRST_PUBLISH: '1' } });
+    expect(low.code).toBe(1);
+    expect(low.out).toMatch(/is not higher than the last published 6/);
+    const ok = publish(files.s7!, { live: files.s6!, env: { FIRST_PUBLISH: '1' } });
+    expect(ok.code, ok.out).toBe(0);
+    expect(ok.kv).toBe(body(files.s7!));
+  });
+  test('a KV value that is not a status file for this network is refused, not skipped', () => {
+    const junk = join(TMP, 'junk.json'); writeFileSync(junk, '{"sigs":[],"body":"not json"}');
+    const r = publish(files.s7!, { kv: junk });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/is not a status file for polkadex-testnet/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+});
+
+describe('status-publish.sh: tokens and setup', () => {
+  test.each(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CF_API_TOKEN'])('a token in the environment (%s) is refused by name, before anything runs (review S3 M2)', (v) => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { [v]: T_STATUS } });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`FAIL status-publish: ${v} is set in the environment. A token is never taken from the environment`);
+    expect(r.out).not.toMatch(/SECRET/);
+    expect(r.calls).toEqual([]);
+  });
+  test('the token is asked for once the file passed the app rules, before the first KV read, and names the token to paste (review S3 M2)', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   .*the app accepts this status file[\s\S]*Paste the testnet status publisher token \(polkapool-status-testnet; input hidden\): [\s\S]*== 3\/5 sequence floor/);
+    const bad = publish(files.short8!, { kv: files.s7! });
+    expect(bad.out).not.toMatch(/Paste the/);
+  });
+  test('no token typed: nothing is read or written (review S3 M2)', () => {
+    const r = publish(files.s7!, { kv: files.s6!, token: '' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: no token was given; nothing was published/);
+    expect(r.wrangler).toEqual([]);
+  });
+  test('TOKEN_FROM_KEYCHAIN=1 reads the Keychain entry named like the token; only wrangler sees it (review S3 M2)', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { TOKEN_FROM_KEYCHAIN: '1' }, input: 'PUBLISH\n', keychain: 'polkapool-status-testnet' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toContain('security|find-generic-password -s polkapool-status-testnet -w|');
+    for (const line of r.calls) {
+      const [name, , env] = line.split('|');
+      expect(env!.trim(), line).toBe(name === 'npx' ? `CLOUDFLARE_API_TOKEN=${T_STATUS}` : '');
+    }
+    const missing = publish(files.s7!, { kv: files.s6!, env: { TOKEN_FROM_KEYCHAIN: '1' }, input: 'PUBLISH\n' });
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/FAIL status-publish: no Keychain entry polkapool-status-testnet \(docs\/RELEASE\.md section 1\); nothing was published/);
+    expect(missing.wrangler).toEqual([]);
+  });
+  test('usage, a missing file, no account id and an unfilled namespace id are refused before anything runs', () => {
+    expect(publish(files.s7!, { target: 'kusama' as 'testnet' }).out).toMatch(/usage: bash scripts\/release\/status-publish\.sh testnet\|mainnet <signed-status\.json>/);
+    expect(publish(join(TMP, 'nope.json')).out).toMatch(/FAIL status-publish: .*nope\.json does not exist/);
+    expect(publish(files.s7!, { env: { CLOUDFLARE_ACCOUNT_ID: '' } }).out).toMatch(/FAIL status-publish: CLOUDFLARE_ACCOUNT_ID is not set/);
+    const id = publish(files.s7!, { kvId: 'FILL_TESTNET_STATUS_KV_ID' });
+    expect(id.out).toMatch(/FAIL status-publish: wrangler\.jsonc env\.testnet has no STATUS KV namespace id/);
+    expect(id.calls).toEqual([]);
+  });
+  test('a testnet file sent to mainnet is refused by the app rules (mainnet keys are not issued yet)', () => {
+    const r = publish(files.s7!, { target: 'mainnet' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/status public keys for polkadex are empty|different network/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+});
+
+// Variables bash itself adds to the environment of the script it runs (the fake wrangler is a bash script).
+const BASH_OWN = ['PWD', 'SHLVL', '_', 'OLDPWD'];
+const envNames = (lines: string[]) => lines.slice(2).filter((l) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(l)).map((l) => l.slice(0, l.indexOf('='))).filter((k) => !BASH_OWN.includes(k)).sort();
+const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1);
+
+describe('status-publish.sh: nothing wrangler reads besides its command line comes from outside the release (review S3 H1)', () => {
+  test('every wrangler call has --config naming the committed wrangler.jsonc and an environment built from nothing', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { npm_config_registry: 'http://127.0.0.1:9/', SOME_OTHER: 'x' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.wenv.length).toBeGreaterThanOrEqual(3);
+    for (const w of r.wenv) {
+      expect(w[0]).toMatch(/^ARGS --no-install wrangler kv key (get|put) status\.json .*--binding STATUS --env testnet --remote --config \S+\/wrangler\.jsonc$/);
+      expect(w[0]!.endsWith(` --config ${w[1]!.slice(4)}/wrangler.jsonc`)).toBe(true);
+      expect(envNames(w)).toEqual(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_BASE_URL', 'CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'WRANGLER_SEND_METRICS']);
+      expect(envValue(w, 'CLOUDFLARE_API_BASE_URL')).toBe('https://api.cloudflare.com/client/v4');
+      expect(envValue(w, 'CLOUDFLARE_API_TOKEN')).toBe(T_STATUS);
+    }
+  });
+  test('git-ignored files wrangler would read are refused by name before any wrangler call', () => {
+    const r = publish(files.s7!, { kv: files.s6!, plant: ['.env', '.env.testnet', '.dev.vars', 'wrangler.toml', '.wrangler/deploy/config.json'] });
+    expect(r.code).toBe(1);
+    for (const f of ['.env', '.env.testnet', '.dev.vars', 'wrangler.toml', '.wrangler/deploy']) expect(r.out).toContain(`FAIL status-publish: ${f} is present`);
+    expect(r.wrangler).toEqual([]);
+    expect(r.kv).toBe(body(files.s6!));
+  });
+  test.each([
+    ['.env.testnet', /FAIL status-publish: \.env\.testnet is present\. wrangler reads \.env files/],
+    ['.wrangler/deploy/config.json', /FAIL status-publish: \.wrangler\/deploy is present\. It redirects wrangler/],
+  ])('%s written after the first KV read stops the write: the check runs before every wrangler call', (f, re) => {
+    const r = publish(files.s7!, { kv: files.s6!, plantAfterFirst: f });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(re);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+    expect(r.kv).toBe(body(files.s6!));
+  });
+  test('CLOUDFLARE_*, CF_* and WRANGLER_* variables other than CLOUDFLARE_ACCOUNT_ID are refused by name, before any wrangler call', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { CLOUDFLARE_API_BASE_URL: 'http://127.0.0.1:9', WRANGLER_HOME: '/tmp/x', CF_API_BASE_URL: 'x' } });
+    expect(r.code).toBe(1);
+    for (const v of ['CLOUDFLARE_API_BASE_URL', 'WRANGLER_HOME', 'CF_API_BASE_URL']) expect(r.out).toContain(`FAIL status-publish: ${v} is set in the environment`);
+    expect(r.wrangler).toEqual([]);
+  });
+});
+
+describe('status-publish.sh: two publishers at once (review S3 M4)', () => {
+  // wrangler calls in a normal run: 1 get (floor), 2 get (again after PUBLISH), 3 put, 4 get (read back), 5 get (after the site check).
+  test('KV changed between the first read and PUBLISH (another holder published 8 meanwhile): FAIL, nothing written', () => {
+    const r = publish(files.s7!, { kv: files.s6!, kvAtCall: { 2: files.s8! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the value in KV changed after it was read \(another publish\?\)\. Nothing was written\. Only one person publishes at a time/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+    expect(r.kv).toBe(body(files.s8!));
+  });
+  test('the first publish: KV was empty when read and holds a file at PUBLISH: FAIL, nothing written', () => {
+    const r = publish(files.s7!, { env: { FIRST_PUBLISH: '1' }, kvAtCall: { 2: files.s8! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the value in KV changed after it was read/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('another holder writes a lower sequence after this write: the final KV read fails loudly, so both cannot succeed', () => {
+    const r = publish(files.s8!, { kv: files.s6!, kvAtCall: { 5: files.s7! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/OK   status-publish: KV now holds this file/);
+    expect(r.out).toMatch(/FAIL status-publish: KV no longer holds the file this run wrote: someone published after it/);
+    expect(r.wrangler.filter((a) => a.includes('kv key get'))).toHaveLength(4);
+  });
+  test('another holder writes between the write and the read back: FAIL', () => {
+    const r = publish(files.s8!, { kv: files.s6!, kvAtCall: { 4: files.s7! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written.*another publisher/);
+  });
+  test('a normal run reads KV again after PUBLISH and once more at the end', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.wrangler.map((a) => a.split(' ').slice(2, 5).join(' '))).toEqual(['kv key get', 'kv key get', 'kv key put', 'kv key get', 'kv key get']);
+    expect(r.out).toMatch(/OK   status-publish: KV still holds this file after the site check/);
+  });
+});
+
+describe('docs/RELEASE.md section 7: one publisher at a time (review S3 M4)', () => {
+  test('says two holders must not publish at once, and what the script does when they do', () => {
+    const d = readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
+    const s = d.slice(d.indexOf('## 7. '), d.indexOf('## 8. '));
+    expect(s).toMatch(/One person publishes at a time/);
+    expect(s).toMatch(/no compare-and-set/);
+  });
+});
+
+describe('status-publish.sh: review S3 lows', () => {
+  test('L3: an empty namespace (404) names the namespace id and the account, since a wrong one also answers 404', () => {
+    const r = publish(files.s7!);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the STATUS KV namespace holds no status file\. A wrong namespace id or account id also answers 404: check that namespace 0123456789abcdef0123456789abcdef is in account acc123 in the dashboard first/);
+  });
+  test('L6: the live build is another commit than this checkout: a WARN that the file was checked with this checkout\'s rules, naming both', () => {
+    const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/WARN status-publish: the site runs commit abcdef012345, this checkout is [0-9a-f]{12}\. The file was checked with this checkout's rules \(message keys, minCommit\)/);
+    const same = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'HEAD' });
+    expect(same.code, same.out).toBe(0);
+    expect(same.out).not.toMatch(/WARN status-publish: the site runs/);
+    expect(same.out).toMatch(/the site runs this checkout's commit [0-9a-f]{12}/);
+    const none = publish(files.s7!, { kv: files.s6! });
+    expect(none.out).toMatch(/WARN status-publish: could not read https:\/\/swap-testnet\.polkadex\.ee\/version\.json/);
+  });
+  test('L8: a commented-out STATUS binding above the real one is skipped, as wrangler (JSONC) skips it', () => {
+    const other = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const r = publish(files.s7!, { kv: files.s6!, wranglerText: (t) => t.replace('      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]', `      // "kv_namespaces": [{ "binding": "STATUS", "id": "${other}" }],\n      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]`) });
+    expect(r.out).toMatch(/STATUS KV namespace: 0123456789abcdef0123456789abcdef/);
+    expect(r.out).not.toContain(other);
+  });
+});

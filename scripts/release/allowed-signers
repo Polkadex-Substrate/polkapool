@@ -1,0 +1,7 @@
+# Release signers for mainnet tags (scripts/release/check-tag.sh, review S3 M3).
+# Format: git's allowed signers file (man ssh-keygen, ALLOWED SIGNERS), one
+# line per person: an email, then the SSH public key, for example
+#   release@example.invalid ssh-ed25519 AAAAC3...
+# A mainnet deploy accepts only a tag signed by a key listed here as
+# committed in HEAD. Add or remove a key only in a reviewed commit on main
+# (docs/RELEASE.md section 6a). Empty until the release person adds theirs.
