@@ -2,8 +2,8 @@
 // FR-B9: a disabled move links to Status. The Move screen itself is owned
 // elsewhere; the Swap screen adds the link beside it.
 import { SEPOLIA } from '../../src/config/bridge.ts';
-import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -15,11 +15,15 @@ import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { fakeSession, flush, manualTimers, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { loaders } from '../../src/features/bridge/loaders.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+// The Move screen and controller are fetched when first opened. Fetched here once, before any test,
+// and awaited in acrossScreen, so no test depends on an earlier one having opened them (vitest --sequence.shuffle).
+beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 
 function mount() {
   const f = fakeSession(), timers = manualTimers(), storage = memoryStorage();
@@ -41,6 +45,7 @@ async function acrossScreen() {
   const m = mount(), user = userEvent.setup();
   await act(async () => { await flush(); }); await act(async () => { m.f.emitHead(10); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await waitFor(() => expect(m.services().move).toBeTruthy());
   return { m, user };
 }
 const link = () => screen.queryByRole('link', { name: t('move.statusLink') });
