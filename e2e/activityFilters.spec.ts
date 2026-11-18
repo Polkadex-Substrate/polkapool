@@ -145,8 +145,11 @@ test('bridge action filters at 320 px distinguish approvals and retain all recor
     await search.fill(`${NET.bridge!.chainName} ${id}`); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
     await search.fill('');
   }
+  // The loop leaves Token approvals selected: the approval alone is completed,
+  // then with every type the delivery too, both kept after a reload (audit MON-8, DECISIONS 194).
   await status.selectOption('completed');
-  await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
+  await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
+  await type.selectOption('all'); await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
   await search.fill('nomatchanywhere');
   await expect(count).toHaveText(t('activity.resultCount', { n: '0' }));
   await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toBeVisible();

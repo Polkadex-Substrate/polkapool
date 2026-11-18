@@ -28,3 +28,10 @@ test('own saved completions are kept after a reload; the same rows imported requ
   expect(parsed.records.map((r) => r.state)).toEqual(['source', 'source', 'source']);
   expect(parsed.records.map((r) => r.approval)).toEqual([false, false, true]);
 });
+test('after the type loop leaves Token approvals selected, the browser spec sees the approval alone as completed, then both with every type', () => {
+  const fixture = activityFilterFixture(ALICE, false, true);
+  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), JSON.stringify(fixture.moves));
+  const moves = movesForAccount(readStoredMoves(storage, TESTNET).records, ALICE, hash);
+  expect(filterMoves(moves, TESTNET, 'approval', '', 'completed').map((r) => r.id)).toEqual(['approval']);
+  expect(filterMoves(moves, TESTNET, 'all', '', 'completed').map((r) => r.id).sort()).toEqual(['approval', 'incoming']);
+});
