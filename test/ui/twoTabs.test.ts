@@ -96,6 +96,33 @@ describe('moves in two tabs', () => {
     expect(b.c.getSnapshot().history.find((r) => r.id === 'm')!.state).toBe('delivered');
     a.c.stop(); b.c.stop();
   });
+  // Review S2 M1: the store's order is the tracking order (newest first, DECISIONS 143); a save by a
+  // tab that has not seen a newer move must not push that move down, or a reload tracks the wrong one.
+  test('an older tab\'s save keeps the newest in-flight move first, so a reload still tracks it', () => {
+    const storage = memoryStorage(); storage.setItem(MKEY, encodeMoves([savedMove({ id: 'old', state: 'delivered' })]));
+    const older = moveSetup({ storage });
+    storage.setItem(MKEY, encodeMoves([savedMove({ id: 'new', state: 'source', commitment: null, created: 2000 }), savedMove({ id: 'old', state: 'delivered' })]));
+    expect(older.c.retrySaveHistory()).toBe(true);
+    expect(readStoredMoves(storage, TESTNET).records.map((r) => r.id)).toEqual(['new', 'old']);
+    const fresh = moveSetup({ storage });
+    expect(fresh.c.getSnapshot().record?.id).toBe('new');
+    expect(fresh.c.pending()).toBe(true);
+    older.c.stop(); fresh.c.stop();
+  });
+  test('two tabs with a move each in flight settle on one order instead of swapping it on every save', () => {
+    const storage = memoryStorage(), base = savedMove({ id: 'base', state: 'delivered' });
+    storage.setItem(MKEY, encodeMoves([savedMove({ id: 'a', state: 'source', commitment: null }), base]));
+    const a = moveSetup({ storage });
+    storage.setItem(MKEY, encodeMoves([savedMove({ id: 'b', state: 'source', commitment: null }), base]));
+    const b = moveSetup({ storage });
+    const order = () => readStoredMoves(storage, TESTNET).records.map((r) => r.id);
+    a.c.retrySaveHistory(); const first = order();
+    b.c.retrySaveHistory(); expect(order()).toEqual(first);
+    a.c.retrySaveHistory(); expect(order()).toEqual(first);
+    b.c.retrySaveHistory(); expect(order()).toEqual(first);
+    expect(first.at(-1)).toBe('base');
+    a.c.stop(); b.c.stop();
+  });
   test('a move row the other tab wrote that this build cannot read is set aside before the merge is written', () => {
     const storage = memoryStorage(), a = moveSetup({ storage });
     storage.setItem(MKEY, `[${encodeMoves([savedMove({ id: 'two' })]).slice(1, -1)},{"future":true}]`);
