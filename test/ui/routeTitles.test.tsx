@@ -47,9 +47,9 @@ test('the brand link and browser back also move focus; the same route clicked ag
   const m = mountApp(); await settled(m); const user = userEvent.setup();
   await user.click(within(nav()).getByRole('link', { name: t('nav.status') })); await settled(m);
   await vi.waitFor(() => expect(document.activeElement).toBe(pageH1()));
-  (document.getElementById('main-content') as HTMLElement).focus();
-  await user.click(within(nav()).getByRole('link', { name: t('nav.status') })); await settled(m);
-  expect(document.activeElement).toBe(document.getElementById('main-content'));
+  const link = within(nav()).getByRole('link', { name: t('nav.status') });
+  await user.click(link); await settled(m);
+  expect(document.activeElement).toBe(link); expect(document.activeElement).not.toBe(pageH1());
   await user.click(screen.getByRole('link', { name: new RegExp(t('app.name')) })); await settled(m);
   expect(document.title).toBe(title(t('nav.swap'))); expect(document.activeElement).toBe(pageH1());
   await act(async () => { await m.router.navigate(-1); }); await settled(m);

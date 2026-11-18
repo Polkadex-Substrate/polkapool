@@ -1,4 +1,5 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useState, type ComponentType } from 'react';
+import { focusArrivedHeading } from './routeFocus.ts';
 import { t } from '../copy/en.ts';
 import { pageLoaders, type DeferredPage as PageName, type PageProps } from './pageLoaders.ts';
 import { RetryLoadButton, ReloadPageButton } from './reload.tsx';
@@ -19,21 +20,20 @@ export function DeferredPage({ page, net, build }: PageProps & { page: PageName 
     return () => { current = false; };
   }, [page, attempt]);
 
+  // The loaded page replaces the placeholder: its heading takes focus only if the route change had put it on the placeholder.
+  useLayoutEffect(() => { if (Screen) focusArrivedHeading(); }, [Screen]);
   if (Screen) return <Screen net={net} build={build} />;
-  if (failed) return (
-    <section className="card page-card">
-      <h1 className="card-title">{name}</h1>
-      <p className="issue issue-block" role="alert">{t('page.loadFailed', { page: name })}</p>
-      <div className="row">
-        <RetryLoadButton onRetry={() => setAttempt((n) => n + 1)} />
-        <ReloadPageButton />
-      </div>
-    </section>
-  );
+  // One heading for loading and failed, so a failed load keeps focus where the route change put it.
   return (
     <section className="card page-card">
-      <h1 className="card-title">{name}</h1>
-      <p className="muted" role="status">{t('page.loading', { page: name })}</p>
+      <h1 className="card-title" tabIndex={-1}>{name}</h1>
+      {failed ? <>
+        <p className="issue issue-block" role="alert">{t('page.loadFailed', { page: name })}</p>
+        <div className="row">
+          <RetryLoadButton onRetry={() => setAttempt((n) => n + 1)} />
+          <ReloadPageButton />
+        </div>
+      </> : <p className="muted" role="status">{t('page.loading', { page: name })}</p>}
     </section>
   );
 }

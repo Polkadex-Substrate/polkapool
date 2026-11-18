@@ -173,6 +173,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .network-connection-bad .network-state { color: var(--danger); }
 .connection-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 
+.main h1 { scroll-margin-top: 80px; } /* the sticky top bar must not cover the heading focus lands on (UI-12) */
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
 .footer {
