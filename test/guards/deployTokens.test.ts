@@ -54,7 +54,7 @@ function wranglerConfig(test: string, main: string) {
   return text.replace('FILL_TESTNET_STATUS_KV_ID', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
 }
 
-interface Run { tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; token?: string; answer?: string; plant?: string[]; plantDuringTests?: string[]; keychain?: Record<string, string> }
+interface Run { verifyLiveFails?: boolean; tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; token?: string; answer?: string; plant?: string[]; plantDuringTests?: string[]; keychain?: Record<string, string> }
 let n = 0;
 function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   const dir = join(TMP, `d${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), log = join(dir, 'calls.log');
@@ -72,7 +72,7 @@ function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   const put = (path: string, body: string) => { writeFileSync(path, body); chmodSync(path, 0o755); };
   put(join(repo, 'scripts/guards/mainnet-nulls.sh'), recorder('mainnet-nulls', log, 'exit 0'));
   put(join(repo, 'scripts/guards/no-secrets.sh'), recorder('no-secrets', log, 'exit 0'));
-  put(join(repo, 'scripts/release/verify-live.sh'), recorder('verify-live', log, 'echo "OK   verify-live: stub"; exit 0'));
+  put(join(repo, 'scripts/release/verify-live.sh'), recorder('verify-live', log, o.verifyLiveFails ? 'echo "FAIL verify-live: stub"; exit 1' : 'echo "OK   verify-live: stub"; exit 0'));
   put(join(repo, 'scripts/release/repro-check.sh'), recorder('repro-check', log, `mkdir -p dist
 c="$(git rev-parse --short=12 HEAD)"
 printf '{\\n  "network": "${net}",\\n  "commit": "%s"\\n}\\n' "$c" > dist/version.json
@@ -130,6 +130,16 @@ const envNames = (lines: string[]) => lines.slice(2).filter((l) => /^[A-Za-z_][A
 const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1);
 
 const noToken = (r: { calls: string[] }) => { for (const line of r.calls) { const [name, args, env] = line.split('|'); if (name !== 'npx') expect(env!.trim(), `${name} ${args} must not see any token`).toBe(''); } };
+describe('deploy leaves no upload copy behind (audit REL-19)', () => {
+  test.each([false, true])('.deploy/site is removed after the live check (verify-live fails: %s), the logs and history stay, and the exit code is the live check\'s', (fails) => {
+    const r = deploy('testnet', { verifyLiveFails: fails });
+    expect(r.code, r.out).toBe(fails ? 1 : 0);
+    expect(existsSync(join(r.repo, '.deploy/site'))).toBe(false);
+    expect(existsSync(join(r.repo, '.deploy/history/testnet.log'))).toBe(true);
+    expect(r.out).toContain('removed the upload copy .deploy/site (a hand-run wrangler deploy cannot publish it to the wrong host)');
+  });
+});
+
 describe('deploy: the token is asked for after DEPLOY and given to wrangler only (audit REL-4, review S3 M2)', () => {
   test('a full testnet run: build, tests, guards and the live check see no token, not even in the start environment of the script; wrangler alone gets the typed token as CLOUDFLARE_API_TOKEN', () => {
     const r = deploy('testnet');
