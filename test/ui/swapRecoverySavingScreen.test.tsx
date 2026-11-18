@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render as legacyRender, unmountComponentAtNode } from 'react-dom';
 import { SwapRecoverySaveStatus } from '../../src/features/bridge/SwapRecoverySaveStatus.tsx';
 import { MoveController } from '../../src/features/bridge/controller.ts';
 import { journeyKey, movesKey } from '../../src/features/bridge/shared.ts';
@@ -89,4 +90,20 @@ test('unpreserved data shows blocked recovery guidance and preserves the availab
   expect(screen.getByText(blocked)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Copy Swap reference' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Retry saving swap recovery' })).toBeNull(); f.c.stop();
+});
+
+test('a retry clicked before the screen has run its effects still shows its result', () => {
+  // CI race: a slow machine commits the lazily loaded Move screen and the click
+  // lands before React runs that commit's effects. A legacy root always defers
+  // effects to the scheduler, so here the click reliably comes first.
+  const storage = memoryStorage(); storage.setItem(KEY, JSON.stringify(savedJourney()));
+  const f = moveSetup({ storage }); f.c.setAccount({ address: ALICE, signer: {} });
+  vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  f.c.setForm({ text: '2' }); expect(f.c.getSnapshot().journeySaved).toBe(false);
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const host = document.body.appendChild(document.createElement('div'));
+  legacyRender(<SwapRecoverySaveStatus c={f.c} />, host);
+  retry().click();
+  expect(status().textContent).toBe('Saving still failed. Keep the swap reference and stay on this page.');
+  unmountComponentAtNode(host); host.remove(); f.c.stop();
 });
