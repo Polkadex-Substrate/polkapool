@@ -306,7 +306,7 @@ describe('audit-check', () => {
     for (const text of [head, quality]) {
       expect(text).not.toContain('a patched release\n//   forces cleanup');
       expect(text).not.toMatch(/when a patched release lands, delete\s+the entry/);
-      expect(text).toMatch(/only the expiry forces/i);
+      expect(text.replace(/\s*\n\s*(\/\/)?\s*/g, ' ')).toMatch(/only the expiry forces/i);
     }
   });
 });

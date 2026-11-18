@@ -9,10 +9,18 @@
 //   - Everything else: a high or critical fails unless an exception names its
 //     advisory id and package. An exception needs a reason, scope "dev only",
 //     and an expiry date no more than 30 days ahead.
-//   - An expired exception fails. An exception matching no finding fails
-//     ("remove the stale exception"), so a patched release forces cleanup.
+//   - An expired exception fails, and only the expiry forces a review: a
+//     patched release does not by itself fail anything, the finding stays
+//     until we upgrade. An exception matching no finding fails ("remove the
+//     stale exception").
 //   - An exception whose advisory appears in production dependencies is refused.
-// Test seams (environment): AUDIT_NPM, AUDIT_EXCEPTIONS, AUDIT_TODAY.
+//   - Fail closed: AUDIT_TODAY must be a real date, the report must be
+//     auditReportVersion 2, any severity other than info, low or moderate is
+//     serious, and a report whose own totals or package ratings say "high" yet
+//     yields no advisory is refused. npm is called with explicit flags so
+//     NODE_ENV, npm_config_omit or npm_config_offline cannot blind the run.
+// Test seams (environment): AUDIT_NPM, AUDIT_EXCEPTIONS, AUDIT_TODAY. Each one
+// that is set is named on the first lines of the output.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -21,34 +29,75 @@ const FILE = process.env.AUDIT_EXCEPTIONS ?? fileURLToPath(new URL('../../audit-
 const NPM = process.env.AUDIT_NPM ?? 'npm';
 const TODAY = process.env.AUDIT_TODAY ?? new Date().toISOString().slice(0, 10);
 const MAX_DAYS = 30;
-const SERIOUS = new Set(['high', 'critical']);
+const NOT_SERIOUS = new Set(['info', 'low', 'moderate']);
+const serious = (sev) => !NOT_SERIOUS.has(sev);
 const NAME = 'audit-exceptions.json';
 
 const problems = [];
 const fail = (msg) => problems.push(msg);
+for (const seam of ['AUDIT_NPM', 'AUDIT_EXCEPTIONS', 'AUDIT_TODAY']) {
+  if (process.env[seam] !== undefined) console.error(`WARNING: test seam ${seam} is set (${JSON.stringify(process.env[seam])}); this is not a normal audit run`);
+}
 const dayNumber = (s) => Math.floor(Date.parse(`${s}T00:00:00Z`) / 86400000);
 const realDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
+if (!realDate(TODAY)) {
+  console.error(`ERROR: AUDIT_TODAY is ${JSON.stringify(TODAY)}, not a real YYYY-MM-DD date. Failing closed: an unreadable date would switch off the expiry check.`);
+  process.exit(1);
+}
+
 /** Every high or critical root advisory in an `npm audit --json` report: Map "id|package" -> finding. */
-function findings(args) {
-  const r = spawnSync(NPM, ['audit', ...args, '--json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+function findings(label, args, { needDev }) {
+  const env = { ...process.env };
+  delete env.NODE_ENV;
+  const r = spawnSync(NPM, ['audit', ...args, '--offline=false', '--json'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env });
   let j;
   try { j = JSON.parse(r.stdout); } catch { j = null; }
   if (!j || typeof j !== 'object' || j.error || typeof j.vulnerabilities !== 'object' || j.vulnerabilities === null) {
-    const why = j?.error?.summary ?? (r.error ? String(r.error.message) : 'no readable report');
+    const why = j?.error?.summary || j?.message || (r.error ? String(r.error.message) : '') || 'no readable report';
     console.error(`ERROR: npm audit ${args.join(' ')} gave no usable report (${why}). Failing closed.`);
+    process.exit(1);
+  }
+  if (j.auditReportVersion !== 2) {
+    console.error(`ERROR: npm audit ${args.join(' ')} gave auditReportVersion ${JSON.stringify(j.auditReportVersion)}, expected 2. Failing closed: the format changed, review this script.`);
+    process.exit(1);
+  }
+  if (needDev && !(j.metadata?.dependencies?.dev > 0)) {
+    console.error(`ERROR: npm audit ${args.join(' ')} counted no dev dependencies (metadata.dependencies.dev is ${JSON.stringify(j.metadata?.dependencies?.dev)}). Failing closed: the full run is blind.`);
     process.exit(1);
   }
   const out = new Map();
   for (const v of Object.values(j.vulnerabilities)) {
     for (const via of v.via ?? []) {
-      if (typeof via !== 'object' || !SERIOUS.has(via.severity)) continue;
+      if (typeof via !== 'object' || via === null || !serious(via.severity)) continue;
       const id = String(via.url ?? '').split('/').pop();
-      out.set(`${id}|${via.name}`, { id, package: via.name, severity: via.severity, title: via.title, range: via.range });
+      out.set(`${id}|${via.name}`, { id, package: via.name, severity: via.severity ?? 'unknown', title: via.title, range: via.range });
     }
   }
+  crossCheck(label, j, out);
   return out;
+}
+
+/** The report's own totals and package ratings must agree with the advisories we extracted. */
+function crossCheck(label, j, roots) {
+  const meta = j.metadata?.vulnerabilities ?? {};
+  const counted = Number(meta.high ?? 0) + Number(meta.critical ?? 0);
+  if (counted > 0 && roots.size === 0) {
+    fail(`${label}: metadata counts ${counted} high or critical package(s) but no root advisory was found in the report; the report format is not understood`);
+  }
+  const reaches = (name, seen) => {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const v = j.vulnerabilities[name];
+    if (!v) return false;
+    return (v.via ?? []).some((x) => (typeof x === 'object' && x !== null ? serious(x.severity) : reaches(String(x), seen)));
+  };
+  for (const [name, v] of Object.entries(j.vulnerabilities)) {
+    if (serious(v.severity) && !reaches(name, new Set())) {
+      fail(`${label}: package ${name} is rated ${v.severity} but no advisory was found behind it; the report format is not understood`);
+    }
+  }
 }
 
 function loadExceptions() {
@@ -78,8 +127,8 @@ function loadExceptions() {
 }
 
 const exceptions = loadExceptions();
-const all = findings([]);
-const prod = findings(['--omit=dev']);
+const all = findings('full audit', ['--include=dev'], { needDev: true });
+const prod = findings('production audit', ['--omit=dev'], { needDev: false });
 
 for (const f of prod.values()) {
   fail(`PRODUCTION ${f.severity} ${f.id} in ${f.package} (${f.title}): never excepted, fix or remove the dependency`);

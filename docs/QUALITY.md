@@ -277,8 +277,15 @@ critical advisory unless `audit-exceptions.json` (repo root) lists it. Rules:
   `"dev only"`, proved by the script) and `expires` (YYYY-MM-DD, at most 30 days
   ahead).
 - An expired exception fails the build. So does one that no longer matches any
-  finding ("remove the stale exception"): when a patched release lands, delete
-  the entry.
+  finding ("remove the stale exception"). A patched release does not fail
+  anything by itself: the finding stays until we upgrade, so only the expiry
+  forces the review. When the upgrade lands, delete the entry.
+- The run fails closed: `AUDIT_TODAY` must be a real date, the report must be
+  `auditReportVersion` 2, every severity other than info, low and moderate counts
+  as serious, a report whose totals or package ratings say high with no advisory
+  behind them is refused, and npm runs with `--include=dev --offline=false` and
+  without `NODE_ENV`, so the environment cannot blind it. The three test seams
+  (`AUDIT_NPM`, `AUDIT_EXCEPTIONS`, `AUDIT_TODAY`) are named in the log when set.
 - Who decides: the CTO, per entry, in the pull request that adds or renews it.
   To renew, set a new `expires` (at most 30 days out) and restate why in
   `reason`; never extend past 30 days.
