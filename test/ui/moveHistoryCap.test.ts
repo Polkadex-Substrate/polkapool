@@ -40,22 +40,43 @@ describe('trimMoves', () => {
 });
 
 describe('the controller keeps the saved list within the cap', () => {
-  test('an import past the cap drops the oldest finished moves and the store holds the trimmed list', () => {
+  // Review S5 M1: an import never displaces a move already here. Only as many rows as fit are added
+  // (newest first); the rest are counted as not added, and the store holds every existing move.
+  test('a full list takes no imported move; nothing already here is dropped and the store is unchanged', () => {
     const storage = memoryStorage(); storage.setItem(KEY, encodeMoves(rows(500)));
     const f = moveSetup({ storage });
     const r = f.c.importHistory(encodeMoves([savedMove({ id: 'fresh', state: 'source', commitment: null, created: 50_000 })]));
-    expect(r.added).toBe(1);
+    expect(r).toMatchObject({ added: 0, full: 1 });
     const ids = f.c.getSnapshot().history.map((x) => x.id);
-    expect(ids).toHaveLength(500); expect(ids).toContain('fresh'); expect(ids).not.toContain('m499');
+    expect(ids).toHaveLength(500); expect(ids).not.toContain('fresh'); expect(ids).toContain('m499');
+    expect(readStoredMoves(storage, TESTNET).records.map((x) => x.id)).toEqual(rows(500).map((x) => x.id));
+    f.c.stop();
+  });
+  test('300 own finished moves plus an import of 250 older ones keeps all 300 and adds the 200 newest that fit', () => {
+    const storage = memoryStorage(); storage.setItem(KEY, encodeMoves(rows(300)));
+    const f = moveSetup({ storage });
+    const file = Array.from({ length: 250 }, (_, i) => savedMove({ id: `old${i}`, state: 'delivered', created: 1_000 - i }));
+    const r = f.c.importHistory(encodeMoves(file));
+    expect(r).toMatchObject({ added: 200, full: 50, rejected: 0 });
+    const ids = f.c.getSnapshot().history.map((x) => x.id);
+    expect(ids).toHaveLength(500);
+    for (let i = 0; i < 300; i++) expect(ids).toContain(`m${i}`);
+    expect(ids).toContain('old0'); expect(ids).toContain('old199'); expect(ids).not.toContain('old200');
     expect(readStoredMoves(storage, TESTNET).records).toHaveLength(500);
     f.c.stop();
   });
-  test('an in-flight move at the end of a full list stays; the finished ones go instead', () => {
+  test('an import with room for all of it adds all of it', () => {
+    const storage = memoryStorage(); storage.setItem(KEY, encodeMoves(rows(10)));
+    const f = moveSetup({ storage });
+    expect(f.c.importHistory(encodeMoves(rows(2, (i) => ({ id: `x${i}` }))))).toMatchObject({ added: 2, full: 0 });
+    f.c.stop();
+  });
+  test('an in-flight move at the end of a full list stays, and so does every finished one: the import waits', () => {
     const storage = memoryStorage(); storage.setItem(KEY, encodeMoves(rows(500, (i) => (i === 499 ? { state: 'delivery' as const } : {}))));
     const f = moveSetup({ storage });
-    f.c.importHistory(encodeMoves(rows(2, (i) => ({ id: `x${i}`, state: 'source' as const, commitment: null, created: 60_000 + i }))));
+    expect(f.c.importHistory(encodeMoves(rows(2, (i) => ({ id: `x${i}`, state: 'source' as const, commitment: null, created: 60_000 + i }))))).toMatchObject({ added: 0, full: 2 });
     const ids = f.c.getSnapshot().history.map((x) => x.id);
-    expect(ids).toHaveLength(500); expect(ids).toContain('m499'); expect(ids).not.toContain('m498'); expect(ids).not.toContain('m497');
+    expect(ids).toHaveLength(500); expect(ids).toContain('m499'); expect(ids).toContain('m498'); expect(ids).toContain('m497');
     f.c.stop();
   });
   test('a finished move being recorded is kept even when every other move is unfinished', () => {
