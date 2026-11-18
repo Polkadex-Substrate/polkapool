@@ -76,12 +76,14 @@ exit 98
 // a deployment with the KV Worker serves the KV value.
 const FAKE_CURL = `#!/usr/bin/env bash
 { printf 'curl|%s|' "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
-OUT=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; shift; done
+OUT=""; URL=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; case "$1" in https://*) URL="$1" ;; esac; shift; done
+# The live build's version.json (review S3 L6): $FAKE/version when present, else a 404.
+case "$URL" in */version.json) [ -f "$FAKE/version" ] && { cp "$FAKE/version" "$OUT"; exit 0; }; echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;; esac
 if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC="$FAKE/kv"; else echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string> }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -90,7 +92,8 @@ function publish(file: string, o: Run = {}) {
   for (const f of ['package.json', 'tsconfig.json']) cpSync(join(REPO, f), join(repo, f));
   symlinkSync(join(REPO, 'node_modules'), join(repo, 'node_modules'));
   const w = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
-  writeFileSync(join(repo, 'wrangler.jsonc'), w.replace('FILL_TESTNET_STATUS_KV_ID', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', 'fedcba9876543210fedcba9876543210'));
+  const wtext = w.replace('FILL_TESTNET_STATUS_KV_ID', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', 'fedcba9876543210fedcba9876543210');
+  writeFileSync(join(repo, 'wrangler.jsonc'), o.wranglerText ? o.wranglerText(wtext) : wtext);
   const keysTs = join(repo, 'src/config/statusKeys.ts');
   const k = readFileSync(keysTs, 'utf8');
   const slot = "'polkadex-testnet': Object.freeze(['', '', ''] as const)";
@@ -107,6 +110,11 @@ function publish(file: string, o: Run = {}) {
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
   copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
   for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
+  if (o.git) {
+    const g = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    g('init', '-q'); writeFileSync(join(repo, '.gitignore'), 'node_modules\n.deploy/\n'); g('add', '-A'); g('commit', '-qm', 'x');
+  }
+  if (o.liveCommit !== undefined) writeFileSync(join(fake, 'version'), JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: o.liveCommit === 'HEAD' ? spawnSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim() : o.liveCommit, network: 'polkadex-testnet' }));
   for (const [k, f] of Object.entries(o.kvAtCall ?? {})) writeFileSync(join(fake, `kv-at-call-${k}`), readFileSync(f));
   if (o.plantAfterFirst) writeFileSync(join(fake, 'plant-after-first'), join(repo, o.plantAfterFirst));
   const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? `${o.token ?? T_STATUS}\n${o.answer ?? 'PUBLISH'}\n`,
@@ -369,5 +377,30 @@ describe('docs/RELEASE.md section 7: one publisher at a time (review S3 M4)', ()
     const s = d.slice(d.indexOf('## 7. '), d.indexOf('## 8. '));
     expect(s).toMatch(/One person publishes at a time/);
     expect(s).toMatch(/no compare-and-set/);
+  });
+});
+
+describe('status-publish.sh: review S3 lows', () => {
+  test('L3: an empty namespace (404) names the namespace id and the account, since a wrong one also answers 404', () => {
+    const r = publish(files.s7!);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the STATUS KV namespace holds no status file\. A wrong namespace id or account id also answers 404: check that namespace 0123456789abcdef0123456789abcdef is in account acc123 in the dashboard first/);
+  });
+  test('L6: the live build is another commit than this checkout: a WARN that the file was checked with this checkout\'s rules, naming both', () => {
+    const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/WARN status-publish: the site runs commit abcdef012345, this checkout is [0-9a-f]{12}\. The file was checked with this checkout's rules \(message keys, minCommit\)/);
+    const same = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'HEAD' });
+    expect(same.code, same.out).toBe(0);
+    expect(same.out).not.toMatch(/WARN status-publish: the site runs/);
+    expect(same.out).toMatch(/the site runs this checkout's commit [0-9a-f]{12}/);
+    const none = publish(files.s7!, { kv: files.s6! });
+    expect(none.out).toMatch(/WARN status-publish: could not read https:\/\/swap-testnet\.polkadex\.ee\/version\.json/);
+  });
+  test('L8: a commented-out STATUS binding above the real one is skipped, as wrangler (JSONC) skips it', () => {
+    const other = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const r = publish(files.s7!, { kv: files.s6!, wranglerText: (t) => t.replace('      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]', `      // "kv_namespaces": [{ "binding": "STATUS", "id": "${other}" }],\n      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]`) });
+    expect(r.out).toMatch(/STATUS KV namespace: 0123456789abcdef0123456789abcdef/);
+    expect(r.out).not.toContain(other);
   });
 });

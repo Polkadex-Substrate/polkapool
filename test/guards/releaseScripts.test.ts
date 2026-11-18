@@ -119,6 +119,17 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(tok.out).not.toMatch(/fake-token-value-123/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
   });
+  test('review S3 L8: the scripts read the same STATUS namespace id from wrangler.jsonc as wrangler (JSONC) does, for both environments', () => {
+    const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
+    const c = JSON.parse(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''));
+    for (const env of ['testnet', 'mainnet']) {
+      const r = spawnSync('bash', ['-c', `. scripts/release/lib/wrangler.sh && wrangler_kv_id ${env}`], { cwd: REPO, encoding: 'utf8' });
+      expect(r.stdout.trim(), env).toBe(c.env[env].kv_namespaces[0].id);
+      expect(c.env[env].kv_namespaces).toHaveLength(1);
+      expect(c.env[env].kv_namespaces[0].binding).toBe('STATUS');
+    }
+    expect(text).not.toMatch(/\/\*/);
+  });
   test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const c = JSON.parse(text);
