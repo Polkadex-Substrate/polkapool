@@ -413,6 +413,8 @@ export const COPY = Object.freeze({
   'tx.unconfirmed': 'Included; confirmation not seen yet.',
   'tx.checkingChain': 'We could not confirm this yet; checking on chain.',
   'tx.sendUnknown': 'You approved this in your wallet, but the network did not answer. It may still go through.',
+  'tx.expiryCheck': 'This was not seen on the network in the time allowed.',
+  'tx.expiryCheckSecond': 'Checking once more before calling it expired. Do not try again yet.',
   'tx.sendUnknownSecond': 'Check Activity before you try again. We are checking on chain.',
   'tx.failedInBlock': 'The network says this did not go through, but that answer is not final yet.',
   'tx.failedInBlockSecond': 'Waiting for the final confirmation before calling it failed. Do not try again yet.',

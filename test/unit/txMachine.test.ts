@@ -53,7 +53,7 @@ describe('reorgs, drops, link loss', () => {
   });
   test('the best head past the window settles nothing: unknown, then the finalized by-hash rule decides (audit MON-14)', () => {
     const expired = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'eraExpired' }]);
-    expect(expired).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(expired).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
     // A reorganisation at the end of the window to a fork that holds it: found, final.
     expect(txStep(expired, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x7', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0x7' });
     // In no final block of its window: only then nothing happened.

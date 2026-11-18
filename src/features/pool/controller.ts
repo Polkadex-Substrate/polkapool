@@ -585,7 +585,7 @@ export class PoolController {
           void this.refreshAtHead(head);
         }
       }
-      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update, requested, withResult);
+      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown' || this.tx.state.note === 'expiryCheck')) void this.settleByHash(id, update, requested, withResult);
     };
     const event = (e: TxEvent): void => update((t) => {
       const state = txStep(t.state, e);

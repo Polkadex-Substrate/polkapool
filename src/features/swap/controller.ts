@@ -611,7 +611,7 @@ export class SwapController {
       this.save(this.tx.record);
       this.emit();
       // Included but its events could not be read, or sent with no answer: settle it by hash on the network.
-      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update);
+      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown' || this.tx.state.note === 'expiryCheck')) void this.settleByHash(id, update);
     };
     const event = (e: TxEvent): void => update((t) => {
       const state = txStep(t.state, e);
