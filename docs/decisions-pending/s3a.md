@@ -77,3 +77,23 @@ ever and blocked every move. 15 minutes is far beyond normal propagation;
 a pending transaction the node holds still answers by reference, so only a
 reference the node has never or no longer seen reaches the form. Without a
 nonce, the typed reference is matched by call only (review S2 L3).
+
+## s3a-5
+
+PENDING: Absence of knowledge never replaces a known result (review S2 L1, L2)
+/ decision: a read answering "never sent" (`failed` with `ended: notSent`)
+does not replace a move in `delivery` whose delivery reference is known; a
+plain proven failure still does. In the two-tab Activity merge (DECISIONS
+195) a finished row (TERMINAL_STATES) is kept over an unfinished copy
+whatever its `updatedMs`; between two of a kind the later one wins as before.
+/ why: both answers can only come from an inconsistent node or a stale tab,
+and a finished Activity row never moves on, so a later unfinished copy is
+stale by definition.
+
+## s3a-6
+
+PENDING: An imported file cannot say that nothing was sent (review S2 L6)
+/ decision: `ended` (`notSent`, `cancelled`) is kept only from this app's own
+store. An imported row keeps `failed` but not how it ended.
+/ why: "nothing was sent and no fee was charged" is shown only on the app's
+own proof (DECISIONS 202, MON-9); a crafted or edited backup must not show it.

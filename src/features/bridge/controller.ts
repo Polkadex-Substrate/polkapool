@@ -496,7 +496,7 @@ export class MoveController {
       return proven;
     }
     if (finalMove(stored)) return stored;
-    // "Never sent" is no proof against a known delivery reference (review S2 L1).
+    // "Never sent" is no proof against a known delivery reference (review S2 L1, decision pending s3a-5).
     if (next.state === 'failed') return next.ended === 'notSent' && stored.commitment ? stored : next;
     return STAGE[next.state] >= STAGE[stored.state] ? next : stored;
   }

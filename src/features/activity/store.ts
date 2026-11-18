@@ -78,7 +78,7 @@ export class ActivityStore {
     for (const s of stored) {
       if (this.removed.has(s.id)) continue;
       const m = mine.get(s.id);
-      // A finished row never moves on (TERMINAL_STATES): an unfinished copy of it is stale whatever its time (review S2 L2).
+      // A finished row never moves on (TERMINAL_STATES): an unfinished copy of it is stale whatever its time (review S2 L2, decision pending s3a-5).
       out.push(m && (isFinished(m) === isFinished(s) ? m.updatedMs >= s.updatedMs : isFinished(m)) ? m : s);
       mine.delete(s.id);
     }
