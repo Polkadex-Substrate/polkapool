@@ -114,6 +114,7 @@ export const COPY = Object.freeze({
   'move.restoreSwap': 'Check the previous swap before continuing. This will not send another transaction.',
   'move.neverSentNote': 'If your wallet did not approve this swap, it was never sent and you can start again. If it did, enter its reference below instead.',
   'move.neverSent': 'It was never sent, start again',
+  'move.swapNotIncluded': 'The previous swap was never included on the network, so nothing happened and no fee was charged. You can swap again.',
   'move.progressTitle': 'Latest move',
   'move.historyTransfer': 'Move {asset} from {from} to {to}',
   'move.historyApproval': 'Allow {asset} spending on {network}',

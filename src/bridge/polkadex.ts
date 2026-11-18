@@ -50,7 +50,8 @@ export interface BridgeChain {
    * the normal reads.
    */
   locate?(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<boolean>;
-  localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>;
+  /** expired: every block of the sending window is final and none holds it, so it never happened (review S2 M2). */
+  localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete' | 'expired'; received?: bigint }>;
   delivered(commitment: string): Promise<boolean>;
 }
 export function tokenSent(events: readonly EventRecordLike[]): string | null {
@@ -159,7 +160,9 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
       const a = api(), src = apiBlockSource(a);
       const found = await verifyByHash(src, hash, firstBlock, net.limits.mortalityBlocks, a.registry);
-      if (!found.found || !found.finalized) return { state: 'pending' };
+      // Review S2 M2 (decision pending s3a-2): absent from a complete, final sending window, it can never be included.
+      if (!found.found) return { state: found.eraExpired ? 'expired' : 'pending' };
+      if (!found.finalized) return { state: 'pending' };
       const txs = (await a.rpc.chain.getBlock(found.blockHash)).block.extrinsics;
       const index = txs.findIndex((tx: any) => String(tx.hash.toHex()).toLowerCase() === hash.toLowerCase());
       const tx = txs[index];

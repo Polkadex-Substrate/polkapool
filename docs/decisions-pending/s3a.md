@@ -18,3 +18,17 @@ not followed after a reload and the Move form was free while it was in
 flight; with two tabs the order flipped on every poll. Sorting the store by
 `created` was not chosen: it would change backup order, and an imported row
 with a later `created` would take over the tracked slot.
+
+## s3a-2
+
+PENDING: A staged swap its final sending window never held is cleared (review S2 M2)
+/ decision: `localSwap` answers `expired` when every block of the swap's
+sending window is readable and final and none holds its reference (the same
+conclusive test `verifyByHash` gives the swap screen). "Check previous swap"
+then clears the checkpoint with the stage kept, so the swap form comes back,
+and says the swap was never included, nothing happened and no fee was
+charged. A pruned or not yet final window still answers pending.
+/ why: DECISIONS 206 cleared only swaps with no reference. A swap dropped
+after broadcast, invalid after broadcast, or refused by the node after
+signing (which now keeps its reference, DECISIONS 202) answered pending for
+ever with no message and no way out except the plain tabs.

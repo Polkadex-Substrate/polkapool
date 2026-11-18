@@ -310,6 +310,9 @@ export class MoveController {
       if (!this.d.session.bridge?.localSwap) throw new Error('move.unavailable');
       const result = await this.d.session.bridge.localSwap(c.hash, c.firstBlock, c.callHex, c.account, c.from, c.to);
       if (version !== this.version || this.stopped || this.s.checkpoint !== c) return;
+      // Review S2 M2 (decision pending s3a-2): never included in its final sending window, so nothing
+      // happened; the checkpoint is cleared and the stage kept, so the swap form comes back.
+      if (result.state === 'expired') { this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: 'move.swapNotIncluded' }); this.saveJourney(); return; }
       this.update({ recovered: result.state === 'complete' ? result.received ?? null : null, checkpointFailed: result.state === 'failed', error: result.state === 'failed' ? 'move.failed' : null });
     } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) }); }
     finally { this.update({ busy: false }); }
