@@ -82,4 +82,10 @@ describe('Activity check of a swap', () => {
     await recheckActivity(r2.svc, noIn);
     expect(r2.verify.mock.calls[0]).toEqual([TX_HASH, 10]);
   });
+  test('a network with no USDT configured never takes a USDT event as this swap', async () => {
+    const r = run(base, { amountIn: 10_000_000n, amountOut: 5n, pathFirst: USDT, pathLast: 'Native' });
+    const svc = { ...r.svc, net: { ...TESTNET, assets: { ...TESTNET.assets, USDT: null } } };
+    expect(await recheckActivity(svc, base)).toBe('found');
+    expect(r.activity.getSnapshot()[0]!.amounts.inActual).toBeUndefined();
+  });
 });
