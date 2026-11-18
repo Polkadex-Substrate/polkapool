@@ -21,7 +21,7 @@ const req = (path: string, method = 'GET') => new Request(`https://swap-testnet.
 
 describe('worker/index.ts: every request that matches no file', () => {
   test.each(['/assets/does-not-exist-9049.js', '/assets/BridgeSwap-old.js', '/nope', '/favicon.ico'])('%s is a 404 that no browser or cache keeps', async (path) => {
-    const r = worker.fetch(req(path));
+    const r = await worker.fetch(req(path), {});
     expect(r.status).toBe(404);
     expect(r.headers.get('cache-control')).toBe(NO_STORE);
     expect(r.headers.get('cache-control')).not.toMatch(/immutable|max-age=[1-9]|public/);
@@ -50,8 +50,10 @@ describe('worker/index.ts: every request that matches no file', () => {
     expect(body).not.toMatch(/^\s*import\s/m);
     expect(body).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(/);
     const entry = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
-    expect(entry.match(/^import\s.*$/gm)).toEqual(["import { notFound } from './notFound.ts';"]);
-    expect(entry.match(/^export\s.*$/gm)).toEqual(['export default { fetch: notFound };']);
+    expect(entry.match(/^import\s.*$/gm)).toEqual(["import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';"]);
+    // One export, the handler; the only binding it reads is the STATUS KV namespace (test/unit/statusWorker.test.ts).
+    expect(entry.match(/^export\s.*$/gm)).toEqual(['export default {']);
+    expect(entry).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(|\.put\(|\.delete\(/);
     expect(Object.keys(worker)).toEqual(['fetch']);
   });
 });
