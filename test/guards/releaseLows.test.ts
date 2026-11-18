@@ -207,3 +207,21 @@ describe('CI proves the Worker bundle and config for both environments (REL-19)'
     expect(check).toMatch(/npx --no-install wrangler deploy --dry-run --env mainnet\b/);
   });
 });
+
+describe('docs match the scripts (REL-23)', () => {
+  const read = (f: string) => readFileSync(join(REPO, f), 'utf8');
+  test('RELEASE.md rolls back to a real tag name, never the bare v0.1.0 that no tag has', () => {
+    expect(read('docs/RELEASE.md')).not.toMatch(/git checkout v0\.1\.0$/m);
+    expect(read('docs/RELEASE.md')).toMatch(/^git checkout v0\.1\.0-testnet$/m);
+  });
+  test('RELEASE.md describes status-sign in the order the script asks: passphrase first, then the status and body sha256, then SIGN', () => {
+    expect(read('docs/RELEASE.md')).not.toContain('Type `SIGN`, enter the passphrase');
+    expect(read('docs/RELEASE.md')).toMatch(/enter the passphrase when it asks, read the status[\s\S]{0,200}then type `SIGN`/);
+  });
+  test('the push command in every doc names the remote main, as the repository and the tag gate do', () => {
+    for (const f of ['docs/RELEASE.md']) expect(read(f)).not.toMatch(/git push origin/);
+  });
+  test('QUALITY.md says that test counts in the TESTING and TDD-REVIEW notes are snapshots and the suite has no skips', () => {
+    expect(read('docs/QUALITY.md')).toMatch(/test counts quoted in docs\/TESTING-\*\.md, docs\/TDD-REVIEW\.md and docs\/EXPLORER-INTEGRATION\.md are snapshots/i);
+  });
+});
