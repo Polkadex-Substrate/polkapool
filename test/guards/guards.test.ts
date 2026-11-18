@@ -385,16 +385,29 @@ describe('lockfile-audit', () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/node_modules\/react is a link to \.\.\/evil; links are not allowed/);
   });
-  test('REL-6: scoped packages, nested copies and aliases (entry name) are accepted when they match', () => {
+  test('REL-6: scoped packages and nested copies are accepted when they match; a name field equal to the path is accepted', () => {
     const r = run('lockfile-audit', tree({
       'package.json': pj,
       'package-lock.json': lockOf({
-        'node_modules/@scope/pkg': good('@scope/pkg', '1.2.3'),
+        'node_modules/@scope/pkg': good('@scope/pkg', '1.2.3', { name: '@scope/pkg' }),
         'node_modules/a/node_modules/b': good('b', '2.0.0'),
-        'node_modules/alias': { ...good('realname', '3.0.0'), name: 'realname' },
       }),
     }));
-    expect(r.code).toBe(0);
+    expect(r.code, r.out).toBe(0);
+  });
+  test('REL-6 (review S3 M1): a name field that differs from the node_modules path FAILS, naming the path; npm ci would install that package under the path name', () => {
+    // The proven case: node_modules/isarray given "name": "inherits" and inherits' tarball and integrity.
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({
+        'node_modules/isarray': { ...good('inherits', '1.0.0'), name: 'inherits' },
+        'node_modules/a/node_modules/@s/b': { ...good('@s/c', '2.0.0'), name: '@s/c' },
+      }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL lockfile-audit: node_modules\/isarray has "name": "inherits", but its path installs it as isarray; npm ci would put another package's tarball there \(aliases are not allowed\)/);
+    expect(r.out).toMatch(/FAIL lockfile-audit: node_modules\/a\/node_modules\/@s\/b has "name": "@s\/c", but its path installs it as @s\/b/);
+    expect(r.out).not.toMatch(/^OK/m);
   });
   test('REL-6: a nested copy resolving to another package fails with the full path', () => {
     const r = run('lockfile-audit', tree({
