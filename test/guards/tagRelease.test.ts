@@ -17,7 +17,7 @@ const GIT = sh('git');
 const DIGEST = 'a'.repeat(64), SBOM = 'b'.repeat(64), VERSION_ID = '0a1b2c3d-1111-2222-3333-444455556666';
 
 let n = 0;
-interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean; ssh?: boolean; noRemote?: boolean }
+interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean; ssh?: boolean; noRemote?: boolean; signers?: 'key' | 'none' | 'empty' | 'other' }
 function repo(o: Opts = {}) {
   const dir = join(TMP, `r${++n}`), bin = join(dir, 'bin'), log = join(dir, 'git.log');
   mkdirSync(join(dir, 'repo/scripts/release'), { recursive: true }); mkdirSync(bin, { recursive: true });
@@ -37,6 +37,21 @@ function repo(o: Opts = {}) {
     writeFileSync(join(root, 'dist/version.json'), JSON.stringify({ name: 'polkapool', version: '0.1.0', commit, network }, null, 2) + '\n');
     writeFileSync(join(root, 'dist/release-manifest.json'), JSON.stringify({ v: 1, name: 'polkapool', version: '0.1.0', commit, network, algorithm: 'sha256', filesDigest: DIGEST, ...(o.noSbom ? {} : { sbom: { path: 'sbom.cdx.json', sha256: SBOM, generator: 'npm 10.9' } }), files: [] }, null, 2) + '\n');
   }
+  const key = join(dir, 'key');
+  if (o.ssh) {
+    // Real SSH signing (ssh-keygen ships with macOS and Linux): the tag is signed and `git tag -v` verifies it.
+    const kg = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'release@example.invalid', '-f', key]);
+    if (kg.status !== 0) throw new Error('ssh-keygen failed');
+    // The release signers are pinned in the repository (review S3 M3), not in the local git config.
+    const kind = o.signers ?? 'key';
+    const header = '# Release signers (docs/RELEASE.md section 6a)\n';
+    if (kind === 'key') writeFileSync(join(root, 'scripts/release/allowed-signers'), `${header}release@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
+    if (kind === 'empty') writeFileSync(join(root, 'scripts/release/allowed-signers'), header);
+    if (kind === 'other') {
+      spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'other@example.invalid', '-f', join(dir, 'other')]);
+      writeFileSync(join(root, 'scripts/release/allowed-signers'), `${header}other@example.invalid ${readFileSync(join(dir, 'other.pub'), 'utf8')}`);
+    }
+  }
   // dist/ is build output: ignored, as in the real repository.
   writeFileSync(join(root, '.gitignore'), 'dist/\n'); git('add', '-A'); git('commit', '-q', '-m', 'ignore dist');
   const head = git('rev-parse', 'HEAD');
@@ -49,12 +64,9 @@ function repo(o: Opts = {}) {
   }
   if (o.dirty) writeFileSync(join(root, 'README.md'), 'changed\n');
   if (o.existingTag) git('tag', o.existingTag);
-  if (!o.noRemote) git('update-ref', 'refs/remotes/origin/main', head);
+  if (!o.noRemote) git('update-ref', 'refs/remotes/main/main', head);
   if (o.ssh) {
-    // Real SSH signing (ssh-keygen ships with macOS and Linux): the tag is signed and `git tag -v` verifies it.
-    const key = join(dir, 'key');
-    const kg = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'release@example.invalid', '-f', key]);
-    if (kg.status !== 0) throw new Error('ssh-keygen failed');
+    // The local git config trusts the signing key too; check-tag.sh must ignore that (review S3 M3).
     writeFileSync(join(dir, 'allowed_signers'), `release@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
     git('config', 'gpg.format', 'ssh'); git('config', 'user.signingkey', `${key}.pub`); git('config', 'gpg.ssh.allowedSignersFile', join(dir, 'allowed_signers'));
   }
@@ -292,12 +304,12 @@ describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
     expect(repo().check('staging').out).toMatch(/usage: bash scripts\/release\/check-tag\.sh testnet\|mainnet/);
     expect(repo().check('staging').code).toBe(1);
   });
-  test('mainnet: a signed tag made by tag-release.sh on HEAD, with HEAD on a remote branch, passes', () => {
+  test('mainnet: a tag made by tag-release.sh on HEAD, signed by a key in the committed allowed-signers file, with HEAD on main/main, passes', () => {
     const r = mainnet();
     expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
     const res = r.check('mainnet');
     expect(res.code, res.out).toBe(0);
-    expect(res.out).toMatch(/OK   check-tag: v1\.0\.0-mainnet is a signed tag made by tag-release\.sh on [0-9a-f]{12}, and that commit is on a remote branch/);
+    expect(res.out).toMatch(/OK   check-tag: v1\.0\.0-mainnet is made by tag-release\.sh on [0-9a-f]{12}, signed by a key in scripts\/release\/allowed-signers, and that commit is on main\/main/);
   });
   test('mainnet: no tag at all is refused, naming tag-release.sh', () => {
     const res = mainnet().check('mainnet');
@@ -320,13 +332,43 @@ describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
     expect(res.code).toBe(1);
     expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed or its signature does not verify \(git tag -v v1\.0\.0-mainnet\)/);
   });
-  test('mainnet: a signed tag whose key is not in the allowed signers is refused', () => {
-    const r = mainnet();
+  test('mainnet (review S3 M3): a key the local git config trusts but the committed allowed-signers file does not list is refused', () => {
+    const r = mainnet({ signers: 'other' });
     expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
-    writeFileSync(r.git('config', 'gpg.ssh.allowedSignersFile'), '');
+    expect(spawnSync(GIT, ['tag', '-v', 'v1.0.0-mainnet'], { cwd: r.root, encoding: 'utf8' }).status).toBe(0); // the local setup would accept it
     const res = r.check('mainnet');
     expect(res.code).toBe(1);
-    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed or its signature does not verify/);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed by a key listed in scripts\/release\/allowed-signers \(as committed in HEAD\)/);
+  });
+  test('mainnet (review S3 M3): no allowed-signers file in HEAD, or one listing nobody, is refused; a key added only in the working tree does not count', () => {
+    const none = mainnet({ signers: 'none' });
+    expect(none.run(['v1.0.0-mainnet']).code).toBe(0);
+    writeFileSync(join(none.root, 'scripts/release/allowed-signers'), `release@example.invalid ${readFileSync(join(none.root, '..', 'key.pub'), 'utf8')}`);
+    const a = none.check('mainnet');
+    expect(a.code).toBe(1);
+    expect(a.out).toMatch(/FAIL check-tag: scripts\/release\/allowed-signers is not in HEAD/);
+    const empty = mainnet({ signers: 'empty' });
+    expect(empty.run(['v1.0.0-mainnet']).code).toBe(0);
+    const b = empty.check('mainnet');
+    expect(b.code).toBe(1);
+    expect(b.out).toMatch(/FAIL check-tag: scripts\/release\/allowed-signers lists no signer.*docs\/RELEASE\.md section 6a/);
+  });
+  test('mainnet (review S3 M3): a GPG-signed tag is refused: its trust comes from the local keyring, which the repository does not pin', () => {
+    const r = repo({ network: 'polkadex', signingKey: true });
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is signed with GPG; only SSH signatures checked against scripts\/release\/allowed-signers are accepted/);
+  });
+  test('mainnet (review S3 M3): the local gpg.ssh.program cannot fake a good signature', () => {
+    const r = mainnet({ signers: 'other' });
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    const fake = join(r.root, '..', 'fake-ssh-keygen');
+    writeFileSync(fake, '#!/usr/bin/env bash\nexit 0\n'); chmodSync(fake, 0o755);
+    r.git('config', 'gpg.ssh.program', fake);
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed by a key listed in scripts\/release\/allowed-signers/);
   });
   test('mainnet: a signed annotated tag made by hand (not by tag-release.sh) is refused', () => {
     const r = mainnet();
@@ -340,18 +382,28 @@ describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
     expect(r.run(['v1.0.0-testnet']).code).toBe(0);
     expect(r.check('mainnet').out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/);
   });
-  test('mainnet: HEAD that is on no remote branch (never pushed, or no fetch) is refused', () => {
+  test('mainnet: HEAD that is not on main/main (never pushed, or no fetch) is refused', () => {
     const r = mainnet({ noRemote: true });
     expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
     const res = r.check('mainnet');
     expect(res.code).toBe(1);
-    expect(res.out).toMatch(/FAIL check-tag: .* is on no remote branch; push it and run git fetch first/);
+    expect(res.out).toMatch(/FAIL check-tag: [0-9a-f]{12} is not on main\/main \(refs\/remotes\/main\/main\); merge it into main, then run git fetch main/);
+  });
+  test('mainnet (review S3 M3): HEAD on another remote branch only (a fork, a work branch, origin/main) is refused', () => {
+    for (const ref of ['refs/remotes/fork/wip', 'refs/remotes/main/feature', 'refs/remotes/origin/main']) {
+      const r = mainnet({ noRemote: true });
+      expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+      r.git('update-ref', ref, 'HEAD');
+      const res = r.check('mainnet');
+      expect(res.code, ref).toBe(1);
+      expect(res.out).toMatch(/is not on main\/main/);
+    }
   });
   test('mainnet: the tag on an older commit than HEAD is refused', () => {
     const r = mainnet();
     expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
     writeFileSync(join(r.root, 'extra.txt'), 'x\n'); r.git('add', '-A'); r.git('commit', '-q', '-m', 'later');
-    r.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    r.git('update-ref', 'refs/remotes/main/main', 'HEAD');
     expect(r.check('mainnet').out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/);
   });
   test('check-tag.sh never writes or pushes', () => {

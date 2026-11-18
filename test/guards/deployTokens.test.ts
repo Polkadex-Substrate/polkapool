@@ -76,22 +76,25 @@ echo "OK   repro-check: stub"; exit 0`));
   put(join(bin, 'npm'), recorder('npm', log, 'case "$*" in *guards*) echo "ALL GUARDS OK";; esac; exit 0'));
   put(join(bin, 'npx'), recorder('npx', log, 'echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0'));
   const git = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  const key = join(dir, 'key');
+  if (target === 'mainnet') {
+    // The release signer is pinned in the repository (scripts/release/allowed-signers, review S3 M3).
+    spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'rel@example.invalid', '-f', key]);
+    writeFileSync(join(repo, 'scripts/release/allowed-signers'), `rel@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
+  }
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'release');
   if (target === 'mainnet') {
     // The release tag the deploy gate (scripts/release/check-tag.sh, audit REL-8) wants:
-    // annotated, made by tag-release.sh (message names commit and network), SSH-signed, on a pushed commit.
+    // annotated, made by tag-release.sh (message names commit and network), SSH-signed, on main/main.
     const head = git('rev-parse', 'HEAD').stdout.trim();
     const kind = o.tag ?? 'signed';
-    if (kind !== 'unpushed') git('update-ref', 'refs/remotes/origin/main', head);
+    if (kind !== 'unpushed') git('update-ref', 'refs/remotes/main/main', head);
     if (kind === 'lightweight') git('tag', 'v9.9.9-mainnet');
     else if (kind !== 'none') {
       const msg = `polkapool v9.9.9-mainnet\n\ncommit:        ${head}\nnetwork:       polkadex\n`;
       if (kind === 'unsigned') git('tag', '-a', 'v9.9.9-mainnet', '-m', msg);
       else {
-        const key = join(dir, 'key');
-        spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'rel@example.invalid', '-f', key]);
-        writeFileSync(join(dir, 'allowed_signers'), `rel@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
-        git('config', 'gpg.format', 'ssh'); git('config', 'user.signingkey', `${key}.pub`); git('config', 'gpg.ssh.allowedSignersFile', join(dir, 'allowed_signers'));
+        git('config', 'gpg.format', 'ssh'); git('config', 'user.signingkey', `${key}.pub`);
         git('tag', '-s', 'v9.9.9-mainnet', '-m', msg);
       }
     }
@@ -172,13 +175,13 @@ describe('deploy: the mainnet release tag gate (audit REL-8)', () => {
   test('mainnet with a signed tag made by tag-release.sh on a pushed commit deploys; step 2 prints the gate result', () => {
     const r = deploy('mainnet', { env });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/OK   check-tag: v9\.9\.9-mainnet is a signed tag/);
+    expect(r.out).toMatch(/OK   check-tag: v9\.9\.9-mainnet is made by tag-release\.sh on [0-9a-f]{12}, signed by a key in scripts\/release\/allowed-signers/);
   });
   test.each([
     ['none', /FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/],
     ['lightweight', /FAIL check-tag: v9\.9\.9-mainnet is a lightweight tag/],
     ['unsigned', /FAIL check-tag: v9\.9\.9-mainnet is not signed/],
-    ['unpushed', /FAIL check-tag: .* is on no remote branch/],
+    ['unpushed', /FAIL check-tag: .* is not on main\/main/],
   ] as const)('mainnet with %s tag is refused by check-tag.sh before any build, test or upload', (tag, re) => {
     const r = deploy('mainnet', { env, tag });
     expect(r.code).toBe(1);
