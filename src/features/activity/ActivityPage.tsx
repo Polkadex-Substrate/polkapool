@@ -299,12 +299,13 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
     const timer = globalThis.setTimeout(() => { settledQuery.current = query; setShownCount(count); }, 400);
     return () => globalThis.clearTimeout(timer);
   }, [count, query, selects]);
-  const localList = useRef<HTMLUListElement>(null), focusLocal = useRef<number | null>(null);
+  const localList = useRef<HTMLUListElement>(null), focusLocal = useRef(-1);
   useLayoutEffect(() => {
-    if (focusLocal.current === null) return;
+    if (focusLocal.current < 0) return;
     const row = localList.current?.children[focusLocal.current] as HTMLElement | undefined;
-    focusLocal.current = null; row?.focus();
+    focusLocal.current = -1; row?.focus();
   });
+  const moreLocal = fullLocal.length - visibleLocal.length;
   const select = (apply: () => void) => (): void => { atOnce.current = true; setSelects((n) => n + 1); apply(); resetKept(); };
   return <>
     {others.length > 0 && <p className="muted small">{t('activity.otherMoves', { n: String(others.length) })}{' '}
@@ -340,7 +341,7 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
     {visibleLocal.length > 0 && <section className="activity-section" aria-label={t('activity.localTitle')}>
       <h2 className="section-title" tabIndex={-1}>{t('activity.localTitle')}</h2>
       <ul ref={localList} className="activity">{visibleLocal.map((r) => <ActivityItem key={r.id} svc={svc} r={r} keptNote={keptLocal.has(r.id)} onChecked={keep} />)}</ul>
-      {fullLocal.length > visibleLocal.length && <div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={() => { focusLocal.current = visibleLocal.length; setLocalLimit((n) => n + PAGE_SIZE); }}>{t('activity.showMore', { n: String(moreCount(fullLocal.length, visibleLocal.length)) })}</button></div>}
+      {moreLocal !== 0 && <div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={() => { focusLocal.current = visibleLocal.length; setLocalLimit((n) => n + PAGE_SIZE); }}>{t('activity.showMore', { n: String(moreCount(fullLocal.length, visibleLocal.length)) })}</button></div>}
     </section>}
   </>;
 }

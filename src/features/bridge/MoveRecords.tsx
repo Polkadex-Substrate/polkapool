@@ -39,12 +39,12 @@ export function MoveHistory({ svc, c, records, kept, onChecked, more }: {
 }) {
   // Read once here, not by every row: a controller notification that changes no row re-renders none.
   const unread = useSyncExternalStore(c ? c.subscribe : noSub, c ? () => c.getSnapshot().unchecked : noSnapshot, c ? () => c.getSnapshot().unchecked : noSnapshot);
-  const list = useRef<HTMLUListElement>(null), focusRow = useRef<number | null>(null);
+  const list = useRef<HTMLUListElement>(null), focusRow = useRef(-1);
   // "Show more" puts focus on the first newly shown row (never on the button, which may be gone).
   useLayoutEffect(() => {
-    if (focusRow.current === null) return;
+    if (focusRow.current < 0) return;
     const row = list.current?.children[focusRow.current] as HTMLElement | undefined;
-    focusRow.current = null; row?.focus();
+    focusRow.current = -1; row?.focus();
   });
   if (records.length === 0) return null;
   return <section className="activity-section" aria-label={t('move.historyTitle')}>
