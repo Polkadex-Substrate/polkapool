@@ -50,7 +50,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [factories]);
-  const nowS = Math.floor((factories?.now ?? (() => new Date().getTime()))() / 1000);
+  // Only the injected clock (review S5 L4). Without services there is no clock and no verified file:
+  // a time past every expiry keeps the fallback gate closed.
+  const nowS = factories ? Math.floor(factories.now() / 1000) : Number.POSITIVE_INFINITY;
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
   const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, nowS, net);
   const conn = svc?.conn ?? 'connecting';
