@@ -160,8 +160,9 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     evmTx: incoming ? { from: r.evmTx.from, to: r.evmTx.to, data: r.evmTx.data, value: r.evmTx.value } : null,
     state, sell,
     timeoutSeconds: r.approval ? null : r.timeoutSeconds ?? null,
-    // How a failed move ended is kept while it is still the saved state.
-    ...(r.ended && state === 'failed' ? { ended: r.ended } : {}),
+    // How a failed move ended is kept while it is still the saved state, in this app's own store
+    // only: an imported file cannot prove that nothing was sent (review S2 L6).
+    ...(own && r.ended && state === 'failed' ? { ended: r.ended } : {}),
     ...(state === 'unreadable' ? { sourceBlock: r.sourceBlock } : {}),
     // A reference typed in and verified stays changeable (audit UI-2); only true is kept.
     ...(r.entered === true ? { entered: true } : {}),
