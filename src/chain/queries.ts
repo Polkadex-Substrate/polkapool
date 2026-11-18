@@ -28,13 +28,17 @@ export function readConsumerLimit(api: any, fallback: number): number {
 /**
  * The block time in ms: BABE's expected block time, else twice the timestamp
  * pallet's minimum period (the slot rule), else `fallback` (audit MON-20).
+ * A value from the chain is held within a quarter to four times `fallback`
+ * (the configured time), so a node cannot switch the stall check off with a
+ * huge value (review S5 L6).
  */
 export function readBlockTimeMs(api: any, fallback: number): number {
   const num = (raw: unknown): number => (raw === undefined ? NaN : Number(String(raw)));
+  const band = (ms: number): number => Math.min(fallback * 4, Math.max(fallback / 4, ms));
   const babe = num(api?.consts?.babe?.expectedBlockTime);
-  if (Number.isInteger(babe) && babe > 0) return babe;
+  if (Number.isInteger(babe) && babe > 0) return band(babe);
   const period = num(api?.consts?.timestamp?.minimumPeriod);
-  return Number.isInteger(period) && period > 0 ? period * 2 : fallback;
+  return Number.isInteger(period) && period > 0 ? band(period * 2) : fallback;
 }
 
 const STATUS: readonly AssetStatus[] = ['Liquid', 'Frozen', 'Blocked'];
