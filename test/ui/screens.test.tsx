@@ -680,7 +680,7 @@ describe('Activity page', () => {
     expect(screen.queryByText(COPY['activity.empty'])).toBeNull();
     expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy();
   });
-  test('a record stuck before the wallet answered: "check your wallet", and Dismiss removes it', async () => {
+  test('a record stuck before the wallet answered: "check your wallet", and Dismiss, then Remove record, removes it', async () => {
     const user = userEvent.setup();
     const storage = withAlice();
     const stuck = { ...record('signing'), legs: [{ chain: 'polkadex', kind: 'swap', state: 'signing', sentBlock: 40 }] };
@@ -693,6 +693,7 @@ describe('Activity page', () => {
     const saved = JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!) as Array<{ state: string; legs: Array<{ note?: string }> }>;
     expect(saved[0]).toMatchObject({ state: 'unconfirmed', legs: [{ note: 'noHash' }] });
     await user.click(screen.getByRole('button', { name: COPY['activity.dismiss'] }));
+    await user.click(screen.getByRole('button', { name: COPY['activity.dismissYes'] }));
     await settle();
     expect(screen.queryByText(COPY['tx.checkWallet'])).toBeNull();
     expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!)).toEqual([]);

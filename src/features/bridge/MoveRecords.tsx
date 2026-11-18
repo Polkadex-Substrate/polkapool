@@ -1,7 +1,7 @@
 // The saved moves and the progress of one move. Shown on the Activity page
 // and in the Move screen. No Ethereum code here (FR-W2): this file is part of
 // the first load, so it only reads the controller it is handed.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { Link } from 'react-router-dom';
 import { t, tKey } from '../../copy/en.ts';
@@ -17,6 +17,7 @@ import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
+import { focusFirst, useRescueFocus } from '../../ui/focusFallback.ts';
 
 const noSub = (): (() => void) => () => {};
 const noSnapshot = (): null => null;
@@ -26,13 +27,24 @@ const noSnapshot = (): null => null;
  * Without a controller (the Move chunk or the connection is not there, audit UI-10)
  * the rows are the saved ones, shown as last saved, with their actions disabled.
  */
-export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController | null; records: readonly MoveRecord[] }) {
+export function MoveHistory({ svc, c, records, kept, onChecked }: {
+  svc: AppServicesValue; c: MoveController | null; records: readonly MoveRecord[];
+  /** Rows listed only because the person checked them by hand (UI-11 item 2). */
+  kept?: ReadonlySet<string>; onChecked?: (id: string) => void;
+}) {
   return <section className="activity-section" aria-label={t('move.historyTitle')}>
-    {records.length > 0 && <><h2 className="section-title">{t('move.historyTitle')}</h2>
+    {records.length > 0 && <><h2 className="section-title" tabIndex={-1}>{t('move.historyTitle')}</h2>
       <ul className="activity move-history" role="list" aria-label={t('move.historyTitle')}>
-        {records.map((r) => <li key={r.id} className="activity-item"><MoveProgress svc={svc} c={c} record={r} inHistory /></li>)}
+        {records.map((r) => <HistoryRow key={r.id}><MoveProgress svc={svc} c={c} record={r} inHistory keptNote={kept?.has(r.id) ?? false} {...(onChecked ? { onChecked } : {})} /></HistoryRow>)}
       </ul></>}
   </section>;
+}
+
+/** A list row that hands focus on if it is removed while focus is inside it (UI-11 item 2b). */
+function HistoryRow({ children }: { children: React.ReactNode }) {
+  const row = useRef<HTMLLIElement>(null);
+  useRescueFocus(row);
+  return <li ref={row} className="activity-item" tabIndex={-1}>{children}</li>;
 }
 
 function historyTitle(svc: AppServicesValue, r: MoveRecord): string {
@@ -43,25 +55,35 @@ function historyTitle(svc: AppServicesValue, r: MoveRecord): string {
 }
 
 /** Keyed to one transfer/reference: late replies cannot label a different row or a remounted page. */
-function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; hasReference: boolean }) {
+function MoveCheck({ c, id, hasReference, buttonRef, onChecked, onLost }: { c: MoveController; id: string; hasReference: boolean; buttonRef: RefObject<HTMLButtonElement>; onChecked: (() => void) | undefined; onLost(): void }) {
   const [result, setResult] = useState<MoveCheckResult | 'checking' | null>(null);
   const generation = useRef(0);
+  // A finished move has no Check again: if the button goes away holding focus, the card heading takes it (below).
+  useLayoutEffect(() => () => { if (document.activeElement === buttonRef.current) onLost(); }, [buttonRef, onLost]);
   useEffect(() => { setResult(null); return () => { generation.current++; }; }, [c]);
   async function check() {
     const request = ++generation.current;
+    onChecked?.();
     setResult('checking');
     let next: MoveCheckResult;
     try { next = await c.poll(id); } catch { next = 'error'; }
     if (request === generation.current) setResult(next);
   }
   return <>
-    <button className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
+    <button ref={buttonRef} className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
     <p className="muted small" role="status" aria-label={t('move.checkStatus')} aria-live="polite">{!hasReference ? t('move.check.missing') : result ? tKey(`move.check.${result}`, {}, 'move.check.unavailable') : ''}</p>
   </>;
 }
 
-export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean }) {
+export function MoveProgress({ svc, c, record, inHistory = false, keptNote = false, onChecked }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean; keptNote?: boolean; onChecked?: (id: string) => void }) {
   const s = useSyncExternalStore(c ? c.subscribe : noSub, c ? c.getSnapshot : noSnapshot, c ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
+  const heading = useRef<HTMLHeadingElement>(null), again = useRef<HTMLButtonElement>(null), saving = useRef<{ hash: string | null } | null>(null), lostCheck = useRef(false);
+  const checkLost = useCallback(() => { lostCheck.current = true; }, []);
+  // A reference the person just saved: the next thing to do is Check again, else the card heading (UI-11 item 4a).
+  useLayoutEffect(() => {
+    if (saving.current && r && r.hash !== saving.current.hash) { saving.current = null; focusFirst([again.current, heading.current]); }
+    if (lostCheck.current) { lostCheck.current = false; focusFirst([heading.current]); }
+  });
   if (!r) return null;
   // A row naming a token contract other than the pinned one is shown as saved and never tracked (review S1 L2).
   const foreign = pinMismatch(r, svc.net);
@@ -78,9 +100,15 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   const Heading = inHistory ? 'h3' : 'h2';
   const identity = `${r.network}:${r.id}`;
+  const recover = async (hash: string): Promise<string | null> => {
+    saving.current = { hash: r.hash };
+    const answer = await c!.recoverHash(hash, r.id);
+    if (answer) saving.current = null;
+    return answer;
+  };
   const replacedUnknown = r.replacement?.by === null && r.state === 'source';
   return <div className="move-progress">
-    <Heading>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
+    <Heading ref={heading} tabIndex={-1}>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
     {inHistory && <>
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
@@ -109,11 +137,12 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
     {foreign && <p className="issue issue-block">{t('move.pinMismatch')}</p>}
-    {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={recover} />}
     {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}
-    {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={recover} />}
     {/* A finished move is not checked again (audit UI-13); an unreadable one can be (review S2 M3). */}
-    {!foreign && (!finalMove(r) || r.state === 'unreadable') && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+    {!foreign && (!finalMove(r) || r.state === 'unreadable') && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} buttonRef={again} onChecked={onChecked ? () => onChecked(r.id) : undefined} onLost={checkLost} />
       : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
+    {keptNote && <p className="muted small">{t('activity.keptByCheck')}</p>}
   </div>;
 }

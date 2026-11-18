@@ -17,6 +17,7 @@ import { loaders } from '../bridge/loaders.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
+import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -129,6 +130,7 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
   const gear = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  useFocusTrackerAfterReview(!!s.review, !!s.tx);
   return (
     <section className="card swap-card" aria-labelledby="swap-title">
       <div className="card-head">

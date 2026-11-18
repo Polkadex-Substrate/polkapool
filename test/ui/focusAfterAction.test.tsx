@@ -42,6 +42,7 @@ async function openActivity(records: ActivityRecord[], moves: MoveRecord[] = [])
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('heading', { level: 1, name: t('nav.activity') });
   if (records.length) await screen.findByRole('region', { name: t('activity.localTitle') });
+  if (moves.length) await screen.findByRole('region', { name: t('move.historyTitle') });
   return m;
 }
 const rows = () => [...document.querySelectorAll<HTMLElement>('ul.activity > li')];
@@ -96,11 +97,12 @@ test('2: a move checked by hand with Check again stays in the filtered list the 
   const move = savedMove({ id: 'm1', state: 'delivery', hash: TX_HASH, timeoutSeconds: 3600 });
   const m = await openActivity([], [move]); const user = userEvent.setup();
   await user.selectOptions(screen.getByRole('combobox', { name: t('activity.status') }), 'pending');
-  m.evmDelivered.mockResolvedValue(true);
+  vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: `0x${'44'.repeat(32)}` } as never); m.evmDelivered.mockResolvedValue(true);
   const again = within(document.querySelector('.move-progress') as HTMLElement).getByRole('button', { name: t('move.recheck') }); await user.click(again);
   await act(async () => { await flush(); });
   expect(document.querySelector('.move-progress')).not.toBeNull(); expect(screen.getByText(t('activity.keptByCheck'))).toBeTruthy();
-  expect(document.activeElement).not.toBe(document.body);
+  // The finished move has no Check again any more, so the card heading takes focus: never body.
+  expect(document.activeElement).toBe(within(document.querySelector('.move-progress') as HTMLElement).getByRole('heading'));
 });
 
 test('2b: a row removed by a background change while focus is inside it hands focus to the next row, never body', async () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
 import { SessionLoadFailed, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -72,6 +73,7 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
   const gear = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  useFocusTrackerAfterReview(!!s.review, !!s.tx);
   return (
     <section className="card swap-card pool-card" aria-labelledby="pool-title">
       <div className="card-head">

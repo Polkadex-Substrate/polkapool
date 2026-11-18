@@ -2,12 +2,8 @@ import { useId } from 'react';
 import { t } from '../../copy/en.ts';
 import { useClipboard } from '../../ui/useClipboard.ts';
 
-/** The Activity row owns identity; a changed value starts fresh feedback. */
+/** The Activity row (keyed by record id) owns identity; a changed value clears the feedback but keeps the button. */
 export function CopyDetails({ value }: { value: string }) {
-  return <DetailsValue key={value} value={value} />;
-}
-
-function DetailsValue({ value }: { value: string }) {
   const id = useId(), { phase, field, copy } = useClipboard(value);
   return <>
     <button type="button" className="btn btn-ghost btn-sm" aria-describedby={`${id}-message`} aria-disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('activity.copy')}</button>
