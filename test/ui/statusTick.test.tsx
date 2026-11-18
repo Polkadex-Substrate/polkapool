@@ -1,0 +1,53 @@
+// @vitest-environment happy-dom
+// UI-21: what Status says about time-based rows is still true ten minutes later.
+import { afterEach, expect, test, vi } from 'vitest';
+import { act, cleanup, render } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { MemoryRouter } from 'react-router-dom';
+import { StatusPage } from '../../src/features/status/StatusPage.tsx';
+import { TESTNET } from '../../src/config/networks.ts';
+import type { StatusState } from '../../src/core/status/statusFile.ts';
+import { t } from '../../src/copy/en.ts';
+import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
+
+afterEach(() => { cleanup(); vi.useRealTimers(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
+const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
+const body = { v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1, expiresAt: 100, mode: 'normal', off: [], messageKey: null } as never;
+
+async function open() {
+  const m = await setupM6(TESTNET);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  let state: StatusState = { kind: 'verified', body };
+  let nowMs = 50_000;
+  const f = m.svc.factories as unknown as { now: () => number; setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (h: unknown) => void };
+  f.now = () => nowMs; f.setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms); f.clearTimeout = (h) => globalThis.clearTimeout(h as number);
+  m.svc.status = { getSnapshot: () => state, allows: () => state.kind === 'verified' && nowMs < 100_000, subscribe: () => () => {} } as never;
+  const view = render(<MemoryRouter><StatusPage net={TESTNET} build={build} loadRelease={async () => null} /></MemoryRouter>);
+  return { view, expire: () => { nowMs = 200_000; state = { kind: 'unverified', reason: 'expired' }; } };
+}
+const swaps = () => document.querySelector('[data-status-gate]')!.textContent;
+const file = () => document.querySelector('[data-row="file"]')!.textContent;
+
+test('a status file that expires while the page is open flips the rows within a minute, with no other change', async () => {
+  const h = await open();
+  expect(swaps()).toBe(t('status.newOps.on'));
+  h.expire();
+  act(() => { vi.advanceTimersByTime(59_000); }); expect(swaps()).toBe(t('status.newOps.on'));
+  act(() => { vi.advanceTimersByTime(1_000); });
+  expect(swaps()).toBe(t('status.newOps.off')); expect(file()).toBe(t('status.file.unverified.expired'));
+});
+test('the tab becoming visible again re-reads at once', async () => {
+  const h = await open(); h.expire();
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(swaps()).toBe(t('status.newOps.off'));
+});
+test('the timer is cleared on unmount and the connection row is not a live region', async () => {
+  const h = await open();
+  expect(document.querySelector('[data-row="file"]')).toBeTruthy();
+  const conn = [...document.querySelectorAll('.status-row')].find((r) => r.querySelector('dt')!.textContent === t('status.row.connection'))!;
+  expect(conn.querySelector('[role="status"]')).toBeNull();
+  h.view.unmount(); expect(vi.getTimerCount()).toBe(0);
+});
+test('the page reads time only from the injected clock', () => {
+  expect(readFileSync('src/features/status/StatusPage.tsx', 'utf8')).not.toContain('Date.now');
+});
