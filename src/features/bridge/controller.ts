@@ -467,6 +467,13 @@ export class MoveController {
     }
     this.readers--;
   }
+  /** One more row for the reload pass, marked as not checked in this visit until it is read. */
+  private enqueue(id: string): void {
+    if (this.stopped) return;
+    if (!this.s.unchecked.includes(id)) this.update({ unchecked: [...this.s.unchecked, id] });
+    this.queue.push(id);
+    if (this.readers < MOVE_READERS) { this.readers++; void this.reader(this.pollLifetime); }
+  }
   private readDone(id: string): void { this.s = { ...this.s, unchecked: this.s.unchecked.filter((v) => v !== id) }; }
   /**
    * What a read may save (audit MON-18, UI-13): never a state earlier than the
@@ -850,7 +857,9 @@ export class MoveController {
     if (this.stopped || !referenceOpen(now)) return null;
     // A reference entered for a replaced transaction is the one that replaced it (audit MON-10).
     const replacement = now.replacement ? { replacement: { original: now.replacement.original, by: reference } } : {};
-    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true, ...replacement }, false); void this.poll(r.id);
+    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true, ...replacement }, false);
+    // Busy with another check: the reload pass reads it once that ends (review S2 L7).
+    void this.poll(r.id).then((result) => { if (result === 'busy') this.enqueue(r.id); });
     return null;
   }
   async confirm(): Promise<void> {
