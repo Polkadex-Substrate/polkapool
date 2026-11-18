@@ -385,6 +385,18 @@ describe('review, approval and the result', () => {
     s.ctl.resetTx();
     expect(s.ctl.getSnapshot()).toMatchObject({ tx: null, form: { text: '' } });
   });
+  test('a fee swap before the user swap in the same events: the result is the user swap, matched on the plan amount (audit MON-17)', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    const h = s.f.sent[0]!.h;
+    h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' });
+    h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [
+      ev('assetConversion', 'SwapExecuted', ['w', 'w', c(4n), c(17_100_390n), [['Native', 4], [{ WithId: '777001' }, 2]]]),
+      ev('assetConversion', 'SwapExecuted', ['w', 't', c(100n * P), c(17_100_388n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+    ] });
+    expect(s.ctl.getSnapshot().tx!.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_388n });
+  });
   test('the price moved more than 0.1% before the wallet: the review re-opens with "The price changed"', async () => {
     s = await ready();
     s.ctl.openReview();

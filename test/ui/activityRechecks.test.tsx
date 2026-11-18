@@ -39,7 +39,7 @@ test.each(['swap', 'poolAdd', 'poolRemove'] as const)('%s has named checking fee
   const m = await open([record(kind)]), read = held(); m.verify.mockReturnValueOnce(read.promise);
   expect(feedback().textContent).toBe(''); fireEvent.click(button());
   expect(button().disabled).toBe(true); expect(feedback().textContent).toBe(t('activity.checking'));
-  fireEvent.click(button()); expect(m.verify).toHaveBeenCalledExactlyOnceWith(TX_HASH, 10);
+  fireEvent.click(button()); expect(m.verify).toHaveBeenCalledExactlyOnceWith(...(kind === 'swap' ? [TX_HASH, 10, { kind: 'exactIn', amount: 10n ** 12n }] as const : [TX_HASH, 10] as const));
   await act(async () => { read.finish(absent); await flush(); });
   expect(button().disabled).toBe(false); expect(feedback().textContent).toBe(t('activity.notFound'));
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
