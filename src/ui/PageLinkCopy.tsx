@@ -30,10 +30,10 @@ function CurrentLink() {
 }
 
 function LinkValue({ value }: { value: string }) {
-  const id = useId(), { phase, field, copy } = useClipboard(value);
+  const id = useId(), { phase, field, copy, attempt } = useClipboard(value, 20_000);
   return <div className="page-link-copy">
     <button type="button" className="btn btn-secondary btn-sm" aria-describedby={`${id}-message`} aria-disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('wallet.copyLink')}</button>
     {phase === 'failed' && <textarea ref={field} className="input mono reference-copy-field" rows={4} readOnly value={value} aria-label={t('wallet.pageLink')} aria-describedby={`${id}-message`} spellCheck={false} />}
-    <p id={id} role="status" aria-live="polite" aria-label={t('wallet.linkCopyStatus')} className="muted small"><span id={`${id}-message`}>{phase === 'pending' ? t('wallet.copyingLink') : phase === 'copied' ? t('wallet.copied') : phase === 'failed' ? t('wallet.linkCopyFailed') : ''}</span></p>
+    <p id={id} role="status" aria-live="polite" aria-label={t('wallet.linkCopyStatus')} className="muted small"><span key={attempt} id={`${id}-message`}>{phase === 'pending' ? t('wallet.copyingLink') : phase === 'copied' ? t('wallet.copied') : phase === 'failed' ? t('wallet.linkCopyFailed') : ''}</span></p>
   </div>;
 }

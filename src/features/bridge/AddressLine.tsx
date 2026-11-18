@@ -17,7 +17,7 @@ export function AddressLine(props: AddressProps) {
 }
 
 function AddressValue({ address, explorer }: AddressProps) {
-  const id = useId(), { phase, field, copy } = useClipboard(address);
+  const id = useId(), { phase, field, copy, attempt } = useClipboard(address);
   const href = explorer ? explorerAddressUrl({ explorerUrl: explorer.url }, address) : null;
   return <span className="address-line">
     {phase === 'failed'
@@ -25,6 +25,6 @@ function AddressValue({ address, explorer }: AddressProps) {
       : <span className="move-address">{address}</span>}
     <button type="button" className="pill-button" aria-label={t('move.copyAddress', { address })} aria-describedby={`${id}-message`} aria-disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('move.copy')}</button>
     {href && explorer && <a href={href} target="_blank" rel="noopener noreferrer" aria-label={t('move.explorerLink', { address, explorer: explorer.name })}>{explorer.name}</a>}
-    <span id={id} role="status" aria-label={t('move.addressCopyStatus', { address })} aria-live="polite" className="small address-copy-status"><span id={`${id}-message`}>{phase === 'pending' ? t('move.copyingAddress') : phase === 'copied' ? t('move.copied') : phase === 'failed' ? t('move.copyFailed') : ''}</span></span>
+    <span id={id} role="status" aria-label={t('move.addressCopyStatus', { address })} aria-live="polite" className="small address-copy-status"><span key={attempt} id={`${id}-message`}>{phase === 'pending' ? t('move.copyingAddress') : phase === 'copied' ? t('move.copied') : phase === 'failed' ? t('move.copyFailed') : ''}</span></span>
   </span>;
 }

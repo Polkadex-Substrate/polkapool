@@ -7,6 +7,7 @@ import { AddressLine } from '../../src/features/bridge/AddressLine.tsx';
 import { ReferenceCopy } from '../../src/ui/ReferenceCopy.tsx';
 import { ReceivingAddress } from '../../src/ui/ReceivingAddress.tsx';
 import { PageLinkCopy } from '../../src/ui/PageLinkCopy.tsx';
+import * as services from '../../src/ui/AppServices.tsx';
 import { ALICE, ETH } from '../helpers/moveSetup.ts';
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -62,4 +63,13 @@ test('a changed value clears at once and the timer does not fire after unmount',
   view.rerender(<CopyDetails value="b" />); expect(message().textContent).toBe('');
   await press('Copy details'); view.unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+test('the timer comes from the injected factories when there are some, and is cleared through them', async () => {
+  ok();
+  const set = vi.fn((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms)), clear = vi.fn((h: unknown) => globalThis.clearTimeout(h as ReturnType<typeof setTimeout>));
+  vi.spyOn(services, 'useAppServices').mockReturnValue({ factories: { setTimeout: set, clearTimeout: clear } } as unknown as services.AppServicesValue);
+  const view = render(<CopyDetails value="a" />); await press('Copy details');
+  expect(set).toHaveBeenCalledWith(expect.any(Function), 5_000);
+  view.rerender(<CopyDetails value="b" />); expect(clear).toHaveBeenCalledTimes(1);
+  act(() => { vi.advanceTimersByTime(60_000); }); expect(message().textContent).toBe('');
 });
