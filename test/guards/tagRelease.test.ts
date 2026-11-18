@@ -105,7 +105,7 @@ describe('tag-release.sh creates the tag', () => {
     for (const line of [`commit:        ${r.head}`, 'network:       polkadex-testnet', `filesDigest:   ${DIGEST}`, `sbom sha256:   ${SBOM}`, `cloudflare:    version id ${VERSION_ID}`]) expect(body).toContain(line);
     expect(res.out).toMatch(/signed tag v0\.1\.0-testnet created/);
     expect(res.out).not.toMatch(/WARNING/);
-    expect(res.out).toContain('git push origin v0.1.0-testnet');
+    expect(res.out).toContain('git push main v0.1.0-testnet'); // the remote check-tag.sh reads (refs/remotes/main/main, review S3 M3)
     expect(res.out).toMatch(/git tag -v v0\.1\.0-testnet/);
   });
   test('without a signing key: an annotated tag, a WARN line (never OK) that it is NOT signed and how to sign, and exit 2 (M10 review L2)', () => {
@@ -225,7 +225,7 @@ describe('release notes template and RELEASE.md', () => {
   test('RELEASE.md has a signed tag section: the command, the warning, never pushed by the script, and verification', () => {
     const d = doc(), s = d.slice(d.indexOf('## 6a. Tag the release'), d.indexOf('## 7. Weekly re-sign'));
     expect(s.length).toBeGreaterThan(200);
-    for (const needle of ['scripts/release/tag-release.sh', 'v0.1.0-testnet', 'git tag -v', 'user.signingkey', 'never pushes', 'git push origin', 'RELEASE-NOTES-TEMPLATE.md', 'filesDigest', 'SBOM', 'version id']) expect(s, needle).toContain(needle);
+    for (const needle of ['scripts/release/tag-release.sh', 'v0.1.0-testnet', 'git tag -v', 'user.signingkey', 'never pushes', 'git push main', 'RELEASE-NOTES-TEMPLATE.md', 'filesDigest', 'SBOM', 'version id']) expect(s, needle).toContain(needle);
   });
   test('the template has a place for every fact the tag carries, and the verification a reader can run', () => {
     for (const needle of ['{{TAG}}', '{{COMMIT}}', '{{NETWORK}}', '{{FILES_DIGEST}}', '{{SBOM_SHA256}}', '{{CLOUDFLARE_VERSION_ID}}', '{{IPFS_CID}}', 'git tag -v', 'shasum -a 256', 'release-manifest.json']) expect(tpl(), needle).toContain(needle);
