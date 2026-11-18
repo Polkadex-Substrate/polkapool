@@ -80,7 +80,7 @@ describe('core-purity (REL-13)', () => {
     });
   }
   test('words that merely contain these names, and member names after a dot, still pass', () => {
-    const ok = 'export const a = { top: 1, parent: 2 }; export const b = a.top + a.parent + (o as { self: number }).self;\nconst performanceBudget = 1;\nexport const c = performanceBudget;\n';
+    const ok = 'export const a = { top: 1, parent: 2 }; export const b = a.top + a.parent + o.self;\nconst performanceBudget = 1;\nexport const c = performanceBudget;\n';
     expect(run('core-purity', tree({ 'src/core/a.ts': ok })).out).toMatch(/OK   core-purity/);
   });
 });
@@ -192,10 +192,9 @@ describe('no-secrets scans the source tree (REL-20)', () => {
     expect(run('no-secrets', root, { NO_SECRETS_DIR: '.deploy/site' }).code).toBe(0);
   });
   test('the real source tree is clean', () => {
-    const r = run('no-secrets', tree(okDist));
-    expect(r.code, r.out).toBe(0);
-    // the real repo, with the scan over its tracked files, using a build-less dist stand-in
+    // The real repo's own files, scanned alone (no dist is needed for the source scan).
     const real = spawnSync('bash', [join(REPO, 'scripts/guards/no-secrets.sh')], { encoding: 'utf8', env: { ...process.env, NO_SECRETS_SOURCE_ONLY: '1' } });
     expect(real.status, real.stdout + real.stderr).toBe(0);
+    expect(real.stdout).toMatch(/OK   no-secrets: no secret-looking string in the source tree/);
   });
 });

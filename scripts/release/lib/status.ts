@@ -159,7 +159,7 @@ const MAX_N = 2 ** 20;
 const SCRYPT_MAXMEM = 1024 * 1024 * 1024;
 export const KEY_ARMOR_BEGIN = '-----BEGIN POLKAPOOL STATUS KEY-----';
 const KEY_ARMOR_END = '-----END POLKAPOOL STATUS KEY-----';
-const LEGACY_BEGIN = '-----BEGIN ENCRYPTED PRIVATE KEY-----';
+const LEGACY_BEGIN = '-----BEGIN ENCRYPTED PRIVATE KEY-----'; // secret-scan: format-header (the old key file's first line, not a key)
 
 export interface KeyEnvelope { v: 2; kdf: 'scrypt'; N: number; r: number; p: number; salt: string; cipher: 'aes-256-gcm'; iv: string; tag: string; ct: string }
 

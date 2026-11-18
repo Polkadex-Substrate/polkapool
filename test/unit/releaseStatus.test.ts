@@ -132,7 +132,7 @@ describe('keys', () => {
   });
   test('refuses files that are not ed25519 private keys', () => {
     expect(loadPrivateKey('hello', null)).toEqual({ ok: false, error: 'this file does not hold a private key' });
-    expect(loadPrivateKey('-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n', null)).toEqual({ ok: false, error: 'could not read the private key' });
+    expect(loadPrivateKey('-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n', null)).toEqual({ ok: false, error: 'could not read the private key' }); // secret-scan: test-fixture
     const x = generateKeyPairSync('x25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
     expect(loadPrivateKey(x, null)).toEqual({ ok: false, error: 'this key is not an ed25519 status key' });
     expect(() => publicKeyHex(generateKeyPairSync('x25519').publicKey)).toThrow(/only ed25519/);

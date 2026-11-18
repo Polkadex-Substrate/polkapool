@@ -17,6 +17,39 @@ list_files | grep -E '(^|/)\.envrc$' | while IFS= read -r _e; do
   printf 'FAIL %s: %s is in the repo tree (tracked, or untracked and not ignored). Add .envrc to .gitignore and run git rm --cached on it if it was added; a token in it must be rotated.\n' "$GUARD_NAME" "$_e"
 done > "$TMP_OUT"
 if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$(grep -c . "$TMP_OUT"); : > "$TMP_OUT"; fi
+# Source tree (audit REL-20): the same token formats, key blocks and quoted
+# secret-named values over every tracked or new source file, before the repo
+# goes public. Not scanned: this guard and its tests (they hold the patterns)
+# and any line that carries the marker `secret-scan: test-fixture` (test data) or
+# `secret-scan: format-header` (a key file's first line, not a key). The names
+# POLKAPOOL_TEST_SIGNER and CLOUDFLARE_API_TOKEN are legitimate in source (scripts
+# and docs refuse or mention them), so only dist is checked for those.
+# Runs with the default dist scan, or alone with NO_SECRETS_SOURCE_ONLY=1; the
+# deploy scan of .deploy/site (NO_SECRETS_DIR) skips it.
+ASSIGN='(secret|password|passphrase|private_?key|api_?key|api_?token|auth_?token|access_?token|client_?secret|mnemonic|seed_?phrase)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9+/_=.-]{16,}["'"'"']'
+SRC_PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}'
+scan_source() {
+  _sl="$(list_files scripts/guards test/guards)"
+  # A tree with no source files is fine here (the dist scan still reads files);
+  # source-only mode, which reads nothing else, insists on some below.
+  if [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then require_files "$_sl" "source tree"; fi
+  printf '%s\n' "$_sl" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in *.png|*.jpg|*.ico|*.woff|*.woff2|*.car|*.lock|package-lock.json) continue ;; esac
+    { grep -noE -e "$SRC_PATTERNS" "$ROOT/$f" 2>/dev/null; grep -noiE -e "$ASSIGN" "$ROOT/$f" 2>/dev/null; } | while IFS= read -r hit; do
+      n="${hit%%:*}"
+      if sed -n "${n}p" "$ROOT/$f" | grep -qE 'secret-scan: (test-fixture|format-header)'; then continue; fi
+      printf 'FAIL %s: %s:%s (looks like a secret in the source tree; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$(printf '%s' "$hit" | cut -c1-120)"
+    done
+  done
+}
+if [ "$DIR" = "dist" ] || [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then
+  scan_source > "$TMP_OUT"
+  if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$((FAILS + $(grep -c . "$TMP_OUT"))); : > "$TMP_OUT"; fi
+fi
+if [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then
+  finish "Remove it from the source." "no secret-looking string in the source tree"
+fi
 if [ "$DIR" = "dist" ]; then
   require_dist
 elif [ ! -d "$ROOT/$DIR" ]; then
@@ -25,7 +58,6 @@ elif [ ! -d "$ROOT/$DIR" ]; then
 fi
 
 PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|POLKAPOOL_TEST_SIGNER|CLOUDFLARE_API_TOKEN|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}'
-ASSIGN='(secret|password|passphrase|private_?key|api_?key|api_?token|auth_?token|access_?token|client_?secret|mnemonic|seed_?phrase)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9+/_=.-]{16,}["'"'"']'
 
 (cd "$ROOT/$DIR" && find . -type f | LC_ALL=C sort) | while IFS= read -r f; do
   rel="$DIR/${f#./}"

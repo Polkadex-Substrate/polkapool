@@ -105,7 +105,7 @@ describe('tracked-paths guard', () => {
   });
 
   test('is part of npm run guards', () => {
-    expect(readFileSync(join(REPO, 'scripts/guards/run-all.sh'), 'utf8')).toMatch(/GUARDS="[^"]*\btracked-paths\b/);
+    expect(spawnSync('bash', [join(REPO, 'scripts/guards/run-all.sh'), '--list'], { encoding: 'utf8' }).stdout.split('\n')).toContain('tracked-paths');
   });
 
   test('the real tree tracks no node_modules path and no symlink out of the repository', () => {
