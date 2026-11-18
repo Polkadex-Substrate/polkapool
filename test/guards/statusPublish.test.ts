@@ -94,7 +94,8 @@ function publish(file: string, o: Run = {}) {
   expect(k).toContain(slot);
   writeFileSync(keysTs, k.replace(slot, `'polkadex-testnet': Object.freeze(['${pubs.join("', '")}'] as const)`));
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
-  put('npx', FAKE_NPX); put('curl', FAKE_CURL);
+  // wrangler starts with an environment built from nothing (review S3 H1), so the fake carries its folder in its text.
+  put('npx', FAKE_NPX.replaceAll('$FAKE', fake)); put('curl', FAKE_CURL);
   put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
@@ -263,7 +264,7 @@ const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(
 
 describe('status-publish.sh: nothing wrangler reads besides its command line comes from outside the release (review S3 H1)', () => {
   test('every wrangler call has --config naming the committed wrangler.jsonc and an environment built from nothing', () => {
-    const r = publish(files.s7!, { kv: files.s6!, env: { NODE_OPTIONS: '--require /nowhere.js', SOME_OTHER: 'x' } });
+    const r = publish(files.s7!, { kv: files.s6!, env: { npm_config_registry: 'http://127.0.0.1:9/', SOME_OTHER: 'x' } });
     expect(r.code, r.out).toBe(0);
     expect(r.wenv.length).toBeGreaterThanOrEqual(3);
     for (const w of r.wenv) {

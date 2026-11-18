@@ -42,6 +42,7 @@ case "$ENV_NAME" in
   *) echo "usage: bash scripts/release/deploy-cloudflare.sh testnet|mainnet"; exit 1 ;;
 esac
 die() { echo "FAIL deploy: $1"; exit 1; }
+. scripts/release/lib/wrangler.sh
 step() { echo; echo "== $1"; }
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 [ ! -L .deploy ] && [ ! -L .deploy/site ] || die ".deploy must be a real directory, not a symlink (deploy removes .deploy/site and would follow it)"
@@ -65,6 +66,12 @@ fi
 [ "$DEPLOY_TOKEN" != "$STATUS_TOKEN" ] || die "$TOKEN_VAR is the same token as $STATUS_VAR. The deploy token and the status publisher token must be different tokens (docs/RELEASE.md section 1)."
 unset OTHER_TOKEN STATUS_TOKEN
 [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set (Cloudflare dashboard, Workers and Pages, right-hand column)."
+# Files and variables wrangler would read that the release does not control
+# (review S3 H1). Checked again immediately before wrangler starts (step 8),
+# because the build, the tests and the guards run in between.
+check=0
+wrangler_refuse deploy || check=$?
+[ "$check" -eq 0 ] || die "remove what is named above and run again; nothing has run yet"
 [ -z "${STATUS_FILE:-}" ] && [ -z "${NO_STATUS:-}" ] || die "STATUS_FILE is set, but the deploy no longer publishes the status file: the Worker reads it from KV. Publish it with bash scripts/release/status-publish.sh $ENV_NAME <file> (docs/RELEASE.md section 7), and deploy without STATUS_FILE or NO_STATUS."
 KV_ID="$(awk -v e="\"$ENV_NAME\": {" 'index($0, e) { on = 1 } on && /"kv_namespaces"/ { s = $0; sub(/.*"id": "/, "", s); sub(/".*/, "", s); print s; exit }' wrangler.jsonc)"
 printf '%s' "$KV_ID" | grep -Eq '^[0-9a-f]{32}$' || die "wrangler.jsonc env.$ENV_NAME has no STATUS KV namespace id (32 hex characters; found '${KV_ID:-nothing}'). Create the namespace and write its id there first (docs/RELEASE.md section 1b)."
@@ -141,7 +148,10 @@ read -r answer
 
 step "8/8 wrangler deploy"
 check=0
-CLOUDFLARE_API_TOKEN="$DEPLOY_TOKEN" WRANGLER_SEND_METRICS=false npx --no-install wrangler deploy --env "$ENV_NAME" 2>&1 | tee ".deploy/logs/wrangler-$ENV_NAME.log" || check=$?
+wrangler_refuse deploy || check=$?
+[ "$check" -eq 0 ] || { unset DEPLOY_TOKEN; die "a file or variable wrangler would read appeared during the run (above); nothing was uploaded. Find out what wrote it before you deploy again"; }
+check=0
+wrangler_run "$DEPLOY_TOKEN" deploy --env "$ENV_NAME" 2>&1 | tee ".deploy/logs/wrangler-$ENV_NAME.log" || check=$?
 unset DEPLOY_TOKEN
 [ "$check" -eq 0 ] || die "wrangler deploy failed (log: .deploy/logs/wrangler-$ENV_NAME.log); the live site is unchanged unless the log says otherwise"
 VERSION_ID="$(grep -oE 'Current Version ID: [0-9a-f-]+' ".deploy/logs/wrangler-$ENV_NAME.log" | sed 's/.*: //' | tail -1)"

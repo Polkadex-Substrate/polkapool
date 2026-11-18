@@ -2512,3 +2512,26 @@ the same date. Each entry says what differs, why, and what follows from it.
     config or GPG keyring trusted, which anything running on the Mac can
     change (including a local `gpg.ssh.program` that always says "Good").
     GPG is refused rather than pinned by fingerprint to keep one mechanism.
+
+223. **wrangler runs with --config and an environment built from nothing,
+    after a check for every file and variable it would read.**
+    Decision: scripts/release/lib/wrangler.sh. `wrangler_refuse` names each
+    `.env` and `.env.*` file except `.env.example`, each `.dev.vars*`,
+    `wrangler.json`, `wrangler.toml`, `.wrangler/deploy`, an `.npmrc` that
+    differs from the committed one, and every `CLOUDFLARE_*`, `CF_*` and
+    `WRANGLER_*` variable except `CLOUDFLARE_ACCOUNT_ID`; the deploy and
+    the publisher run it at the start and again immediately before every
+    wrangler call. `wrangler_run` starts `npx --no-install wrangler ...
+    --config <repo>/wrangler.jsonc` from a subshell that unsets every
+    exported variable and exports only PATH, HOME, CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN, CLOUDFLARE_API_BASE_URL (pinned to
+    https://api.cloudflare.com/client/v4) and WRANGLER_SEND_METRICS=false.
+    The token is never on a command line (`env -i NAME=value` would put it
+    in argv, which ps shows to every user).
+
+    Why: review S3 H1 (REL-4 not closed). A git-ignored `.env.testnet` with
+    CLOUDFLARE_API_BASE_URL sent the token to another host, and
+    `.wrangler/deploy/config.json` swapped the deploy config; any package in
+    the build, the tests or the guards can write either, after the first
+    check. Refusing is chosen over ignoring (for example `--env-file
+    /dev/null`) so the person learns that something wrote the file.

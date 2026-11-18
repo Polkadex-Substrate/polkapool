@@ -38,6 +38,7 @@ case "$ENV_NAME" in
   *) echo "usage: bash scripts/release/status-publish.sh testnet|mainnet <signed-status.json>"; exit 1 ;;
 esac
 die() { echo "FAIL status-publish: $1"; exit 1; }
+. scripts/release/lib/wrangler.sh
 step() { echo; echo "== $1"; }
 
 step "1/5 environment"
@@ -53,6 +54,11 @@ unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_TOKEN_TESTNET CLOUDFLARE_API_TOKEN_MAI
 [ "$PUBLISH_TOKEN" != "$OTHER_DEPLOY_TOKEN" ] || die "$TOKEN_VAR is the same token as $OTHER_DEPLOY_VAR. The status publisher token must be its own token, KV only (docs/RELEASE.md section 1)."
 unset DEPLOY_TOKEN OTHER_DEPLOY_TOKEN
 [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set (Cloudflare dashboard, Workers and Pages, right-hand column)."
+# Files and variables wrangler would read that the release does not control
+# (review S3 H1); checked again before every wrangler call (wrangler_kv).
+check=0
+wrangler_refuse status-publish || check=$?
+[ "$check" -eq 0 ] || die "remove what is named above and run again; nothing has run yet"
 [ -n "$FILE" ] || die "give the signed status file: bash scripts/release/status-publish.sh $ENV_NAME <signed-status.json>"
 [ -f "$FILE" ] || die "$FILE does not exist"
 KV_ID="$(awk -v e="\"$ENV_NAME\": {" 'index($0, e) { on = 1 } on && /"kv_namespaces"/ { s = $0; sub(/.*"id": "/, "", s); sub(/".*/, "", s); print s; exit }' wrangler.jsonc)"
@@ -64,11 +70,24 @@ CURRENT="$WORK/$ENV_NAME-kv-current.json"
 READBACK="$WORK/$ENV_NAME-kv-readback.json"
 rm -f "$CURRENT" "$READBACK"
 
+# kv_guard: runs before every wrangler call, never inside a redirect, so its
+# FAIL lines reach the terminal. A file can appear between two calls (review
+# S3 H1); then the run stops and nothing more is written.
+kv_guard() {
+  local check=0
+  wrangler_refuse status-publish || check=$?
+  [ "$check" -eq 0 ] || die "a file or variable wrangler would read appeared during the run (above); stopped before the next wrangler call. Find out what wrote it before you publish again"
+}
+# wrangler_kv ARG...: one wrangler kv call on the STATUS namespace of this environment.
+wrangler_kv() {
+  wrangler_run "$PUBLISH_TOKEN" kv key "$@" --binding STATUS --env "$ENV_NAME" --remote
+}
 # kv_get OUT LOG: the STATUS value of this environment into OUT; wrangler's own output into LOG.
 # A key that does not exist fails with wrangler's "Failed to fetch <url> - 404: Not Found";
 # any other failure (401, 403, network) is never read as "empty".
 kv_get() {
-  CLOUDFLARE_API_TOKEN="$PUBLISH_TOKEN" WRANGLER_SEND_METRICS=false npx --no-install wrangler kv key get status.json --binding STATUS --env "$ENV_NAME" --remote > "$1" 2> "$2"
+  kv_guard
+  wrangler_kv get status.json > "$1" 2> "$2"
 }
 
 step "2/5 the file, with the app's rules"
@@ -119,8 +138,9 @@ read -r answer
 [ "$answer" = "PUBLISH" ] || die "not published"
 
 step "5/5 write, read back, check the site"
+kv_guard
 check=0
-CLOUDFLARE_API_TOKEN="$PUBLISH_TOKEN" WRANGLER_SEND_METRICS=false npx --no-install wrangler kv key put status.json --path "$FILE" --binding STATUS --env "$ENV_NAME" --remote > "$WORK/kv-put.log" 2>&1 || check=$?
+wrangler_kv put status.json --path "$FILE" > "$WORK/kv-put.log" 2>&1 || check=$?
 if [ "$check" -ne 0 ]; then
   tail -5 "$WORK/kv-put.log"
   die "wrangler kv key put failed (above); the live status is unchanged unless the message says otherwise. Run again."

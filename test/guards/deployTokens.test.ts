@@ -129,7 +129,7 @@ describe('deploy: one token per network, given to wrangler only (audit REL-4)', 
     for (const line of r.calls) {
       const [name, args, env] = line.split('|');
       if (name === 'npx') {
-        expect(args).toBe('--no-install wrangler deploy --env testnet');
+        expect(args).toBe(`--no-install wrangler deploy --env testnet --config ${r.wrangler![1]!.slice(4)}/wrangler.jsonc`);
         expect(env!.trim()).toBe(`CLOUDFLARE_API_TOKEN=${T_TEST}`);
       } else {
         expect(env!.trim(), `${name} ${args} must not see any token`).toBe('');
