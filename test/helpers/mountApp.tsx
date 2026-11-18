@@ -25,6 +25,8 @@ export interface MountOptions {
   polkadexWallet?: boolean;
   /** Replaces the chain connection, for a page opened with no connection (a promise that never settles). */
   connect?: () => Promise<never>;
+  /** Replaces the wallet-crypto chunk load (a rejection is the failed chunk). */
+  loadHash?: () => Promise<typeof hash>;
 }
 
 export function mountApp(o: MountOptions = {}) {
@@ -53,7 +55,7 @@ export function mountApp(o: MountOptions = {}) {
   let svc!: AppServicesValue;
   function Capture() { svc = useAppServices()!; return null; }
   const routes = appRoutes({ net: o.net ?? TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
-    factories: { connect: o.connect ?? (async () => session), loadHash: async () => hash, win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234' } });
+    factories: { connect: o.connect ?? (async () => session), loadHash: o.loadHash ?? (async () => hash), win, storage, ...timers, now: () => 1000, random: () => 0.5, randomId: () => 'abcd1234' } });
   const index = routes[0]!.children![0]!; index.element = <><Capture />{index.element}</>;
   const router = createMemoryRouter(routes, { initialEntries: ['/'] });
   render(<RouterProvider router={router} />);
