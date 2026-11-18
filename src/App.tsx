@@ -29,7 +29,7 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
   return (
     <AppServicesProvider net={net} configOk={configOk} approvalsAllowed={!pathGateway} appCommit={build.commit} factories={f}>
       <WalletMenuProvider>
-        <Shell net={net} build={build} pathGateway={pathGateway} configOk={configOk} />
+        <Shell net={net} build={build} pathGateway={pathGateway} />
       </WalletMenuProvider>
     </AppServicesProvider>
   );
@@ -53,7 +53,7 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   }, [pathname, net]);
 }
 
-function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 'factories'>) {
+function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories' | 'configOk'>) {
   const svc = useAppServices()!; // Shell is always inside AppServicesProvider.
   useRoutePresentation(net);
   const [testnetHidden, setTestnetHidden] = useState(false);
@@ -73,7 +73,6 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
         </div>
       )}
       {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
-      {!configOk && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.configProblem')}</span></div>}
       <header className="topbar">
         <div className="topbar-inner">
           <Link to="/" className="brand">

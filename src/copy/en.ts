@@ -4,8 +4,7 @@
 //
 // FORMAT RULES (read by scripts/guards/banned-words.sh and test/unit/copy.test.ts):
 // - one entry per line: 'key': 'text',
-// - a line may end with `// banned-ok: word, word` naming the banned words it
-//   is allowed to use, each with a pointer to the PRD line that makes it true;
+// - no entry may use a banned word, and no entry is exempt;
 // - {name} is a variable filled by the caller.
 
 // BANNED-WORDS-BEGIN (case-insensitive, whole words; PRD section 14)
@@ -136,7 +135,7 @@ export const COPY = Object.freeze({
   'move.referenceUnseen': 'The Ethereum network does not know this transfer’s reference any more. Your wallet may have sped it up, replaced or dropped it. Check the activity in your wallet. If it shows a new reference for this transfer, enter it below. Do not send again until you have checked.',
   'move.replacedUnknown': 'Another transaction from your Ethereum wallet has taken this transfer’s place, and this app could not tell which one. Check the activity in your wallet. If you sped this transfer up, enter its new reference below. Do not send again until you have checked.',
   'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',
-  'move.stateFor': '{title}:',
+  'move.stateFor': '{title}, started {time}:',
   'move.state.noMessage': 'This app cannot describe the state of this move. Keep its reference, and do not send again until you have checked your wallet.',
   'move.wait': 'Delivery can take around 20 minutes or longer. You can leave this page; tracking resumes when you return.',
   'move.delayed': 'Delivery is taking longer. Time passing does not prove a refund or a failed delivery. Keep this reference and check again; do not send a replacement.',
@@ -172,6 +171,7 @@ export const COPY = Object.freeze({
   'move.check.offline': 'Shown as last saved in this browser. Checking and recovery need the Polkadex connection.',
   'move.invalidReference': 'Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).',
   'move.recoverHash': 'Reference from your sending wallet',
+  'move.recovery.otherAccount': 'This swap was started with Polkadex account {address}. Connect that account to continue it.',
   'move.recover': 'Track this transaction',
   'move.referenceNotFound': 'No transaction with this reference was found on the sending network. Copy the reference again from your sending wallet, or try again in a minute if you sent it just now.',
   'move.referenceOther': 'This reference belongs to a different transaction. Copy the reference of this one from your sending wallet.',
@@ -303,7 +303,6 @@ export const COPY = Object.freeze({
   // m5-routes end
   'app.name': 'Polkapool',
   'app.titleTestnet': '{app} (test network)',
-  'app.tagline': 'Swap PDEX and USDT on the Polkadex network, and add to the PDEX/USDT pool.',
   'app.description': 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',
   'nav.swap': 'Swap',
   'nav.pool': 'Pool',
@@ -362,7 +361,6 @@ export const COPY = Object.freeze({
   'shell.newTab': '(opens in a new tab)',
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',
   'shell.pathGateway': 'Open this app at its own address. Approvals are turned off on this link.',
-  'shell.configProblem': 'This app’s settings do not match the network. Do not use it; check Status.',
   'shell.configBlocked': 'This app’s settings do not match the network, so it is switched off. Nothing here can be used until this is fixed.',
   'status.newOps.on': 'New swaps and pool changes are on.',
   'status.newOps.off': 'New swaps and pool changes are off.',
@@ -377,7 +375,6 @@ export const COPY = Object.freeze({
   'swap.priceChange': 'Price change from your trade',
   'swap.poolFee': '{poolFee} ({amount})',
   'swap.networkFee': 'about {fee}',
-  'swap.leftAfter': 'Left after',
   'swap.minimumReceived': 'You receive at least',
   'swap.maximumSold': 'You pay at most',
   'swap.impactWarn': 'This trade changes the price by {x}%. Check the amount.',
@@ -402,8 +399,6 @@ export const COPY = Object.freeze({
   'quote.singleSource.second': 'During this time each swap is limited to {cap}.',
   'status.paused.main': 'New swaps and moves are paused while we check the service.',
   'status.paused.second': 'Your funds are not affected. You can still follow moves you already started in Activity, and withdraw from the pool.',
-  'status.scope': 'This switch stops this app only. The pool stays usable through other tools.',
-  'status.oldVersion': 'Please use the current version of this app.',
   'status.message.maintenance': 'Scheduled maintenance is in progress.',
   'status.message.investigating': 'We are checking a problem with the service.',
   'tx.waitingWallet': 'Waiting for your wallet',
@@ -485,19 +480,13 @@ export const COPY = Object.freeze({
   'conn.appPartLoadFailed': 'Part of this app could not load, so wallets, swaps and the pool cannot be used yet. Nothing was sent. Check your connection and try again. If the site was updated since you opened this page, reload the page.',
   'swap.unavailable.main': 'Swapping is not available on this network right now.',
   'swap.unavailable.second': 'See Status.',
-  'swap.mode.label': 'The amount you type',
-  'swap.mode.exactIn': 'Spend exactly',
-  'swap.mode.exactOut': 'Receive exactly',
   'swap.pay': 'You pay',
   'swap.receive': 'You receive',
-  'swap.payAbout': 'You pay about',
-  'swap.receiveAbout': 'You receive about',
   'swap.balance': 'In your wallet: {amount}',
   'swap.max': 'Max',
   'swap.feeWorking': 'Working out the network fee.',
   'swap.feeRetry': 'Try again',
   'swap.flip': 'Switch direction',
-  'swap.flipShort': '{from} to {to}. Switch direction',
   'swap.protection.help': 'If the price moves against you by more than this before the swap is included, nothing is swapped. At most {max}.',
   'swap.protection.custom': 'Custom',
   'swap.protection.customLabel': 'Custom price protection in percent',
@@ -509,7 +498,6 @@ export const COPY = Object.freeze({
   'swap.readingBalances': 'Reading your balances.',
   'swap.estimatingFee': 'Estimating the network fee.',
   'swap.review': 'Review swap',
-  'swap.decimalsHint': 'Use a dot for decimals. {asset} has at most {n} decimal places.',
   'swap.reviewTitle': 'Review your swap',
   'swap.youPay': 'You pay',
   'swap.youPayAbout': 'You pay about',
@@ -560,8 +548,6 @@ export const COPY = Object.freeze({
   'wallet.connectWith': 'Connect {name}',
   'wallet.connecting': 'Waiting for your wallet.',
   'wallet.connectFirst': 'Connect a Polkadex wallet to swap.',
-  'wallet.account': 'Account',
-  'wallet.pickAccount': 'Choose an account',
   'wallet.unnamed': 'without a name',
   'wallet.disconnect': 'Disconnect',
   'wallet.error.rejected': 'The wallet did not allow access. Nothing was shared.',
@@ -697,7 +683,6 @@ export const COPY = Object.freeze({
   'help.realApp': 'The real app lives at one address only. Check the address bar before you approve anything.',
   'help.support': 'Support never asks for your secret phrase and never asks you to send funds anywhere.',
   'help.minimum': 'A Polkadex wallet must keep at least {walletMin}. The network removes a wallet that drops below it.',
-  'help.usdtHeld': 'Your USDT is held by the bridge contract on Ethereum while it is on Polkadex.', // banned-ok: bridge (PRD section 14 glossary, Help wording)
   'shell.dismissNotice': 'Hide this notice',
   'wallet.connectWallet': 'Connect wallet',
   'wallet.getWallet': 'Get a wallet',
@@ -734,7 +719,6 @@ export const COPY = Object.freeze({
   'swap.settingsTitle': 'Price protection',
   'swap.estimate': 'Estimate',
   'swap.rate': '1 {from} = {rate}',
-  'swap.rateLabel': 'Rate',
   'swap.impactHigh': '{x}%, high',
   'swap.impactVeryHigh': '{x}%, very high',
   'tx.steps': 'Progress',

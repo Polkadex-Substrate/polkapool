@@ -151,7 +151,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   });
 
   // 1. Settings, runtime, connection, status: nothing the amount can fix.
-  if (!c.configOk) return result(block('config', 'shell.configProblem', null));
+  if (!c.configOk) return result(block('config', 'shell.configBlocked', null));
   if (!c.approvalsAllowed) return result(block('approvalsOff', 'shell.pathGateway', null));
   if (c.connection === 'connecting') return result(idle('connecting', 'conn.connecting'));
   if (c.connection === 'offline' || c.connection === 'reconnecting') return result(idle('offline', 'conn.offline'));

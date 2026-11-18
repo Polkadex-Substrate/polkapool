@@ -7,6 +7,7 @@ import { blake2AsU8a } from '@polkadot/util-crypto';
 import { dryRunReport, parseArgs, tryDryRun } from '../../scripts/spikes/swap-dry-run.mjs';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { P, fakeSession, flush } from '../helpers/fakeSession.ts';
+import { plain } from '../helpers/nb.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ADDR = encodeSs58(Uint8Array.from({ length: 32 }, () => 3), hash);
@@ -38,12 +39,12 @@ describe('the report', () => {
     const r = await report({});
     const text = r.lines.join('\n');
     expect(r.ok).toBe(true);
-    expect(text).toMatch(/quote: 10 PDEX -> \d+\.\d+ tUSDT .* MATCH/);
-    expect(text).toMatch(/cross-check: unavailable \(single-source mode/);
-    expect(text).toMatch(/you receive at least/);
-    expect(text).toMatch(/call data: 0x2e03/);
-    expect(text).toMatch(/network fee \(paymentInfo\): 0.019408 PDEX/);
-    expect(text).toMatch(/pre-flight: the app would open the wallet/);
+    expect(plain(text)).toMatch(/quote: 10 PDEX -> \d+\.\d+ tUSDT .* MATCH/);
+    expect(plain(text)).toMatch(/cross-check: unavailable \(single-source mode/);
+    expect(plain(text)).toMatch(/you receive at least/);
+    expect(plain(text)).toMatch(/call data: 0x2e03/);
+    expect(plain(text)).toMatch(/network fee \(paymentInfo\): 0.019408 PDEX/);
+    expect(plain(text)).toMatch(/pre-flight: the app would open the wallet/);
   });
   test('an empty wallet: the pre-flight says exactly what the app would say', async () => {
     const r = await report({ balances: { native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } } });
@@ -52,7 +53,7 @@ describe('the report', () => {
   });
   test('tUSDT to PDEX', async () => {
     const r = await report({}, { from: 'USDT', amount: '1' });
-    expect(r.lines.join('\n')).toMatch(/quote: 1 tUSDT -> \d+\.\d+ PDEX/);
+    expect(plain(r.lines.join('\n'))).toMatch(/quote: 1 tUSDT -> \d+\.\d+ PDEX/);
   });
   test('a lying node: mismatch, exit status not OK', async () => {
     const r = await report({ quoteOffset: 1n });

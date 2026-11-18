@@ -99,7 +99,7 @@ export interface AddPreflight {
 type Env = { issue: PoolIssue | null };
 
 function environment(c: PoolContext, statusAllows: boolean | null): Env {
-  if (!c.configOk) return { issue: block('config', 'shell.configProblem', null) };
+  if (!c.configOk) return { issue: block('config', 'shell.configBlocked', null) };
   if (!c.approvalsAllowed) return { issue: block('approvalsOff', 'shell.pathGateway', null) };
   if (c.connection === 'connecting') return { issue: idle('connecting', 'conn.connecting') };
   if (c.connection === 'offline' || c.connection === 'reconnecting') return { issue: idle('offline', 'conn.offline') };

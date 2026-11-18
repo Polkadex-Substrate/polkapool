@@ -18,7 +18,8 @@ import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
-import { focusFirst, useRescueFocus } from '../../ui/focusFallback.ts';
+import { focusFirst } from '../../ui/focusFallback.ts';
+import { useRescueFocus } from '../../ui/focusHooks.ts';
 import { noSub } from '../../ui/noSub.ts';
 import { isTxReference } from '../../core/tx/reference.ts';
 
@@ -137,7 +138,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r) })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
+    <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (noDeadline

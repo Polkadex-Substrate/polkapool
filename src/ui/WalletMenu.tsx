@@ -196,7 +196,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
           <ChevronIcon className="chev" />
         </button>
       ) : (
-        <button type="button" ref={trigger} className="btn btn-accent btn-sm" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
+        <button type="button" ref={trigger} className="btn btn-ghost btn-sm" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
           <WalletIcon />
           <span>{t(phase === 'none' ? 'wallet.getWallet' : 'wallet.connectWallet')}</span>
         </button>

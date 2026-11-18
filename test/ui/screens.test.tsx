@@ -349,7 +349,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await connectFromTopBar(user);
     const pay = screen.getByLabelText(/You pay PDEX/) as HTMLInputElement;
     const receive = screen.getByLabelText(/You receive tUSDT/) as HTMLInputElement;
-    expect(screen.queryByRole('radio', { name: COPY['swap.mode.exactOut'] })).toBeNull(); // no mode radio group
+    expect(screen.queryByRole('radio')).toBeNull(); // no mode radio group
     await user.type(receive, '5');
     await settle(m.timers);
     expect(receive.value).toBe('5');

@@ -79,7 +79,7 @@ test('Activity: each move card is a plain container with one state announcer tha
     const state = card.querySelector('p.move-state')!;
     expect(state.getAttribute('role')).toBe('status'); expect(state.getAttribute('aria-live')).toBe('polite'); expect(state.getAttribute('aria-atomic')).toBe('true');
     const title = card.querySelector('h3')!.textContent!;
-    expect(state.querySelector('.sr-only')!.textContent).toBe(t('move.stateFor', { title }));
+    expect(state.querySelector('.sr-only')!.textContent).toBe(t('move.stateFor', { title, time: card.querySelector('p.muted')!.textContent!.replace(/^Started /, '').replace(/\.$/, '') }));
     expect(card.querySelectorAll('[role="status"], [role="alert"], [aria-live]').length).toBeGreaterThan(1); // the check line and copy feedback stay
     expect(state.querySelector('button, a, h3')).toBeNull();
   }

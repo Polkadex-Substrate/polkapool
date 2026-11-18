@@ -16,6 +16,7 @@ import { WalletController } from '../../src/wallets/walletController.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import { t } from '../../src/copy/en.ts';
+import { nb } from '../helpers/nb.ts';
 
 const hash = (b: Uint8Array) => blake2AsU8a(b, 512), account = encodeSs58(new Uint8Array(32).fill(7), hash);
 const stops: Array<() => void> = [];
@@ -94,7 +95,7 @@ test.each(['swap', 'pool'] as const)('%s settings ignore targetless events and c
   const handler = [...add.mock.calls].reverse().find(([name]) => name === 'pointerdown')![1] as EventListener;
   act(() => handler(new Event('pointerdown'))); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();
   if (kind === 'swap') {
-    await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: '1 PDEX' }) })); expect(m.swap.getSnapshot().form.keepAlive).toBe(false);
+    await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: nb('1 PDEX') }) })); expect(m.swap.getSnapshot().form.keepAlive).toBe(false);
   }
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(document.activeElement).toBe(gear);
   await user.click(gear); fireEvent.pointerDown(gear); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
-import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
+import { useFocusTrackerAfterReview } from '../../ui/focusHooks.ts';
 import { SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';

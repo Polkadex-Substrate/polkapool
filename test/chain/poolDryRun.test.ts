@@ -7,6 +7,7 @@ import { blake2AsU8a } from '@polkadot/util-crypto';
 import { dryRunReport, parseArgs, tryDryRun } from '../../scripts/spikes/pool-dry-run.mjs';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { LP_SUPPLY, fakeSession, flush } from '../helpers/fakeSession.ts';
+import { plain } from '../helpers/nb.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ADDR = encodeSs58(Uint8Array.from({ length: 32 }, () => 3), hash);
@@ -42,17 +43,17 @@ describe('the report', () => {
     const r = await report({ held: LP_SUPPLY / 100n });
     const text = r.lines.join('\n');
     expect(r.ok).toBe(true);
-    expect(text).toMatch(/pool at #77: 2,227.222222 PDEX and 399.110075 tUSDT; total pool shares 942,809,041,582 \(token 256008\)/);
-    expect(text).toMatch(/holds 9,428,090,415 pool shares \(0.99% of the pool\)/);
-    expect(text).toMatch(/cross-check: unavailable \(single-source mode/);
-    expect(text).toMatch(/DEPOSIT 1 tUSDT at price protection 0.5%/);
-    expect(text).toMatch(/add_liquidity\(Native, \{"WithId":"777001"\}, amount1_desired 5580471057319, amount2_desired 1000000, /);
-    expect(text).toMatch(/call data: 0x2e01/);
-    expect(text).toMatch(/WITHDRAW 2,357,022,603 pool shares \(25% of the holding\)/);
-    expect(text).toMatch(/remove_liquidity\(Native, \{"WithId":"777001"\}, lp_token_burn 2357022603, /);
-    expect(text).toMatch(/at most 942,385,729,964 of all pool shares can ever leave/);
-    expect(text).toMatch(/call data: 0x2e02/);
-    expect(text).toMatch(/network fee \(paymentInfo\): 0.019408 PDEX/);
+    expect(plain(text)).toMatch(/pool at #77: 2,227.222222 PDEX and 399.110075 tUSDT; total pool shares 942,809,041,582 \(token 256008\)/);
+    expect(plain(text)).toMatch(/holds 9,428,090,415 pool shares \(0.99% of the pool\)/);
+    expect(plain(text)).toMatch(/cross-check: unavailable \(single-source mode/);
+    expect(plain(text)).toMatch(/DEPOSIT 1 tUSDT at price protection 0.5%/);
+    expect(plain(text)).toMatch(/add_liquidity\(Native, \{"WithId":"777001"\}, amount1_desired 5580471057319, amount2_desired 1000000, /);
+    expect(plain(text)).toMatch(/call data: 0x2e01/);
+    expect(plain(text)).toMatch(/WITHDRAW 2,357,022,603 pool shares \(25% of the holding\)/);
+    expect(plain(text)).toMatch(/remove_liquidity\(Native, \{"WithId":"777001"\}, lp_token_burn 2357022603, /);
+    expect(plain(text)).toMatch(/at most 942,385,729,964 of all pool shares can ever leave/);
+    expect(plain(text)).toMatch(/call data: 0x2e02/);
+    expect(plain(text)).toMatch(/network fee \(paymentInfo\): 0.019408 PDEX/);
     expect(r.addIssue).toBeNull();
     expect(r.removeIssue).toBeNull();
   });
@@ -60,7 +61,7 @@ describe('the report', () => {
     const r = await report({});
     const text = r.lines.join('\n');
     expect(r.ok).toBe(true);
-    expect(text).toMatch(/WITHDRAW 2,363 pool shares \(illustration/);
+    expect(plain(text)).toMatch(/WITHDRAW 2,363 pool shares \(illustration/);
     expect(r.removeIssue?.code).toBe('noShares');
   });
   test('exact shares beyond what the pool may give: the guard names it', async () => {
