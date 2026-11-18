@@ -222,6 +222,6 @@ describe('docs match the scripts (REL-23)', () => {
     for (const f of ['docs/RELEASE.md']) expect(read(f)).not.toMatch(/git push origin/);
   });
   test('QUALITY.md says that test counts in the TESTING and TDD-REVIEW notes are snapshots and the suite has no skips', () => {
-    expect(read('docs/QUALITY.md')).toMatch(/test counts quoted in docs\/TESTING-\*\.md, docs\/TDD-REVIEW\.md and docs\/EXPLORER-INTEGRATION\.md are snapshots/i);
+    expect(read('docs/QUALITY.md')).toMatch(/test counts quoted in docs\/TESTING-\*\.md,\s+docs\/TDD-REVIEW\.md\s+and\s+docs\/EXPLORER-INTEGRATION\.md are snapshots/i);
   });
 });
