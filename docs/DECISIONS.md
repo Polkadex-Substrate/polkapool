@@ -2803,3 +2803,44 @@ the same date. Each entry says what differs, why, and what follows from it.
 
     Why: design 5.2 lists "Continue to swap" among the buttons Enter follows; N2 was conditional on
     the proof, which test/ui/moveReviewNeverSends.test.ts supplies.
+
+247. **An activity import adds only the moves that fit; it never displaces a move already here.**
+    Decision: importHistory adds at most (500 minus the moves here) new rows, newest first, and
+    counts the rest as not added. They are included in "Skipped" and named on their own line,
+    activity.importMovesFull, with the reason (the browser holds as many as it allows) and the way
+    out (export first). Nothing already here is dropped by an import, finished or not. The whole
+    import is not refused: swaps and the moves that fit still come in.
+
+    Why: review S5 M1. Imported rows restart as in progress, so the cap trim took the room from this
+    browser's own newer finished moves, with no notice. Design 4.4: nothing is hidden without saying
+    so. The new line reuses the wording of activity.importUnreadableCapped and is listed for the
+    designer.
+
+248. **minCommit has one rule, the app's: the live commit starts with it.**
+    Decision: minCommitMet in src/core/status/statusFile.ts is the rule; StatusClient uses it and
+    status-publish.sh applies the same prefix test, with no suffix match and no "minCommit starts
+    with live" match. The script reads minCommit through the app's parser (status-verify.mjs
+    --min-commit) and always prints it, or "minCommit: none". The file format still allows 7 to 40
+    characters; a value longer than the 12 character build commit can never be met, so publish
+    refuses it unless MIN_COMMIT_MISMATCH_OK=1.
+
+    Why: review S5 M2. A pasted full SHA passed the script and turned the app off for everyone, the
+    outage REL-18 was written to stop. The test runs every shape through the script and compares
+    with minCommitMet.
+
+249. **Audit REL-16 is closed by Sprint 3; REL-11's connect-src comparison is deferred.**
+    Decision: REL-16 needs no change in Sprint 5: status-publish.sh reads the sequence floor from KV
+    on every publish and never skips it (FIRST_PUBLISH=1 is the only empty-KV path, and it fails if
+    KV holds a file). REL-11's second half, comparing connect-src with the list computed from the
+    network config, is not done here; csp-present refuses wildcard and scheme-only sources, and the
+    computed comparison goes to the backlog.
+
+    Why: review S5 L2 and L3 asked for the audit table to close with a line for each.
+
+250. **The block time from the chain is held within a quarter to four times the configured one.**
+    Decision: readBlockTimeMs clamps BABE's expected block time (or twice the minimum period) to
+    3 s to 48 s for the configured 12 s. The configured value is used as is when the chain gives
+    none.
+
+    Why: review S5 L6. A node reporting a huge block time would switch the stall check off, failing
+    open where it must fail closed; a tiny one would make it fire on every Confirm.
