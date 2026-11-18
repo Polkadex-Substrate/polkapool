@@ -487,7 +487,9 @@ export class MoveController {
       return proven;
     }
     if (finalMove(stored)) return stored;
-    return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
+    // "Never sent" is no proof against a known delivery reference (review S2 L1).
+    if (next.state === 'failed') return next.ended === 'notSent' && stored.commitment ? stored : next;
+    return STAGE[next.state] >= STAGE[stored.state] ? next : stored;
   }
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
   private async read(r: MoveRecord): Promise<MoveRecord> {
