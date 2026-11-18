@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
+import { bridgeAddressFixture, pendingEthereumAnswer, PENDING_ETHEREUM_READS } from './support/bridgeAddressFixture.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
@@ -9,15 +9,17 @@ for (const direction of ['in', 'out'] as const) {
   test(`${direction} move address copying at 320 px supports keyboard, manual fallback and reload without a submission`, async ({ page, context, wallet, node, watch }) => {
     const record = bridgeAddressFixture(direction, wallet.address), recipient = record.recipient;
     // A valid incoming record is polled on load. Keep it pending on the fake
-    // Ethereum chain; any RPC beyond these read-only calls fails the test.
+    // Ethereum chain: no receipt, and a reference whose nonce the node does not
+    // know yet (audit MON-10, DECISIONS 205). Any other RPC fails the test.
+    const asked: string[] = [];
     if (direction === 'in') await page.route(new URL(NET.bridge!.rpcUrl).href, async (route) => {
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
       if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
       expect(route.request().method()).toBe('POST');
       const request = route.request().postDataJSON() as { id: number; method: string };
-      expect(['eth_chainId', 'eth_getTransactionReceipt']).toContain(request.method);
+      asked.push(request.method); expect(PENDING_ETHEREUM_READS).toContain(request.method);
       await route.fulfill({ status: 200, contentType: 'application/json', headers: cors,
-        body: JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.method === 'eth_chainId' ? `0x${NET.bridge!.chainId.toString(16)}` : null }) });
+        body: JSON.stringify({ jsonrpc: '2.0', id: request.id, result: pendingEthereumAnswer(request.method) }) });
     });
     await page.addInitScript(({ key, record }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([record]));
@@ -76,6 +78,8 @@ for (const direction of ['in', 'out'] as const) {
     await page.reload(); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await expect(copy).toBeVisible(); await expect(status).toHaveText(''); await expect(history.getByText(recipient, { exact: true })).toBeVisible();
     expect((await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), movesKey(NET.id)))[0]).toMatchObject({ id: record.id, sender: record.sender, recipient });
+    // The waiting move was read on load, its nonce asked for by reference (DECISIONS 205).
+    if (direction === 'in') await expect.poll(() => [...new Set(asked)].sort()).toEqual([...PENDING_ETHEREUM_READS].sort());
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
     expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);

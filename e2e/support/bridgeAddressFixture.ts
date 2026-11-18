@@ -11,3 +11,16 @@ export function bridgeAddressFixture(direction: 'in' | 'out', account: string) {
     approval: false, state: 'source', timeoutSeconds: 3600,
   };
 }
+
+/**
+ * The Ethereum reads a saved incoming move still waiting makes on load: the
+ * chain id, its receipt, and, with no receipt, the sender's nonce by
+ * reference (audit MON-10, DECISIONS 205). Nothing else may be asked.
+ */
+export const PENDING_ETHEREUM_READS: readonly string[] = ['eth_chainId', 'eth_getTransactionReceipt', 'eth_getTransactionByHash'];
+
+/** The fake Ethereum node's answer that keeps such a move waiting: the right chain, no receipt, a reference it does not know yet. */
+export function pendingEthereumAnswer(method: string): string | null {
+  if (!PENDING_ETHEREUM_READS.includes(method)) throw new Error(`unexpected Ethereum call ${method}`);
+  return method === 'eth_chainId' ? `0x${TESTNET.bridge!.chainId.toString(16)}` : null;
+}
