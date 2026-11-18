@@ -564,7 +564,7 @@ export class SwapController {
     const fee = mustAmount(this.fee?.v, 'fee');
     const model = buildReview({
       kind: q.kind, from: this.form.from, to: other(this.form.from),
-      quote: q, protectionBps: p.bps, fee, balances: must(this.balances, 'balances').v, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
+      quote: q, protectionBps: p.bps, fee, balances: must(this.balances, 'balances').v, keepAlive: this.form.keepAlive, minBalancePdex: this.d.net.assets.PDEX.minBalance, limits: this.d.net.limits,
     });
     const integrity = this.integrityFor(q);
     return {

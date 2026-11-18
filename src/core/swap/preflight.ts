@@ -101,13 +101,23 @@ export interface MaxInputContext {
   reserves: PreflightContext['reserves'];
 }
 
+/**
+ * Whether the PDEX minimum must stay: keep-alive on, or a wallet with consumers
+ * (pool shares, reserves), which the network cannot remove, so a sale below the
+ * minimum fails on chain and costs the fee (audit MON-15). Consumers not read: the
+ * user's choice stands.
+ */
+export function keepsMinimum(keepAlive: boolean, native: NativeBalance): boolean {
+  return keepAlive || (native.consumers ?? 0) > 0;
+}
+
 /** The most the user can put in for an exact-in swap; null while a needed figure is unknown. */
 export function maxInput(c: MaxInputContext, feePayer: FeePayer | null): bigint | null {
   if (!c.balances || c.fee === null || c.fee === 'failed') return null;
   const feeBuf = feeWithBuffer(c.fee, c.feeBufferBps);
   let max: bigint;
   if (c.from === 'PDEX') {
-    max = maxSpend(spendableNative(c.balances.native, c.minBalances.PDEX, c.keepAlive), feeBuf, 0n);
+    max = maxSpend(spendableNative(c.balances.native, c.minBalances.PDEX, keepsMinimum(c.keepAlive, c.balances.native)), feeBuf, 0n);
   } else {
     const feeInUsdt = feePayer && feePayer.asset === 'USDT' ? feePayer.estUsdt : 0n;
     max = maxSpend(spendableAsset(c.balances.usdt, c.minBalances.USDT, c.keepAlive), feeInUsdt, 0n);
@@ -194,11 +204,12 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const feeRoom = native.free - maxBig(native.frozen - native.reserved, ed);
   let feePayer: FeePayer;
   if (c.from === 'PDEX') {
-    const spendable = spendableNative(native, ed, c.keepAlive);
+    const keep = keepsMinimum(c.keepAlive, native);
+    const spendable = spendableNative(native, ed, keep);
     if (spend + feeBuf > spendable) {
       const max = maxSpend(spendable, feeBuf, 0n);
       const fitsWithoutMinimum = spend + feeBuf <= spendableNative(native, ed, false);
-      if (c.keepAlive && fitsWithoutMinimum) {
+      if (keep && fitsWithoutMinimum) {
         return result(block('keepMin', 'err.keepMin.main', 'err.keepMin.second', { max: amt(max, 'PDEX', 'down'), asset: { text: 'PDEX' }, min: amt(ed, 'PDEX', 'up') }));
       }
       return result(block('notEnough', 'err.notEnough.main', 'err.notEnough.second', { asset: { text: 'PDEX' }, max: amt(max, 'PDEX', 'down') }));

@@ -26,8 +26,12 @@ export interface ReviewModel {
   impactLevel: ImpactLevel;
   poolFee: Amount; // in the input token, stays in the pool
   networkFee: Amount | null; // PDEX, "about"; null while unknown
-  /** Balance minus what leaves (UX rule 7.7); null when it would not fit or is unknown. */
-  leftAfter: Array<{ asset: SwapAsset; amount: bigint | null }>;
+  /**
+   * Balance minus what leaves (UX rule 7.7); null when it would not fit or is unknown.
+   * `removed`: with keep-alive off, a PDEX remainder below the minimum goes with the
+   * wallet (the network removes it); `amount` is then 0 (audit MON-15).
+   */
+  leftAfter: Array<{ asset: SwapAsset; amount: bigint | null; removed?: bigint }>;
   keepAlive: boolean;
 }
 
@@ -40,6 +44,8 @@ export interface ReviewInput {
   fee: bigint | null;
   balances: { native: NativeBalance; usdt: AssetBalance } | null;
   keepAlive: boolean;
+  /** The PDEX existential deposit: a wallet that ends below it is removed with what is left in it. */
+  minBalancePdex: bigint;
   limits: { impactWarnBps: number; impactConfirmBps: number };
 }
 
@@ -55,12 +61,13 @@ export function buildReview(i: ReviewInput): ReviewModel {
   const exactIn = i.kind === 'exactIn';
   const minOut = exactIn ? minReceived(q.amountOut, i.protectionBps) : null;
   const maxIn = exactIn ? null : maxSold(q.amountIn, i.protectionBps);
-  const left: Array<{ asset: SwapAsset; amount: bigint | null }> = [];
+  const left: ReviewModel['leftAfter'] = [];
   if (i.balances) {
     const feeLeaves = i.fee ?? 0n;
     if (i.from === 'PDEX') {
       const v = leftAfter(i.balances.native.free, [q.amountIn, feeLeaves]);
-      left.push({ asset: 'PDEX', amount: v >= 0n && i.fee !== null ? v : null });
+      if (v > 0n && v < i.minBalancePdex && !i.keepAlive && i.fee !== null) left.push({ asset: 'PDEX', amount: 0n, removed: v });
+      else left.push({ asset: 'PDEX', amount: v >= 0n && i.fee !== null ? v : null });
     } else {
       const v = leftAfter(i.balances.usdt.balance, [q.amountIn]);
       left.push({ asset: 'USDT', amount: v >= 0n ? v : null });
