@@ -33,7 +33,7 @@ describe('the review shows the live bridge fee', () => {
     await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
     await user.selectOptions(screen.getByLabelText(t('move.token')), asset);
     await user.type(screen.getByLabelText(t('move.amount', { asset: symbol })), text);
-    await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+    await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
     await user.click(screen.getByRole('button', { name: t('move.review') }));
     const dialog = await screen.findByRole('dialog');
     expect(row(dialog, t('move.tokenFee'))).toBe(fee);

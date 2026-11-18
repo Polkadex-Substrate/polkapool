@@ -10,6 +10,7 @@ import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { MoveCheckResult, MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
+import { windowText } from './windowText.ts';
 import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
 import { noDeliveryDeadline } from '../../config/networks.ts';
 import { AddressLine } from './AddressLine.tsx';
@@ -41,11 +42,6 @@ function historyTitle(svc: AppServicesValue, r: MoveRecord): string {
   return t('move.historyTransfer', { asset, from: r.form.direction === 'in' ? other : svc.net.label, to: r.form.direction === 'in' ? svc.net.label : other });
 }
 
-function windowText(seconds: number): string {
-  if (seconds % 3600 !== 0) return t(seconds === 1 ? 'move.windowSecond' : 'move.windowSeconds', { seconds: String(seconds) });
-  return t(seconds === 3600 ? 'move.windowHour' : 'move.expiryValue', { hours: String(seconds / 3600) });
-}
-
 /** Keyed to one transfer/reference: late replies cannot label a different row or a remounted page. */
 function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; hasReference: boolean }) {
   const [result, setResult] = useState<MoveCheckResult | 'checking' | null>(null);
@@ -60,7 +56,7 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
   }
   return <>
     <button className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
-    <p className="muted small" role="status" aria-label={t('move.checkStatus')} aria-live="polite">{!hasReference ? t('move.check.missing') : result ? tKey(`move.check.${result}`) : ''}</p>
+    <p className="muted small" role="status" aria-label={t('move.checkStatus')} aria-live="polite">{!hasReference ? t('move.check.missing') : result ? tKey(`move.check.${result}`, {}, 'move.check.unavailable') : ''}</p>
   </>;
 }
 
@@ -89,7 +85,7 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p>{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`)}</p>
+    <p>{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (noDeadline

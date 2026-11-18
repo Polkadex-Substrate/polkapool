@@ -422,7 +422,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     const p2 = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
     await user.click(p2.getByRole('radio', { name: COPY['swap.protection.custom'] }));
     await user.type(p2.getByLabelText(COPY['swap.protection.customLabel']), '6');
-    expect(p2.getByText(COPY['protection.invalid'])).toBeTruthy();
+    expect(p2.getByText(t('protection.invalid', { protectionMax: '5%' }))).toBeTruthy();
     expect((cta(COPY['swap.review']) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -726,7 +726,7 @@ describe('Settings keyboard dismissal', () => {
     await user.click(gear);
     const reopened = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
     expect((reopened.getByLabelText(COPY['swap.protection.customLabel']) as HTMLInputElement).value).toBe(value);
-    expect(reopened.queryByText(COPY['protection.invalid']) !== null).toBe(value === '9');
+    expect(reopened.queryByText(t('protection.invalid', { protectionMax: '5%' })) !== null).toBe(value === '9');
   });
 
   test('Shift+Tab beyond the settings trigger closes the panel without redirecting focus', async () => {

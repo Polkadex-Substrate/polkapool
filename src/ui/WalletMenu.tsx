@@ -118,7 +118,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
       })}
       <div role="status" aria-live="polite" className="small">
         {s.status === 'connecting' && <p className="muted">{t('wallet.connecting')}</p>}
-        {s.error && !emptyGroupError && <p className="text-danger">{tKey(`wallet.error.${s.error}`)}</p>}
+        {s.error && !emptyGroupError && <p className="text-danger">{tKey(`wallet.error.${s.error}`, {}, 'wallet.error.other')}</p>}
       </div>
       {s.enabled.length > 0 && (
         <div className="wallet-help">

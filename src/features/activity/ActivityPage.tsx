@@ -6,7 +6,7 @@ import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx'
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txLine } from '../../core/swap/txView.ts';
-import { amountText, shortAddress, symbolOf } from '../swap/format.ts';
+import { amountText, limitVars, shortAddress, symbolOf } from '../swap/format.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
@@ -343,7 +343,7 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
           <TokenIcon asset={to} size={24} className="pair-second" />
         </span>
         <span className="activity-title">{title}</span>
-        <span className={`badge-tone tone-${line.tone}`}>{tKey(lineKey, { fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
+        <span className={`badge-tone tone-${line.tone}`}>{tKey(lineKey, { ...limitVars(net), fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
       </div>
       <p className="activity-amounts">{summary}</p>
       <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>

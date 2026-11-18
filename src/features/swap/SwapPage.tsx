@@ -5,7 +5,7 @@ import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx'
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
 import { decimalsOf, type SwapController, type SwapSnapshot } from './controller.ts';
-import { amountText, issueText, percentText, symbolOf } from './format.ts';
+import { amountText, issueText, limitVars, percentText, symbolOf } from './format.ts';
 import { fieldTexts, rateBase, swapCta, switchForInput, type Field } from './view.ts';
 import { ReviewSheet } from './ReviewSheet.tsx';
 import { TxTracker } from './TxTracker.tsx';
@@ -223,18 +223,18 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
         </div>
       )}
       <div role="status" aria-live="polite" className="small">
-        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid')}</p>}
+        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid', limitVars(net))}</p>}
       </div>
       {s.form.from === 'PDEX' && s.form.kind === 'exactIn' && (
         <div className="advanced">
           <p className="advanced-title">{t('swap.advanced')}</p>
           <label className="check">
             <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
-            <span>{t('swap.keepMinToggle')}</span>
+            <span>{t('swap.keepMinToggle', limitVars(net))}</span>
           </label>
           {s.form.keepAlive
-            ? <p className="muted small">{t('swap.keepMinOff')}</p>
-            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn')}</p>}
+            ? <p className="muted small">{t('swap.keepMinOff', limitVars(net))}</p>
+            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn', limitVars(net))}</p>}
         </div>
       )}
     </div>
@@ -441,7 +441,7 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
           </div>
           <div>
             <dt>{t('swap.poolFeeLabel')}</dt>
-            <dd>{updating ? t('value.updating') : t('swap.poolFee', { amount: amountText(net, q.lpFee, from, 'up') })}</dd>
+            <dd>{updating ? t('value.updating') : t('swap.poolFee', { ...limitVars(net), amount: amountText(net, q.lpFee, from, 'up') })}</dd>
           </div>
         </dl>
         <p className="muted small protection-explainer">{t('swap.protectionSummary')}</p>

@@ -6,7 +6,7 @@ import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx'
 import { poolPrices } from '../../core/pool/position.ts';
 import { depthView } from '../../core/pool/depth.ts';
 import { shareAfterBps, type PoolSide } from '../../core/pool/plan.ts';
-import { amountText, issueText, percentText, symbolOf } from '../swap/format.ts';
+import { amountText, issueText, limitVars, percentText, symbolOf } from '../swap/format.ts';
 import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
 import { ChevronIcon, CloseIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
@@ -142,7 +142,7 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
       </div>
       <div>
         <dt>{t('pool.feeLabel')}</dt>
-        <dd>{t('pool.feeValue')}</dd>
+        <dd>{t('pool.feeValue', limitVars(net))}</dd>
       </div>
     </dl>
   );
@@ -293,7 +293,7 @@ function AddForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c: 
       )}
       <div className="pool-notes">
         <p className="info-chip"><InfoIcon /><span><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</span></p>
-        <p className="muted small">{t('pool.fees.body')}</p>
+        <p className="muted small">{t('pool.fees.body', limitVars(net))}</p>
       </div>
       <IssueAndCta svc={svc} s={s} c={c} w={w} hasAmount={s.form.text.trim() !== ''} focus={() => (s.form.side === 'PDEX' ? pdexRef : usdtRef).current?.focus()} />
     </form>
@@ -426,7 +426,7 @@ function ProtectionPopover({ id, svc, s, c, trigger, onClose }: {
           <CloseIcon />
         </button>
       </div>
-      <p className="muted small">{t('pool.settingsHelp')}</p>
+      <p className="muted small">{t('pool.settingsHelp', limitVars(svc.net))}</p>
       <div className="segmented" role="radiogroup" aria-labelledby={titleId}>
         {presets.map((p) => (
           <label key={p} className="seg">
@@ -449,7 +449,7 @@ function ProtectionPopover({ id, svc, s, c, trigger, onClose }: {
         </div>
       )}
       <div role="status" aria-live="polite" className="small">
-        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid')}</p>}
+        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid', limitVars(svc.net))}</p>}
       </div>
     </div>
   );

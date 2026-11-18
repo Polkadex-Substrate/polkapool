@@ -29,7 +29,7 @@ test('missing Ethereum injection and unsaved history are visible on the move scr
   expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
   vi.spyOn(m.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   await user.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
@@ -111,7 +111,7 @@ test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap ha
   if (mode === 'nonError') vi.spyOn(move!, 'checkRoute').mockRejectedValue('offline');
   if (mode === 'pending') await act(async () => { swap!.setText('10'); m.timers.runAll(); await flush(); swap!.openReview(); await swap!.confirm(); });
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
-  expect(await screen.findByText(t(mode === 'paused' ? 'move.paused' : mode === 'pending' ? 'move.swapPending' : 'move.unavailable'))).toBeTruthy();
+  expect(await screen.findByText(t(mode === 'paused' ? 'move.paused' : mode === 'pending' ? 'move.swapPending' : 'move.routeUnchecked'))).toBeTruthy();
   expect(m.f.sent).toHaveLength(mode === 'pending' ? 1 : 0); expect(m.chain.send).not.toHaveBeenCalled();
   if (mode === 'pending') {
     await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); });
@@ -134,7 +134,7 @@ test.each(['small', 'changed', 'nonError', 'collector', 'native'] as const)('con
   });
   await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
   if (mode === 'collector' || mode === 'native') expect((screen.getByLabelText(t('move.amount', { asset: mode === 'native' ? 'PDEX' : 'tUSDT' })) as HTMLInputElement).value).toBe(mode === 'native' ? '1.9999999' : '1.699999');
-  else expect(await screen.findByText(t(mode === 'small' ? 'move.smallProceeds' : mode === 'changed' ? 'move.accountChanged' : 'move.unavailable'))).toBeTruthy();
+  else expect(await screen.findByText(t(mode === 'small' ? 'move.smallProceeds' : mode === 'changed' ? 'move.accountChanged' : 'move.routeUnchecked'))).toBeTruthy();
   expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });
 test('Ethereum approval shows its separate permission and allowance reset, and can be cancelled', async () => {
@@ -236,7 +236,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
   vi.mocked(m.chain.route).mockRejectedValueOnce(new Error('move.notRegistered'));
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
-  expect(await screen.findByText(t('move.notRegistered'))).toBeTruthy(); expect(m.f.sent).toHaveLength(0);
+  expect(await screen.findByText(t('move.notRegistered', { chain: 'Sepolia' }))).toBeTruthy(); expect(m.f.sent).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
   await screen.findByText(t('move.swapThenMove'));
   await act(async () => { m.timers.runAll(); await flush(); });
@@ -279,7 +279,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
   expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe('1.599999');
   expect(resumed.f.sent).toHaveLength(0); expect(resumed.chain.send).not.toHaveBeenCalled();
-  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('move.confirm') }));

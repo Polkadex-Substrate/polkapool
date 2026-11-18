@@ -20,7 +20,7 @@ test('an outbound review shows the rounded amount, what it was rounded from, and
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1.0000001');
-  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText(t('move.roundedFrom', { typed: '1.0000001 tUSDT' }))).toBeTruthy();
@@ -35,7 +35,7 @@ test('an amount too small to arrive names the smallest amount on screen', async 
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '0.0000001');
-  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   expect(await screen.findByText(t('move.roundsToZero', { min: '0.000001 tUSDT', chain: 'Sepolia' }))).toBeTruthy();
 });
@@ -59,7 +59,7 @@ test('the advisory cap is stated in the review and named when an amount is above
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
-  await user.type(screen.getByLabelText(t('move.recipient')), ETH);
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '10001');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   expect(await screen.findByText(t('move.capExceeded', { cap: '10000 tUSDT' }))).toBeTruthy();

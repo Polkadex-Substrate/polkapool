@@ -40,7 +40,7 @@ async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: 
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   if (direction === 'out') {
     await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-    await user.type(screen.getByLabelText(t('move.recipient')), recipient);
+    await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);
   }
   await user.click(await screen.findByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');

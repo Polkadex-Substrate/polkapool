@@ -14,6 +14,7 @@ import { browserEvent, EvmWalletStore, type EvmWallet, type EvmWindowLike } from
 import { detectEnvironment, type EnvWindowLike } from '../../wallets/environment.ts';
 import type { MoveController, MoveReview } from './controller.ts';
 import { MoveProgress } from './MoveRecords.tsx';
+import { windowText } from './windowText.ts';
 import { SwapRecoverySaveStatus } from './SwapRecoverySaveStatus.tsx';
 import { AddressLine } from './AddressLine.tsx';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
@@ -38,7 +39,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const setOutAsset = (outAsset: AssetKey | null) => c.setWorkspace({ outAsset });
   const setSwapFirst = (swapFirst: boolean) => c.setWorkspace({ swapFirst });
   const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const names = { chain: svc.net.bridge!.chainName, network: svc.net.label }; // this screen exists only with a bridge configuration
+  const { chain } = names;
   const other: AssetKey = s.form.asset === 'PDEX' ? 'USDT' : 'PDEX';
   const pending = c.pending();
   const r = s.record;
@@ -49,37 +51,37 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       ? { asset: local.tx.to, amount: local.tx.result.received, account: local.tx.record.account } : null;
   const prefillSwap = (asset: AssetKey, amount: string) => {
     if (local.tx && local.tx.state.name !== 'finalized' && !['failed', 'rejected', 'invalid', 'dropped'].includes(local.tx.state.name)) {
-      setError('move.swapPending'); return false;
+      c.setError('move.swapPending'); return false;
     }
     swap.resetTx();
     if (swap.getSnapshot().form.from !== asset) swap.flip();
     swap.setKind('exactIn'); swap.setText(amount); return true;
   };
   const beginSwap = (asset: AssetKey, amount: string) => {
-    if (!c.allowsRoute(s.form.direction)) { setError('move.paused'); return false; }
+    if (!c.allowsRoute(s.form.direction)) { c.setError('move.paused'); return false; }
     return prefillSwap(asset, amount);
   };
   // "Swap it back" after a one-approval sale: a normal swap on Polkadex, prefilled and reviewed there.
   const swapBack = (leftover: bigint) => {
     const usdt = svc.net.assets.USDT!;
     const spend = arrivalSpend(leftover, 'USDT', local.balances, usdt.minBalance, local.fee, svc.net.limits.feeBufferBps);
-    if (spend <= 0n) { setError('move.smallProceeds'); return; }
+    if (spend <= 0n) { c.setError('move.smallProceeds'); return; }
     if (prefillSwap('USDT', toDecimalString(spend, usdt.decimals))) onLocal();
   };
   const sellMode = c.sellMode();
   // The exact leftover of this account's one-approval sale, once read from the events.
   const leftover = r?.sell?.leftover && r.sender === s.account && BigInt(r.sell.leftover) !== 0n ? BigInt(r.sell.leftover) : null;
   const startOut = async () => {
-    setChecking(true); setError(null);
+    setChecking(true); c.clearError();
     try {
       await c.checkRoute(s.form.asset, true);
       if (beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
-    } catch (e) { setError(e instanceof Error ? e.message : 'move.unavailable'); }
+    } catch (e) { c.failRoute(e); }
     finally { setChecking(false); }
   };
   const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
     const tx = swap.getSnapshot().tx;
-    setChecking(true); setError(null);
+    setChecking(true); c.clearError();
     try {
       const route = await c.checkRoute(proceeds.asset);
       if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
@@ -89,7 +91,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       if (amount <= 0n) throw new Error('move.smallProceeds');
       c.setForm({ direction: 'out', asset: proceeds.asset, text: toDecimalString(amount, route.localDecimals) });
       setSwapFirst(false); setStage('move');
-    } catch (e) { setError(e instanceof Error ? e.message : 'move.unavailable'); }
+    } catch (e) { c.failRoute(e); }
     finally { setChecking(false); }
   };
   // EIP-6963 discovery runs only while this screen is open (FR-W2).
@@ -98,10 +100,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   useEffect(() => { store.start(); return () => store.stop(); }, [store]);
   const evmWallets = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [picking, setPicking] = useState(false);
-  const chain = svc.net.bridge!.chainName; // this screen exists only with a bridge configuration
   const phone = detectEnvironment(factories.win as unknown as EnvWindowLike | null).mobile;
   const evmName = (w: EvmWallet) => w.name || t('move.browserWallet');
-  const connectWith = (w: EvmWallet | null) => { setPicking(false); void c.connect(w?.provider ?? null, w ? evmName(w) : ''); };
+  const connectWith = (w: EvmWallet | null) => { setPicking(false); c.clearError(); void c.connect(w?.provider ?? null, w ? evmName(w) : ''); };
   // Wallets answer the request a moment later; reading the snapshot on the next tick lets the
   // announcers win over the legacy window.ethereum entry that is shown until they do.
   const discoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -111,6 +112,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   }, [store]);
   const connectEvm = () => {
     if (discoveryTimer.current !== null) return;
+    c.clearError();
     store.request();
     discoveryTimer.current = setTimeout(() => {
       discoveryTimer.current = null;
@@ -140,7 +142,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   return <>
     <section className="card move-card" aria-labelledby="move-title">
       <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title')}</h1>
-      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', { chain }) : t('move.intro')}</p>
+      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', { chain }) : t('move.intro', names)}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
         {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
           swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: local.tx?.record.id ?? null, txState: local.tx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
@@ -148,7 +150,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       </ol> : <ol className="move-steps" aria-label={t('move.steps')}>
         {sellMode ? <li>{t('move.stepSellOne')}</li> : <>
           {s.form.direction === 'out' && (swapFirst || stage === 'localOut') && <li>{t('move.stepSwap')}</li>}
-          <li>{t(s.form.direction === 'in' ? 'move.stepIn' : 'move.stepOut')}</li>
+          <li>{t(s.form.direction === 'in' ? 'move.stepIn' : 'move.stepOut', names)}</li>
         </>}
         <li>{t('move.stepDelivery')}</li>
         {s.form.direction === 'in' && <li>{t('move.stepSwap')}</li>}
@@ -157,8 +159,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       {stage === 'move' && <>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
           {!route && <>
-            <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); setError(null); }}>
-              <option value="in">{t('move.in')}</option><option value="out">{t('move.out')}</option>
+            <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); c.clearError(); }}>
+              <option value="in">{t('move.in', names)}</option><option value="out">{t('move.out', names)}</option>
             </select></label>
             <label>{t('move.token')}<select className="input" value={s.form.asset} onChange={(e) => c.setForm({ asset: e.target.value as AssetKey, text: '' })}>
               <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
@@ -172,10 +174,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             <p className="small muted">{t('move.pasteHint')}</p>
             <label>{t('move.pasteRecipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder="es" value={s.pastedRecipient} onChange={(e) => c.setPastedRecipient(e.target.value)} /></label>
           </>}
-          {s.form.direction === 'out' && <label>{t('move.recipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
+          {s.form.direction === 'out' && <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
         </fieldset>
         <div className="move-wallets">
-          <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => menu.setOpen(true)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
+          <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => { c.clearError(); menu.setOpen(true); }}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
           <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={pickerId} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
@@ -192,7 +194,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.form.direction === 'in' && !s.evmAccount && chain && <p className="small muted">{t('move.chainPrompt', { chain })}</p>}
         {s.evmWrongChain && <button className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
-        {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet')} <code>{s.evmAccount}</code></p>}
+        {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
         {!pending && <button className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed} onClick={() => { if (swapFirst && s.form.direction === 'out' && !sellMode) void startOut(); else void c.review(); }}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {r && <MoveProgress svc={svc} c={c} />}
         {leftover !== null && <div className="move-leftover">
@@ -203,13 +205,14 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
           // Only what the arrival can spend: the wallet minimum and the fee reserve stay.
           const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
-          if (spend <= 0n) { setError('move.smallProceeds'); return; }
+          c.clearError();
+          if (spend <= 0n) { c.setError('move.smallProceeds'); return; }
           if (beginSwap(r.form.asset, toDecimalString(spend, r.route.localDecimals))) setStage('localIn');
         }}>{t('move.continueSwap')}</button>}
       </>}
       {stage !== 'move' && <>
         <p>{t(stage === 'localIn' ? 'move.arrivedForSwap' : 'move.swapThenMove')}</p>
-        <button className="btn btn-secondary" onClick={() => setStage('move')}>{t('move.back')}</button>
+        <button className="btn btn-secondary" onClick={() => { c.clearError(); setStage('move'); }}>{t('move.back')}</button>
         {restoring && <><p>{t('move.restoreSwap')}</p><button className="btn btn-secondary" disabled={s.busy || !s.checkpoint?.hash || s.checkpoint.account !== s.account} onClick={() => void c.checkPreviousSwap()}>{t('move.checkSwap')}</button></>}
         {restoring && s.checkpointFailed && <button className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.retryFailedSwap()}>{t('move.retrySwap')}</button>}
         {/* Audit UI-1: a swap with no reference holds nothing to check; it can be set aside, the reference form stays the other way out. */}
@@ -220,7 +223,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {restoring && s.checkpoint?.hash && s.checkpoint.entered && s.recovered === null && !s.checkpointFailed && <ChangeReference key={`${svc.net.id}:${s.checkpoint.account}:${s.checkpoint.id}:${s.checkpoint.hash}`} onRecover={(hash) => c.recoverSwapHash(hash)} disabled={s.busy || s.checkpoint.account !== s.account} />}
         {stage === 'localOut' && <button className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
       </>}
-      {(s.error || error) && <p className="issue issue-block" role="alert">{tKey(error ?? s.error!, { chain, ...(error ? {} : s.errorVars) })}</p>}
+      {s.error && !s.review && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>}
       {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
       {!s.historySaved && <p role="alert">{t('move.notSaved')}</p>}
       <SwapRecoverySaveStatus c={c} />
@@ -249,7 +252,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
   const noDeadline = r.timeoutSeconds === 0;
   return <div className="sheet-backdrop"><div className="sheet" role="dialog" aria-modal="true" aria-labelledby="move-review-title" ref={box}>
     <div className="sheet-head"><h2 id="move-review-title" ref={heading} tabIndex={-1}>{t(sale ? 'move.sell.reviewTitle' : r.evm?.approval ? 'move.approvalTitle' : 'move.reviewTitle')}</h2><button className="btn btn-ghost" onClick={close}>{t('wallet.close')}</button></div>
-    <p>{t(incoming ? 'move.in' : 'move.out')}</p>
+    <p>{t(incoming ? 'move.in' : 'move.out', { chain, network: svc.net.label })}</p>
     <dl className="kv">
       {sale ? <>
         <div><dt>{t('move.sell.youSell')}</dt><dd>{toDecimalString(sale.amountIn, svc.net.assets.PDEX.decimals)} {symbolOf(svc.net, 'PDEX')}</dd></div>
@@ -269,7 +272,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>
         : <div><dt>{t('move.recipientKind')}</dt><dd>{t('move.recipientConnected')}</dd></div>}
       <div><dt>{t('move.blockListLabel')}</dt><dd>{t(r.blockList === 'clear' ? 'move.blockList.clear' : 'move.blockList.notChecked')}</dd></div>
-      <div><dt>{t('move.expiryLabel')}</dt><dd>{noDeadline ? t('move.expiryNone') : t('move.expiryValue', { hours: String(r.timeoutSeconds / 3600) })}</dd></div>
+      <div><dt>{t('move.expiryLabel')}</dt><dd>{noDeadline ? t('move.expiryNone') : windowText(r.timeoutSeconds)}</dd></div>
     </dl>
     {r.typed !== r.amount && <p className="note">{t('move.roundedFrom', { typed: fmt(r.typed) })}</p>}
     {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
@@ -282,7 +285,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('move.detailsHost')}</dt><dd><AddressLine address={svc.net.bridge!.host} explorer={explorer} /></dd></div>
       <div><dt>{t('move.sourceWallet')}</dt><dd><AddressLine address={r.sender} explorer={explorer} /></dd></div>
     </dl><code className="move-address">{r.callHex}</code></details>
-    {s.error && <p role="alert">{tKey(s.error, { chain, ...s.errorVars })}</p>}
+    {s.error && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { chain, network: svc.net.label, ...s.errorVars }, 'move.unavailable')}</p>}
     <button className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : sale ? 'move.sell.confirm' : r.evm?.approval ? 'move.approve' : 'move.confirm')}</button>
   </div></div>;
 }

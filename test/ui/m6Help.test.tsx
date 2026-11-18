@@ -20,18 +20,20 @@ async function show(loaded: ReleaseInfo | null, net: Readonly<PolkadexNetworkCon
   await act(async () => { resolve(loaded); await Promise.resolve(); });
 }
 
+const helpVars = { window: t('help.windowNone'), walletMin: '1 PDEX', protectionMax: '5%', poolFee: '0.3%', chain: 'Sepolia', direction: 'Polkadex testnet to Sepolia' };
 test.each([
-  ['help.q.wallets', 'help.wallets'], ['help.q.times', 'help.times'], ['help.q.usdtBack', 'help.usdtBack'], ['help.q.usdtLeft', 'help.usdtLeft'],
+  ['help.q.wallets', 'help.wallets'], ['help.q.times', 'help.timesNoDeadline'], ['help.q.usdtBack', 'help.usdtBack'], ['help.q.usdtLeft', 'help.usdtLeft'],
 ] as Array<[CopyKey, CopyKey]>)('Help answers %s', (q, a) => {
-  render(<HelpPage />);
-  const summary = screen.getByText(t(q)); const item = summary.closest('details')!;
-  expect(within(item).getByText(t(a, { window: t('help.windowNone') }))).toBeTruthy();
+  render(<HelpPage net={TESTNET} />);
+  const summary = screen.getByText(t(q, helpVars)); const item = summary.closest('details')!;
+  expect(within(item).getByText(t(a, helpVars))).toBeTruthy();
 });
-test('the answers say what is not available on the testnet yet', () => {
+test('the answers say what the app does, and name no unavailable state on their own', () => {
   expect(t('help.wallets')).toMatch(/WalletConnect is not available yet/);
-  expect(t('help.usdtBack')).toMatch(/next network upgrade/); expect(t('help.usdtBack')).toMatch(/Status/);
-  expect(t('help.times', { window: t('help.window', { hours: '24' }) })).toMatch(/delivery window of 24 hours/);
-  expect(t('help.usdtLeft')).toMatch(/stays in your Polkadex wallet/);
+  expect(t('help.wallets')).toMatch(/On a computer/); expect(t('help.wallets')).toMatch(/On a phone: open this page in the browser inside Nova Wallet/);
+  expect(t('help.usdtBack', helpVars)).toContain('pick "Polkadex testnet to Sepolia"'); expect(t('help.usdtBack', helpVars)).not.toMatch(/not available|next network upgrade/);
+  expect(t('help.times', { window: t('help.window', { window: '24 hours' }) })).toMatch(/delivery window of 24 hours/);
+  expect(t('help.usdtLeft')).toMatch(/stays in your Polkadex wallet/); expect(t('help.usdtLeft')).not.toMatch(/not available/);
 });
 test('without a network the panel is not drawn, so the page still works inside tests and fallbacks', () => {
   render(<HelpPage />); expect(panel()).toBeNull();

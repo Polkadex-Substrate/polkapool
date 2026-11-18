@@ -124,7 +124,7 @@ test('a wallet on another network mid-flow: the switch button puts it back; Disc
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
   expect(screen.getByRole('button', { name: t('move.ethereumConnected') })).toBeTruthy();
   await act(async () => { mm.move('0x1'); await flush(); });
-  expect(screen.getByText(t('move.wrongNetwork'))).toBeTruthy();
+  expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) })); await act(async () => { await flush(); });
   expect(mm.request).toHaveBeenCalledWith({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] });
   expect(screen.queryByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) })).toBeNull();

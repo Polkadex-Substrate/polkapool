@@ -6,7 +6,8 @@
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { formatAmount } from '../../core/amounts/format.ts';
 import type { IssueVar, PreflightIssue, SwapAsset } from '../../core/swap/preflight.ts';
-import { tKey } from '../../copy/en.ts';
+import { t, tKey } from '../../copy/en.ts';
+import { LP_FEE_PER_MILLE } from '../../core/amm/formula.ts';
 import { bpsToPercentText } from '../../core/swap/protectionInput.ts';
 
 /** Fractional digits shown on screen (inputs and exports keep every digit). */
@@ -25,9 +26,18 @@ export function amountText(net: Readonly<PolkadexNetworkConfig>, v: bigint, a: S
   return withSymbol ? `${n} ${symbolOf(net, a)}` : n;
 }
 
-/** Issue variables to text: amounts formatted with their symbol, token keys to their names. */
+/** Limits named in copy, read from config: the wallet minimum, the protection maximum and the pool fee. */
+export function limitVars(net: Readonly<PolkadexNetworkConfig>): { walletMin: string; protectionMax: string; poolFee: string } {
+  return {
+    walletMin: amountText(net, net.assets.PDEX.minBalance, 'PDEX', 'up'),
+    protectionMax: t('swap.percent', { x: bpsToPercentText(net.limits.protectionMaxBps) }),
+    poolFee: t('swap.percent', { x: bpsToPercentText(Number(LP_FEE_PER_MILLE) * 10) }),
+  };
+}
+
+/** Issue variables to text: amounts formatted with their symbol, token keys to their names. Every caller also gets the config limits. */
 export function varsText(net: Readonly<PolkadexNetworkConfig>, vars: Readonly<Record<string, IssueVar>>): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = { ...limitVars(net) };
   for (const [k, v] of Object.entries(vars)) {
     if ('amount' in v) out[k] = amountText(net, v.amount, v.asset, v.round);
     else out[k] = v.text === 'PDEX' || v.text === 'USDT' ? symbolOf(net, v.text) : v.text;

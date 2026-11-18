@@ -94,7 +94,7 @@ test.each(['swap', 'pool'] as const)('%s settings ignore targetless events and c
   const handler = [...add.mock.calls].reverse().find(([name]) => name === 'pointerdown')![1] as EventListener;
   act(() => handler(new Event('pointerdown'))); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();
   if (kind === 'swap') {
-    await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle') })); expect(m.swap.getSnapshot().form.keepAlive).toBe(false);
+    await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: '1 PDEX' }) })); expect(m.swap.getSnapshot().form.keepAlive).toBe(false);
   }
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(document.activeElement).toBe(gear);
   await user.click(gear); fireEvent.pointerDown(gear); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();

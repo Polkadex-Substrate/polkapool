@@ -1,11 +1,14 @@
 import { t, type CopyKey } from '../../copy/en.ts';
 import { ChevronIcon } from '../../ui/icons.tsx';
-import { noDeliveryDeadline, type PolkadexNetworkConfig } from '../../config/networks.ts';
+import { noDeliveryDeadline, TESTNET, type PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
-import { DEFAULT_LIMITS } from '../../config/limits.ts';
-import { percentText } from '../swap/format.ts';
+import { useAppServices } from '../../ui/AppServices.tsx';
+import { moveDirection } from '../status/direction.ts';
+import { helpMoveOutKey } from '../../core/status/view.ts';
+import { limitVars } from '../swap/format.ts';
+import { windowText } from '../bridge/windowText.ts';
 
 /** Short answers, each a native details element (UX rule 5.4). */
 const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
@@ -33,26 +36,45 @@ function faqFor(net?: Readonly<PolkadexNetworkConfig>) {
 }
 
 /** Limits named in the answers, from config: the delivery window and the protection maximum. */
-function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; max: string } {
+function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; max: string; walletMin: string; protectionMax: string; poolFee: string; chain: string } {
   const seconds = net?.bridge?.timeoutSeconds;
+  const limits = limitVars(net ?? TESTNET);
   return {
-    window: seconds ? t('help.window', { hours: String(seconds / 3600) }) : t('help.windowNone'),
-    max: t('swap.percent', { x: percentText((net?.limits ?? DEFAULT_LIMITS).protectionMaxBps) }),
+    ...limits,
+    window: seconds ? t('help.window', { window: windowText(seconds) }) : t('help.windowNone'),
+    max: limits.protectionMax,
+    chain: net?.bridge?.chainName ?? '',
   };
 }
 
+/**
+ * The paragraphs of one answer. The move-out state sentence comes from the same `directionView`
+ * Status reads (UI-9), so Help and Status cannot disagree. Without a move configuration the
+ * sentences that need a chain name are not rendered.
+ */
+function paragraphs(q: CopyKey, a: CopyKey, net: Readonly<PolkadexNetworkConfig> | undefined, stateKey: CopyKey): CopyKey[] {
+  const bridge = !!net?.bridge;
+  if (q === 'help.q.wallets') return bridge ? [a, 'help.walletsMove'] : [a];
+  if (q === 'help.q.usdtLeft') return [a, stateKey];
+  if (q === 'help.q.usdtBack') return bridge ? [a, stateKey, ...(stateKey === 'help.moveOut.open' ? [] : ['help.usdtStays' as const])] : ['help.moveOut.none'];
+  return [a];
+}
+
 export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexNetworkConfig>; build?: BuildInfo; loadRelease?: ReleaseLoader }) {
-  const vars = answerVars(net);
+  const svc = useAppServices();
+  const stateKey = (net ? helpMoveOutKey(moveDirection(net, svc, 'moveOut')) : 'help.moveOut.none') as CopyKey;
+  const base = answerVars(net);
+  const vars = { ...base, direction: net?.bridge ? t('move.out', { network: net.label, chain: net.bridge.chainName }) : '' };
   return (
     <section className="card page-card" aria-labelledby="help-title">
       <h1 id="help-title" className="card-title">{t('nav.help')}</h1>
-      <p className="muted">{t('placeholder.help')}</p>
+      <p className="muted">{t('placeholder.help', vars)}</p>
       {net && build && <RealAppPanel net={net} build={build} loadRelease={loadRelease} />}
       <div className="faq">
         {faqFor(net).map(([q, a]) => (
           <details key={q} className="faq-item">
-            <summary>{t(q)}<ChevronIcon className="chev" /></summary>
-            <p>{t(a, vars)}</p>
+            <summary>{t(q, vars)}<ChevronIcon className="chev" /></summary>
+            {paragraphs(q, a, net, stateKey).map((key) => <p key={key}>{t(key, vars)}</p>)}
           </details>
         ))}
       </div>
