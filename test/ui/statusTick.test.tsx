@@ -51,7 +51,9 @@ test('the timer is cleared on unmount and the connection row is not a live regio
   h.view.unmount(); expect(vi.getTimerCount()).toBe(0);
 });
 test('the page reads time only from the injected clock', () => {
-  expect(readFileSync('src/features/status/StatusPage.tsx', 'utf8')).not.toContain('Date.now');
+  const src = readFileSync('src/features/status/StatusPage.tsx', 'utf8');
+  // Review S5 L4: no other spelling of the wall clock either.
+  for (const clock of ['Date.now', 'new Date(', 'performance.now']) expect(src).not.toContain(clock);
 });
 test('without injected timers the page falls back to the global ones and still ticks and clears', async () => {
   const h = await open(false); h.expire();
