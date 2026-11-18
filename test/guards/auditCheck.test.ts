@@ -202,7 +202,7 @@ describe('audit-check', () => {
 
   test('an advisory with no severity at all is treated as serious (F2)', () => {
     const full = report([['evil', OTHER, 'low']]);
-    delete (full.vulnerabilities.evil as { via: Array<Record<string, unknown>> }).via[0].severity;
+    delete (full.vulnerabilities.evil as { via: Array<Record<string, unknown>> }).via[0]!.severity;
     expect(run({ full, exceptions: [] }).code).toBe(1);
   });
 
