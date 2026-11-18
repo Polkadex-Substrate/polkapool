@@ -102,6 +102,8 @@ function publish(file: string, o: Run = {}) {
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   // wrangler starts with an environment built from nothing (review S3 H1), so the fake carries its folder in its text.
   put('npx', FAKE_NPX.replaceAll('$FAKE', fake)); put('curl', FAKE_CURL);
+  // sleep records how long the script waits and returns at once (review S3 M4 residual).
+  put('sleep', `#!/usr/bin/env bash\necho "sleep|$*|" >> "${fake}/calls"\n`);
   // The macOS Keychain (TOKEN_FROM_KEYCHAIN=1): prints the stored token for the one entry o.keychain names.
   put('security', `#!/usr/bin/env bash\necho "security|$*|" >> "$FAKE/calls"\n[ "$1 $2 $3 $4" = "find-generic-password -s ${o.keychain ?? 'none'} -w" ] && { echo '${T_STATUS}'; exit 0; }\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`);
   put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
@@ -362,6 +364,19 @@ describe('status-publish.sh: two publishers at once (review S3 M4)', () => {
     const r = publish(files.s8!, { kv: files.s6!, kvAtCall: { 4: files.s7! } });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written.*another publisher/);
+  });
+  test('the last KV read is never sooner than a minute after the write, even when the site serves the file at once (review S3 M4 residual)', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    const put = r.calls.findIndex((l) => l.startsWith('npx|') && l.includes('kv key put'));
+    const last = r.calls.map((l, i) => (l.startsWith('npx|') && l.includes('kv key get') ? i : -1)).filter((i) => i >= 0).at(-1)!;
+    const waits = r.calls.slice(put, last).filter((l) => l.startsWith('sleep|')).map((l) => Number(l.split('|')[1]));
+    expect(waits.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(55);
+    expect(r.calls.at(-1)).not.toMatch(/^sleep\|/);
+    // STATUS_PUBLISH_FINAL_AFTER sets that minimum; already past it, nothing more is waited.
+    const now = publish(files.s7!, { kv: files.s6!, env: { STATUS_PUBLISH_FINAL_AFTER: '0' } });
+    expect(now.code, now.out).toBe(0);
+    expect(now.calls.filter((l) => l.startsWith('sleep|'))).toEqual([]);
   });
   test('a normal run reads KV again after PUBLISH and once more at the end', () => {
     const r = publish(files.s7!, { kv: files.s6! });
