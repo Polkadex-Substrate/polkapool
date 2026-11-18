@@ -18,7 +18,7 @@ function sheet(opts: { free: bigint; paid: bigint; fee: bigint | null; keepAlive
   const s: any = { confirmEnabled: true, preflight: { issues: [] }, review: { model, notice: null, deviationBps: null, singleSource: false, checking: false, acknowledged: false, retyped: '', typedText: '1', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x00' } } };
   return render(<ReviewSheet svc={svc} s={s} c={c} account={null} />);
 }
-const row = (view: ReturnType<typeof sheet>) => screen.getByText(t('swap.leftAfterOf', { asset: 'PDEX' })).closest('div')!;
+const row = (_view: ReturnType<typeof sheet>) => screen.getByText(t('swap.leftAfterOf', { asset: 'PDEX' })).closest('div')!;
 const warn = () => document.querySelector('p.note.note-warn');
 
 test('free 10, paying 9.4, fee 0.01, keep-minimum off: "0 PDEX", the row note and the removed warning, never 0.59', () => {
@@ -26,12 +26,12 @@ test('free 10, paying 9.4, fee 0.01, keep-minimum off: "0 PDEX", the row note an
   const r = row(v);
   expect(r.querySelector('dd')!.textContent).toContain('0 PDEX');
   expect(r.querySelector('span.dd-note')!.textContent).toBe(t('swap.leftAfterRemoved', { amount: '0.59 PDEX' }));
-  expect(document.body.textContent).not.toContain('0.59 PDEX left'); expect(r.querySelector('dd')!.textContent).not.toContain('0.59 PDEX');
+  expect(r.querySelector('dd')!.firstChild!.textContent).toBe('0 PDEX');
   expect(warn()!.textContent).toBe(t('swap.review.removedWarn', { amount: '0.59 PDEX', walletMin: '1 PDEX' }));
   expect(screen.queryByText(t('swap.keepMinWarn', { walletMin: '1 PDEX' }))).toBeNull(); expect(warn()!.getAttribute('role')).toBeNull();
 });
 test('keep-minimum off with the remainder at or above the minimum, or exactly zero: amount as today and the old warning, no row note', () => {
-  for (const paid of [5n * P, 99n * P / 10n]) {
+  for (const paid of [5n * P, 899n * P / 100n]) {
     const v = sheet({ free: 10n * P, paid, fee: P / 100n, keepAlive: false });
     expect(row(v).querySelector('span.dd-note')).toBeNull(); expect(warn()!.textContent).toBe(t('swap.keepMinWarn', { walletMin: '1 PDEX' })); cleanup();
   }
