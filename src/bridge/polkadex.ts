@@ -200,9 +200,14 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
         let all: Awaited<ReturnType<typeof src.events>>;
         // Review S2 M3 (DECISIONS 209): a node that discarded the block's state throws here.
-        // Within the bounded wait below the error is retried by the next check; after it, unreadable.
+        // Within the bounded wait below the error is retried by the next check; after it, the
+        // events are read once more, since unreadable is final and one transient error must not
+        // make it (review S3 L4): two failed reads in a row are unreadable.
         try { all = await src.events(block); }
-        catch (e) { if (final > n + net.limits.mortalityBlocks) return { state: 'unreadable', block: n }; throw e; }
+        catch (e) {
+          if (final <= n + net.limits.mortalityBlocks) throw e;
+          try { all = await src.events(block); } catch { return { state: 'unreadable', block: n }; }
+        }
         const events = all.filter((e) => e.index === i).map((e) => e.record);
         const outcome = outcomeFromEvents(events, a.registry).outcome;
         if (outcome.ok === false) return { state: 'failed' };
