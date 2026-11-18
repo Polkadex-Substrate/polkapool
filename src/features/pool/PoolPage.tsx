@@ -235,7 +235,7 @@ function IssueAndCta({ svc, s, c, view, settingsOpen, focus }: {
   const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
   const onCta = (): void => {
     if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
-    else if (cta.action === 'focusAmount') focus();
+    else focus(); // The only other enabled, non-submit action (the button is disabled for 'none').
   };
   return (
     <>

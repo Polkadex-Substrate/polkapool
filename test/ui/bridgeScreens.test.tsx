@@ -102,6 +102,17 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
   await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
 }
+test('UI-22 Move: Enter does nothing while the primary is "Start swap" (it does not open a review)', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  const form = screen.getByRole('button', { name: t('move.startSwap') }).closest('form')!;
+  const before = m.services().move!.getSnapshot();
+  fireEvent.submit(form);
+  await act(async () => { await flush(); });
+  expect(screen.queryByRole('dialog')).toBeNull(); expect(m.services().move!.getSnapshot().review).toBe(before.review);
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
 test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap handles %s without a new signing request', async (mode) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');

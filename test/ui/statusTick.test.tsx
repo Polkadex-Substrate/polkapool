@@ -14,13 +14,15 @@ afterEach(() => { cleanup(); vi.useRealTimers(); m6Stops.splice(0).forEach((s) =
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
 const body = { v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1, expiresAt: 100, mode: 'normal', off: [], messageKey: null } as never;
 
-async function open() {
+async function open(own = true) {
   const m = await setupM6(TESTNET);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   let state: StatusState = { kind: 'verified', body };
   let nowMs = 50_000;
   const f = m.svc.factories as unknown as { now: () => number; setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (h: unknown) => void };
-  f.now = () => nowMs; f.setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms); f.clearTimeout = (h) => globalThis.clearTimeout(h as number);
+  f.now = () => nowMs;
+  if (own) { f.setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms); f.clearTimeout = (h) => globalThis.clearTimeout(h as number); }
+  else { delete (f as Partial<typeof f>).setTimeout; delete (f as Partial<typeof f>).clearTimeout; }
   m.svc.status = { getSnapshot: () => state, allows: () => state.kind === 'verified' && nowMs < 100_000, subscribe: () => () => {} } as never;
   const view = render(<MemoryRouter><StatusPage net={TESTNET} build={build} loadRelease={async () => null} /></MemoryRouter>);
   return { view, expire: () => { nowMs = 200_000; state = { kind: 'unverified', reason: 'expired' }; } };
@@ -50,4 +52,16 @@ test('the timer is cleared on unmount and the connection row is not a live regio
 });
 test('the page reads time only from the injected clock', () => {
   expect(readFileSync('src/features/status/StatusPage.tsx', 'utf8')).not.toContain('Date.now');
+});
+test('without injected timers the page falls back to the global ones and still ticks and clears', async () => {
+  const h = await open(false); h.expire();
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(swaps()).toBe(t('status.newOps.off'));
+  h.view.unmount(); expect(vi.getTimerCount()).toBe(0);
+});
+test('the tab becoming hidden re-reads nothing', async () => {
+  const h = await open(); h.expire();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  try { act(() => { document.dispatchEvent(new Event('visibilitychange')); }); expect(swaps()).toBe(t('status.newOps.on')); }
+  finally { delete (document as unknown as Record<string, unknown>).visibilityState; }
 });

@@ -44,7 +44,7 @@ export function useClipboard(value: string, holdMs: number = COPIED_HOLD_MS) {
       await navigator.clipboard.writeText(value);
       if (request === generation.current) {
         setState((s) => ({ phase: 'copied', request, attempt: s.attempt + 1 }));
-        const back = (): void => { timer.current = null; setState((s) => (s.phase === 'copied' ? { phase: 'idle', request: 0, attempt: s.attempt } : s)); };
+        const back = (): void => { timer.current = null; setState((s) => ({ phase: 'idle', request: 0, attempt: s.attempt })); };
         timer.current = factories?.setTimeout ? factories.setTimeout(back, holdMs) : globalThis.setTimeout(back, holdMs);
       }
     } catch {

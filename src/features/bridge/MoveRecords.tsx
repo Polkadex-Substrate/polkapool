@@ -38,7 +38,8 @@ export function MoveHistory({ svc, c, records, kept, onChecked, more }: {
   more?: { hidden: number; onMore(): void };
 }) {
   // Read once here, not by every row: a controller notification that changes no row re-renders none.
-  const unread = useSyncExternalStore(c ? c.subscribe : noSub, c ? () => c.getSnapshot().unchecked : noSnapshot, c ? () => c.getSnapshot().unchecked : noSnapshot);
+  const readUnchecked = c ? () => c.getSnapshot().unchecked : noSnapshot;
+  const unread = useSyncExternalStore(c ? c.subscribe : noSub, readUnchecked, readUnchecked);
   const list = useRef<HTMLUListElement>(null), focusRow = useRef(-1);
   // "Show more" puts focus on the first newly shown row (never on the button, which may be gone).
   useLayoutEffect(() => {

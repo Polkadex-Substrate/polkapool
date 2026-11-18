@@ -27,3 +27,13 @@ test('a controller notification that changes no row re-renders none, and a keyst
   expect(now.mock.calls.length).toBe(first + 1);
   f.c.stop();
 });
+
+test('a history row given no controller and no hint falls back to the saved facts, and a row without a record renders nothing', async () => {
+  const { MoveProgress } = await import('../../src/features/bridge/MoveRecords.tsx');
+  const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as unknown as AppServicesValue;
+  const view = render(<MemoryRouter><MoveProgress svc={svc} c={null} record={savedMove({ id: 'a', state: 'source', commitment: null })} inHistory /></MemoryRouter>);
+  expect(view.container.querySelector('.move-state')!.textContent).not.toBe('');
+  cleanup();
+  const empty = render(<MemoryRouter><MoveProgress svc={svc} c={null} /></MemoryRouter>);
+  expect(empty.container.querySelector('.move-progress')).toBeNull();
+});
