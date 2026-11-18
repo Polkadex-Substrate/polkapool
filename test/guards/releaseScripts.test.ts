@@ -108,14 +108,15 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(main.out).toMatch(/mainnet value genesisHash is null/);
     expect(main.out).toMatch(/FAIL build: the polkadex configuration is not releasable/);
   });
-  test('deploy needs an environment name, the token of that network and the account; no token is ever printed (the token rules: deployTokens.test.ts)', () => {
+  test('deploy needs an environment name and the account; no token is ever printed (the token rules: deployTokens.test.ts)', () => {
     expect(bash('deploy-cloudflare.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/deploy-cloudflare.sh testnet\|mainnet/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_TESTNET is not set/);
-    expect(bash('deploy-cloudflare.sh', ['mainnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_MAINNET is not set/);
-    expect(bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123' }).out).toMatch(/CLOUDFLARE_ACCOUNT_ID is not set/);
-    const placeholder = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
+    expect(bash('deploy-cloudflare.sh', ['mainnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
+    const placeholder = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
     expect(placeholder.out).toMatch(/has no STATUS KV namespace id/);
-    expect(placeholder.out).not.toMatch(/fake-token-value-123/);
+    const tok = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(tok.code).toBe(1);
+    expect(tok.out).not.toMatch(/fake-token-value-123/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
   });
   test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {

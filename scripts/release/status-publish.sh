@@ -4,20 +4,22 @@
 # for /status.json (audit REL-7, docs/RELEASE.md section 7). Run on YOUR Mac
 # by the person who holds the status publisher token. bash 3.2 safe.
 #
-#   CLOUDFLARE_STATUS_TOKEN_TESTNET="$T" bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
+#   CLOUDFLARE_ACCOUNT_ID=... bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
 #
 # It changes ONLY that one KV value. It never builds, tests, deploys, lists or
 # rolls back code, so a broken toolchain or a red test cannot block a halt,
 # and a code rollback never changes what it published.
 #
-# Environment (never written to disk by this script):
-#   CLOUDFLARE_STATUS_TOKEN_TESTNET  the testnet publisher token (testnet only);
-#   CLOUDFLARE_STATUS_TOKEN_MAINNET  the mainnet publisher token (mainnet only).
-#       Workers KV Storage Edit only (docs/RELEASE.md section 1). Kept in an
-#       unexported variable; every Cloudflare token is removed from the
-#       environment before anything runs, and only the wrangler process gets
-#       it, as CLOUDFLARE_API_TOKEN. CLOUDFLARE_API_TOKEN itself is refused,
-#       and so is a publisher token equal to a deploy token.
+# The status publisher token (Workers KV Storage Edit only, docs/RELEASE.md
+# section 1) is NEVER taken from the environment (review S3 M2): every
+# program of the same user can read the environment a process starts with.
+# The script refuses every token variable, asks for the token once the file
+# passed the app's rules (or, with TOKEN_FROM_KEYCHAIN=1, reads the macOS
+# Keychain entry polkapool-status-testnet or polkapool-status-mainnet), keeps
+# it in an unexported shell variable, and gives it only to the wrangler
+# processes, as CLOUDFLARE_API_TOKEN (scripts/release/lib/wrangler.sh).
+#
+# Environment:
 #   CLOUDFLARE_ACCOUNT_ID  required; not a secret
 #   FIRST_PUBLISH=1        only for an empty namespace (the first publish);
 #                          refused when KV already holds a file
@@ -33,8 +35,8 @@ cd "$(dirname "$0")/../.." || exit 1
 ENV_NAME="${1:-}"
 FILE="${2:-}"
 case "$ENV_NAME" in
-  testnet) NETWORK="polkadex-testnet"; HOST="swap-testnet.polkadex.ee"; TOKEN_VAR="CLOUDFLARE_STATUS_TOKEN_TESTNET"; DEPLOY_VAR="CLOUDFLARE_API_TOKEN_TESTNET"; OTHER_DEPLOY_VAR="CLOUDFLARE_API_TOKEN_MAINNET" ;;
-  mainnet) NETWORK="polkadex"; HOST="swap.polkadex.ee"; TOKEN_VAR="CLOUDFLARE_STATUS_TOKEN_MAINNET"; DEPLOY_VAR="CLOUDFLARE_API_TOKEN_MAINNET"; OTHER_DEPLOY_VAR="CLOUDFLARE_API_TOKEN_TESTNET" ;;
+  testnet) NETWORK="polkadex-testnet"; HOST="swap-testnet.polkadex.ee" ;;
+  mainnet) NETWORK="polkadex"; HOST="swap.polkadex.ee" ;;
   *) echo "usage: bash scripts/release/status-publish.sh testnet|mainnet <signed-status.json>"; exit 1 ;;
 esac
 die() { echo "FAIL status-publish: $1"; exit 1; }
@@ -42,17 +44,9 @@ die() { echo "FAIL status-publish: $1"; exit 1; }
 step() { echo; echo "== $1"; }
 
 step "1/5 environment"
-unset PUBLISH_TOKEN DEPLOY_TOKEN OTHER_DEPLOY_TOKEN
-eval "PUBLISH_TOKEN=\"\${$TOKEN_VAR:-}\""
-eval "DEPLOY_TOKEN=\"\${$DEPLOY_VAR:-}\""
-eval "OTHER_DEPLOY_TOKEN=\"\${$OTHER_DEPLOY_VAR:-}\""
-SHARED_SET=""; [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && SHARED_SET=1
-unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_TOKEN_TESTNET CLOUDFLARE_API_TOKEN_MAINNET CLOUDFLARE_STATUS_TOKEN_TESTNET CLOUDFLARE_STATUS_TOKEN_MAINNET CF_API_TOKEN CLOUDFLARE_API_KEY CF_API_KEY
-[ -z "$SHARED_SET" ] || die "CLOUDFLARE_API_TOKEN is set. That shared name is retired (audit REL-4): every program started from that shell can read it. Run unset CLOUDFLARE_API_TOKEN, then pass $TOKEN_VAR on the publish line only (docs/RELEASE.md section 7)."
-[ -n "$PUBLISH_TOKEN" ] || die "$TOKEN_VAR is not set. Pass the $ENV_NAME status publisher token (Workers KV Storage Edit only) on the publish line only (docs/RELEASE.md section 7); a deploy token is not used here."
-[ "$PUBLISH_TOKEN" != "$DEPLOY_TOKEN" ] || die "$TOKEN_VAR is the same token as $DEPLOY_VAR. The status publisher token must be its own token, KV only (docs/RELEASE.md section 1)."
-[ "$PUBLISH_TOKEN" != "$OTHER_DEPLOY_TOKEN" ] || die "$TOKEN_VAR is the same token as $OTHER_DEPLOY_VAR. The status publisher token must be its own token, KV only (docs/RELEASE.md section 1)."
-unset DEPLOY_TOKEN OTHER_DEPLOY_TOKEN
+# No token is read here: it is asked for at step 3, before the first KV
+# read. A token variable in the environment is refused by wrangler_refuse.
+unset PUBLISH_TOKEN
 [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set (Cloudflare dashboard, Workers and Pages, right-hand column)."
 # Files and variables wrangler would read that the release does not control
 # (review S3 H1); checked again before every wrangler call (wrangler_kv).
@@ -63,7 +57,7 @@ wrangler_refuse status-publish || check=$?
 [ -f "$FILE" ] || die "$FILE does not exist"
 KV_ID="$(awk -v e="\"$ENV_NAME\": {" 'index($0, e) { on = 1 } on && /"kv_namespaces"/ { s = $0; sub(/.*"id": "/, "", s); sub(/".*/, "", s); print s; exit }' wrangler.jsonc)"
 printf '%s' "$KV_ID" | grep -Eq '^[0-9a-f]{32}$' || die "wrangler.jsonc env.$ENV_NAME has no STATUS KV namespace id (32 hex characters; found '${KV_ID:-nothing}'). Create the namespace and write its id there first (docs/RELEASE.md section 1b)."
-echo "token: $TOKEN_VAR set (not shown; only wrangler gets it); account: $CLOUDFLARE_ACCOUNT_ID; target: $HOST ($NETWORK); STATUS KV namespace: $KV_ID"
+echo "token: asked for before the first KV read (never from the environment; only wrangler gets it); account: $CLOUDFLARE_ACCOUNT_ID; target: $HOST ($NETWORK); STATUS KV namespace: $KV_ID"
 WORK=.deploy/publish
 mkdir -p "$WORK" .deploy/history
 CURRENT="$WORK/$ENV_NAME-kv-current.json"
@@ -94,6 +88,8 @@ step "2/5 the file, with the app's rules"
 check=0
 node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
+
+wrangler_read_token PUBLISH_TOKEN "$ENV_NAME status publisher token" "polkapool-status-$ENV_NAME" status-publish "nothing was published" || exit 1
 
 step "3/5 sequence floor: KV and the site"
 check=0

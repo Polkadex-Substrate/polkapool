@@ -18,7 +18,7 @@ const section = (start: string, end: string) => {
 describe('docs/RELEASE.md: tokens (audit REL-4)', () => {
   test('section 1 makes three kinds of token per network with the minimum permissions, each Worker by name', () => {
     const s = section('## 1. Cloudflare API tokens', '## 1b.');
-    for (const needle of ['CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET',
+    for (const needle of ['polkapool-deploy-testnet', 'polkapool-deploy-mainnet', 'polkapool-status-testnet', 'polkapool-status-mainnet', 'TOKEN_FROM_KEYCHAIN=1',
       'polkapool-testnet', 'polkapool-mainnet', 'Workers Scripts, Edit', 'Workers Routes, Edit', 'Workers KV Storage, Edit']) expect(s, needle).toContain(needle);
   });
   test('the token is never exported into the shell: no export line, no direnv recipe that loads it', () => {
@@ -26,9 +26,11 @@ describe('docs/RELEASE.md: tokens (audit REL-4)', () => {
     expect(doc).not.toMatch(/read -rs CLOUDFLARE_API_TOKEN\b/);
     expect(doc).not.toMatch(/^export CLOUDFLARE_[A-Z_]*TOKEN/m);
   });
-  test('the deploy and publish lines pass the token on the command line of that one script', () => {
-    expect(doc).toContain('CLOUDFLARE_API_TOKEN_TESTNET="$T" bash scripts/release/deploy-cloudflare.sh testnet');
-    expect(doc).toContain('CLOUDFLARE_STATUS_TOKEN_TESTNET="$T" bash scripts/release/status-publish.sh testnet ~/polkapool-status.json');
+  test('the deploy and publish lines carry no token: the scripts ask for it (review S3 M2)', () => {
+    expect(doc).toContain('CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet');
+    expect(doc).toContain('CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/status-publish.sh testnet ~/polkapool-status.json');
+    expect(doc).not.toMatch(/CLOUDFLARE_(API|STATUS)_TOKEN_(TESTNET|MAINNET)=/);
+    expect(doc).not.toMatch(/TOKEN[A-Z_]*="\$T" bash scripts\/release/);
   });
 });
 

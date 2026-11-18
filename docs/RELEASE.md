@@ -39,9 +39,12 @@ never builds or deploys code. A deploy or a rollback of the code never
 changes the switch, and flipping the switch never deploys code (audit
 REL-7).
 
-Tokens are typed into the terminal for one command and given by the scripts
-to the `wrangler` process only; the build, the tests and the guards never see
-them (audit REL-4). They are never written to a file.
+The deploy and publish scripts ask for the token themselves (or read it from
+the macOS Keychain) and give it to the `wrangler` process only. A token in the
+environment is refused: every program a script starts can read the
+environment it was started with, even after an `unset` (review S3 M2). The
+build, the tests and the guards run while no token exists anywhere (audit
+REL-4). Tokens are never written to a file.
 
 ---
 
@@ -52,23 +55,24 @@ apart (a password manager entry each); never put one in a file, a chat or a
 ticket. In the Cloudflare dashboard: My Profile, API Tokens, Create Token,
 Create Custom Token, once for each row:
 
-| Token name | Variable the scripts read | Permissions, nothing else |
+| Token name (and its Keychain entry) | Asked for by | Permissions, nothing else |
 | --- | --- | --- |
-| `polkapool-deploy-testnet` | `CLOUDFLARE_API_TOKEN_TESTNET` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
-| `polkapool-deploy-mainnet` | `CLOUDFLARE_API_TOKEN_MAINNET` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
-| `polkapool-status-testnet` | `CLOUDFLARE_STATUS_TOKEN_TESTNET` | Account, Workers KV Storage, Edit |
-| `polkapool-status-mainnet` | `CLOUDFLARE_STATUS_TOKEN_MAINNET` | Account, Workers KV Storage, Edit |
+| `polkapool-deploy-testnet` | `deploy-cloudflare.sh testnet` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
+| `polkapool-deploy-mainnet` | `deploy-cloudflare.sh mainnet` | Account, Workers Scripts, Edit; Zone, Workers Routes, Edit |
+| `polkapool-status-testnet` | `status-publish.sh testnet` | Account, Workers KV Storage, Edit |
+| `polkapool-status-mainnet` | `status-publish.sh mainnet` | Account, Workers KV Storage, Edit |
 
 For every token:
 
 - Account Resources: Include, the Polkadex account only.
 - Zone Resources (deploy tokens): Include, Specific zone, `polkadex.ee` only.
-- Deploy tokens: limit each to its own Worker, `polkapool-testnet` or
-  `polkapool-mainnet`. If the token page lets you pick specific Workers
-  (scripts), pick only that one. If it offers the account only, the token can
-  change every Worker in the account: then the networks are kept apart only
-  by keeping the two tokens apart, and a separate Cloudflare account for
-  mainnet is the stronger choice (write down which you did).
+- Deploy tokens: as far as we know, Workers Scripts Edit is account wide, so
+  either deploy token can deploy either Worker with plain wrangler, and the
+  scripts cannot tell the two apart (they only see the token you paste). If
+  the token page lets you pick specific Workers (scripts), pick only
+  `polkapool-testnet` or `polkapool-mainnet`. Otherwise the networks are kept
+  apart only by keeping the two tokens apart, and a separate Cloudflare
+  account for mainnet is the real separation (write down which you did).
 - Status tokens: KV permissions cover every namespace in the account; there
   is no per-namespace choice. A status token cannot deploy code and cannot
   sign: the app accepts only files signed by two of the three key holders, so
@@ -79,11 +83,13 @@ For every token:
 - Client IP Address Filtering: your current IP, if it is stable.
 - TTL: an end date (for example 90 days); make a new token when it ends.
 
-The scripts refuse a deploy token used for both networks, a status token
-equal to a deploy token, and the old shared name `CLOUDFLARE_API_TOKEN`
-(every program started from a shell that has it can read it; run
-`unset CLOUDFLARE_API_TOKEN` and remove it from `.envrc` or your shell
-profile if an older version of this sheet put it there).
+The scripts ask for the token by name (for example "Paste the testnet deploy
+token (polkapool-deploy-testnet; input hidden)"): paste exactly that one.
+They refuse any token variable in the environment (`CLOUDFLARE_API_TOKEN`,
+`CLOUDFLARE_API_TOKEN_TESTNET`, `CLOUDFLARE_STATUS_TOKEN_TESTNET` and the
+like, from an older version of this sheet) and every other `CLOUDFLARE_*`,
+`CF_*` or `WRANGLER_*` variable except `CLOUDFLARE_ACCOUNT_ID`: run `unset`
+on each one named and remove it from `.envrc` or your shell profile.
 
 The first deploy attaches the hostname to the Worker as a Custom Domain and
 Cloudflare creates the DNS record and certificate itself. If wrangler stops
@@ -107,10 +113,12 @@ entry per token, named like the token):
 security add-generic-password -a "$USER" -s polkapool-deploy-testnet -w
 ```
 
-Then a command reads it for that one command only, for example:
+Then put `TOKEN_FROM_KEYCHAIN=1` in front of the deploy or publish line: the
+script reads the entry named like the token at the moment it needs it,
+instead of asking, for example:
 
 ```
-CLOUDFLARE_API_TOKEN_TESTNET="$(security find-generic-password -s polkapool-deploy-testnet -w)" bash scripts/release/deploy-cloudflare.sh testnet
+TOKEN_FROM_KEYCHAIN=1 CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
 Do not load tokens with direnv or export them in a shell profile: every
@@ -127,15 +135,21 @@ a namespace. Name it `polkapool-status-testnet`. Create a second one named
 a secret).
 
 Or with wrangler on your Mac, with a status token (it asks for the token and
-does not echo it):
+does not echo it). It runs in a new empty folder, so wrangler reads no `.env`
+or config file from the repository, and `--update-config=false` stops it from
+offering to edit a config (review S3 L1):
 
 ```
-cd ~/Projects/Polkadex/polkapool
+cd "$(mktemp -d)"
 printf 'Status token: '; read -rs T; echo
-CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here npx --no-install wrangler kv namespace create polkapool-status-testnet
-CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here npx --no-install wrangler kv namespace create polkapool-status-mainnet
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here ~/Projects/Polkadex/polkapool/node_modules/.bin/wrangler kv namespace create polkapool-status-testnet --update-config=false
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here ~/Projects/Polkadex/polkapool/node_modules/.bin/wrangler kv namespace create polkapool-status-mainnet --update-config=false
 unset T
+cd ~/Projects/Polkadex/polkapool
 ```
+
+If wrangler still asks "Would you like Wrangler to add it on your behalf?",
+answer no.
 
 Write the two IDs into `wrangler.jsonc` in place of
 `FILL_TESTNET_STATUS_KV_ID` (under `env.testnet.kv_namespaces`) and
@@ -153,10 +167,11 @@ Then, in this order (testnet shown; mainnet is the same with `mainnet`):
 
 ```
 cd ~/Projects/Polkadex/polkapool
-printf 'Status token: '; read -rs T; echo
-FIRST_PUBLISH=1 CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here CLOUDFLARE_STATUS_TOKEN_TESTNET="$T" bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
-unset T
+FIRST_PUBLISH=1 CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
 ```
+
+   It asks for the testnet status publisher token once the file has passed
+   the app's rules (paste it; it is not shown).
 
    It ends with a `WARN` line saying the site does not serve the file yet:
    the code live now is from before KV and serves the file it was uploaded
@@ -166,9 +181,7 @@ unset T
    the Worker answers `/status.json` from KV:
 
 ```
-printf 'Testnet deploy token: '; read -rs T; echo
-CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here CLOUDFLARE_API_TOKEN_TESTNET="$T" bash scripts/release/deploy-cloudflare.sh testnet
-unset T
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
 3. Run `bash scripts/release/verify-live.sh testnet` (section 6). It must say
@@ -307,33 +320,40 @@ with `OK`.
 
 ## 5. Deploy
 
-On your Mac. The deploy token of the network is typed once and passed on the
-deploy line only; it is not exported into the window, so nothing else you
-run there can read it:
+On your Mac. The deploy line carries no token: after you type `DEPLOY` the
+script asks for the deploy token of that network (paste it; it is not shown),
+or reads it from the Keychain with `TOKEN_FROM_KEYCHAIN=1` (section 1):
 
 ```
 cd ~/Projects/Polkadex/polkapool
 git status
 npm ci --ignore-scripts
-printf 'Testnet deploy token: '; read -rs T; echo
-CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here CLOUDFLARE_API_TOKEN_TESTNET="$T" bash scripts/release/deploy-cloudflare.sh testnet
-unset T
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 ```
 
-(The shorter form `CLOUDFLARE_API_TOKEN_TESTNET="$T" bash scripts/release/deploy-cloudflare.sh testnet`
-works when `CLOUDFLARE_ACCOUNT_ID` is already set in the window; the account
-id is not a secret.)
+(`bash scripts/release/deploy-cloudflare.sh testnet` alone works when
+`CLOUDFLARE_ACCOUNT_ID` is already set in the window; the account id is not a
+secret.)
 
 The deploy does not touch the status file: it stays as last published in KV
 (section 7). The site can go up before the key ceremony; with nothing in KV
 the app keeps new swaps off and says so.
 
-The script keeps the token in an unexported variable and removes every
-Cloudflare token from its environment before it runs anything; only the
-`wrangler deploy` process gets it. It refuses: the old shared name
-`CLOUDFLARE_API_TOKEN`; only the other network's token; one token for both
-networks; the status token as a deploy token; a `wrangler.jsonc` without the
-namespace id for this network (section 1b); `STATUS_FILE` (the old way).
+The token exists only after `DEPLOY`, in an unexported shell variable, and
+only the `wrangler deploy` process gets it. wrangler starts with
+`--config` naming the committed `wrangler.jsonc` and an environment built from
+nothing (PATH, HOME, the token, the account id, the Cloudflare API address
+and metrics off). The script refuses, by name, at the start and again just
+before wrangler starts: any token variable in the environment; any other
+`CLOUDFLARE_*`, `CF_*` or `WRANGLER_*` variable except `CLOUDFLARE_ACCOUNT_ID`;
+any `.env` or `.env.*` file except `.env.example`, any `.dev.vars*`, a
+`wrangler.json` or `wrangler.toml`, a `.wrangler/deploy` folder (it redirects
+wrangler to another config) and an `.npmrc` that differs from the committed
+one. Git ignores most of these, so a clean tree does not show them, and a
+package in the build or the tests could write one; if one appears during the
+run, nothing is uploaded and you should find out what wrote it (review S3
+H1). It also refuses a `wrangler.jsonc` without the namespace id for this
+network (section 1b) and `STATUS_FILE` (the old way).
 
 Then it refuses unless: the tree is clean; no Vite env file is present
 (`.env`, `.env.local`, `.env.production`, `.env.production.local`; git ignores
@@ -511,17 +531,21 @@ The status file expires. Before it does (at least 24 h before; the publish
 script refuses less), repeat section 4 with `sequence` one higher and new
 times, then publish it to KV. This is a status-only step: no build, no tests,
 no deploy, no clean tree needed, and the code that is live does not change.
-On your Mac, with the status publisher token of that network:
+On your Mac. The line carries no token: once the file has passed the app's
+rules, the script asks for the status publisher token of that network (paste
+it; it is not shown), or reads it from the Keychain with
+`TOKEN_FROM_KEYCHAIN=1` (section 1):
 
 ```
 cd ~/Projects/Polkadex/polkapool
-printf 'Testnet status token: '; read -rs T; echo
-CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here CLOUDFLARE_STATUS_TOKEN_TESTNET="$T" bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
-unset T
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/status-publish.sh testnet ~/polkapool-status.json
 ```
 
-(The shorter form `CLOUDFLARE_STATUS_TOKEN_TESTNET="$T" bash scripts/release/status-publish.sh testnet ~/polkapool-status.json`
-works when `CLOUDFLARE_ACCOUNT_ID` is already set in the window.)
+(`bash scripts/release/status-publish.sh testnet ~/polkapool-status.json`
+alone works when `CLOUDFLARE_ACCOUNT_ID` is already set in the window.) Like
+the deploy, it refuses a token in the environment and every file or variable
+wrangler would read beyond its command line (section 5), before every
+wrangler call.
 
 The script checks the file with the app's own rules (signatures of the
 configured keys, network, at least 24 h left), reads the value in KV and
@@ -561,9 +585,7 @@ release:
 cd ~/Projects/Polkadex/polkapool
 git checkout v0.1.0
 npm ci --ignore-scripts
-printf 'Testnet deploy token: '; read -rs T; echo
-CLOUDFLARE_API_TOKEN_TESTNET="$T" bash scripts/release/deploy-cloudflare.sh testnet
-unset T
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 git checkout -
 ```
 
@@ -573,14 +595,17 @@ version id is written down in section 1b, and `.deploy/history/testnet.log`
 marks every deploy since with `status-in-kv`. A version made before the status moved to KV
 serves the `status.json` it was uploaded with, which can
 reopen what was halted for a visitor who never saw the newer file. Never roll
-back to one of those; deploy instead (above). The deploy token goes to the
-wrangler command only:
+back to one of those; deploy instead (above). The first line runs the
+scripts' own check for files and variables wrangler would read (section 5) and
+must end with `OK`; the deploy token goes to the wrangler commands only, with
+the committed config and the Cloudflare API address pinned:
 
 ```
 cd ~/Projects/Polkadex/polkapool
+bash -c '. scripts/release/lib/wrangler.sh && wrangler_refuse rollback && echo "OK   nothing for wrangler to read besides wrangler.jsonc"'
 printf 'Testnet deploy token: '; read -rs T; echo
-CLOUDFLARE_API_TOKEN="$T" npx --no-install wrangler versions list --env testnet
-CLOUDFLARE_API_TOKEN="$T" npx --no-install wrangler rollback paste-the-version-id-here --env testnet --message "rollback"
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_API_BASE_URL=https://api.cloudflare.com/client/v4 npx --no-install wrangler versions list --env testnet --config wrangler.jsonc
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_API_BASE_URL=https://api.cloudflare.com/client/v4 npx --no-install wrangler rollback paste-the-version-id-here --env testnet --message "rollback" --config wrangler.jsonc
 unset T
 ```
 
@@ -708,7 +733,7 @@ and the deploy refuse it while any mainnet config value is null (genesis
 hash, spec version, USDT asset, pool, status keys and more). Mainnet needs
 its own key ceremony (section 3 with `--network polkadex` and the
 `polkadex` slots), its own status file published with its own status token
-(section 7 with `mainnet` and `CLOUDFLARE_STATUS_TOKEN_MAINNET`), its own
+(section 7 with `mainnet` and the `polkapool-status-mainnet` token), its own
 deploy token, and the signed release tag of section 6a on the commit, made
 before the deploy. The deploy refuses a mainnet release without it
 (`scripts/release/check-tag.sh mainnet`):
@@ -716,11 +741,10 @@ before the deploy. The deploy refuses a mainnet release without it
 ```
 cd ~/Projects/Polkadex/polkapool
 bash scripts/release/tag-release.sh v1.0.0-mainnet
-git push origin v1.0.0-mainnet
+git push main v1.0.0-mainnet
+git fetch main
 bash scripts/release/check-tag.sh mainnet
-printf 'Mainnet deploy token: '; read -rs T; echo
-CLOUDFLARE_API_TOKEN_MAINNET="$T" bash scripts/release/deploy-cloudflare.sh mainnet
-unset T
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh mainnet
 bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-id>
 ```
 

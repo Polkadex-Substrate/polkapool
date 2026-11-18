@@ -2535,3 +2535,28 @@ the same date. Each entry says what differs, why, and what follows from it.
     the build, the tests or the guards can write either, after the first
     check. Refusing is chosen over ignoring (for example `--env-file
     /dev/null`) so the person learns that something wrote the file.
+
+224. **A Cloudflare token is never taken from the environment; the scripts
+    ask for it.**
+    Decision: deploy-cloudflare.sh and status-publish.sh refuse every token
+    variable (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_TOKEN_*`,
+    `CLOUDFLARE_STATUS_TOKEN_*`, `CLOUDFLARE_API_KEY`, `CF_API_TOKEN`,
+    `CF_API_KEY`) by name. The deploy asks for the token after DEPLOY; the
+    publisher asks once the file passed the app's rules, before the first
+    KV read. With `TOKEN_FROM_KEYCHAIN=1` they read the macOS Keychain entry
+    named like the token (`polkapool-deploy-testnet` and so on) instead.
+    The token lives in an unexported shell variable and reaches only
+    wrangler (DECISIONS 223). This replaces the token variables of
+    DECISIONS 213 and 214. The checks that two variables hold different
+    tokens (both networks, deploy and status) are gone: the script now sees
+    only the one token it asks for, so keeping the four apart rests on the
+    prompt naming the token and on Cloudflare's token scope.
+
+    Why: review S3 M2. `unset` clears bash's copy only; the block the
+    process started with stays readable by every program of the same user
+    (a grandchild read it from /proc/$PPID/environ; macOS ps eww shows the
+    same), so the build, the tests and the guards could fetch the token.
+    Asking after DEPLOY means no token exists anywhere while they run.
+    Re-executing the script with the variable removed was not chosen: the
+    token would still sit in the first process's start block until the
+    exec, and the env line needed to pass it on would show it in ps.

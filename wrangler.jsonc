@@ -7,10 +7,10 @@
 // (scripts/release/status-publish.sh) never deploys code.
 // Deploy ONLY through scripts/release/deploy-cloudflare.sh (docs/RELEASE.md):
 // it builds, checks, assembles .deploy/site (dist only; it refuses a
-// status.json there) and then runs `wrangler deploy --env <testnet|mainnet>`
-// with the token of that network (CLOUDFLARE_API_TOKEN_TESTNET or
-// CLOUDFLARE_API_TOKEN_MAINNET), passed to the wrangler process only and
-// never written to disk. There is no top-level deploy target on purpose:
+// status.json there) and then runs `wrangler deploy --env <testnet|mainnet>
+// --config <this file>` with the deploy token of that network, which it asks
+// for after DEPLOY and passes to the wrangler process only, never through the
+// environment or a file (scripts/release/lib/wrangler.sh). There is no top-level deploy target on purpose:
 // `wrangler deploy` without --env has no route and the script refuses it.
 // The KV namespace ids are not secrets. Each is created once (docs/RELEASE.md
 // section 1b) and written here; the deploy and the publish script refuse an

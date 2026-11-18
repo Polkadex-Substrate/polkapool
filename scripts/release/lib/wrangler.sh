@@ -44,6 +44,9 @@ wrangler_refuse() {
   for v in $(compgen -e); do
     case "$v" in
       CLOUDFLARE_ACCOUNT_ID) ;;
+      CLOUDFLARE_API_TOKEN|CLOUDFLARE_API_TOKEN_*|CLOUDFLARE_STATUS_TOKEN_*|CLOUDFLARE_API_KEY|CF_API_TOKEN|CF_API_KEY)
+        echo "FAIL $label: $v is set in the environment. A token is never taken from the environment (review S3 M2): every program this script starts could read it there, even after an unset. Run unset $v (and remove it from .envrc or your shell profile); the script asks for the token itself (docs/RELEASE.md sections 5 and 7)."
+        found=1 ;;
       CLOUDFLARE_*|CF_*|WRANGLER_*)
         echo "FAIL $label: $v is set in the environment. wrangler would read it, and only this script decides what wrangler gets (the account id, the token and the API address). Run unset $v (and remove it from .envrc or your shell profile) and run again."
         found=1 ;;
@@ -67,4 +70,26 @@ wrangler_run() {
     export PATH="$_wr_path" HOME="$_wr_home" CLOUDFLARE_ACCOUNT_ID="$_wr_account" CLOUDFLARE_API_TOKEN="$_wr_token" CLOUDFLARE_API_BASE_URL="$WRANGLER_API_BASE_URL" WRANGLER_SEND_METRICS=false
     exec npx --no-install wrangler "$@" --config "$_wr_config"
   )
+}
+
+# wrangler_read_token VAR WHAT KEYCHAIN_ENTRY LABEL CONSEQUENCE: puts the
+# token into the unexported shell variable VAR (review S3 M2). It is asked for
+# on the terminal (not echoed), or with TOKEN_FROM_KEYCHAIN=1 read from the
+# macOS Keychain entry KEYCHAIN_ENTRY (docs/RELEASE.md section 1). The token
+# never enters an environment: not the one this script was started with
+# (which every program it starts could read), and not that of any command
+# except wrangler (wrangler_run). On failure prints one FAIL line and returns 1.
+wrangler_read_token() {
+  local _rt=""
+  if [ "${TOKEN_FROM_KEYCHAIN:-}" = "1" ]; then
+    _rt="$(security find-generic-password -s "$3" -w 2>/dev/null)" || _rt=""
+    [ -n "$_rt" ] || { echo "FAIL $4: no Keychain entry $3 (docs/RELEASE.md section 1); $5"; return 1; }
+  else
+    printf 'Paste the %s (%s; input hidden): ' "$2" "$3"
+    IFS= read -rs _rt || _rt=""
+    echo
+    [ -n "$_rt" ] || { echo "FAIL $4: no token was given; $5"; return 1; }
+  fi
+  eval "$1=\$_rt"
+  return 0
 }
