@@ -2,7 +2,7 @@
 // vite.config.ts in a child process (it reads NETWORK at import) through
 // vite's own config resolution, the same step `vite build` starts with.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,4 +78,15 @@ describe('the header CSP follows the RPC override (REL-10)', () => {
     expect(metaCsp(index)).not.toContain(OVERRIDE);
     expect(headerCsp(headers)).toBe(`${metaCsp(index)}; frame-ancestors 'none'`);
   }, 240_000);
+
+  test('postbuild on its own refuses a mainnet build with the override, with one clear line', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'polkapool-rel10b-'));
+    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    const p = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(root, 'scripts/release/postbuild.mjs')], {
+      cwd: root, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NETWORK: 'polkadex', VITE_POLKADEX_RPC_URL: OVERRIDE, DIST_DIR: dir },
+    });
+    rmSync(dir, { recursive: true, force: true });
+    expect(p.status).toBe(1);
+    expect(p.stderr).toMatch(/postbuild: .*testnet builds only/);
+  });
 });
