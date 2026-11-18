@@ -20,7 +20,6 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 const ENABLED = process.env.SPRINT4_SCREENS === '1' && !process.env.CI;
 const DIR = process.env.SCREENS_DIR ?? '';
 test.skip(!ENABLED, 'Sprint 4 screens are saved only on request: SPRINT4_SCREENS=1 SCREENS_DIR=<dir>, never in CI');
-test.describe.configure({ mode: 'serial' });
 // A runtime with the move declarations, so Across networks opens (synthetic, as in the picker spec).
 const withMoves = recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url))));
 
@@ -106,12 +105,12 @@ test.describe('across networks', () => {
   test('6 across: error after an earlier error shows one alert, the later message', async ({ page, wallet }) => {
     await open(page, '/', COPY['nav.swap']); await connected(page);
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-    await page.getByLabel(COPY['move.direction']).selectOption('out');
-    await page.getByLabel(/^Amount/).fill('1');
+    await page.getByRole('combobox', { name: COPY['move.direction'], exact: true }).selectOption('out');
+    await page.getByRole('textbox', { name: /^Amount/ }).fill('1');
     await page.getByRole('button', { name: COPY['move.review'] }).click();
     await expect(page.getByRole('alert').filter({ hasText: COPY['move.connectPolkadex'] })).toBeVisible();
     await connectWallet(page, wallet);
-    await page.getByLabel(t('move.recipient', { chain: NET.bridge!.chainName })).fill('not an address');
+    await page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true }).fill('not an address');
     await page.getByRole('button', { name: COPY['move.review'] }).click();
     await expect(page.locator('main [role="alert"].issue-block')).toHaveCount(1);
     await expect(page.locator('main [role="alert"].issue-block')).not.toHaveText(COPY['move.connectPolkadex']);
@@ -121,10 +120,10 @@ test.describe('across networks', () => {
   test('9 across: the form, both directions in the select', async ({ page }) => {
     await open(page, '/', COPY['nav.swap']); await connected(page);
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
-    const select = page.getByLabel(COPY['move.direction']);
+    const select = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
     await expect(select.locator('option')).toHaveText([t('move.in', { chain: NET.bridge!.chainName, network: NET.label }), t('move.out', { chain: NET.bridge!.chainName, network: NET.label })]);
     await select.selectOption('out');
-    await expect(page.getByText(t('move.recipient', { chain: NET.bridge!.chainName }))).toBeVisible();
+    await expect(page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true })).toBeVisible();
     await shoot(page, 9, 'across', 'form-both-directions');
   });
 
@@ -251,10 +250,10 @@ test('26 to 28 swap and pool settings: invalid protection, fee row, keep-minimum
   await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('10');
   await page.getByRole('button', { name: COPY['swap.settings'] }).click();
   await page.getByRole('radio', { name: COPY['swap.protection.custom'] }).check();
-  await page.getByLabel(COPY['swap.protection.customLabel']).fill('9');
+  await page.getByRole('textbox', { name: COPY['swap.protection.customLabel'], exact: true }).fill('9');
   await expect(page.getByText(t('protection.invalid', { protectionMax: '5%' })).first()).toBeVisible();
   await shoot(page, 26, 'swap', 'protection-invalid');
-  await page.getByLabel(COPY['swap.protection.customLabel']).fill('1');
+  await page.getByRole('textbox', { name: COPY['swap.protection.customLabel'], exact: true }).fill('1');
   const toggle = page.getByRole('checkbox', { name: /Allow my wallet to go below/ });
   await shoot(page, 28, 'swap', 'keep-minimum-off');
   await toggle.check();

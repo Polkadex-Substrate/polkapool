@@ -55,7 +55,11 @@ for (const recovery of ['late metadata', 'reload'] as const) {
     await expect(page.getByRole('heading', { name: COPY['nav.activity'], level: 1 })).toBeVisible();
     holding = false;
     if (recovery === 'late metadata') release();
-    else await notice.getByRole('button', { name: COPY['move.reloadPage'] }).click();
+    else {
+      // UI-5: the Reload button is a sibling of the alert, in the same strip.
+      await expect(notice.getByRole('button')).toHaveCount(0);
+      await page.locator('.strip').filter({ has: notice }).getByRole('button', { name: COPY['move.reloadPage'] }).click();
+    }
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole('heading', { name: COPY['nav.activity'], level: 1 })).toBeVisible();
