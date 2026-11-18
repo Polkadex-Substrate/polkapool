@@ -173,6 +173,7 @@ fi
 check=0
 kv_get "$READBACK" "$WORK/kv-get.log" || check=$?
 [ "$check" -eq 0 ] && cmp -s "$READBACK" "$FILE" || die "the KV value read back is not the file just written: another publisher may have written at the same moment, or the write did not land. Stop, ask the other holders, check the namespace in the dashboard, and only then run again"
+WRITTEN_AT="$(date +%s)"
 echo "OK   status-publish: KV now holds this file (sequence $NEW_SEQ)"
 cp "$FILE" ".deploy/history/$ENV_NAME-status.json"
 printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NEW_SEQ" "$($SHA "$FILE" | cut -d' ' -f1)" >> ".deploy/history/$ENV_NAME-status.log"
@@ -188,8 +189,18 @@ while :; do
   [ "$tries" -ge 7 ] && break
   sleep "${STATUS_PUBLISH_RETRY_SLEEP:-10}"
 done
-# A last KV read, a minute after the write: a publisher that wrote after this
-# run's read back (two at once) is caught here, so both cannot end with OK.
+# A last KV read, no sooner than a minute after the write (the site loop above
+# ends at once when the site already serves the file): a publisher that wrote
+# after this run's read back (two at once) is caught here if its write landed
+# within that minute. KV has no compare-and-set, so this narrows the race; it
+# does not close it. One person publishes at a time (docs/RELEASE.md section 7).
+FINAL_AFTER="${STATUS_PUBLISH_FINAL_AFTER:-60}"
+case "$FINAL_AFTER" in ''|*[!0-9]*) die "STATUS_PUBLISH_FINAL_AFTER must be a whole number of seconds" ;; esac
+WAIT=$((FINAL_AFTER - ($(date +%s) - WRITTEN_AT)))
+if [ "$WAIT" -gt 0 ]; then
+  echo "waiting ${WAIT}s so the last KV read is $FINAL_AFTER s after the write"
+  sleep "$WAIT"
+fi
 FINAL="$WORK/$ENV_NAME-kv-final.json"
 check=0
 kv_get "$FINAL" "$WORK/kv-get.log" || check=$?

@@ -556,7 +556,8 @@ a summary and waits for `PUBLISH`. Then it reads KV again (if the value
 changed since the first read, it stops and writes nothing), writes only that
 KV value with `wrangler kv key put`, reads it back, checks the site for about
 a minute (KV is cached at the edge for up to about 60 s), and reads KV once
-more. If the site still does not serve the file, the run ends with a `FAIL`
+more, no sooner than a minute after the write (it waits if the site answered
+sooner). If the site still does not serve the file, the run ends with a `FAIL`
 (only the first publish to an empty namespace, section 1b, ends with a
 `WARN`): run `bash scripts/release/verify-live.sh testnet` a minute later and
 do not treat the switch as changed until it passes. The same file twice is
