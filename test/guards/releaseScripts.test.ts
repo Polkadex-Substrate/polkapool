@@ -235,12 +235,18 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
 describe('a Vite env file never changes release bytes silently (audit REL-3)', () => {
   // In a throwaway copy of the release scripts, never the real checkout. A fake
   // npm records whether a build was started; mainnet-nulls is stubbed to pass.
-  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}) {
+  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}, planted?: string) {
     const dir = mkdtempSync(join(TMP, 'envfiles-')), bin = join(dir, 'bin');
     for (const d of [bin, join(dir, 'scripts/release/lib'), join(dir, 'scripts/guards')]) mkdirSync(d, { recursive: true });
     writeFileSync(join(dir, 'scripts/release', script), readFileSync(join(REPO, 'scripts/release', script)));
     for (const f of readdirSync(join(REPO, 'scripts/release/lib'))) writeFileSync(join(dir, 'scripts/release/lib', f), readFileSync(join(REPO, 'scripts/release/lib', f)));
     writeFileSync(join(dir, 'scripts/guards/mainnet-nulls.sh'), 'exit 0\n');
+    // A consistent installed tree (empty), so the REL-9 check passes unless a test plants a difference.
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-a' } } }));
+    writeFileSync(join(dir, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/a': { version: planted ?? '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-a' } } }));
+    mkdirSync(join(dir, 'node_modules/a'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules/a/package.json'), JSON.stringify({ name: 'a', version: planted ?? '1.0.0' }));
     writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\necho "npm $*" >> "${join(dir, 'npm.calls')}"\nexit 1\n`); chmodSync(join(bin, 'npm'), 0o755);
     for (const f of files) writeFileSync(join(dir, f), 'VITE_POLKADEX_RPC_URL=wss://override.example\n');
     const clean = { ...process.env }; delete clean.VITE_POLKADEX_RPC_URL; delete clean.NETWORK;
@@ -270,5 +276,16 @@ describe('a Vite env file never changes release bytes silently (audit REL-3)', (
     const r = release('repro-check.sh', ['.env.local']);
     expect(r.code).toBe(1); expect(r.built).toBe(false);
     expect(r.out).toContain('FAIL repro-check: .env.local is present; Vite would read it into the build');
+  });
+
+  // Audit REL-9: a stale or hand-edited node_modules never reaches a release build.
+  test.each(['build.sh', 'repro-check.sh'] as const)('%s refuses a node_modules that differs from the lockfile, names the package, and builds nothing (REL-9)', (script) => {
+    const r = release(script, [], {}, '1.0.1');
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain('FAIL node-modules: node_modules/a is version 1.0.1 in node_modules but 1.0.0 in package-lock.json');
+    expect(r.out).toContain(`FAIL ${script === 'build.sh' ? 'build' : 'repro-check'}: node_modules does not match package-lock.json`);
+  });
+  test.each(['build.sh', 'repro-check.sh'] as const)('%s proceeds to the build when node_modules matches the lockfile (REL-9)', (script) => {
+    expect(release(script, []).built).toBe(true);
   });
 });
