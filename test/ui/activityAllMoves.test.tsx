@@ -3,7 +3,7 @@
 // wallet is connected or none, including moves sent to a pasted Polkadex
 // address, and says which Polkadex address each belongs to.
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -64,6 +64,6 @@ test('the filters and search reach the moves of every address', async () => {
   const count = () => screen.getByRole('status', { name: t('activity.results') }).textContent;
   expect(count()).toBe(t('activity.resultCount', { n: '3' }));
   fireEvent.change(screen.getByRole('searchbox', { name: t('activity.search') }), { target: { value: PASTED } });
-  expect(count()).toBe(t('activity.resultCount', { n: '1' }));
+  await waitFor(() => expect(count()).toBe(t('activity.resultCount', { n: '1' })));
   expect(screen.getByText(pastedIn.hash!)).toBeTruthy();
 });

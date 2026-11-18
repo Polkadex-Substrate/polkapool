@@ -55,14 +55,14 @@ test.each(['localRead', 'asideRead', 'localInvalid', 'moveInvalid'] as const)('%
   });
   else storage.setItem(kind === 'localInvalid' ? activityKey(TESTNET.id) : movesKey(TESTNET.id), '[{"future":"record"}]');
   const m = mountApp({ storage }); await open(m);
-  await screen.findByRole('region', { name: t('move.historyTitle') });
+  await screen.findByRole('status', { name: t('activity.importStatus') }); await settle(m);
   expect(empty()).toBeNull();
   if (kind === 'asideRead') expect(screen.getByRole('alert').textContent).toContain('Some saved activity could not be read. The list may be incomplete.');
 });
 
 test('a fully loaded empty account gets one accurate empty state covering all activity kinds', async () => {
   const m = mountApp(); await open(m);
-  await screen.findByRole('region', { name: t('move.historyTitle') });
+  await screen.findByRole('status', { name: t('activity.importStatus') }); await settle(m);
   expect(empty()).toBeTruthy();
   expect(screen.getByText('No swaps, pool changes or moves saved for this account in this browser.')).toBeTruthy();
 });

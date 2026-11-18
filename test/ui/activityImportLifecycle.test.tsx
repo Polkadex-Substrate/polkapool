@@ -166,7 +166,7 @@ test.each(['switch', 'disconnect'] as const)('wallet %s during a read preserves 
   const wallet = m.services().wallet!, win = m.services().factories.win as any;
   win.injectedWeb3['polkadot-js'].enable = async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE }, { address: BOB }] } });
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('region', { name: t('move.historyTitle') });
+  await screen.findByRole('status', { name: t('activity.importStatus') }); await settle(m);
   const read = deferredFile(); choose(read.file);
   act(() => { if (action === 'switch') wallet.select(BOB, 'polkadot-js'); else wallet.disconnect(); });
   await finish(read);
