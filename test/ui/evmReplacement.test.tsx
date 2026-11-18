@@ -144,6 +144,30 @@ describe('the Move screen', () => {
       expect(parseMovesKeeping(f.c.exportHistory(), f.net, true).records[0]).toMatchObject({ evmNonce: { nonce: 7, since: 150 } });
     } finally { f.c.stop(); }
   });
+  test('a nonce read that fails after sending changes nothing; the regular check asks again', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true);
+    vi.spyOn(f.evm, 'nonce').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ nonce: 7, since: 150 });
+    try {
+      await f.c.confirm(); await flush();
+      expect(f.c.getSnapshot()).toMatchObject({ error: null, record: { state: 'source', hash: TX } });
+      expect(f.c.getSnapshot().record!.evmNonce).toBeUndefined();
+      await f.c.poll();
+      expect(f.c.getSnapshot().record!.evmNonce).toEqual({ nonce: 7, since: 150 });
+    } finally { f.c.stop(); }
+  });
+  test('a nonce read after sending that ends during a check is kept when that check ends without one', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true);
+    const answers: Array<(v: { nonce: number; since: number } | null) => void> = [];
+    vi.spyOn(f.evm, 'nonce').mockImplementation(() => new Promise((done) => { answers.push(done); }));
+    try {
+      await f.c.confirm(); await flush();
+      const check = f.c.poll(); await flush();
+      expect(answers).toHaveLength(2);
+      answers[0]!({ nonce: 7, since: 150 }); await flush();
+      answers[1]!(null); await check;
+      expect(f.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX, evmNonce: { nonce: 7, since: 150 } });
+    } finally { f.c.stop(); }
+  });
   test('a reference the Ethereum node never knows opens the reference form after a bounded time, and closes it once known', async () => {
     const f = await sentIn();
     try {

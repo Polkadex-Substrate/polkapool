@@ -452,6 +452,9 @@ export class MoveController {
    */
   private sweep(ids: readonly string[]): void {
     this.queue = [...ids];
+    this.startReaders();
+  }
+  private startReaders(): void {
     const lifetime = this.pollLifetime;
     while (this.readers < MOVE_READERS && this.queue.length) { this.readers++; void this.reader(lifetime); }
   }
@@ -469,10 +472,9 @@ export class MoveController {
   }
   /** One more row for the reload pass, marked as not checked in this visit until it is read. */
   private enqueue(id: string): void {
-    if (this.stopped) return;
-    if (!this.s.unchecked.includes(id)) this.update({ unchecked: [...this.s.unchecked, id] });
+    this.update({ unchecked: [...this.s.unchecked.filter((v) => v !== id), id] });
     this.queue.push(id);
-    if (this.readers < MOVE_READERS) { this.readers++; void this.reader(this.pollLifetime); }
+    this.startReaders();
   }
   private readDone(id: string): void { this.s = { ...this.s, unchecked: this.s.unchecked.filter((v) => v !== id) }; }
   /**
