@@ -113,6 +113,19 @@ test('UI-22 Move: Enter does what "Continue to swap" does, the same function the
   expect(await screen.findByText(t('move.routeUnchecked'))).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
+// Review S5 L5 (design 5.2): the submit handler guards itself, so a second submit while the first
+// check runs does nothing even if the fieldset ever stops blocking Enter.
+test('UI-22 Move: a second submit while Continue to swap is checking starts nothing', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  const form = screen.getByRole('button', { name: t('move.startSwap') }).closest('form')!;
+  const check = vi.spyOn(m.services().move!, 'checkRoute').mockImplementation(() => new Promise(() => {}));
+  fireEvent.submit(form);
+  await screen.findByRole('button', { name: t('move.checking') });
+  fireEvent.submit(form); fireEvent.submit(form);
+  expect(check).toHaveBeenCalledTimes(1);
+});
 test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap handles %s without a new signing request', async (mode) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
