@@ -39,7 +39,7 @@ function cleanEnv(): NodeJS.ProcessEnv {
 // A stub that appends one line per call: its name, its args and every
 // environment variable whose value carries "SECRET" (the fake tokens).
 const recorder = (name: string, log: string, tail: string) => `#!/usr/bin/env bash
-{ printf '%s|%s|' "${name}" "$*"; env | grep SECRET | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "${log}"
+{ printf '%s|%s|' "${name}" "$*"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "${log}"
 ${tail}
 `;
 
@@ -152,7 +152,7 @@ describe('deploy: the status file is not part of a code deploy (audit REL-7)', (
   test('a KV namespace id that is not filled in (the committed placeholder) stops the deploy before anything runs', () => {
     const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST }, kvTest: 'FILL_TESTNET_STATUS_KV_ID' });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL deploy: wrangler\.jsonc env\.testnet has no STATUS KV namespace id \(32 hex characters\)/);
+    expect(r.out).toMatch(/FAIL deploy: wrangler\.jsonc env\.testnet has no STATUS KV namespace id \(32 hex characters; found 'FILL_TESTNET_STATUS_KV_ID'\)/);
     expect(r.calls).toEqual([]);
   });
   test('STATUS_FILE (the old way) is refused with the new command', () => {
