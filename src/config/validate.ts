@@ -16,7 +16,7 @@ export const KEYED_URL_PATTERNS: readonly RegExp[] = Object.freeze([
   /\/v[0-9]+\/[A-Za-z0-9_-]{16,}/,
   /[?&](api[-_]?key|apikey|key|token|access[-_]?token)=/i,
   /lb\.drpc\.(live|org)\//i,
-  /\/[A-Za-z0-9_-]{32,}(\/|$)/,
+  /\/[A-Za-z0-9_-]{32,}([/?#]|$)/,
 ]);
 
 export const DEAD_VENDORS: readonly RegExp[] = Object.freeze([/onfinality/i, /radiumblock/i]);

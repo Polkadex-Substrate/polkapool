@@ -46,7 +46,7 @@ FILES_TO_SCAN="$(
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   rel="${f#"$ROOT"/}"
-  # "line:text" for each line that has a uses or image key; comment lines excluded.
+  # "line:text" for each line that has a uses, image or container key; comment lines excluded.
   while IFS= read -r row; do
     n="${row%%:*}"
     text="${row#*:}"
@@ -62,6 +62,13 @@ while IFS= read -r f; do
         report "$rel" "$n" "$ref is not pinned by commit SHA"
       fi
     fi
+    # The string form `container: node:22` names an image with no image key (review S5 L3).
+    if printf '%s' "$text" | grep -Eq '(^[[:space:]]*|[{,][[:space:]]*)["'"'"']?container["'"'"']?[[:space:]]*:[[:space:]]*[^[:space:]{#]'; then
+      img="$(printf '%s' "$text" | sed -E "s/.*[\"']?container[\"']?[[:space:]]*:[[:space:]]*//; s/^[\"']//; s/[\"'[:space:],}#].*\$//")"
+      if ! printf '%s' "$img" | grep -Eq '@sha256:[0-9a-f]{64}$'; then
+        report "$rel" "$n" "container image $img is not pinned by digest (@sha256:)"
+      fi
+    fi
     if printf '%s' "$text" | grep -Eq '(^[[:space:]]*(-[[:space:]]+)?|[{,][[:space:]]*)["'"'"']?image["'"'"']?[[:space:]]*:'; then
       img="$(printf '%s' "$text" | sed -E "s/.*[\"']?image[\"']?[[:space:]]*:[[:space:]]*//; s/^[\"']//; s/[\"'[:space:],}#].*\$//")"
       if ! printf '%s' "$img" | grep -Eq '@sha256:[0-9a-f]{64}$'; then
@@ -69,7 +76,7 @@ while IFS= read -r f; do
       fi
     fi
   done <<ROWS
-$(grep -nE '(uses|image)' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+$(grep -nE '(uses|image|container)' "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
 ROWS
 done <<FILES
 $FILES_TO_SCAN
