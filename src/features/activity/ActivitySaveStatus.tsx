@@ -2,8 +2,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { t } from '../../copy/en.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import type { ActivityStore } from './store.ts';
+import { noSub } from '../../ui/noSub.ts';
 
-const noSub = () => () => {};
 
 /** Saving covers this browser's full network history, independently of the selected account or filter. */
 export function ActivitySaveStatus({ activity, move }: { activity: ActivityStore; move: MoveController | null }) {

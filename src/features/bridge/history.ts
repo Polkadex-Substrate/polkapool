@@ -4,6 +4,7 @@ import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/u
 import { sameAccount, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { ACTIVITY_CAP } from '../../core/activity/activity.ts';
 import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 /**
  * Display-only order, newest first; never reorders the controller's tracking
@@ -23,7 +24,6 @@ export function movesForAccount(records: readonly MoveRecord[], account: string 
 const states = new Set(['unknown', 'source', 'delivery', 'delivered', 'approved', 'failed', 'unreadable']);
 /** Exactly 20 bytes (runtime 394 does not check the HFT recipient length). */
 const evmAddress = (x: unknown): x is string => evmAddressProblem(x) === null;
-const hash = /^0x[0-9a-fA-F]{64}$/;
 const bytes = /^0x(?:[0-9a-fA-F]{2})+$/;
 const amount = /^(0|[1-9]\d{0,38})$/;
 const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -128,8 +128,8 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
     || typeof f.text !== 'string' || f.text.length > 100 || typeof f.recipient !== 'string' || f.recipient.length > 60
     || typeof r.amount !== 'string' || !amount.test(r.amount) || typeof r.received !== 'string' || !amount.test(r.received)
     || typeof r.callHex !== 'string' || !bytes.test(r.callHex) || r.callHex.length > 10000
-    || (r.hash !== null && (typeof r.hash !== 'string' || !hash.test(r.hash)))
-    || (r.commitment !== null && (typeof r.commitment !== 'string' || !hash.test(r.commitment)))
+    || (r.hash !== null && (typeof r.hash !== 'string' || !isTxReference(r.hash)))
+    || (r.commitment !== null && (typeof r.commitment !== 'string' || !isTxReference(r.commitment)))
     || p.asset !== f.asset || p.assetId !== savedMoveAssetId(net, f.asset)
     || p.localDecimals !== net.assets[f.asset as 'PDEX' | 'USDT']?.decimals
     || !count(p.evmDecimals) || p.evmDecimals > 30 || !count(p.spec)
@@ -148,8 +148,8 @@ function readable(r: unknown, net: Readonly<PolkadexNetworkConfig>): r is Record
   // cancelled one names the transaction that took its nonce and keeps its own.
   const rep = r.replacement;
   if (r.evmNonce !== undefined && (!incoming || !object(r.evmNonce) || !count(r.evmNonce.nonce) || !count(r.evmNonce.since))) return false;
-  if (rep !== undefined && (!incoming || !object(rep) || typeof rep.original !== 'string' || !hash.test(rep.original)
-    || (rep.by !== null && (typeof rep.by !== 'string' || !hash.test(rep.by))) || (r.hash !== rep.original && r.hash !== rep.by))) return false;
+  if (rep !== undefined && (!incoming || !object(rep) || typeof rep.original !== 'string' || !isTxReference(rep.original)
+    || (rep.by !== null && (typeof rep.by !== 'string' || !isTxReference(rep.by))) || (r.hash !== rep.original && r.hash !== rep.by))) return false;
   if (r.ended === 'cancelled' && (!rep || rep.by === null || r.hash !== rep.original)) return false;
   // An unreadable move names where it was found (audit MON-12), and only it does.
   if ((r.state === 'unreadable') !== (r.sourceBlock !== undefined) || (r.sourceBlock !== undefined && !count(r.sourceBlock))) return false;

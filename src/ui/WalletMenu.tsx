@@ -16,8 +16,8 @@ import { PageLinkCopy } from './PageLinkCopy.tsx';
 import { RetryLoadButton, ReloadPageButton } from './reload.tsx';
 import { useAppServices } from './AppServices.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
+import { noSub } from './noSub.ts';
 
-const noSub = (): (() => void) => () => {};
 const noSnap = (): null => null;
 
 export function useWalletSnapshot(w: WalletController | null): WalletSnapshot | null {

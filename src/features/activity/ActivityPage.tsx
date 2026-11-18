@@ -21,6 +21,7 @@ import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
 import { runRescue, useRescueFocus } from '../../ui/focusFallback.ts';
 import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter, type ActivityOrder } from './filter.ts';
+import { noSub } from '../../ui/noSub.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
@@ -31,7 +32,6 @@ const BLOCK_MS = 12_000;
 /** The most an import file may hold; the "too large" line names it from here. */
 const IMPORT_MAX_BYTES = 2_000_000;
 
-const noSub = (): (() => void) => () => {};
 const empty: ActivityRecord[] = [];
 const noMoves: MoveRecord[] = [];
 

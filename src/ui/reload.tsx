@@ -42,10 +42,3 @@ export function SessionLoadFailed({ title, onRetry }: { title: string; onRetry()
 export function AppPartLoadFailed({ title, onRetry }: { title: string; onRetry(): void }) {
   return <LoadFailedCard title={title} message="conn.appPartLoadFailed" onRetry={onRetry} />;
 }
-
-/** The skeleton card's one status line while there is no controller (UI-6 rows 3 to 6). Connected means the last part of the app is loading. */
-export function connLineKey(conn: 'connected' | 'connecting' | 'reconnecting' | 'offline' | 'wrong-network' | undefined): 'conn.offline' | 'conn.wrongNetwork' | 'conn.preparing' | 'conn.connecting' {
-  if (conn === 'offline' || conn === 'reconnecting') return 'conn.offline';
-  if (conn === 'wrong-network') return 'conn.wrongNetwork';
-  return conn === 'connected' ? 'conn.preparing' : 'conn.connecting';
-}

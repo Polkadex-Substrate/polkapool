@@ -12,6 +12,7 @@ import { AppServicesProvider, useAppServices } from './ui/AppServices.tsx';
 import { WalletButton, WalletMenuProvider } from './ui/WalletMenu.tsx';
 import { BrandMark, CloseIcon, EmptyIcon } from './ui/icons.tsx';
 import { browserFactories, type AppServiceFactories } from './ui/factories.ts';
+import { connectionCopy } from './ui/connectionCopy.ts';
 
 export interface AppProps {
   net: Readonly<PolkadexNetworkConfig>;
@@ -57,13 +58,7 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
   useRoutePresentation(net);
   const [testnetHidden, setTestnetHidden] = useState(false);
   const connection = svc.conn;
-  const connectionLabel = t(({
-    connected: 'network.connection.connected',
-    connecting: 'network.connection.connecting',
-    reconnecting: 'network.connection.reconnecting',
-    offline: 'network.connection.offline',
-    'wrong-network': 'network.connection.wrongNetwork',
-  } as const)[connection]);
+  const connectionLabel = t(connectionCopy(connection).badge);
   const connectionTone = connection === 'connected' ? 'ok'
     : connection === 'connecting' || connection === 'reconnecting' ? 'wait' : 'bad';
   return (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { t, tKey } from '../../copy/en.ts';
-import { RetryLoadButton, ReloadPageButton, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
+import { RetryLoadButton, ReloadPageButton, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { ReceivingAddress } from '../../ui/ReceivingAddress.tsx';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { useWalletMenu } from '../../ui/WalletMenu.tsx';
@@ -21,13 +21,14 @@ import { arrivalSpend } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
 import { focusFirst, useFocusMoveAfterReview } from '../../ui/focusFallback.ts';
 import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
+import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('move.title')} onRetry={svc.retryHash} />;
   if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} /><ReloadPageButton /></div></section>;
   // No swap controller means no connection yet; no Move controller (with a connection) means its chunk is still loading (M10 review L1).
-  if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t(svc?.swap ? 'move.loading' : connLineKey(svc?.conn))}</p></section>;
+  if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t(svc?.swap ? 'move.loading' : connectionCopy(svc?.conn).card)}</p></section>;
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 

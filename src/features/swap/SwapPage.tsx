@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
-import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
+import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
@@ -18,6 +18,7 @@ import type { RouteKind } from '../bridge/route.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
 import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
+import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -99,7 +100,7 @@ function SwapContent({ svc }: { svc: AppServicesValue | null }) {
   if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.swap')} onRetry={svc.retryConnection} />;
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('nav.swap')} onRetry={svc.retryHash} />;
   if (!svc || !svc.swap) {
-    const key = connLineKey(svc?.conn);
+    const key = connectionCopy(svc?.conn).card;
     return (
       <section className="card swap-card" aria-labelledby="swap-title">
         <div className="card-head">

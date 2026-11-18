@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
-import { SessionLoadFailed, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
+import { SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -16,6 +16,7 @@ import type { PoolController, PoolSnapshot } from './controller.ts';
 import { addFieldTexts, poolCta, REMOVE_PERCENTS, sharesOf, type PoolTab } from './view.ts';
 import { PoolReviewSheet } from './PoolReviewSheet.tsx';
 import { PoolTxTracker } from './PoolTxTracker.tsx';
+import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -40,7 +41,7 @@ function PoolContent({ svc }: { svc: AppServicesValue | null }) {
   if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.pool')} onRetry={svc.retryConnection} />;
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('nav.pool')} onRetry={svc.retryHash} />;
   if (!svc || !svc.pool) {
-    const key = connLineKey(svc?.conn);
+    const key = connectionCopy(svc?.conn).card;
     return (
       <section className="card swap-card pool-card" aria-labelledby="pool-title">
         <div className="card-head">

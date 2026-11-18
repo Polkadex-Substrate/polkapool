@@ -10,12 +10,13 @@ import { fileView, poolStatusView, type DirectionKind } from '../../core/status/
 import { moveDirection } from './direction.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
 import { amountText, limitVars } from '../swap/format.ts';
+import { noSub } from '../../ui/noSub.ts';
+import { connectionCopy } from '../../ui/connectionCopy.ts';
 
-const NO_SUBSCRIBE = (): (() => void) => () => {};
 const NO_SNAPSHOT = (): null => null;
 /** The pool snapshot, or null before the pool controller exists. */
 function usePoolSnapshot(c: PoolController | null | undefined): PoolSnapshot | null {
-  return useSyncExternalStore(c?.subscribe ?? NO_SUBSCRIBE, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
+  return useSyncExternalStore(c?.subscribe ?? noSub, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
 }
 const DIRECTIONS = [['in', 'moveIn', 'status.row.moveIn'], ['out', 'moveOut', 'status.row.moveOut']] as const;
 const DOT: Record<DirectionKind, string> = { open: 'ok', paused: 'bad', unavailable: 'bad', unknown: 'wait' };
@@ -34,7 +35,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
   const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, Math.floor(Date.now() / 1000), net);
   const conn = svc?.conn ?? 'connecting';
-  const connKey = conn === 'connected' ? 'status.conn.connected' : conn === 'wrong-network' ? 'conn.wrongNetwork' : conn === 'connecting' ? 'conn.connecting' : 'conn.offline';
+  const connKey = connectionCopy(conn).status;
   // Words carry every state; the dot only repeats them (never colour alone).
   const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
   const file = fileView(st);
