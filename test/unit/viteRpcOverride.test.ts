@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
+import { COPY } from '../../src/copy/en.ts';
 import { withRpcOverride } from '../../src/config/rpcOverride.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -73,8 +74,9 @@ describe('the header CSP follows the RPC override (REL-10)', () => {
     expect(headerCsp(headers)).toBe(`${metaCsp(index)}; frame-ancestors 'none'`);
   }, 240_000);
 
-  test('a build without an override keeps the reviewed endpoints in both', () => {
+  test('a build without an override keeps the reviewed endpoints in both, and the tab title reads like the running app (UI-12)', () => {
     const { headers, index } = buildWith({});
+    expect(/<title>(.*?)<\/title>/.exec(index)?.[1]).toBe(COPY['app.titleTestnet'].replace('{app}', COPY['app.name']));
     expect(metaCsp(index)).not.toContain(OVERRIDE);
     expect(headerCsp(headers)).toBe(`${metaCsp(index)}; frame-ancestors 'none'`);
   }, 240_000);
