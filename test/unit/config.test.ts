@@ -114,6 +114,12 @@ describe('validateConfig catches bad values', () => {
     expect(isKeyedUrl('wss://rpc.polkadex.ee')).toBe(false);
     expect(isKeyedUrl('https://eth-mainnet.g.alchemy.com/v2/' + 'abcdefghijklmnopqrstuvwx')).toBe(true);
   });
+  test('isKeyedUrl: a 32 character segment before ? or # is a key too, as in keyed-url.sh (review S5 L3)', () => {
+    const seg = 'abcdefghijklmnopqrstuvwxyzabcdef';
+    expect(isKeyedUrl(`wss://rpc.example.org/${seg}?x=1`)).toBe(true);
+    expect(isKeyedUrl(`wss://rpc.example.org/${seg}#top`)).toBe(true);
+    expect(isKeyedUrl('wss://rpc.example.org/public-ws?x=1#top')).toBe(false);
+  });
   test('wrong-shaped ss58 prefix and status threshold are reported', () => {
     const bad = { ...TESTNET, ss58Prefix: 42, status: { ...TESTNET.status, threshold: 3 } } as unknown as PolkadexNetworkConfig;
     expect(validateConfig(bad)).toEqual(expect.arrayContaining(['ss58Prefix must be 88', 'status.threshold must be 2']));
