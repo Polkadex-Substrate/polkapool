@@ -97,7 +97,7 @@ function publish(file: string, o: Run = {}) {
     env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', CLOUDFLARE_STATUS_TOKEN_TESTNET: T_STATUS, ...o.env } });
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : [];
   const kv = existsSync(join(fake, 'kv')) ? readFileSync(join(fake, 'kv'), 'utf8') : null;
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, kv, repo, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1]) };
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, kv, repo, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '') };
 }
 const body = (f: string) => readFileSync(f, 'utf8');
 
