@@ -19,7 +19,8 @@ import { SwapRecoverySaveStatus } from './SwapRecoverySaveStatus.tsx';
 import { AddressLine } from './AddressLine.tsx';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
-import { focusFirst, useFocusMoveAfterReview } from '../../ui/focusFallback.ts';
+import { focusFirst } from '../../ui/focusFallback.ts';
+import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
 import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 
 interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }

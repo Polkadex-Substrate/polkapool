@@ -17,7 +17,7 @@ import { loaders } from '../bridge/loaders.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
-import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
+import { useFocusTrackerAfterReview } from '../../ui/focusHooks.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 

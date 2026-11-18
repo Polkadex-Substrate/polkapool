@@ -18,7 +18,8 @@ import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
-import { focusFirst, useRescueFocus } from '../../ui/focusFallback.ts';
+import { focusFirst } from '../../ui/focusFallback.ts';
+import { useRescueFocus } from '../../ui/focusHooks.ts';
 
 const noSub = (): (() => void) => () => {};
 const noSnapshot = (): null => null;

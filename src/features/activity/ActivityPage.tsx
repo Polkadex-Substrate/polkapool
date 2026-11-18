@@ -19,7 +19,8 @@ import { recheckActivity } from './recheck.ts';
 import { PAGE_SIZE, cutRows, moreCount, nearCap } from './paging.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
-import { runRescue, useRescueFocus } from '../../ui/focusFallback.ts';
+import { runRescue } from '../../ui/focusFallback.ts';
+import { useRescueFocus } from '../../ui/focusHooks.ts';
 import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter, type ActivityOrder } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
