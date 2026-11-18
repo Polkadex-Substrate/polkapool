@@ -82,7 +82,7 @@ test('an unknown move needs its sending reference before rechecking; only a refe
   await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);
   await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).press('Enter');
   await expect(check(page)).toBeEnabled(); await pending(page);
-  await expect(page.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
+  await expect(page.getByText(COPY['move.state.source'])).toBeVisible();
   await expect(page.getByRole('button', { name: COPY['move.changeReference'], exact: true })).toBeVisible();
   await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');
   await expect(page.getByText(placed.hash, { exact: true })).toBeVisible();

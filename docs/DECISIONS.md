@@ -2582,3 +2582,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     both succeed and leave the lower sequence in KV. The extra reads cannot
     close the race but make the loser's run end in a FAIL that names it.
     An unserved halt reported as WARN with exit 0 could be read as done.
+
+226. **Sprint 4 UX: three choices the design left open.**
+    A repeated Move error is announced again (the alert is keyed by an
+    error sequence number on the snapshot), because a screen reader says
+    nothing when the same text is set twice. After a route change focus
+    goes to the page heading (tabIndex -1), but never on first load, and
+    a deferred page takes it only when it arrives after a navigation, not
+    after a load. Headings get scroll-margin-top 80px; the exact top bar
+    height was not measured, so the value is generous and no token was
+    added.
+
+    Why: spec 2026-11-17 section 12 named the behaviours but not these
+    mechanisms. The 80px value needs a look at the fidelity screens.

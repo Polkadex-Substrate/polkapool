@@ -21,8 +21,8 @@ for (const [mode, value] of [['add', '1.2'], ['remove', '9']] as const) {
     await page.keyboard.press('Tab'); await expect(panel).toHaveCount(0); await expect(gear).toHaveAttribute('aria-expanded', 'false');
     expect(await page.evaluate(() => document.activeElement !== document.body && !document.activeElement?.closest('.settings-anchor'))).toBe(true);
     await gear.click(); await expect(custom).toBeChecked(); await expect(custom).toBeFocused(); await expect(field).toHaveValue(value);
-    if (value === '9') await expect(panel.getByText(COPY['protection.invalid'])).toBeVisible();
-    else await expect(panel.getByText(COPY['protection.invalid'])).toHaveCount(0);
+    if (value === '9') await expect(panel.getByText(t('protection.invalid', { protectionMax: '5%' }))).toBeVisible();
+    else await expect(panel.getByText(t('protection.invalid', { protectionMax: '5%' }))).toHaveCount(0);
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await panel.getByRole('button', { name: COPY['wallet.close'] }).focus(); await page.keyboard.press('Shift+Tab');
