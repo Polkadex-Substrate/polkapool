@@ -261,10 +261,7 @@ export function rewrapKey(pem: string, oldPassphrase: string | null, newPassphra
   if (newPassphrase.length < MIN_PASSPHRASE_CHARS) return fail(`the new passphrase must be at least ${MIN_PASSPHRASE_CHARS} characters`);
   const opened = loadPrivateKey(pem, oldPassphrase);
   if (!opened.ok) return opened;
-  const out = encryptKey(opened.value, newPassphrase);
-  const check = loadPrivateKey(out, newPassphrase);
-  if (!check.ok || publicKeyHex(check.value) !== publicKeyHex(opened.value)) return fail('the re-wrapped key did not read back the same; nothing was written');
-  return { ok: true, value: out };
+  return { ok: true, value: encryptKey(opened.value, newPassphrase) };
 }
 
 // ---------------------------------------------------------------- signatures
