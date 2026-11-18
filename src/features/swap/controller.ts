@@ -21,7 +21,7 @@ import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type 
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
 import { presignDecision, quoteView, type QuoteView } from '../../core/quotes/refresh.ts';
 import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } from '../../core/swap/confirmNotice.ts';
-import { preflightSwap, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
+import { preflightSwap, type PreflightContext, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
@@ -328,6 +328,16 @@ export class SwapController {
       if (check.issues.length > 0) { this.review = null; this.emit(); return; }
       if (decision.action === 'reReview') {
         this.review = this.buildReviewState(quoted, decision.reason);
+        this.emit();
+        return;
+      }
+      // The call keeps the reviewed limits, which a cheaper fresh quote can hide: the
+      // balance must cover the most it can take. If only those fail, the fresh
+      // figures are shown for a new look, with limits that fit (audit MON-16).
+      const plan = r.plan;
+      const signed = { spend: plan.kind === 'exactIn' ? plan.amountIn : plan.amountInMax, leastOut: plan.kind === 'exactIn' ? plan.amountOutMin : plan.amountOut };
+      if (this.preflightFor(quoted, true, integrity, signed).issues.length > 0) {
+        this.review = this.buildReviewState(quoted, 'priceChanged');
         this.emit();
         return;
       }
@@ -693,7 +703,7 @@ export class SwapController {
   }
 
   /** The pre-flight rules for quote `q` against the current form, balances, fee and connection. */
-  private preflightFor(q: Quote | null, fresh: boolean, integrity: IntegrityVerdict | null): PreflightResult {
+  private preflightFor(q: Quote | null, fresh: boolean, integrity: IntegrityVerdict | null, signed: PreflightContext['signed'] = null): PreflightResult {
     const f = this.form;
     const net = this.d.net;
     const p = this.protection();
@@ -729,6 +739,7 @@ export class SwapController {
       feeInUsdt: { allowed: false, usdtForFee: null }, // FR-S7 stays behind its flag (off) until spike S3 proves the wallets
       integrity,
       singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
+      signed,
     });
   }
 

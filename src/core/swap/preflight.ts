@@ -82,6 +82,13 @@ export interface PreflightContext {
   feeInUsdt: { allowed: boolean; usdtForFee: bigint | null };
   integrity: IntegrityVerdict | null;
   singleSourceCapUsdt: bigint | null;
+  /**
+   * Right before the wallet: the limits the reviewed call carries (audit MON-16).
+   * The balance must cover the most it can take (amountIn, or amountInMax for
+   * exact-out) and the receiving minimum must hold for the least it accepts,
+   * whatever the fresh quote says. Absent while the form is being filled.
+   */
+  signed?: { spend: bigint; leastOut: bigint } | null;
 }
 
 const idle = (code: PreflightCode, copyKey: string, vars: Record<string, IssueVar> = {}): PreflightIssue => ({ code, severity: 'idle', copyKey, vars });
@@ -197,7 +204,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const { native, usdt } = c.balances;
   const ed = c.minBalances.PDEX;
   const feeBuf = feeWithBuffer(c.fee, c.feeBufferBps);
-  const spend = spendOf(c.kind, c.quote, c.protection.bps);
+  const spend = maxBig(spendOf(c.kind, c.quote, c.protection.bps), c.signed?.spend ?? 0n);
   const feeSpendable = spendableNative(native, ed, true); // fees always leave the 1 PDEX minimum
   // Unclamped: negative when the wallet is below its minimum, so "add at least"
   // names everything missing (UX rule 5.11), not just the fee.
@@ -236,7 +243,8 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   }
 
   // 5. The receiving wallet's minimum (BelowMinimum before the wallet opens).
-  const leastOut = leastOutOf(c.kind, c.quote, c.protection.bps);
+  const fresh = leastOutOf(c.kind, c.quote, c.protection.bps);
+  const leastOut = c.signed ? minBig(fresh, c.signed.leastOut) : fresh;
   if (c.to === 'PDEX' && native.free === 0n && leastOut < ed) {
     if (c.kind === 'exactIn') {
       const x = smallestInputForMinReceived(ed, c.protection.bps, c.reserves.in, c.reserves.out);
