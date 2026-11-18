@@ -8,7 +8,7 @@ import {
   expectedOut, linkedAmount, maxRemove, planAdd, planRemove, poolIsEmpty, poolPresign, poolResult, shareAfterBps, sharesForPercent,
   simulateAdd, simulateRemove, smallestAdd, smallestRemove, MINT_MIN_LIQUIDITY, type PoolState,
 } from '../../src/core/pool/plan.ts';
-import { addLiquidityAmounts, maxBurnForReserveLeft } from '../../src/core/amm/liquidity.ts';
+import { addLiquidityAmounts, maxBurnForReserveLeft, mulDivChecked } from '../../src/core/amm/liquidity.ts';
 import { poolPrices, positionOf } from '../../src/core/pool/position.ts';
 import { addRoom, maxAdd, preflightAdd, preflightRemove, sharesText, type AddContext, type RemoveContext } from '../../src/core/pool/preflight.ts';
 import type { AssetKindJson } from '../../src/core/encoding/assetKind.ts';
@@ -447,6 +447,21 @@ describe('deposit maths overflows where the pallet does (audit MON-21)', () => {
   test('shares on the second side alone above u128 is Overflow too (the pallet computes both)', () => {
     // a1 x R2 fits, so the second side is the one desired; 1e29 x 1e10 = 1e39 overflows, 0 x 1e10 does not.
     expect(addLiquidityAmounts(1n, 10n ** 29n, 1n, 10n ** 30n, 10n ** 10n)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  // Review S5 L1: the exact boundary. 2^128 - 1 = 3 x 113427455640312821154458202477256070485.
+  const MAX = 2n ** 128n - 1n, THIRD = MAX / 3n;
+  test('mulDivChecked: a product of exactly 2^128 - 1 is taken, exactly 2^128 is Overflow', () => {
+    expect(3n * THIRD).toBe(MAX);
+    expect(mulDivChecked(3n, THIRD, 1n)).toBe(MAX);
+    expect(mulDivChecked(2n, 2n ** 127n, 1n)).toBeNull();
+  });
+  test('an existing pool: shares from a product of exactly 2^128 - 1 are minted, exactly 2^128 is Overflow', () => {
+    expect(addLiquidityAmounts(3n, 3n, 1n, 1n, THIRD)).toEqual({ ok: true, amount1: 3n, amount2: 3n, lpMinted: MAX });
+    expect(addLiquidityAmounts(2n, 2n, 1n, 1n, 2n ** 127n)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('an empty pool: a1 x a2 of exactly 2^128 - 1 is taken, exactly 2^128 is Overflow', () => {
+    expect(addLiquidityAmounts(3n, THIRD, 0n, 0n, 0n)).toMatchObject({ ok: true, amount1: 3n, amount2: THIRD });
+    expect(addLiquidityAmounts(2n, 2n ** 127n, 0n, 0n, 0n)).toEqual({ ok: false, error: 'Overflow' });
   });
   test('an empty pool: a1 x a2 above u128 is Overflow', () => {
     expect(addLiquidityAmounts(10n ** 20n, 10n ** 19n, 0n, 0n, 0n)).toEqual({ ok: false, error: 'Overflow' });
