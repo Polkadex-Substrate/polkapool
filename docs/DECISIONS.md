@@ -2478,6 +2478,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     Why: audit gate review F1 to F6, due before the picomatch exception
     expires on 2026-12-15.
 
+    Update: the picomatch exception (GHSA-fc5q-39xc-vjpf) was removed
+    2026-11-18: advisory no longer reported (npm audit shows 0
+    vulnerabilities with picomatch still at 4.0.7). audit-exceptions.json is
+    now an empty array.
+
 220. **postbuild applies the same RPC override as the Vite config.**
     Decision: scripts/release/postbuild.mjs reads VITE_POLKADEX_RPC_URL the
     way vite.config.ts does (environment, then .env files in production

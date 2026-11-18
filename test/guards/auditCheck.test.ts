@@ -282,8 +282,8 @@ describe('audit-check', () => {
   });
 
   // F5: the real captured reports (npm 10.9, 2026-11-17).
-  test('the real full capture, with the real exception, passes and names the one excepted finding (F5)', () => {
-    const r = run({ full: realFull, prod: realProd, exceptions: JSON.parse(readFileSync(join(REPO, 'audit-exceptions.json'), 'utf8')) });
+  test('the real full capture, with a matching exception, passes and names the one excepted finding (F5)', () => {
+    const r = run({ full: realFull, prod: realProd, exceptions: [exception({ reason: 'ReDoS in picomatch; dev tooling only (vite, vitest, tinyglobby, fdir)' })] });
     expect(r.code).toBe(0);
     expect(r.out).toContain(`EXCEPTED ${PICO}`);
   });
@@ -295,9 +295,10 @@ describe('audit-check', () => {
   });
 
   // F6: the docs and the exception text match the real report.
-  test('the exception reason names the dev packages the real report shows (F6)', () => {
-    const reason: string = JSON.parse(readFileSync(join(REPO, 'audit-exceptions.json'), 'utf8'))[0].reason;
-    for (const pkg of ['vite', 'vitest', 'tinyglobby', 'fdir', '@vitejs/plugin-react', '@vitest/coverage-v8', '@vitest/mocker']) expect(reason).toContain(pkg);
+  test('the committed audit-exceptions.json is a valid array with no stale picomatch entry (removed 2026-11-18, advisory no longer reported)', () => {
+    const list = JSON.parse(readFileSync(join(REPO, 'audit-exceptions.json'), 'utf8'));
+    expect(Array.isArray(list)).toBe(true);
+    expect(list.some((e: { package?: string }) => e.package === 'picomatch')).toBe(false);
   });
 
   test('the script header and QUALITY.md say only the expiry forces a review (F6)', () => {

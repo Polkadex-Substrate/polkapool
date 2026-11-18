@@ -285,6 +285,9 @@ critical advisory unless `audit-exceptions.json` (repo root) lists it. Rules:
   finding ("remove the stale exception"). A patched release does not fail
   anything by itself: the finding stays until we upgrade, so only the expiry
   forces the review. When the upgrade lands, delete the entry.
+- Current state: no exceptions in force. The picomatch entry (GHSA-fc5q-39xc-vjpf)
+  was removed 2026-11-18: advisory no longer reported. `audit-exceptions.json`
+  is an empty array, which the script accepts.
 - The run fails closed: `AUDIT_TODAY` must be a real date, the report must be
   `auditReportVersion` 2, every severity other than info, low and moderate counts
   as serious, a report whose totals or package ratings say high with no advisory
