@@ -27,7 +27,7 @@ import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../..
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
-import { readFeePaid, readSwapExecuted } from '../../chain/events.ts';
+import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
 import type { ConnState } from '../../chain/client.ts';
 import type { Quote, QuoteRequest } from '../../chain/quotes.ts';
@@ -120,6 +120,8 @@ export interface SwapSnapshot {
 
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
+/** The plan's exact side, to find its own SwapExecuted among the extrinsic's events (audit MON-17). */
+const wantOf = (p: SwapPlan): SwapWant => (p.kind === 'exactIn' ? { kind: 'exactIn', amount: p.amountIn } : { kind: 'exactOut', amount: p.amountOut });
 
 export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): number {
   return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
@@ -630,7 +632,7 @@ export class SwapController {
           ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
           : t),
         onIncluded: (info) => update((t) => {
-          const exec = readSwapExecuted(info.events);
+          const exec = readSwapExecuted(info.events, wantOf(t.plan));
           const result = swapResult({ requested: { from: t.plan.path[0], to: t.plan.path[1] }, executed: exec });
           const fee = readFeePaid(info.events);
           const amounts2 = { ...t.record.amounts };
@@ -667,11 +669,12 @@ export class SwapController {
 
   /** One by-hash check of the swap in flight; its answer goes through the same lifecycle rules. */
   private async settleByHash(id: string, update: (fn: (t: TxView) => TxView) => void): Promise<void> {
-    const leg = this.tx?.record.legs[0];
-    if (!leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
+    const t0 = this.tx;
+    const leg = t0?.record.legs[0];
+    if (!t0 || !leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
     this.verifying = id;
     this.settleHead = this.seenHead;
-    const v = await this.d.session.verify(leg.txHash, leg.sentBlock).catch(() => null);
+    const v = await this.d.session.verify(leg.txHash, leg.sentBlock, wantOf(t0.plan)).catch(() => null);
     this.verifying = null;
     // Not found in an open window, or found with events that still say nothing: it
     // stays "checking"; settleOnHead checks again a few blocks later (audit MON-7).

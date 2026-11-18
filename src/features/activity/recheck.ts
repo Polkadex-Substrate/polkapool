@@ -2,6 +2,8 @@ import type { ActivityRecord } from '../../core/activity/activity.ts';
 import { txStep } from '../../core/lifecycle/txMachine.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { poolResult } from '../../core/pool/plan.ts';
+import { swapResult } from '../../core/swap/review.ts';
+import type { SwapWant } from '../../chain/events.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 
 export type ActivityCheckResult = 'found' | 'notFound' | 'expired' | 'error' | 'stale' | 'unchanged';
@@ -25,10 +27,19 @@ export function recheckActivity(svc: CheckServices, r: ActivityRecord): Promise<
   return promise;
 }
 
+const kindOf = (net: CheckServices['net'], a: 'PDEX' | 'USDT'): 'Native' | { WithId: string } => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
+
+/** A swap record's exact side, to find its own SwapExecuted (audit MON-17); null for pool changes. */
+function swapWantOf(r: ActivityRecord): SwapWant | null {
+  const exact = r.pair?.kind === 'exactIn' ? r.amounts.in : r.amounts.out;
+  return r.kind === 'swap' && r.pair && exact !== undefined ? { kind: r.pair.kind, amount: BigInt(exact) } : null;
+}
+
 async function read(svc: CheckServices, r: ActivityRecord, current: () => boolean): Promise<ActivityCheckResult> {
   const leg = r.legs[0];
   try {
-    const v = await svc.session!.verify(leg.txHash!, leg.sentBlock!);
+    const want = swapWantOf(r);
+    const v = await (want ? svc.session!.verify(leg.txHash!, leg.sentBlock!, want) : svc.session!.verify(leg.txHash!, leg.sentBlock!));
     if (!current()) return 'stale';
     const state0 = { name: r.state, ...(leg.note ? { note: leg.note } : {}) };
     const ev = v.found
@@ -38,7 +49,11 @@ async function read(svc: CheckServices, r: ActivityRecord, current: () => boolea
     const base = state0.name === 'signing' ? { name: 'broadcast' as const } : state0;
     const next = txStep(base, ev);
     const amounts = { ...r.amounts };
-    if (v.found && v.swap && r.kind === 'swap') { amounts.inActual = v.swap.amountIn.toString(); amounts.outActual = v.swap.amountOut.toString(); }
+    // The live path's pair rule (audit MON-17): an event for another pair is not this swap's result.
+    if (v.found && v.swap && r.kind === 'swap' && r.pair) {
+      const res = swapResult({ requested: { from: kindOf(svc.net, r.pair.from), to: kindOf(svc.net, r.pair.to) }, executed: v.swap });
+      if (res.kind === 'amounts') { amounts.inActual = res.paid.toString(); amounts.outActual = res.received.toString(); }
+    }
     if (v.found && v.liquidity && r.kind !== 'swap') {
       const res = poolResult({ kind: r.kind === 'poolAdd' ? 'add' : 'remove', pair: [svc.net.assets.PDEX.kind, svc.net.assets.USDT?.kind ?? 'Native'], lpTokenId: svc.net.pool.lpTokenId }, v.liquidity);
       if (res.kind === 'amounts') { amounts.pdexActual = res.pdex.toString(); amounts.usdtActual = res.usdt.toString(); amounts.sharesActual = res.shares.toString(); }

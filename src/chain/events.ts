@@ -92,15 +92,24 @@ export interface SwapExecuted {
   pathLast: KindJson | null;
 }
 
-/** Exact result amounts from assetConversion.SwapExecuted (FR-S6), never the estimate. */
-export function readSwapExecuted(events: readonly EventRecordLike[]): SwapExecuted | null {
+/** The plan's exact side: amount_in for exact-in, amount_out for exact-out (audit MON-17). */
+export interface SwapWant { kind: 'exactIn' | 'exactOut'; amount: bigint }
+
+/**
+ * Exact result amounts from assetConversion.SwapExecuted (FR-S6), never the estimate.
+ * With `want`, the event whose exact side equals the plan's amount: a fee paid in
+ * an asset is swapped first and emits its own SwapExecuted among the same
+ * extrinsic's events (audit MON-17). Without it, the first event.
+ */
+export function readSwapExecuted(events: readonly EventRecordLike[], want?: SwapWant): SwapExecuted | null {
   for (const rec of events) {
     if (rec.event.section !== 'assetConversion' || rec.event.method !== 'SwapExecuted') continue;
     // SwapExecuted { who, send_to, amount_in, amount_out, path: Vec<(AssetKind, Balance)> }
     const d = rec.event.data as readonly any[];
     const amountIn = d[2];
     const amountOut = d[3];
-    if (!amountIn || !amountOut) return null;
+    if (!amountIn || !amountOut) { if (want) continue; return null; }
+    if (want && BigInt((want.kind === 'exactIn' ? amountIn : amountOut).toString()) !== want.amount) continue;
     let pathFirst: KindJson | null = null;
     let pathLast: KindJson | null = null;
     try {

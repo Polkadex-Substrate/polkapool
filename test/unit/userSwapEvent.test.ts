@@ -71,4 +71,15 @@ describe('Activity check of a swap', () => {
     expect(saved.amounts.inActual).toBeUndefined();
     expect(saved.amounts.outActual).toBeUndefined();
   });
+  test('a swap record without its pair or its exact amount is checked without a wanted amount, and no result is saved without the pair', async () => {
+    const { pair: _p, ...noPair } = base;
+    const r = run(noPair as ActivityRecord, { amountIn: 10_000_000n, amountOut: 5n, pathFirst: USDT, pathLast: 'Native' });
+    expect(await recheckActivity(r.svc, noPair as ActivityRecord)).toBe('found');
+    expect(r.verify).toHaveBeenCalledWith(TX_HASH, 10);
+    expect(r.activity.getSnapshot()[0]!.amounts.inActual).toBeUndefined();
+    const noIn = { ...base, amounts: { outMin: '1' } };
+    const r2 = run(noIn, { amountIn: 10_000_000n, amountOut: 5n, pathFirst: USDT, pathLast: 'Native' });
+    await recheckActivity(r2.svc, noIn);
+    expect(r2.verify.mock.calls[0]).toEqual([TX_HASH, 10]);
+  });
 });

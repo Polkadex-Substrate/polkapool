@@ -5,7 +5,7 @@
 // by ApplyExtrinsic(index) only (never "any SwapExecuted in the block"), and
 // the outcome is decided by the same rules as live tracking.
 
-import { outcomeFromEvents, readFeePaid, readLiquidity, readSwapExecuted, type EventRecordLike, type LiquidityEvent, type SwapExecuted } from './events.ts';
+import { outcomeFromEvents, readFeePaid, readLiquidity, readSwapExecuted, type EventRecordLike, type LiquidityEvent, type SwapExecuted, type SwapWant } from './events.ts';
 import type { TxOutcome } from '../core/lifecycle/txMachine.ts';
 
 export interface BlockSource {
@@ -23,7 +23,7 @@ export type VerifyResult =
   | { found: false; eraExpired: boolean; scannedTo: number };
 
 export async function verifyByHash(
-  src: BlockSource, txHash: string, sentBlock: number, mortalityBlocks: number, registry: unknown,
+  src: BlockSource, txHash: string, sentBlock: number, mortalityBlocks: number, registry: unknown, want?: SwapWant,
 ): Promise<VerifyResult> {
   const target = txHash.toLowerCase();
   const best = await src.bestNumber();
@@ -41,7 +41,7 @@ export async function verifyByHash(
     const mine = all.filter((e) => e.index === index).map((e) => e.record);
     const { outcome } = outcomeFromEvents(mine, registry);
     const fee = readFeePaid(mine);
-    return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine), liquidity: readLiquidity(mine), feePaid: fee ? fee.fee : null };
+    return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine, want), liquidity: readLiquidity(mine), feePaid: fee ? fee.fee : null };
   }
   // Absence is conclusive only after every block in the sending window was
   // readable and final. A pruned block or an advancing best head proves nothing.

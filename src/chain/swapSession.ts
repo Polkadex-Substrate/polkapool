@@ -18,6 +18,7 @@ import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
 import { buildPlanTx, type AnyPlan } from './liquidityTx.ts';
 import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
+import type { SwapWant } from './events.ts';
 import { createBridgeChain, type BridgeChain } from '../bridge/polkadex.ts';
 import { CallChangedError } from './callChanged.ts';
 
@@ -78,7 +79,8 @@ export interface ChainSession {
   describe(plan: AnyPlan): CallDescription;
   /** Sends the plan; refuses if its call data differs from what the review showed. */
   send(plan: AnyPlan, reviewedCallHex: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle;
-  verify(txHash: string, sentBlock: number): Promise<VerifyResult>;
+  /** With `want` (a swap), the swap result is the event with the plan's amount on its exact side (audit MON-17). */
+  verify(txHash: string, sentBlock: number, want?: SwapWant): Promise<VerifyResult>;
   close(): Promise<void>;
 }
 
@@ -247,7 +249,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
         ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
       });
     },
-    verify: (txHash, sentBlock) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry),
+    verify: (txHash, sentBlock, want) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry, want),
     async close() {
       closed = true; headListeners.clear(); stopHeads();
       offState();
