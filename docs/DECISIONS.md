@@ -2744,3 +2744,62 @@ the same date. Each entry says what differs, why, and what follows from it.
     (`keyed-url: fixture`, test/ files only), and its path-key floor is 32
     characters, or 20 when the segment holds a digit, so hyphenated words in
     documentation URLs are not read as keys.
+
+241. **Move history is capped at 500, trimmed in saveHistory, and "finished" excludes the unreadable.**
+    Decision: MOVE_HISTORY_CAP is ACTIVITY_CAP (one constant). saveHistory trims the merged list with
+    trimMoves: only moves in a final state other than unreadable can drop, oldest by created time first;
+    the move on screen and the one just recorded are never dropped, so the list may stay over the cap
+    when nothing else can go. The near-limit note counts the whole stored lists (not one account's) and
+    shows from 90% of the cap.
+
+    Why: CEO decision 2 and design 4.4. An unreadable row is awaiting a newer build, so dropping it
+    would lose it; an in-flight row is still tracked; dropping the active one would leave the Move
+    screen without its record.
+
+242. **Activity: counts and paging details the design left open.**
+    Decision: a row kept in view by a hand check stays shown even when it falls past the fiftieth row
+    (cutRows). The count region follows typing 400 ms after the last key, a select or Clear at once.
+    "Show more" focuses the first new row through a layout effect keyed to the click. The import size
+    limit is one constant and the "too large" line writes it as 2 MB from the same constant. The
+    history row is memoised (MoveProgress given a record never subscribes; MoveHistory reads the
+    not-checked-yet list once).
+
+    Why: design sections 2 and 4. The design fixed the behaviours, not these mechanisms.
+
+243. **The unused-copy guard allows the err. prefix as computed, and the Status page leaves expiry
+    to the status client.**
+    Decision: test/guards/unusedCopy.test.ts adds the prefix err. (the error-table families) to the
+    design's list of computed prefixes. The Status tick only re-reads the file row; the status client's
+    own expiry refresh makes it flip. Without services the Status clock reads new Date().getTime().
+
+    Why: the error tables build their keys at run time, so no quoted literal names them; the client
+    already owns expiry and a second timer in the page would race it.
+
+244. **MON-14: the sending window passed, result not settled, is its own note (expiryCheck).**
+    Decision: when the best head passes sentBlock + mortality the swap or pool change becomes
+    unconfirmed with note expiryCheck (not sendUnknown, DECISIONS 227), shown with tx.expiryCheck and
+    tx.expiryCheckSecond in the progress tone (there is no wait tone). Only the settled by-hash check
+    can then drop or settle it.
+
+    Why: design 12.2 asked for "expired, nothing happened" never to show before the settled check.
+    A separate note keeps the sendUnknown wording for a submit that got no answer.
+
+245. **MON-15 splits the keep-minimum wording; MON-16's design line is not wired.**
+    Decision: with keep-minimum off, a remainder above zero and below the minimum shows "0 PDEX", the
+    removed note and swap.review.removedWarn instead of swap.keepMinWarn; a wallet that cannot be
+    emptied gets err.cannotEmpty.main and .second in the card. review.notConfirmedMax is not added:
+    DECISIONS 229 makes confirm re-open the review on the fresh quote, so "nothing was sent, go back
+    and lower the amount" would mislead; the re-opened sheet already says the price changed.
+
+    Why: design 12.1 and 12.3 against the money engineer's conditions ("use a string only on the
+    code path that can prove it").
+
+246. **Enter on the Move screen also does what "Continue to swap" does; the Move screen is created once.**
+    Decision: the Move primary is always type submit; onSubmit calls review() when it opens a review
+    and the staged-swap start otherwise, the same functions the click called. The lazy Move screen is
+    created at module level and replaced only by replaceMoveScreen (Try again). review() on the Move
+    screen is proved never to sign or submit, and an unrecognised review failure now shows
+    move.routeUnchecked (design N2).
+
+    Why: design 5.2 lists "Continue to swap" among the buttons Enter follows; N2 was conditional on
+    the proof, which test/ui/moveReviewNeverSends.test.ts supplies.
