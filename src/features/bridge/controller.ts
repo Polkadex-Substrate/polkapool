@@ -26,6 +26,7 @@ import { encodeMoves, finalMove, parseMoves, pinMismatch, trimMoves } from './hi
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 export type Direction = 'in' | 'out';
 /** A read outcome, separate from the saved transfer state. Busy/unavailable do not imply a network read. */
@@ -143,7 +144,6 @@ export interface MoveSnapshot {
  * reference ranks above it, in a read and in a two-tab merge (review S2 M3, L1).
  */
 const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, unreadable: 2, delivery: 3, delivered: 4, approved: 4, failed: 4 });
-const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
 /**
  * A move with no reference yet, or with a typed-in one the sending network
  * has not confirmed, takes a typed reference (audit UI-2).
@@ -371,7 +371,7 @@ export class MoveController {
     const c = this.s.checkpoint;
     if (!this.swapReferenceOpen(c) || this.s.busy) return null;
     const reference = hash.trim();
-    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    if (!isTxReference(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
     const problem = await this.checkReference(reference, 'out', c.firstBlock, c.callHex, c.account, null);
     if (problem) return problem;
     const now = this.s.checkpoint;
@@ -869,7 +869,7 @@ export class MoveController {
     const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
     if (!r || !referenceOpen(r) || pinMismatch(r, this.d.net) || this.stopped) return null;
     const reference = hash.trim();
-    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    if (!isTxReference(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
     const problem = await this.checkReference(reference, r.form.direction, r.firstBlock, r.callHex, r.sender, r.evmTx, r.evmNonce);
     if (problem) return problem;
     const now = this.s.history.find((v) => v.id === r.id)!;

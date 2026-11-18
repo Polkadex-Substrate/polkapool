@@ -398,3 +398,42 @@ test('a restored swap with no reference can be set aside as never sent, and the 
   expect(storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.localSwap).not.toHaveBeenCalled();
 });
+
+test('UI-22 Move: Enter in the amount field does what Review move does, in one form with typed buttons', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const amount = screen.getByLabelText(t('move.amount', { asset: 'tUSDT' }));
+  expect(amount.closest('form')).not.toBeNull(); expect(amount.closest('form')!.getAttribute('novalidate')).not.toBeNull();
+  const form = amount.closest('form')!;
+  expect([...form.querySelectorAll('button:not([type])')].map((b) => b.outerHTML)).toEqual([]);
+  expect(screen.getByRole('button', { name: t('move.review') }).getAttribute('type')).toBe('submit');
+  expect([...form.querySelectorAll('button[type=submit]')]).toHaveLength(1);
+  await user.type(amount, '1{Enter}');
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  await waitFor(() => expect(document.activeElement?.id).toBe('move-review-title'));
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+  // Same head and actions as the other review sheets: icon Close in the head, Back then the primary in sheet-actions.
+  const close = dialog.querySelector('.sheet-head button.icon-button')!;
+  expect(close.getAttribute('aria-label')).toBe(t('wallet.close')); expect(close.getAttribute('type')).toBe('button');
+  const actions = dialog.querySelector('.sheet-actions')!;
+  expect([...actions.querySelectorAll('button')].map((b) => b.textContent)).toEqual([t('swap.cancel'), t('move.confirm')]);
+  expect(actions.querySelectorAll('button.btn-ghost')).toHaveLength(1); expect(actions.querySelector('button.btn-cta')).not.toBeNull();
+  expect([...dialog.querySelectorAll('button:not([type])')]).toEqual([]);
+  for (const how of ['Escape', 'Close', 'Back'] as const) {
+    const open = screen.getByRole('dialog');
+    if (how === 'Escape') await user.keyboard('{Escape}'); else if (how === 'Close') await user.click(within(open).getByRole('button', { name: t('wallet.close') })); else await user.click(within(open).getByRole('button', { name: t('swap.cancel') }));
+    expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(amount);
+    expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+    if (how !== 'Back') { amount.focus(); await user.keyboard('{Enter}'); await screen.findByRole('dialog', { name: t('move.reviewTitle') }); }
+  }
+});
+
+test('UI-24: switching between the two modes shows "Loading the Move screen" at most once', async () => {
+  const m = mount(), user = userEvent.setup(); await act(async () => { await flush(); }); await act(async () => { m.f.emitHead(10); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await screen.findByRole('button', { name: t('move.connectPolkadex') });
+  await user.click(screen.getByRole('button', { name: t('move.local') }));
+  fireEvent.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.queryByText(t('move.loading'))).toBeNull(); expect(screen.getByRole('button', { name: t('move.connectPolkadex') })).toBeTruthy();
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+});

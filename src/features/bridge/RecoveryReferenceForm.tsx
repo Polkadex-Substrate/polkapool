@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { t, tKey } from '../../copy/en.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 /**
  * The caller keys this form by the saved transfer or swap identity.
@@ -14,7 +15,7 @@ export function RecoveryReferenceForm({ onRecover, disabled = false, focus = fal
     e.preventDefault();
     if (disabled || checking) return;
     const reference = hash.trim();
-    if (!/^0x[0-9a-fA-F]{64}$/.test(reference)) { setProblem('move.invalidReference'); input.current!.focus(); return; }
+    if (!isTxReference(reference)) { setProblem('move.invalidReference'); input.current!.focus(); return; }
     setProblem(null); setChecking(true);
     void Promise.resolve(onRecover(reference)).then((answer) => {
       if (!live.current) return;

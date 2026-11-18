@@ -1,6 +1,6 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
-import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
+import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
@@ -10,7 +10,9 @@ import { fieldTexts, rateBase, swapCta, switchForInput, type Field } from './vie
 import { ReviewSheet } from './ReviewSheet.tsx';
 import { TxTracker } from './TxTracker.tsx';
 import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
-import { ChevronIcon, CloseIcon, FlipIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import { ChevronIcon, FlipIcon, GearIcon, InfoIcon } from '../../ui/icons.tsx';
+import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
+import { TokenPanel } from '../../ui/TokenPanel.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { loaders } from '../bridge/loaders.ts';
@@ -18,6 +20,7 @@ import type { RouteKind } from '../bridge/route.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
 import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
+import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -43,17 +46,17 @@ export function SwapPage() {
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
-        <button className="btn btn-secondary" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>{t('move.local')}</button>
-        <button className="btn btn-secondary" aria-pressed={mode === 'across'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('across')}>{t('move.across')}</button>
+        <button type="button" className="btn btn-secondary" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>{t('move.local')}</button>
+        <button type="button" className="btn btn-secondary" aria-pressed={mode === 'across'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('across')}>{t('move.across')}</button>
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
       {svc?.net.bridge && <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-        {svc.net.features.routeBuy && <button className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-        {svc.net.features.routeSell && <button className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+        {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+        {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
         {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       </div>}
-      {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
+      {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} headingLevel={2} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       <TradeSupport kind="swap" />
     </div>
@@ -72,10 +75,20 @@ class ChunkBoundary extends Component<{ children: ReactNode; onRetry?: () => voi
 }
 
 /** The Move and route screen, fetched when first opened (FR-W2). */
+/**
+ * The Move screen is created once per page load, so switching between the two modes shows it at once with no
+ * loading card (UI-24). It is replaced only when Try again is pressed after a failed fetch.
+ */
+const makeMoveScreen = () => lazy(async () => ({ default: (await loaders.screen()).BridgeSwap }));
+let MoveScreenView = makeMoveScreen();
+/** Starts a fresh fetch of the Move screen: Try again uses it; a test uses it to start from a page that never loaded it. */
+export function replaceMoveScreen(): void { MoveScreenView = makeMoveScreen(); }
+
+/** The Move and route screen, fetched when first opened (FR-W2). */
 function MoveScreen(props: { svc: AppServicesValue | null; route: RouteKind | null; localSwap: ReactNode; onLocal: () => void }) {
-  const [attempt, setAttempt] = useState(0);
-  const Screen = useMemo(() => lazy(async () => ({ default: (await loaders.screen()).BridgeSwap })), [attempt]);
-  return <ChunkBoundary onRetry={() => setAttempt((n) => n + 1)}>
+  const [, setAttempt] = useState(0);
+  const Screen = MoveScreenView;
+  return <ChunkBoundary onRetry={() => { replaceMoveScreen(); setAttempt((n) => n + 1); }}>
     <Suspense fallback={<section className="card"><h1>{t('move.title')}</h1><p role="status">{t('move.loading')}</p></section>}>
       <Screen {...props} />
     </Suspense>
@@ -95,16 +108,17 @@ function MoveStatusLink({ move, route }: { move: MoveController; route: boolean 
   return <p className="small"><Link to="/status">{t('move.statusLink')}</Link></p>;
 }
 
-function SwapContent({ svc }: { svc: AppServicesValue | null }) {
+/** `headingLevel` is 2 when the card sits under the Move card of a staged route, so a page has one h1 (UI-24). */
+function SwapContent({ svc, headingLevel = 1 }: { svc: AppServicesValue | null; headingLevel?: 1 | 2 }) {
   if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.swap')} onRetry={svc.retryConnection} />;
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('nav.swap')} onRetry={svc.retryHash} />;
   if (!svc || !svc.swap) {
-    const key = connLineKey(svc?.conn);
+    const key = connectionCopy(svc?.conn).card;
     return (
       <section className="card swap-card" aria-labelledby="swap-title">
         <div className="card-head">
           <div>
-            <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+            <CardTitle id="swap-title" level={headingLevel}>{t('nav.swap')}</CardTitle>
             <p className="card-subtitle">{t('swap.subtitle')}</p>
           </div>
         </div>
@@ -119,10 +133,10 @@ function SwapContent({ svc }: { svc: AppServicesValue | null }) {
       </section>
     );
   }
-  return <SwapScreen svc={svc} controller={svc.swap} />;
+  return <SwapScreen svc={svc} controller={svc.swap} headingLevel={headingLevel} />;
 }
 
-function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: SwapController }) {
+function SwapScreen({ svc, controller, headingLevel }: { svc: AppServicesValue; controller: SwapController; headingLevel: 1 | 2 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const w = useWalletSnapshot(svc.wallet);
   const selected = w?.selected ?? null;
@@ -130,103 +144,50 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
   const gear = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  // Settings never come back by themselves: a review or a tracker closes them (without moving focus) and only
+  // the Settings button or the price protection link opens them (UI-25).
+  useEffect(() => { if (s.review || s.tx) setSettingsOpen(false); }, [s.review, s.tx]);
   useFocusTrackerAfterReview(!!s.review, !!s.tx);
   return (
     <section className="card swap-card" aria-labelledby="swap-title">
       <div className="card-head">
         <div>
-          <h1 id="swap-title" className="card-title">{t('nav.swap')}</h1>
+          <CardTitle id="swap-title" level={headingLevel}>{t('nav.swap')}</CardTitle>
           <p className="card-subtitle">{t('swap.subtitle')}</p>
         </div>
         {!s.tx && (
           <div className="settings-anchor">
             <button
               type="button" ref={gear} className="btn btn-ghost btn-sm settings-button" aria-label={t('swap.settings')}
-              aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)}
+              aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined} onClick={() => setSettingsOpen(!settingsOpen)}
             >
               <GearIcon />
               <span>{t('swap.settingsLabel')}</span>
             </button>
             {settingsOpen && (
-              <SettingsPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />
+              <SwapSettings id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />
             )}
           </div>
         )}
       </div>
       {s.tx
-        ? <TxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} />
-        : <SwapForm svc={svc} s={s} c={controller} w={w} onOpenSettings={() => setSettingsOpen(true)} />}
+        ? <TxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} {...(headingLevel === 2 ? { titleLevel: 3 as const } : {})} />
+        : <SwapForm svc={svc} s={s} c={controller} w={w} settingsOpen={settingsOpen} onOpenSettings={() => setSettingsOpen(true)} />}
       {s.review && !s.tx && <ReviewSheet svc={svc} s={s} c={controller} account={selected} />}
     </section>
   );
 }
 
-function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
+function SwapSettings({ id, svc, s, c, trigger, onClose }: {
   id: string; svc: AppServicesValue; s: SwapSnapshot; c: SwapController; trigger: RefObject<HTMLButtonElement>; onClose: () => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const titleId = useId();
   const net = svc.net;
-  const presets = net.limits.protectionPresetsBps;
-  // Initial focus goes to the checked option once, when the popover opens. It
-  // must not depend on anything that changes while open: every keystroke in the
-  // custom field and every quote refresh re-renders this component.
-  useEffect(() => {
-    box.current?.querySelector<HTMLElement>('input[type="radio"]:checked')?.focus();
-  }, []);
-  useEffect(() => {
-    const close = (): void => { onClose(); trigger.current?.focus(); };
-    const onKey = (e: KeyboardEvent): void => { if (!e.isComposing && e.key === 'Escape') close(); };
-    const onOutside = (e: Event): void => {
-      const target = e.target;
-      if (!(target instanceof Node)) return;
-      if (box.current?.contains(target) || trigger.current?.contains(target)) return;
-      onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    // Settings are non-modal. Leaving by keyboard should dismiss just like an
-    // outside click, without returning focus or discarding the current value.
-    document.addEventListener('pointerdown', onOutside);
-    document.addEventListener('focusin', onOutside);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onOutside);
-      document.removeEventListener('focusin', onOutside);
-    };
-  }, [onClose, trigger]);
   return (
-    <div className="popover settings-panel" id={id} ref={box} role="group" aria-labelledby={titleId}>
-      <div className="popover-head">
-        <h2 id={titleId} className="popover-title">{t('swap.settingsTitle')}</h2>
-        <button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={() => { onClose(); trigger.current?.focus(); }}>
-          <CloseIcon />
-        </button>
-      </div>
-      <p className="muted small">{t('swap.protection.help', { max: t('swap.percent', { x: percentText(svc.net.limits.protectionMaxBps) }) })}</p>
-      <div className="segmented" role="radiogroup" aria-labelledby={titleId}>
-        {presets.map((p) => (
-          <label key={p} className="seg">
-            <input type="radio" name="protection" checked={s.form.preset === p} onChange={() => c.setPreset(p)} />
-            <span>{t('swap.percent', { x: percentText(p) })}</span>
-          </label>
-        ))}
-        <label className="seg">
-          <input type="radio" name="protection" checked={s.form.preset === null} onChange={() => c.setCustom(s.form.custom)} />
-          <span>{t('swap.protection.custom')}</span>
-        </label>
-      </div>
-      {s.form.preset === null && (
-        <div className="custom-row">
-          <input
-            className="input" inputMode="decimal" autoComplete="off" aria-label={t('swap.protection.customLabel')}
-            value={s.form.custom} onChange={(e) => c.setCustom(e.target.value)} placeholder="0.5"
-          />
-          <span className="custom-suffix" aria-hidden="true">%</span>
-        </div>
-      )}
-      <div role="status" aria-live="polite" className="small">
-        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid', limitVars(net))}</p>}
-      </div>
+    <ProtectionSettings
+      id={id} net={net} help={t('swap.protection.help', { max: t('swap.percent', { x: percentText(net.limits.protectionMaxBps) }) })} groupName="protection"
+      preset={s.form.preset} custom={s.form.custom} error={s.protectionError} onPreset={(p) => c.setPreset(p)} onCustom={(x) => c.setCustom(x)}
+      trigger={trigger} onClose={onClose}
+    >
       {s.form.from === 'PDEX' && s.form.kind === 'exactIn' && (
         <div className="advanced">
           <p className="advanced-title">{t('swap.advanced')}</p>
@@ -239,12 +200,17 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
             : <p className="note note-warn" role="alert">{t('swap.keepMinWarn', limitVars(net))}</p>}
         </div>
       )}
-    </div>
+    </ProtectionSettings>
   );
 }
 
-function SwapForm({ svc, s, c, w, onOpenSettings }: {
-  svc: AppServicesValue; s: SwapSnapshot; c: SwapController; w: WalletSnapshot | null; onOpenSettings: () => void;
+/** The card title: h1 on a page, h2 when the card sits under another card (UI-24). */
+function CardTitle({ id, level, children }: { id: string; level: 1 | 2; children: ReactNode }) {
+  return level === 1 ? <h1 id={id} className="card-title">{children}</h1> : <h2 id={id} className="card-title">{children}</h2>;
+}
+
+function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
+  svc: AppServicesValue; s: SwapSnapshot; c: SwapController; w: WalletSnapshot | null; settingsOpen: boolean; onOpenSettings: () => void;
 }) {
   const net = svc.net;
   const from = s.form.from;
@@ -261,7 +227,8 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
 
   const issue = s.preflight.issues[0] ?? null;
   // The primary button already says "Connect wallet" and "Enter an amount".
-  const text = issue && issue.code !== 'empty' && issue.code !== 'connect' ? issueText(net, issue) : null;
+  // While the settings panel is open its own line carries the protection error: the card does not repeat it (O3).
+  const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
   const balanceOf = (a: SwapAsset): string => {
     if (!s.balances) return t('value.unknown');
     const v = a === 'PDEX' ? s.balances.native.free : s.balances.usdt.balance;
@@ -290,7 +257,7 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
       <p id="swap-amount-hint" className="amount-hint small muted">{t('swap.amountHint')}</p>
       <div className="panels">
         <TokenPanel
-          id="swap-pay" field="pay" label={t('swap.pay')} asset={from} svc={svc} inputRef={payRef}
+          id="swap-pay" name="pay" label={t('swap.pay')} asset={from} net={net} inputRef={payRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.pay} computed={fields.computed === 'pay'} tag={fields.computed === 'pay' ? estimateTag : null}
           updating={fields.computed === 'pay' && s.quoteView === 'updating'}
           balance={t('swap.balance', { amount: balanceOf(from) })} onChange={onInput('pay')}
@@ -302,7 +269,7 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
           </button>
         </div>
         <TokenPanel
-          id="swap-receive" field="receive" label={t('swap.receive')} asset={to} svc={svc} inputRef={receiveRef}
+          id="swap-receive" name="receive" label={t('swap.receive')} asset={to} net={net} inputRef={receiveRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.receive} computed={fields.computed === 'receive'} tag={fields.computed === 'receive' ? estimateTag : null}
           updating={fields.computed === 'receive' && s.quoteView === 'updating'}
           balance={t('swap.balance', { amount: balanceOf(to) })} onChange={onInput('receive')} max={null}
@@ -318,17 +285,13 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
         </p>
       )}
 
-      {exactIn && s.account && s.balances && (
+      {exactIn && s.account && s.balances && <>
         <div id="swap-fee-note" className="muted small" role="status" aria-live="polite">
-          {s.fee === 'failed' && (
-            <p>
-              {!(issue?.code === 'feeFailed' && text) && <>{t('preflight.feeFailed')}{' '}</>}
-              <button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button>
-            </p>
-          )}
+          {s.fee === 'failed' && <p>{!(issue?.code === 'feeFailed' && text) && t('preflight.feeFailed')}</p>}
           {s.fee === null && s.pool === 'ok' && <p>{t('swap.feeWorking')}</p>}
         </div>
-      )}
+        {s.fee === 'failed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
+      </>}
 
       <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{text.main}</p>}
@@ -354,49 +317,6 @@ function SwapForm({ svc, s, c, w, onOpenSettings }: {
         )}
       </div>
     </form>
-  );
-}
-
-function TokenPanel(p: {
-  id: string; field: Field; label: string; asset: SwapAsset; svc: AppServicesValue; inputRef: RefObject<HTMLInputElement>;
-  value: string; computed: boolean; tag: string | null; updating: boolean; balance: string;
-  onChange: (e: InputChange) => void;
-  max: { disabled: boolean; onClick: () => void } | null;
-}) {
-  const symbol = symbolOf(p.svc.net, p.asset);
-  const tagId = `${p.id}-tag`;
-  const balanceId = `${p.id}-balance`;
-  return (
-    <div className={p.computed ? 'token-panel is-computed' : 'token-panel'}>
-      <div className="panel-top">
-        <label htmlFor={p.id} className="panel-label">
-          {p.label}
-          <span className="sr-only">{` ${symbol}`}</span>
-        </label>
-        {p.tag && <span id={tagId} className="panel-tag">{p.tag}</span>}
-      </div>
-      <div className="panel-main">
-        <input
-          id={p.id} ref={p.inputRef} name={p.field} className={p.updating ? 'amount-input updating' : 'amount-input'}
-          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0.00"
-          value={p.value} onChange={p.onChange}
-          aria-describedby={p.tag ? `swap-amount-hint ${tagId} ${balanceId} swap-issue` : `swap-amount-hint ${balanceId} swap-issue`}
-        />
-        <span className="token-chip" aria-hidden="true">
-          <TokenIcon asset={p.asset} size={32} />
-          <span className="token-identity">
-            <span>{symbol}</span>
-            <span className="token-name">{t(p.asset === 'PDEX' ? 'swap.token.pdex' : p.svc.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')}</span>
-          </span>
-        </span>
-      </div>
-      <div className="panel-bottom">
-        <span id={balanceId} className="panel-balance">{p.balance}</span>
-        {p.max && (
-          <button type="button" className="pill-button" onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>
-        )}
-      </div>
-    </div>
   );
 }
 

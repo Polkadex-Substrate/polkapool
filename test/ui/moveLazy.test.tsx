@@ -3,7 +3,7 @@
 // separate chunks, loaded when a screen needs them. The Swap screen alone
 // loads none of it; a saved move or journey (reload recovery) loads it at
 // start, so an in-flight transfer is still tracked.
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
@@ -12,8 +12,11 @@ import { loaders } from '../../src/features/bridge/loaders.ts';
 import { hasStoredMoves } from '../../src/features/bridge/shared.ts';
 import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
+import { replaceMoveScreen } from '../../src/features/swap/SwapPage.tsx';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+// The screen is created once per page load; each test starts as a page that has not loaded it.
+beforeEach(() => { replaceMoveScreen(); });
 
 test('on the Swap screen nothing Ethereum is loaded, and the route buttons already follow the gates without the controller', async () => {
   const screenLoad = vi.spyOn(loaders, 'screen'), controllerLoad = vi.spyOn(loaders, 'controller');

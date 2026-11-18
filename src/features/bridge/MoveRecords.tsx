@@ -19,8 +19,9 @@ import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 import { focusFirst, useRescueFocus } from '../../ui/focusFallback.ts';
+import { noSub } from '../../ui/noSub.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
-const noSub = (): (() => void) => () => {};
 const noSnapshot = (): null => null;
 
 /**
@@ -112,7 +113,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const foreign = pinMismatch(r, svc.net);
   // Read in this visit only through the controller; a saved row shown without one is not checked yet.
   const unchecked = !foreign && (uncheckedRow ?? (s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r)));
-  const sourceUrl = r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash)
+  const sourceUrl = r.hash && isTxReference(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
       : svc.net.explorer.extrinsicUrl?.replace('{hash}', r.hash)

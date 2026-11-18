@@ -44,6 +44,7 @@ import type { CallDescription, ChainSession, Head } from '../../chain/swapSessio
 import type { ActivityStore } from '../activity/store.ts';
 import { CROSS_CHECK_EVERY_MS, type SwapAccount } from '../swap/controller.ts';
 import type { PoolTab } from './view.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 export interface PoolControllerDeps {
   session: ChainSession;
@@ -591,7 +592,7 @@ export class PoolController {
       const state = txStep(t.state, e);
       const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
-      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && isTxReference(state.blockHash) ? { blockHash: state.blockHash } : {}) };
       return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
     });
     this.live = { id, event, settle: () => { void this.settleByHash(id, update, requested, withResult); } };
@@ -602,7 +603,7 @@ export class PoolController {
         },
         emit: event,
         onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
-        onTxHash: (hash) => update((t) => /^0x[0-9a-fA-F]{64}$/.test(hash)
+        onTxHash: (hash) => update((t) => isTxReference(hash)
           ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
           : t),
         onIncluded: (info) => update((t) => {
