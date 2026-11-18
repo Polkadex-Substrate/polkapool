@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,15 @@ function bash(script: string, args: string[], env: Record<string, string>) {
   const clean = { ...process.env };
   for (const k of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET']) delete clean[k];
   delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
-  const r = spawnSync('bash', [join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO, env: { ...clean, ...env } });
+  // deploy-cloudflare.sh creates .deploy/logs and .deploy/history under its own root, so it runs
+  // from a temporary copy of what it reads, never the real checkout (audit REL-22).
+  let root = REPO;
+  if (script === 'deploy-cloudflare.sh') {
+    root = mkdtempSync(join(TMP, 'deploy-root-'));
+    cpSync(join(REPO, 'scripts'), join(root, 'scripts'), { recursive: true });
+    for (const f of ['wrangler.jsonc', '.npmrc', '.env.example', 'package.json']) cpSync(join(REPO, f), join(root, f));
+  }
+  const r = spawnSync('bash', [join(root, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: root, env: { ...clean, ...env } });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
