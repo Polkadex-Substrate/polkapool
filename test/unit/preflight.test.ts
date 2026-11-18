@@ -73,6 +73,24 @@ describe('sell everything on a wallet the network cannot remove (audit MON-15)',
   });
 });
 
+describe('the limits the signed call keeps (audit MON-16)', () => {
+  test('the balance is checked against the larger of the fresh spend and the signed one', () => {
+    const v = 900n * P;
+    const c = ctx({ amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
+    expect(first(c)).toBeNull();
+    // The signed call may take 999.5 PDEX: with 1000 free and 1 PDEX kept, that no longer fits.
+    expect(first({ ...c, signed: { spend: 9995n * P / 10n, leastOut: 1n } })?.code).toBe('keepMin');
+    expect(first({ ...c, signed: { spend: 1n, leastOut: 1n } })).toBeNull();
+  });
+  test('the receiving minimum is checked against the smaller of the fresh least-out and the signed one', () => {
+    const empty = { native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } };
+    const c = usdtIn({ balances: empty, feeInUsdt: { allowed: true, usdtForFee: 1_000_000n }, kind: 'exactOut', typedDecimals: 12, amount: { ok: true, value: 2n * P }, quote: { amountIn: 400_000n, amountOut: 2n * P } });
+    const base = first(c);
+    expect(base?.code).not.toBe('belowMinimum');
+    expect(first({ ...c, signed: { spend: 1n, leastOut: P - 1n } })?.code).toBe('belowMinimum');
+  });
+});
+
 describe('order: what the amount cannot fix comes first', () => {
   test.each([
     [{ configOk: false }, 'config', 'block'],

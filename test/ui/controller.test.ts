@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { STORED_REFERENCE_MAX_AGE_MS, SwapController } from '../../src/features/swap/controller.ts';
 import { HEAD_STALL_MS } from '../../src/core/swap/confirmNotice.ts';
+import { feeWithBuffer } from '../../src/core/amounts/balances.ts';
 import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -398,6 +399,26 @@ describe('review, approval and the result', () => {
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(1);
     expect((s.f.sent[0]!.plan as typeof r.plan).amountOutMin).toBe(r.plan.amountOutMin);
+  });
+  test('exact-out: a cheaper fresh quote does not hide that the balance must cover the signed most-you-pay; the review re-opens (audit MON-16)', async () => {
+    s = await ready();
+    s.ctl.setKind('exactOut'); await typeAndQuote(s, '1');
+    s.ctl.openReview();
+    const reviewed = s.ctl.getSnapshot().review!;
+    const signedMax = reviewed.plan.amountInMax;
+    // Cheaper now: the fresh most-you-pay is about 1% lower than the one in the reviewed call.
+    s.f.setReserves([R_PDEX, (R_USDT * 101n) / 100n]);
+    // The balance covers the fresh figure, not the signed one (1 PDEX minimum and the buffered fee kept).
+    s.f.setBalances({ native: { free: 10n ** 12n + feeWithBuffer(reviewed.model.networkFee!.amount, TESTNET.limits.feeBufferBps) + signedMax - 1n, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' } });
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    const r = s.ctl.getSnapshot().review!;
+    expect(r.id).not.toBe(reviewed.id);
+    expect(r.notice).toBe('priceChanged');
+    expect(r.plan.amountInMax < signedMax).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect((s.f.sent[0]!.plan as typeof r.plan).amountInMax).toBe(r.plan.amountInMax);
   });
   test('heads land during every confirm quote: the reviewed swap is still signed once, quoted at the head of the press', async () => {
     for (const kind of ['exactIn', 'exactOut'] as const) {
