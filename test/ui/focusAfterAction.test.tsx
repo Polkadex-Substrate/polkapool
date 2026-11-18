@@ -195,6 +195,45 @@ test('4b: a recovery reference saved for a staged swap puts focus on Check previ
   expect(document.activeElement).toBe(screen.getByRole('button', { name: t('move.checkSwap') }));
 });
 
+// e2e swapRecoverySaving at 320 px: the swap check started by the saved reference ends after the person has
+// already moved on to Retry saving; that late enable must not pull focus away (rule 5b: never from a control in use).
+async function stagedSwapWithSlowCheck(failSave: boolean) {
+  const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  let finish!: () => void;
+  const localSwap = vi.fn(() => new Promise<{ state: 'pending' }>((resolve) => { finish = () => resolve({ state: 'pending' }); }));
+  const m = mountApp({ storage, chain: { localSwap, locate: vi.fn(async () => true) } as never }); const user = userEvent.setup();
+  await act(async () => { await flush(); });
+  await user.click(within(screen.getByRole('banner')).getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  if (failSave) vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
+  await act(async () => { await flush(); });
+  expect(m.services().move!.getSnapshot().checkpoint!.hash).toBe(TX_HASH);
+  expect(screen.getByRole('button', { name: t('move.checkSwap') }).matches(':disabled')).toBe(true);
+  return { m, user, finish: async () => { await act(async () => { finish(); await flush(); }); } };
+}
+
+test('4b: when the check that follows the saved reference ends later, focus still moves to Check previous swap if the person has not moved it', async () => {
+  const { finish } = await stagedSwapWithSlowCheck(false);
+  await finish();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: t('move.checkSwap') }));
+});
+
+test('4b: a person who moved to Retry saving and pressed Enter before that check ended keeps focus and the announced result', async () => {
+  const { user, finish } = await stagedSwapWithSlowCheck(true);
+  const retry = screen.getByRole('button', { name: t('move.recovery.retry') });
+  const status = screen.getByRole('status', { name: t('move.recovery.status') });
+  retry.focus(); await user.keyboard('{Enter}');
+  expect(status.textContent).toBe(t('move.recovery.failed'));
+  await finish();
+  expect(document.activeElement).toBe(retry);
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('status', { name: t('move.recovery.status') }).textContent).toBe(t('move.recovery.failed'));
+  expect(document.activeElement).toBe(retry);
+});
+
 test('5c: Confirm in the Move review puts focus on the Latest move heading', async () => {
   const m = mountApp(); await settle(m); const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: t('move.across') }));
