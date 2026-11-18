@@ -52,7 +52,7 @@ function wranglerConfig(test: string, main: string) {
   return text.replace('FILL_TESTNET_STATUS_KV_ID', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
 }
 
-interface Run { tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string }
+interface Run { tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; plant?: string[]; plantDuringTests?: string[] }
 let n = 0;
 function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   const dir = join(TMP, `d${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), log = join(dir, 'calls.log');
@@ -60,9 +60,12 @@ function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   copyFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), join(repo, 'scripts/release/deploy-cloudflare.sh'));
   copyFileSync(join(REPO, 'scripts/release/check-tag.sh'), join(repo, 'scripts/release/check-tag.sh'));
   mkdirSync(join(repo, 'scripts/release/lib'), { recursive: true });
-  for (const f of ['tmp.sh']) copyFileSync(join(REPO, 'scripts/release/lib', f), join(repo, 'scripts/release/lib', f));
+  for (const f of ['tmp.sh', 'wrangler.sh']) if (existsSync(join(REPO, 'scripts/release/lib', f))) copyFileSync(join(REPO, 'scripts/release/lib', f), join(repo, 'scripts/release/lib', f));
   writeFileSync(join(repo, 'wrangler.jsonc'), wranglerConfig(o.kvTest ?? KV_TEST, KV_MAIN));
-  writeFileSync(join(repo, '.gitignore'), '.deploy/\ndist/\n');
+  copyFileSync(join(REPO, '.npmrc'), join(repo, '.npmrc'));
+  copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
+  // As in the real repository: env files and wrangler's own folder are ignored, so a clean tree does not show them.
+  writeFileSync(join(repo, '.gitignore'), '.deploy/\ndist/\n.env\n.env.*\n!.env.example\n.wrangler/\n.dev.vars*\n');
   const net = target === 'testnet' ? 'polkadex-testnet' : 'polkadex';
   const put = (path: string, body: string) => { writeFileSync(path, body); chmodSync(path, 0o755); };
   put(join(repo, 'scripts/guards/mainnet-nulls.sh'), recorder('mainnet-nulls', log, 'exit 0'));
@@ -75,8 +78,12 @@ printf '{\\n  "filesDigest": "%s",\\n  "workerDigest": "%s"\\n}\\n' "${'a'.repea
 echo '<!doctype html>' > dist/index.html
 ${o.plantStatus ? "echo '{\"sigs\":[]}' > dist/status.json" : ''}
 echo "OK   repro-check: stub"; exit 0`));
-  put(join(bin, 'npm'), recorder('npm', log, 'case "$*" in *guards*) echo "ALL GUARDS OK";; esac; exit 0'));
-  put(join(bin, 'npx'), recorder('npx', log, 'echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0'));
+  // A package that runs in the tests can write files (review S3 H1): plantDuringTests does that from `npm test`.
+  const plantCmds = (o.plantDuringTests ?? []).map((f) => `mkdir -p "$(dirname '${f}')"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > '${f}'`).join('; ');
+  put(join(bin, 'npm'), recorder('npm', log, `case "$*" in *guards*) echo "ALL GUARDS OK";; test*) ${plantCmds || ':'};; esac; exit 0`));
+  // The fake wrangler (npx) also writes its full argument list and environment, one variable per line.
+  put(join(bin, 'npx'), recorder('npx', log, `{ echo "ARGS $*"; echo "CWD $(pwd -P)"; env; } > "${join(dir, 'wrangler-env')}"
+echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0`));
   const git = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   const key = join(dir, 'key');
   if (target === 'mainnet') {
@@ -85,6 +92,7 @@ echo "OK   repro-check: stub"; exit 0`));
     writeFileSync(join(repo, 'scripts/release/allowed-signers'), `rel@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
   }
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'release');
+  for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
   if (target === 'mainnet') {
     // The release tag the deploy gate (scripts/release/check-tag.sh, audit REL-8) wants:
     // annotated, made by tag-release.sh (message names commit and network), SSH-signed, on main/main.
@@ -103,8 +111,14 @@ echo "OK   repro-check: stub"; exit 0`));
   }
   const r = spawnSync('bash', [join(repo, 'scripts/release/deploy-cloudflare.sh'), target], { cwd: repo, encoding: 'utf8', input: o.input ?? 'DEPLOY\n', env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, repo };
+  const wf = join(dir, 'wrangler-env');
+  const wrangler = existsSync(wf) ? readFileSync(wf, 'utf8').split('\n') : null;
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, repo, wrangler };
 }
+// Variables bash itself adds to the environment of the script it runs (the fake wrangler is a bash script).
+const BASH_OWN = ['PWD', 'SHLVL', '_', 'OLDPWD'];
+const envNames = (lines: string[]) => lines.slice(2).filter((l) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(l)).map((l) => l.slice(0, l.indexOf('='))).filter((k) => !BASH_OWN.includes(k)).sort();
+const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1);
 
 describe('deploy: one token per network, given to wrangler only (audit REL-4)', () => {
   test('a full testnet run: build, tests, guards and the live check see no token; wrangler alone gets the testnet token as CLOUDFLARE_API_TOKEN', () => {
@@ -226,5 +240,55 @@ describe('deploy: the status file is not part of a code deploy (audit REL-7)', (
     expect(existsSync(join(r.repo, '.deploy/site/status.json'))).toBe(false);
     const hist = readdirSync(join(r.repo, '.deploy/history'));
     expect(hist).toEqual(['testnet.log']);
+  });
+});
+
+describe('deploy: nothing wrangler reads besides its command line comes from outside the release (review S3 H1)', () => {
+  const env = { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST };
+  test('wrangler runs with --config naming the committed wrangler.jsonc and an environment built from nothing: PATH, HOME, the token, the account id, the pinned API address and metrics off', () => {
+    const r = deploy('testnet', { env: { ...env, NODE_OPTIONS: '--require /nowhere.js', npm_config_registry: 'http://127.0.0.1:9/', SOME_OTHER: 'x' } });
+    expect(r.code, r.out).toBe(0);
+    const w = r.wrangler!;
+    expect(w[0]).toBe(`ARGS --no-install wrangler deploy --env testnet --config ${w[1]!.slice(4)}/wrangler.jsonc`);
+    expect(envNames(w)).toEqual(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_BASE_URL', 'CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'WRANGLER_SEND_METRICS']);
+    expect(envValue(w, 'CLOUDFLARE_API_BASE_URL')).toBe('https://api.cloudflare.com/client/v4');
+    expect(envValue(w, 'CLOUDFLARE_API_TOKEN')).toBe(T_TEST);
+    expect(envValue(w, 'CLOUDFLARE_ACCOUNT_ID')).toBe('acc123');
+    expect(envValue(w, 'WRANGLER_SEND_METRICS')).toBe('false');
+  });
+  test('git-ignored files wrangler would read are refused by name before anything runs: .env, .env.local, .env.testnet, .env.mainnet.local, .dev.vars, .dev.vars.testnet, wrangler.toml, wrangler.json, .wrangler/deploy/config.json', () => {
+    const files = ['.env', '.env.local', '.env.testnet', '.env.mainnet.local', '.dev.vars', '.dev.vars.testnet', 'wrangler.toml', 'wrangler.json', '.wrangler/deploy/config.json'];
+    const r = deploy('testnet', { env, plant: files });
+    expect(r.code).toBe(1);
+    for (const f of ['.env', '.env.local', '.env.testnet', '.env.mainnet.local', '.dev.vars', '.dev.vars.testnet', 'wrangler.toml', 'wrangler.json', '.wrangler/deploy']) {
+      expect(r.out).toContain(`FAIL deploy: ${f} is present`);
+    }
+    expect(r.out).not.toMatch(/FAIL deploy: \.env\.example/);
+    expect(r.calls).toEqual([]);
+    expect(r.wrangler).toBeNull();
+  });
+  test.each([
+    ['.env.testnet', /FAIL deploy: \.env\.testnet is present\. wrangler reads \.env files.*CLOUDFLARE_API_BASE_URL/],
+    ['.wrangler/deploy/config.json', /FAIL deploy: \.wrangler\/deploy is present\. It redirects wrangler to another configuration file/],
+    ['.npmrc', /FAIL deploy: \.npmrc differs from the committed file/],
+  ])('%s written while the tests run (after the first check) stops the deploy before wrangler starts', (f, re) => {
+    const r = deploy('testnet', { env, plantDuringTests: [f] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(re);
+    expect(r.out).toMatch(/FAIL deploy: .*nothing was uploaded/);
+    expect(r.calls.some((l) => l.startsWith('npx|'))).toBe(false);
+    expect(r.wrangler).toBeNull();
+  });
+  test('CLOUDFLARE_*, CF_* and WRANGLER_* variables other than CLOUDFLARE_ACCOUNT_ID are refused by name, without their values, before anything runs', () => {
+    const r = deploy('testnet', { env: { ...env, CLOUDFLARE_API_BASE_URL: 'http://127.0.0.1:9/SECRET-URL', WRANGLER_LOG: 'debug', CF_ACCOUNT_ID: 'x', CLOUDFLARE_ENV: 'mainnet' } });
+    expect(r.code).toBe(1);
+    for (const v of ['CLOUDFLARE_API_BASE_URL', 'WRANGLER_LOG', 'CF_ACCOUNT_ID', 'CLOUDFLARE_ENV']) expect(r.out).toContain(`FAIL deploy: ${v} is set in the environment`);
+    expect(r.out).not.toMatch(/SECRET-URL|127\.0\.0\.1/);
+    expect(r.calls).toEqual([]);
+  });
+  test('.env.example (committed, never read by wrangler) is not refused', () => {
+    const r = deploy('testnet', { env });
+    expect(r.code, r.out).toBe(0);
+    expect(existsSync(join(r.repo, '.env.example'))).toBe(true);
   });
 });
