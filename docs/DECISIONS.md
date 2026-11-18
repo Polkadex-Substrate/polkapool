@@ -2483,3 +2483,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     Why: audit REL-10. Following the README (override in .env.local) then
     npm run check failed in release-files with a message about CSP. Release
     builds still refuse the override entirely (REL-3).
+
+221. **lockfile-audit refuses a name field that differs from the path (no
+    aliases).**
+    Decision: the tarball address of a locked entry is always computed from
+    the name in its node_modules path; an entry whose `name` field differs
+    from that name fails, naming the path. npm aliases (`npm:<name>@<ver>`)
+    are therefore not allowed; none are used today. This replaces the "or
+    its name field for an alias" part of DECISIONS 218.
+
+    Why: review S3 M1 (REL-6 not closed). `node_modules/isarray` given
+    `"name": "inherits"` and inherits' address and integrity passed the
+    audit, and real `npm ci` installed inherits as isarray. An attacker only
+    needs a package of their own with the same version number.

@@ -7,7 +7,8 @@
 // 2. package-lock.json: lockfileVersion 3; every installed entry resolves from
 //    https://registry.npmjs.org/ with a sha512 integrity, and the tarball URL
 //    is exactly the one for the entry's own package name and version (a package
-//    that resolves to another package's tarball is refused); link entries fail.
+//    that resolves to another package's tarball is refused); link entries fail;
+//    a name field that differs from the path name fails (no aliases).
 // 3. Every dependency spec inside the resolved tree that is latest, *, x,
 //    empty, an open >= without an upper bound, a URL, git or a tag, and that
 //    names a package installed in the tree, is pinned by an override.
@@ -41,7 +42,11 @@ for (const [path, e] of Object.entries(packages)) {
   if (e.link) { fail(`${path} is a link to ${e.resolved}; links are not allowed`); continue; }
   if (typeof e.resolved !== 'string' || !e.resolved.startsWith('https://registry.npmjs.org/')) fail(`${path} resolves from ${e.resolved}; only https://registry.npmjs.org/ is allowed`);
   else {
-    const name = typeof e.name === 'string' && e.name !== '' ? e.name : path.split('node_modules/').pop();
+    // The name npm ci installs under is the path, whatever the name field says;
+    // a name field that differs would put another package's tarball there
+    // (review S3 M1). Aliases (npm:<name>@<version>) are not used and not allowed.
+    const name = path.split('node_modules/').pop();
+    if (e.name !== undefined && e.name !== name) fail(`${path} has "name": ${JSON.stringify(e.name)}, but its path installs it as ${name}; npm ci would put another package's tarball there (aliases are not allowed)`);
     const expected = `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${e.version}.tgz`;
     if (e.resolved !== expected) fail(`${path} resolves to ${e.resolved}, expected ${expected}`);
   }
