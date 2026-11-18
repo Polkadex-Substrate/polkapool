@@ -44,6 +44,18 @@ describe('the controller never saves a downgrade from a read', () => {
     expect(f.c.getSnapshot().history.find((r) => r.id === 'm')!.state).toBe('failed');
     f.c.stop();
   });
+  // Review S2 L1: unreadable and "never sent" are not proof against a known delivery reference.
+  test.each([
+    ['unreadable', { state: 'unreadable' as const, block: 12 }],
+    ['expired (never sent)', { state: 'expired' as const }],
+  ])('a manual check of a move in delivery that an inconsistent node answers %s keeps delivery and its reference', async (_name, answer) => {
+    const f = moveSetup({ storage: stored(savedMove({ id: 'done', state: 'delivered', created: 10 }), savedMove({ id: 'm', state: 'delivery', created: 5 })) });
+    await settle(); vi.mocked(f.chain.source).mockResolvedValue(answer);
+    await f.c.poll('m');
+    expect(f.c.getSnapshot().history.find((r) => r.id === 'm')).toMatchObject({ state: 'delivery', commitment: COMMITMENT });
+    expect(f.c.getSnapshot().history.find((r) => r.id === 'm')!.ended).toBeUndefined();
+    f.c.stop();
+  });
   test('a late "not yet" from the reload pass does not undo a delivery read in the meantime', async () => {
     const releases: Array<(v: { state: 'pending' } | { state: 'sent'; commitment: string }) => void> = [];
     const f = moveSetup({ storage: stored(savedMove({ id: 'done', state: 'delivered', created: 10 }), savedMove({ id: 'm', state: 'source', commitment: null, created: 5 })),
