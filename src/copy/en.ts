@@ -135,7 +135,7 @@ export const COPY = Object.freeze({
   'move.referenceUnseen': 'The Ethereum network does not know this transfer’s reference any more. Your wallet may have sped it up, replaced or dropped it. Check the activity in your wallet. If it shows a new reference for this transfer, enter it below. Do not send again until you have checked.',
   'move.replacedUnknown': 'Another transaction from your Ethereum wallet has taken this transfer’s place, and this app could not tell which one. Check the activity in your wallet. If you sped this transfer up, enter its new reference below. Do not send again until you have checked.',
   'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',
-  'move.stateFor': '{title}:',
+  'move.stateFor': '{title}, started {time}:',
   'move.state.noMessage': 'This app cannot describe the state of this move. Keep its reference, and do not send again until you have checked your wallet.',
   'move.wait': 'Delivery can take around 20 minutes or longer. You can leave this page; tracking resumes when you return.',
   'move.delayed': 'Delivery is taking longer. Time passing does not prove a refund or a failed delivery. Keep this reference and check again; do not send a replacement.',
