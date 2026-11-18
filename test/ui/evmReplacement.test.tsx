@@ -144,9 +144,11 @@ describe('the Move screen', () => {
       expect(parseMovesKeeping(f.c.exportHistory(), f.net, true).records[0]).toMatchObject({ evmNonce: { nonce: 7, since: 150 } });
     } finally { f.c.stop(); }
   });
-  test('a nonce read that fails after sending changes nothing; the regular check asks again', async () => {
+  test.each(['fails', 'finds nothing'] as const)('a nonce read after sending that %s changes nothing; the regular check asks again', async (how) => {
     const f = moveSetup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true);
-    vi.spyOn(f.evm, 'nonce').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ nonce: 7, since: 150 });
+    const nonce = vi.spyOn(f.evm, 'nonce');
+    if (how === 'fails') nonce.mockRejectedValueOnce(new Error('offline')); else nonce.mockResolvedValueOnce(null);
+    nonce.mockResolvedValue({ nonce: 7, since: 150 });
     try {
       await f.c.confirm(); await flush();
       expect(f.c.getSnapshot()).toMatchObject({ error: null, record: { state: 'source', hash: TX } });
