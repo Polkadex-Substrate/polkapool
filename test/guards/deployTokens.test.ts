@@ -1,18 +1,19 @@
 // scripts/release/deploy-cloudflare.sh and the Cloudflare tokens (audit REL-4,
-// CEO decision 2026-11-17): one token per network, each limited to its own
-// Worker, named CLOUDFLARE_API_TOKEN_TESTNET and CLOUDFLARE_API_TOKEN_MAINNET.
-// The deploy takes the token of its own network, refuses the shared old name,
-// the other network's token alone and one token used for both, and then
-// removes every token from its environment before it starts anything: only
-// the `wrangler deploy` process gets the token, as CLOUDFLARE_API_TOKEN. The
-// build, the tests, the guards and the live check run without it, so no
-// dependency they load can read it.
+// review S3 M2, CEO decision 2026-11-17): one token per network, each for its
+// own Worker. The token is never taken from the environment: the start
+// environment of the script can be read by every program it starts (Linux
+// /proc/<pid>/environ, macOS ps eww), so the script refuses any token
+// variable and asks for the token after DEPLOY (or reads it from the macOS
+// Keychain with TOKEN_FROM_KEYCHAIN=1). Only the `wrangler deploy` process
+// gets it, as CLOUDFLARE_API_TOKEN. The build, the tests, the guards and the
+// live check run while no token exists anywhere.
 // Also: the deploy no longer carries the status file (audit REL-7); it is
 // published to KV by status-publish.sh, so the deploy refuses a status.json
 // in the upload and the old STATUS_FILE habit.
 // The full run happens in a throwaway git repository with the real deploy
 // script and stub build, test, guard, wrangler and live-check commands that
-// record the environment they were started with. No network.
+// record their own environment and, where the system has /proc, the start
+// environment of the process that started them. No network.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,9 +38,11 @@ function cleanEnv(): NodeJS.ProcessEnv {
 }
 
 // A stub that appends one line per call: its name, its args and every
-// environment variable whose value carries "SECRET" (the fake tokens).
+// environment variable whose value carries "SECRET" (the fake tokens): its
+// own, and (prefixed "parent:") the start environment of the process that
+// started it, which any program of the same user can read (review S3 M2).
 const recorder = (name: string, log: string, tail: string) => `#!/usr/bin/env bash
-{ printf '%s|%s|' "${name}" "$*"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "${log}"
+{ printf '%s|%s|' "${name}" "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "${log}"
 ${tail}
 `;
 
@@ -52,7 +55,7 @@ function wranglerConfig(test: string, main: string) {
   return text.replace('FILL_TESTNET_STATUS_KV_ID', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
 }
 
-interface Run { tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; plant?: string[]; plantDuringTests?: string[] }
+interface Run { tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; token?: string; answer?: string; plant?: string[]; plantDuringTests?: string[]; keychain?: Record<string, string> }
 let n = 0;
 function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   const dir = join(TMP, `d${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), log = join(dir, 'calls.log');
@@ -82,6 +85,13 @@ echo "OK   repro-check: stub"; exit 0`));
   const plantCmds = (o.plantDuringTests ?? []).map((f) => `mkdir -p "$(dirname '${f}')"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > '${f}'`).join('; ');
   put(join(bin, 'npm'), recorder('npm', log, `case "$*" in *guards*) echo "ALL GUARDS OK";; test*) ${plantCmds || ':'};; esac; exit 0`));
   // The fake wrangler (npx) also writes its full argument list and environment, one variable per line.
+  // The macOS Keychain: `security find-generic-password -s NAME -w` prints the stored token.
+  const kc = Object.entries(o.keychain ?? {}).map(([k, v]) => `  ${k}) echo '${v}'; exit 0 ;;`).join('\n');
+  put(join(bin, 'security'), recorder('security', log, `[ "$1 $2" = "find-generic-password -s" ] && [ "$4" = "-w" ] || exit 2
+case "$3" in
+${kc}
+esac
+echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." >&2; exit 44`));
   put(join(bin, 'npx'), recorder('npx', log, `{ echo "ARGS $*"; echo "CWD $(pwd -P)"; env; } > "${join(dir, 'wrangler-env')}"
 echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0`));
   const git = (...a: string[]) => spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
@@ -109,7 +119,7 @@ echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0`));
       }
     }
   }
-  const r = spawnSync('bash', [join(repo, 'scripts/release/deploy-cloudflare.sh'), target], { cwd: repo, encoding: 'utf8', input: o.input ?? 'DEPLOY\n', env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
+  const r = spawnSync('bash', [join(repo, 'scripts/release/deploy-cloudflare.sh'), target], { cwd: repo, encoding: 'utf8', input: o.input ?? `${o.answer ?? 'DEPLOY'}\n${o.token ?? (target === 'testnet' ? T_TEST : T_MAIN)}\n`, env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
   const wf = join(dir, 'wrangler-env');
   const wrangler = existsSync(wf) ? readFileSync(wf, 'utf8').split('\n') : null;
@@ -120,74 +130,75 @@ const BASH_OWN = ['PWD', 'SHLVL', '_', 'OLDPWD'];
 const envNames = (lines: string[]) => lines.slice(2).filter((l) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(l)).map((l) => l.slice(0, l.indexOf('='))).filter((k) => !BASH_OWN.includes(k)).sort();
 const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1);
 
-describe('deploy: one token per network, given to wrangler only (audit REL-4)', () => {
-  test('a full testnet run: build, tests, guards and the live check see no token; wrangler alone gets the testnet token as CLOUDFLARE_API_TOKEN', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST, CLOUDFLARE_API_TOKEN_MAINNET: T_MAIN, CLOUDFLARE_STATUS_TOKEN_TESTNET: T_STATUS } });
+const noToken = (r: { calls: string[] }) => { for (const line of r.calls) { const [name, args, env] = line.split('|'); if (name !== 'npx') expect(env!.trim(), `${name} ${args} must not see any token`).toBe(''); } };
+describe('deploy: the token is asked for after DEPLOY and given to wrangler only (audit REL-4, review S3 M2)', () => {
+  test('a full testnet run: build, tests, guards and the live check see no token, not even in the start environment of the script; wrangler alone gets the typed token as CLOUDFLARE_API_TOKEN', () => {
+    const r = deploy('testnet');
     expect(r.code, r.out).toBe(0);
     const names = r.calls.map((l) => l.split('|')[0]);
     for (const want of ['mainnet-nulls', 'repro-check', 'npm', 'no-secrets', 'npx', 'verify-live']) expect(names, r.out).toContain(want);
+    noToken(r);
     for (const line of r.calls) {
       const [name, args, env] = line.split('|');
       if (name === 'npx') {
         expect(args).toBe(`--no-install wrangler deploy --env testnet --config ${r.wrangler![1]!.slice(4)}/wrangler.jsonc`);
         expect(env!.trim()).toBe(`CLOUDFLARE_API_TOKEN=${T_TEST}`);
-      } else {
-        expect(env!.trim(), `${name} ${args} must not see any token`).toBe('');
       }
     }
+    expect(r.out).toMatch(/Type DEPLOY to continue: [\s\S]*Paste the testnet deploy token \(polkapool-deploy-testnet; input hidden\): /);
     expect(r.out).not.toMatch(/SECRET/);
     expect(r.out).toMatch(/DEPLOYED swap-testnet\.polkadex\.ee/);
   });
-  test('mainnet gets the mainnet token, never the testnet one', () => {
-    const r = deploy('mainnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST, CLOUDFLARE_API_TOKEN_MAINNET: T_MAIN } });
+  test('mainnet asks for the mainnet deploy token', () => {
+    const r = deploy('mainnet');
     expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/Paste the mainnet deploy token \(polkapool-deploy-mainnet; input hidden\): /);
     const w = r.calls.find((l) => l.startsWith('npx|'))!;
     expect(w).toContain('wrangler deploy --env mainnet');
     expect(w.split('|')[2]!.trim()).toBe(`CLOUDFLARE_API_TOKEN=${T_MAIN}`);
+    noToken(r);
   });
-  test('the token of the other network alone is refused by name, before anything runs', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_MAINNET: T_MAIN } });
+  test.each(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CF_API_TOKEN', 'CLOUDFLARE_API_KEY'])('a token in the environment (%s) is refused by name, before anything runs: every program the script starts could read it there', (v) => {
+    const r = deploy('testnet', { env: { [v]: T_TEST } });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_TESTNET is not set; only CLOUDFLARE_API_TOKEN_MAINNET is, and that token is for the mainnet Worker/);
-    expect(r.calls).toEqual([]);
-    const m = deploy('mainnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST } });
-    expect(m.out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_MAINNET is not set; only CLOUDFLARE_API_TOKEN_TESTNET is/);
-    expect(m.calls).toEqual([]);
-  });
-  test('no token at all names the variable to set', () => {
-    const r = deploy('testnet');
-    expect(r.out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_TESTNET is not set/);
-    expect(r.calls).toEqual([]);
-  });
-  test('the shared old name CLOUDFLARE_API_TOKEN is refused even next to the right token: every program in that shell could read it', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN: T_TEST, CLOUDFLARE_API_TOKEN_TESTNET: T_TEST } });
-    expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN is set/);
+    expect(r.out).toContain(`FAIL deploy: ${v} is set in the environment. A token is never taken from the environment`);
+    expect(r.out).toMatch(/the script asks for the token itself/);
     expect(r.out).not.toMatch(/SECRET/);
     expect(r.calls).toEqual([]);
   });
-  test('one token for both networks, or the status publisher token used to deploy, is refused', () => {
-    const same = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST, CLOUDFLARE_API_TOKEN_MAINNET: T_TEST } });
-    expect(same.out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_TESTNET and CLOUDFLARE_API_TOKEN_MAINNET hold the same token/);
-    expect(same.calls).toEqual([]);
-    const status = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_STATUS, CLOUDFLARE_STATUS_TOKEN_TESTNET: T_STATUS } });
-    expect(status.out).toMatch(/FAIL deploy: CLOUDFLARE_API_TOKEN_TESTNET is the same token as CLOUDFLARE_STATUS_TOKEN_TESTNET/);
-    expect(status.calls).toEqual([]);
+  test('no token typed: nothing is uploaded', () => {
+    const r = deploy('testnet', { token: '' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL deploy: no token was given; nothing was uploaded/);
+    expect(r.calls.some((l) => l.startsWith('npx|'))).toBe(false);
+  });
+  test('TOKEN_FROM_KEYCHAIN=1 reads the token from the macOS Keychain entry named like the token, after DEPLOY; only wrangler sees it', () => {
+    const r = deploy('testnet', { env: { TOKEN_FROM_KEYCHAIN: '1' }, input: 'DEPLOY\n', keychain: { 'polkapool-deploy-testnet': T_TEST } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls.find((l) => l.startsWith('security|'))).toMatch(/^security\|find-generic-password -s polkapool-deploy-testnet -w\|/);
+    expect(r.calls.find((l) => l.startsWith('npx|'))!.split('|')[2]!.trim()).toBe(`CLOUDFLARE_API_TOKEN=${T_TEST}`);
+    noToken(r);
+    expect(r.out).not.toMatch(/SECRET/);
+    const missing = deploy('testnet', { env: { TOKEN_FROM_KEYCHAIN: '1' }, input: 'DEPLOY\n' });
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/FAIL deploy: no Keychain entry polkapool-deploy-testnet \(docs\/RELEASE\.md section 1\); nothing was uploaded/);
+    expect(missing.calls.some((l) => l.startsWith('npx|'))).toBe(false);
   });
   test('no account id is refused', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST, CLOUDFLARE_ACCOUNT_ID: '' } });
+    const r = deploy('testnet', { env: { CLOUDFLARE_ACCOUNT_ID: '' } });
     expect(r.out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
   });
-  test('the answer is not DEPLOY: nothing is uploaded and wrangler never starts', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST }, input: 'no\n' });
+  test('the answer is not DEPLOY: no token is asked for, nothing is uploaded and wrangler never starts', () => {
+    const r = deploy('testnet', { answer: 'no' });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL deploy: not deployed/);
+    expect(r.out).not.toMatch(/Paste the/);
     expect(r.calls.some((l) => l.startsWith('npx|'))).toBe(false);
   });
 });
 
 describe('deploy: the mainnet release tag gate (audit REL-8)', () => {
-  const env = { CLOUDFLARE_API_TOKEN_MAINNET: T_MAIN };
+  const env = {};
   test('mainnet with a signed tag made by tag-release.sh on a pushed commit deploys; step 2 prints the gate result', () => {
     const r = deploy('mainnet', { env });
     expect(r.code, r.out).toBe(0);
@@ -206,7 +217,7 @@ describe('deploy: the mainnet release tag gate (audit REL-8)', () => {
     expect(r.calls.filter((l) => /^(repro-check|npm|npx)\|/.test(l))).toEqual([]);
   });
   test('testnet needs no tag', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST } });
+    const r = deploy('testnet', {});
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/OK   check-tag: testnet deploy; no release tag required/);
   });
@@ -214,25 +225,25 @@ describe('deploy: the mainnet release tag gate (audit REL-8)', () => {
 
 describe('deploy: the status file is not part of a code deploy (audit REL-7)', () => {
   test('a KV namespace id that is not filled in (the committed placeholder) stops the deploy before anything runs', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST }, kvTest: 'FILL_TESTNET_STATUS_KV_ID' });
+    const r = deploy('testnet', { kvTest: 'FILL_TESTNET_STATUS_KV_ID' });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL deploy: wrangler\.jsonc env\.testnet has no STATUS KV namespace id \(32 hex characters; found 'FILL_TESTNET_STATUS_KV_ID'\)/);
     expect(r.calls).toEqual([]);
   });
   test('STATUS_FILE (the old way) is refused with the new command', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST, STATUS_FILE: '/x/status.json' } });
+    const r = deploy('testnet', { env: { STATUS_FILE: '/x/status.json' } });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL deploy: STATUS_FILE is set, but the deploy no longer publishes the status file.*status-publish\.sh/);
     expect(r.calls).toEqual([]);
   });
   test('a status.json in dist is refused: the Worker reads it from KV and a copy in the upload must never exist', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST }, plantStatus: true });
+    const r = deploy('testnet', { plantStatus: true });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL deploy: dist\/status\.json exists/);
     expect(r.calls.some((l) => l.startsWith('npx|'))).toBe(false);
   });
   test('the deploy never touches KV, and the summary says the live status is unchanged', () => {
-    const r = deploy('testnet', { env: { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST } });
+    const r = deploy('testnet', {});
     expect(r.code, r.out).toBe(0);
     expect(r.calls.filter((l) => l.startsWith('npx|'))).toHaveLength(1);
     expect(r.out).not.toMatch(/wrangler kv|previous-status/);
@@ -244,7 +255,7 @@ describe('deploy: the status file is not part of a code deploy (audit REL-7)', (
 });
 
 describe('deploy: nothing wrangler reads besides its command line comes from outside the release (review S3 H1)', () => {
-  const env = { CLOUDFLARE_API_TOKEN_TESTNET: T_TEST };
+  const env = {};
   test('wrangler runs with --config naming the committed wrangler.jsonc and an environment built from nothing: PATH, HOME, the token, the account id, the pinned API address and metrics off', () => {
     const r = deploy('testnet', { env: { ...env, NODE_OPTIONS: '--require /nowhere.js', npm_config_registry: 'http://127.0.0.1:9/', SOME_OTHER: 'x' } });
     expect(r.code, r.out).toBe(0);

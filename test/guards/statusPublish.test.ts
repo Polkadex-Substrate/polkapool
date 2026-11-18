@@ -3,9 +3,11 @@
 // own rules (signatures of the configured keys, network, at least 24 h left)
 // and that its sequence is above the one in the STATUS KV namespace and the
 // one the site serves, asks for PUBLISH, and writes ONLY the KV value with
-// `wrangler kv key put`. It never deploys, lists or rolls back code, and the
-// publisher token (CLOUDFLARE_STATUS_TOKEN_TESTNET or _MAINNET, KV write only)
-// reaches the wrangler process only.
+// `wrangler kv key put`. It never deploys, lists or rolls back code. The
+// publisher token (KV write only) is never taken from the environment (review
+// S3 M2): the script asks for it (or reads the Keychain) and only the wrangler
+// process gets it; every other command it starts, and the start environment
+// of the script itself, hold no token.
 // Runs in a throwaway copy of the repository (scripts, src, wrangler.jsonc
 // with filled namespace ids, statusKeys.ts with three throwaway test keys),
 // with a fake wrangler (npx) that keeps the KV value in a file, a fake curl
@@ -22,7 +24,6 @@ const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 const T_STATUS = 'tok-status-5f4e3d2c1b-SECRET';
-const T_DEPLOY = 'tok-testnet-0b1c2d3e4f-SECRET';
 const VARS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_ACCOUNT_ID', 'FIRST_PUBLISH', 'STATUS_FILE'];
 const cleanEnv = () => { const e = { ...process.env }; for (const k of VARS) delete e[k]; return e; };
 
@@ -49,7 +50,7 @@ beforeAll(() => {
 // The error lines are what wrangler 4.153 prints for a failed KV read
 // (fetchKVGetValueBase: "Failed to fetch <url> - <status>: <statusText>").
 const FAKE_NPX = `#!/usr/bin/env bash
-{ printf 'npx|%s|' "$*"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
+{ printf 'npx|%s|' "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
 N=$(( $(cat "$FAKE/wcount" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$FAKE/wcount"
 { echo "ARGS $*"; echo "CWD $(pwd -P)"; env; } > "$FAKE/wrangler-env-$N"
 [ "$1 $2" = "--no-install wrangler" ] || exit 99
@@ -72,13 +73,13 @@ exit 98
 // The site: an old deployment serves its uploaded status file ($FAKE/live);
 // a deployment with the KV Worker serves the KV value.
 const FAKE_CURL = `#!/usr/bin/env bash
-{ printf 'curl|%s|' "$*"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
+{ printf 'curl|%s|' "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
 OUT=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; shift; done
 if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC="$FAKE/kv"; else echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -96,15 +97,17 @@ function publish(file: string, o: Run = {}) {
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   // wrangler starts with an environment built from nothing (review S3 H1), so the fake carries its folder in its text.
   put('npx', FAKE_NPX.replaceAll('$FAKE', fake)); put('curl', FAKE_CURL);
-  put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
+  // The macOS Keychain (TOKEN_FROM_KEYCHAIN=1): prints the stored token for the one entry o.keychain names.
+  put('security', `#!/usr/bin/env bash\necho "security|$*|" >> "$FAKE/calls"\n[ "$1 $2 $3 $4" = "find-generic-password -s ${o.keychain ?? 'none'} -w" ] && { echo '${T_STATUS}'; exit 0; }\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`);
+  put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
   copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
   for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
   if (o.plantAfterFirst) writeFileSync(join(fake, 'plant-after-first'), join(repo, o.plantAfterFirst));
-  const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? 'PUBLISH\n',
-    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', CLOUDFLARE_STATUS_TOKEN_TESTNET: T_STATUS, ...o.env } });
+  const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? `${o.token ?? T_STATUS}\n${o.answer ?? 'PUBLISH'}\n`,
+    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : [];
   const kv = existsSync(join(fake, 'kv')) ? readFileSync(join(fake, 'kv'), 'utf8') : null;
   const wenv: string[][] = [];
@@ -168,7 +171,7 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
   test('an answer other than PUBLISH writes nothing', () => {
-    const r = publish(files.s7!, { kv: files.s6!, input: 'yes\n' });
+    const r = publish(files.s7!, { kv: files.s6!, answer: 'yes' });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL status-publish: not published/);
     expect(r.kv).toBe(body(files.s6!));
@@ -229,17 +232,38 @@ describe('status-publish.sh: the KV floor must be read, never guessed', () => {
 });
 
 describe('status-publish.sh: tokens and setup', () => {
-  test('the shared CLOUDFLARE_API_TOKEN is refused; a deploy token alone is refused by name; the publisher token may not be a deploy token', () => {
-    const shared = publish(files.s7!, { kv: files.s6!, env: { CLOUDFLARE_API_TOKEN: T_STATUS } });
-    expect(shared.out).toMatch(/FAIL status-publish: CLOUDFLARE_API_TOKEN is set/);
-    expect(shared.calls).toEqual([]);
-    const none = publish(files.s7!, { kv: files.s6!, env: { CLOUDFLARE_STATUS_TOKEN_TESTNET: '', CLOUDFLARE_API_TOKEN_TESTNET: T_DEPLOY } });
-    expect(none.out).toMatch(/FAIL status-publish: CLOUDFLARE_STATUS_TOKEN_TESTNET is not set/);
-    expect(none.calls).toEqual([]);
-    const same = publish(files.s7!, { kv: files.s6!, env: { CLOUDFLARE_API_TOKEN_TESTNET: T_STATUS } });
-    expect(same.out).toMatch(/FAIL status-publish: CLOUDFLARE_STATUS_TOKEN_TESTNET is the same token as CLOUDFLARE_API_TOKEN_TESTNET/);
-    expect(same.calls).toEqual([]);
-    for (const r of [shared, none, same]) { expect(r.code).toBe(1); expect(r.out).not.toMatch(/SECRET/); }
+  test.each(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CF_API_TOKEN'])('a token in the environment (%s) is refused by name, before anything runs (review S3 M2)', (v) => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { [v]: T_STATUS } });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`FAIL status-publish: ${v} is set in the environment. A token is never taken from the environment`);
+    expect(r.out).not.toMatch(/SECRET/);
+    expect(r.calls).toEqual([]);
+  });
+  test('the token is asked for once the file passed the app rules, before the first KV read, and names the token to paste (review S3 M2)', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   .*the app accepts this status file[\s\S]*Paste the testnet status publisher token \(polkapool-status-testnet; input hidden\): [\s\S]*== 3\/5 sequence floor/);
+    const bad = publish(files.short8!, { kv: files.s7! });
+    expect(bad.out).not.toMatch(/Paste the/);
+  });
+  test('no token typed: nothing is read or written (review S3 M2)', () => {
+    const r = publish(files.s7!, { kv: files.s6!, token: '' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: no token was given; nothing was published/);
+    expect(r.wrangler).toEqual([]);
+  });
+  test('TOKEN_FROM_KEYCHAIN=1 reads the Keychain entry named like the token; only wrangler sees it (review S3 M2)', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { TOKEN_FROM_KEYCHAIN: '1' }, input: 'PUBLISH\n', keychain: 'polkapool-status-testnet' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toContain('security|find-generic-password -s polkapool-status-testnet -w|');
+    for (const line of r.calls) {
+      const [name, , env] = line.split('|');
+      expect(env!.trim(), line).toBe(name === 'npx' ? `CLOUDFLARE_API_TOKEN=${T_STATUS}` : '');
+    }
+    const missing = publish(files.s7!, { kv: files.s6!, env: { TOKEN_FROM_KEYCHAIN: '1' }, input: 'PUBLISH\n' });
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/FAIL status-publish: no Keychain entry polkapool-status-testnet \(docs\/RELEASE\.md section 1\); nothing was published/);
+    expect(missing.wrangler).toEqual([]);
   });
   test('usage, a missing file, no account id and an unfilled namespace id are refused before anything runs', () => {
     expect(publish(files.s7!, { target: 'kusama' as 'testnet' }).out).toMatch(/usage: bash scripts\/release\/status-publish\.sh testnet\|mainnet <signed-status\.json>/);
@@ -250,7 +274,7 @@ describe('status-publish.sh: tokens and setup', () => {
     expect(id.calls).toEqual([]);
   });
   test('a testnet file sent to mainnet is refused by the app rules (mainnet keys are not issued yet)', () => {
-    const r = publish(files.s7!, { target: 'mainnet', env: { CLOUDFLARE_STATUS_TOKEN_MAINNET: 'tok-main-status-SECRET' } });
+    const r = publish(files.s7!, { target: 'mainnet' });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/status public keys for polkadex are empty|different network/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
