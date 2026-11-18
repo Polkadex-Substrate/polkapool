@@ -3,11 +3,11 @@
 // is that a file these tools produce is a file the APP accepts: signed with
 // node:crypto ed25519, verified with the app's own @polkadot verifier and rules.
 import { describe, expect, test } from 'vitest';
-import { generateKeyPairSync } from 'node:crypto';
+import { createCipheriv, generateKeyPairSync, randomBytes, scryptSync } from 'node:crypto';
 import {
   bodyFromIntent, checkForPublish, closedFeatures, combine, describeBody, generateKeyPair, isEncryptedKey, isTestKey,
-  loadPrivateKey, messageSuffixes, parseIntent, parseSigFile, publicKeyHex, sha256Hex, signBody, statusFileText,
-  TEST_KEY_MARKER, type StatusIntent,
+  isLegacyEncryptedKey, KEY_KDF, legacyKeyNotice, loadPrivateKey, messageSuffixes, MIN_PASSPHRASE_CHARS, parseIntent, parseKeyEnvelope,
+  parseSigFile, publicKeyHex, rewrapKey, sha256Hex, signBody, statusFileText, TEST_KEY_MARKER, type StatusIntent,
 } from '../../scripts/release/lib/status.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { mayStart, parseStatusBody, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
@@ -128,7 +128,7 @@ describe('keys', () => {
     const opened = loadPrivateKey(real.pem, 'correct horse battery');
     expect(opened.ok && publicKeyHex(opened.value)).toBe(real.publicKey);
     expect(loadPrivateKey(real.pem, 'wrong passphrase!!')).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
-    expect(() => generateKeyPair('short')).toThrow(/at least 12/);
+    expect(() => generateKeyPair('short')).toThrow(/at least 16/);
   });
   test('refuses files that are not ed25519 private keys', () => {
     expect(loadPrivateKey('hello', null)).toEqual({ ok: false, error: 'this file does not hold a private key' });
@@ -213,5 +213,139 @@ describe('checkForPublish', () => {
     expect(err(checkForPublish(file(5), opts({ previous: file(6) })))).toBe('its sequence 5 is not higher than the last published 6');
     const same = file(5);
     expect(err(checkForPublish(file(5), opts({ previous: { ...same, body: same.body.replace('"normal"', '"normal" ') } })))).toContain('not higher');
+  });
+});
+
+// Audit REL-5: the key file was PKCS#8 with PBKDF2 at 2048 iterations (a copied file fell to a GPU in
+// hours). The new envelope is scrypt at N 2^17 or more and AES-256-GCM, versioned; old files still open.
+describe('REL-5: status key files are encrypted with scrypt and AES-256-GCM in a versioned envelope', () => {
+  const PASS = 'correct horse battery staple';
+  const NEW_PASS = 'another long passphrase 42';
+  const legacyPem = (pass: string) => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: pass }) as string;
+  /** An envelope built by hand, so a test can plant a weak or broken one. */
+  function envelope(over: Record<string, unknown> = {}, pass = PASS, key = generateKeyPairSync('ed25519').privateKey) {
+    const salt = randomBytes(16), iv = randomBytes(12);
+    const N = (over.scryptN as number) ?? 2 ** 17, r = 8, p = 1;
+    const k = scryptSync(pass, salt, 32, { N, r, p, maxmem: 512 * 1024 * 1024 });
+    const aad = `polkapool-status-key/v2|scrypt|${N}|${r}|${p}|${salt.toString('base64')}|aes-256-gcm`;
+    const c = createCipheriv('aes-256-gcm', k, iv); c.setAAD(Buffer.from(aad));
+    const ct = Buffer.concat([c.update(key.export({ type: 'pkcs8', format: 'der' })), c.final()]);
+    const body = { v: 2, kdf: 'scrypt', N, r, p, salt: salt.toString('base64'), cipher: 'aes-256-gcm', iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), ct: ct.toString('base64'), ...over };
+    return `-----BEGIN POLKAPOOL STATUS KEY-----\n${Buffer.from(JSON.stringify(body)).toString('base64')}\n-----END POLKAPOOL STATUS KEY-----\n`;
+  }
+
+  test('a generated key parses as a v2 envelope with scrypt at N >= 2^17, AES-256-GCM, a 16 byte salt and a 12 byte iv', () => {
+    const { pem } = generateKeyPair(PASS);
+    expect(pem).toContain('-----BEGIN POLKAPOOL STATUS KEY-----');
+    expect(pem).not.toContain('ENCRYPTED PRIVATE KEY');
+    expect(pem).not.toContain('PRIVATE KEY-----\nMC4C'); // no raw PKCS#8 in the file
+    const e = parseKeyEnvelope(pem);
+    expect(e.ok).toBe(true);
+    if (!e.ok) return;
+    expect(e.value).toMatchObject({ v: 2, kdf: 'scrypt', cipher: 'aes-256-gcm', r: 8, p: 1 });
+    expect(e.value.N).toBeGreaterThanOrEqual(2 ** 17);
+    expect(Buffer.from(e.value.salt, 'base64')).toHaveLength(16);
+    expect(Buffer.from(e.value.iv, 'base64')).toHaveLength(12);
+    expect(KEY_KDF.N).toBe(2 ** 17);
+    expect(isEncryptedKey(pem)).toBe(true);
+    expect(isLegacyEncryptedKey(pem)).toBe(false);
+  });
+  test('two keys with the same passphrase get different salts', () => {
+    const a = parseKeyEnvelope(generateKeyPair(PASS).pem), b = parseKeyEnvelope(generateKeyPair(PASS).pem);
+    expect(a.ok && b.ok && a.value.salt !== b.value.salt).toBe(true);
+  });
+  test('it opens with the right passphrase and the same key comes back; a wrong passphrase is refused', () => {
+    const g = generateKeyPair(PASS);
+    const ok = loadPrivateKey(g.pem, PASS);
+    expect(ok.ok && publicKeyHex(ok.value)).toBe(g.publicKey);
+    expect(loadPrivateKey(g.pem, 'wrong passphrase!!!!')).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
+  });
+  test('the passphrase floor is 16 characters', () => {
+    expect(MIN_PASSPHRASE_CHARS).toBe(16);
+    expect(() => generateKeyPair('x'.repeat(15))).toThrow(/at least 16 characters/);
+    expect(generateKeyPair('x'.repeat(16)).pem).toContain('POLKAPOOL STATUS KEY');
+  });
+  test('a bit flipped in the ciphertext or the tag is refused (GCM)', () => {
+    const pem = envelope();
+    const body = JSON.parse(Buffer.from(pem.split('\n')[1]!, 'base64').toString());
+    const rewrite = (b: unknown) => `-----BEGIN POLKAPOOL STATUS KEY-----\n${Buffer.from(JSON.stringify(b)).toString('base64')}\n-----END POLKAPOOL STATUS KEY-----\n`;
+    const ct = Buffer.from(body.ct, 'base64'); ct[0]! ^= 1;
+    expect(loadPrivateKey(rewrite({ ...body, ct: ct.toString('base64') }), PASS)).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
+    const tag = Buffer.from(body.tag, 'base64'); tag[0]! ^= 1;
+    expect(loadPrivateKey(rewrite({ ...body, tag: tag.toString('base64') }), PASS)).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
+    expect(loadPrivateKey(pem, PASS).ok).toBe(true);
+  });
+  test('an envelope with a weaker cost than this tool writes is refused, naming the setting', () => {
+    const weak = loadPrivateKey(envelope({ N: 2 ** 14, scryptN: 2 ** 14 }), PASS);
+    expect(weak).toEqual({ ok: false, error: 'this key file uses scrypt N=16384, weaker than the minimum 131072; make a new key with status-keygen.mjs' });
+    expect(parseKeyEnvelope(envelope({ N: 2 ** 14, scryptN: 2 ** 14 })).ok).toBe(true); // parseable, refused at open
+  });
+  test.each([
+    ['an excessive N (memory exhaustion)', { N: 2 ** 22 }, /N=4194304, above the maximum/],
+    ['another KDF', { kdf: 'pbkdf2' }, /unsupported key file/],
+    ['another cipher', { cipher: 'aes-256-cbc' }, /unsupported key file/],
+    ['another version', { v: 3 }, /unsupported key file/],
+    ['a short salt', { salt: Buffer.alloc(8).toString('base64') }, /unsupported key file/],
+    ['a short iv', { iv: Buffer.alloc(8).toString('base64') }, /unsupported key file/],
+    ['r other than 8', { r: 1 }, /unsupported key file/],
+    ['a short tag', { tag: Buffer.alloc(8).toString('base64') }, /unsupported key file/],
+  ])('an envelope with %s is refused', (_n, over, msg) => {
+    const r = loadPrivateKey(envelope(over), PASS);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toMatch(msg);
+  });
+  test('a damaged envelope (not base64 JSON, not an object) is refused', () => {
+    const wrap = (inner: string) => `-----BEGIN POLKAPOOL STATUS KEY-----\n${inner}\n-----END POLKAPOOL STATUS KEY-----\n`;
+    expect(loadPrivateKey(wrap('!!!'), PASS)).toEqual({ ok: false, error: 'could not read the private key' });
+    expect(loadPrivateKey(wrap(Buffer.from('[1]').toString('base64')), PASS)).toEqual({ ok: false, error: 'could not read the private key' });
+    expect(parseKeyEnvelope('hello')).toEqual({ ok: false, error: 'this file does not hold an encrypted status key' });
+    expect(loadPrivateKey(wrap(Buffer.from(JSON.stringify({ v: 2, kdf: 'scrypt', cipher: 'aes-256-gcm', N: 2 ** 17, r: 8, p: 1, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', iv: 'AAAAAAAAAAAAAAAA', tag: 'AAAAAAAAAAAAAAAAAAAAAA==', ct: '' })).toString('base64')), PASS).ok).toBe(false);
+  });
+  test('a decrypted payload that is not an ed25519 key is refused', () => {
+    const x = generateKeyPairSync('x25519').privateKey;
+    expect(loadPrivateKey(envelope({}, PASS, x as never), PASS)).toEqual({ ok: false, error: 'this key is not an ed25519 status key' });
+  });
+
+  describe('old files (PBKDF2 2048, PKCS#8) still open, with a warning, and can be re-encrypted', () => {
+    test('a legacy file opens with its passphrase and is recognised as legacy', () => {
+      const pem = legacyPem(PASS);
+      expect(isLegacyEncryptedKey(pem)).toBe(true);
+      expect(isEncryptedKey(pem)).toBe(true);
+      expect(loadPrivateKey(pem, PASS).ok).toBe(true);
+      expect(loadPrivateKey(pem, 'not the passphrase!!').ok).toBe(false);
+      expect(isLegacyEncryptedKey(A.pem)).toBe(false);
+    });
+    test('the notice says why and names the command', () => {
+      const t = legacyKeyNotice().join('\n');
+      expect(t).toMatch(/WARNING: this key file uses the old, weak protection \(PBKDF2, 2048 rounds\)/);
+      expect(t).toContain('status-rewrap.mjs');
+    });
+    test('rewrap turns a legacy file into a v2 envelope with the same key, under a new passphrase', () => {
+      const g = generateKeyPairSync('ed25519');
+      const old = g.privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: PASS }) as string;
+      const r = rewrapKey(old, PASS, NEW_PASS);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(isLegacyEncryptedKey(r.value)).toBe(false);
+      expect(parseKeyEnvelope(r.value).ok).toBe(true);
+      const opened = loadPrivateKey(r.value, NEW_PASS);
+      expect(opened.ok && publicKeyHex(opened.value)).toBe(publicKeyHex(g.privateKey));
+      expect(loadPrivateKey(r.value, PASS).ok).toBe(false);
+    });
+    test('rewrap also works from v2 to v2 (a passphrase change) and keeps the key', () => {
+      const g = generateKeyPair(PASS);
+      const r = rewrapKey(g.pem, PASS, NEW_PASS);
+      expect(r.ok).toBe(true);
+      const opened = r.ok ? loadPrivateKey(r.value, NEW_PASS) : r;
+      expect(opened.ok && publicKeyHex(opened.value)).toBe(g.publicKey);
+    });
+    test('rewrap refuses a wrong old passphrase, a short new one, a test key and an unencrypted key', () => {
+      expect(rewrapKey(legacyPem(PASS), 'wrong passphrase!!!!', NEW_PASS)).toEqual({ ok: false, error: 'could not open the key: wrong passphrase?' });
+      expect(rewrapKey(legacyPem(PASS), PASS, 'short')).toEqual({ ok: false, error: 'the new passphrase must be at least 16 characters' });
+      expect(rewrapKey(A.pem, null, NEW_PASS)).toEqual({ ok: false, error: 'this is a test key or an unencrypted key; there is nothing to re-wrap' });
+      const plain = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+      expect(rewrapKey(plain, null, NEW_PASS)).toEqual({ ok: false, error: 'this is a test key or an unencrypted key; there is nothing to re-wrap' });
+      expect(rewrapKey('hello', PASS, NEW_PASS)).toEqual({ ok: false, error: 'this file does not hold a private key' });
+    });
   });
 });

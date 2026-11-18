@@ -11,7 +11,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { loadEnv } from 'vite';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
+import { withRpcOverride } from '../../src/config/rpcOverride.ts';
 import { headersFileText, HEADERS_FILE } from './lib/headers.ts';
 import { buildManifest, manifestText, readTree, readWorkerSources, MANIFEST_FILE } from './lib/manifest.ts';
 import { generateSbom, SBOM_FILE, sbomNpmLine } from './lib/sbom.ts';
@@ -39,7 +41,19 @@ if (!existsSync(join(dist, 'index.html'))) {
 }
 const meta = { name: pkg.name, version: pkg.version, commit, network };
 writeFileSync(join(dist, 'version.json'), JSON.stringify(meta, null, 2) + '\n');
-writeFileSync(join(dist, HEADERS_FILE), headersFileText(getNetwork(network)));
+// The same overridden network vite.config.ts used for the meta CSP (audit REL-10): without it a
+// testnet build with VITE_POLKADEX_RPC_URL ships a header CSP that blocks its own RPC. A mainnet
+// build with the override never reaches here (vite.config.ts throws first).
+const rpcEnv = loadEnv('production', root, 'VITE_POLKADEX_RPC_URL');
+const rpc = process.env.VITE_POLKADEX_RPC_URL ?? rpcEnv.VITE_POLKADEX_RPC_URL ?? null;
+let net;
+try {
+  net = withRpcOverride(getNetwork(network), rpc);
+} catch (e) {
+  console.error(`postbuild: ${e.message}`);
+  process.exit(1);
+}
+writeFileSync(join(dist, HEADERS_FILE), headersFileText(net));
 // The SBOM bytes depend on the npm line, so only the line in engines.npm may write them.
 let sbom, npmLine;
 try {

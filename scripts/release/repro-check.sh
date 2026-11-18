@@ -19,6 +19,11 @@ manifest() {
 # differ from a clean clone: refuse before building (audit REL-3).
 . scripts/release/lib/vite-env.sh
 refuse_vite_env repro-check || exit 1
+# Two builds from a stale or patched node_modules agree with each other, so
+# compare it with the lockfile first (audit REL-9).
+check=0
+node scripts/release/lib/node-modules-check.mjs || check=$?
+if [ "$check" -ne 0 ]; then echo "FAIL repro-check: node_modules does not match package-lock.json (reasons above); nothing was built"; exit 1; fi
 rm -rf .repro && mkdir -p .repro
 check=0
 npm run build >/dev/null 2>&1 || check=$?

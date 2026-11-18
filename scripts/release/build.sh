@@ -6,7 +6,8 @@
 # prints the manifest's filesDigest. Exit 0 = built, 1 = refused or failed.
 # Refuses while .env, .env.local, .env.production or .env.production.local
 # exists or VITE_POLKADEX_RPC_URL is set (lib/vite-env.sh): Vite would read
-# them into the release.
+# them into the release. Refuses a node_modules that differs from package-lock.json
+# (lib/node-modules-check.mjs; run npm ci --ignore-scripts first).
 #
 # IPFS backup address (later, not part of the Cloudflare deploy): pack the
 # SAME dist into a CAR and pin it; the CID is then quoted next to filesDigest.
@@ -21,6 +22,10 @@ esac
 # No .env file or RPC override may reach release bytes (audit REL-3).
 . scripts/release/lib/vite-env.sh
 refuse_vite_env build || { echo "FAIL build: nothing was built"; exit 1; }
+# node_modules must be what package-lock.json says (audit REL-9).
+check=0
+node scripts/release/lib/node-modules-check.mjs || check=$?
+if [ "$check" -ne 0 ]; then echo "FAIL build: node_modules does not match package-lock.json (reasons above); nothing was built"; exit 1; fi
 check=0
 RELEASE_NETWORK="$NETWORK" bash scripts/guards/mainnet-nulls.sh || check=$?
 if [ "$check" -ne 0 ]; then

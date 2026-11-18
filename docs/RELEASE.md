@@ -219,9 +219,25 @@ cd ~/Projects/Polkadex/polkapool
 node --experimental-strip-types scripts/release/status-keygen.mjs --network polkadex-testnet --out ~/polkapool-status-testnet.pem
 ```
 
-It asks for a passphrase twice (at least 12 characters) and prints one line,
+It asks for a passphrase twice (at least 16 characters) and prints one line,
 `0x` followed by 64 characters. Send that line, and only that line, to the
 release person. Back up the `.pem` file offline. Never send it.
+
+The key file is encrypted with scrypt (N 2^17, so each passphrase guess costs
+about 128 MB and a fraction of a second) and AES-256-GCM, in a small versioned
+envelope. Key files made before this change (PBKDF2, 2048 rounds) still work:
+`status-sign.mjs` opens them, prints a warning and offers to save a stronger
+copy. You can also make one at any time, with a new passphrase if you like; the
+public key does not change and nothing is overwritten:
+
+```
+node --experimental-strip-types scripts/release/status-rewrap.mjs \
+  --key ~/polkapool-status-testnet.pem --out ~/polkapool-status-testnet.v2.pem
+```
+
+Check the new file by signing a drill intent with it, then replace the old file
+and every backup of it. Do this before the mainnet ceremony; a mainnet key
+should never be written in the old format.
 
 On the release person's Mac: open `src/config/statusKeys.ts` and paste the
 three lines into the three empty `'polkadex-testnet'` slots. Then:
@@ -337,6 +353,22 @@ At the end it prints the Cloudflare version id and the `filesDigest`. Put
 both in the release notes. The Status page of the app shows the same
 `filesDigest` under "Release fingerprint", so anyone can compare.
 
+## 5a. Fresh install before a release build
+
+The release build refuses a `node_modules` that differs from `package-lock.json`
+(`scripts/release/lib/node-modules-check.mjs`, run by `build.sh` and
+`repro-check.sh`, so by the deploy). After a branch switch, a dependabot
+checkout or any local edit, run this first:
+
+```
+npm ci --ignore-scripts
+```
+
+The check compares versions, tarball addresses and integrity strings and the
+installed `package.json` of each package. It cannot see an edit inside a
+package that keeps its version, so for the release itself always start from a
+fresh `npm ci --ignore-scripts`.
+
 ## 6. Check the live site
 
 The deploy runs this at the end; run it again any time, on your Mac, from the
@@ -397,39 +429,56 @@ works around a broken setting for one run.
 
 ## 6a. Tag the release
 
-After the deploy and the live check, make the release tag on your Mac, from the
-clean checkout the release was built from. The deploy printed the Cloudflare
-version id; the script takes it as its second argument:
+Make the release tag BEFORE the deploy, on your Mac, from the clean checkout
+the release was built from (run `scripts/release/build.sh` first; it writes the
+`dist/` the tag describes). The Cloudflare version id does not exist yet, so the
+tag does not carry it; you record it after the deploy (below). One procedure
+for both networks:
 
 ```
 cd ~/Projects/Polkadex/polkapool
-bash scripts/release/tag-release.sh v0.1.0-testnet <cloudflare-version-id>
+bash scripts/release/tag-release.sh v0.1.0-testnet
+git push origin v0.1.0-testnet
 ```
 
 The name is `vX.Y.Z-testnet` or `vX.Y.Z-mainnet` and must match the network
 `dist/` was built for. The script refuses a dirty tree, a `dist/` built from
-another commit than HEAD, a tag that already exists and a bad version id, and it
+another commit than HEAD, a tag that already exists and a bad name, and it
 never moves a tag. The tag message holds the commit, the network, the
-`filesDigest`, the SBOM sha256 and the Cloudflare version id, read from
-`dist/release-manifest.json` and `dist/version.json`.
+`filesDigest` and the SBOM sha256, read from `dist/release-manifest.json` and
+`dist/version.json`. (A version id already known may be passed as a second
+argument and is then written into the message.)
 
 Signing: with `git config user.signingkey` set, the script makes a signed tag
 (`git tag -s`). Set that up once (a GPG key, or an SSH key with
-`git config gpg.format ssh`) and keep the public key where readers can get it.
-Without a key it still makes an annotated tag (git signs it anyway when
-`tag.gpgSign` is true). The script reads the tag it made to say which it is:
-a signed tag ends with an `OK` line and exit 0; an unsigned one ends with a
-`WARN tag-release:` line and exit 2, so a checklist or script that checks
-either does not treat it as done. Delete it with `git tag -d <tag>` if it has
-not been pushed, set up the key, and run it again. A configured key that
-cannot sign stops the script rather than falling back to an unsigned tag.
+`git config gpg.format ssh` and `git config gpg.ssh.allowedSignersFile`) and
+keep the public key where readers can get it. Without a key it still makes an
+annotated tag (git signs it anyway when `tag.gpgSign` is true). The script
+reads the tag it made to say which it is: a signed tag ends with an `OK` line
+and exit 0; an unsigned one ends with a `WARN tag-release:` line and exit 2, so
+a checklist or script that checks either does not treat it as done. Delete it
+with `git tag -d <tag>` if it has not been pushed, set up the key, and run it
+again. A configured key that cannot sign stops the script rather than falling
+back to an unsigned tag.
 
 The script never pushes. It prints the command; run it when you have looked at
-the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one):
+the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one).
+
+The gate: before a mainnet deploy, `bash scripts/release/check-tag.sh mainnet`
+(the deploy runs it in step 2) requires on HEAD a `vX.Y.Z-mainnet` tag that is
+annotated, was made by `tag-release.sh`, is signed and verifies, and HEAD on a
+remote branch (run `git fetch` first). A plain `git tag v1.0.0` is refused. A
+testnet deploy needs no tag.
+
+After the deploy, record the version id it printed, in a second step that
+leaves the tag alone:
 
 ```
-git push origin v0.1.0-testnet
+bash scripts/release/tag-release.sh --record v0.1.0-testnet <cloudflare-version-id>
 ```
+
+That writes `.deploy/history/release-<tag>.txt` (tag, commit, version id) and
+never overwrites a different id.
 
 Then fill `docs/RELEASE-NOTES-TEMPLATE.md` for the release (copy it, fill every
 `{{...}}`) and publish it with the tag. The same `filesDigest` is what the
@@ -640,14 +689,19 @@ hash, spec version, USDT asset, pool, status keys and more). Mainnet needs
 its own key ceremony (section 3 with `--network polkadex` and the
 `polkadex` slots), its own status file published with its own status token
 (section 7 with `mainnet` and `CLOUDFLARE_STATUS_TOKEN_MAINNET`), its own
-deploy token, and a `v` tag on the commit:
+deploy token, and the signed release tag of section 6a on the commit, made
+before the deploy. The deploy refuses a mainnet release without it
+(`scripts/release/check-tag.sh mainnet`):
 
 ```
 cd ~/Projects/Polkadex/polkapool
-git tag v1.0.0
+bash scripts/release/tag-release.sh v1.0.0-mainnet
+git push origin v1.0.0-mainnet
+bash scripts/release/check-tag.sh mainnet
 printf 'Mainnet deploy token: '; read -rs T; echo
 CLOUDFLARE_API_TOKEN_MAINNET="$T" bash scripts/release/deploy-cloudflare.sh mainnet
 unset T
+bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-id>
 ```
 
 ## Reference

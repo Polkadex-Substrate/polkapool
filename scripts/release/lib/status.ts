@@ -11,9 +11,15 @@
 //
 // Secret keys: generated on the holder's machine, written once to a file the
 // holder chooses (outside this repo, mode 0600, passphrase-encrypted unless
-// it is a marked test key), and never printed.
+// it is a marked test key), and never printed. Encrypted key files are a
+// versioned envelope: scrypt (N 2^17) then AES-256-GCM around the PKCS#8 DER
+// (audit REL-5). Older files (PKCS#8, PBKDF2 with 2048 rounds) still open with
+// a warning and can be re-wrapped (rewrapKey, scripts/release/status-rewrap.mjs).
 
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign as edSign, type KeyObject } from 'node:crypto';
+import {
+  createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, scryptSync,
+  sign as edSign, type KeyObject,
+} from 'node:crypto';
 import {
   FEATURES, MAX_VALIDITY_SECONDS, parseStatusBody, statusMessageBytes, verifyStatus,
   type Feature, type NetworkId, type SigVerifier, type StatusBody, type StatusFile,
@@ -24,7 +30,7 @@ import { COPY } from '../../../src/copy/en.ts';
 export const TEST_KEY_MARKER = 'POLKAPOOL_TEST_SIGNER';
 export const TEST_KEY_BANNER = `${TEST_KEY_MARKER} throwaway test key: never use it for a real status file`;
 export const MESSAGE_PREFIX = 'status.message.';
-export const MIN_PASSPHRASE_CHARS = 12;
+export const MIN_PASSPHRASE_CHARS = 16;
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const fail = <T>(error: string): Result<T> => ({ ok: false, error });
@@ -147,23 +153,95 @@ export function publicKeyHex(key: KeyObject): `0x${string}` {
   return `0x${Buffer.from(jwk.x as string, 'base64url').toString('hex')}`;
 }
 
+/** scrypt cost written into new key files; a file with a lower N is refused, one with a higher N than MAX_N too. */
+export const KEY_KDF = { N: 2 ** 17, r: 8, p: 1 } as const;
+const MAX_N = 2 ** 20;
+const SCRYPT_MAXMEM = 1024 * 1024 * 1024;
+export const KEY_ARMOR_BEGIN = '-----BEGIN POLKAPOOL STATUS KEY-----';
+const KEY_ARMOR_END = '-----END POLKAPOOL STATUS KEY-----';
+const LEGACY_BEGIN = '-----BEGIN ENCRYPTED PRIVATE KEY-----';
+
+export interface KeyEnvelope { v: 2; kdf: 'scrypt'; N: number; r: number; p: number; salt: string; cipher: 'aes-256-gcm'; iv: string; tag: string; ct: string }
+
+const envelopeAad = (e: Pick<KeyEnvelope, 'N' | 'r' | 'p' | 'salt'>) => Buffer.from(`polkapool-status-key/v2|scrypt|${e.N}|${e.r}|${e.p}|${e.salt}|aes-256-gcm`);
+
+function encryptKey(privateKey: KeyObject, passphrase: string): string {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const { N, r, p } = KEY_KDF;
+  const saltB64 = salt.toString('base64');
+  const key = scryptSync(passphrase, salt, 32, { N, r, p, maxmem: SCRYPT_MAXMEM });
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(envelopeAad({ N, r, p, salt: saltB64 }));
+  const ct = Buffer.concat([cipher.update(privateKey.export({ type: 'pkcs8', format: 'der' })), cipher.final()]);
+  const env: KeyEnvelope = { v: 2, kdf: 'scrypt', N, r, p, salt: saltB64, cipher: 'aes-256-gcm', iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ct: ct.toString('base64') };
+  return `${KEY_ARMOR_BEGIN}\n${Buffer.from(JSON.stringify(env)).toString('base64')}\n${KEY_ARMOR_END}\n`;
+}
+
+/** Reads the envelope's fields without opening it (so a test or a person can see the KDF and its cost). */
+export function parseKeyEnvelope(pem: string): Result<KeyEnvelope> {
+  const m = new RegExp(`${KEY_ARMOR_BEGIN}\\s+([^-]+?)\\s+${KEY_ARMOR_END}`).exec(pem);
+  if (!m) return fail('this file does not hold an encrypted status key');
+  let o: unknown;
+  try { o = JSON.parse(Buffer.from(m[1]!, 'base64').toString('utf8')); } catch { return fail('could not read the private key'); }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return fail('could not read the private key');
+  const e = o as Record<string, unknown>;
+  const bytes = (v: unknown, n: number) => typeof v === 'string' && Buffer.from(v, 'base64').length === n;
+  if (e.v !== 2 || e.kdf !== 'scrypt' || e.cipher !== 'aes-256-gcm' || e.r !== KEY_KDF.r || e.p !== KEY_KDF.p || typeof e.N !== 'number' || !Number.isSafeInteger(e.N)
+    || !bytes(e.salt, 16) || !bytes(e.iv, 12) || !bytes(e.tag, 16) || typeof e.ct !== 'string') {
+    return fail('unsupported key file: it is not a version 2 scrypt and AES-256-GCM envelope this tool writes');
+  }
+  return { ok: true, value: e as unknown as KeyEnvelope };
+}
+
+function decryptKey(pem: string, passphrase: string): Result<KeyObject> {
+  const parsed = parseKeyEnvelope(pem);
+  if (!parsed.ok) return parsed;
+  const e = parsed.value;
+  if (e.N < KEY_KDF.N) return fail(`this key file uses scrypt N=${e.N}, weaker than the minimum ${KEY_KDF.N}; make a new key with status-keygen.mjs`);
+  if (e.N > MAX_N) return fail(`this key file asks for scrypt N=${e.N}, above the maximum ${MAX_N}; refusing to open it`);
+  try {
+    const key = scryptSync(passphrase, Buffer.from(e.salt, 'base64'), 32, { N: e.N, r: e.r, p: e.p, maxmem: SCRYPT_MAXMEM });
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(e.iv, 'base64'));
+    decipher.setAAD(envelopeAad(e));
+    decipher.setAuthTag(Buffer.from(e.tag, 'base64'));
+    const der = Buffer.concat([decipher.update(Buffer.from(e.ct, 'base64')), decipher.final()]);
+    const pk = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+    if (pk.asymmetricKeyType !== 'ed25519') return fail('this key is not an ed25519 status key');
+    return { ok: true, value: pk };
+  } catch {
+    return fail('could not open the key: wrong passphrase?');
+  }
+}
+
 /**
- * A new ed25519 key pair. With a passphrase the PEM is encrypted (PKCS#8,
- * AES-256-CBC); without one it must be a test key and carries the banner.
+ * A new ed25519 key pair. With a passphrase the file is the scrypt and
+ * AES-256-GCM envelope; without one it must be a test key and carries the banner.
  */
 export function generateKeyPair(passphrase: string | null): { publicKey: `0x${string}`; pem: string } {
   if (passphrase !== null && passphrase.length < MIN_PASSPHRASE_CHARS) throw new Error(`the passphrase must be at least ${MIN_PASSPHRASE_CHARS} characters`);
   const { privateKey } = generateKeyPairSync('ed25519');
   const pem = passphrase === null
     ? `${TEST_KEY_BANNER}\n${privateKey.export({ type: 'pkcs8', format: 'pem' }) as string}`
-    : privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase }) as string;
+    : encryptKey(privateKey, passphrase);
   return { publicKey: publicKeyHex(privateKey), pem };
 }
 
 export function isTestKey(pem: string): boolean { return pem.includes(TEST_KEY_MARKER); }
-export function isEncryptedKey(pem: string): boolean { return pem.includes('-----BEGIN ENCRYPTED PRIVATE KEY-----'); }
+/** The old protection: PKCS#8 with PBKDF2 at 2048 rounds. Still opens; should be re-wrapped. */
+export function isLegacyEncryptedKey(pem: string): boolean { return pem.includes(LEGACY_BEGIN); }
+export function isEncryptedKey(pem: string): boolean { return isLegacyEncryptedKey(pem) || pem.includes(KEY_ARMOR_BEGIN); }
+
+/** The warning printed when a key file still has the old protection. */
+export function legacyKeyNotice(): string[] {
+  return [
+    'WARNING: this key file uses the old, weak protection (PBKDF2, 2048 rounds): anyone who copies the file can try passphrases at GPU speed.',
+    'Make a stronger copy with: node --experimental-strip-types scripts/release/status-rewrap.mjs --key <this file> --out <new file>',
+  ];
+}
 
 export function loadPrivateKey(pem: string, passphrase: string | null): Result<KeyObject> {
+  if (passphrase !== null && pem.includes(KEY_ARMOR_BEGIN)) return decryptKey(pem, passphrase);
   const start = pem.indexOf('-----BEGIN');
   if (start < 0) return fail('this file does not hold a private key');
   try {
@@ -173,6 +251,17 @@ export function loadPrivateKey(pem: string, passphrase: string | null): Result<K
   } catch {
     return fail(isEncryptedKey(pem) ? 'could not open the key: wrong passphrase?' : 'could not read the private key');
   }
+}
+
+/** Re-encrypts an encrypted key file (old or new format) as a current envelope under a new passphrase. */
+export function rewrapKey(pem: string, oldPassphrase: string | null, newPassphrase: string): Result<string> {
+  if (!isEncryptedKey(pem)) {
+    return pem.includes('-----BEGIN') || isTestKey(pem) ? fail('this is a test key or an unencrypted key; there is nothing to re-wrap') : fail('this file does not hold a private key');
+  }
+  if (newPassphrase.length < MIN_PASSPHRASE_CHARS) return fail(`the new passphrase must be at least ${MIN_PASSPHRASE_CHARS} characters`);
+  const opened = loadPrivateKey(pem, oldPassphrase);
+  if (!opened.ok) return opened;
+  return { ok: true, value: encryptKey(opened.value, newPassphrase) };
 }
 
 // ---------------------------------------------------------------- signatures

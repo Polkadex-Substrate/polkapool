@@ -353,6 +353,57 @@ describe('lockfile-audit', () => {
     expect(r.out).toMatch(/node_modules\/a resolves from http:\/\/evil\.example/);
     expect(r.out).toMatch(/node_modules\/a dependencies "b": "latest" is unpinned/);
   });
+  const lockOf = (packages: Record<string, unknown>) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...packages } });
+  const pj = JSON.stringify({ dependencies: { react: '18.3.1' }, overrides: {} });
+  const good = (name: string, version: string, extra: Record<string, unknown> = {}) => ({
+    version, resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`, integrity: 'sha512-x', ...extra,
+  });
+  test('REL-6: FAILS when a package resolves to another package\'s tarball, naming the package', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({
+        'node_modules/react': { ...good('scheduler', '0.23.2'), version: '18.3.1' },
+        'node_modules/scheduler': good('scheduler', '0.23.2'),
+      }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/react resolves to https:\/\/registry\.npmjs\.org\/scheduler\/-\/scheduler-0\.23\.2\.tgz, expected https:\/\/registry\.npmjs\.org\/react\/-\/react-18\.3\.1\.tgz/);
+  });
+  test('REL-6: FAILS when the tarball version differs from the entry version', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({ 'node_modules/react': { ...good('react', '18.3.0'), version: '18.3.1' } }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/react resolves to .*react-18\.3\.0\.tgz, expected .*react-18\.3\.1\.tgz/);
+  });
+  test('REL-6: FAILS on a link entry (a local path stands in for a registry package)', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({ 'node_modules/react': { resolved: '../evil', link: true } }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/react is a link to \.\.\/evil; links are not allowed/);
+  });
+  test('REL-6: scoped packages, nested copies and aliases (entry name) are accepted when they match', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({
+        'node_modules/@scope/pkg': good('@scope/pkg', '1.2.3'),
+        'node_modules/a/node_modules/b': good('b', '2.0.0'),
+        'node_modules/alias': { ...good('realname', '3.0.0'), name: 'realname' },
+      }),
+    }));
+    expect(r.code).toBe(0);
+  });
+  test('REL-6: a nested copy resolving to another package fails with the full path', () => {
+    const r = run('lockfile-audit', tree({
+      'package.json': pj,
+      'package-lock.json': lockOf({ 'node_modules/a/node_modules/b': good('c', '2.0.0') }),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/node_modules\/a\/node_modules\/b resolves to/);
+  });
   test('FAILS without a lockfile', () => {
     expect(run('lockfile-audit', tree({ 'package.json': '{}' })).out).toMatch(/package-lock\.json not found/);
   });
