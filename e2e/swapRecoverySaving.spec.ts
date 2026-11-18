@@ -10,12 +10,13 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
 const FAILURE_KEY = 'e2e-m27-recovery-save-failure';
-const HASH = `0x${'77'.repeat(32)}`;
 for (const destination of ['swap', 'activity'] as const) {
   test(`${destination} retries a late swap-reference save at 320 px and reloads without authorizing the next transfer`, async ({ page, context, wallet, node, watch }) => {
     const key = journeyKey(NET.id);
+    // The reference is saved only once a block of the window holds it with the swap's call and account (audit UI-2).
+    const placed = node.placeForeign(wallet.address, false), HASH = placed.hash;
     const journey = { network: NET.genesisHash,
-      checkpoint: { id: 'recovery1', account: wallet.address, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 1 },
+      checkpoint: { id: 'recovery1', account: wallet.address, from: 'PDEX', to: 'USDT', callHex: placed.callHex, hash: null, firstBlock: placed.block },
       form: { direction: 'out', asset: 'USDT', text: '1', recipient: '' } };
     await page.addInitScript(({ key, journey, failureKey }) => {
       if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(journey));

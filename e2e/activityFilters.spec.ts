@@ -83,9 +83,12 @@ test('a filtered result updates when delayed bridge history arrives without clea
   try {
     await type.selectOption('move'); await search.fill(HASH);
     await expect(page.getByText(COPY['activity.movesLoading'], { exact: true })).toBeVisible();
-    await expect(page.getByText(COPY['activity.noMatchesPartial'], { exact: true })).toBeVisible();
+    // The saved move is listed as stored, read-only, while its history loads (audit UI-10).
+    await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+    await expect(page.getByText(COPY['move.check.offline'], { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toHaveCount(0);
   } finally { release(); }
+  await expect(page.getByText(COPY['move.check.offline'], { exact: true })).toHaveCount(0);
   await expect(page.getByText(HASH, { exact: true })).toBeVisible();
   await expect(search).toHaveValue(HASH); await expect(type).toHaveValue('move');
   await expect(page.getByRole('status', { name: COPY['activity.results'] })).toHaveText(t('activity.resultCount', { n: '1' }));
@@ -142,9 +145,15 @@ test('bridge action filters at 320 px distinguish approvals and retain all recor
     await search.fill(`${NET.bridge!.chainName} ${id}`); await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
     await search.fill('');
   }
+  // The loop leaves Token approvals selected: the approval alone is completed,
+  // then with every type the delivery too, both kept after a reload (audit MON-8, DECISIONS 194).
   await status.selectOption('completed');
+  await expect(count).toHaveText(t('activity.resultCount', { n: '1' }));
+  await type.selectOption('all'); await expect(count).toHaveText(t('activity.resultCount', { n: '2' }));
+  await search.fill('nomatchanywhere');
   await expect(count).toHaveText(t('activity.resultCount', { n: '0' }));
   await expect(page.getByRole('heading', { name: COPY['activity.noMatches'] })).toBeVisible();
+  await search.fill('');
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: COPY['activity.export'] }).click();
   const download = await downloaded, backup = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(backup.activity).toHaveLength(1); expect(backup.moves).toHaveLength(3);

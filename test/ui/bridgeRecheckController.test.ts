@@ -44,7 +44,9 @@ test.each(['move.rpc', 'move.failed'])('%s reports the check result without inve
   const f = setup(incoming()); vi.mocked(f.evm.sent).mockRejectedValueOnce(new Error(error));
   expect(await f.c.poll(f.id)).toBe(error === 'move.failed' ? 'complete' : 'error');
   expect(f.c.getSnapshot().history[0]!.state).toBe(error === 'move.failed' ? 'failed' : 'source');
-  expect(await f.c.poll(f.id)).toBe('pending'); f.c.stop();
+  // A move proven failed is finished: a later check reads nothing and keeps it (audit UI-13).
+  expect(await f.c.poll(f.id)).toBe(error === 'move.failed' ? 'complete' : 'pending');
+  expect(f.c.getSnapshot().history[0]!.state).toBe(error === 'move.failed' ? 'failed' : 'source'); f.c.stop();
 });
 
 test('a busy check is explicitly skipped; the next request checks its own saved record', async () => {
@@ -83,10 +85,19 @@ test.each(['resolve', 'reject'] as const)('a restarted controller cannot accept 
   expect(await f.c.poll(f.id)).toBe('pending'); f.c.stop();
 });
 
-test('a failed manual read preserves a previously verified delivery instead of treating a transport failure as a failed transfer', async () => {
+test('a verified delivery is not read again by a manual check, so no later failure can touch it', async () => {
   const f = setup(); vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
   vi.mocked(f.evm.delivered).mockResolvedValue(true); expect(await f.c.poll(f.id)).toBe('complete');
+  const before = f.c.exportHistory(), reads = vi.mocked(f.chain.source).mock.calls.length; vi.mocked(f.chain.source).mockRejectedValueOnce(new Error('offline'));
+  expect(await f.c.poll(f.id)).toBe('complete'); expect(f.c.exportHistory()).toBe(before);
+  expect(f.chain.source).toHaveBeenCalledTimes(reads);
+  expect(f.c.getSnapshot().history[0]!.state).toBe('delivered'); f.c.stop();
+});
+
+test('a failed manual read preserves a delivery in progress instead of treating a transport failure as a failed transfer', async () => {
+  const f = setup(); vi.mocked(f.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
+  expect(await f.c.poll(f.id)).toBe('pending'); expect(f.c.getSnapshot().history[0]!.state).toBe('delivery');
   const before = f.c.exportHistory(); vi.mocked(f.chain.source).mockRejectedValueOnce(new Error('offline'));
   expect(await f.c.poll(f.id)).toBe('error'); expect(f.c.exportHistory()).toBe(before);
-  expect(f.c.getSnapshot().history[0]!.state).toBe('delivered'); f.c.stop();
+  expect(f.c.getSnapshot().history[0]!.state).toBe('delivery'); f.c.stop();
 });

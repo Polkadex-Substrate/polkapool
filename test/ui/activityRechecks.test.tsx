@@ -67,13 +67,22 @@ test.each(['remove', 'update', 'import'] as const)('a pending check cannot overw
   if (change !== 'remove') expect(feedback().textContent).toBe('This activity changed during the check. Check again for the latest status.');
 });
 
-test.each(['finalized', 'inBlock', 'unconfirmed'] as const)('an empty expired-window read cannot claim nothing happened to a %s transaction', async (state) => {
-  const m = await open([record('swap', { state, legs: [{ chain: 'polkadex', kind: 'swap', state, txHash: TX_HASH, sentBlock: 10, ...(state === 'unconfirmed' ? { note: 'outcomeUnknown' as const } : {}) }] })]);
+test('an empty expired-window read cannot claim nothing happened to a finalized transaction', async () => {
+  const m = await open([record('swap', { state: 'finalized', legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', txHash: TX_HASH, sentBlock: 10 }] })]);
   m.verify.mockResolvedValue({ found: false, eraExpired: true, scannedTo: 200 });
   await act(async () => { fireEvent.click(button()); await flush(); });
   expect(screen.queryByText(t('activity.notFoundExpired'))).toBeNull();
   expect(feedback().textContent).toBe('Not found in this check. The saved status is unchanged.');
-  expect(m.store.getSnapshot()[0]!.state).toBe(state);
+  expect(m.store.getSnapshot()[0]!.state).toBe('finalized');
+});
+
+test.each(['inBlock', 'unconfirmed'] as const)('a conclusive read that a %s transaction is in no final block of its window says it was removed (audit MON-13)', async (state) => {
+  const m = await open([record('swap', { state, legs: [{ chain: 'polkadex', kind: 'swap', state, txHash: TX_HASH, sentBlock: 10, ...(state === 'unconfirmed' ? { note: 'outcomeUnknown' as const } : {}) }] })]);
+  m.verify.mockResolvedValue({ found: false, eraExpired: true, scannedTo: 200 });
+  await act(async () => { fireEvent.click(button()); await flush(); });
+  expect(feedback().textContent).toBe(t('activity.notFoundExpired'));
+  expect(m.store.getSnapshot()[0]!.state).toBe('dropped');
+  expect(screen.getByText(t('err.removed.main'))).toBeTruthy();
 });
 
 test('an RPC failure preserves the saved status and permits a new check', async () => {

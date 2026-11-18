@@ -61,10 +61,12 @@ describe('submit end to end through the reducer', () => {
     expect(r.captured.unsubscribed).toBe(true);
     expect(r.captured.options).toMatchObject({ withSignedTransaction: true, allowCallDataAlteration: false, era: 64 });
   });
-  test('price protection hit: failed with the pallet error code, watch stops at InBlock', async () => {
-    const r = await run([{ status: status('Ready'), events: [] }, { status: status('InBlock'), events: [ev('system', 'ExtrinsicFailed', [moduleErr(46, 17)])] }, { status: status('Finalized'), events: [] }]);
+  test('price protection hit: failed with the pallet error code once final; the watch stops at Finalized (audit MON-6)', async () => {
+    const failed = [ev('system', 'ExtrinsicFailed', [moduleErr(46, 17)])];
+    const r = await run([{ status: status('Ready'), events: [] }, { status: status('InBlock'), events: failed }, { status: status('Finalized'), events: failed }, { status: status('Finalized'), events: [] }]);
     expect(r.state).toEqual({ name: 'failed', blockHash: '0xbl', failure: { code: 'assetConversion.ProvidedMinimumNotSufficientForSwap' } });
-    expect(r.events.filter((e) => e.type === 'finalized')).toEqual([]);
+    expect(r.events.filter((e) => e.type === 'finalized')).toHaveLength(1);
+    expect(r.captured.unsubscribed).toBe(true);
   });
   test('wallet says no: rejected, nothing sent', async () => {
     const r = await run(new Error('Cancelled'));
@@ -74,9 +76,11 @@ describe('submit end to end through the reducer', () => {
     const r = await run(new Error('1010: Invalid Transaction: Inability to pay some fees , e.g. account balance too low'));
     expect(r.state).toEqual({ name: 'failed', failure: { code: 'pool.Payment' } });
   });
-  test('Invalid and Dropped statuses end the watch', async () => {
+  test('Invalid ends the watch; Dropped does not and is unknown, never "nothing happened" (audit MON-5)', async () => {
     expect((await run([{ status: status('Ready'), events: [] }, { status: status('Invalid'), events: [] }])).state.name).toBe('invalid');
-    expect((await run([{ status: status('Ready'), events: [] }, { status: status('Dropped'), events: [] }])).state.name).toBe('dropped');
+    const dropped = await run([{ status: status('Ready'), events: [] }, { status: status('Dropped'), events: [] }]);
+    expect(dropped.state).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(dropped.captured.unsubscribed).toBeUndefined();
   });
   test('era expiry from the head subscription drops a transaction that never landed', async () => {
     let headCb: ((n: number) => void) | null = null;

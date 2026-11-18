@@ -4,6 +4,7 @@
 // that moves to another network mid-flow, Disconnect, and the phone message
 // when the app browser has no Ethereum wallet (J7).
 
+import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,7 +20,7 @@ import { ANNOUNCE } from '../../src/wallets/eip6963.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
-const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, ETH2 = `0x${'12'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`;
+const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, ETH2 = `0x${'12'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148';
 const SVG = 'data:image/svg+xml;base64,PHN2Zy8+';

@@ -13,7 +13,7 @@ import type { SwapSnapshot } from '../../src/features/swap/controller.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
-const ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, TX = `0x${'33'.repeat(32)}`, COMMITMENT = `0x${'44'.repeat(32)}`;
+const ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT, TX = `0x${'33'.repeat(32)}`, COMMITMENT = `0x${'44'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100n, collector: BOB, spec: 394 };
 function setup(storage = memoryStorage(), refreshStatus?: () => Promise<boolean>) {
   const f = fakeSession(), timers = manualTimers();
@@ -120,8 +120,8 @@ describe('move review, submission and resume', () => {
     f.c.observeSwap(snap); describe.mockImplementation(() => { throw new Error('runtime changed'); });
     snap.tx!.record.legs[0].sentBlock = 11; expect(() => f.c.observeSwap(snap)).not.toThrow();
     f.c.recoverSwapHash('bad'); expect(f.c.getSnapshot().error).toBe('move.invalid');
-    f.chain.localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2n }));
-    f.c.recoverSwapHash(TX); await flush();
+    f.chain.localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2n })); f.chain.locate = vi.fn(async () => true);
+    await f.c.recoverSwapHash(TX); await flush();
     expect(f.chain.localSwap).toHaveBeenCalledWith(TX, 11, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(f.c.getSnapshot().recovered).toBe(2n);
     expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
   });
@@ -204,7 +204,7 @@ describe('move review, submission and resume', () => {
     const active = f.c.getSnapshot().record!;
     const older = { ...active, id: 'older', hash: null, state: 'unknown' };
     f.c.importHistory(JSON.stringify([older], (_, v) => typeof v === 'bigint' ? v.toString() : v));
-    f.c.recoverHash(TX, 'older'); await flush();
+    vi.spyOn(f.evm, 'match').mockResolvedValue('found'); await f.c.recoverHash(TX, 'older'); await flush();
     expect(f.c.getSnapshot().history.find((r) => r.id === 'older')?.hash).toBe(TX);
     expect(f.c.getSnapshot().record?.id).toBe(active.id); expect(f.evm.send).toHaveBeenCalledOnce(); f.c.stop();
   });
@@ -323,15 +323,16 @@ describe('move review, submission and resume', () => {
     await f.c.connect(f.provider); vi.mocked(f.evm.quote).mockRejectedValue(new Error('move.feeUnavailable'));
     await f.c.review(); expect(f.c.getSnapshot().error).toBe('move.feeUnavailable'); f.c.stop();
   });
-  test('source success waits for destination receipt; reload re-verifies source and never resends', async () => {
+  test('source success waits for destination receipt; reload keeps the delivered state without reading again and never resends', async () => {
     const f = setup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     vi.mocked(f.evm.sent).mockResolvedValue(COMMITMENT); await f.c.poll();
     expect(f.c.getSnapshot().record?.state).toBe('delivery');
     vi.mocked(f.chain.delivered).mockResolvedValue(true); await f.c.poll(); expect(f.c.getSnapshot().record?.state).toBe('delivered');
     f.c.stop();
-    const resumed = new MoveController(f.deps);
-    expect(resumed.getSnapshot().record?.state).toBe('source'); expect(resumed.getSnapshot().record?.commitment).toBeNull();
+    const resumed = new MoveController(f.deps), reads = vi.mocked(f.evm.sent).mock.calls.length;
+    expect(resumed.getSnapshot().record?.state).toBe('delivered'); expect(resumed.getSnapshot().record?.commitment).toBe(COMMITMENT);
     resumed.start(); await flush(); expect(resumed.getSnapshot().record?.state).toBe('delivered');
+    expect(f.evm.sent).toHaveBeenCalledTimes(reads); expect(resumed.pending()).toBe(false);
     expect(f.evm.send).toHaveBeenCalledTimes(1); resumed.stop();
   });
   test('wallet rejection is retryable; a lost broadcast response stays unknown, not failed', async () => {
@@ -340,7 +341,7 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().record?.state).toBe('failed'); await f.c.review();
     vi.mocked(f.evm.send).mockRejectedValue(new Error('connection lost')); f.c.confirmRecipient(true); await f.c.confirm();
     expect(f.c.getSnapshot().record?.state).toBe('unknown'); expect(f.c.pending()).toBe(true);
-    f.c.recoverHash(TX); expect(f.c.getSnapshot().record?.hash).toBe(TX); f.c.stop();
+    vi.spyOn(f.evm, 'match').mockResolvedValue('found'); await f.c.recoverHash(TX); expect(f.c.getSnapshot().record?.hash).toBe(TX); f.c.stop();
   });
   test('insufficient PDEX for fees blocks both sending and opening the review', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' });
@@ -364,14 +365,18 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().record?.state).toBe('failed');
     expect(f.c.pending()).toBe(false); f.c.stop();
   });
-  test('Polkadex preparation failure is retryable, but a lost submission response stays pending', async () => {
+  test('Polkadex preparation failure is retryable; a refusal after the wallet request ends as never sent, or is tracked by its reference (audit MON-9)', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
     expect(f.c.getSnapshot().record?.state).toBe('failed');
     await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.handlers().onWalletRequest!();
     f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
-    expect(f.c.getSnapshot().record?.state).toBe('unknown');
+    expect(f.c.getSnapshot().record).toMatchObject({ state: 'failed', ended: 'notSent' });
+    expect(f.c.pending()).toBe(false);
+    await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm(); f.handlers().onWalletRequest!(); f.handlers().onTxHash!(TX);
+    f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Unknown' } });
     f.handlers().emit({ type: 'eraExpired' });
+    expect(f.c.getSnapshot().record?.state).toBe('source');
     expect(f.c.pending()).toBe(true); f.c.stop();
   });
   test.each(['account', 'cancel', 'halt', 'stop'])('the final Polkadex signing guard refuses after %s', async (change) => {

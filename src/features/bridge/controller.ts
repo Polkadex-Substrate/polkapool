@@ -20,9 +20,9 @@ import { planSell, sellLeftover } from '../../core/bridge/sell.ts';
 import { minReceived } from '../../core/amm/protection.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quotes/integrity.ts';
 import { impactLevel } from '../../config/limits.ts';
-import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
+import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, parseMoves } from './history.ts';
+import { encodeMoves, finalMove, parseMoves, pinMismatch } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -74,11 +74,32 @@ export interface MoveRecord {
   id: string; network: string; form: MoveForm; sender: string; recipient: string;
   amount: string; received: string; route: Route; created: number; firstBlock: number;
   hash: string | null; commitment: string | null; evmTx: EvmTransaction | null; callHex: string;
-  approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed';
+  approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed' | 'unreadable';
   /** The reviewed duration, not a proven on-chain expiry. Absent on older records; null for token approvals. */
   timeoutSeconds?: number | null;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
+  /**
+   * With state 'failed' only: 'notSent' when it never reached the network, so
+   * nothing was spent (audit MON-9); 'cancelled' when a different transaction
+   * from the Ethereum wallet used its nonce, so it can never be sent (audit MON-10).
+   */
+  ended?: 'notSent' | 'cancelled';
+  /** With state 'unreadable' only: the final Polkadex block that holds the sending transaction (audit MON-12). */
+  sourceBlock?: number;
+  /**
+   * The reference was typed in by the person and verified (audit UI-2,
+   * DECISIONS 204); it can be changed until the sending network confirms.
+   */
+  entered?: boolean;
+  /** Moves in only: the sender's nonce of the Ethereum transaction, read once after sending (audit MON-10). */
+  evmNonce?: EvmNonce;
+  /**
+   * Moves in only: a final transaction used the nonce without the saved
+   * reference (audit MON-10). `by` is the transaction that did (the followed
+   * one when sped up, the other one when cancelled), null when not found yet.
+   */
+  replacement?: { original: string; by: string | null };
 }
 export interface MoveSnapshot {
   form: MoveForm; evmAccount: string | null; account: string | null; review: MoveReview | null;
@@ -107,7 +128,23 @@ export interface MoveSnapshot {
   /** When the current guided route was opened (records started before it belong to an earlier journey). */
   routeSince: number;
   checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
+  /**
+   * Saved moves still in progress that have not been read from the networks in
+   * this visit (audit UI-3): their saved state is not presented as current.
+   */
+  unchecked: readonly string[];
 }
+/** How far along a move is; a read never saves a lower stage (audit MON-18). */
+const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3, unreadable: 3 });
+const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
+/**
+ * A move with no reference yet, or with a typed-in one the sending network
+ * has not confirmed, takes a typed reference (audit UI-2).
+ */
+const referenceOpen = (r: MoveRecord): boolean => (!r.hash && r.state === 'unknown')
+  || ((r.entered === true || r.replacement?.by === null) && r.state === 'source' && !r.commitment);
+/** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
+export const MOVE_READERS = 3;
 export interface MoveDeps {
   net: Readonly<PolkadexNetworkConfig>; session: ChainSession; evm: EvmBridge; hash: Blake2b512;
   storage: StorageLike | null; now(): number; randomId(): string;
@@ -142,6 +179,11 @@ function walletAccount(list: unknown): string {
   return address(first as string);
 }
 const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.confirmAddress' : 'move.confirmEvmAddress';
+/**
+ * Saved moves with a reference that are still in progress: read again in this visit before their state is shown as current.
+ * A row naming an unpinned token contract is never read (review S1 L2).
+ */
+const unread = (rows: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>): string[] => rows.filter((r) => r.hash && !finalMove(r) && !pinMismatch(r, net)).map((r) => r.id);
 const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
@@ -161,6 +203,9 @@ export class MoveController {
   private offWallet: (() => void) | null = null;
   private offRuntime: (() => void) | null = null;
   private connecting = false;
+  /** Saved moves waiting for the reload pass, and how many readers of this lifetime run. */
+  private queue: string[] = [];
+  private readers = 0;
   private s: MoveSnapshot;
   /** What the swap screen knows: the head, the price protection and the cross-check (read for the sell). */
   private market: { head: Head | null; protectionBps: number | null; crossCheck: CrossCheckRun | null } = { head: null, protectionBps: null, crossCheck: null };
@@ -171,14 +216,15 @@ export class MoveController {
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
       review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
-      pastedRecipient: '', recipientConfirmed: false, routeSince: 0 };
+      pastedRecipient: '', recipientConfirmed: false, routeSince: 0, unchecked: [] };
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
     const aside: NewUnreadableRow[] = [];
     try {
-      const loaded = readStoredMoves(d.storage, d.net), r = loaded.records[0];
+      // The newest saved move is the active one, unless it names an unpinned contract (review S1 L2): that one is never tracked.
+      const loaded = readStoredMoves(d.storage, d.net), newest = loaded.records[0], r = newest && !pinMismatch(newest, d.net) ? newest : undefined;
       aside.push(...loaded.unreadable);
       if (loaded.records.length || loaded.rejected) {
-        this.s = { ...this.s, history: loaded.records, ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
+        this.s = { ...this.s, history: loaded.records, unchecked: unread(loaded.records, d.net), ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
       }
     } catch { this.historyReadable = false; this.s.error = 'move.historyInvalid'; }
     try {
@@ -241,8 +287,15 @@ export class MoveController {
     const incoming = this.s.workspace.stage === 'localIn';
     if (!tx || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
       || (incoming ? tx.from !== this.s.record?.form.asset : tx.to !== this.s.workspace.outAsset)))) return;
+    // Audit UI-1: a swap cancelled in the wallet, or refused with no reference,
+    // never reached the network. It holds nothing to check: its checkpoint is
+    // cleared so the swap form comes back, and none is made for it.
+    const state = tx.state?.name, leg = tx.record.legs[0];
+    if (state === 'rejected' || ((state === 'invalid' || state === 'dropped') && !leg.txHash)) {
+      if (old?.id === tx.record.id) { this.update({ checkpoint: null, recovered: null, checkpointFailed: false }); this.saveJourney(); }
+      return;
+    }
     const sourceMoveId = incoming ? this.s.record!.id : old?.sourceMoveId;
-    const leg = tx.record.legs[0];
     const checkpoint: SwapCheckpoint = { id: tx.record.id, account: tx.record.account, from: tx.from, to: tx.to,
       callHex: old?.id === tx.record.id ? old.callHex : this.d.session.describe(tx.plan).callHex, hash: leg.txHash ?? null, firstBlock: leg.sentBlock ?? swap.head?.number ?? 0,
       ...(sourceMoveId ? { sourceMoveId } : {}) };
@@ -261,52 +314,196 @@ export class MoveController {
     } catch (e) { if (version === this.version && !this.stopped) this.update({ error: failure(e) }); }
     finally { this.update({ busy: false }); }
   }
+  /**
+   * Audit UI-1: a restored swap with no reference is set aside as never sent
+   * when the person says so; the stage is kept, so the swap form comes back.
+   * Nothing is read or sent. The reference form stays the other way out.
+   */
+  discardUnsentSwap(): void {
+    const c = this.s.checkpoint;
+    if (!c || c.hash || this.stopped || this.s.busy || c.account !== this.s.account) return;
+    this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: null }); this.saveJourney();
+  }
   retryFailedSwap(): void {
     if (!this.s.checkpointFailed || this.stopped || this.s.busy || this.s.checkpoint?.account !== this.s.account) return;
     this.update({ checkpoint: null, recovered: null, checkpointFailed: false, error: null,
       workspace: { ...this.s.workspace, stage: 'move', swapFirst: this.s.form.direction === 'out' } });
     this.saveJourney();
   }
-  recoverSwapHash(hash: string): void {
-    const c = this.s.checkpoint;
-    if (!c || c.hash || c.account !== this.s.account || this.s.busy || this.stopped) return;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
-    this.update({ checkpoint: { ...c, hash: hash.trim() }, recovered: null }); this.saveJourney();
-    void this.checkPreviousSwap();
+  /** A staged swap's reference can be given, or a typed-in one changed while no result is known (audit UI-2). */
+  private swapReferenceOpen(c: SwapCheckpoint | null): c is SwapCheckpoint {
+    return !!c && c.account === this.s.account && !this.stopped
+      && (!c.hash || (c.entered === true && this.s.recovered === null && !this.s.checkpointFailed));
   }
-  private saveHistory(history: MoveRecord[]): boolean {
-    let saved = false;
-    // Never replace history that failed to load, or rows that could not be set aside.
-    try { if (this.d.storage && this.historyReadable && this.s.unreadableKept) { this.d.storage.setItem(this.key(), encodeMoves(history)); saved = true; } } catch { /* user sees unsaved notice */ }
-    return saved;
+  /**
+   * Saves a swap reference typed by the person only once a block of the
+   * sending window holds it with the swap's call and account (audit UI-2).
+   * Returns null when saved (or nothing to do), else the reason for the field.
+   */
+  async recoverSwapHash(hash: string): Promise<string | null> {
+    const c = this.s.checkpoint;
+    if (!this.swapReferenceOpen(c) || this.s.busy) return null;
+    const reference = hash.trim();
+    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    const problem = await this.checkReference(reference, 'out', c.firstBlock, c.callHex, c.account, null);
+    if (problem) return problem;
+    const now = this.s.checkpoint;
+    if (now?.id !== c.id || !this.swapReferenceOpen(now)) return null;
+    this.update({ checkpoint: { ...now, hash: reference, entered: true }, recovered: null, checkpointFailed: false }); this.saveJourney();
+    void this.checkPreviousSwap();
+    return null;
+  }
+  /**
+   * Looks a typed reference up on its sending network (audit UI-2): on
+   * Ethereum the transaction must be the saved one field by field, on
+   * Polkadex a block of the window must hold it with the saved call and
+   * signer. Null when it does, else the reason shown at the field.
+   */
+  private async checkReference(hash: string, direction: Direction, firstBlock: number, callHex: string, sender: string, evmTx: EvmTransaction | null, evmNonce?: EvmNonce): Promise<string | null> {
+    try {
+      if (direction === 'in') {
+        const found = await this.d.evm.match(hash, evmTx!);
+        if (found !== 'found') return found === 'missing' ? 'move.referenceNotFound' : 'move.referenceOther';
+        // Once the nonce is known, an earlier transfer with the same call is not this one (audit MON-10).
+        return !evmNonce || (await this.d.evm.nonce(hash, evmTx!))?.nonce === evmNonce.nonce ? null : 'move.referenceOther';
+      }
+      const bridge = this.d.session.bridge;
+      if (!bridge?.locate) return 'move.referenceUnchecked';
+      return await bridge.locate(hash, firstBlock, callHex, sender) ? null : 'move.referenceNotFound';
+    } catch (e) { return failure(e) === 'move.changed' ? 'move.referenceOther' : 'move.referenceUnchecked'; }
+  }
+  /**
+   * Never replace history that failed to load, or rows that could not be set aside.
+   * Another tab may have saved since this one read (audit MON-11): the stored
+   * moves are read again, any row this build cannot read is set aside first
+   * (else nothing is written), and the other tab's moves and further-along
+   * states are kept. Returns the merged history, or this one when not saved.
+   */
+  private saveHistory(history: MoveRecord[]): { saved: boolean; history: MoveRecord[] } {
+    if (!this.d.storage || !this.historyReadable || !this.s.unreadableKept) return { saved: false, history };
+    try {
+      const stored = readStoredMoves(this.d.storage, this.d.net);
+      if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
+      const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
+      const merged = history.map((m) => { const s = theirs.get(m.id); theirs.delete(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
+      merged.push(...theirs.values());
+      this.d.storage.setItem(this.key(), encodeMoves(merged));
+      return { saved: true, history: merged };
+    } catch { return { saved: false, history }; } // the person sees the unsaved notice
   }
   private record(r: MoveRecord, activate = true): void {
-    const history = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
-    const historySaved = this.saveHistory(history);
-    this.update({ history, record: activate || this.s.record?.id === r.id ? r : this.s.record, historySaved, saved: historySaved && this.s.journeySaved });
+    const next = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
+    const { saved: historySaved, history } = this.saveHistory(next), current = this.s.record;
+    const latest = (id: string): MoveRecord => history.find((v) => v.id === id)!;
+    this.update({ history, record: activate ? latest(r.id) : current && latest(current.id), historySaved, saved: historySaved && this.s.journeySaved });
   }
   exportHistory(): string { return encodeMoves(this.s.history); }
   /** Saves history only: no read, signing request, or change to the active move/checkpoint. */
   retrySaveHistory(): boolean {
-    const historySaved = this.saveHistory(this.s.history);
-    this.update({ historySaved, saved: historySaved && this.s.journeySaved });
+    const { saved: historySaved, history } = this.saveHistory(this.s.history), current = this.s.record;
+    this.update({ history, record: current && history.find((v) => v.id === current.id)!, historySaved, saved: historySaved && this.s.journeySaved });
     return historySaved;
   }
   importHistory(text: string): { added: number; rejected: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
     const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
-    const history = [...this.s.history, ...added], saved = this.saveHistory(history);
-    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved });
+    const { saved, history } = this.saveHistory([...this.s.history, ...added]);
+    // Imported rows are read by "Check again", or by the reload pass on the next visit.
+    this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
     return { added: added.length, rejected: parsed.rejected, saved };
   }
   start(): void {
     this.stopped = false;
     this.offRuntime = this.d.session.onRuntimeChange(() => { this.version++; this.update({ review: null, error: 'move.changed' }); });
     void this.poll();
+    // The active move is read by the regular check above; the reload pass reads the rest.
+    this.sweep(this.s.unchecked.filter((id) => id !== this.s.record?.id));
   }
   stop(): void {
     this.stopped = true; this.pollLifetime++; this.version++; this.offRuntime?.(); this.offWallet?.();
+    this.queue = []; this.readers = 0;
     if (this.timer !== null) this.d.clearTimeout(this.timer);
+  }
+  /**
+   * The reload pass (audit UI-3, MON-8): every saved move still in progress is
+   * read from the networks, at most MOVE_READERS at a time. A read error leaves
+   * the row marked as not checked; it never sets the Move screen's error.
+   */
+  private sweep(ids: readonly string[]): void {
+    this.queue = [...ids];
+    const lifetime = this.pollLifetime;
+    while (this.readers < MOVE_READERS && this.queue.length) { this.readers++; void this.reader(lifetime); }
+  }
+  private async reader(lifetime: number): Promise<void> {
+    for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
+      if (!this.s.unchecked.includes(id)) continue;
+      const r = this.s.history.find((v) => v.id === id)!;
+      let next: MoveRecord | null;
+      try { next = await this.read(r); } catch (e) { next = failure(e) === 'move.failed' ? { ...r, state: 'failed' } : null; }
+      // A stopped controller's readers end here; stop() has already reset the count.
+      if (this.stopped || lifetime !== this.pollLifetime) return;
+      if (next) { this.readDone(id); this.record(this.noDowngrade(next, r.hash), false); }
+    }
+    this.readers--;
+  }
+  private readDone(id: string): void { this.s = { ...this.s, unchecked: this.s.unchecked.filter((v) => v !== id) }; }
+  /**
+   * What a read may save (audit MON-18, UI-13): never a state earlier than the
+   * stored one, and nothing over a finished move; failure is saved only on proof.
+   */
+  private noDowngrade(next: MoveRecord, from: string | null): MoveRecord {
+    const stored = this.s.history.find((v) => v.id === next.id)!;
+    // A read of a reference that was changed meanwhile says nothing about the new one (audit UI-2).
+    // The read itself may follow a replacing reference (audit MON-10): `from` is the one it began with.
+    if (finalMove(stored) || stored.hash !== from) return stored;
+    return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
+  }
+  /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
+  private async read(r: MoveRecord): Promise<MoveRecord> {
+    const next = { ...r };
+    if (r.state === 'source') {
+      if (r.form.direction === 'in') {
+        if (r.approval) {
+          if (await this.d.evm.receipt(r.hash!, r.evmTx!)) next.state = 'approved';
+        } else {
+          const commitment = await this.d.evm.sent(r.hash!, r.evmTx!);
+          if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
+        }
+        if (next.state === 'source') await this.followNonce(next);
+      } else {
+        const result = await this.d.session.bridge!.source(r.hash!, r.firstBlock, r.callHex, r.sender, !!r.sell);
+        if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
+        else if (result.state === 'failed') next.state = 'failed';
+        else if (result.state === 'expired') { next.state = 'failed'; next.ended = 'notSent'; }
+        else if (result.state === 'unreadable') { next.state = 'unreadable'; next.sourceBlock = result.block!; }
+      }
+    }
+    if (next.state === 'delivery' && next.commitment) {
+      const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
+      next.state = arrived ? 'delivered' : 'delivery';
+    }
+    return next;
+  }
+  /**
+   * Audit MON-10 (DECISIONS 205): an Ethereum transaction sped up, cancelled or dropped never
+   * gets a receipt under the saved reference. Its nonce is read once; while
+   * the original reference is followed and has no final receipt, the final
+   * transaction that used the nonce is looked for. The same call under another
+   * reference is followed instead, a different one ends the move as cancelled,
+   * and one not found is said, with a way to enter the new reference. A read
+   * that fails changes nothing; the next check asks again.
+   */
+  private async followNonce(next: MoveRecord): Promise<void> {
+    try {
+      if (!next.evmNonce) { const nonce = await this.d.evm.nonce(next.hash!, next.evmTx!); if (nonce) next.evmNonce = nonce; return; }
+      // Only the original reference is asked about; a replacing one is read by its receipt.
+      if (next.replacement && next.hash !== next.replacement.original) return;
+      const found = await this.d.evm.replacement(next.hash!, next.evmTx!, next.evmNonce);
+      const original = next.replacement?.original ?? next.hash!;
+      if (found.kind === 'replaced') { next.hash = found.hash; next.replacement = { original, by: found.hash }; }
+      else if (found.kind === 'cancelled') { next.state = 'failed'; next.ended = 'cancelled'; next.replacement = { original, by: found.hash }; }
+      else if (found.kind === 'unknown') next.replacement = { original, by: null };
+    } catch { /* read again on the next check */ }
   }
   setAccount(a: SwapAccount | null): void {
     if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
@@ -317,7 +514,7 @@ export class MoveController {
     this.version++; this.update({ form: { ...this.s.form, ...p }, review: null, error: null, recipientConfirmed: false });
     if (this.s.checkpoint) this.saveJourney();
   }
-  pending(): boolean { return !!this.s.record && !['approved', 'failed', 'delivered'].includes(this.s.record.state); }
+  pending(): boolean { return !!this.s.record && !finalMove(this.s.record); }
   /**
    * The one-approval sell (FR-R4) is offered only behind its flag, the sell
    * route flag, the batch and move calls in the live runtime, the move fee
@@ -587,11 +784,24 @@ export class MoveController {
     finally { this.update({ busy: false }); }
   }
   closeReview(): void { this.version++; this.update({ review: null }); }
-  recoverHash(hash: string, id?: string): void {
+  /**
+   * Saves a sending reference typed by the person only once its network
+   * confirms it is this move's transaction (audit UI-2, DECISIONS 204).
+   * Returns null when saved (or nothing to do), else the reason for the field.
+   */
+  async recoverHash(hash: string, id?: string): Promise<string | null> {
     const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
-    if (!r || r.hash || r.state !== 'unknown') return;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(hash.trim())) { this.update({ error: 'move.invalid' }); return; }
-    this.record({ ...r, hash: hash.trim(), state: 'source' }, false); void this.poll(r.id);
+    if (!r || !referenceOpen(r) || pinMismatch(r, this.d.net) || this.stopped) return null;
+    const reference = hash.trim();
+    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    const problem = await this.checkReference(reference, r.form.direction, r.firstBlock, r.callHex, r.sender, r.evmTx, r.evmNonce);
+    if (problem) return problem;
+    const now = this.s.history.find((v) => v.id === r.id)!;
+    if (this.stopped || !referenceOpen(now)) return null;
+    // A reference entered for a replaced transaction is the one that replaced it (audit MON-10).
+    const replacement = now.replacement ? { replacement: { original: now.replacement.original, by: reference } } : {};
+    this.record({ ...now, hash: reference, state: 'source', commitment: null, entered: true, ...replacement }, false); void this.poll(r.id);
+    return null;
   }
   async confirm(): Promise<void> {
     const review = this.s.review;
@@ -638,6 +848,12 @@ export class MoveController {
               // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
               if (e.type === 'walletRejected' || (e.type === 'thrown' && !walletRequested)) {
                 this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : e.failure.code === UNKNOWN_EXTENSION.code ? UNKNOWN_EXTENSION.main : 'move.failed' });
+              } else if (e.type === 'thrown') {
+                // Audit MON-9: the node refused it after the wallet request. An approved
+                // transaction has its reference and the sending window decides it; with
+                // none, nothing was approved and nothing can reach the network.
+                if (this.s.record!.hash) this.update({ error: 'move.nodeRefused' });
+                else { this.record({ ...this.s.record!, state: 'failed', ended: 'notSent' }); this.update({ error: 'move.notSent' }); }
               }
             },
           };
@@ -656,6 +872,10 @@ export class MoveController {
   }
   async poll(id?: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
+    // A finished move is not read again: nothing a read answers can change it (audit UI-13).
+    if (id && this.s.history.some((v) => v.id === id && finalMove(v))) return 'complete';
+    // Nor is one naming an unpinned token contract (review S1 L2).
+    if (id && this.s.history.some((v) => v.id === id && pinMismatch(v, this.d.net))) return 'unavailable';
     if (this.polling) return 'busy';
     if (this.timer !== null) { this.d.clearTimeout(this.timer); this.timer = null; }
     this.polling = true;
@@ -663,34 +883,17 @@ export class MoveController {
     const original = id ? this.s.history.find((v) => v.id === id) : this.s.record;
     const r = id && original?.hash ? { ...original, state: 'source' as const, commitment: null } : original;
     try {
-      if (r?.hash && !['failed', 'approved', 'delivered'].includes(r.state)) {
-        let next = { ...r };
-        if (r.state === 'source') {
-          if (r.form.direction === 'in') {
-            if (r.approval) {
-              if (await this.d.evm.receipt(r.hash, r.evmTx!)) next.state = 'approved';
-            } else {
-              const commitment = await this.d.evm.sent(r.hash, r.evmTx!);
-              if (commitment) { next.commitment = commitment; next.state = 'delivery'; }
-            }
-          } else {
-            const result = await this.d.session.bridge!.source(r.hash, r.firstBlock, r.callHex, r.sender, !!r.sell);
-            if (result.state === 'sent') { next.commitment = result.commitment!; next.state = 'delivery'; if (r.sell) next.sell = settleSell(r, result); }
-            else if (result.state === 'failed') next.state = 'failed';
-          }
-        }
-        if (next.state === 'delivery' && next.commitment) {
-          const arrived = next.form.direction === 'in' ? await this.d.session.bridge!.delivered(next.commitment) : await this.d.evm.delivered(next.commitment);
-          next.state = arrived ? 'delivered' : 'delivery';
-        }
+      if (r?.hash && !finalMove(r)) {
+        const next = await this.read(r);
         if (!this.stopped && lifetime === this.pollLifetime && this.s.history.some((v) => v.id === r.id)) {
-          this.record(next, false); this.update({ error: null });
-          return ['failed', 'approved', 'delivered'].includes(next.state) ? 'complete' : 'pending';
+          const saved = this.noDowngrade(next, r.hash);
+          this.readDone(r.id); this.record(saved, false); this.update({ error: null });
+          return finalMove(saved) ? 'complete' : 'pending';
         }
       }
     } catch (e) {
       if (!this.stopped && lifetime === this.pollLifetime && r && this.s.history.some((v) => v.id === r.id)) {
-        if (failure(e) === 'move.failed') this.record({ ...r, state: 'failed' }, false);
+        if (failure(e) === 'move.failed') { this.readDone(r.id); this.record(this.noDowngrade({ ...r, state: 'failed' }, r.hash), false); }
         this.update({ error: failure(e) });
         return failure(e) === 'move.failed' ? 'complete' : 'error';
       }

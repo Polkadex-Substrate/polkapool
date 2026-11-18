@@ -2,7 +2,7 @@
 // and in the Move screen. No Ethereum code here (FR-W2): this file is part of
 // the first load, so it only reads the controller it is handed.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
+import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { Link } from 'react-router-dom';
 import { t, tKey } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
@@ -10,14 +10,22 @@ import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
 import type { MoveCheckResult, MoveController, MoveRecord } from './controller.ts';
 import { deliveryWindowElapsed } from './shared.ts';
-import { validMoveWindow } from './history.ts';
+import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
+import { noDeliveryDeadline } from '../../config/networks.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 
-/** The page passes the history for its selected wallet, including while controller notifications catch up. */
-export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController; records: readonly MoveRecord[] }) {
+const noSub = (): (() => void) => () => {};
+const noSnapshot = (): null => null;
+
+/**
+ * The page passes the history to list, including while controller notifications catch up.
+ * Without a controller (the Move chunk or the connection is not there, audit UI-10)
+ * the rows are the saved ones, shown as last saved, with their actions disabled.
+ */
+export function MoveHistory({ svc, c, records }: { svc: AppServicesValue; c: MoveController | null; records: readonly MoveRecord[] }) {
   return <section className="activity-section" aria-label={t('move.historyTitle')}>
     {records.length > 0 && <><h2 className="section-title">{t('move.historyTitle')}</h2>
       <ul className="activity move-history" role="list" aria-label={t('move.historyTitle')}>
@@ -56,9 +64,13 @@ function MoveCheck({ c, id, hasReference }: { c: MoveController; id: string; has
   </>;
 }
 
-export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController; record?: MoveRecord; inHistory?: boolean }) {
-  const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot), r = record ?? s.record;
+export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean }) {
+  const s = useSyncExternalStore(c ? c.subscribe : noSub, c ? c.getSnapshot : noSnapshot, c ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
   if (!r) return null;
+  // A row naming a token contract other than the pinned one is shown as saved and never tracked (review S1 L2).
+  const foreign = pinMismatch(r, svc.net);
+  // Read in this visit only through the controller; a saved row shown without one is not checked yet.
+  const unchecked = !foreign && (s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r));
   const sourceUrl = r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
@@ -70,13 +82,14 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   const Heading = inHistory ? 'h3' : 'h2';
   const identity = `${r.network}:${r.id}`;
+  const replacedUnknown = r.replacement?.by === null && r.state === 'source';
   return <div className="move-progress" role="status" aria-live="polite">
     <Heading>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
     {inHistory && <>
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p>{tKey(`move.state.${r.state}`)}</p>
+    <p>{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`)}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (noDeadline
@@ -84,16 +97,27 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
       : windowSeconds === null
       ? <p className="muted">{t('move.windowUnknownNote')}</p>
       : elapsed
-      ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t('help.q.expired')}</Link></>
+      // A record with a saved window on a network without a deadline links to the question Help shows there (review S1 L3).
+      ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
       : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
+    {/* Audit MON-10: a final transaction from the Ethereum wallet used this transfer's nonce. */}
+    {r.replacement && r.ended !== 'cancelled' && <p className={replacedUnknown ? 'issue issue-block' : 'muted'}>{t(replacedUnknown ? 'move.replacedUnknown' : 'move.replacedFollowing')}</p>}
     <dl className="kv">
+      {/* A move in names its Polkadex account as the receiving wallet below (audit UI-4). */}
+      {r.form.direction === 'out' && <div><dt>{t('move.polkadexAccount')}</dt><dd><AddressLine key={identity} address={r.sender} explorer={null} /></dd></div>}
       {!r.approval && !noDeadline && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine key={identity} address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
       <div><dt>{t('move.reference')}</dt><dd>{r.hash ? <ReferenceCopy identity={identity} value={r.hash} label={t('move.reference')} /> : t('value.unknown')}</dd></div>
+      {r.state === 'unreadable' && r.sourceBlock !== undefined && <div><dt>{t('move.sourcePosition')}</dt><dd>{t('move.sourcePositionValue', { number: String(r.sourceBlock) })}</dd></div>}
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
-    {r.state === 'unknown' && !r.hash && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
-    <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+    {foreign && <p className="issue issue-block">{t('move.pinMismatch')}</p>}
+    {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}
+    {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
+    {/* A finished move is not checked again (audit UI-13). */}
+    {!foreign && !finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+      : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
   </div>;
 }

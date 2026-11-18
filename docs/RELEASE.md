@@ -219,7 +219,9 @@ The script refuses unless: the tree is clean; no Vite env file is present
 them, so a clean tree does not show them) and `VITE_POLKADEX_RPC_URL` is not
 set, because Vite would build them into the release and its bytes would not
 match a clean clone (the release refuses rather than building with env files
-off, and names each one; `build.sh` refuses the same way); two builds are byte-identical
+off, and names each one; `build.sh` refuses the same way; plain `npm run
+build` and `npm run check` do read these files, so a local build made with
+`.env.local` present is not the release's bytes); two builds are byte-identical
 (this also leaves `dist/` for the steps after it); the unit tests pass; every guard passes; the build names this network and
 commit; the status file is accepted by the app's own rules for at least 24 h
 more and its sequence is higher than the one live at the target (the script
@@ -256,7 +258,12 @@ that `status.json` is served. When the last deploy uploaded a status file
 (`.deploy/site/status.json` exists), not serving it is a `FAIL`; only a
 `NO_STATUS=1` deploy gets the info line instead. Every line must say `OK`. This is also the
 version monitor: run it on a schedule from a machine that has the release
-checked out and built.
+checked out and built. On a monitor machine that did not run the deploy,
+`.deploy/site/status.json` does not exist, so a status file the host stopped
+serving is only an info line there, not a `FAIL`. Copy the deployed
+`.deploy/site/status.json` to the same path on that machine (it is public)
+so the monitor fails when the live status file goes missing or differs; copy
+it again after every status update.
 
 It starts with a block that says which addresses the host resolves to on your
 machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is

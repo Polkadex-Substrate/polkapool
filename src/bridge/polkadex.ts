@@ -22,7 +22,11 @@ export interface MovePlan {
 /** One approval: utility.batch_all([swap exact-in, hyperFungibleToken.send]) (PRD FR-R4). */
 export interface SellPlan { swap: SwapPlan; move: MovePlan }
 export interface SourceResult {
-  state: 'pending' | 'failed' | 'sent'; commitment?: string;
+  /**
+   * expired: every block of the sending window is final and none holds it, so nothing was sent (audit MON-9).
+   * unreadable: in final block `block`, but its result or delivery reference could not be read (audit MON-12).
+   */
+  state: 'pending' | 'failed' | 'sent' | 'expired' | 'unreadable'; commitment?: string; block?: number;
   /** Sell batches only: the executed swap's amount out and the amount the move took. */
   swapOut?: bigint; sentAmount?: bigint;
 }
@@ -39,6 +43,13 @@ export interface BridgeChain {
   describeSell?(plan: SellPlan): string;
   sellFee?(plan: SellPlan, sender: string): Promise<bigint>;
   sendSell?(plan: SellPlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
+  /**
+   * Audit UI-2: true when a block of the sending window, up to the best head,
+   * holds this reference with the expected signed call and signer. Another
+   * call or signer under it throws move.changed. Finality is settled later by
+   * the normal reads.
+   */
+  locate?(hash: string, firstBlock: number, expectedCall: string, sender: string): Promise<boolean>;
   localSwap?(hash: string, firstBlock: number, expectedCall: string, sender: string, from: AssetKey, to: AssetKey): Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>;
   delivered(commitment: string): Promise<boolean>;
 }
@@ -161,6 +172,18 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
       if (result.kind !== 'amounts' || result.received <= 0n) throw new Error('move.changed');
       return { state: 'complete', received: result.received };
     },
+    async locate(hash, firstBlock, expectedCall, sender) {
+      const a = api(), src = apiBlockSource(a), best = await src.bestNumber();
+      for (let n = firstBlock; n <= Math.min(best, firstBlock + net.limits.mortalityBlocks + 1); n++) {
+        const block = await src.blockHash(n);
+        if (!block) continue;
+        const tx = (await a.rpc.chain.getBlock(block)).block.extrinsics.find((x: any) => String(x.hash.toHex()).toLowerCase() === hash.toLowerCase());
+        if (!tx) continue;
+        if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
+        return true;
+      }
+      return false;
+    },
     async source(hash, firstBlock, expectedCall, sender, withSwap = false) {
       const a = api(), src = apiBlockSource(a), final = await src.finalizedNumber();
       let complete = true;
@@ -177,9 +200,11 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         if (outcome.ok === false) return { state: 'failed' };
         const commitment = tokenSent(events);
         if (outcome.ok === true && commitment) return { state: 'sent', commitment, ...(withSwap ? sellFacts(events, sender, net) : {}) };
-        return { state: 'pending' };
+        // Audit MON-12: final, but no readable result or reference. A read error gets a bounded
+        // wait (one sending window of final blocks); after it the answer is what can be shown.
+        return final > n + net.limits.mortalityBlocks ? { state: 'unreadable', block: n } : { state: 'pending' };
       }
-      return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'failed' : 'pending' };
+      return { state: complete && final > firstBlock + net.limits.mortalityBlocks + 1 ? 'expired' : 'pending' };
     },
     async delivered(commitment) {
       if (!/^0x[0-9a-fA-F]{64}$/.test(commitment)) throw new Error('move.invalid');

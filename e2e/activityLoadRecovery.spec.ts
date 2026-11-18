@@ -14,7 +14,7 @@ for (const kind of ['local', 'moves'] as const) {
       legs: [{ chain: 'polkadex', kind: 'poolAdd', state: 'finalized' }], amounts: { pdex: '1000000000000', usdt: '1000000' }, appCommit: 'test', supportCode: '0xabcd1234' };
     const move = { id: 'firstmove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
       sender: wallet.address, recipient, amount: '1000000', received: '1000000',
-      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
+      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
       created: 1000, firstBlock: 0, hash: null, commitment: null, callHex: '0x4800', evmTx: null, approval: false, state: 'unknown', timeoutSeconds: 3600 };
     const localKey = activityKey(NET.id), moveKey = movesKey(NET.id), failedKey = kind === 'local' ? localKey : moveKey;
     await page.addInitScript(({ localKey, moveKey, local, move, failedKey, failureKey }) => {

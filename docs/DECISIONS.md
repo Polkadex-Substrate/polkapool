@@ -2009,3 +2009,231 @@ the same date. Each entry says what differs, why, and what follows from it.
     Until that result is recorded here, `sellAsOneApproval` stays off (104),
     and the decoded events replace the hand-written `TokenSent` fixture as
     the proof of the layout that 104 asked for.
+194. **This app's own saved moves keep their last known final state, and a
+    reload reads every move still in progress (audit UI-3, MON-8).** The
+    rule "storage is not trusted, every row with a reference returns to the
+    sending network" made every finished move look unfinished after a
+    reload, gave the status filter wrong answers, and could lock the Move
+    screen behind a read of an old block that a pruning node no longer has.
+    Rows read from this app's own key now keep `delivered`, `approved` and
+    `failed`, and a `delivery` row keeps its delivery reference (and a sale
+    its settled figures); other rows in progress still start again from the
+    sending network. Imported files keep the old rule: every row with a
+    reference starts again. At start the newest move is read by the regular
+    check and every other move in progress by a reload pass, at most three
+    reads at a time (`MOVE_READERS`), cancelled by `stop()`. Until a row has
+    been read in this visit it says "Not checked yet in this visit" instead
+    of its saved state; a failed read leaves it so and never sets the Move
+    screen's error. Imported rows are read by "Check again", or by the pass
+    on the next visit.
+195. **Saving merges with what another tab saved (audit MON-11).** Activity
+    and move records used to be written as this tab's whole in-memory list,
+    so a tab opened earlier could write its older list over a transfer
+    another tab had just saved, and the reference and delivery reference
+    were gone. Each save now reads the stored list first. Activity keeps the
+    stored rows, takes this tab's copy of a row unless the stored one has a
+    later `updatedMs`, adds this tab's new rows, and leaves out a row this
+    tab dismissed; a row this tab did not touch that the store no longer
+    holds was dismissed elsewhere and stays out. Moves (never deleted) keep
+    every row from both, and for a row in both the further-along state wins
+    (the same stages as the no-downgrade rule). A stored row this build
+    cannot read is set aside before the merge is written, and when it
+    cannot be, or the stored list cannot be read, nothing is written and the
+    unsaved notice shows, as for any failed save. There is no `storage`
+    event listener: another tab's rows appear here on this tab's next save
+    or reload, which is enough for "never lose a record".
+196. **Saved moves never need a connection to be seen (audit UI-4).** The
+    selected wallet scoped both Activity sections (M20, 145), so a move sent
+    to a pasted Polkadex address, made exactly for people with no Polkadex
+    wallet in this browser, was listed nowhere, and with another account
+    connected the page could say "No activity yet". Swaps and pool changes
+    stay scoped to the connected account. Moves: with no wallet connected
+    every saved move of the network is listed; with one connected its moves
+    are listed as before and the moves of other Polkadex accounts are
+    counted on a line with a "Show them" control that lists them too, so the
+    page never claims an empty history while moves are saved. A move out
+    names its sending Polkadex account; a move in already names it as the
+    receiving wallet. Filters, search and the status filter apply to what is
+    listed. Changing the account still starts a fresh view.
+197. **Saved moves are shown from storage while the Move controller is not
+    there (audit UI-10, review S1 L1).** During an RPC outage, which is when
+    people open Activity, or while the Move chunk loads or after it failed,
+    the page said "Move history needs a connection" and listed none of the
+    saved transfers. Activity now lists the moves `readStoredMoves` reads
+    (the controller's own parser), as last saved: a row in progress says
+    "Not checked yet", Check again is disabled and recovery is not offered,
+    with the reason on the row. The live rows replace them when the
+    controller arrives. On a config without a bridge there is never a
+    controller: saved moves are listed and exported the same way, and a
+    PDEX row is read with the native token's id '0' (`savedMoveAssetId`),
+    as before release 394, instead of being set aside as unreadable.
+198. **A conclusive not-found removes a swap that was seen in a block (audit
+    MON-13).** The recheck rule kept "went through" for a record saved as
+    in a block, or included with final confirmation not seen, whatever the
+    network answered, because a by-hash scan used to prove nothing.
+    `verifyByHash` is now strict: `eraExpired` is true only when every block
+    of the sending window was readable and final and the transaction is in
+    none of them. For such a record (`inBlock`, or `unconfirmed` other than
+    `noHash`) that answer now means its block was reorganised away and it
+    never landed again: the record becomes `dropped` with code
+    `era.Removed`, "This was added to the network, then removed again.
+    Nothing happened and no fee was charged." A pruned or missing block, a
+    head that has not reached the end of the window, or a window that is not
+    final yet leave the saved state as it is. `finalized` never changes.
+199. **A saved move naming an unpinned token contract is kept, flagged and
+    never tracked (review S1 L2).** Restored and imported rows were checked
+    for 20-byte addresses only, so a crafted backup could show a tracked
+    "delivered" move that went through another contract. Refusing such a
+    row would set it aside as unreadable; instead it is kept and listed as
+    saved, with "This saved move names a token contract this app does not
+    use", and the controller never reads, rechecks or recovers it and never
+    makes it the active move (so it cannot lock the Move screen). The rule
+    (`pinMismatch`): the route's contract must be `config.tokens[asset]`
+    (any letter case), and a move in must call that contract; an approval
+    targets the underlying token, which only Ethereum knows. With no bridge
+    in the config nothing is pinned or tracked. Test and e2e fixtures now
+    name the pinned testnet token. Separately (review S1 L3), the expired
+    notice on a network without a delivery deadline links to "A transfer
+    has not arrived", the question Help shows there (`noDeliveryDeadline`
+    decides both).
+200. **A pool "Dropped" or "Usurped" status and a failure in a block that is
+    not final settle nothing (audit MON-5, MON-6).** Dropped means only that
+    this node's pool let the transaction go; if it was gossiped, another node
+    can still include it until the era ends, so "Nothing happened and no fee
+    was charged. Try again" could lead to two swaps or two deposits. After
+    sending, Dropped and Usurped now give `unconfirmed` with note
+    `sendUnknown`, the same "It may still go through. Check Activity before
+    you try again" wording and the same by-hash settlement as a submit with
+    no answer; the head watch keeps running, and only a by-hash find, or a
+    conclusive not-found after the era (`verifyByHash` `eraExpired`), ends
+    it. The live head rule alone no longer calls it dropped once this node
+    has let it go. Likewise an `ExtrinsicFailed` seen at InBlock is
+    `unconfirmed` with the new note `failedInBlock` ("The network says this
+    did not go through, but that answer is not final yet"), the watch keeps
+    running, a Retracted returns it to `broadcast`, and only a failure at
+    Finalized (or a by-hash find in a final block) is `failed`. Activity
+    rows accept the new note. Codes `pool.Dropped` and `pool.Usurped` are
+    still mapped for rows saved by older builds.
+201. **A dropped socket tells the transaction in flight, and an unknown
+    outcome is settled by hash again every 10 heads (audit MON-7).** After
+    a reconnect the client makes a new api object, so the old status and
+    head subscriptions never fire again and the tracker said "Sent" for
+    ever. The swap and pool screens now follow the connection: leaving
+    `connected` feeds `disconnected` to the transaction in flight (`broadcast`
+    becomes `unconfirmed` with note `sendUnknown`, `inBlock` becomes
+    `unconfirmed`), and coming back runs one by-hash check. While the state
+    is `unconfirmed` (any note but `noHash`) the check runs again once every
+    `SETTLE_EVERY_BLOCKS` (10) heads, so a pool Dropped or a lost link is
+    settled on screen without a reload. The by-hash check now also applies a
+    conclusive not-found (`eraExpired`) through the same lifecycle rules as
+    Activity (dropped with `era.Expired`, or `era.Removed` for one seen in a
+    block); a not-found in an open window, or a block that cannot be read,
+    leaves it as it is. Nothing is read for a finished transaction.
+202. **A Polkadex move refused by the node after the wallet request ends,
+    and says whether anything was spent (audit MON-9).** A `thrown` event
+    after the wallet request was ignored, so the record stayed `unknown`
+    with no reference, asked for one the user did not have and locked the
+    Move screen. `submit` now reports the transaction's own hash whenever a
+    signed transaction throws (not only for a submit with no answer), so a
+    node refusal after the approval (fees, outdated, temporarily banned,
+    bad proof) is tracked by its reference: the screen says "The network
+    refused this transfer... we confirm that once its sending window has
+    passed", and `source()` settles it. A sending window that is complete,
+    final and without the transaction now answers `expired` (it used to say
+    `failed`), saved as `failed` with `ended: 'notSent'`: "This transfer
+    never reached the network. Nothing was sent and no fee was charged."
+    The refusal is not trusted as proof on its own because "temporarily
+    banned" and similar answers can follow an earlier copy that did land.
+    A throw with nothing approved (no signature, so no reference) can never
+    reach the network and ends at once as `notSent`. A transaction found
+    failed in the window stays a plain `failed`. `ended` is accepted only
+    on a failed row and kept by this app's own store.
+203. **A sending transaction whose delivery reference cannot be read ends
+    as `unreadable`, with its position (audit MON-12 second half, review S1
+    M1).** `source()` answered `pending` for ever when the move out was in a
+    final block with `ExtrinsicSuccess` but no readable `TokenSent` (or with
+    events that could not be read at all), so `pending()` locked the Move
+    screen. It now waits one sending window of final blocks after the one
+    that holds it (a bounded allowance for a read error), then answers
+    `unreadable` with that block number. The move is saved in the new final
+    state `unreadable` with `sourceBlock`, is never read again, frees the
+    Move screen, is listed with the stopped moves, and says "This transfer
+    is recorded on Polkadex, but this app could not read its result or its
+    delivery reference, so it cannot follow it any further. Check the
+    receiving wallet, and this record in the explorer, before you send
+    again", with its reference, its explorer link and its position. Only an
+    `unreadable` row may carry `sourceBlock`. An imported file still starts
+    such a row again from the sending network. Where the fee is taken (the
+    first half of MON-12) is unchanged and still waits for the live run
+    sheet (DECISIONS 193).
+204. **A typed sending reference is kept only once its network holds it as
+    this move's transaction, and a typed-in one can be changed (audit
+    UI-2).** The recovery form saved any well-formed reference: one wrong
+    character or another transaction's reference was stored, the form went
+    away, and the move read "waiting for confirmation" for ever. Now the
+    reference is looked up first. On Ethereum (`EvmBridge.match`) the node
+    must know a transaction under it with the saved sender, contract, data
+    and value; on Polkadex (`BridgeChain.locate`) a block of the sending
+    window, up to the best head, must hold it with the saved call and signer
+    (a staged swap's checkpoint uses the same lookup with its swap call and
+    account). Best blocks count: a signed extrinsic with the exact call and
+    signer is this transaction, and finality is settled by the normal reads
+    afterwards. A reference that is not found (yet), belongs to another
+    transaction or cannot be read now is not saved: the field keeps the
+    typed text with a message tied to it ("not found", "different
+    transaction", "could not be checked"). A verified reference is saved
+    with `entered: true` (kept in the store, backups and the journey; only
+    `true` is read back). While such a move is still waiting for its sending
+    network (`source`, no delivery reference), or such a swap has no known
+    result, "Change reference" reopens the form; the new reference is
+    verified the same way. A read of the old reference that ends after a
+    change is discarded, and a move confirmed while a new reference is being
+    checked keeps its own. References this app received from the wallet are
+    never offered for change. The e2e fake node can place a transaction
+    signed outside the app (`placeForeign`) so the recovery specs use a
+    reference the chain really holds.
+205. **An Ethereum transfer whose nonce a final transaction used without its
+    receipt is followed, ended or said, never left waiting (audit MON-10).**
+    A wallet "speed up" or "cancel" sends another transaction with the same
+    nonce under a new reference, and a dropped transaction's nonce is taken
+    by the next one the wallet sends; the saved reference then never gets a
+    receipt, the move stayed at "source" and blocked every new move. Now the
+    sender's nonce is read once after sending (`EvmBridge.nonce`, with the
+    block to start looking from: its block, else the head at that time) and
+    saved as `evmNonce`. While the original reference has no final receipt,
+    `EvmBridge.replacement` asks whether the sender's final transaction count
+    has passed the nonce; if so it halves the range from that block to the
+    final head to find the block where the count passed it, and compares that
+    block's transaction with this sender and nonce with the saved call (to,
+    data, value). The same call under another reference (sped up) is
+    followed under that reference to delivery, with `replacement` keeping the
+    original as evidence; a different call ends the move as failed with
+    `ended: 'cancelled'` ("nothing moved, the fee for that other transaction
+    may have been charged"), which frees the Move screen. When a final
+    transaction used the nonce but which one cannot be read (a pruned or
+    failing history read, no such transaction in the block), the record says
+    so (`replacement.by` null), stays waiting, and the reference form opens;
+    a reference typed there must be this move's call (UI-2) and carry the
+    saved nonce, so an earlier identical transfer is refused. A count read
+    that fails before the nonce is known to be used changes nothing, and a
+    nonce the node does not know yet is asked again on the next check. Only
+    the original reference is asked about, so a backup restored with a
+    cancelled move reads it again from the chain. Applies to token approvals
+    too. A dropped transaction whose nonce is never used again stays waiting:
+    it can still be sent, and nothing proves otherwise.
+206. **A staged swap that never left the wallet clears its checkpoint, and a
+    restored one with no reference can be set aside (audit UI-1).** The
+    checkpoint was made as soon as the swap appeared, with no reference, and
+    only a confirmed move cleared it; after "Approval cancelled" and "Swap
+    again" the swap form was hidden behind "Check the previous swap", whose
+    check needs a reference that does not exist, and the guided routes had
+    no way on. Now, when the checkpoint's own swap ends `rejected`, or
+    `invalid` or `dropped` with no reference, the checkpoint is cleared and
+    saved as absent, and no checkpoint is made for such a swap; the stage is
+    kept, so the swap form comes back and Buy's "Continue to swap" shows
+    again. A swap with a reference keeps its checkpoint: it may have reached
+    the network. A restored checkpoint with no reference (the page closed
+    while the wallet prompt was open) says that it was never sent if the
+    wallet did not approve it, and offers "It was never sent, start again",
+    which clears it without reading or sending anything; the reference form
+    stays beside it for a swap the wallet did approve.

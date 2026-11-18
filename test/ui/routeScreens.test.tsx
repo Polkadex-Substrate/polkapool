@@ -36,7 +36,8 @@ test('route buttons follow their flags and need a configured bridge', async () =
 test('Buy runs the staged journey with one tracker: move in, then a separately reviewed swap', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('route.buy') }));
-  expect(screen.getByRole('heading', { name: t('route.buy') })).toBeTruthy();
+  // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
+  expect(await screen.findByRole('heading', { name: t('route.buy') })).toBeTruthy();
   expect(screen.getByText(t('route.buyIntro', { chain: 'Sepolia' }))).toBeTruthy();
   expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(t('move.token'))).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
@@ -48,7 +49,8 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   await act(async () => { await flush(); }); expect(m.send).toHaveBeenCalledOnce();
   m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
-  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  // Delivered: a finished move offers no further check (audit UI-13).
+  expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'active')]);
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');

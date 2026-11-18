@@ -155,9 +155,9 @@ export function submit(
           // nowhere, so the era check must be able to fire again.
           if (e.type === 'pool' && e.status === 'Retracted') included = false;
           emit(e);
-          const terminal = (e.type === 'finalized')
-            || (e.type === 'inBlock' && e.outcome.ok === false)
-            || (e.type === 'pool' && (e.status === 'Dropped' || e.status === 'Usurped' || e.status === 'Invalid'));
+          // A failure in a block that is not final, or this node's pool letting the
+          // transaction go, settles nothing: keep watching (audit MON-5, MON-6).
+          const terminal = (e.type === 'finalized') || (e.type === 'pool' && e.status === 'Invalid');
           if (terminal) stop();
         }
       });
@@ -175,8 +175,10 @@ export function submit(
         const signed = tx.isSigned === true;
         const event = eventForThrow(err, signed);
         // The hash the library would have reported, so Activity and the
-        // by-hash check can find the transaction if it did go out.
-        if (event.type === 'sendUnknown' && !hashReported && onTxHash && tx.hash) {
+        // by-hash check can find the transaction if it did go out. A node
+        // refusal after the approval keeps it too: the sending window then
+        // decides it (audit MON-9).
+        if (signed && !hashReported && onTxHash && tx.hash) {
           try { onTxHash(tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
         }
         emit(event);

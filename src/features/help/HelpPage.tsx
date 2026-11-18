@@ -1,6 +1,6 @@
 import { t, type CopyKey } from '../../copy/en.ts';
 import { ChevronIcon } from '../../ui/icons.tsx';
-import type { PolkadexNetworkConfig } from '../../config/networks.ts';
+import { noDeliveryDeadline, type PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
@@ -28,7 +28,7 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
  * arrived" instead, and the times answer names no window.
  */
 function faqFor(net?: Readonly<PolkadexNetworkConfig>) {
-  if (net?.bridge?.timeoutSeconds !== 0) return FAQ;
+  if (!noDeliveryDeadline(net)) return FAQ;
   return FAQ.map(([q, a]): readonly [CopyKey, CopyKey] => q === 'help.q.expired' ? ['help.q.noDeadline', 'help.noDeadline'] : q === 'help.q.times' ? [q, 'help.timesNoDeadline'] : [q, a]);
 }
 

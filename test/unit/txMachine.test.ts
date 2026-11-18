@@ -24,9 +24,10 @@ describe('txMachine happy path (LLD 3.9)', () => {
 });
 
 describe('failures are decided from events, not inclusion', () => {
-  test('ExtrinsicFailed at InBlock is failed with the code', () => {
+  test('ExtrinsicFailed at InBlock waits for finality; at Finalized it is failed with the code (audit MON-6)', () => {
     const s = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0xcc', outcome: FAIL }]);
-    expect(s).toEqual({ name: 'failed', blockHash: '0xcc', failure: FAIL.failure });
+    expect(s).toEqual({ name: 'unconfirmed', blockHash: '0xcc', note: 'failedInBlock' });
+    expect(txStep(s, { type: 'finalized', blockHash: '0xcc', outcome: FAIL })).toEqual({ name: 'failed', blockHash: '0xcc', failure: FAIL.failure });
   });
   test('a failure seen only at Finalized is still failed', () => {
     expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'inBlock', blockHash: '0x1', outcome: OK }, { type: 'finalized', blockHash: '0x1', outcome: FAIL }]).name).toBe('failed');
@@ -46,9 +47,9 @@ describe('reorgs, drops, link loss', () => {
     expect(s1.name).toBe('broadcast');
     expect(txStep(s1, { type: 'inBlock', blockHash: '0x2', outcome: OK })).toEqual({ name: 'inBlock', blockHash: '0x2' });
   });
-  test('Dropped or Usurped before inclusion is dropped; era expiry is dropped', () => {
-    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'pool', status: 'Dropped' }])).toEqual({ name: 'dropped', failure: { code: 'pool.Dropped' } });
-    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Usurped' }])).toEqual({ name: 'dropped', failure: { code: 'pool.Usurped' } });
+  test('Dropped or Usurped before inclusion is unknown (audit MON-5); era expiry is dropped', () => {
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'pool', status: 'Dropped' }])).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Usurped' }])).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
     expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'eraExpired' }])).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
   });
   test('after a clean InBlock: link loss, FinalityTimeout or Dropped mean unconfirmed, never failed', () => {
@@ -75,14 +76,18 @@ describe('reorgs, drops, link loss', () => {
     expect(s2).toEqual({ name: 'unconfirmed', blockHash: '0x5', note: 'outcomeUnknown' });
     expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0x5' });
     expect(txStep(s2, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x5', outcome: FAIL } }).name).toBe('failed');
-    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: true } })).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown', ignored: true });
+    // In none of the readable, final blocks of its window: its block was reorganised away (audit MON-13).
+    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Removed' } });
+    expect(txStep(s2, { type: 'recheck', result: { found: false, eraExpired: false } })).toMatchObject({ name: 'unconfirmed', note: 'outcomeUnknown', ignored: true });
   });
   test('reload resume: re-check finds it failed, finds it in a block, or finds nothing past the era', () => {
-    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: FAIL } }).name).toBe('failed');
+    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: FAIL } })).toEqual({ name: 'unconfirmed', blockHash: '0x7', note: 'failedInBlock' });
+    expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x7', outcome: FAIL } }).name).toBe('failed');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: true, finalized: false, blockHash: '0x7', outcome: OK } }).name).toBe('inBlock');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: false, eraExpired: true } }).name).toBe('dropped');
     expect(txStep(at('broadcast'), { type: 'recheck', result: { found: false, eraExpired: false } })).toEqual({ name: 'broadcast', ignored: true });
-    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'inBlock', ignored: true });
+    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Removed' } });
+    expect(txStep(at('inBlock'), { type: 'recheck', result: { found: false, eraExpired: false } })).toEqual({ name: 'inBlock', ignored: true });
   });
 });
 
@@ -104,7 +109,7 @@ describe('events that do not apply are ignored, terminal states never move', () 
   test.each([
     ['built', { type: 'walletRejected' }], ['built', { type: 'pool', status: 'Ready' }], ['built', { type: 'eraExpired' }],
     ['signing', { type: 'openWallet' }], ['broadcast', { type: 'thrown', failure: { code: 'x' } }],
-    ['broadcast', { type: 'pool', status: 'Retracted' }], ['broadcast', { type: 'disconnected' }], ['broadcast', { type: 'pool', status: 'FinalityTimeout' }],
+    ['broadcast', { type: 'pool', status: 'Retracted' }], ['broadcast', { type: 'pool', status: 'FinalityTimeout' }],
     ['inBlock', { type: 'pool', status: 'Ready' }], ['inBlock', { type: 'eraExpired' }], ['inBlock', { type: 'pool', status: 'Invalid' }],
     ['built', { type: 'inBlock', blockHash: '0x', outcome: OK }], ['built', { type: 'finalized', blockHash: '0x', outcome: OK }],
     ['unconfirmed', { type: 'pool', status: 'Retracted' }], ['unconfirmed', { type: 'pool', status: 'Dropped' }],
@@ -135,7 +140,8 @@ describe('signed but the node never answered (sendUnknown)', () => {
     expect(txStep(s, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0xb', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0xb' });
     expect(txStep(s, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
     expect(txStep(s, { type: 'recheck', result: { found: false, eraExpired: false } }).ignored).toBe(true);
-    // An included transaction whose final confirmation was not seen is never dropped by an era check.
-    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: true } }).ignored).toBe(true);
+    // An included transaction absent from every readable, final block of its window was removed (audit MON-13).
+    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Removed' } });
+    expect(txStep(at('unconfirmed', { blockHash: '0xb' }), { type: 'recheck', result: { found: false, eraExpired: false } }).ignored).toBe(true);
   });
 });

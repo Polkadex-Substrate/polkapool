@@ -32,6 +32,7 @@ export function txLine(s: TxState, retracted: boolean): TxLine {
       if (s.note === 'outcomeUnknown') return { copyKey: 'tx.checkingChain', tone: 'neutral', terminal: false, error: null };
       if (s.note === 'sendUnknown') return { copyKey: 'tx.sendUnknown', secondKey: 'tx.sendUnknownSecond', tone: 'neutral', terminal: false, error: null };
       if (s.note === 'noHash') return { copyKey: 'tx.checkWallet', tone: 'neutral', terminal: false, error: null };
+      if (s.note === 'failedInBlock') return { copyKey: 'tx.failedInBlock', secondKey: 'tx.failedInBlockSecond', tone: 'neutral', terminal: false, error: null };
       return { copyKey: 'tx.unconfirmed', tone: 'neutral', terminal: false, error: null };
     case 'finalized': return { copyKey: 'tx.done', tone: 'success', terminal: true, error: null };
     case 'rejected':

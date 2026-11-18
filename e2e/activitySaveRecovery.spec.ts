@@ -12,7 +12,7 @@ async function seed(page: Page, account: string, failedKey: string) {
   const recipient = `0x${'11'.repeat(20)}`;
   const move = { id: 'firstmove', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
     sender: account, recipient, amount: '1000000', received: '1000000',
-    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
+    route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: account, spec: 394 },
     created: 1000, firstBlock: 0, hash: null, commitment: null, callHex: '0x4800', evmTx: null, approval: false, state: 'unknown', timeoutSeconds: 3600 };
   const local = { v: 1, id: 'abcd1234', network: NET.id, account, kind: 'poolAdd', createdMs: 1000, updatedMs: 1000, state: 'finalized',
     legs: [{ chain: 'polkadex', kind: 'poolAdd', state: 'finalized' }], amounts: { pdex: '1000000000000', usdt: '1000000' }, appCommit: 'test', supportCode: '0xabcd1234' };

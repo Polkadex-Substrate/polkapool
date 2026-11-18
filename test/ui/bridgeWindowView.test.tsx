@@ -12,7 +12,7 @@ import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(cleanup);
 function progress(record = savedMove(), now = 7_201_000, bridge = TESTNET.bridge) {
-  const snapshot = { record } as MoveSnapshot;
+  const snapshot = { record, unchecked: [] } as unknown as MoveSnapshot;
   const controller = { subscribe: () => () => {}, getSnapshot: () => snapshot, poll: vi.fn() } as unknown as MoveController;
   const svc = { net: { ...TESTNET, bridge }, factories: { now: () => now } } as AppServicesValue;
   render(<MemoryRouter><MoveProgress svc={svc} c={controller} /></MemoryRouter>);
@@ -25,7 +25,8 @@ test('progress uses the saved one-hour window even though the current app offers
   expect(windowRow().textContent).toContain('1 hour');
   expect(screen.getByText(/Your device clock cannot confirm expiry or a refund/)).toBeTruthy();
   expect(document.body.textContent).not.toContain('24 hour');
-  expect(screen.getByRole('link', { name: t('help.q.expired') }).getAttribute('href')).toBe('/help');
+  // Testnet has no delivery deadline, so Help shows "A transfer has not arrived" in place of "Transfer expired" (review S1 L3).
+  expect(screen.getByRole('link', { name: t('help.q.noDeadline') }).getAttribute('href')).toBe('/help');
   fireEvent.click(screen.getByRole('button', { name: t('move.recheck') }));
   expect(c.poll).toHaveBeenCalledExactlyOnceWith('savedmove');
 });

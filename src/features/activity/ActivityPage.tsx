@@ -14,7 +14,7 @@ import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import { SwapRecoverySaveStatus } from '../bridge/SwapRecoverySaveStatus.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
-import { encodeMoves, movesForAccount, parseMoves } from '../bridge/history.ts';
+import { encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../bridge/history.ts';
 import { recheckActivity } from './recheck.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
@@ -38,8 +38,12 @@ const noMoves: MoveRecord[] = [];
  * from a server of ours: records still in progress are re-checked once when
  * the page opens, and any record can be checked again by hand.
  *
- * Records are shown for the connected account only; with no account
- * connected the page asks for one instead of listing every account's swaps.
+ * Swaps and pool changes are shown for the connected account only; with no
+ * account connected the page asks for one instead of listing every account's
+ * swaps. Moves across networks never need a connection (audit UI-4): with no
+ * account every saved move is listed, and with one its moves are listed and
+ * the moves of other Polkadex accounts (a pasted address has no wallet here)
+ * are counted and shown on request; each move names its Polkadex account.
  */
 export function ActivityPage() {
   const svc = useAppServices();
@@ -53,13 +57,16 @@ export function ActivityPage() {
   // from this browser, so the page never presents a partial history as complete (review H1).
   const movesPending = hasBridge && !svc?.move;
   const storage = svc?.factories.storage ?? null, net = svc?.net;
-  // How many saved moves Export can carry without the controller; null when the storage cannot be read
-  // (Export then stays enabled so a click says why it stops instead of writing a file without them).
-  const stored = useMemo((): number | null => {
-    if (!net) return 0;
-    try { return readStoredMoves(storage, net).records.length; } catch { return null; }
+  // The saved moves as this browser holds them: listed (read-only, audit UI-10) and exported while
+  // there is no controller (its chunk loading or failed, no connection yet, or no bridge in the config).
+  // Null when the storage cannot be read (Export then stays enabled so a click says why it stops
+  // instead of writing a file without them).
+  const stored = useMemo((): MoveRecord[] | null => {
+    if (!net) return noMoves;
+    try { return readStoredMoves(storage, net).records; } catch { return null; }
   }, [storage, net, moves]);
-  const storedCount = movesPending ? stored : 0;
+  const storedCount = svc?.move ? 0 : stored?.length ?? null;
+  const listed = svc?.move ? moves : stored ?? noMoves;
   // Saved rows this build cannot read (review N1 fix check): the ones already set aside plus any still
   // only in their own store, never counted twice. Export carries them as they are; null when unreadable.
   const moveKept = useSyncExternalStore(svc?.move?.subscribe ?? noSub, () => svc?.move?.getSnapshot().unreadableKept ?? true, () => true);
@@ -91,7 +98,8 @@ export function ActivityPage() {
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
   const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty;
-  const moveList = movesForAccount(moves, account, hash);
+  const moveList = account ? movesForAccount(listed, account, hash) : movesNewestFirst(listed);
+  const otherMoves = account ? movesNewestFirst(listed.filter((r) => !moveList.includes(r))) : [];
 
   // Records left in built or signing with no transaction hash past the
   // mortality window can never be found from here: "check your wallet".
@@ -124,13 +132,13 @@ export function ActivityPage() {
   // moves and all storage reads before making that claim.
   const historyLoaded = svc.activity.readable && svc.move?.historyReadable !== false;
   const complete = !movesPending && historyLoaded && svc.activity.rejectedOnLoad === 0 && asideCount === 0 && !notKept;
-  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && complete;
+  const showEmpty = !!account && !!hash && list.length === 0 && moveList.length === 0 && otherMoves.length === 0 && complete;
 
   const onExport = (): void => {
     let movesText = '[]', rows: UnreadableRow[];
     try {
-      if (svc.move) movesText = svc.move.exportHistory();
-      else if (movesPending) movesText = encodeMoves(readStoredMoves(storage, svc.net).records);
+      // Without a controller the saved moves are exported as stored, also on a config without a bridge (review S1 L1).
+      movesText = svc.move ? svc.move.exportHistory() : encodeMoves(readStoredMoves(storage, svc.net).records);
       rows = collectUnreadable(svc);
     } catch { setExportMessage(t('activity.movesUnreadable')); return; }
     try {
@@ -235,21 +243,25 @@ export function ActivityPage() {
           </div>
         </div>
       )}
-      {account && <AccountHistory key={`${svc.net.id}:${account}`} svc={svc} list={list} moves={moveList} complete={complete} showEmpty={showEmpty} />}
+      <AccountHistory key={`${svc.net.id}:${account ?? ''}`} svc={svc} list={list} moves={moveList} others={otherMoves} complete={complete} showEmpty={showEmpty} />
     </section>
   );
 }
 
 /** Filters are local to this account view; tracking and backups keep the full history. */
-function AccountHistory({ svc, list, moves, complete, showEmpty }: {
-  svc: AppServicesValue; list: readonly ActivityRecord[]; moves: readonly MoveRecord[]; complete: boolean; showEmpty: boolean;
+function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: {
+  svc: AppServicesValue; list: readonly ActivityRecord[]; moves: readonly MoveRecord[]; others: readonly MoveRecord[]; complete: boolean; showEmpty: boolean;
 }) {
   const [kind, setKind] = useState<ActivityFilter>('all'), [query, setQuery] = useState('');
   const [status, setStatus] = useState<ActivityStatusFilter>('all');
   const [order, setOrder] = useState<ActivityOrder>('newest');
+  const [showOthers, setShowOthers] = useState(false);
+  const moves = showOthers ? movesNewestFirst([...own, ...others]) : own;
   const visibleLocal = filterLocalActivity(list, svc.net, kind, query, status, order), visibleMoves = filterMoves(moves, svc.net, kind, query, status, order);
   const hasHistory = list.length + moves.length > 0, count = visibleLocal.length + visibleMoves.length;
   return <>
+    {others.length > 0 && <p className="muted small">{t('activity.otherMoves', { n: String(others.length) })}{' '}
+      <button type="button" className="btn btn-ghost btn-sm" aria-expanded={showOthers} onClick={() => setShowOthers(!showOthers)}>{t(showOthers ? 'activity.hideOtherMoves' : 'activity.showOtherMoves')}</button></p>}
     {hasHistory && <>
       <div role="search" aria-label={t('activity.filterTitle')} className="activity-filters">
         <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => setQuery(e.currentTarget.value)} /></label>
@@ -266,7 +278,7 @@ function AccountHistory({ svc, list, moves, complete, showEmpty }: {
       </div>
       <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(count) })}</p>
     </>}
-    {svc.move && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} />}
+    {(svc.move || visibleMoves.length > 0) && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} />}
     {hasHistory && count === 0 && <div className="empty">
       <h2 className="empty-title">{t('activity.noMatches')}</h2>
       <p className="muted">{t(complete ? 'activity.noMatchesHint' : 'activity.noMatchesPartial')}</p>

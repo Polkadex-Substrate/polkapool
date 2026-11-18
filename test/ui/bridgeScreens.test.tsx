@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +16,7 @@ import { loaders } from '../../src/features/bridge/loaders.ts';
 import { useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
-const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, COMMITMENT = `0x${'33'.repeat(32)}`;
+const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT, COMMITMENT = `0x${'33'.repeat(32)}`;
 const route: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100000n, collector: encodeSs58(new Uint8Array(32).fill(8), hash), spec: 394 };
 // The Move screen and controller are lazy chunks; load them once up front so a
 // cold transform never lands inside a test's wait (the app's import() then
@@ -59,8 +60,11 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   expect(screen.getByRole('alert').textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
   expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
   await user.clear(field); expect(screen.queryByRole('alert')).toBeNull();
+  // The reference is saved and checked only once a block of the window holds it (audit UI-2).
+  m.chain.locate = vi.fn(async () => true);
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
-  expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
+  await waitFor(() => expect(m.localSwap).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE, 'PDEX', 'USDT'));
+  expect(m.chain.locate).toHaveBeenCalledWith(TX_HASH, 10, '0x2e00', ALICE); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);
 });
 function mount(storage = memoryStorage(), capable = true, net: Readonly<PolkadexNetworkConfig> = TESTNET) {
   const f = fakeSession(), timers = manualTimers();
@@ -221,7 +225,8 @@ test('Activity exports moves with local history and imports them for read-only s
   await act(async () => { await restored.router.navigate('/activity'); });
   await user.upload(await screen.findByLabelText(t('activity.import')), new File([text], 'activity.json', { type: 'application/json' }));
   await act(async () => { await flush(); });
-  expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.source'))).toBeTruthy();
+  // An imported move is not presented as current until it has been read (audit UI-3).
+  expect(screen.getByText(TX_HASH)).toBeTruthy(); expect(screen.getByText(t('move.state.unchecked'))).toBeTruthy();
   expect(restored.send).not.toHaveBeenCalled(); expect(restored.chain.send).not.toHaveBeenCalled();
 });
 test('swap then move requires finalized actual proceeds; an unavailable route stops before the swap', async () => {
@@ -298,7 +303,8 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
-  await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  // Delivered: a finished move offers no further check (audit UI-13).
+  expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   const native = { free: 1000n * P, reserved: 0n, frozen: 0n };
   m.f.setBalances({ native, usdt: { balance: 1n, status: 'Liquid' } }); await act(async () => { m.f.emitHead(11); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
@@ -317,7 +323,7 @@ test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap r
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   const c = m.services().move!, before = c.getSnapshot(); let snapshot = before;
   vi.spyOn(c, 'getSnapshot').mockImplementation(() => snapshot);
-  const recover = vi.spyOn(c, 'recoverSwapHash').mockImplementation(() => {});
+  const recover = vi.spyOn(c, 'recoverSwapHash').mockResolvedValue(null);
   const field = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement;
   field.focus(); fireEvent.change(field, { target: { value: TX_HASH } });
   const checkpoint = before.checkpoint!;
@@ -345,4 +351,50 @@ test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap r
     const fresh = `0x${'cd'.repeat(32)}`; fireEvent.change(current, { target: { value: fresh } });
     await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(recover).toHaveBeenCalledExactlyOnceWith(fresh);
   }
+});
+test('a typed-in swap reference can be changed until the swap result is known (audit UI-2)', async () => {
+  const OTHER = `0x${'66'.repeat(32)}`, storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10, entered: true }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('move.changeReference') }));
+  const field = screen.getByLabelText(t('move.recoverHash')) as HTMLInputElement; expect(document.activeElement).toBe(field);
+  m.chain.locate = vi.fn(async () => false);
+  await user.type(field, OTHER); await user.click(screen.getByRole('button', { name: t('move.recover') }));
+  expect(await screen.findByText(t('move.referenceNotFound'))).toBeTruthy(); expect(field.value).toBe(OTHER);
+  expect(m.chain.locate).toHaveBeenCalledWith(OTHER, 10, '0x2e00', ALICE); expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:journey')!).checkpoint.hash).toBe(TX_HASH);
+  m.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
+  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: t('move.changeReference') })).toBeNull());
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled();
+});
+test('a staged swap cancelled in the wallet shows the swap form again after "Swap again", never a check of a swap that was not sent (audit UI-1)', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
+  const { move, swap } = m.services();
+  await act(async () => { swap!.setText('10'); m.timers.runAll(); await flush(); swap!.openReview(); await swap!.confirm(); });
+  expect(move!.getSnapshot().checkpoint).toMatchObject({ hash: null });
+  await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
+  expect(move!.getSnapshot().checkpoint).toBeNull();
+  await user.click(screen.getByRole('button', { name: t('swap.again') }));
+  expect(document.getElementById('swap-pay')).not.toBeNull();
+  expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
+  expect(m.f.sent).toHaveLength(1); expect(m.chain.send).not.toHaveBeenCalled();
+});
+test('a restored swap with no reference can be set aside as never sent, and the swap form comes back (audit UI-1)', async () => {
+  const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.getByText(t('move.restoreSwap'))).toBeTruthy(); expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
+  expect(screen.getByText(t('move.neverSentNote'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.neverSent') }));
+  expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(document.getElementById('swap-pay')).not.toBeNull();
+  expect(storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
+  expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.localSwap).not.toHaveBeenCalled();
 });

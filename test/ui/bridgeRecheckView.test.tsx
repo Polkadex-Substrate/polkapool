@@ -15,7 +15,7 @@ import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 function setup(record = savedMove()) {
-  const snapshot = { record } as MoveSnapshot;
+  const snapshot = { record, unchecked: [] } as unknown as MoveSnapshot;
   const poll = vi.fn().mockResolvedValue('pending');
   const controller = () => ({ getSnapshot: () => snapshot, subscribe: () => () => {}, poll, recoverHash: vi.fn() }) as unknown as MoveController;
   let c = controller();
@@ -92,7 +92,8 @@ test.each(['resolve', 'reject'] as const)('disconnecting Activity discards a lat
   let finish!: (v: { state: 'pending' }) => void, fail!: (e: Error) => void;
   vi.mocked(m.chain.source).mockImplementationOnce(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
   fireEvent.click(button()); expect(status().textContent).toBe('Checking this move...');
-  act(() => { m.services().wallet!.disconnect(); }); expect(screen.queryByRole('status', { name: 'Move check status' })).toBeNull();
+  // With no wallet the move is still listed (audit UI-4), as a new row: the pending check's feedback is gone.
+  act(() => { m.services().wallet!.disconnect(); }); expect(status().textContent).toBe('');
   await act(async () => { if (outcome === 'resolve') finish({ state: 'pending' }); else fail(new Error('offline')); await flush(); });
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); m.services().wallet!.select(ALICE, 'polkadot-js'); });
   expect(status().textContent).toBe(''); expect(screen.getByText(savedMove().hash!)).toBeTruthy();
@@ -100,7 +101,7 @@ test.each(['resolve', 'reject'] as const)('disconnecting Activity discards a lat
 });
 
 test('Activity reports a background check as busy; filtering away a pending manual check discards only its feedback', async () => {
-  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove()]));
+  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ state: 'source', commitment: null })]));
   const m = mountApp({ storage }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('button', { name: 'Check again' }); await act(flush);

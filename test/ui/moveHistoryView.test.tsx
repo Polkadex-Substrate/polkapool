@@ -12,7 +12,7 @@ import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(cleanup);
 function show(records: MoveRecord[], bridge = TESTNET.bridge) {
-  const snapshot = { account: ALICE, history: records } as MoveSnapshot;
+  const snapshot = { account: ALICE, history: records, unchecked: [] } as unknown as MoveSnapshot;
   const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn() } as unknown as MoveController;
   const svc = { net: { ...TESTNET, bridge }, hash, factories: { now: () => 1000 } } as AppServicesValue;
   render(<MemoryRouter><MoveHistory svc={svc} c={c} records={records} /></MemoryRouter>);
@@ -32,10 +32,10 @@ test('an incoming receipt identifies the asset, both networks, exact reviewed un
 });
 
 test('an outgoing receipt keeps its local precision and rechecks that exact saved move', () => {
-  const record = savedMove({ amount: '1234567', state: 'failed' }); const c = show([record]);
+  const record = savedMove({ amount: '1234567', state: 'delivery' }); const c = show([record]);
   expect(screen.getByRole('heading', { level: 3, name: 'Move tUSDT from Polkadex testnet to Sepolia' })).toBeTruthy();
   expect(screen.getByText('Reviewed transfer amount: 1.234567 tUSDT')).toBeTruthy();
-  expect(screen.getByText(t('move.state.failed'))).toBeTruthy();
+  expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: t('move.recheck') })); expect(c.poll).toHaveBeenCalledExactlyOnceWith(record.id);
 });
 

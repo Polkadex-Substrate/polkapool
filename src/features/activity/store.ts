@@ -4,7 +4,7 @@
 // (LLD 9.5 "storage full / private mode"), and the screen says so.
 
 import {
-  activityKey, exportActivity, mergeImport, readStored, remove, unreadableActivity, upsert, writeStored,
+  activityKey, exportActivity, mergeImport, parseActivity, readStored, remove, trim, unreadableActivity, upsert, writeStored,
   type ActivityNetwork, type ActivityRecord, type StorageLike,
 } from '../../core/activity/activity.ts';
 import { keepUnreadable, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
@@ -21,10 +21,15 @@ export class ActivityStore {
   /** False when those rows could not be set aside: the list is then never written, so they are not lost. */
   readonly unreadableKept: boolean;
   private lastWriteOk = true;
+  private readonly now: () => number;
+  /** Rows this tab changed or removed since its last successful save (audit MON-11). */
+  private dirty = new Set<string>();
+  private removed = new Set<string>();
 
   constructor(storage: StorageLike | null, network: ActivityNetwork, now: () => number = () => Date.now()) {
     this.storage = storage;
     this.network = network;
+    this.now = now;
     const r = readStored(storage, network);
     this.records = r.records;
     this.readable = r.readable;
@@ -41,9 +46,43 @@ export class ActivityStore {
     this.unreadableKept = kept;
   }
 
-  /** Never replace history that failed to load, or rows that could not be set aside. */
+  /**
+   * Never replace history that failed to load, or rows that could not be set aside.
+   * Another tab may have saved since this one read (audit MON-11): the stored
+   * list is read again and merged with this tab's changes before writing, and
+   * any row in it this build cannot read is set aside first (else nothing is written).
+   */
   private write(): boolean {
-    return this.readable && this.unreadableKept && writeStored(this.storage, this.network, this.records);
+    if (!this.readable || !this.unreadableKept) return false;
+    const storage = this.storage!, key = activityKey(this.network);
+    let stored: ActivityRecord[];
+    try {
+      const text = storage.getItem(key), parsed = parseActivity(text);
+      if (parsed.rejected) keepUnreadable(storage, this.network, unreadableActivity(text!).map((u) => ({ key, ...u })), this.now());
+      stored = parsed.records;
+    } catch { return false; }
+    const merged = this.merge(stored);
+    if (merged.length !== this.records.length || merged.some((r, i) => r !== this.records[i])) this.records = merged;
+    const ok = writeStored(storage, this.network, this.records);
+    if (ok) { this.dirty.clear(); this.removed.clear(); }
+    return ok;
+  }
+
+  /**
+   * The stored rows, without the ones this tab removed, each replaced by this
+   * tab's copy unless the stored one is newer; plus this tab's new rows. A row
+   * this tab did not change and the store no longer holds was removed elsewhere.
+   */
+  private merge(stored: readonly ActivityRecord[]): ActivityRecord[] {
+    const mine = new Map(this.records.map((r) => [r.id, r] as const)), out: ActivityRecord[] = [];
+    for (const s of stored) {
+      if (this.removed.has(s.id)) continue;
+      const m = mine.get(s.id);
+      out.push(m && m.updatedMs >= s.updatedMs ? m : s);
+      mine.delete(s.id);
+    }
+    for (const m of mine.values()) if (this.dirty.has(m.id)) out.push(m);
+    return trim(out);
   }
 
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
@@ -64,6 +103,7 @@ export class ActivityStore {
   /** Inserts or replaces one record; false when it could not be saved (it is still kept in memory for this visit). */
   upsert(rec: ActivityRecord): boolean {
     this.records = upsert(this.records, rec);
+    this.dirty.add(rec.id); this.removed.delete(rec.id);
     this.lastWriteOk = this.write();
     this.changed();
     return this.lastWriteOk;
@@ -72,6 +112,7 @@ export class ActivityStore {
   /** Removes one record (Dismiss); false when the change could not be saved. */
   remove(id: string): boolean {
     this.records = remove(this.records, id);
+    this.removed.add(id); this.dirty.delete(id);
     this.lastWriteOk = this.write();
     this.changed();
     return this.lastWriteOk;
@@ -80,7 +121,8 @@ export class ActivityStore {
   exportText(): string { return exportActivity(this.records); }
 
   importText(text: string): { added: number; rejected: number; saved: boolean } {
-    const m = mergeImport(this.records, text, this.network);
+    const m = mergeImport(this.records, text, this.network), before = new Set(this.records);
+    for (const r of m.records) if (!before.has(r)) { this.dirty.add(r.id); this.removed.delete(r.id); }
     this.records = m.records;
     this.lastWriteOk = this.write();
     this.changed();

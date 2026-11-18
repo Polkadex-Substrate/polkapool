@@ -16,7 +16,8 @@ import { fakeSession, headAt, manualTimers, memoryStorage } from './fakeSession.
 
 export const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 export const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
-export const ETH = `0x${'11'.repeat(20)}`, CONTRACT = `0x${'22'.repeat(20)}`, TOKEN = `0x${'55'.repeat(20)}`;
+// The route contract is the testnet USDT token pinned in config, so restored rows pass the pin (review S1 L2).
+export const ETH = `0x${'11'.repeat(20)}`, CONTRACT: string = SEPOLIA.tokens.USDT, TOKEN = `0x${'55'.repeat(20)}`;
 export const TX = `0x${'33'.repeat(32)}`, COMMITMENT = `0x${'44'.repeat(32)}`;
 export const usdtRoute: Route = { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: 100n, collector: BOB, spec: 394 };
 
@@ -29,6 +30,10 @@ export interface MoveSetupOptions {
   sell?: boolean;
   capabilities?: Partial<Capabilities>;
   storage?: ReturnType<typeof memoryStorage>;
+  /** The sending-network read, in place from the first check at start (reload tests). */
+  sourceGate?: BridgeChain['source'];
+  /** What the Ethereum delivery read answers, from the first check at start. */
+  evmDelivered?: boolean;
 }
 
 /** What the Move controller reads from the swap screen: head, price protection, cross-check. */
@@ -45,7 +50,7 @@ export function moveSetup(o: MoveSetupOptions = {}) {
   const chain: BridgeChain = {
     ready: vi.fn(() => true), route: vi.fn(async () => ({ ...route })), describe: vi.fn(() => '0x4800'), fee: vi.fn(async () => 10000n), head: vi.fn(async () => 10),
     send: vi.fn((_p, _hex, _a, h) => { handlers = h; return { cancelWatch() {}, done: Promise.resolve() }; }),
-    source: vi.fn(async () => ({ state: 'pending' as const })), delivered: vi.fn(async () => false),
+    source: vi.fn(o.sourceGate ?? (async () => ({ state: 'pending' as const }))), delivered: vi.fn(async () => false),
   };
   let sellHandlers: SendHandlers | null = null;
   if (o.sell) {
@@ -63,7 +68,7 @@ export function moveSetup(o: MoveSetupOptions = {}) {
     nativeBalance: 100_000_000n, gasFee: 1000n, approvalGasFee: 1000n, value: 0n, approval: null, send: sendTx };
   vi.spyOn(evm, 'quote').mockResolvedValue(q); vi.spyOn(evm, 'checkRoute').mockResolvedValue(TOKEN);
   vi.spyOn(evm, 'send').mockResolvedValue(TX); vi.spyOn(evm, 'sent').mockResolvedValue(null);
-  vi.spyOn(evm, 'receipt').mockResolvedValue(null); vi.spyOn(evm, 'delivered').mockResolvedValue(false);
+  vi.spyOn(evm, 'receipt').mockResolvedValue(null); vi.spyOn(evm, 'delivered').mockResolvedValue(o.evmDelivered ?? false);
   const events = new Map<string, () => void>();
   const provider = { request: vi.fn<Eip1193['request']>(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH]),
     on: (name: string, cb: () => void) => { events.set(name, cb); }, removeListener: (name: string) => { events.delete(name); } };

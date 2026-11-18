@@ -171,7 +171,9 @@ test.each(['switch', 'disconnect'] as const)('wallet %s during a read preserves 
   act(() => { if (action === 'switch') wallet.select(BOB, 'polkadot-js'); else wallet.disconnect(); });
   await finish(read);
   expect(status().textContent).toBe('Added 2. Skipped 0.'); expect(m.services().activity.getSnapshot()).toHaveLength(1);
-  expect(JSON.parse(m.storage.getItem(movesKey(TESTNET.id))!)).toHaveLength(1); expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+  // Another account sees the old account's move only as a count; with none connected every saved move is listed (audit UI-4).
+  expect(JSON.parse(m.storage.getItem(movesKey(TESTNET.id))!)).toHaveLength(1); expect(screen.queryAllByRole('listitem')).toHaveLength(action === 'switch' ? 0 : 1);
+  if (action === 'switch') expect(screen.getByText(t('activity.otherMoves', { n: '1' }))).toBeTruthy();
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 

@@ -95,7 +95,8 @@ test.each(['loading', 'unreadable'] as const)('%s history keeps its warning and 
 });
 
 test('a verified delivery reference becomes searchable as tracking updates', async () => {
-  const m = await open(); setType('move'); setSearch(COMMITMENT);
+  // Read again from the sending network: no delivery reference is saved yet.
+  const m = await open({ moves: [usdt, pdex, other].map((r) => ({ ...r, state: 'source' as const, commitment: null })) }); setType('move'); setSearch(COMMITMENT);
   expect(noMatches()).toBeTruthy();
   vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT });
   await act(async () => { await m.services().move!.poll(usdt.id); });
@@ -130,8 +131,10 @@ test('account changes and disconnect discard filters and do not expose the previ
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(BOB, 'polkadot-js'); });
   expect(type().value).toBe('all'); expect(search().value).toBe(''); expect(count()).toBe('Items shown: 1');
   expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.queryByText(usdt.hash!)).toBeNull();
+  // With no wallet every saved move is listed (audit UI-4), with fresh filters; swaps and pool changes are not.
   setSearch('none'); act(() => { wallet.disconnect(); });
-  expect(screen.queryByRole('searchbox')).toBeNull(); expect(screen.queryByText(other.hash!)).toBeNull();
+  expect(search().value).toBe(''); expect(count()).toBe('Items shown: 3');
+  expect(screen.getByText(other.hash!)).toBeTruthy(); expect(screen.getByText(usdt.hash!)).toBeTruthy();
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); });
   expect(search().value).toBe(''); expect(type().value).toBe('all'); expect(count()).toBe('Items shown: 5');
 });
@@ -143,11 +146,13 @@ test('searching and switching type never initiates another network check or writ
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
 
-test('a delayed history load fills the filtered result without resetting the current search', async () => {
+test('a delayed history load replaces the saved rows in the filtered result without resetting the current search', async () => {
   const m = await open({ pending: true }); setType('move'); setSearch(usdt.hash!);
-  expect(noMatches()).toBeTruthy(); expect(screen.getByText('Only the activity available now has been searched.')).toBeTruthy();
+  // While the history loads the saved move is listed as stored, read-only (audit UI-10).
+  expect(noMatches()).toBeNull(); expect(screen.getByText(usdt.hash!)).toBeTruthy(); expect(screen.getByText(t('move.check.offline'))).toBeTruthy();
+  expect(count()).toBe('Items shown: 1');
   await act(async () => { m.releaseMoves(); await flush(); });
-  expect(await screen.findByText(usdt.hash!)).toBeTruthy();
+  expect(await screen.findByText(usdt.hash!)).toBeTruthy(); expect(screen.queryByText(t('move.check.offline'))).toBeNull();
   expect(type().value).toBe('move'); expect(search().value).toBe(usdt.hash); expect(count()).toBe('Items shown: 1');
 });
 

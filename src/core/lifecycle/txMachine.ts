@@ -27,10 +27,13 @@ export type TxOutcome = { ok: true } | { ok: false; failure: TxFailure } | { ok:
  * "included with clean events, final confirmation not seen":
  *   outcomeUnknown  included, but its events could not be read yet
  *   noHash          the wallet never reported a transaction (Activity only)
- *   sendUnknown     signed and handed to the node, but the node never answered:
- *                   it may or may not have been broadcast (settled by hash)
+ *   sendUnknown     signed and handed to the node, but the node never answered,
+ *                   or its pool let it go (Dropped, Usurped): it may or may not
+ *                   be included by another node (settled by hash, audit MON-5)
+ *   failedInBlock   failed in a block that is not final yet: the block can be
+ *                   replaced and the transaction land again (audit MON-6)
  */
-export type TxNote = 'outcomeUnknown' | 'noHash' | 'sendUnknown';
+export type TxNote = 'outcomeUnknown' | 'noHash' | 'sendUnknown' | 'failedInBlock';
 
 export type PoolStatus = 'Future' | 'Ready' | 'Broadcast' | 'Retracted' | 'Dropped' | 'Usurped' | 'Invalid' | 'FinalityTimeout';
 
@@ -57,6 +60,13 @@ export interface TxState {
 
 export const initialTx = (): TxState => ({ name: 'built' });
 
+/**
+ * While a transaction's outcome is unknown (the socket dropped, the pool let it
+ * go, its events could not be read), the screen settles it by hash again at
+ * most once every this many heads (audit MON-7).
+ */
+export const SETTLE_EVERY_BLOCKS = 10;
+
 export function isTerminal(s: TxState): boolean {
   return TERMINAL_STATES.includes(s.name);
 }
@@ -73,7 +83,8 @@ function next(name: TxStateName, extra: Omit<TxState, 'name' | 'ignored'> = {}):
 
 function applyOutcome(blockHash: string, outcome: TxOutcome, okState: TxStateName): TxState {
   if (outcome.ok === true) return next(okState, { blockHash });
-  if (outcome.ok === false) return next('failed', { blockHash, failure: outcome.failure });
+  // Only a failure in a final block is terminal; a block that is not final can be replaced (audit MON-6).
+  if (outcome.ok === false) return okState === 'finalized' ? next('failed', { blockHash, failure: outcome.failure }) : next('unconfirmed', { ...(blockHash ? { blockHash } : {}), note: 'failedInBlock' });
   // Included, but nothing says it went through: never shown as success.
   return next('unconfirmed', { ...(blockHash ? { blockHash } : {}), note: 'outcomeUnknown' });
 }
@@ -97,14 +108,15 @@ export function txStep(s: TxState, e: TxEvent): TxState {
       if (st === 'Future' || st === 'Ready' || st === 'Broadcast') {
         return PRE_INCLUSION.includes(s.name) ? next('broadcast') : ignore(s);
       }
-      if (st === 'Retracted') return s.name === 'inBlock' ? next('broadcast') : ignore(s);
+      if (st === 'Retracted') return s.name === 'inBlock' || (s.name === 'unconfirmed' && s.note === 'failedInBlock') ? next('broadcast') : ignore(s);
       if (st === 'Invalid') {
         return PRE_INCLUSION.includes(s.name)
           ? next('invalid', { failure: { code: 'pool.Invalid', ...(e.detail ? { detail: e.detail } : {}) } })
           : ignore(s);
       }
       if (st === 'Dropped' || st === 'Usurped') {
-        if (PRE_INCLUSION.includes(s.name)) return next('dropped', { failure: { code: `pool.${st}` } });
+        // This node's pool let it go; another node may still include it until the era ends (audit MON-5).
+        if (PRE_INCLUSION.includes(s.name)) return next('unconfirmed', { note: 'sendUnknown' });
         return s.name === 'inBlock' ? next('unconfirmed', s.blockHash ? { blockHash: s.blockHash } : {}) : ignore(s);
       }
       // FinalityTimeout: the node stopped watching. Included and clean means
@@ -122,6 +134,8 @@ export function txStep(s: TxState, e: TxEvent): TxState {
     case 'eraExpired':
       return s.name === 'broadcast' ? next('dropped', { failure: { code: 'era.Expired' } }) : ignore(s);
     case 'disconnected':
+      // The link went after sending: the live watch is gone, so it may or may not go through (audit MON-7).
+      if (s.name === 'broadcast') return next('unconfirmed', { note: 'sendUnknown' });
       return s.name === 'inBlock' ? next('unconfirmed', s.blockHash ? { blockHash: s.blockHash } : {}) : ignore(s);
     case 'recheck': {
       if (s.name !== 'broadcast' && s.name !== 'inBlock' && s.name !== 'unconfirmed') return ignore(s);
@@ -129,6 +143,10 @@ export function txStep(s: TxState, e: TxEvent): TxState {
       if (r.found) return applyOutcome(r.blockHash, r.outcome, r.finalized ? 'finalized' : 'inBlock');
       // Not found after the era: it can never land, so nothing was spent.
       if (r.eraExpired && (s.name === 'broadcast' || (s.name === 'unconfirmed' && s.note === 'sendUnknown'))) return next('dropped', { failure: { code: 'era.Expired' } });
+      // Seen in a block, then in none of the readable, final blocks of its window: the block was
+      // reorganised away and the transaction never landed again, so nothing happened (audit MON-13).
+      // eraExpired is false whenever a block was pruned or not final, which proves nothing.
+      if (r.eraExpired && (s.name === 'inBlock' || (s.name === 'unconfirmed' && s.note !== 'noHash'))) return next('dropped', { failure: { code: 'era.Removed' } });
       return ignore(s);
     }
   }

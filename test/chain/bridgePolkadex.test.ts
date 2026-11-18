@@ -65,10 +65,11 @@ describe('Polkadex HFT route and encoding', () => {
     f.api.rpc.chain.getBlockHash = async () => codec('0x0000');
     expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'pending' });
     f.api.rpc.chain.getBlockHash = async () => codec('0xblock'); f.api.rpc.chain.getBlock = async () => ({ block: { extrinsics: [] } });
-    expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
+    expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'expired' });
     expect(await f.chain.localSwap!(COMMITMENT, 10, '0x2e00', 'sender', 'PDEX', 'USDT')).toEqual({ state: 'pending' });
     f.api.rpc.chain.getBlock = async () => ({ block: { extrinsics: [{ hash: codec(COMMITMENT), signer: 'sender', method: codec('0x4800') }] } });
-    expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'pending' });
+    // Found long final with no readable result: unreadable at its position, never pending for ever (audit MON-12).
+    expect(await f.chain.source(COMMITMENT, 10, '0x4800', 'sender')).toEqual({ state: 'unreadable', block: 10 });
   });
   test('resuming a local swap requires finality, the exact signed call, the same owner and the requested pair', async () => {
     const f = setup(), hash = `0x${'78'.repeat(32)}`;

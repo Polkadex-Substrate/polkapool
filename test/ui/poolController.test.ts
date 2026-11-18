@@ -237,7 +237,10 @@ describe('deposit: review and approve', () => {
     s.ctl.openReview();
     await s.ctl.confirm();
     const h = s.f.sent[0]!.h;
-    h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: false, failure: { code: 'assetConversion.AssetTwoDepositDidNotMeetMinimum' } } });
+    const outcome = { ok: false, failure: { code: 'assetConversion.AssetTwoDepositDidNotMeetMinimum' } } as const;
+    h.emit({ type: 'inBlock', blockHash: BLOCK, outcome });
+    expect(s.activity.getSnapshot()[0]!.state).toBe('unconfirmed');
+    h.emit({ type: 'finalized', blockHash: BLOCK, outcome });
     const rec = s.activity.getSnapshot()[0]!;
     expect(rec.state).toBe('failed');
     expect(rec.legs[0].error).toEqual({ code: 'assetConversion.AssetTwoDepositDidNotMeetMinimum', copyKey: 'err.addPriceMoved.main' });

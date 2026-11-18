@@ -10,7 +10,7 @@ for (const denied of [false, true]) {
     const record = {
       id: 'copyreference', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
       sender: wallet.address, recipient, amount: '1000000', received: '1000000',
-      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: recipient, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
+      route: { asset: 'USDT', assetId: NET.assets.USDT!.assetsPalletId, contract: NET.bridge!.tokens.USDT, localDecimals: 6, evmDecimals: 6, tokenFee: '0', collector: wallet.address, spec: 394 },
       created: 1000, firstBlock: 0, hash: reference, commitment: null, callHex: '0x4800', evmTx: null,
       approval: false, state: 'source', timeoutSeconds: 3600,
     };

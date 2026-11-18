@@ -177,6 +177,26 @@ export function moveAssetId(net: Readonly<PolkadexNetworkConfig>, asset: AssetKe
   return net.bridge?.nativeAssetId ?? null;
 }
 
+/**
+ * The HFT asset id a saved move row of `asset` must carry. Without a bridge in
+ * the config PDEX has no configured id; saved rows are then read with the
+ * native token's id, '0' on every Polkadex network so far (as before release
+ * 394, review S1 L1), so they stay listed and exported. Nothing is tracked or
+ * sent without a bridge; `moveAssetId` stays null for routes.
+ */
+export function savedMoveAssetId(net: Readonly<PolkadexNetworkConfig>, asset: AssetKey): string | null {
+  return moveAssetId(net, asset) ?? (asset === 'PDEX' ? '0' : null);
+}
+
+/**
+ * True when this network's moves use timeout 0 (Hyperbridge reads it as no
+ * timeout): nothing expires, so Help answers "a transfer has not arrived"
+ * instead of "transfer expired", and links to Help must use that question.
+ */
+export function noDeliveryDeadline(net?: Readonly<PolkadexNetworkConfig>): boolean {
+  return net?.bridge?.timeoutSeconds === 0;
+}
+
 export function getNetwork(id: NetworkId): Readonly<PolkadexNetworkConfig> {
   return NETWORKS[id];
 }
