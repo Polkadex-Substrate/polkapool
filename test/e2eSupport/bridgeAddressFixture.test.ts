@@ -20,7 +20,7 @@ test.each(['in', 'out'] as const)('%s browser address fixture survives the produ
 });
 
 test('the browser spec\'s fake Ethereum node answers every read a waiting saved move in makes on load, and that move stays waiting', async () => {
-  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), JSON.stringify([bridgeAddressFixture('in', ALICE)]));
+  const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), JSON.stringify([bridgeAddressFixture('in', ALICE, 1000)]));
   const asked: string[] = [];
   const evm = new EvmBridge(TESTNET.bridge!, async (method) => { asked.push(method); return pendingEthereumAnswer(method); });
   const s = moveSetup({ storage, net: { bridge: TESTNET.bridge } }); s.c.stop();
@@ -28,7 +28,7 @@ test('the browser spec\'s fake Ethereum node answers every read a waiting saved 
   for (let i = 0; i < 5; i++) await flush();
   // Audit MON-10 (DECISIONS 205): with no receipt the sender's nonce is asked for by reference.
   expect(new Set(asked)).toEqual(new Set(PENDING_ETHEREUM_READS));
-  expect(c.getSnapshot().history.map((r) => [r.id, r.state, r.evmNonce])).toEqual([['copyaddress', 'source', undefined]]);
+  expect(c.getSnapshot().history.map((r) => [r.id, r.state, r.evmNonce, r.replacement])).toEqual([['copyaddress', 'source', undefined, undefined]]);
   expect(() => pendingEthereumAnswer('eth_getTransactionCount')).toThrow('unexpected Ethereum call eth_getTransactionCount');
   c.stop();
 });

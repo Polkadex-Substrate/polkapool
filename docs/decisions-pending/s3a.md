@@ -54,3 +54,26 @@ Bounding a thrown read also bounds a passing read failure on an old block,
 which would otherwise end the move for good; Check again is the way back
 when the read works later (review S2 L5). `unreadable` is absence of
 knowledge, so it must not outrank a delivery reference (review S2 L1).
+
+## s3a-4
+
+PENDING: A move in reads its nonce at once, and an unknown reference opens the reference form (review S2 M4)
+/ decision: amends DECISIONS 205. The Ethereum nonce of a move in is read
+straight after the wallet returns the reference, without waiting for the
+first poll (a failed read is retried by the regular check, and a read that
+finishes during a poll is not lost). If the nonce is still unknown and the
+Ethereum node does not know the saved reference `REFERENCE_UNSEEN_MS`
+(15 minutes) after the move was created, the move is marked
+`replacement: { original, by: null }` with no nonce: it says the network
+does not know the reference any more, that the wallet may have sped it up,
+replaced or dropped it, and opens the reference form, which accepts only a
+transaction with this move's sender, contract, data and value (DECISIONS
+204). The move keeps being followed; if the node knows the reference after
+all, the mark is removed and the nonce is kept.
+/ why: MON-10 only worked if the nonce was read while the node still knew
+the original reference. A transaction sped up, cancelled or dropped before
+the first poll (tab closed after approving) left the move at `source` for
+ever and blocked every move. 15 minutes is far beyond normal propagation;
+a pending transaction the node holds still answers by reference, so only a
+reference the node has never or no longer seen reaches the form. Without a
+nonce, the typed reference is matched by call only (review S2 L3).

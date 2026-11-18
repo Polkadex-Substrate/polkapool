@@ -133,7 +133,7 @@ describe('the Move screen', () => {
   test('an entered reference waiting for a replaced transfer shows the field, not "Change reference"', async () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
     const r = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
-      evmTx: call, callHex: call.data, commitment: null, state: 'source', entered: true, replacement: { original: TX, by: null } });
+      evmTx: call, callHex: call.data, commitment: null, state: 'source', entered: true, evmNonce: { nonce: 7, since: 150 }, replacement: { original: TX, by: null } });
     const snapshot = { record: null, unchecked: [] };
     const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, recoverHash: vi.fn(), poll: vi.fn() };
     render(<MemoryRouter><MoveHistory svc={svc} c={c as never} records={[r]} /></MemoryRouter>);

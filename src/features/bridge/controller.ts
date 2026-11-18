@@ -147,6 +147,11 @@ const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
  */
 const referenceOpen = (r: MoveRecord): boolean => (!r.hash && r.state === 'unknown')
   || ((r.entered === true || r.replacement?.by === null) && r.state === 'source' && !r.commitment);
+/**
+ * How long after sending a move in may stay unknown to the Ethereum node before
+ * its reference form opens (review S2 M4, decision pending s3a-4).
+ */
+export const REFERENCE_UNSEEN_MS = 15 * 60_000;
 /** How many saved moves the reload pass reads at a time (audit UI-3, MON-8). */
 export const MOVE_READERS = 3;
 export interface MoveDeps {
@@ -472,6 +477,8 @@ export class MoveController {
     // A read of a reference that was changed meanwhile says nothing about the new one (audit UI-2).
     // The read itself may follow a replacing reference (audit MON-10): `from` is the one it began with.
     if (stored.hash !== from) return stored;
+    // A nonce saved while this read ran (review S2 M4) is kept: it belongs to the move, whatever its reference.
+    if (stored.evmNonce && !next.evmNonce) next = { ...next, evmNonce: stored.evmNonce };
     // Check again on an unreadable move (review S2 M3, decision pending s3a-3) keeps it unless the
     // read proves where it went: sent with its delivery reference, or failed. Its position goes.
     if (stored.state === 'unreadable') {
@@ -519,7 +526,16 @@ export class MoveController {
    */
   private async followNonce(next: MoveRecord): Promise<void> {
     try {
-      if (!next.evmNonce) { const nonce = await this.d.evm.nonce(next.hash!, next.evmTx!); if (nonce) next.evmNonce = nonce; return; }
+      if (!next.evmNonce) {
+        const nonce = await this.d.evm.nonce(next.hash!, next.evmTx!);
+        // Review S2 M4 (decision pending s3a-4): a replacement with no transaction and no nonce only
+        // says the node did not know the reference; once it does, following goes on as before.
+        if (nonce) { next.evmNonce = nonce; if (next.replacement?.by === null && next.hash === next.replacement.original) delete next.replacement; }
+        // Unknown to the node long after sending: sped up, cancelled or dropped before the nonce was
+        // read. The reference form opens; it accepts only this move's call (audit UI-2).
+        else if (!next.replacement && this.d.now() - next.created >= REFERENCE_UNSEEN_MS) next.replacement = { original: next.hash!, by: null };
+        return;
+      }
       // Only the original reference is asked about; a replacing one is read by its receipt.
       if (next.replacement && next.hash !== next.replacement.original) return;
       const found = await this.d.evm.replacement(next.hash!, next.evmTx!, next.evmNonce);
@@ -528,6 +544,14 @@ export class MoveController {
       else if (found.kind === 'cancelled') { next.state = 'failed'; next.ended = 'cancelled'; next.replacement = { original, by: found.hash }; }
       else if (found.kind === 'unknown') next.replacement = { original, by: null };
     } catch { /* read again on the next check */ }
+  }
+  /** Review S2 M4: the nonce is read as soon as the wallet returns the reference, while the node knows it. */
+  private async readNonce(id: string, hash: string, tx: EvmTransaction): Promise<void> {
+    let nonce: EvmNonce | null;
+    try { nonce = await this.d.evm.nonce(hash, tx); } catch { return; } // the regular check asks again
+    const now = this.s.history.find((v) => v.id === id);
+    if (!nonce || this.stopped || now?.hash !== hash || now.evmNonce) return;
+    this.record({ ...now, evmNonce: nonce }, false);
   }
   setAccount(a: SwapAccount | null): void {
     if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
@@ -859,6 +883,7 @@ export class MoveController {
       if (fresh.form.direction === 'in') {
         const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);
         this.record({ ...r, hash, state: 'source' });
+        void this.readNonce(r.id, hash, r.evmTx!);
       } else {
         let walletRequested = false;
         try {
