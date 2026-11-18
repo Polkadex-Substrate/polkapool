@@ -23,7 +23,7 @@ const reload = () => screen.getByRole('button', { name: t('move.reloadPage') });
 test.each([['/', 'nav.swap'], ['/pool', 'nav.pool']] as const)('%s with the chunk failed: the alert card with the button pair, no skeleton, no primary button, no Connecting', async (path, nav) => {
   const m = mountApp({ loadHash: failing }); await settle(m); await go(m, path); await settle(m);
   expect(screen.getByRole('heading', { level: 1, name: t(nav) })).toBeTruthy();
-  const alert = screen.getByRole('alert'); expect(alert.textContent).toBe(t('conn.appPartLoadFailed')); expect(alert.className).toContain('issue-block');
+  const alert = await screen.findByRole('alert'); expect(alert.textContent).toBe(t('conn.appPartLoadFailed')); expect(alert.className).toContain('issue-block');
   expect(retry().className).toBe('btn btn-secondary'); expect(reload().className).toBe('btn btn-secondary');
   expect(retry().parentElement).toBe(reload().parentElement); expect(alert.contains(retry())).toBe(false);
   expect(document.querySelector('.skeleton-panel, .swap-loading-panels')).toBeNull(); expect(document.querySelector('.btn-cta')).toBeNull();
@@ -54,6 +54,7 @@ test('Activity: the saved move still lists, the connect block shows the wallet f
     route: { asset: 'USDT', assetId: '777001', contract: CONTRACT, localDecimals: 6, evmDecimals: 6, tokenFee: '100', collector: BOB, spec: 394 },
     created: 1000, firstBlock: 10, hash: TX_HASH, commitment: null, callHex: '0x4800', approval: false, evmTx: null, state: 'source', sell: null }]));
   const m = mountApp({ loadHash: failing, storage }); await settle(m); await go(m, '/activity'); await settle(m);
+  await screen.findByRole('heading', { level: 1, name: t('nav.activity') }); await screen.findByText(t('wallet.loadFailed'));
   expect(document.querySelector('.move-progress')).not.toBeNull();
   expect(body()).toContain(t('wallet.loadFailed')); expect(body()).not.toContain(t('activity.emptyTitle')); expect(body()).not.toContain(t('wallet.loading'));
 });

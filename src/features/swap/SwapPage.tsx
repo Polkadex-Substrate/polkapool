@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
-import { RetryLoadButton, ReloadPageButton, SessionLoadFailed } from '../../ui/reload.tsx';
+import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
@@ -96,9 +96,9 @@ function MoveStatusLink({ move, route }: { move: MoveController; route: boolean 
 
 function SwapContent({ svc }: { svc: AppServicesValue | null }) {
   if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.swap')} onRetry={svc.retryConnection} />;
+  if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('nav.swap')} onRetry={svc.retryHash} />;
   if (!svc || !svc.swap) {
-    const conn = svc?.conn ?? 'connecting';
-    const key = conn === 'offline' || conn === 'reconnecting' ? 'conn.offline' : conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.connecting';
+    const key = connLineKey(svc?.conn);
     return (
       <section className="card swap-card" aria-labelledby="swap-title">
         <div className="card-head">

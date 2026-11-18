@@ -43,6 +43,9 @@ export interface AppServicesValue {
   sessionLoadFailed: boolean;
   /** Dial again now (after `sessionLoadFailed`). */
   retryConnection(): void;
+  /** The wallet-crypto chunk could not be fetched: no wallet, swap, pool or move controller can exist. `retryHash()` tries again. */
+  hashLoadFailed: boolean;
+  retryHash(): void;
   hash: Blake2b512 | null;
   wallet: WalletController | null;
   /** One swap controller per connection, kept across page changes so a swap in flight stays on screen. */
@@ -100,6 +103,9 @@ export function AppServicesProvider(props: {
   const [dial, setDial] = useState(0);
   const retryConnection = useCallback(() => { setSessionLoadFailed(false); setConn('connecting'); setDial((n) => n + 1); }, []);
   const [hash, setHash] = useState<Blake2b512 | null>(null);
+  const [hashLoadFailed, setHashLoadFailed] = useState(false);
+  const [hashAttempt, setHashAttempt] = useState(0);
+  const retryHash = useCallback(() => { setHashLoadFailed(false); setHashAttempt((n) => n + 1); }, []);
   const [wallet, setWallet] = useState<WalletController | null>(null);
 
   // Connect, retrying with backoff until the first connection (UX rule 4.5:
@@ -157,9 +163,10 @@ export function AppServicesProvider(props: {
 
   useEffect(() => {
     let cancelled = false;
-    factories.loadHash().then((h) => { if (!cancelled) setHash(() => h); }, () => {});
+    // A chunk the browser has cached as failed fails the same way each time: no automatic retry, Try again is the person's.
+    factories.loadHash().then((h) => { if (!cancelled) { setHash(() => h); setHashLoadFailed(false); } }, () => { if (!cancelled) setHashLoadFailed(true); });
     return () => { cancelled = true; };
-  }, [factories]);
+  }, [factories, hashAttempt]);
 
   useEffect(() => {
     if (!hash) return undefined;
@@ -259,8 +266,8 @@ export function AppServicesProvider(props: {
   }, [swap, pool, wallet]);
 
   const value = useMemo<AppServicesValue>(() => ({
-    net, configOk, approvalsAllowed, appCommit, conn, capabilities, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
-  }), [net, configOk, approvalsAllowed, appCommit, conn, capabilities, connectionError, session, sessionLoadFailed, retryConnection, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
+    net, configOk, approvalsAllowed, appCommit, conn, capabilities, connectionError, session, sessionLoadFailed, retryConnection, hashLoadFailed, retryHash, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status,
+  }), [net, configOk, approvalsAllowed, appCommit, conn, capabilities, connectionError, session, sessionLoadFailed, retryConnection, hashLoadFailed, retryHash, hash, wallet, swap, pool, move, loadMove, moveLoadFailed, moveGate, activity, factories, statusAllows, status, statusState]);
 
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

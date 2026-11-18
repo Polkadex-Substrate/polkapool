@@ -13,6 +13,8 @@ import { AccountDot, CheckIcon, ChevronIcon, CloseIcon, WalletIcon } from './ico
 import { Listbox, focusListbox } from './Listbox.tsx';
 import { ReceivingAddress } from './ReceivingAddress.tsx';
 import { PageLinkCopy } from './PageLinkCopy.tsx';
+import { RetryLoadButton, ReloadPageButton } from './reload.tsx';
+import { useAppServices } from './AppServices.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 
 const noSub = (): (() => void) => () => {};
@@ -62,7 +64,15 @@ function PhoneGuidance({ kind }: { kind: 'openInApp' | 'evmOnly' }) {
  * marked, and a way out when the wanted account is not listed.
  */
 export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
-  if (!wallet || !snapshot) return <p className="muted" role="status">{t('wallet.loading')}</p>;
+  const svc = useAppServices();
+  if (!wallet || !snapshot) {
+    // The wallet-crypto chunk failed (UI-6): a wallet can never appear without Try again or a reload.
+    if (svc?.hashLoadFailed) return <div className="connect-options">
+      <p className="issue issue-block" role="alert">{t('wallet.loadFailed')}</p>
+      <div className="row"><RetryLoadButton onRetry={svc.retryHash} className="btn btn-secondary btn-sm" /><ReloadPageButton className="btn btn-secondary btn-sm" /></div>
+    </div>;
+    return <p className="muted" role="status">{t('wallet.loading')}</p>;
+  }
   const s = snapshot;
   if (s.extensions.length === 0) {
     const guidance = polkadexGuidance(s.env, false);
