@@ -1,0 +1,9 @@
+[
+  {
+    "id": "GHSA-fc5q-39xc-vjpf",
+    "package": "picomatch",
+    "scope": "dev only",
+    "expires": "2026-12-15",
+    "reason": "ReDoS in picomatch <=4.0.7; no patched version is published. Reaches us only through dev and build tooling (vite, vitest, tinyglobby, fdir); the ReDoS needs attacker-controlled glob patterns, and our build config has none."
+  }
+]
