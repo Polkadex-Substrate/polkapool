@@ -5,7 +5,9 @@
 // 1. package.json: every dependency, devDependency and override is an exact
 //    x.y.z version (no ^ ~ >= < * x latest, tags, URLs or git).
 // 2. package-lock.json: lockfileVersion 3; every installed entry resolves from
-//    https://registry.npmjs.org/ with a sha512 integrity.
+//    https://registry.npmjs.org/ with a sha512 integrity, and the tarball URL
+//    is exactly the one for the entry's own package name and version (a package
+//    that resolves to another package's tarball is refused); link entries fail.
 // 3. Every dependency spec inside the resolved tree that is latest, *, x,
 //    empty, an open >= without an upper bound, a URL, git or a tag, and that
 //    names a package installed in the tree, is pinned by an override.
@@ -35,8 +37,14 @@ for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 
 if (lock.lockfileVersion !== 3) fail(`package-lock.json lockfileVersion is ${lock.lockfileVersion}; expected 3 (npm 10)`);
 const packages = lock.packages || {};
 for (const [path, e] of Object.entries(packages)) {
-  if (path === '' || e.link) continue;
+  if (path === '') continue;
+  if (e.link) { fail(`${path} is a link to ${e.resolved}; links are not allowed`); continue; }
   if (typeof e.resolved !== 'string' || !e.resolved.startsWith('https://registry.npmjs.org/')) fail(`${path} resolves from ${e.resolved}; only https://registry.npmjs.org/ is allowed`);
+  else {
+    const name = typeof e.name === 'string' && e.name !== '' ? e.name : path.split('node_modules/').pop();
+    const expected = `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${e.version}.tgz`;
+    if (e.resolved !== expected) fail(`${path} resolves to ${e.resolved}, expected ${expected}`);
+  }
   if (typeof e.integrity !== 'string' || !e.integrity.startsWith('sha512-')) fail(`${path} has no sha512 integrity`);
 }
 
