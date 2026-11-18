@@ -60,8 +60,8 @@ describe('sell everything on a wallet the network cannot remove (audit MON-15)',
   const ten = (consumers?: number) => ({ native: { free: 10n * P, reserved: 0n, frozen: 0n, ...(consumers === undefined ? {} : { consumers }) }, usdt: { balance: 0n, status: 'none' as const } });
   const v = 94n * P / 10n;
   const sell = (consumers?: number) => ctx({ keepAlive: false, balances: ten(consumers), amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
-  test('with consumers it is refused before the wallet, naming the most that can be sold and the minimum', () => {
-    expect(first(sell(1))).toMatchObject({ code: 'keepMin', copyKey: 'err.keepMin.main', secondKey: 'err.keepMin.second', vars: { max: { amount: 9n * P - FEE_BUF, asset: 'PDEX', round: 'down' }, min: { amount: P, asset: 'PDEX', round: 'up' } } });
+  test('with consumers it is refused before the wallet, saying the wallet cannot be emptied and the most that can be sold', () => {
+    expect(first(sell(1))).toMatchObject({ code: 'keepMin', copyKey: 'err.cannotEmpty.main', secondKey: 'err.cannotEmpty.second', vars: { max: { amount: 9n * P - FEE_BUF, asset: 'PDEX', round: 'down' } } });
   });
   test('Max on such a wallet keeps the minimum, so Max passes', () => {
     expect(preflightSwap(sell(2)).max).toBe(9n * P - FEE_BUF);
@@ -285,5 +285,13 @@ describe('maxInput', () => {
     const rich = ctx({ balances: { native: { free: 10n ** 30n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } }, reserves: { in: 10n, out: 10n ** 30n } });
     expect(maxInput(rich, null)).toBe(swapOverflowLimit(10n, 10n ** 30n));
     expect(maxInput(ctx({ reserves: null }), null)).toBe(999n * P - FEE_BUF);
+  });
+});
+
+describe('keep-minimum on keeps the old keepMin wording (MON-15 copy split)', () => {
+  test('keep-alive on and too much: err.keepMin, not err.cannotEmpty', () => {
+    const v = 94n * P / 10n;
+    const c = ctx({ keepAlive: true, balances: { native: { free: 10n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' as const } }, amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
+    expect(first(c)).toMatchObject({ copyKey: 'err.keepMin.main', secondKey: 'err.keepMin.second' });
   });
 });

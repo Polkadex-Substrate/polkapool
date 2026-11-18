@@ -217,6 +217,8 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
       const max = maxSpend(spendable, feeBuf, 0n);
       const fitsWithoutMinimum = spend + feeBuf <= spendableNative(native, ed, false);
       if (keep && fitsWithoutMinimum) {
+        // Keep-minimum was turned off but the wallet holds consumers (pool shares, tokens, staking): it cannot be emptied.
+        if (!c.keepAlive) return result(block('keepMin', 'err.cannotEmpty.main', 'err.cannotEmpty.second', { max: amt(max, 'PDEX', 'down') }));
         return result(block('keepMin', 'err.keepMin.main', 'err.keepMin.second', { max: amt(max, 'PDEX', 'down'), asset: { text: 'PDEX' }, min: amt(ed, 'PDEX', 'up') }));
       }
       return result(block('notEnough', 'err.notEnough.main', 'err.notEnough.second', { asset: { text: 'PDEX' }, max: amt(max, 'PDEX', 'down') }));

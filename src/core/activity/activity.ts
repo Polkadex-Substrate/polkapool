@@ -90,7 +90,7 @@ function validLeg(l: unknown): ActivityLeg | null {
   if (o.blockHash !== undefined) { if (typeof o.blockHash !== 'string' || !isTxReference(o.blockHash)) return null; leg.blockHash = o.blockHash; }
   if (o.blockNumber !== undefined) { if (!isCount(o.blockNumber)) return null; leg.blockNumber = o.blockNumber; }
   if (o.sentBlock !== undefined) { if (!isCount(o.sentBlock)) return null; leg.sentBlock = o.sentBlock; }
-  if (o.note !== undefined) { if (o.note !== 'outcomeUnknown' && o.note !== 'noHash' && o.note !== 'sendUnknown' && o.note !== 'failedInBlock') return null; leg.note = o.note; }
+  if (o.note !== undefined) { if (o.note !== 'outcomeUnknown' && o.note !== 'noHash' && o.note !== 'sendUnknown' && o.note !== 'expiryCheck' && o.note !== 'failedInBlock') return null; leg.note = o.note; }
   if (o.error !== undefined) {
     const e = o.error as Record<string, unknown> | null;
     if (!e || typeof e.code !== 'string' || typeof e.copyKey !== 'string' || e.code.length > 80 || e.copyKey.length > 80) return null;

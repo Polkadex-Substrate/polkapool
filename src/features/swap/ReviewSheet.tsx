@@ -29,6 +29,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
   const fmt = (a: { amount: bigint; asset: 'PDEX' | 'USDT'; round: 'down' | 'up' }): string => amountText(net, a.amount, a.asset, a.round);
   const x = percentText(m.impactBps);
   const issue = s.preflight.issues.find((i) => i.severity === 'block');
+  const removed = m.leftAfter.find((l) => l.removed !== undefined)?.removed;
 
   return (
     <div className="sheet-backdrop">
@@ -82,7 +83,8 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
           {m.leftAfter.map((l) => (
             <div key={l.asset}>
               <dt>{t('swap.leftAfterOf', { asset: symbolOf(net, l.asset) })}</dt>
-              <dd>{l.amount === null ? t('value.unknown') : amountText(net, l.amount, l.asset, 'down')}</dd>
+              <dd>{l.amount === null ? t('value.unknown') : amountText(net, l.amount, l.asset, 'down')}
+                {l.removed !== undefined && <> <span className="dd-note">{t('swap.leftAfterRemoved', { amount: amountText(net, l.removed, l.asset, 'down') })}</span></>}</dd>
             </div>
           ))}
           <div>
@@ -91,7 +93,9 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
           </div>
         </dl>
 
-        {!m.keepAlive && <p className="note note-warn">{t('swap.keepMinWarn', limitVars(net))}</p>}
+        {!m.keepAlive && (removed !== undefined
+          ? <p className="note note-warn">{t('swap.review.removedWarn', { ...limitVars(net), amount: amountText(net, removed, 'PDEX', 'down') })}</p>
+          : <p className="note note-warn">{t('swap.keepMinWarn', limitVars(net))}</p>)}
         {r.singleSource && <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>}
 
         {m.impactLevel !== 'none' && (
