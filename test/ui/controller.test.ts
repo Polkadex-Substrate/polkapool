@@ -728,8 +728,8 @@ describe('M2 review fixes', () => {
         swap: { amountIn: 100n * P, amountOut: 17_100_390n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, liquidity: null, feePaid: 19_000_000_000n };
     };
     h.emit({ type: 'eraExpired' });
-    expect(st.ctl.getSnapshot().tx!.state).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
-    expect(st.activity.getSnapshot()[0]?.legs[0]).toMatchObject({ state: 'unconfirmed', note: 'sendUnknown' });
+    expect(st.ctl.getSnapshot().tx!.state).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
+    expect(st.activity.getSnapshot()[0]?.legs[0]).toMatchObject({ state: 'unconfirmed', note: 'expiryCheck' });
     await flush();
     expect(asked).toBe(1);
     expect(st.ctl.getSnapshot().tx!.state.name).toBe('finalized');

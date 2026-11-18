@@ -219,6 +219,14 @@ describe('pool records (M3)', () => {
   });
 });
 
+describe('expiryCheck records (MON-14)', () => {
+  test('a stored leg with note expiryCheck is valid, rechecked and not dismissible', () => {
+    const r = rec({ state: 'unconfirmed', legs: [{ chain: 'polkadex', kind: 'swap', state: 'unconfirmed', note: 'expiryCheck', txHash: HASH, sentBlock: 10 }] });
+    const v = validRecord(JSON.parse(JSON.stringify(r)));
+    expect(v?.legs[0].note).toBe('expiryCheck'); expect(needsRecheck(v!)).toBe(true); expect(dismissible(v!)).toBe(false);
+  });
+});
+
 describe('sendUnknown records', () => {
   test('a stored leg with note sendUnknown is valid and is rechecked', () => {
     const r = rec({ state: 'unconfirmed', legs: [{ chain: 'polkadex', kind: 'swap', state: 'unconfirmed', note: 'sendUnknown', txHash: HASH, sentBlock: 10 }] });
