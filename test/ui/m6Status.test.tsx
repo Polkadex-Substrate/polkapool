@@ -12,6 +12,7 @@ import { amountText } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
 import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
 import { definitionListBreaches } from '../helpers/definitionLists.ts';
+import { plain } from '../helpers/nb.ts';
 
 afterEach(() => { cleanup(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
@@ -33,7 +34,7 @@ const dir = (d: 'in' | 'out') => document.querySelector(`[data-direction="${d}"]
 
 test('pool state: exists with reserves and the fee', async () => {
   const m = await page(); const st = m.pool.getSnapshot().state!;
-  expect(within(row('pool')).getByText(t('status.pool.exists', { pdex: amountText(TESTNET, st.reservePdex, 'PDEX', 'down'), usdt: amountText(TESTNET, st.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', { poolFee: '0.3%' }) }))).toBeTruthy();
+  expect(within(row('pool')).getByText(plain(t('status.pool.exists', { pdex: amountText(TESTNET, st.reservePdex, 'PDEX', 'down'), usdt: amountText(TESTNET, st.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', { poolFee: '0.3%' }) })))).toBeTruthy();
 });
 test.each([
   ['loading', { pool: 'unknown', state: null, head: null }, 'pool.depth.loading'],

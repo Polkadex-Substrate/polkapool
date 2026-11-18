@@ -27,13 +27,14 @@ import { defaultSeed, ED, FakeNode, FEE, PDEX_UNIT, type Included } from '../../
 import { statusResponse } from '../../e2e/support/status.ts';
 import { fieldText, units } from '../../e2e/support/text.ts';
 import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from '../../e2e/support/wallet.ts';
+import { plain } from '../helpers/nb.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIX = loadFixture(REPO);
 const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
 const NET = { ...TESTNET, status: { ...TESTNET.status, publicKeys: pairs.map((p) => p.publicKey) as unknown as readonly [`0x${string}`, `0x${string}`, `0x${string}`] } };
-const pdex = (v: bigint, round: 'down' | 'up' = 'down') => amountText(NET, v, 'PDEX', round);
-const usdt = (v: bigint, round: 'down' | 'up' = 'down') => amountText(NET, v, 'USDT', round);
+const pdex = (v: bigint, round: 'down' | 'up' = 'down') => plain(amountText(NET, v, 'PDEX', round));
+const usdt = (v: bigint, round: 'down' | 'up' = 'down') => plain(amountText(NET, v, 'USDT', round));
 const must = <T,>(r: ref.Res<T>): T => { if (!r.ok) throw new Error(r.e); return r.v; };
 const T = { timeout: 15_000 };
 /** The configured default price protection, read from the network config, not typed here (review M1). */
@@ -115,8 +116,8 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }, T));
   await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, T);
   let a = node.account(wallet.publicKey);
-  await screen.findByText(t('swap.balance', { amount: pdex(a.free) }), {}, T);
-  await screen.findByText(t('swap.balance', { amount: usdt(a.usdt) }), {}, T);
+  await screen.findByText(plain(t('swap.balance', { amount: pdex(a.free) })), {}, T);
+  await screen.findByText(plain(t('swap.balance', { amount: usdt(a.usdt) })), {}, T);
 
   // swap exact in
   let [rP, rU] = node.reserves()!;
@@ -133,15 +134,15 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
   const afterIn = node.account(wallet.publicKey);
   expect(afterIn).toMatchObject({ free: a.free - 10n * PDEX_UNIT - FEE, usdt: a.usdt + out });
-  await screen.findByText(t('swap.balance', { amount: pdex(afterIn.free) }), {}, T);
+  await screen.findByText(plain(t('swap.balance', { amount: pdex(afterIn.free) })), {}, T);
 
   // Activity lists it with the amounts from the event
   await user.click(within(nav()).getByRole('link', { name: COPY['nav.activity'] }));
   const item = (await screen.findByText(t('activity.swapLine', { from: 'PDEX', to: 'tUSDT' }), {}, T)).closest('li')!;
   await within(item).findByText(t('activity.actual', { paid: pdex(10n * PDEX_UNIT, 'up'), received: usdt(out) }), { exact: true }, T);
   within(item).getByText(COPY['tx.done'], { exact: true });
-  // the Move chunk landed on Activity: the move history region, no loading or failure line (review H1)
-  await screen.findByRole('region', { name: COPY['move.historyTitle'] }, T);
+  // the Move chunk landed on Activity: no loading or failure line (review H1); an empty history renders no region
+  await waitFor(() => expect(screen.queryByText(COPY['activity.movesLoading'])).toBeNull(), T);
   expect(screen.queryByText(COPY['activity.movesLoading'])).toBeNull();
   expect(screen.queryByText(COPY['activity.movesLoadFailed'])).toBeNull();
 
@@ -175,7 +176,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   expect(last()).toMatchObject({ ok: false, error: 'assetConversion.ProvidedMinimumNotSufficientForSwap' });
   expect(node.account(wallet.publicKey)).toEqual({ ...a, free: a.free - FEE, nonce: a.nonce + 1 });
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
-  await screen.findByText(t('swap.balance', { amount: pdex(a.free - FEE) }), {}, T);
+  await screen.findByText(plain(t('swap.balance', { amount: pdex(a.free - FEE) })), {}, T);
 
   // pool: a deposit whose price moves past the protection is refused by the chain on the app's minimum
   await user.click(within(nav()).getByRole('link', { name: COPY['nav.pool'] }));

@@ -23,7 +23,7 @@ export function decimalsOfAsset(net: Readonly<PolkadexNetworkConfig>, a: SwapAss
 
 export function amountText(net: Readonly<PolkadexNetworkConfig>, v: bigint, a: SwapAsset, round: 'down' | 'up', withSymbol = true): string {
   const n = formatAmount(v, decimalsOfAsset(net, a), { maxFrac: SHOWN_DECIMALS, round });
-  return withSymbol ? `${n} ${symbolOf(net, a)}` : n;
+  return withSymbol ? `${n}\u00a0${symbolOf(net, a)}` : n;
 }
 
 /** Limits named in copy, read from config: the wallet minimum, the protection maximum and the pool fee. */

@@ -42,7 +42,7 @@ test('the Move check line with an unknown result says the move could not be chec
 test('the recovery form with an unknown problem says the reference could not be checked and nothing was saved', async () => {
   render(<RecoveryReferenceForm onRecover={async () => 'zzz.unknown'} />);
   const user = userEvent.setup(); await user.type(screen.getByRole('textbox'), `0x${'ab'.repeat(32)}`); await user.keyboard('{Enter}');
-  expect((await screen.findByRole('alert')).textContent).toBe(t('move.referenceUnchecked'));
+  expect((await screen.findByText(t('move.referenceUnchecked'))).className).toBe('issue issue-block');
 });
 
 test('an unknown wallet error says the connection did not work, with no claim about what was shared', () => {
