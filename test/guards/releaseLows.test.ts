@@ -1,0 +1,201 @@
+// Audit 2026-11-12 REL-11, REL-13, REL-14, REL-15, REL-12 (the two bypasses)
+// and REL-20: every guard change is proved failing on a planted defect, with
+// the failure message asserted, before it is trusted.
+import { afterAll, describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const made: string[] = [];
+afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+
+function tree(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'polkapool-rellow-'));
+  made.push(root);
+  for (const [rel, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), content);
+  }
+  return root;
+}
+function run(guard: string, root?: string, env: Record<string, string> = {}): { code: number; out: string } {
+  const r = spawnSync('bash', [join(REPO, 'scripts/guards', `${guard}.sh`)], {
+    encoding: 'utf8',
+    env: { ...process.env, ...(root ? { GUARD_ROOT: root } : {}), ...env },
+  });
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+}
+
+const GOOD_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://polkadex-testnet.polkadex.ee; object-src 'none'; base-uri 'none'; form-action 'none'";
+const page = (csp: string, beforeMeta = '') => `<!doctype html><html><head>${beforeMeta}<meta http-equiv="Content-Security-Policy" content="${csp}" /><script type="module" crossorigin src="./assets/index-abc.js"></script></head><body></body></html>`;
+const dist = (csp: string, beforeMeta = '') => ({ 'dist/index.html': page(csp, beforeMeta), 'dist/assets/index-abc.js': 'console.log(1)' });
+
+describe('csp-present (REL-11)', () => {
+  test('a wildcard host in connect-src is refused, whatever the scheme', () => {
+    for (const bad of ['https://*', 'wss://*.evil.example', 'https://*.polkadex.ee']) {
+      const r = run('csp-present', tree(dist(GOOD_CSP.replace("connect-src 'self'", `connect-src 'self' ${bad}`))));
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toContain(`FAIL csp-present: connect-src entry '${bad}' has a wildcard host`);
+    }
+  });
+  test('a scheme-only source is refused in img-src, font-src, manifest-src and connect-src; data: stays fine for images', () => {
+    const r = run('csp-present', tree(dist(GOOD_CSP.replace("img-src 'self' data:", 'img-src https:').replace("font-src 'self'", "font-src 'self' wss:") + "; manifest-src 'self' https:")));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("FAIL csp-present: img-src entry 'https:' is a scheme-only source");
+    expect(r.out).toContain("FAIL csp-present: font-src entry 'wss:' is a scheme-only source");
+    expect(r.out).toContain("FAIL csp-present: manifest-src entry 'https:' is a scheme-only source");
+    expect(run('csp-present', tree(dist(GOOD_CSP))).code).toBe(0);
+  });
+  test('a CSP meta tag that comes after a script tag is refused (the script would run before the policy applies)', () => {
+    const r = run('csp-present', tree(dist(GOOD_CSP, '<script type="module" src="./assets/index-abc.js"></script>')));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL csp-present: the CSP meta tag comes after the first <script> tag; the policy does not cover it');
+  });
+});
+
+describe('core-purity (REL-13)', () => {
+  const planted: Array<[string, string, string]> = [
+    ['self.fetch(u)', 'self', "uses 'self'"],
+    ['const t = globalThis.localStorage', 'globalThis', "uses 'globalThis'"],
+    ['const n = Date.now()', 'Date.now', "uses 'Date.now'"],
+    ['const r = Math.random()', 'Math.random', "uses 'Math.random'"],
+    ['setTimeout(() => 1, 5)', 'setTimeout', "uses 'setTimeout'"],
+    ['setInterval(() => 1, 5)', 'setInterval', "uses 'setInterval'"],
+    ['const p = performance.now()', 'performance', "uses 'performance'"],
+    ['crypto.getRandomValues(new Uint8Array(1))', 'crypto', "uses 'crypto'"],
+    ["console.log('x')", 'console', "uses 'console'"],
+    ["eval('1')", 'eval', "uses 'eval'"],
+    ["const f = new Function('return 1')", 'Function', "uses 'Function'"],
+    ['const w = top.location', 'top', "uses 'top'"],
+    ['const w = parent.postMessage(1)', 'parent', "uses 'parent'"],
+  ];
+  for (const [code, , message] of planted) {
+    test(`FAILS on ${code}`, () => {
+      const r = run('core-purity', tree({ 'src/core/a.ts': `export const f = () => { ${code}; };\n` }));
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toContain(`FAIL core-purity: src/core/a.ts:1: ${message}`);
+    });
+  }
+  test('words that merely contain these names, and member names after a dot, still pass', () => {
+    const ok = 'export const a = { top: 1, parent: 2 }; export const b = a.top + a.parent + (o as { self: number }).self;\nconst performanceBudget = 1;\nexport const c = performanceBudget;\n';
+    expect(run('core-purity', tree({ 'src/core/a.ts': ok })).out).toMatch(/OK   core-purity/);
+  });
+});
+
+describe('run-all lists every guard on disk (REL-14)', () => {
+  function guardsTree(extra: Record<string, string>): string {
+    const root = tree({
+      'scripts/guards/lib.sh': '# helper\n',
+      'scripts/guards/one.sh': 'echo "OK   one: fine"\nexit 0\n',
+      'scripts/guards/notes.txt': 'not a guard\n',
+      ...extra,
+    });
+    copyFileSync(join(REPO, 'scripts/guards/run-all.sh'), join(root, 'scripts/guards/run-all.sh'));
+    return root;
+  }
+  const runAll = (root: string, ...args: string[]) => {
+    const r = spawnSync('bash', [join(root, 'scripts/guards/run-all.sh'), ...args], { encoding: 'utf8' });
+    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+  };
+  test('a planted always-failing guard that nobody added to a list fails the run and is named', () => {
+    const r = runAll(guardsTree({ 'scripts/guards/planted.sh': 'echo "FAIL planted: always"\nexit 1\n' }));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('GUARDS FAILED: planted');
+  });
+  test('the count is the files on disk, without lib.sh, run-all.sh and non-guards; --list prints them', () => {
+    const root = guardsTree({ 'scripts/guards/two.sh': 'exit 0\n' });
+    const r = runAll(root);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('ALL GUARDS PASSED (2)');
+    expect(runAll(root, '--list').out.trim().split('\n')).toEqual(['one', 'two']);
+  });
+  test('the real run-all lists every real guard', () => {
+    const r = runAll(REPO, '--list');
+    expect(r.out.split('\n')).toEqual(expect.arrayContaining(['keyed-url', 'csp-present', 'no-secrets', 'actions-pinned', 'tracked-paths']));
+    expect(r.out).not.toMatch(/run-all|^lib$/m);
+  });
+});
+
+describe('keyed-url (REL-15)', () => {
+  test('credentials in the authority are refused, with the host named and the password not echoed', () => {
+    const r = run('keyed-url', tree({ 'src/a.ts': "export const u = 'wss://user:hunter2secret@rpc.example.org/ws';\n" }));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL keyed-url: src/a.ts:1:');
+    expect(r.out).toContain('has credentials in the URL authority');
+    expect(r.out).not.toContain('hunter2secret');
+  });
+  test('a 28 character path key is refused; a short path segment and a public path pass', () => {
+    const r = run('keyed-url', tree({ 'src/a.ts': "export const u = 'https://rpc.example.org/abcdefghijklmnopqrstuvwxyz12';\n" }));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/FAIL keyed-url: src\/a\.ts:1: https:\/\/rpc\.example\.org\/abcdefghij.*looks like a key/);
+    expect(run('keyed-url', tree({ 'src/a.ts': "export const u = 'https://rpc.example.org/public-ws/v1';\n" })).code).toBe(0);
+  });
+});
+
+describe('actions-pinned bypasses (REL-12)', () => {
+  const wf = (body: string, extra: Record<string, string> = {}) => tree({ '.github/workflows/ci.yml': body, ...extra });
+  const SHA = 'a'.repeat(40);
+  const guard = (root: string) => run('actions-pinned', root, { ACTIONS_PINNED_MODE: 'fail' });
+  test('a flow-style step and a quoted uses key are both read', () => {
+    const r = guard(wf('jobs:\n  a:\n    steps:\n      - { uses: evil/action@main }\n      - "uses": evil/other@v1\n      - \'uses\': "evil/third@v2"\n'));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:4: evil/action@main is not pinned by commit SHA');
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:5: evil/other@v1 is not pinned by commit SHA');
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:6: evil/third@v2 is not pinned by commit SHA');
+  });
+  test('a pinned flow-style step passes', () => {
+    expect(guard(wf(`steps:\n  - { uses: actions/checkout@${SHA} }\n`)).code).toBe(0);
+  });
+  test('a composite action file under .github/actions is scanned too', () => {
+    const r = guard(wf(`steps:\n  - uses: actions/checkout@${SHA}\n`, { '.github/actions/setup/action.yml': 'runs:\n  using: composite\n  steps:\n    - uses: evil/inner@main\n      shell: bash\n' }));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL actions-pinned: .github/actions/setup/action.yml:4: evil/inner@main is not pinned by commit SHA');
+  });
+  test('a container image without a digest is refused; with a digest it passes', () => {
+    const r = guard(wf('jobs:\n  e2e:\n    container:\n      image: mcr.example/playwright:v1\n    services:\n      db: { image: "postgres:16" }\n'));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:4: container image mcr.example/playwright:v1 is not pinned by digest (@sha256:)');
+    expect(r.out).toContain('FAIL actions-pinned: .github/workflows/ci.yml:6: container image postgres:16 is not pinned by digest (@sha256:)');
+    expect(guard(wf(`jobs:\n  e2e:\n    container:\n      image: mcr.example/p:v1@sha256:${'b'.repeat(64)}\n`)).code).toBe(0);
+  });
+});
+
+describe('no-secrets scans the source tree (REL-20)', () => {
+  const okDist = dist(GOOD_CSP);
+  test('a private key, a token and a secret-named value in a tracked source file fail, with file and line', () => {
+    const r = run('no-secrets', tree({
+      ...okDist,
+      'src/a.ts': 'export const a = 1;\nconst k = "-----BEGIN PRIVATE KEY-----";\n',
+      'scripts/x.sh': `T="ghp_${'a'.repeat(36)}"\n`,
+      'docs/n.md': 'apiKey: "abcdefghijklmnopqrstuvwxyz012345"\n',
+    }));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/FAIL no-secrets: src\/a\.ts:2:-----BEGIN PRIVATE KEY-----/);
+    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:1:ghp_/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/n\.md:1:apiKey/);
+  });
+  test('a line carrying the test-fixture marker, and the guard and its tests, are skipped; names alone are not secrets', () => {
+    const r = run('no-secrets', tree({
+      ...okDist,
+      'test/a.test.ts': 'const k = "-----BEGIN PRIVATE KEY-----"; // secret-scan: test-fixture\n',
+      'scripts/guards/no-secrets.sh': "PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----'\n",
+      'src/b.ts': "const name = 'CLOUDFLARE_API_TOKEN';\n",
+    }));
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   no-secrets/);
+  });
+  test('the source scan does not run when NO_SECRETS_DIR names the deploy folder', () => {
+    const root = tree({ ...okDist, 'src/a.ts': 'const k = "-----BEGIN PRIVATE KEY-----";\n', '.deploy/site/index.html': '<html>' });
+    expect(run('no-secrets', root, { NO_SECRETS_DIR: '.deploy/site' }).code).toBe(0);
+  });
+  test('the real source tree is clean', () => {
+    const r = run('no-secrets', tree(okDist));
+    expect(r.code, r.out).toBe(0);
+    // the real repo, with the scan over its tracked files, using a build-less dist stand-in
+    const real = spawnSync('bash', [join(REPO, 'scripts/guards/no-secrets.sh')], { encoding: 'utf8', env: { ...process.env, NO_SECRETS_SOURCE_ONLY: '1' } });
+    expect(real.status, real.stdout + real.stderr).toBe(0);
+  });
+});
