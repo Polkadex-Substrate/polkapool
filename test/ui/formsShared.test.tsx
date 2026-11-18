@@ -90,3 +90,22 @@ test('the fee Try again button is a sibling of its live region on Swap, and on P
   expect(again[0]!.closest('[role="status"]')).toBeNull(); expect(liveRegionBreaches(document.body)).toEqual([]);
   fireEvent.click(again[0]!);
 });
+
+test('one h1 on every top-level screen and on the Move screen', async () => {
+  for (const path of ['/', '/pool', '/activity', '/status', '/help']) {
+    cleanup(); await start(path, { connect: false });
+    await screen.findAllByRole('heading', { level: 1 });
+    expect(screen.getAllByRole('heading', { level: 1 }), path).toHaveLength(1);
+  }
+});
+test('the tracker title is an h3 when its card sits under another card', async () => {
+  const { TxProgress } = await import('../../src/ui/TxProgress.tsx');
+  const { render } = await import('@testing-library/react');
+  const { TESTNET } = await import('../../src/config/networks.ts');
+  const props = { net: TESTNET, title: 'Tracker', state: { name: 'broadcast' }, retracted: false, supportCode: '0xabcd1234', txHash: null, vars: {}, result: null, againLabel: 'Again', onAgain: () => {} } as never;
+  const a = render(<TxProgress {...(props as object)} titleLevel={3} />);
+  expect(a.container.querySelector('h3.tracker-title')).not.toBeNull(); expect(a.container.querySelector('h2')).toBeNull();
+  a.unmount();
+  const b = render(<TxProgress {...(props as object)} />);
+  expect(b.container.querySelector('h2.tracker-title')).not.toBeNull();
+});
