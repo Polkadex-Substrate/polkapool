@@ -676,6 +676,12 @@ NETWORK=polkadex-testnet bash scripts/release/build.sh
 bash scripts/release/ipfs-pack.sh
 ```
 
+Both scripts refuse a working tree with uncommitted changes, and ipfs-pack
+refuses a `dist/` that was built from another commit than HEAD, so the commit
+in `version.json` and in the pack record is the commit the bytes came from.
+`ALLOW_DIRTY=1` makes a throwaway build stamped `<sha>-dirty`; never deploy or
+publish one.
+
 It packs twice and refuses if the two CARs differ, if the CAR's root is not
 the CID the tool printed, or if the CAR does not hold exactly the files in
 `dist/` (dot-files such as `.well-known/` included). It prints `OK   ipfs-pack: root CID bafy...` and writes,
