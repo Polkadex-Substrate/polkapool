@@ -22,7 +22,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, parseMoves, pinMismatch } from './history.ts';
+import { encodeMoves, finalMove, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -406,7 +406,7 @@ export class MoveController {
    * (else nothing is written), and the other tab's moves and further-along
    * states are kept. Returns the merged history, or this one when not saved.
    */
-  private saveHistory(history: MoveRecord[]): { saved: boolean; history: MoveRecord[] } {
+  private saveHistory(history: MoveRecord[], justRecorded?: string): { saved: boolean; history: MoveRecord[] } {
     if (!this.d.storage || !this.historyReadable || !this.s.unreadableKept) return { saved: false, history };
     try {
       const stored = readStoredMoves(this.d.storage, this.d.net);
@@ -423,13 +423,15 @@ export class MoveController {
         merged.splice(merged.findIndex((m) => m.id === v.id), 0, ...waiting); waiting = [];
       }
       merged.push(...waiting);
-      this.d.storage.setItem(this.key(), encodeMoves(merged));
-      return { saved: true, history: merged };
+      // The list stays within the cap: only the oldest finished moves go, never the move on screen (UI-18).
+      const kept = trimMoves(merged, undefined, new Set([this.s.record?.id, justRecorded].filter((id): id is string => !!id)));
+      this.d.storage.setItem(this.key(), encodeMoves(kept));
+      return { saved: true, history: kept };
     } catch { return { saved: false, history }; } // the person sees the unsaved notice
   }
   private record(r: MoveRecord, activate = true): void {
     const next = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
-    const { saved: historySaved, history } = this.saveHistory(next), current = this.s.record;
+    const { saved: historySaved, history } = this.saveHistory(next, r.id), current = this.s.record;
     const latest = (id: string): MoveRecord => history.find((v) => v.id === id)!;
     this.update({ history, record: activate ? latest(r.id) : current && latest(current.id), historySaved, saved: historySaved && this.s.journeySaved });
   }

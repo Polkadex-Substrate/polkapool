@@ -2,6 +2,7 @@ import { savedMoveAssetId, type PolkadexNetworkConfig } from '../../config/netwo
 import type { MoveRecord, SellFacts } from './controller.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../../core/storage/unreadable.ts';
 import { sameAccount, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import { ACTIVITY_CAP } from '../../core/activity/activity.ts';
 import { evmAddressProblem } from '../../core/bridge/evmAddress.ts';
 
 /**
@@ -62,6 +63,22 @@ export function pinMismatch(r: MoveRecord, net: Readonly<PolkadexNetworkConfig>)
 /** States after which nothing more happens to a move. */
 export const FINAL_MOVE_STATES: readonly MoveRecord['state'][] = Object.freeze(['delivered', 'approved', 'failed', 'unreadable']);
 export const finalMove = (r: Pick<MoveRecord, 'state'>): boolean => FINAL_MOVE_STATES.includes(r.state);
+
+/** Moves are capped like swaps and pool changes: one constant (CEO decision 2, UI-18). */
+export const MOVE_HISTORY_CAP = ACTIVITY_CAP;
+
+/**
+ * Keeps at most `cap` moves by dropping the oldest FINISHED ones. A move that is in progress, unreadable
+ * (set aside, awaiting a newer build) or in `keep` (the one on screen) is never dropped, so the list may
+ * stay over the cap when nothing else can go. The order of what is kept is unchanged.
+ */
+export function trimMoves<T extends Pick<MoveRecord, 'id' | 'state' | 'created'>>(list: T[], cap = MOVE_HISTORY_CAP, keep: ReadonlySet<string> = new Set()): T[] {
+  const excess = list.length - cap;
+  if (excess <= 0) return list;
+  const drop = new Set(list.filter((r) => finalMove(r) && r.state !== 'unreadable' && !keep.has(r.id))
+    .sort((a, b) => a.created - b.created).slice(0, excess).map((r) => r.id));
+  return drop.size === 0 ? list : list.filter((r) => !drop.has(r.id));
+}
 
 /** Imported history is tracking input only. Every transaction with a hash
  * returns to source verification, even if the file claimed it was delivered. */

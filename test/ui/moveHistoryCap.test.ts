@@ -58,4 +58,13 @@ describe('the controller keeps the saved list within the cap', () => {
     expect(ids).toHaveLength(500); expect(ids).toContain('m499'); expect(ids).not.toContain('m498'); expect(ids).not.toContain('m497');
     f.c.stop();
   });
+  test('a finished move being recorded is kept even when every other move is unfinished', () => {
+    const storage = memoryStorage(); storage.setItem(KEY, encodeMoves(rows(500, () => ({ state: 'source' as const, commitment: null }))));
+    const f = moveSetup({ storage });
+    // A failed move with no hash is final at once; it is the only one that could drop.
+    const ids = (f.c as unknown as { record(r: ReturnType<typeof savedMove>): void });
+    ids.record(savedMove({ id: 'fin', state: 'failed', hash: null, commitment: null, created: 70_000 }));
+    expect(f.c.getSnapshot().history.map((x) => x.id)).toContain('fin'); expect(f.c.getSnapshot().record?.id).toBe('fin');
+    f.c.stop();
+  });
 });
