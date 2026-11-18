@@ -2,6 +2,9 @@
 // vite.config.ts in a child process (it reads NETWORK at import) through
 // vite's own config resolution, the same step `vite build` starts with.
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
@@ -40,4 +43,39 @@ describe('RPC override and the network', () => {
     expect(r.status).toBe(0);
     expect(r.out).not.toContain('RPC override');
   }, 60_000);
+});
+
+// Audit REL-10: README startup (override in .env.local) then `npm run check`
+// must agree. postbuild writes _headers; it must use the same overridden
+// network as vite.config.ts used for the meta CSP.
+describe('the header CSP follows the RPC override (REL-10)', () => {
+  const OVERRIDE = 'wss://node.override.example';
+  function buildWith(env: Record<string, string>) {
+    const dir = mkdtempSync(join(tmpdir(), 'polkapool-rel10-'));
+    const dist = join(dir, 'dist');
+    const full = { ...process.env, NETWORK: 'polkadex-testnet', VITE_POLKADEX_RPC_URL: '', DIST_DIR: dist, NODE_ENV: 'production', ...env };
+    const vite = join(root, 'node_modules/vite/bin/vite.js');
+    const b = spawnSync(process.execPath, [vite, 'build', '--mode', 'production', '--outDir', dist, '--emptyOutDir'], { cwd: root, encoding: 'utf8', env: full, timeout: 120_000 });
+    expect(b.status, b.stdout + b.stderr).toBe(0);
+    const p = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(root, 'scripts/release/postbuild.mjs')], { cwd: root, encoding: 'utf8', env: full, timeout: 120_000 });
+    const headers = existsSync(join(dist, '_headers')) ? readFileSync(join(dist, '_headers'), 'utf8') : '';
+    const index = readFileSync(join(dist, 'index.html'), 'utf8');
+    rmSync(dir, { recursive: true, force: true });
+    return { post: p, headers, index };
+  }
+  const metaCsp = (index: string) => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(index)?.[1] ?? '';
+  const headerCsp = (headers: string) => /Content-Security-Policy: (.*)/.exec(headers)?.[1] ?? '';
+
+  test('a testnet build with an override: the header CSP is the meta CSP plus frame-ancestors, and names the override', () => {
+    const { post, headers, index } = buildWith({ VITE_POLKADEX_RPC_URL: OVERRIDE });
+    expect(post.status, post.stdout + post.stderr).toBe(0);
+    expect(metaCsp(index)).toContain(OVERRIDE);
+    expect(headerCsp(headers)).toBe(`${metaCsp(index)}; frame-ancestors 'none'`);
+  }, 240_000);
+
+  test('a build without an override keeps the reviewed endpoints in both', () => {
+    const { headers, index } = buildWith({});
+    expect(metaCsp(index)).not.toContain(OVERRIDE);
+    expect(headerCsp(headers)).toBe(`${metaCsp(index)}; frame-ancestors 'none'`);
+  }, 240_000);
 });
