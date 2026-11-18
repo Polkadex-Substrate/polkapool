@@ -128,7 +128,7 @@ export const COPY = Object.freeze({
   'move.state.approved': 'Token permission confirmed. Review the move again for its latest fee, then approve sending.',
   'move.state.failed': 'This transaction did not complete. Review the details before trying again.',
   'move.state.notSent': 'This transfer never reached the network. Nothing was sent and no fee was charged.',
-  'move.state.unreadable': 'This transfer is recorded on Polkadex, but this app could not read its result or its delivery reference, so it cannot follow it any further. Check the receiving wallet, and this record in the explorer, before you send again.',
+  'move.state.unreadable': 'This transfer is recorded on Polkadex, but this app could not read its result or its delivery reference, so it stopped following it. Check the receiving wallet, and this record in the explorer, before you send again. Check again reads it once more.',
   'move.sourcePosition': 'Position on Polkadex',
   'move.sourcePositionValue': '#{number}',
   'move.state.cancelled': 'This transfer was not sent: another transaction from your Ethereum wallet took its place, such as a cancel or a later transaction after this one was dropped. Nothing moved. The network fee for that other transaction may have been charged.',

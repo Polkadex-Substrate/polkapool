@@ -32,3 +32,25 @@ charged. A pruned or not yet final window still answers pending.
 after broadcast, invalid after broadcast, or refused by the node after
 signing (which now keeps its reference, DECISIONS 202) answered pending for
 ever with no message and no way out except the plain tabs.
+
+## s3a-3
+
+PENDING: A thrown events read is bounded, and an unreadable move can be checked again (review S2 M3, L5)
+/ decision: amends DECISIONS 203. When `source()` finds the sending
+transaction in a final block but reading that block's events throws (a node
+that discarded the block's state), it gets the same bounded wait as an empty
+read: within one sending window of final blocks the error is passed on and
+the next check tries again (the Move screen says the check could not finish);
+after it the answer is `unreadable` at that block. An `unreadable` move is
+still never read by itself, but its Check again button stays: a manual read
+replaces it only with a proven result (sent with its delivery reference, or
+failed), dropping `sourceBlock`; any other answer keeps it. `unreadable` now
+ranks below `delivery` in the stage order, so neither a read nor a two-tab
+merge lets it replace a known delivery reference, and a proven delivery
+replaces a stored `unreadable` in a merge.
+/ why: a move out still at `source` behind a pruned node errored on every
+poll and locked the Move screen, the case DECISIONS 203 claimed to cover.
+Bounding a thrown read also bounds a passing read failure on an old block,
+which would otherwise end the move for good; Check again is the way back
+when the read works later (review S2 L5). `unreadable` is absence of
+knowledge, so it must not outrank a delivery reference (review S2 L1).

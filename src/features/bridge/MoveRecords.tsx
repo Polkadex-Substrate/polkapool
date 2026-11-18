@@ -116,8 +116,8 @@ export function MoveProgress({ svc, c, record, inHistory = false }: { svc: AppSe
     {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
     {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}
     {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={(hash) => c.recoverHash(hash, r.id)} />}
-    {/* A finished move is not checked again (audit UI-13). */}
-    {!foreign && !finalMove(r) && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
+    {/* A finished move is not checked again (audit UI-13); an unreadable one can be (review S2 M3). */}
+    {!foreign && (!finalMove(r) || r.state === 'unreadable') && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} />
       : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
   </div>;
 }

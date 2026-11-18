@@ -134,8 +134,12 @@ export interface MoveSnapshot {
    */
   unchecked: readonly string[];
 }
-/** How far along a move is; a read never saves a lower stage (audit MON-18). */
-const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, delivery: 2, delivered: 3, approved: 3, failed: 3, unreadable: 3 });
+/**
+ * How far along a move is; a read never saves a lower stage (audit MON-18).
+ * `unreadable` is absence of knowledge, not a result: a known delivery
+ * reference ranks above it, in a read and in a two-tab merge (review S2 M3, L1).
+ */
+const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, unreadable: 2, delivery: 3, delivered: 4, approved: 4, failed: 4 });
 const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
 /**
  * A move with no reference yet, or with a typed-in one the sending network
@@ -467,7 +471,15 @@ export class MoveController {
     const stored = this.s.history.find((v) => v.id === next.id)!;
     // A read of a reference that was changed meanwhile says nothing about the new one (audit UI-2).
     // The read itself may follow a replacing reference (audit MON-10): `from` is the one it began with.
-    if (finalMove(stored) || stored.hash !== from) return stored;
+    if (stored.hash !== from) return stored;
+    // Check again on an unreadable move (review S2 M3, decision pending s3a-3) keeps it unless the
+    // read proves where it went: sent with its delivery reference, or failed. Its position goes.
+    if (stored.state === 'unreadable') {
+      if (!['delivery', 'delivered'].includes(next.state) && (next.state !== 'failed' || next.ended)) return stored;
+      const { sourceBlock: _, ...proven } = next;
+      return proven;
+    }
+    if (finalMove(stored)) return stored;
     return next.state === 'failed' || STAGE[next.state] >= STAGE[stored.state] ? next : stored;
   }
   /** One read of a move: the sending network unless its delivery reference is known, then the delivery. */
@@ -885,7 +897,8 @@ export class MoveController {
   async poll(id?: string): Promise<MoveCheckResult> {
     if (this.stopped) return 'unavailable';
     // A finished move is not read again: nothing a read answers can change it (audit UI-13).
-    if (id && this.s.history.some((v) => v.id === id && finalMove(v))) return 'complete';
+    // An unreadable one is read when asked: a later read may prove its result (review S2 M3).
+    if (id && this.s.history.some((v) => v.id === id && finalMove(v) && v.state !== 'unreadable')) return 'complete';
     // Nor is one naming an unpinned token contract (review S1 L2).
     if (id && this.s.history.some((v) => v.id === id && pinMismatch(v, this.d.net))) return 'unavailable';
     if (this.polling) return 'busy';

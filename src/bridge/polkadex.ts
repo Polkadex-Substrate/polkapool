@@ -198,7 +198,12 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         if (i < 0) continue;
         const tx = (await a.rpc.chain.getBlock(block)).block.extrinsics[i];
         if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
-        const events = (await src.events(block)).filter((e) => e.index === i).map((e) => e.record);
+        let all: Awaited<ReturnType<typeof src.events>>;
+        // Review S2 M3 (decision pending s3a-3): a node that discarded the block's state throws here.
+        // Within the bounded wait below the error is retried by the next check; after it, unreadable.
+        try { all = await src.events(block); }
+        catch (e) { if (final > n + net.limits.mortalityBlocks) return { state: 'unreadable', block: n }; throw e; }
+        const events = all.filter((e) => e.index === i).map((e) => e.record);
         const outcome = outcomeFromEvents(events, a.registry).outcome;
         if (outcome.ok === false) return { state: 'failed' };
         const commitment = tokenSent(events);
