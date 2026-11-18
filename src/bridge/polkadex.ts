@@ -160,7 +160,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     async localSwap(hash, firstBlock, expectedCall, sender, from, to) {
       const a = api(), src = apiBlockSource(a);
       const found = await verifyByHash(src, hash, firstBlock, net.limits.mortalityBlocks, a.registry);
-      // Review S2 M2 (decision pending s3a-2): absent from a complete, final sending window, it can never be included.
+      // Review S2 M2 (DECISIONS 208): absent from a complete, final sending window, it can never be included.
       if (!found.found) return { state: found.eraExpired ? 'expired' : 'pending' };
       if (!found.finalized) return { state: 'pending' };
       const txs = (await a.rpc.chain.getBlock(found.blockHash)).block.extrinsics;
@@ -199,7 +199,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
         const tx = (await a.rpc.chain.getBlock(block)).block.extrinsics[i];
         if (String(tx.method.toHex()).toLowerCase() !== expectedCall.toLowerCase() || String(tx.signer) !== sender) throw new Error('move.changed');
         let all: Awaited<ReturnType<typeof src.events>>;
-        // Review S2 M3 (decision pending s3a-3): a node that discarded the block's state throws here.
+        // Review S2 M3 (DECISIONS 209): a node that discarded the block's state throws here.
         // Within the bounded wait below the error is retried by the next check; after it, unreadable.
         try { all = await src.events(block); }
         catch (e) { if (final > n + net.limits.mortalityBlocks) return { state: 'unreadable', block: n }; throw e; }

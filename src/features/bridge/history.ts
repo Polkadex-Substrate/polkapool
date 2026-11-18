@@ -161,7 +161,7 @@ function cleanMove(r: Record<string, any>, own: boolean): MoveRecord {
     state, sell,
     timeoutSeconds: r.approval ? null : r.timeoutSeconds ?? null,
     // How a failed move ended is kept while it is still the saved state, in this app's own store
-    // only: an imported file cannot prove that nothing was sent (review S2 L6, decision pending s3a-6).
+    // only: an imported file cannot prove that nothing was sent (review S2 L6, DECISIONS 212).
     ...(own && r.ended && state === 'failed' ? { ended: r.ended } : {}),
     ...(state === 'unreadable' ? { sourceBlock: r.sourceBlock } : {}),
     // A reference typed in and verified stays changeable (audit UI-2); only true is kept.

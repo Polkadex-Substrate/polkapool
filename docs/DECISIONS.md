@@ -426,6 +426,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     CI now runs `npm run audit`, including development tooling, and fails
     on moderate or higher advisories. This network-dependent scan is separate
     from the deterministic pinning/integrity guard and `npm run check`.
+    The exception policy and the fail-closed audit gate are in decision 219.
     Vitest 4 requires preserved coverage comments: the two documented,
     unreachable pallet parity branches use `v8 ignore if -- @preserve`.
     Only those already-excluded branches are ignored; the 100% core coverage
@@ -2237,3 +2238,248 @@ the same date. Each entry says what differs, why, and what follows from it.
     wallet did not approve it, and offers "It was never sent, start again",
     which clears it without reading or sending anything; the reference form
     stays beside it for a swap the wallet did approve.
+
+207. **A merge keeps the stored move order (review S2 M1).**
+    Decision: when a save merges with what another tab stored (DECISIONS
+    195), each row only the other tab has is placed just before the next row
+    of the stored order that this tab also has; rows this tab has keep its
+    own order. The newest move stays first, and two tabs with a move each in
+    flight settle on one order.
+
+    Why: the store's order is the tracking order (DECISIONS 143, 179) and
+    the first row is the move a reload follows. Appending the other tab's
+    rows let a tab that had not seen a newer move push it down, so the
+    in-flight move was not followed after a reload and the Move form was
+    free while it was in flight; with two tabs the order flipped on every
+    poll. Sorting the store by `created` was not chosen: it would change
+    backup order, and an imported row with a later `created` would take over
+    the tracked slot.
+
+208. **A staged swap its final sending window never held is cleared (review
+    S2 M2).**
+    Decision: `localSwap` answers `expired` when every block of the swap's
+    sending window is readable and final and none holds its reference (the
+    same conclusive test `verifyByHash` gives the swap screen). "Check
+    previous swap" then clears the checkpoint with the stage kept, so the
+    swap form comes back, and says the swap was never included, nothing
+    happened and no fee was charged. A pruned or not yet final window still
+    answers pending.
+
+    Why: DECISIONS 206 cleared only swaps with no reference. A swap dropped
+    after broadcast, invalid after broadcast, or refused by the node after
+    signing (which now keeps its reference, DECISIONS 202) answered pending
+    for ever with no message and no way out except the plain tabs.
+
+209. **A thrown events read is bounded, and an unreadable move can be
+    checked again (review S2 M3, L5).**
+    Decision: amends DECISIONS 203. When `source()` finds the sending
+    transaction in a final block but reading that block's events throws (a
+    node that discarded the block's state), it gets the same bounded wait as
+    an empty read: within one sending window of final blocks the error is
+    passed on and the next check tries again (the Move screen says the check
+    could not finish); after it the answer is `unreadable` at that block. An
+    `unreadable` move is still never read by itself, but its Check again
+    button stays: a manual read replaces it only with a proven result (sent
+    with its delivery reference, or failed), dropping `sourceBlock`; any
+    other answer keeps it. `unreadable` now ranks below `delivery` in the
+    stage order, so neither a read nor a two-tab merge lets it replace a
+    known delivery reference, and a proven delivery replaces a stored
+    `unreadable` in a merge.
+
+    Why: a move out still at `source` behind a pruned node errored on every
+    poll and locked the Move screen, the case DECISIONS 203 claimed to
+    cover. Bounding a thrown read also bounds a passing read failure on an
+    old block, which would otherwise end the move for good; Check again is
+    the way back when the read works later (review S2 L5). `unreadable` is
+    absence of knowledge, so it must not outrank a delivery reference
+    (review S2 L1).
+
+210. **A move in reads its nonce at once, and an unknown reference opens the
+    reference form (review S2 M4).**
+    Decision: amends DECISIONS 205. The Ethereum nonce of a move in is read
+    straight after the wallet returns the reference, without waiting for the
+    first poll (a failed read is retried by the regular check, and a read
+    that finishes during a poll is not lost). If the nonce is still unknown
+    and the Ethereum node does not know the saved reference
+    `REFERENCE_UNSEEN_MS` (15 minutes) after the move was created, the move
+    is marked `replacement: { original, by: null }` with no nonce: it says
+    the network does not know the reference any more, that the wallet may
+    have sped it up, replaced or dropped it, and opens the reference form,
+    which accepts only a transaction with this move's sender, contract, data
+    and value (DECISIONS 204). The move keeps being followed; if the node
+    knows the reference after all, the mark is removed and the nonce is
+    kept.
+
+    Why: MON-10 only worked if the nonce was read while the node still knew
+    the original reference. A transaction sped up, cancelled or dropped
+    before the first poll (tab closed after approving) left the move at
+    `source` for ever and blocked every move. 15 minutes is far beyond
+    normal propagation; a pending transaction the node holds still answers
+    by reference, so only a reference the node has never or no longer seen
+    reaches the form. Without a nonce, the typed reference is matched by
+    call only (review S2 L3).
+
+211. **Absence of knowledge never replaces a known result (review S2 L1,
+    L2).**
+    Decision: a read answering "never sent" (`failed` with `ended: notSent`)
+    does not replace a move in `delivery` whose delivery reference is known;
+    a plain proven failure still does. In the two-tab Activity merge
+    (DECISIONS 195) a finished row (TERMINAL_STATES) is kept over an
+    unfinished copy whatever its `updatedMs`; between two of a kind the
+    later one wins as before.
+
+    Why: both answers can only come from an inconsistent node or a stale
+    tab, and a finished Activity row never moves on, so a later unfinished
+    copy is stale by definition.
+
+212. **An imported file cannot say that nothing was sent (review S2 L6).**
+    Decision: `ended` (`notSent`, `cancelled`) is kept only from this app's
+    own store. An imported row keeps `failed` but not how it ended.
+
+    Why: "nothing was sent and no fee was charged" is shown only on the
+    app's own proof (DECISIONS 202, MON-9); a crafted or edited backup must
+    not show it.
+
+213. **one Cloudflare deploy token per network, given to wrangler only.**
+    Decision: the deploy reads `CLOUDFLARE_API_TOKEN_TESTNET` or
+    `CLOUDFLARE_API_TOKEN_MAINNET` (one token per network, each limited to
+    its own Worker as far as Cloudflare allows), keeps it in an unexported
+    variable, unsets every Cloudflare token variable before any child
+    process starts, and passes it as `CLOUDFLARE_API_TOKEN` on the `wrangler
+    deploy` line only. It refuses the old shared `CLOUDFLARE_API_TOKEN`, the
+    other network's token alone, one token for both networks, and a deploy
+    token equal to a status token. The docs drop the direnv and `export`
+    recipes.
+
+    Why: audit REL-4 (CEO decision 2026-11-17). The build, the tests and the
+    guards load hundreds of packages; none of them may read a token that can
+    replace the app. A token per network means a leaked testnet token cannot
+    touch mainnet. Proven by test/guards/deployTokens.test.ts (stub commands
+    record their environment; only wrangler sees a token). Open point for
+    the CEO: whether the token page can scope Workers Scripts Edit to a
+    single Worker; if it cannot, the tokens are account wide and a separate
+    account for mainnet is the stronger option (docs/RELEASE.md section 1).
+
+214. **the status file lives in KV, served by the Worker, published on its
+    own.**
+    Decision: `/status.json` is answered by `worker/index.ts` from the
+    STATUS KV namespace of each environment (`wrangler.jsonc`
+    `env.*.kv_namespaces`, `assets.run_worker_first: ["/status.json"]`),
+    with no-store, CORS `*`, JSON; 404 when nothing is stored and 503 when
+    KV fails, so the app fails closed. `scripts/release/status-publish.sh`
+    is the only writer: app rules (configured keys, network, 24 h left),
+    sequence strictly above the KV value (read, never skipped;
+    `status-verify.mjs --strict-previous`) and above the file the site
+    serves, a PUBLISH prompt, `wrangler kv key put`, read-back. It uses a
+    separate KV-only publisher token per network
+    (`CLOUDFLARE_STATUS_TOKEN_*`). The deploy no longer uploads a status
+    file and refuses one in dist and the old `STATUS_FILE`. verify-live
+    compares the served file with the one this Mac last published
+    (`.deploy/history/<env>-status.json`).
+
+    Why: audit REL-7 (CEO decision 2026-11-17). A halt no longer needs a
+    clean tree, two builds, the tests and the guards; a code rollback cannot
+    bring back an older open file; flipping the switch never ships code.
+    This changes the part of DECISIONS 128 that says the Worker runs only on
+    a miss: it now also runs first for `/status.json`.
+
+    Limits written down: KV permissions are account wide, so a stolen status
+    token can delete the file (fail closed) or put back an older signed file
+    that has not expired (the script refuses that; the API does not). A
+    Worker version from before the KV change serves its uploaded
+    status.json, so a `wrangler rollback` must never go back past the first
+    KV deploy (docs/RELEASE.md section 8). KV reads are edge cached for up
+    to about 60 s, so a halt reaches every location within about a minute.
+    The KV namespace ids are placeholders (`FILL_*_STATUS_KV_ID`) until the
+    CEO creates the namespaces; deploy and publish refuse until then.
+
+215. **Status key files are a scrypt and AES-256-GCM envelope, not PKCS#8
+    with PBKDF2.**
+    Decision: new status key files are an armored, versioned (v2) JSON
+    envelope: scrypt N 2^17, r 8, p 1, a 16 byte salt, AES-256-GCM with a 12
+    byte iv around the PKCS#8 DER, the cost parameters bound as additional
+    data. A file with a lower N is refused at open; a higher N than 2^20 is
+    refused (memory exhaustion). The passphrase floor is 16 characters (was
+    12). Older files (PKCS#8, PBKDF2 2048 rounds) still open with a warning;
+    status-sign.mjs offers a stronger copy and status-rewrap.mjs makes one
+    at any time without changing the public key.
+
+    Why: audit REL-5. The old file fell to offline guessing at GPU speed and
+    two cracked files control the mainnet switch. Plain node:crypto, no new
+    dependency. Never weakened: there is no switch back to the old format
+    for new keys.
+
+216. **The mainnet deploy requires a signed tag made by tag-release.sh
+    before the deploy; the version id is recorded after.**
+    Decision: tag-release.sh now runs before the deploy and needs no
+    Cloudflare version id (optional second argument); tag-release.sh
+    --record TAG ID writes .deploy/history/release-TAG.txt after the deploy
+    and never overwrites a different id. scripts/release/check-tag.sh
+    mainnet requires on HEAD a vX.Y.Z-mainnet tag that is annotated (not
+    lightweight), made by tag-release.sh (message names this commit and
+    network), signed and verifying under git tag -v, and HEAD contained in a
+    remote-tracking branch. Testnet needs no tag. It is stricter than
+    "signed or at least annotated": an unsigned annotated tag is refused for
+    mainnet (tag-release.sh still creates one and exits 2 for testnet use).
+    It does not fetch; the message says to run git fetch first.
+
+    Why: audit REL-8. A lightweight local tag proved nothing, mainnet ended
+    with two tags for one release, and the deployed commit need not have
+    been pushed. Section 6a and 11 of RELEASE.md now describe one procedure.
+    The deploy (deploy-cloudflare.sh step 2) runs check-tag.sh before
+    anything else is built or tested.
+
+217. **The release build compares node_modules with the lockfile instead of
+    running npm ci itself.**
+    Decision: build.sh and repro-check.sh (so the deploy's step 3) run
+    scripts/release/lib/node-modules-check.mjs before any build: every
+    non-optional locked package installed at the locked version, tarball
+    address and integrity (node_modules/.package-lock.json), each installed
+    package.json at the locked version, nothing installed that the lockfile
+    does not list. The release procedure says to start from a fresh npm ci
+    --ignore-scripts (RELEASE.md 5a).
+
+    Why: audit REL-9. repro-check compares two builds from one folder, so it
+    agrees with itself on a patched tree. Limit, stated in the script and
+    the docs: an edit inside a package that keeps its version is not visible
+    without reinstalling; the deploy script running npm ci itself would
+    close that and is left to the deploy owner.
+
+218. **lockfile-audit pins the tarball address to the entry's own name and
+    version.**
+    Decision: every locked entry must resolve to exactly
+    https://registry.npmjs.org/NAME/-/BASENAME-VERSION.tgz for the name from
+    its path (or its name field for an alias) and its own version; link
+    entries fail.
+
+    Why: audit REL-6. A package resolving to another package's tarball
+    passed the host and sha512 checks and npm ci would install it under the
+    wrong name.
+
+219. **The dependency audit fails closed (audit gate review F1 to F6).**
+    Decision: audit-check.mjs requires AUDIT_TODAY to be a real date,
+    requires auditReportVersion 2, treats every severity outside info, low
+    and moderate as serious, refuses a report whose totals or package
+    ratings say high with no advisory behind them, runs npm audit with
+    --include=dev --offline=false and without NODE_ENV and fails when the
+    full run counts no dev dependencies, names every test seam that is set,
+    and prints the registry error message. Only the exception expiry forces
+    a review (a patched release does not fail anything by itself). The
+    picomatch exception reason names all seven dev packages. The exception
+    policy itself (dated, reasoned, dev only, at most 30 days, production
+    never excepted, CTO decides per entry) has had no DECISIONS entry; this
+    is it, and the blanket rule in decision 74 points here.
+
+    Why: audit gate review F1 to F6, due before the picomatch exception
+    expires on 2026-12-15.
+
+220. **postbuild applies the same RPC override as the Vite config.**
+    Decision: scripts/release/postbuild.mjs reads VITE_POLKADEX_RPC_URL the
+    way vite.config.ts does (environment, then .env files in production
+    mode) and builds the _headers CSP from the same overridden network, so
+    the header CSP equals the meta CSP plus frame-ancestors. A mainnet build
+    with the override still fails.
+
+    Why: audit REL-10. Following the README (override in .env.local) then
+    npm run check failed in release-files with a message about CSP. Release
+    builds still refuse the override entirely (REL-3).
