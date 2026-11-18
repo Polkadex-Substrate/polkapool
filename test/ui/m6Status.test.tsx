@@ -107,12 +107,11 @@ test('every definition list on the page is valid markup: only dt, dd or div wrap
   expect(document.querySelectorAll('dl').length).toBeGreaterThan(0);
   expect(definitionListBreaches(document)).toEqual([]);
 });
-test('the connection state is still announced politely, by a status region inside its value', async () => {
+test('the connection row says the state in words and is not a live region (the top bar badge announces it, UI-21)', async () => {
   await page();
-  const region = within(document.querySelector('.status-row') as HTMLElement).getByRole('status');
-  expect(region.tagName).toBe('SPAN');
-  expect(region.closest('dd')).not.toBeNull();
-  expect(region.textContent).toContain(t('status.conn.connected', { endpoint: 'wss://x' }));
+  const first = document.querySelector('.status-row') as HTMLElement;
+  expect(within(first).queryByRole('status')).toBeNull();
+  expect(first.querySelector('dd')!.textContent).toContain(t('status.conn.connected', { endpoint: 'wss://x' }));
 });
 test('the definition-list checker names each kind of breach', () => {
   document.body.innerHTML = '<dl><p>x</p><dd role="status">a</dd><div><span>y</span><dt role="x">b</dt></div><script></script></dl>';

@@ -3,7 +3,7 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import { STATUS_GATE_ID, currentStatusState, statusGate } from '../../chain/statusGate.ts';
 import { useAppServices } from '../../ui/AppServices.tsx';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
 import { fileView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
@@ -31,8 +31,27 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
     pool.setActive(true);
     return () => pool.setActive(false);
   }, [pool]);
+  // The rows that depend on time (New swaps, both Moves rows, Status file) are read again once a minute and
+  // when the tab is shown again. A row that flips is not announced and nothing takes focus (UI-21).
+  const [, setTick] = useState(0);
+  const factories = svc?.factories;
+  useEffect(() => {
+    const again = (): void => setTick((n) => n + 1);
+    let handle: unknown = null;
+    const schedule = (): void => {
+      handle = factories?.setTimeout ? factories.setTimeout(() => { again(); schedule(); }, 60_000) : globalThis.setTimeout(() => { again(); schedule(); }, 60_000);
+    };
+    schedule();
+    const onVisible = (): void => { if (document.visibilityState !== 'hidden') again(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      if (factories?.clearTimeout) factories.clearTimeout(handle); else globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [factories]);
+  const nowS = Math.floor((factories?.now ?? (() => new Date().getTime()))() / 1000);
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
-  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, Math.floor(Date.now() / 1000), net);
+  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, nowS, net);
   const conn = svc?.conn ?? 'connecting';
   const connKey = conn === 'connected' ? 'status.conn.connected' : conn === 'wrong-network' ? 'conn.wrongNetwork' : conn === 'connecting' ? 'conn.connecting' : 'conn.offline';
   // Words carry every state; the dot only repeats them (never colour alone).
@@ -49,7 +68,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
       <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.connection')}</dt>
-          <dd><span role="status"><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
+          <dd><span><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
         </div>
         <div className="status-row">
           <dt>{t('status.row.runtimeCheck')}</dt>

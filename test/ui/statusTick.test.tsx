@@ -26,7 +26,7 @@ async function open() {
   return { view, expire: () => { nowMs = 200_000; state = { kind: 'unverified', reason: 'expired' }; } };
 }
 const swaps = () => document.querySelector('[data-status-gate]')!.textContent;
-const file = () => document.querySelector('[data-row="file"]')!.textContent;
+const file = () => document.querySelector('[data-row="file"] dd')!.textContent;
 
 test('a status file that expires while the page is open flips the rows within a minute, with no other change', async () => {
   const h = await open();
