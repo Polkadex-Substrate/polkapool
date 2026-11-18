@@ -12,11 +12,12 @@ import { EvmBridge, type EvmTransaction } from '../../src/bridge/evm.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { MoveHistory } from '../../src/features/bridge/MoveRecords.tsx';
-import { REFERENCE_UNSEEN_MS } from '../../src/features/bridge/controller.ts';
+import { MoveController, REFERENCE_UNSEEN_MS } from '../../src/features/bridge/controller.ts';
+import { movesKey } from '../../src/features/bridge/shared.ts';
 import { encodeMoves, parseMovesKeeping } from '../../src/features/bridge/history.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { t } from '../../src/copy/en.ts';
-import { flush } from '../helpers/fakeSession.ts';
+import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 import { CONTRACT, COMMITMENT, ETH, hash, moveSetup, TX } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 
@@ -33,6 +34,7 @@ function rpcWith(o: { usedAt?: number; final?: number; tx?: Record<string, unkno
     if (method === o.fail) throw new Error('move.rpc');
     if (method === 'eth_chainId') return q(BigInt(SEPOLIA.chainId));
     if (method === 'eth_blockNumber') return q(150n);
+    if (method === 'eth_getTransactionReceipt') return null;
     if (method === 'eth_getTransactionByHash') return o.pending === undefined ? { hash: TX, from: ETH, nonce: q(7n), blockNumber: null } : o.pending;
     if (method === 'eth_getBlockByNumber') {
       if (params[0] === 'finalized') return { number: q(BigInt(final)) };
@@ -165,6 +167,26 @@ describe('the Move screen', () => {
       expect(f.c.getSnapshot().record!.replacement).toBeUndefined();
       expect(f.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX, evmNonce: { nonce: 7, since: 150 } });
     } finally { f.c.stop(); }
+  });
+  // Review S2 L8: the controller and the real EvmBridge.replacement joined over a fake RPC.
+  test.each([
+    ['sped up', { usedAt: 163 }, { state: 'source', hash: NEW, replacement: { original: TX, by: NEW } }],
+    ['cancelled', { usedAt: 151, tx: { hash: CANCEL, from: ETH, nonce: q(7n), to: ETH, input: '0x', value: '0x0' } }, { state: 'failed', ended: 'cancelled', hash: TX, replacement: { original: TX, by: CANCEL } }],
+    ['not found', { usedAt: 170, tx: null }, { state: 'source', hash: TX, replacement: { original: TX, by: null } }],
+    ['still waiting', {}, { state: 'source', hash: TX }],
+  ] as const)('a saved move in, %s, read through the real Ethereum bridge', async (_name, o, expected) => {
+    const storage = memoryStorage();
+    storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
+      evmTx: call, callHex: call.data, commitment: null, state: 'source', hash: TX })]));
+    const s = moveSetup({ storage }); s.c.stop();
+    const { evm } = rpcWith(o as Parameters<typeof rpcWith>[0]);
+    const c = new MoveController({ ...s.deps, evm });
+    try {
+      c.start(); await flush();
+      expect(await c.poll()).toBe(expected.state === 'failed' ? 'complete' : 'pending');
+      expect(c.getSnapshot().record).toMatchObject({ evmNonce: { nonce: 7, since: 150 }, ...expected });
+      if (!('replacement' in expected)) expect(c.getSnapshot().record!.replacement).toBeUndefined();
+    } finally { c.stop(); }
   });
   test('a sped-up move says it follows the new reference; a cancelled one says nothing moved', () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
