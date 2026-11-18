@@ -183,17 +183,13 @@ test('when the Ethereum token address is the gateway itself (as for a PDEX move)
 });
 
 // Integration characterization after the shared focus-trap regressions passed.
-test('outgoing review wraps to collapsed Details until the pasted recipient is confirmed', async () => {
+test('outgoing review wraps from the heading to Back, the last enabled control, while the pasted recipient is unconfirmed', async () => {
   const { user, dialog } = await openReview(TESTNET, 'out', TOKEN, `0x${'34'.repeat(20)}`);
   const confirm = within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
-  const summary = within(dialog).getByText(t('move.details'));
+  const back = within(dialog).getByRole('button', { name: t('swap.cancel') });
   within(dialog).getByRole('heading').focus(); await user.tab({ shift: true });
-  expect(document.activeElement).toBe(summary);
-  // happy-dom does not implement the summary's native Enter toggle.
-  const details = summary.closest('details')!; details.open = true;
-  within(dialog).getByRole('heading').focus(); await user.tab({ shift: true });
-  expect(details.contains(document.activeElement)).toBe(true); expect(document.activeElement).not.toBe(summary);
-  details.open = false; within(dialog).getByRole('heading').focus(); await user.tab({ shift: true });
-  expect(document.activeElement).toBe(summary);
+  expect(document.activeElement).toBe(back);
+  // Forward from Back wraps to the first tab stop: the icon Close control (the heading is not a tab stop).
+  await user.tab(); expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: t('wallet.close') }));
 });

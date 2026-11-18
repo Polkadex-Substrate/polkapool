@@ -102,10 +102,10 @@ test('the tracker title is an h3 when its card sits under another card', async (
   const { TxProgress } = await import('../../src/ui/TxProgress.tsx');
   const { render } = await import('@testing-library/react');
   const { TESTNET } = await import('../../src/config/networks.ts');
-  const props = { net: TESTNET, title: 'Tracker', state: { name: 'broadcast' }, retracted: false, supportCode: '0xabcd1234', txHash: null, vars: {}, result: null, againLabel: 'Again', onAgain: () => {} } as never;
-  const a = render(<TxProgress {...(props as object)} titleLevel={3} />);
+  const props = { net: TESTNET, title: 'Tracker', state: { name: 'broadcast' }, retracted: false, supportCode: '0xabcd1234', txHash: null, vars: {}, result: null, againLabel: 'Again', onAgain: () => {} } as unknown as Parameters<typeof TxProgress>[0];
+  const a = render(<TxProgress {...props} titleLevel={3} />);
   expect(a.container.querySelector('h3.tracker-title')).not.toBeNull(); expect(a.container.querySelector('h2')).toBeNull();
   a.unmount();
-  const b = render(<TxProgress {...(props as object)} />);
+  const b = render(<TxProgress {...props} />);
   expect(b.container.querySelector('h2.tracker-title')).not.toBeNull();
 });

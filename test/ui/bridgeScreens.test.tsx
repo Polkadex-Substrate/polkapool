@@ -420,7 +420,8 @@ test('UI-22 Move: Enter in the amount field does what Review move does, in one f
   expect(actions.querySelectorAll('button.btn-ghost')).toHaveLength(1); expect(actions.querySelector('button.btn-cta')).not.toBeNull();
   expect([...dialog.querySelectorAll('button:not([type])')]).toEqual([]);
   for (const how of ['Escape', 'Close', 'Back'] as const) {
-    if (how === 'Escape') await user.keyboard('{Escape}'); else if (how === 'Close') await user.click(close); else await user.click(within(actions as HTMLElement).getByRole('button', { name: t('swap.cancel') }));
+    const open = screen.getByRole('dialog');
+    if (how === 'Escape') await user.keyboard('{Escape}'); else if (how === 'Close') await user.click(within(open).getByRole('button', { name: t('wallet.close') })); else await user.click(within(open).getByRole('button', { name: t('swap.cancel') }));
     expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(amount);
     expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
     if (how !== 'Back') { amount.focus(); await user.keyboard('{Enter}'); await screen.findByRole('dialog', { name: t('move.reviewTitle') }); }

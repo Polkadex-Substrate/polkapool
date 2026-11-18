@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -75,10 +75,20 @@ class ChunkBoundary extends Component<{ children: ReactNode; onRetry?: () => voi
 }
 
 /** The Move and route screen, fetched when first opened (FR-W2). */
+/**
+ * The Move screen is created once per page load, so switching between the two modes shows it at once with no
+ * loading card (UI-24). It is replaced only when Try again is pressed after a failed fetch.
+ */
+const makeMoveScreen = () => lazy(async () => ({ default: (await loaders.screen()).BridgeSwap }));
+let MoveScreenView = makeMoveScreen();
+/** Starts a fresh fetch of the Move screen: Try again uses it; a test uses it to start from a page that never loaded it. */
+export function replaceMoveScreen(): void { MoveScreenView = makeMoveScreen(); }
+
+/** The Move and route screen, fetched when first opened (FR-W2). */
 function MoveScreen(props: { svc: AppServicesValue | null; route: RouteKind | null; localSwap: ReactNode; onLocal: () => void }) {
-  const [attempt, setAttempt] = useState(0);
-  const Screen = useMemo(() => lazy(async () => ({ default: (await loaders.screen()).BridgeSwap })), [attempt]);
-  return <ChunkBoundary onRetry={() => setAttempt((n) => n + 1)}>
+  const [, setAttempt] = useState(0);
+  const Screen = MoveScreenView;
+  return <ChunkBoundary onRetry={() => { replaceMoveScreen(); setAttempt((n) => n + 1); }}>
     <Suspense fallback={<section className="card"><h1>{t('move.title')}</h1><p role="status">{t('move.loading')}</p></section>}>
       <Screen {...props} />
     </Suspense>
