@@ -675,6 +675,22 @@ describe('M2 review fixes', () => {
     tx = st.ctl.getSnapshot().tx!;
     expect(tx.state.name).toBe('finalized');
   });
+  test('the best head passes the sending window: never "nothing happened" from that alone, settled by hash on final blocks (audit MON-14)', async () => {
+    const { st, h } = await sentAndIncluded();
+    s = st;
+    let asked = 0;
+    st.f.session.verify = async () => {
+      asked += 1;
+      return { found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 74, finalized: true, outcome: { ok: true },
+        swap: { amountIn: 100n * P, amountOut: 17_100_390n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, liquidity: null, feePaid: 19_000_000_000n };
+    };
+    h.emit({ type: 'eraExpired' });
+    expect(st.ctl.getSnapshot().tx!.state).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    expect(st.activity.getSnapshot()[0]?.legs[0]).toMatchObject({ state: 'unconfirmed', note: 'sendUnknown' });
+    await flush();
+    expect(asked).toBe(1);
+    expect(st.ctl.getSnapshot().tx!.state.name).toBe('finalized');
+  });
   test('included with no events and nothing found by hash yet: stays "checking", the record says so', async () => {
     const { st, h } = await sentAndIncluded();
     s = st;

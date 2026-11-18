@@ -94,7 +94,7 @@ describe('submit end to end through the reducer', () => {
     (headCb as unknown as (n: number) => void)(150);
     expect(replay(events).name).toBe('broadcast');
     (headCb as unknown as (n: number) => void)(165);
-    expect(replay(events).name).toBe('dropped');
+    expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' }); // settled by hash on final blocks (audit MON-14)
     expect(headCb).toBeNull();
   });
   test('era expiry still fires after the transaction was included and then retracted', async () => {
@@ -112,7 +112,7 @@ describe('submit end to end through the reducer', () => {
     expect(replay(events).name).toBe('broadcast');
     (headCb as unknown as (n: number) => void)(165);
     expect(events.map((e) => e.type)).toContain('eraExpired');
-    expect(replay(events).name).toBe('dropped');
+    expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' }); // settled by hash on final blocks (audit MON-14)
     expect(headCb).toBeNull();
   });
   test('an included, never retracted transaction is not dropped by era expiry', async () => {
