@@ -4,7 +4,7 @@
 // (LLD 9.5 "storage full / private mode"), and the screen says so.
 
 import {
-  activityKey, exportActivity, mergeImport, parseActivity, readStored, remove, trim, unreadableActivity, upsert, writeStored,
+  activityKey, exportActivity, isFinished, mergeImport, parseActivity, readStored, remove, trim, unreadableActivity, upsert, writeStored,
   type ActivityNetwork, type ActivityRecord, type StorageLike,
 } from '../../core/activity/activity.ts';
 import { keepUnreadable, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
@@ -70,7 +70,7 @@ export class ActivityStore {
 
   /**
    * The stored rows, without the ones this tab removed, each replaced by this
-   * tab's copy unless the stored one is newer; plus this tab's new rows. A row
+   * tab's copy unless the stored one is newer or the only finished one; plus this tab's new rows. A row
    * this tab did not change and the store no longer holds was removed elsewhere.
    */
   private merge(stored: readonly ActivityRecord[]): ActivityRecord[] {
@@ -78,7 +78,8 @@ export class ActivityStore {
     for (const s of stored) {
       if (this.removed.has(s.id)) continue;
       const m = mine.get(s.id);
-      out.push(m && m.updatedMs >= s.updatedMs ? m : s);
+      // A finished row never moves on (TERMINAL_STATES): an unfinished copy of it is stale whatever its time (review S2 L2).
+      out.push(m && (isFinished(m) === isFinished(s) ? m.updatedMs >= s.updatedMs : isFinished(m)) ? m : s);
       mine.delete(s.id);
     }
     for (const m of mine.values()) if (this.dirty.has(m.id)) out.push(m);
