@@ -119,6 +119,16 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(tok.out).not.toMatch(/fake-token-value-123/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
   });
+  test('REL-22: running the deploy refusals above leaves the real checkout\'s .deploy folder exactly as it was', () => {
+    const snap = (dir: string): string[] => {
+      if (!existsSync(dir)) return ['<absent>'];
+      return readdirSync(dir, { recursive: true, withFileTypes: false }).map((f) => `${f}:${statSync(join(dir, String(f))).mtimeMs}`).sort();
+    };
+    const before = snap(join(REPO, '.deploy'));
+    bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(snap(join(REPO, '.deploy'))).toEqual(before);
+  });
   test('review S3 L8: the scripts read the same STATUS namespace id from wrangler.jsonc as wrangler (JSONC) does, for both environments', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
     // No block comments (the awk in the scripts skips // lines only); then // lines are all JSONC adds here.
