@@ -93,3 +93,12 @@ wrangler_read_token() {
   eval "$1=\$_rt"
   return 0
 }
+
+# wrangler_kv_id ENV: the STATUS KV namespace id of env.ENV in wrangler.jsonc.
+# Lines that are only a // comment are skipped, as wrangler's JSONC parser
+# skips them, so a commented-out binding above the real one is not read
+# (review S3 L8; test/guards/releaseScripts.test.ts compares the result with
+# a JSONC parse of the committed file).
+wrangler_kv_id() {
+  awk -v e="\"$1\": {" '/^[[:space:]]*\/\// { next } index($0, e) { on = 1 } on && /"kv_namespaces"/ { s = $0; sub(/.*"id": "/, "", s); sub(/".*/, "", s); print s; exit }' wrangler.jsonc
+}

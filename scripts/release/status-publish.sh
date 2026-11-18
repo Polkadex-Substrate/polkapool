@@ -56,7 +56,7 @@ wrangler_refuse status-publish || check=$?
 [ "$check" -eq 0 ] || die "remove what is named above and run again; nothing has run yet"
 [ -n "$FILE" ] || die "give the signed status file: bash scripts/release/status-publish.sh $ENV_NAME <signed-status.json>"
 [ -f "$FILE" ] || die "$FILE does not exist"
-KV_ID="$(awk -v e="\"$ENV_NAME\": {" 'index($0, e) { on = 1 } on && /"kv_namespaces"/ { s = $0; sub(/.*"id": "/, "", s); sub(/".*/, "", s); print s; exit }' wrangler.jsonc)"
+KV_ID="$(wrangler_kv_id "$ENV_NAME")"
 printf '%s' "$KV_ID" | grep -Eq '^[0-9a-f]{32}$' || die "wrangler.jsonc env.$ENV_NAME has no STATUS KV namespace id (32 hex characters; found '${KV_ID:-nothing}'). Create the namespace and write its id there first (docs/RELEASE.md section 1b)."
 echo "token: asked for before the first KV read (never from the environment; only wrangler gets it); account: $CLOUDFLARE_ACCOUNT_ID; target: $HOST ($NETWORK); STATUS KV namespace: $KV_ID"
 WORK=.deploy/publish
@@ -89,6 +89,21 @@ step "2/5 the file, with the app's rules"
 check=0
 node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
+# The rules above are this checkout's (status keys, message keys, minCommit).
+# The live build may be another commit with other rules (review S3 L6): say so.
+LIVE_VERSION="$WORK/$ENV_NAME-live-version.json"
+rm -f "$LIVE_VERSION"
+HERE="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+if curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$LIVE_VERSION" "https://$HOST/version.json" 2>/dev/null; then
+  LIVE_COMMIT="$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' "$LIVE_VERSION" | head -1)"
+  if [ -n "$LIVE_COMMIT" ] && [ "$LIVE_COMMIT" = "$HERE" ]; then
+    echo "OK   status-publish: the site runs this checkout's commit $HERE"
+  else
+    echo "WARN status-publish: the site runs commit ${LIVE_COMMIT:-unknown}, this checkout is $HERE. The file was checked with this checkout's rules (message keys, minCommit); a message key or minCommit the live build does not know would turn new operations off for everyone. To check with the live rules, run this from a checkout of ${LIVE_COMMIT:-the live commit}."
+  fi
+else
+  echo "WARN status-publish: could not read https://$HOST/version.json, so the file was checked with this checkout's rules ($HERE), which may not be the live build's."
+fi
 
 wrangler_read_token PUBLISH_TOKEN "$ENV_NAME status publisher token" "polkapool-status-$ENV_NAME" status-publish "nothing was published" || exit 1
 
@@ -98,8 +113,8 @@ kv_get "$CURRENT" "$WORK/kv-get.log" || check=$?
 if [ "$check" -ne 0 ]; then
   if grep -Eq " - 404: " "$WORK/kv-get.log"; then
     rm -f "$CURRENT"
-    [ "${FIRST_PUBLISH:-}" = "1" ] || die "the STATUS KV namespace holds no status file. If this is the first publish to it, run again with FIRST_PUBLISH=1 (docs/RELEASE.md section 1b); otherwise stop and find out why it is empty."
-    echo "KV: empty (FIRST_PUBLISH=1)"
+    [ "${FIRST_PUBLISH:-}" = "1" ] || die "the STATUS KV namespace holds no status file. A wrong namespace id or account id also answers 404: check that namespace $KV_ID is in account $CLOUDFLARE_ACCOUNT_ID in the dashboard first (review S3 L3). If it is and this is the first publish to it, run again with FIRST_PUBLISH=1 (docs/RELEASE.md section 1b); otherwise stop and find out why it is empty."
+    echo "KV: empty (FIRST_PUBLISH=1; namespace $KV_ID in account $CLOUDFLARE_ACCOUNT_ID. If that pair is wrong, the write fails and nothing is published)"
   else
     tail -5 "$WORK/kv-get.log"
     die "could not read the current status from KV (wrangler's message above). The floor is never skipped; fix the token or the network and run again."

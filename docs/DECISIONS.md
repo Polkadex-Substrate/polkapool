@@ -2255,6 +2255,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     backup order, and an imported row with a later `created` would take over
     the tracked slot.
 
+    Limit (review S3 L5, the accepted S2 L4 limit): with one in-flight move
+    per tab, only the first row is followed and locks Move after a reload;
+    the other gets one read when the page loads. The order is stable, so
+    which one is followed does not flip.
+
 208. **A staged swap its final sending window never held is cleared (review
     S2 M2).**
     Decision: `localSwap` answers `expired` when every block of the swap's

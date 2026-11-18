@@ -56,7 +56,7 @@ step "1/8 environment"
 unset DEPLOY_TOKEN
 [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set (Cloudflare dashboard, Workers and Pages, right-hand column)."
 [ -z "${STATUS_FILE:-}" ] && [ -z "${NO_STATUS:-}" ] || die "STATUS_FILE is set, but the deploy no longer publishes the status file: the Worker reads it from KV. Publish it with bash scripts/release/status-publish.sh $ENV_NAME <file> (docs/RELEASE.md section 7), and deploy without STATUS_FILE or NO_STATUS."
-KV_ID="$(awk -v e="\"$ENV_NAME\": {" 'index($0, e) { on = 1 } on && /"kv_namespaces"/ { s = $0; sub(/.*"id": "/, "", s); sub(/".*/, "", s); print s; exit }' wrangler.jsonc)"
+KV_ID="$(wrangler_kv_id "$ENV_NAME")"
 printf '%s' "$KV_ID" | grep -Eq '^[0-9a-f]{32}$' || die "wrangler.jsonc env.$ENV_NAME has no STATUS KV namespace id (32 hex characters; found '${KV_ID:-nothing}'). Create the namespace and write its id there first (docs/RELEASE.md section 1b)."
 # Files and variables wrangler would read that the release does not control
 # (review S3 H1). Checked again immediately before wrangler starts (step 8),
