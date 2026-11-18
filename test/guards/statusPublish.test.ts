@@ -46,15 +46,17 @@ beforeAll(() => {
   make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('short8', 8, 2);
 }, 120_000);
 
+// The error lines are what wrangler 4.153 prints for a failed KV read
+// (fetchKVGetValueBase: "Failed to fetch <url> - <status>: <statusText>").
 const FAKE_NPX = `#!/usr/bin/env bash
 { printf 'npx|%s|' "$*"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
 [ "$1 $2" = "--no-install wrangler" ] || exit 99
 shift 2
 case "$1 $2 $3" in
   "kv key get")
-    if [ -f "$FAKE/kv-get-fails" ]; then echo "X [ERROR] A request to the Cloudflare API failed. Authentication error [code: 10000]" >&2; exit 1; fi
+    if [ -f "$FAKE/kv-get-fails" ]; then echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 403: Forbidden" >&2; exit 1; fi
     if [ -f "$FAKE/kv" ]; then cat "$FAKE/kv"; exit 0; fi
-    echo "X [ERROR] A request to the Cloudflare API (/accounts/acc/storage/kv/namespaces/x/values/status.json) failed. get: 'key not found' [code: 10009]" >&2; exit 1 ;;
+    echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 404: Not Found" >&2; exit 1 ;;
   "kv key put")
     P=""; while [ $# -gt 0 ]; do [ "$1" = "--path" ] && P="$2"; shift; done
     [ -f "$FAKE/kv-put-fails" ] && { echo "X [ERROR] put failed" >&2; exit 1; }
@@ -182,7 +184,7 @@ describe('status-publish.sh: the KV floor must be read, never guessed', () => {
     const r = publish(files.s7!, { kv: files.s6!, fake: ['kv-get-fails'] });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL status-publish: could not read the current status from KV/);
-    expect(r.out).toMatch(/Authentication error \[code: 10000\]/);
+    expect(r.out).toMatch(/- 403: Forbidden/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
   test('an empty namespace needs FIRST_PUBLISH=1; with it the first file is written', () => {
