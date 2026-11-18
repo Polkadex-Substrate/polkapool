@@ -9,7 +9,9 @@ import { depthView } from '../../core/pool/depth.ts';
 import { shareAfterBps, type PoolSide } from '../../core/pool/plan.ts';
 import { amountText, issueText, limitVars, percentText, symbolOf } from '../swap/format.ts';
 import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMenu.tsx';
-import { ChevronIcon, CloseIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import { ChevronIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
+import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
+import { TokenPanel } from '../../ui/TokenPanel.tsx';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
@@ -74,6 +76,8 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
   const gear = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  // Settings never come back by themselves: a review or a tracker closes them (UI-25).
+  useEffect(() => { if (s.review || s.tx) setSettingsOpen(false); }, [s.review, s.tx]);
   useFocusTrackerAfterReview(!!s.review, !!s.tx);
   return (
     <section className="card swap-card pool-card" aria-labelledby="pool-title">
@@ -86,12 +90,12 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
           <div className="settings-anchor">
             <button
               type="button" ref={gear} className="btn btn-ghost btn-sm settings-button" aria-label={t('swap.settings')}
-              aria-expanded={settingsOpen} aria-controls={settingsId} onClick={() => setSettingsOpen(!settingsOpen)}
+              aria-expanded={settingsOpen} aria-controls={settingsOpen ? settingsId : undefined} onClick={() => setSettingsOpen(!settingsOpen)}
             >
               <GearIcon />
               <span>{t('swap.settingsLabel')}</span>
             </button>
-            {settingsOpen && <ProtectionPopover id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />}
+            {settingsOpen && <PoolSettings id={settingsId} svc={svc} s={s} c={controller} trigger={gear} onClose={closeSettings} />}
           </div>
         )}
       </div>
@@ -106,7 +110,7 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
           </>
         : <>
             <Position svc={svc} s={s} />
-            <PoolForms svc={svc} s={s} c={controller} w={w} />
+            <PoolForms svc={svc} s={s} c={controller} w={w} settingsOpen={settingsOpen} />
           </>}
       <details className="details-row pool-overview">
         <summary><span>{t('pool.overview')}</span><ChevronIcon className="chev" /></summary>
@@ -195,7 +199,7 @@ function Position({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
   );
 }
 
-function PoolForms({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null }) {
+function PoolForms({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null; settingsOpen: boolean }) {
   const tab = s.form.tab;
   const groupId = useId();
   return (
@@ -208,7 +212,7 @@ function PoolForms({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c
           </label>
         ))}
       </div>
-      {tab === 'add' ? <AddForm svc={svc} s={s} c={c} w={w} /> : <RemoveForm svc={svc} s={s} c={c} w={w} />}
+      {tab === 'add' ? <AddForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} /> : <RemoveForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} />}
     </div>
   );
 }
@@ -219,19 +223,19 @@ function useCta(s: PoolSnapshot, w: WalletSnapshot | null, hasAmount: boolean) {
   return { phase, cta: poolCta({ tab: s.form.tab, wallet: phase, hasAccount: !!w?.selected, hasAmount, issues }), issues };
 }
 
-function IssueAndCta({ svc, s, c, w, hasAmount, focus }: {
-  svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null; hasAmount: boolean; focus: () => void;
+function IssueAndCta({ svc, s, c, view, settingsOpen, focus }: {
+  svc: AppServicesValue; s: PoolSnapshot; c: PoolController; view: CtaView; settingsOpen: boolean; focus: () => void;
 }) {
   const net = svc.net;
   const menu = useWalletMenu();
-  const { phase, cta, issues } = useCta(s, w, hasAmount);
+  const { phase, cta, issues } = view;
   const issue = issues[0] ?? null;
-  // The primary button already says "Connect wallet", "Enter an amount" and "Choose an amount".
-  const text = issue && issue.code !== 'empty' && issue.code !== 'connect' ? issueText(net, issue) : null;
+  // The primary button already says "Connect wallet", "Enter an amount" and "Choose an amount". While the settings
+  // panel is open its own line carries the protection error: the card does not repeat it (O3).
+  const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
   const onCta = (): void => {
     if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
     else if (cta.action === 'focusAmount') focus();
-    else c.openReview(); // The only other enabled action.
   };
   return (
     <>
@@ -242,12 +246,10 @@ function IssueAndCta({ svc, s, c, w, hasAmount, focus }: {
         {text && <p>{text.main}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
-        {issue?.code === 'feeFailed' && (
-          <p><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>
-        )}
       </div>
+      {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       <div className="cta-bar">
-        <button type="button" className="btn btn-cta" disabled={cta.disabled} onClick={onCta}>
+        <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} onClick={cta.action === 'review' ? undefined : onCta}>
           {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
         {phase === 'none' && cta.action === 'getWallet' && (
@@ -261,8 +263,17 @@ function IssueAndCta({ svc, s, c, w, hasAmount, focus }: {
   );
 }
 
-function AddForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null }) {
+type CtaView = ReturnType<typeof useCta>;
+
+/** Enter in a field does what the primary does, only when it opens an enabled review (UI-22 5.2). */
+const submitReview = (c: PoolController, view: CtaView) => (e: { preventDefault(): void }): void => {
+  e.preventDefault();
+  if (view.cta.action === 'review' && !view.cta.disabled) c.openReview();
+};
+
+function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null; settingsOpen: boolean }) {
   const net = svc.net;
+  const view = useCta(s, w, s.form.text.trim() !== '');
   const pdexRef = useRef<HTMLInputElement>(null);
   const usdtRef = useRef<HTMLInputElement>(null);
   const decimals = { PDEX: net.assets.PDEX.decimals, USDT: net.assets.USDT?.decimals ?? 0 };
@@ -280,11 +291,11 @@ function AddForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c: 
   const onInput = (a: PoolSide) => (e: InputChange): void => c.setAddText(a, e.target.value);
   const shareAfter = plan && s.state ? shareAfterBps(s.held ?? 0n, plan.expectedShares, s.state.lpSupply) : null;
   return (
-    <form className="swap-form" onSubmit={(e) => e.preventDefault()} noValidate>
+    <form className="swap-form" onSubmit={submitReview(c, view)} noValidate>
       <div className="panels">
         {(['PDEX', 'USDT'] as const).map((a) => (
-          <PoolTokenPanel
-            key={a} id={`pool-add-${a}`} asset={a} svc={svc} inputRef={a === 'PDEX' ? pdexRef : usdtRef}
+          <TokenPanel
+            key={a} id={`pool-add-${a}`} name={a === 'PDEX' ? 'pdex' : 'usdt'} label={t('pool.add.label')} issueId="pool-issue" asset={a} net={net} inputRef={a === 'PDEX' ? pdexRef : usdtRef}
             value={fields[a]} computed={fields.computed === a} tag={tag(a)} updating={fields.computed === a && !s.fresh}
             balance={t('swap.balance', { amount: balanceOf(a) })} onChange={onInput(a)}
             max={{ disabled: s.add.max[a] === null, onClick: () => c.useMax(a) }}
@@ -298,20 +309,21 @@ function AddForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c: 
         <p className="info-chip"><InfoIcon /><span><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</span></p>
         <p className="muted small">{t('pool.fees.body', limitVars(net))}</p>
       </div>
-      <IssueAndCta svc={svc} s={s} c={c} w={w} hasAmount={s.form.text.trim() !== ''} focus={() => (s.form.side === 'PDEX' ? pdexRef : usdtRef).current?.focus()} />
+      <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} focus={() => (s.form.side === 'PDEX' ? pdexRef : usdtRef).current?.focus()} />
     </form>
   );
 }
 
-function RemoveForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null }) {
+function RemoveForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null; settingsOpen: boolean }) {
   const net = svc.net;
   const groupLabel = useId();
   const exactRef = useRef<HTMLInputElement>(null);
   const firstChip = useRef<HTMLInputElement>(null);
   const plan = s.remove.plan;
   const hasAmount = s.form.percent !== null || s.form.sharesText.trim() !== '';
+  const view = useCta(s, w, hasAmount);
   return (
-    <form className="swap-form" onSubmit={(e) => e.preventDefault()} noValidate>
+    <form className="swap-form" onSubmit={submitReview(c, view)} noValidate>
       <p id={groupLabel} className="panel-label">{t('pool.remove.percentLabel')}</p>
       <div className="segmented pool-percents" role="radiogroup" aria-labelledby={groupLabel}>
         {REMOVE_PERCENTS.map((pc, i) => (
@@ -327,7 +339,7 @@ function RemoveForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; 
       <label className="field">
         <span>{t('pool.remove.exactLabel')}</span>
         <input
-          ref={exactRef} className="input" inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="0"
+          ref={exactRef} name="shares" className="input" inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="0"
           value={s.form.sharesText} onChange={(e) => c.setSharesText(e.target.value)} aria-describedby="pool-issue"
         />
       </label>
@@ -347,113 +359,19 @@ function RemoveForm({ svc, s, c, w }: { svc: AppServicesValue; s: PoolSnapshot; 
           </div>
         </dl>
       )}
-      <IssueAndCta svc={svc} s={s} c={c} w={w} hasAmount={hasAmount} focus={() => firstChip.current?.focus()} />
+      <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} focus={() => firstChip.current?.focus()} />
     </form>
   );
 }
 
-function PoolTokenPanel(p: {
-  id: string; asset: PoolSide; svc: AppServicesValue; inputRef: RefObject<HTMLInputElement>;
-  value: string; computed: boolean; tag: string | null; updating: boolean; balance: string;
-  onChange: (e: InputChange) => void;
-  max: { disabled: boolean; onClick: () => void };
-}) {
-  const symbol = symbolOf(p.svc.net, p.asset);
-  const tagId = `${p.id}-tag`;
-  const balanceId = `${p.id}-balance`;
-  return (
-    <div className={p.computed ? 'token-panel is-computed' : 'token-panel'}>
-      <div className="panel-top">
-        <label htmlFor={p.id} className="panel-label">
-          {t('pool.add.label')}
-          <span className="sr-only">{` ${symbol}`}</span>
-        </label>
-        {p.tag && <span id={tagId} className="panel-tag">{p.tag}</span>}
-      </div>
-      <div className="panel-main">
-        <input
-          id={p.id} ref={p.inputRef} className={p.updating ? 'amount-input updating' : 'amount-input'}
-          inputMode="decimal" autoComplete="off" spellCheck={false} placeholder="0.00"
-          value={p.value} onChange={p.onChange}
-          aria-describedby={p.tag ? `${tagId} ${balanceId} pool-issue` : `${balanceId} pool-issue`}
-        />
-        <span className="token-chip" aria-hidden="true">
-          <TokenIcon asset={p.asset} size={32} />
-          <span className="token-identity">
-            <span>{symbol}</span>
-            <span className="token-name">{t(p.asset === 'PDEX' ? 'swap.token.pdex' : p.svc.net.isTestnet ? 'swap.token.testUsdt' : 'swap.token.usdt')}</span>
-          </span>
-        </span>
-      </div>
-      <div className="panel-bottom">
-        <span id={balanceId} className="panel-balance">{p.balance}</span>
-        <button type="button" className="pill-button" onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>
-      </div>
-    </div>
-  );
-}
-
-function ProtectionPopover({ id, svc, s, c, trigger, onClose }: {
+function PoolSettings({ id, svc, s, c, trigger, onClose }: {
   id: string; svc: AppServicesValue; s: PoolSnapshot; c: PoolController; trigger: RefObject<HTMLButtonElement>; onClose: () => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  const presets = svc.net.limits.protectionPresetsBps;
-  useEffect(() => {
-    box.current?.querySelector<HTMLElement>('input[type="radio"]:checked')?.focus();
-  }, []);
-  useEffect(() => {
-    const close = (): void => { onClose(); trigger.current?.focus(); };
-    const onKey = (e: KeyboardEvent): void => { if (!e.isComposing && e.key === 'Escape') close(); };
-    const onOutside = (e: Event): void => {
-      const target = e.target;
-      if (!(target instanceof Node)) return;
-      if (box.current?.contains(target) || trigger.current?.contains(target)) return;
-      onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    // Preserve the destination when focus leaves these non-modal settings.
-    document.addEventListener('pointerdown', onOutside);
-    document.addEventListener('focusin', onOutside);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onOutside);
-      document.removeEventListener('focusin', onOutside);
-    };
-  }, [onClose, trigger]);
   return (
-    <div className="popover settings-panel" id={id} ref={box} role="group" aria-labelledby={titleId}>
-      <div className="popover-head">
-        <h2 id={titleId} className="popover-title">{t('swap.settingsTitle')}</h2>
-        <button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={() => { onClose(); trigger.current?.focus(); }}>
-          <CloseIcon />
-        </button>
-      </div>
-      <p className="muted small">{t('pool.settingsHelp', limitVars(svc.net))}</p>
-      <div className="segmented" role="radiogroup" aria-labelledby={titleId}>
-        {presets.map((p) => (
-          <label key={p} className="seg">
-            <input type="radio" name="pool-protection" checked={s.form.preset === p} onChange={() => c.setPreset(p)} />
-            <span>{t('swap.percent', { x: percentText(p) })}</span>
-          </label>
-        ))}
-        <label className="seg">
-          <input type="radio" name="pool-protection" checked={s.form.preset === null} onChange={() => c.setCustom(s.form.custom)} />
-          <span>{t('swap.protection.custom')}</span>
-        </label>
-      </div>
-      {s.form.preset === null && (
-        <div className="custom-row">
-          <input
-            className="input" inputMode="decimal" autoComplete="off" aria-label={t('swap.protection.customLabel')}
-            value={s.form.custom} onChange={(e) => c.setCustom(e.target.value)} placeholder="0.5"
-          />
-          <span className="custom-suffix" aria-hidden="true">%</span>
-        </div>
-      )}
-      <div role="status" aria-live="polite" className="small">
-        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid', limitVars(svc.net))}</p>}
-      </div>
-    </div>
+    <ProtectionSettings
+      id={id} net={svc.net} help={t('pool.settingsHelp', limitVars(svc.net))} groupName="pool-protection"
+      preset={s.form.preset} custom={s.form.custom} error={s.protectionError} onPreset={(p) => c.setPreset(p)} onCustom={(x) => c.setCustom(x)}
+      trigger={trigger} onClose={onClose}
+    />
   );
 }

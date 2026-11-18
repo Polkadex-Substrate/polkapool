@@ -200,7 +200,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         </fieldset>
         <div className="move-wallets">
           <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => { c.clearError(); menu.setOpen(true); }}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
-          <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={pickerId} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
+          <button className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={picking ? pickerId : undefined} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
         {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {

@@ -91,9 +91,11 @@ describe('Pool screen', () => {
     await user.type(screen.getByLabelText(/You add tUSDT/), '1'); await settle();
     expect(screen.getAllByText(COPY['preflight.feeFailed'])).toHaveLength(1);
     const note = document.getElementById('pool-issue')!;
-    expect(within(note).getAllByRole('button', { name: COPY['swap.feeRetry'] })).toHaveLength(1);
+    // The Try again button is the region's next sibling, not inside it (live regions hold text only, UI-19 5.4).
+    expect(within(note).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button', { name: COPY['swap.feeRetry'] })).toHaveLength(1);
     est.mockResolvedValue(19_000_000_000n);
-    await user.click(within(note).getByRole('button', { name: COPY['swap.feeRetry'] })); await settle();
+    await user.click(screen.getByRole('button', { name: COPY['swap.feeRetry'] })); await settle();
     expect(screen.queryByText(COPY['preflight.feeFailed'])).toBeNull();
     expect(screen.queryByRole('button', { name: COPY['swap.feeRetry'] })).toBeNull();
     expect(document.getElementById('pool-issue')).toBe(note);
@@ -290,7 +292,7 @@ describe('Pool screen', () => {
     expect(screen.getByText(t('pool.settingsHelp', { protectionMax: '5%' }))).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: COPY['swap.protection.custom'] }));
     await user.type(screen.getByLabelText(COPY['swap.protection.customLabel']), '9');
-    expect(screen.getAllByText(t('protection.invalid', { protectionMax: '5%' })).length).toBe(2); // in the popover and on the card
+    expect(screen.getAllByText(t('protection.invalid', { protectionMax: '5%' })).length).toBe(1); // in the popover only while it is open (O3)
     await user.keyboard('{Escape}');
     expect(screen.queryByText(t('pool.settingsHelp', { protectionMax: '5%' }))).toBeNull();
     expect(document.activeElement).toBe(gear);

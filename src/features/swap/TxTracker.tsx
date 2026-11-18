@@ -9,7 +9,7 @@ import { amountText, symbolOf } from './format.ts';
  * The swap's tracker (PRD J3 step 4): the shared TxProgress with the swap's
  * variables and its result, the SwapExecuted event's exact amounts (FR-S6).
  */
-export function TxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; snap: SwapSnapshot; onAgain: () => void }) {
+export function TxTracker({ svc, snap, onAgain, titleLevel }: { svc: AppServicesValue; snap: SwapSnapshot; onAgain: () => void; titleLevel?: 2 | 3 }) {
   const tx = snap.tx;
   if (!tx) return null;
   const net = svc.net;
@@ -38,7 +38,7 @@ export function TxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; snap:
   );
   return (
     <TxProgress
-      net={net} title={t('tx.title')} state={tx.state} retracted={tx.retracted} supportCode={tx.record.supportCode}
+      net={net} title={t('tx.title')} {...(titleLevel ? { titleLevel } : {})} state={tx.state} retracted={tx.retracted} supportCode={tx.record.supportCode}
       txHash={tx.record.legs[0].txHash ?? null} vars={vars} result={result} againLabel={t('swap.again')} onAgain={onAgain}
     />
   );

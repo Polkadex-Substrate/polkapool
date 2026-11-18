@@ -190,13 +190,13 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   return (
     <div className="wallet-menu" ref={wrap}>
       {phase === 'connected' && selected ? (
-        <button type="button" ref={trigger} className="chip-button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+        <button type="button" ref={trigger} className="chip-button" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
           <AccountDot address={selected.address} />
           <span className="mono">{shortAddress(selected.address)}</span>
           <ChevronIcon className="chev" />
         </button>
       ) : (
-        <button type="button" ref={trigger} className="btn btn-accent btn-sm" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+        <button type="button" ref={trigger} className="btn btn-accent btn-sm" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
           <WalletIcon />
           <span>{t(phase === 'none' ? 'wallet.getWallet' : 'wallet.connectWallet')}</span>
         </button>

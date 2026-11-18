@@ -82,7 +82,7 @@ test('the fee Try again button is a sibling of its live region on Swap, and on P
   await swap.user.click(pay); await swap.user.keyboard('10'); await settle(swap.timers);
   const retry = await screen.findAllByRole('button', { name: COPY['swap.feeRetry'] });
   expect(retry).toHaveLength(1); expect(retry[0]!.closest('[role="status"]')).toBeNull(); expect(liveRegionBreaches(document.body)).toEqual([]);
-  expect(document.getElementById('swap-fee-note')!.textContent).toContain(COPY['preflight.feeFailed']);
+  expect(screen.getAllByText(COPY['preflight.feeFailed'])).toHaveLength(1);
   cleanup();
   const pool = await start('/pool', { prepare }); const usdt = screen.getByLabelText(/You add tUSDT/);
   await pool.user.click(usdt); await pool.user.keyboard('1'); await settle(pool.timers);

@@ -2,8 +2,7 @@
 // UI-22 5.2: Enter in a field does exactly what the primary button does, when and only when that button
 // opens an enabled review. One test per form and state.
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { COPY, t } from '../../src/copy/en.ts';
 import { LP_SUPPLY, flush, type manualTimers } from '../helpers/fakeSession.ts';
 import { startForm as start } from '../helpers/formsMount.tsx';

@@ -23,6 +23,8 @@ const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.ste
 export function TxProgress(p: {
   net: Readonly<PolkadexNetworkConfig>;
   title: string;
+  /** The title's heading level: 2 on a page, 3 when the card sits under another card (UI-24). */
+  titleLevel?: 2 | 3;
   state: TxState;
   retracted: boolean;
   supportCode: string;
@@ -47,7 +49,9 @@ export function TxProgress(p: {
   const vars = { ...limitVars(p.net), ...p.vars };
   return (
     <div className={`tracker tone-${line.tone}`}>
-      <h2 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h2>
+      {p.titleLevel === 3
+        ? <h3 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h3>
+        : <h2 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h2>}
       <ol className="steps" aria-label={t('tx.steps')}>
         {steps.map((st, i) => (
           <li key={STEP_KEYS[i]} className={`step step-${st}`} aria-current={st === 'active' ? 'step' : undefined}>
