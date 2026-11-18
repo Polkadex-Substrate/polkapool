@@ -17,7 +17,7 @@ const GIT = sh('git');
 const DIGEST = 'a'.repeat(64), SBOM = 'b'.repeat(64), VERSION_ID = '0a1b2c3d-1111-2222-3333-444455556666';
 
 let n = 0;
-interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean }
+interface Opts { network?: string; dirty?: boolean; commitInDist?: string | null; noDist?: boolean; signingKey?: boolean; gpgFails?: boolean; existingTag?: string; noSbom?: boolean; gpgSignDefault?: boolean; ssh?: boolean; noRemote?: boolean }
 function repo(o: Opts = {}) {
   const dir = join(TMP, `r${++n}`), bin = join(dir, 'bin'), log = join(dir, 'git.log');
   mkdirSync(join(dir, 'repo/scripts/release'), { recursive: true }); mkdirSync(bin, { recursive: true });
@@ -48,6 +48,16 @@ function repo(o: Opts = {}) {
   }
   if (o.dirty) writeFileSync(join(root, 'README.md'), 'changed\n');
   if (o.existingTag) git('tag', o.existingTag);
+  copyFileSync(join(REPO, 'scripts/release/check-tag.sh'), join(root, 'scripts/release/check-tag.sh'));
+  if (!o.noRemote) git('update-ref', 'refs/remotes/origin/main', head);
+  if (o.ssh) {
+    // Real SSH signing (ssh-keygen ships with macOS and Linux): the tag is signed and `git tag -v` verifies it.
+    const key = join(dir, 'key');
+    const kg = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'release@example.invalid', '-f', key]);
+    if (kg.status !== 0) throw new Error('ssh-keygen failed');
+    writeFileSync(join(dir, 'allowed_signers'), `release@example.invalid ${readFileSync(`${key}.pub`, 'utf8')}`);
+    git('config', 'gpg.format', 'ssh'); git('config', 'user.signingkey', `${key}.pub`); git('config', 'gpg.ssh.allowedSignersFile', join(dir, 'allowed_signers'));
+  }
   // A git that records its arguments and then runs the real one.
   writeFileSync(join(bin, 'git'), `#!/usr/bin/env bash\necho "$*" >> "${log}"\nexec "${GIT}" "$@"\n`); chmodSync(join(bin, 'git'), 0o755);
   if (o.signingKey || o.gpgSignDefault) {
@@ -64,7 +74,11 @@ function repo(o: Opts = {}) {
     const r = spawnSync('bash', [join(root, 'scripts/release/tag-release.sh'), ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: '1', HOME: dir } });
     return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
   };
-  return { root, head, git, run, calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') };
+  const check = (network: string) => {
+    const r = spawnSync('bash', [join(root, 'scripts/release/check-tag.sh'), network], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: '1', HOME: dir } });
+    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+  };
+  return { root, head, git, run, check, calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') };
 }
 
 describe('tag-release.sh creates the tag', () => {
@@ -124,11 +138,11 @@ describe('tag-release.sh creates the tag', () => {
 
 describe('tag-release.sh refuses, and creates no tag', () => {
   const none = (r: ReturnType<typeof repo>, tag = 'v0.1.0-testnet') => expect(spawnSync(GIT, ['tag', '-l', tag], { cwd: r.root, encoding: 'utf8' }).stdout.trim()).toBe('');
-  test('usage: tag name and version id are required', () => {
+  test('usage: a tag name is required; the version id is optional (REL-8: the tag exists before the deploy)', () => {
     const r = repo();
-    expect(r.run([]).out).toMatch(/usage: bash scripts\/release\/tag-release\.sh vX\.Y\.Z-testnet\|vX\.Y\.Z-mainnet <cloudflare-version-id>/);
+    expect(r.run([]).out).toMatch(/usage: bash scripts\/release\/tag-release\.sh vX\.Y\.Z-testnet\|vX\.Y\.Z-mainnet \[<cloudflare-version-id>\]/);
+    expect(r.run([]).out).toMatch(/tag-release\.sh --record vX\.Y\.Z-testnet\|vX\.Y\.Z-mainnet <cloudflare-version-id>/);
     expect(r.run([]).code).toBe(1);
-    expect(r.run(['v0.1.0-testnet']).out).toMatch(/usage:/);
     none(r);
   });
   test.each(['v1.0-testnet', '1.0.0-testnet', 'v1.0.0', 'v1.0.0-staging', 'v1.0.0-testnet-2', 'vX.Y.Z-testnet'])('a tag name that is not vX.Y.Z-testnet or -mainnet: %s', (tag) => {
@@ -203,5 +217,167 @@ describe('release notes template and RELEASE.md', () => {
   });
   test('the template has a place for every fact the tag carries, and the verification a reader can run', () => {
     for (const needle of ['{{TAG}}', '{{COMMIT}}', '{{NETWORK}}', '{{FILES_DIGEST}}', '{{SBOM_SHA256}}', '{{CLOUDFLARE_VERSION_ID}}', '{{IPFS_CID}}', 'git tag -v', 'shasum -a 256', 'release-manifest.json']) expect(tpl(), needle).toContain(needle);
+  });
+});
+
+describe('REL-8: the tag exists before the deploy; the version id is recorded after it', () => {
+  test('without a version id: a signed tag whose message says the id comes later and how to record it', () => {
+    const r = repo({ ssh: true });
+    const res = r.run(['v0.1.0-mainnet']);
+    expect(res.code, res.out).toBe(1); // testnet build: the mainnet name is refused, as before
+    const ok = r.run(['v0.1.0-testnet']);
+    expect(ok.code, ok.out).toBe(0);
+    const body = r.git('cat-file', '-p', 'v0.1.0-testnet');
+    expect(body).toContain('-----BEGIN SSH SIGNATURE-----');
+    expect(body).toContain('cloudflare:    version id not known yet; record it after the deploy with: bash scripts/release/tag-release.sh --record v0.1.0-testnet <cloudflare-version-id>');
+    expect(body).toContain('polkapool v0.1.0-testnet');
+    expect(ok.out).toMatch(/signed tag v0\.1\.0-testnet created/);
+    expect(ok.out).toContain('bash scripts/release/tag-release.sh --record v0.1.0-testnet <cloudflare-version-id>');
+  });
+  test('a version id given at once still works as before', () => {
+    const r = repo({ ssh: true });
+    const res = r.run(['v0.1.0-testnet', VERSION_ID]);
+    expect(res.code, res.out).toBe(0);
+    expect(r.git('cat-file', '-p', 'v0.1.0-testnet')).toContain(`cloudflare:    version id ${VERSION_ID}`);
+  });
+
+  describe('--record', () => {
+    const made = () => { const r = repo({ ssh: true }); expect(r.run(['v0.1.0-testnet']).code).toBe(0); return r; };
+    const file = (r: ReturnType<typeof repo>) => join(r.root, '.deploy/history/release-v0.1.0-testnet.txt');
+    test('writes the release record: tag, commit and version id; the tag itself is not touched', () => {
+      const r = made();
+      const before = r.git('rev-parse', 'v0.1.0-testnet');
+      const res = r.run(['--record', 'v0.1.0-testnet', VERSION_ID]);
+      expect(res.code, res.out).toBe(0);
+      expect(res.out).toMatch(/OK   tag-release: recorded Cloudflare version id/);
+      const text = readFileSync(file(r), 'utf8');
+      expect(text).toContain('tag:        v0.1.0-testnet');
+      expect(text).toContain(`commit:     ${r.head}`);
+      expect(text).toContain(`cloudflare: version id ${VERSION_ID}`);
+      expect(r.git('rev-parse', 'v0.1.0-testnet')).toBe(before);
+      expect(r.calls().split('\n').filter((l) => /^tag -[sad] /.test(l))).toHaveLength(1); // only the creation, none for the record
+    });
+    test('recording the same id again is fine; a different id is refused (a record is never overwritten)', () => {
+      const r = made();
+      expect(r.run(['--record', 'v0.1.0-testnet', VERSION_ID]).code).toBe(0);
+      expect(r.run(['--record', 'v0.1.0-testnet', VERSION_ID]).code).toBe(0);
+      const other = r.run(['--record', 'v0.1.0-testnet', 'ffffffff-1111-2222-3333-444455556666']);
+      expect(other.code).toBe(1);
+      expect(other.out).toMatch(/FAIL tag-release: .*already records version id 0a1b2c3d/);
+      expect(readFileSync(file(r), 'utf8')).toContain(VERSION_ID);
+    });
+    test('refuses a tag that does not exist, a lightweight tag, a bad id and missing arguments', () => {
+      const none = repo({ ssh: true });
+      expect(none.run(['--record', 'v0.1.0-testnet', VERSION_ID]).out).toMatch(/FAIL tag-release: tag v0\.1\.0-testnet does not exist/);
+      const light = repo({ existingTag: 'v0.1.0-testnet' });
+      expect(light.run(['--record', 'v0.1.0-testnet', VERSION_ID]).out).toMatch(/FAIL tag-release: v0\.1\.0-testnet is a lightweight tag/);
+      const r = made();
+      expect(r.run(['--record', 'v0.1.0-testnet', 'x y']).out).toMatch(/FAIL tag-release: the Cloudflare version id/);
+      expect(r.run(['--record', 'v0.1.0-testnet']).out).toMatch(/usage: .*--record/);
+      expect(r.run(['--record', 'v1.0-testnet', VERSION_ID]).out).toMatch(/FAIL tag-release: the tag name must look like/);
+      expect(existsSync(file(r))).toBe(false);
+    });
+  });
+});
+
+describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
+  const mainnet = (o: Opts = {}) => repo({ network: 'polkadex', ssh: true, ...o });
+  test('testnet needs no tag', () => {
+    const r = repo({ noRemote: true });
+    const res = r.check('testnet');
+    expect(res.code, res.out).toBe(0);
+    expect(res.out).toMatch(/OK   check-tag: testnet deploy; no release tag required/);
+  });
+  test('an unknown network is refused', () => {
+    expect(repo().check('staging').out).toMatch(/usage: bash scripts\/release\/check-tag\.sh testnet\|mainnet/);
+    expect(repo().check('staging').code).toBe(1);
+  });
+  test('mainnet: a signed tag made by tag-release.sh on HEAD, with HEAD on a remote branch, passes', () => {
+    const r = mainnet();
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    const res = r.check('mainnet');
+    expect(res.code, res.out).toBe(0);
+    expect(res.out).toMatch(/OK   check-tag: v1\.0\.0-mainnet is a signed tag made by tag-release\.sh on [0-9a-f]{12}, and that commit is on a remote branch/);
+  });
+  test('mainnet: no tag at all is refused, naming tag-release.sh', () => {
+    const res = mainnet().check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD .*bash scripts\/release\/tag-release\.sh vX\.Y\.Z-mainnet/);
+  });
+  test('mainnet: a lightweight tag (git tag v1.0.0, the old procedure) is refused', () => {
+    const r = mainnet({ existingTag: 'v1.0.0-mainnet' });
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is a lightweight tag/);
+    const old = mainnet({ existingTag: 'v1.0.0' });
+    expect(old.check('mainnet').out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/);
+  });
+  test('mainnet: an annotated tag that was not signed is refused', () => {
+    const r = mainnet();
+    r.git('config', '--unset', 'user.signingkey');
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(2);
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed or its signature does not verify \(git tag -v\)/);
+  });
+  test('mainnet: a signed tag whose key is not in the allowed signers is refused', () => {
+    const r = mainnet();
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    writeFileSync(r.git('config', 'gpg.ssh.allowedSignersFile'), '');
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet is not signed or its signature does not verify/);
+  });
+  test('mainnet: a signed annotated tag made by hand (not by tag-release.sh) is refused', () => {
+    const r = mainnet();
+    r.git('tag', '-s', '-m', 'ship it', 'v1.0.0-mainnet');
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: v1\.0\.0-mainnet was not made by tag-release\.sh \(its message does not name this commit and network\)/);
+  });
+  test('mainnet: a testnet tag does not open a mainnet deploy', () => {
+    const r = repo({ network: 'polkadex-testnet', ssh: true });
+    expect(r.run(['v1.0.0-testnet']).code).toBe(0);
+    expect(r.check('mainnet').out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/);
+  });
+  test('mainnet: HEAD that is on no remote branch (never pushed, or no fetch) is refused', () => {
+    const r = mainnet({ noRemote: true });
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    const res = r.check('mainnet');
+    expect(res.code).toBe(1);
+    expect(res.out).toMatch(/FAIL check-tag: .* is on no remote branch; push it and run git fetch first/);
+  });
+  test('mainnet: the tag on an older commit than HEAD is refused', () => {
+    const r = mainnet();
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    writeFileSync(join(r.root, 'extra.txt'), 'x\n'); r.git('add', '-A'); r.git('commit', '-q', '-m', 'later');
+    r.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    expect(r.check('mainnet').out).toMatch(/FAIL check-tag: no vX\.Y\.Z-mainnet tag on HEAD/);
+  });
+  test('check-tag.sh never writes or pushes', () => {
+    const r = mainnet();
+    expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
+    const before = r.git('for-each-ref');
+    r.check('mainnet');
+    expect(r.git('for-each-ref')).toBe(before);
+    expect(readFileSync(join(REPO, 'scripts/release/check-tag.sh'), 'utf8')).not.toMatch(/git (push|fetch|tag -[sad]|update-ref)/);
+  });
+});
+
+describe('REL-8: RELEASE.md describes one tag procedure (before the deploy, then record)', () => {
+  const d = () => readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
+  test('section 11 uses tag-release.sh and check-tag.sh, not a bare git tag', () => {
+    const s = d().slice(d().indexOf('## 11. Mainnet'));
+    expect(s).toContain('scripts/release/tag-release.sh v1.0.0-mainnet');
+    expect(s).toContain('scripts/release/check-tag.sh mainnet');
+    expect(s).not.toMatch(/^git tag v/m);
+    expect(s).toContain('--record');
+  });
+  test('section 6a: tag before the deploy, record the version id after it', () => {
+    const t = d().slice(d().indexOf('## 6a. Tag the release'), d().indexOf('## 7. Weekly re-sign'));
+    expect(t).toMatch(/before the deploy/i);
+    expect(t).toContain('tag-release.sh --record');
+    expect(t).toContain('scripts/release/check-tag.sh');
+    expect(t).not.toMatch(/After the deploy and the live check, make the release tag/);
   });
 });
