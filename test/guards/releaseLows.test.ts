@@ -216,7 +216,7 @@ describe('docs match the scripts (REL-23)', () => {
   });
   test('RELEASE.md describes status-sign in the order the script asks: passphrase first, then the status and body sha256, then SIGN', () => {
     expect(read('docs/RELEASE.md')).not.toContain('Type `SIGN`, enter the passphrase');
-    expect(read('docs/RELEASE.md')).toMatch(/enter the passphrase when it asks, read the status[\s\S]{0,200}then type `SIGN`/);
+    expect(read('docs/RELEASE.md')).toMatch(/asks for the key passphrase first, then shows the status[\s\S]{0,200}Then type `SIGN`/);
   });
   test('the push command in every doc names the remote main, as the repository and the tag gate do', () => {
     for (const f of ['docs/RELEASE.md']) expect(read(f)).not.toMatch(/git push origin/);

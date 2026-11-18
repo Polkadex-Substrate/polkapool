@@ -1,5 +1,10 @@
 # Quality gates: browser tests, bundle budget, Lighthouse
 
+Test counts quoted in docs/TESTING-*.md, docs/TDD-REVIEW.md and
+docs/EXPLORER-INTEGRATION.md are snapshots from the day each note was written
+(some mention "two existing skips"). The suite today has no skipped test; run
+`npm test` for the current count.
+
 ## Browser tests (`npm run test:e2e`)
 
 Playwright (pinned, exact version) drives a real Chromium against a
