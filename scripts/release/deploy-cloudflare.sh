@@ -27,7 +27,7 @@
 #
 # Refuses unless: the token rules above; wrangler.jsonc names a STATUS KV
 # namespace id for this environment; the tree is clean; mainnet HEAD carries a
-# v* tag; two builds are byte-identical (repro-check, it also leaves dist/ for
+# signed vX.Y.Z-mainnet release tag (scripts/release/check-tag.sh, REL-8); two builds are byte-identical (repro-check, it also leaves dist/ for
 # what follows); the unit tests pass; every guard passes; dist names this
 # network and commit and holds no status.json; the upload directory has
 # nothing secret-looking.
@@ -74,11 +74,15 @@ step "2/8 clean tree, commit and tag"
 [ -z "$(git status --porcelain)" ] || { git status --short; die "the working tree has changes; deploy only committed code"; }
 SHA_FULL="$(git rev-parse HEAD)"
 SHORT="$(git rev-parse --short=12 HEAD)"
-TAG="$(git tag --points-at HEAD | grep -E '^v[0-9]' | head -1)"
+TAG="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-mainnet$' | head -1)"
 if [ -n "${EXPECT_SHA:-}" ]; then
   case "$SHA_FULL" in "$EXPECT_SHA"*) ;; *) die "HEAD is $SHA_FULL, not EXPECT_SHA=$EXPECT_SHA" ;; esac
 fi
-if [ "$ENV_NAME" = "mainnet" ] && [ -z "$TAG" ]; then die "mainnet deploys need a v* tag on HEAD ($SHORT)"; fi
+# The release tag gate (audit REL-8): mainnet needs a signed vX.Y.Z-mainnet tag
+# made by tag-release.sh on a pushed commit; testnet needs none. It only reads.
+check=0
+bash scripts/release/check-tag.sh "$ENV_NAME" || check=$?
+[ "$check" -eq 0 ] || die "no valid release tag for $ENV_NAME (see the FAIL line above; docs/RELEASE.md section 6a)"
 echo "commit $SHA_FULL ${TAG:-(no tag; testnet only)}"
 # The previous upload copy is generated output. Remove it before any check
 # runs so a stale copy can never affect the tests or the guards (a second
