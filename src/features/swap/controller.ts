@@ -299,7 +299,7 @@ export class SwapController {
       // the chain enforces the same limits at inclusion.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
       // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
-      if (headStalled(this.headAtMs, this.monoNow())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
+      if (headStalled(this.headAtMs, this.monoNow(), this.d.session.blockTimeMs())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       const out = await this.d.session.quote(this.requestFor(r.plan), pinned).catch(() => 'error' as const);
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.

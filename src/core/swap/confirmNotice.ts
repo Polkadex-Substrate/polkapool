@@ -3,11 +3,16 @@
 
 /**
  * Longest silence of the head stream before Confirm will not read at the last
- * head: five block times of 6 s. A healthy stream misses one or two blocks at
+ * head: five block times, from the block time the network reports (60 s at
+ * Polkadex's 12 s; audit MON-20). A healthy stream misses one or two blocks at
  * most; past five the head is no longer "the head", and pinning it would send
  * the same old block again and again.
  */
-export const HEAD_STALL_MS = 30_000;
+export const HEAD_STALL_BLOCKS = 5;
+
+export function headStallMs(blockTimeMs: number): number {
+  return HEAD_STALL_BLOCKS * blockTimeMs;
+}
 
 export type ConfirmFailure = 'notConfirmed' | 'notConfirmedBalances' | 'notConfirmedConnection' | 'notConfirmedStalled';
 
@@ -21,7 +26,7 @@ export function isConfirmFailure(notice: string | null): notice is ConfirmFailur
   return notice === 'notConfirmed' || notice === 'notConfirmedBalances' || notice === 'notConfirmedConnection' || notice === 'notConfirmedStalled';
 }
 
-/** The head stream has been silent for longer than HEAD_STALL_MS. */
-export function headStalled(lastHeadMs: number, nowMs: number): boolean {
-  return nowMs - lastHeadMs > HEAD_STALL_MS;
+/** The head stream has been silent for longer than five block times. */
+export function headStalled(lastHeadMs: number, nowMs: number, blockTimeMs: number): boolean {
+  return nowMs - lastHeadMs > headStallMs(blockTimeMs);
 }

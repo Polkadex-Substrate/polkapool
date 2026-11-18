@@ -316,7 +316,7 @@ export class PoolController {
       // is as good.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
       // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
-      if (headStalled(this.headAtMs, this.monoNow())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
+      if (headStalled(this.headAtMs, this.monoNow(), this.d.session.blockTimeMs())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       this.confirmAt = pinned;
       const own = await this.readPool(pinned).catch(() => false);
       const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);

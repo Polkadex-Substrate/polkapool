@@ -25,6 +25,18 @@ export function readConsumerLimit(api: any, fallback: number): number {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
+/**
+ * The block time in ms: BABE's expected block time, else twice the timestamp
+ * pallet's minimum period (the slot rule), else `fallback` (audit MON-20).
+ */
+export function readBlockTimeMs(api: any, fallback: number): number {
+  const num = (raw: unknown): number => (raw === undefined ? NaN : Number(String(raw)));
+  const babe = num(api?.consts?.babe?.expectedBlockTime);
+  if (Number.isInteger(babe) && babe > 0) return babe;
+  const period = num(api?.consts?.timestamp?.minimumPeriod);
+  return Number.isInteger(period) && period > 0 ? period * 2 : fallback;
+}
+
 const STATUS: readonly AssetStatus[] = ['Liquid', 'Frozen', 'Blocked'];
 
 /** api.query.assets.account(id, addr): Option<{ balance, status }>. None is a real zero ("none"). */

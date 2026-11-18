@@ -12,7 +12,7 @@ import { apiReader, rawReader, runCrossCheck, type CrossCheckRun, type CrossChec
 import { LP_FEE_PER_MILLE } from '../core/amm/formula.ts';
 import { MINT_MIN_LIQUIDITY } from '../core/amm/liquidity.ts';
 import type { PoolReserves } from '../core/quotes/integrity.ts';
-import { readAssetBalance, readAssetInfo, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
+import { readAssetBalance, readAssetInfo, readBlockTimeMs, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
 import { fetchQuote, type QuoteOutcome, type QuoteRequest } from './quotes.ts';
 import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
@@ -68,6 +68,8 @@ export interface ChainSession {
   selfCheck(): Promise<string[]>;
   /** The runtime's per-account consumer limit: the chain's constant when exposed, else the configured one. */
   maxConsumers(): number;
+  /** The network's block time in ms: the chain's constant when exposed, else the configured one (audit MON-20). */
+  blockTimeMs(): number;
   /** Pool reserves in pool order [PDEX, USDT] at a head; 'none' when there is no pool. */
   reserves(at: Head): Promise<PoolReserves | 'none'>;
   quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome>;
@@ -203,6 +205,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       return r === null ? 'none' : [r[0], r[1]];
     },
     maxConsumers: () => readConsumerLimit(client.api(), net.limits.maxConsumers),
+    blockTimeMs: () => readBlockTimeMs(client.api(), net.limits.blockTimeMs),
     quote: (req, at) => fetchQuote(client.api(), req, at, { endpoint: client.endpoint(), nowMs: deps.now() }),
     async poolState(at, address) {
       const lp = net.pool.lpTokenId;
