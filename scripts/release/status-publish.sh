@@ -106,16 +106,17 @@ else
 fi
 
 # A minCommit that is not the live build turns the app off for everyone
-# ("update required"; audit REL-18). Prefix equality either way is a match.
-MIN_COMMIT="$(sed -n 's/.*\\"minCommit\\":\\"\([0-9a-f]*\)\\".*/\1/p' "$FILE" | head -1)"
+# ("update required"; audit REL-18). One rule, the app's (minCommitMet in
+# src/core/status/statusFile.ts; review S5 M2): the live commit starts with
+# minCommit. A full 40 character SHA or a suffix of the live commit fails it.
+MIN_COMMIT="$(node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-commit "$FILE")" || die "could not read minCommit from $FILE"
+echo "minCommit: ${MIN_COMMIT:-none}"
 if [ -n "$MIN_COMMIT" ]; then
   case "${LIVE_COMMIT:-}" in
     "") echo "WARN status-publish: the file sets minCommit $MIN_COMMIT and the live commit could not be read; if the live build is not $MIN_COMMIT the app shows \"update required\" to everyone." ;;
-    "$MIN_COMMIT"*|*"$MIN_COMMIT") ;;
+    "$MIN_COMMIT"*) ;;
     *)
-      case "$MIN_COMMIT" in "$LIVE_COMMIT"*) ;; *)
-        [ "${MIN_COMMIT_MISMATCH_OK:-}" = "1" ] || die "the file sets minCommit $MIN_COMMIT but the site runs commit $LIVE_COMMIT; the app would show \"update required\" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point" ;;
-      esac ;;
+      [ "${MIN_COMMIT_MISMATCH_OK:-}" = "1" ] || die "the file sets minCommit $MIN_COMMIT but the site runs commit $LIVE_COMMIT; the app would show \"update required\" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point" ;;
   esac
 fi
 
