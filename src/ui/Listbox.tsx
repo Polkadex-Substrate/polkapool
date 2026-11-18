@@ -26,6 +26,9 @@ export function focusListbox(root: HTMLElement): boolean {
 export function Listbox({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
   const typed = useRef({ text: '', at: 0 });
+  // A typed Space must not click the option on key-up (some browsers fire
+  // the click there): the key-down sets this, the key-up or a blur clears it.
+  const swallowUp = useRef(false);
   // Preserve keyboard navigation during account refreshes or wallet announcements.
   // Outside the list, use the selected option (or first) as the entry point.
   useEffect(() => {
@@ -47,16 +50,21 @@ export function Listbox({ label, className, children }: { label: string; classNa
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = all.length - 1;
     else {
-      // Name prefixes move focus only; Enter/Space still select.
-      if (!/^[\p{L}\p{N}]$/u.test(e.key)) { typed.current.text = ''; return; }
+      // Name prefixes move focus only. Enter always selects; Space selects
+      // unless a name is being typed (a live buffer), when it is a character.
+      const now = Date.now();
+      const space = e.key === ' ';
+      if (space && !(typed.current.text && now - typed.current.at < 700)) { typed.current.text = ''; return; }
+      if (!space && !/^[\p{L}\p{N}]$/u.test(e.key)) { typed.current.text = ''; return; }
       const ordered = [...all.slice(at + 1), ...all.slice(0, at + 1)];
-      const now = Date.now(), letter = e.key.toLowerCase();
+      const letter = e.key.toLowerCase();
       const previous = now - typed.current.at < 700 ? typed.current.text : '';
       let prefix = previous === letter ? letter : previous + letter;
-      const matches = (option: HTMLElement) => option.textContent!.trim().toLowerCase().startsWith(prefix);
+      if (space) { e.preventDefault(); swallowUp.current = true; }
+      const matches = (option: HTMLElement) => option.textContent!.replace(/\s+/g, ' ').trim().toLowerCase().startsWith(prefix);
       // Extending a name keeps the current match; repeated initials cycle.
       let target = (prefix.length > letter.length ? all.slice(Math.max(at, 0)).concat(all.slice(0, Math.max(at, 0))) : ordered).find(matches);
-      if (!target) { prefix = letter; target = ordered.find(matches); }
+      if (!target && !space) { prefix = letter; target = ordered.find(matches); }
       typed.current = { text: prefix, at: now };
       if (target) { e.preventDefault(); target.focus(); }
       return;
@@ -67,7 +75,8 @@ export function Listbox({ label, className, children }: { label: string; classNa
   };
   return (
     <ul ref={ref} role="listbox" aria-label={label} className={className} onKeyDown={onKeyDown}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) typed.current.text = ''; }}
+      onKeyUp={(e) => { if (e.key === ' ' && swallowUp.current) { e.preventDefault(); swallowUp.current = false; } }}
+      onBlur={(e) => { swallowUp.current = false; if (!e.currentTarget.contains(e.relatedTarget)) typed.current.text = ''; }}
       onFocus={(e) => rove(e.currentTarget, e.target as HTMLElement)}>
       {children}
     </ul>

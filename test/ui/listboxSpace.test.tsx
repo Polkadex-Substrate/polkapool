@@ -63,7 +63,7 @@ test('white space runs in a name are collapsed when matching', async () => {
   for (const k of 'main') key(k);
   await user.keyboard(' ');
   key('w');
-  expect(document.activeElement).toBe(option('Main  wallet'));
+  expect(document.activeElement).toBe(option('Main wallet'));
 });
 test('Enter always selects, even mid-typing', async () => {
   const { key, select } = setup();
