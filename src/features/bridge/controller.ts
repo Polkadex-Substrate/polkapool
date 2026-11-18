@@ -856,7 +856,8 @@ export class MoveController {
     if (this.s.busy || this.pending()) return;
     const version = ++this.version; this.update({ busy: true, review: null, error: null });
     try { const review = await this.prepare(); if (version === this.version) this.update({ review, recipientConfirmed: false }); }
-    catch (e) { if (version === this.version) this.update({ error: failure(e), errorVars: failureVars(e) }); }
+    // review() only reads (nothing is signed or submitted before confirm()), so an unrecognised error truthfully says nothing was sent.
+    catch (e) { if (version === this.version) this.failRoute(e); }
     finally { this.update({ busy: false }); }
   }
   closeReview(): void { this.version++; this.update({ review: null }); }
