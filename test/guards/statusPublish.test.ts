@@ -38,13 +38,13 @@ const files: Record<string, string> = {};
 beforeAll(() => {
   for (const k of ['a', 'b', 'c']) pubs.push(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${k}.pem`), '--test-key']).trim());
   const now = Math.floor(Date.now() / 1000);
-  const make = (name: string, seq: number, hours: number) => {
-    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null }));
+  const make = (name: string, seq: number, hours: number, minCommit?: string) => {
+    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null, ...(minCommit ? { minCommit } : {}) }));
     for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
     node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
     files[name] = join(TMP, `${name}.json`);
   };
-  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2);
+  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2); make('min7', 7, 100, 'abcdef012345');
 }, 120_000);
 
 // The error lines are what wrangler 4.153 prints for a failed KV read
@@ -411,6 +411,17 @@ describe('status-publish.sh: review S3 lows', () => {
     expect(same.out).toMatch(/the site runs this checkout's commit [0-9a-f]{12}/);
     const none = publish(files.s7!, { kv: files.s6! });
     expect(none.out).toMatch(/WARN status-publish: could not read https:\/\/swap-testnet\.polkadex\.ee\/version\.json/);
+  });
+  test('REL-18: a minCommit the live build does not match is refused (it would turn the app off for everyone) unless MIN_COMMIT_MISMATCH_OK=1; a matching or absent minCommit passes', () => {
+    const bad = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999' });
+    expect(bad.code, bad.out).toBe(1);
+    expect(bad.out).toContain('FAIL status-publish: the file sets minCommit abcdef012345 but the site runs commit 999999999999; the app would show "update required" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point');
+    const ok = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999', env: { MIN_COMMIT_MISMATCH_OK: '1' } });
+    expect(ok.code, ok.out).toBe(0);
+    const match = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
+    expect(match.code, match.out).toBe(0);
+    const unread = publish(files.min7!, { kv: files.s6! });
+    expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the live commit could not be read');
   });
   test('L8: a commented-out STATUS binding above the real one is skipped, as wrangler (JSONC) skips it', () => {
     const other = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

@@ -56,7 +56,7 @@ describe('mainnet fails closed while values are null', () => {
 // too, does not see a literal keyed URL in the repo.
 describe('validateConfig catches bad values', () => {
   test.each([
-    ['rpcUrl', 'not-url', 'not a URL'], ['rpcUrl', 'http://rpc.example', 'public HTTPS'], ['rpcUrl', 'https://u:p@rpc.example', 'public HTTPS'],
+    ['rpcUrl', 'not-url', 'not a URL'], ['rpcUrl', 'http://rpc.example', 'public HTTPS'], ['rpcUrl', 'https://u:p@rpc.example', 'public HTTPS'], // keyed-url: fixture
     ['rpcUrl', 'https://rpc.example?' + 'apikey=secret', 'public HTTPS'], ['rpcUrl', 'https://polkadex.api.onfinality' + '.io/public-ws', 'public HTTPS'],
     ['chainId', 0, 'out of range'], ['chainId', 0x100000000, 'out of range'], ['chainId', 1.5, 'out of range'], ['chainId', 1, 'Sepolia'],
     ['host', 'bad', 'host invalid'], ['host', `0x${'00'.repeat(20)}`, 'host invalid'], ['stateMachine', 'bad', 'peer invalid'], ['palletId', '0x00', 'peer invalid'],
@@ -83,7 +83,7 @@ describe('validateConfig catches bad values', () => {
     ['token query', { rpc: { endpoints: ['wss://node.example/ws?' + 'apikey=1'], crossCheck: [], userSelectable: [] } }, /keyed URL/],
     ['dead vendor', { rpc: { endpoints: ['wss://polkadex.api.onfinality' + '.io/public-ws'], crossCheck: [], userSelectable: [] } }, /dead vendor/],
     ['http RPC', { rpc: { endpoints: ['https://x.example'], crossCheck: [], userSelectable: [] } }, /wss/],
-    ['credentials', { rpc: { endpoints: ['wss://u:p@x.example'], crossCheck: [], userSelectable: [] } }, /credentials/],
+    ['credentials', { rpc: { endpoints: ['wss://u:p@x.example'], crossCheck: [], userSelectable: [] } }, /credentials/], // keyed-url: fixture
     ['not a URL', { rpc: { endpoints: ['nope'], crossCheck: [], userSelectable: [] } }, /not a URL/],
     ['empty RPC list', { rpc: { endpoints: [], crossCheck: [], userSelectable: [] } }, /empty/],
     ['duplicate RPC', { rpc: { endpoints: ['wss://a.example', 'wss://a.example'], crossCheck: [], userSelectable: [] } }, /duplicate/],

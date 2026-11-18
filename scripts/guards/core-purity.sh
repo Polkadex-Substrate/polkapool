@@ -12,8 +12,12 @@ if [ ! -d "$ROOT/src/core" ]; then
 fi
 CORE_ABS="$(cd "$ROOT/src/core" && pwd)"
 # Explicit boundaries instead of \b, which BSD grep does not promise.
-NAMES='window|document|fetch|localStorage|sessionStorage|indexedDB|XMLHttpRequest|WebSocket|navigator|location|globalThis|process|require'
+NAMES='window|document|fetch|localStorage|sessionStorage|indexedDB|XMLHttpRequest|WebSocket|navigator|location|globalThis|process|require|self|crypto|setTimeout|setInterval|performance|console|eval'
 FORBIDDEN="(^|[^A-Za-z0-9_\$.])($NAMES)([^A-Za-z0-9_\$]|\$)"
+# Nondeterminism and the window aliases that are also ordinary words: only the
+# forms that reach a global (top.x, parent.x, Date.now(), Math.random(), a
+# Function constructor), so an object key or a local named top is not flagged.
+FORBIDDEN2="(^|[^A-Za-z0-9_\$.])(top\.|parent\.|Date\.now|Math\.random|new[[:space:]]+Function[[:space:]]*\(|Function[[:space:]]*\()"
 
 check_file() {
   f="$1"
@@ -28,6 +32,11 @@ check_file() {
     n="${hit%%:*}"
     word="$(printf '%s\n' "${hit#*:}" | grep -oE "$FORBIDDEN" | head -1 | grep -oE "$NAMES")"
     echo "$f:$n: uses '$word'; core must not touch browser, network or process globals; inject it from the caller"
+  done
+  grep -nE "$FORBIDDEN2" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
+    n="${hit%%:*}"
+    word="$(printf '%s\n' "${hit#*:}" | grep -oE "$FORBIDDEN2" | head -1 | sed -E 's/^[^A-Za-z]//; s/\.$//; s/^new[[:space:]]+//; s/[[:space:]]*\($//')"
+    echo "$f:$n: uses '$word'; core must be deterministic and global-free; inject the clock, randomness or window from the caller"
   done
 }
 

@@ -65,7 +65,7 @@ describe('config-literals', () => {
   });
   test('the real tree passes, and run-all runs it', () => {
     const r = run(); expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   config-literals/);
-    expect(readFileSync(join(REPO, 'scripts/guards/run-all.sh'), 'utf8')).toMatch(/GUARDS="[^"]* config-literals[ "]/);
+    expect(spawnSync('bash', [join(REPO, 'scripts/guards/run-all.sh'), '--list'], { encoding: 'utf8' }).stdout.split('\n')).toContain('config-literals');
     expect(readFileSync(join(REPO, 'README.md'), 'utf8')).toMatch(/\| `config-literals` \|/);
   });
 });

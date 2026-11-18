@@ -101,7 +101,7 @@ describe('swap-first-load guard', () => {
     expect(r.out).toMatch(/dist\/index\.html not found/);
   });
   test('is part of npm run guards', () => {
-    expect(readFileSync(join(REPO, 'scripts/guards/run-all.sh'), 'utf8')).toMatch(/GUARDS="[^"]* swap-first-load[ "]/);
+    expect(spawnSync('bash', [join(REPO, 'scripts/guards/run-all.sh'), '--list'], { encoding: 'utf8' }).stdout.split('\n')).toContain('swap-first-load');
   });
 });
 

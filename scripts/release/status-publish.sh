@@ -105,6 +105,20 @@ else
   echo "WARN status-publish: could not read https://$HOST/version.json, so the file was checked with this checkout's rules ($HERE), which may not be the live build's."
 fi
 
+# A minCommit that is not the live build turns the app off for everyone
+# ("update required"; audit REL-18). Prefix equality either way is a match.
+MIN_COMMIT="$(sed -n 's/.*\\"minCommit\\":\\"\([0-9a-f]*\)\\".*/\1/p' "$FILE" | head -1)"
+if [ -n "$MIN_COMMIT" ]; then
+  case "${LIVE_COMMIT:-}" in
+    "") echo "WARN status-publish: the file sets minCommit $MIN_COMMIT and the live commit could not be read; if the live build is not $MIN_COMMIT the app shows \"update required\" to everyone." ;;
+    "$MIN_COMMIT"*|*"$MIN_COMMIT") ;;
+    *)
+      case "$MIN_COMMIT" in "$LIVE_COMMIT"*) ;; *)
+        [ "${MIN_COMMIT_MISMATCH_OK:-}" = "1" ] || die "the file sets minCommit $MIN_COMMIT but the site runs commit $LIVE_COMMIT; the app would show \"update required\" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point" ;;
+      esac ;;
+  esac
+fi
+
 wrangler_read_token PUBLISH_TOKEN "$ENV_NAME status publisher token" "polkapool-status-$ENV_NAME" status-publish "nothing was published" || exit 1
 
 step "3/5 sequence floor: KV and the site"

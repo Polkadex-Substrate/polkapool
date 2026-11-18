@@ -15,7 +15,7 @@ afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 function pack(dist: string, out: string, env: Record<string, string> = {}) {
   const r = spawnSync('bash', [join(REPO, 'scripts/release/ipfs-pack.sh')], {
-    encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dist, OUT_DIR: out, ...env },
+    encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dist, OUT_DIR: out, ALLOW_DIRTY: '1', ...env },
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
@@ -39,6 +39,27 @@ describe('ipfs-pack.sh', () => {
     const r = pack(empty, join(TMP, 'o0'));
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL ipfs-pack: .*release-manifest\.json not found.*build the release first/);
+  });
+
+  // Audit REL-17: the pack record names a commit the bytes were built from.
+  test('refuses a dist whose commit is not HEAD, one stamped -dirty and one stamped unknown, unless ALLOW_DIRTY=1', () => {
+    const head = spawnSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+    const other = join(TMP, 'other-commit');
+    postbuild(other, { 'assets/app-1.js': 'console.log(3)' });
+    const r = pack(other, join(TMP, 'o-head'), { ALLOW_DIRTY: '' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`FAIL ipfs-pack: dist was built from commit abcdef123456 but HEAD is ${head}; build again from this checkout, or set ALLOW_DIRTY=1 for a throwaway pack`);
+    for (const stamp of ['abcdef123456-dirty', 'unknown']) {
+      const d = join(TMP, `stamp-${stamp}`);
+      postbuild(d, { 'assets/app-1.js': 'console.log(4)' });
+      for (const f of ['version.json', 'release-manifest.json']) {
+        const text = readFileSync(join(d, f), 'utf8').replace('abcdef123456', stamp);
+        writeFileSync(join(d, f), text);
+      }
+      const x = pack(d, join(TMP, `o-${stamp}`), { ALLOW_DIRTY: '' });
+      expect(x.code).toBe(1);
+      expect(x.out).toContain(`FAIL ipfs-pack: dist is stamped ${stamp}, not a clean commit; build again from a clean checkout, or set ALLOW_DIRTY=1 for a throwaway pack`);
+    }
   });
 
   test('prints the root CID, writes the CAR and a record with the digests, offline', () => {

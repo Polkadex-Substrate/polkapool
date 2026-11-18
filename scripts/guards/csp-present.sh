@@ -34,14 +34,40 @@ esac
 if printf '%s\n' "$CSP" | grep -qE "'unsafe-inline'|'unsafe-eval'|'unsafe-hashes'|(^|[ ;])\*( |;|\$)"; then
   fail "CSP allows unsafe-inline, unsafe-eval, unsafe-hashes or a wildcard"
 fi
+# Source lists: no wildcard host and no scheme-only source anywhere (a bare
+# `https:` or `wss:` allows every host; data: is allowed for images only).
+check_sources() {
+  _d="$1"
+  for src in $(directive "$_d"); do
+    case "$src" in
+      "$_d"|"'self'"|"'none'") continue ;;
+      *"*"*) fail "$_d entry '$src' has a wildcard host"; continue ;;
+      data:) [ "$_d" = "img-src" ] && continue ;;
+    esac
+    if printf '%s\n' "$src" | grep -qE '^[A-Za-z][A-Za-z0-9+.-]*:$'; then
+      fail "$_d entry '$src' is a scheme-only source (it allows every host)"
+    fi
+  done
+}
+for d in connect-src img-src font-src manifest-src media-src frame-src worker-src; do
+  check_sources "$d"
+done
 CONNECT="$(directive connect-src)"
 for src in $CONNECT; do
   case "$src" in
     connect-src|"'self'") ;;
     wss://*|https://*) ;;
+    *:) ;; # scheme-only: already reported above
     *) fail "connect-src entry '$src' is not 'self', wss:// or https://" ;;
   esac
 done
+
+# The meta tag only governs what comes after it: no <script> may precede it.
+META_AT="$(grep -ob 'http-equiv="Content-Security-Policy"' "$HTML" | head -1 | cut -d: -f1)"
+SCRIPT_AT="$(grep -ob '<script' "$HTML" | head -1 | cut -d: -f1)"
+if [ -n "$SCRIPT_AT" ] && [ -n "$META_AT" ] && [ "$SCRIPT_AT" -lt "$META_AT" ]; then
+  fail "the CSP meta tag comes after the first <script> tag; the policy does not cover it"
+fi
 
 # Every script must be an external file from this origin; no inline code.
 grep -oE '<script[^>]*>' "$HTML" | while IFS= read -r tag; do

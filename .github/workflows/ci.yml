@@ -54,6 +54,20 @@ jobs:
       - name: Reproducibility (two builds, byte-identical)
         run: bash scripts/release/repro-check.sh
 
+      # The Worker bundle and wrangler.jsonc are proved for both environments
+      # before a real deploy needs them (audit REL-19). Nothing is uploaded and
+      # no token is used; the placeholder page only gives the assets directory
+      # something to read. The folder is removed again.
+      - name: Worker bundle and config (wrangler dry run, testnet and mainnet)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          mkdir -p .deploy/site
+          echo '<!doctype html>' > .deploy/site/index.html
+          npx --no-install wrangler deploy --dry-run --env testnet --outdir "$RUNNER_TEMP/wrangler-testnet"
+          npx --no-install wrangler deploy --dry-run --env mainnet --outdir "$RUNNER_TEMP/wrangler-mainnet"
+          rm -rf .deploy
+
   # Browser end-to-end tests (PRD NFR-17, NFR-21): a production build served by
   # vite preview, the chain faked in memory from the spec 393 metadata, axe on
   # every route, reflow at 320 px, and the chaos drills (RPC unreachable, wrong

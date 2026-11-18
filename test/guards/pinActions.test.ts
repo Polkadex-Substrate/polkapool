@@ -190,7 +190,7 @@ describe('actions-pinned guard', () => {
   test('the repository setting is a valid mode, and the switch is documented in the conf', () => {
     const conf = readFileSync(join(REPO, 'scripts/guards/actions-pinned.conf'), 'utf8');
     expect(confProblems(conf)).toEqual([]);
-    expect(readFileSync(join(REPO, 'scripts/guards/run-all.sh'), 'utf8')).toMatch(/GUARDS="[^"]*\bactions-pinned\b/);
+    expect(spawnSync('bash', [join(REPO, 'scripts/guards/run-all.sh'), '--list'], { encoding: 'utf8' }).stdout.split('\n')).toContain('actions-pinned');
   });
   test('switching the conf to fail after pinning, as the runbook says, keeps this suite green', () => {
     const conf = readFileSync(join(REPO, 'scripts/guards/actions-pinned.conf'), 'utf8');

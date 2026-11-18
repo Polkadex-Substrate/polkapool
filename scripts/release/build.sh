@@ -32,7 +32,16 @@ if [ "$check" -ne 0 ]; then
   echo "FAIL build: the $NETWORK configuration is not releasable (reasons above); nothing was built"
   exit 1
 fi
+# The stamped commit is the commit the bytes come from (audit REL-17): a clean
+# tree, or ALLOW_DIRTY=1 for a throwaway build stamped <sha>-dirty.
+. scripts/release/lib/git-state.sh
+check=0
+STAMP="$(release_commit_stamp build)" || check=$?
+if [ "$check" -ne 0 ]; then echo "$STAMP"; echo "FAIL build: nothing was built"; exit 1; fi
+case "$STAMP" in *-dirty) echo "WARN build: ALLOW_DIRTY=1, stamping $STAMP; never deploy or publish this build" ;; esac
 export NETWORK
+APP_COMMIT="$STAMP"
+export APP_COMMIT
 check=0
 npm run build || check=$?
 if [ "$check" -ne 0 ]; then echo "FAIL build: npm run build failed for $NETWORK"; exit 1; fi

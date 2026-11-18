@@ -155,4 +155,11 @@ echo "  worker source: $WORKER_DIGEST"
 echo "  status:      unchanged (KV); publish a new one with status-publish.sh"
 echo "  rollback:    docs/RELEASE.md section 8 (never to a version from before the status moved to KV)"
 echo
-bash scripts/release/verify-live.sh "$ENV_NAME"
+check=0
+bash scripts/release/verify-live.sh "$ENV_NAME" || check=$?
+# The upload copy is generated and one directory serves both hosts: a hand-run
+# `wrangler deploy --env mainnet` after this would publish this build there with
+# no check (audit REL-19). Logs and history stay.
+rm -rf .deploy/site
+echo "removed the upload copy .deploy/site (a hand-run wrangler deploy cannot publish it to the wrong host)"
+exit "$check"

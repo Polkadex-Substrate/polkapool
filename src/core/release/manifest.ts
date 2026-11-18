@@ -16,7 +16,8 @@ export type ReleaseView =
   | { kind: 'mismatch'; filesDigest: string; servedCommit: string };
 
 const DIGEST = /^[0-9a-f]{64}$/;
-const COMMIT = /^([0-9a-f]{7,40}|unknown)$/;
+// "-dirty": a throwaway ALLOW_DIRTY=1 build (audit REL-17); it reads and shows as what it is.
+const COMMIT = /^(([0-9a-f]{7,40}|unknown)(-dirty)?)$/;
 
 /** Strict enough to show; anything odd reads as "not available". */
 export function parseReleaseManifest(text: string): ReleaseInfo | null {
