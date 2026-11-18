@@ -44,7 +44,7 @@ beforeAll(() => {
     node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
     files[name] = join(TMP, `${name}.json`);
   };
-  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('short8', 8, 2);
+  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2);
 }, 120_000);
 
 // The error lines are what wrangler 4.153 prints for a failed KV read
@@ -55,6 +55,8 @@ N=$(( $(cat "$FAKE/wcount" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$FAKE/wco
 { echo "ARGS $*"; echo "CWD $(pwd -P)"; env; } > "$FAKE/wrangler-env-$N"
 [ "$1 $2" = "--no-install wrangler" ] || exit 99
 shift 2
+# Another publisher writes KV just before call N (review S3 M4): $FAKE/kv-at-call-N holds what it writes.
+[ -f "$FAKE/kv-at-call-$N" ] && cp "$FAKE/kv-at-call-$N" "$FAKE/kv"
 # Something else on the Mac writes a file into the repository after the first wrangler call (review S3 H1).
 if [ -f "$FAKE/plant-after-first" ] && [ "$N" = 1 ]; then f="$(cat "$FAKE/plant-after-first")"; mkdir -p "$(dirname "$f")"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > "$f"; fi
 case "$1 $2 $3" in
@@ -79,7 +81,7 @@ if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC=
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string> }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -105,6 +107,7 @@ function publish(file: string, o: Run = {}) {
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
   copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
   for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
+  for (const [k, f] of Object.entries(o.kvAtCall ?? {})) writeFileSync(join(fake, `kv-at-call-${k}`), readFileSync(f));
   if (o.plantAfterFirst) writeFileSync(join(fake, 'plant-after-first'), join(repo, o.plantAfterFirst));
   const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? `${o.token ?? T_STATUS}\n${o.answer ?? 'PUBLISH'}\n`,
     env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
@@ -185,10 +188,14 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     expect(f.out).toMatch(/FAIL status-publish: wrangler kv key put failed/);
     expect(f.kv).toBe(body(files.s6!));
   });
-  test('the site still serves another file after the retries: a WARN (KV takes up to 60 s; before the KV deploy the old file is served), not a FAIL', () => {
+  test('the site still serves another file after the retries: a FAIL (review S3 M4); only the first publish, before the KV deploy, is a WARN', () => {
     const r = publish(files.s7!, { kv: files.s5!, live: files.s6! });
-    expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/WARN status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json does not serve this file yet/);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json does not serve this file after 7 tries/);
+    expect(r.out).not.toMatch(/^OK   status-publish: https/m);
+    const first = publish(files.s7!, { live: files.s6!, env: { FIRST_PUBLISH: '1' } });
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toMatch(/WARN status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json does not serve this file yet .*FIRST_PUBLISH/);
   });
 });
 
@@ -321,5 +328,49 @@ describe('status-publish.sh: nothing wrangler reads besides its command line com
     expect(r.code).toBe(1);
     for (const v of ['CLOUDFLARE_API_BASE_URL', 'WRANGLER_HOME', 'CF_API_BASE_URL']) expect(r.out).toContain(`FAIL status-publish: ${v} is set in the environment`);
     expect(r.wrangler).toEqual([]);
+  });
+});
+
+describe('status-publish.sh: two publishers at once (review S3 M4)', () => {
+  // wrangler calls in a normal run: 1 get (floor), 2 get (again after PUBLISH), 3 put, 4 get (read back), 5 get (after the site check).
+  test('KV changed between the first read and PUBLISH (another holder published 8 meanwhile): FAIL, nothing written', () => {
+    const r = publish(files.s7!, { kv: files.s6!, kvAtCall: { 2: files.s8! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the value in KV changed after it was read \(another publish\?\)\. Nothing was written\. Only one person publishes at a time/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+    expect(r.kv).toBe(body(files.s8!));
+  });
+  test('the first publish: KV was empty when read and holds a file at PUBLISH: FAIL, nothing written', () => {
+    const r = publish(files.s7!, { env: { FIRST_PUBLISH: '1' }, kvAtCall: { 2: files.s8! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the value in KV changed after it was read/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('another holder writes a lower sequence after this write: the final KV read fails loudly, so both cannot succeed', () => {
+    const r = publish(files.s8!, { kv: files.s6!, kvAtCall: { 5: files.s7! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/OK   status-publish: KV now holds this file/);
+    expect(r.out).toMatch(/FAIL status-publish: KV no longer holds the file this run wrote: someone published after it/);
+    expect(r.wrangler.filter((a) => a.includes('kv key get'))).toHaveLength(4);
+  });
+  test('another holder writes between the write and the read back: FAIL', () => {
+    const r = publish(files.s8!, { kv: files.s6!, kvAtCall: { 4: files.s7! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written.*another publisher/);
+  });
+  test('a normal run reads KV again after PUBLISH and once more at the end', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.wrangler.map((a) => a.split(' ').slice(2, 5).join(' '))).toEqual(['kv key get', 'kv key get', 'kv key put', 'kv key get', 'kv key get']);
+    expect(r.out).toMatch(/OK   status-publish: KV still holds this file after the site check/);
+  });
+});
+
+describe('docs/RELEASE.md section 7: one publisher at a time (review S3 M4)', () => {
+  test('says two holders must not publish at once, and what the script does when they do', () => {
+    const d = readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
+    const s = d.slice(d.indexOf('## 7. '), d.indexOf('## 8. '));
+    expect(s).toMatch(/One person publishes at a time/);
+    expect(s).toMatch(/no compare-and-set/);
   });
 });
