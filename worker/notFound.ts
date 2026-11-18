@@ -2,9 +2,10 @@
 // wrangler.jsonc "main", exports this as its fetch handler).
 //
 // Workers static assets run this ONLY when no file matches the request: every
-// real file (index.html, the hashed files under /assets/, version.json,
-// status.json) is served by the asset layer with dist/_headers, without this
-// code, and costs no Worker request. A miss is answered here, and _headers is
+// real file (index.html, the hashed files under /assets/, version.json) is
+// served by the asset layer with dist/_headers, without this code, and costs
+// no Worker request (/status.json is not a file: worker/index.ts reads it
+// from KV). A miss is answered here, and _headers is
 // not applied to a Worker's response, so this list alone is what a miss gets.
 //
 // Why it exists: with no Worker, Cloudflare served the 404 of a missing
