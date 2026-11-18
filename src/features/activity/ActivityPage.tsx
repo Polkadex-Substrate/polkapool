@@ -208,9 +208,11 @@ export function ActivityPage() {
       // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
       // counting as skipped, and the person is told to import the file again (review H1).
       const checked = current.net.bridge && !current.move ? parseMoves(JSON.stringify(b.moves), current.net) : null;
-      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length };
-      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) });
-      setImportMessage([line, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
+      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length, full: 0 };
+      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected + moved.full) });
+      // Review S5 M1: moves that did not fit are named with the reason, never dropped from what is here.
+      const fullLine = moved.full > 0 ? [t('activity.importMovesFull', { n: String(moved.full) })] : [];
+      setImportMessage([line, ...fullLine, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
     }
     const r = current.activity.importText(text);
     setImportMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));

@@ -22,7 +22,7 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, parseMoves, pinMismatch, trimMoves } from './history.ts';
+import { encodeMoves, finalMove, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
@@ -442,13 +442,22 @@ export class MoveController {
     this.update({ history, record: current && history.find((v) => v.id === current.id)!, historySaved, saved: historySaved && this.s.journeySaved });
     return historySaved;
   }
-  importHistory(text: string): { added: number; rejected: number; saved: boolean } {
+  /**
+   * Review S5 M1: an import never displaces a move already here. Imported rows are in progress until
+   * read again, so the cap trim would take the room from this browser's own finished moves. Only as
+   * many rows as fit are added, newest first; `full` counts the rest, and the page says so.
+   */
+  importHistory(text: string): { added: number; rejected: number; full: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
-    const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
+    const fresh = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
+    const room = Math.max(0, MOVE_HISTORY_CAP - this.s.history.length);
+    const fits = new Set([...fresh].sort((a, b) => b.created - a.created).slice(0, room).map((r) => r.id));
+    const added = fresh.filter((r) => fits.has(r.id));
+    const full = fresh.length - added.length;
     const { saved, history } = this.saveHistory([...this.s.history, ...added]);
     // Imported rows are read by "Check again", or by the reload pass on the next visit.
     this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
-    return { added: added.length, rejected: parsed.rejected, saved };
+    return { added: added.length, rejected: parsed.rejected, full, saved };
   }
   start(): void {
     this.stopped = false;
