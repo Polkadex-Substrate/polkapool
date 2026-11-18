@@ -364,7 +364,14 @@ describe('REL-8: check-tag.sh, the mainnet tag gate the deploy runs', () => {
     const r = mainnet({ signers: 'other' });
     expect(r.run(['v1.0.0-mainnet']).code).toBe(0);
     const fake = join(r.root, '..', 'fake-ssh-keygen');
-    writeFileSync(fake, '#!/usr/bin/env bash\nexit 0\n'); chmodSync(fake, 0o755);
+    // Says what a real ssh-keygen says for a good signature by a listed key.
+    writeFileSync(fake, `#!/usr/bin/env bash
+case "$*" in
+  *find-principals*) echo "release@example.invalid" ;;
+  *) echo 'Good "git" signature for release@example.invalid with ED25519 key SHA256:fake' ;;
+esac
+exit 0
+`); chmodSync(fake, 0o755);
     r.git('config', 'gpg.ssh.program', fake);
     const res = r.check('mainnet');
     expect(res.code).toBe(1);

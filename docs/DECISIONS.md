@@ -2496,3 +2496,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     `"name": "inherits"` and inherits' address and integrity passed the
     audit, and real `npm ci` installed inherits as isarray. An attacker only
     needs a package of their own with the same version number.
+
+222. **The mainnet tag gate trusts only the committed signers file and the
+    remote main branch.**
+    Decision: check-tag.sh accepts only an SSH-signed tag, verified with
+    `git -c gpg.ssh.allowedSignersFile=<scripts/release/allowed-signers
+    from HEAD> -c gpg.ssh.program=ssh-keygen tag -v`; GPG signatures are
+    refused; HEAD must be an ancestor of `refs/remotes/main/main` (remote
+    and branch fixed in the script). The signers file is committed empty;
+    the release person adds their key in a reviewed commit on main
+    (RELEASE.md 6a). This tightens DECISIONS 216.
+
+    Why: review S3 M3. `git branch -r --contains` accepted a commit on any
+    branch of any remote, and `git tag -v` trusted whatever the local git
+    config or GPG keyring trusted, which anything running on the Mac can
+    change (including a local `gpg.ssh.program` that always says "Good").
+    GPG is refused rather than pinned by fingerprint to keep one mechanism.

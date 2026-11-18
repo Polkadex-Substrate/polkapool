@@ -450,25 +450,45 @@ never moves a tag. The tag message holds the commit, the network, the
 argument and is then written into the message.)
 
 Signing: with `git config user.signingkey` set, the script makes a signed tag
-(`git tag -s`). Set that up once (a GPG key, or an SSH key with
-`git config gpg.format ssh` and `git config gpg.ssh.allowedSignersFile`) and
-keep the public key where readers can get it. Without a key it still makes an
-annotated tag (git signs it anyway when `tag.gpgSign` is true). The script
-reads the tag it made to say which it is: a signed tag ends with an `OK` line
-and exit 0; an unsigned one ends with a `WARN tag-release:` line and exit 2, so
-a checklist or script that checks either does not treat it as done. Delete it
-with `git tag -d <tag>` if it has not been pushed, set up the key, and run it
-again. A configured key that cannot sign stops the script rather than falling
-back to an unsigned tag.
+(`git tag -s`). A mainnet tag must be signed with an SSH key that is listed in
+`scripts/release/allowed-signers` as committed on main (review S3 M3); a GPG
+signature, or a key trusted only by your local git config, is refused by the
+gate. Without a key the script still makes an annotated tag (git signs it
+anyway when `tag.gpgSign` is true). The script reads the tag it made to say
+which it is: a signed tag ends with an `OK` line and exit 0; an unsigned one
+ends with a `WARN tag-release:` line and exit 2, so a checklist or script that
+checks either does not treat it as done. Delete it with `git tag -d <tag>` if
+it has not been pushed, set up the key, and run it again. A configured key
+that cannot sign stops the script rather than falling back to an unsigned tag.
+
+Set up SSH signing once, on your Mac (it uses your existing SSH key; make one
+with `ssh-keygen -t ed25519` if you have none, with a passphrase):
+
+```
+cd ~/Projects/Polkadex/polkapool
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/id_ed25519.pub
+printf '%s %s\n' "$(git config user.email)" "$(cat ~/.ssh/id_ed25519.pub)" >> scripts/release/allowed-signers
+git config gpg.ssh.allowedSignersFile "$PWD/scripts/release/allowed-signers"
+git diff scripts/release/allowed-signers
+```
+
+The diff must show one new line: your email, then your public key. Commit it
+on a branch, have it reviewed and merged into main like any change; the gate
+reads the file as committed in the release commit, never your local copy or
+your git config (the last `git config` line only lets `git tag -v` on your Mac
+check tags the same way). To remove a signer, delete their line the same way.
 
 The script never pushes. It prints the command; run it when you have looked at
 the tag (`git show <tag>`, and `git tag -v <tag>` for a signed one).
 
 The gate: before a mainnet deploy, `bash scripts/release/check-tag.sh mainnet`
 (the deploy runs it in step 2) requires on HEAD a `vX.Y.Z-mainnet` tag that is
-annotated, was made by `tag-release.sh`, is signed and verifies, and HEAD on a
-remote branch (run `git fetch` first). A plain `git tag v1.0.0` is refused. A
-testnet deploy needs no tag.
+annotated, was made by `tag-release.sh`, is SSH-signed by a key listed in
+`scripts/release/allowed-signers` as committed in HEAD, and HEAD on the remote
+main branch `main/main` (merged, not only pushed to another branch; run `git
+fetch main` first). A plain `git tag v1.0.0` is refused. A testnet deploy
+needs no tag.
 
 After the deploy, record the version id it printed, in a second step that
 leaves the tag alone:

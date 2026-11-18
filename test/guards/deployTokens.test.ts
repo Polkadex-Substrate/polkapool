@@ -59,6 +59,8 @@ function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   for (const d of [bin, join(repo, 'scripts/release'), join(repo, 'scripts/guards')]) mkdirSync(d, { recursive: true });
   copyFileSync(join(REPO, 'scripts/release/deploy-cloudflare.sh'), join(repo, 'scripts/release/deploy-cloudflare.sh'));
   copyFileSync(join(REPO, 'scripts/release/check-tag.sh'), join(repo, 'scripts/release/check-tag.sh'));
+  mkdirSync(join(repo, 'scripts/release/lib'), { recursive: true });
+  for (const f of ['tmp.sh']) copyFileSync(join(REPO, 'scripts/release/lib', f), join(repo, 'scripts/release/lib', f));
   writeFileSync(join(repo, 'wrangler.jsonc'), wranglerConfig(o.kvTest ?? KV_TEST, KV_MAIN));
   writeFileSync(join(repo, '.gitignore'), '.deploy/\ndist/\n');
   const net = target === 'testnet' ? 'polkadex-testnet' : 'polkadex';
