@@ -65,6 +65,8 @@ READBACK="$WORK/$ENV_NAME-kv-readback.json"
 rm -f "$CURRENT" "$READBACK"
 
 # kv_get OUT LOG: the STATUS value of this environment into OUT; wrangler's own output into LOG.
+# A key that does not exist fails with wrangler's "Failed to fetch <url> - 404: Not Found";
+# any other failure (401, 403, network) is never read as "empty".
 kv_get() {
   CLOUDFLARE_API_TOKEN="$PUBLISH_TOKEN" WRANGLER_SEND_METRICS=false npx --no-install wrangler kv key get status.json --binding STATUS --env "$ENV_NAME" --remote > "$1" 2> "$2"
 }
@@ -78,7 +80,7 @@ step "3/5 sequence floor: KV and the site"
 check=0
 kv_get "$CURRENT" "$WORK/kv-get.log" || check=$?
 if [ "$check" -ne 0 ]; then
-  if grep -Eqi "10009|key not found" "$WORK/kv-get.log"; then
+  if grep -Eq " - 404: " "$WORK/kv-get.log"; then
     rm -f "$CURRENT"
     [ "${FIRST_PUBLISH:-}" = "1" ] || die "the STATUS KV namespace holds no status file. If this is the first publish to it, run again with FIRST_PUBLISH=1 (docs/RELEASE.md section 1b); otherwise stop and find out why it is empty."
     echo "KV: empty (FIRST_PUBLISH=1)"
