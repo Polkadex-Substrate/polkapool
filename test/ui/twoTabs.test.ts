@@ -37,6 +37,18 @@ describe('Activity in two tabs', () => {
     expect(stored.find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
     expect(b.getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
   });
+  // Review S2 L2: a finished row never moves on, so a later unfinished copy is stale whatever its time.
+  test('a later unfinished copy from a stale tab never replaces a finished row, whichever tab saves last', () => {
+    const storage = memoryStorage(), a = new ActivityStore(storage, NET);
+    a.upsert(rec('aaaa0001'));
+    const b = new ActivityStore(storage, NET);
+    a.upsert(rec('aaaa0001', { state: 'finalized', updatedMs: 5 }));
+    b.upsert(rec('aaaa0001', { state: 'inBlock', updatedMs: 9 }));
+    expect(new ActivityStore(storage, NET).getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
+    expect(b.getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
+    expect(a.retrySave()).toBe(true);
+    expect(new ActivityStore(storage, NET).getSnapshot().find((r) => r.id === 'aaaa0001')!.state).toBe('finalized');
+  });
   test('a row dismissed in one tab is not brought back by the other tab\'s next save', () => {
     const storage = memoryStorage(); storage.setItem(AKEY, JSON.stringify([rec('aaaa0001'), rec('cccc0003')]));
     const a = new ActivityStore(storage, NET), b = new ActivityStore(storage, NET);
