@@ -3,7 +3,7 @@
 // the failure message asserted, before it is trusted.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -196,5 +196,14 @@ describe('no-secrets scans the source tree (REL-20)', () => {
     const real = spawnSync('bash', [join(REPO, 'scripts/guards/no-secrets.sh')], { encoding: 'utf8', env: { ...process.env, NO_SECRETS_SOURCE_ONLY: '1' } });
     expect(real.status, real.stdout + real.stderr).toBe(0);
     expect(real.stdout).toMatch(/OK   no-secrets: no secret-looking string in the source tree/);
+  });
+});
+
+describe('CI proves the Worker bundle and config for both environments (REL-19)', () => {
+  test('ci.yml runs wrangler deploy --dry-run for testnet and mainnet in the check job', () => {
+    const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
+    const check = ci.slice(ci.indexOf('  check:'), ci.indexOf('  e2e:'));
+    expect(check).toMatch(/npx --no-install wrangler deploy --dry-run --env testnet\b/);
+    expect(check).toMatch(/npx --no-install wrangler deploy --dry-run --env mainnet\b/);
   });
 });
