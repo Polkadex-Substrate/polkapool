@@ -12,6 +12,7 @@ import { EvmBridge, type EvmTransaction } from '../../src/bridge/evm.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { MoveHistory } from '../../src/features/bridge/MoveRecords.tsx';
+import { REFERENCE_UNSEEN_MS } from '../../src/features/bridge/controller.ts';
 import { encodeMoves, parseMovesKeeping } from '../../src/features/bridge/history.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { t } from '../../src/copy/en.ts';
@@ -127,6 +128,42 @@ describe('the Move screen', () => {
       await flush();
       expect(screen.getByText(t('move.replacedUnknown'))).toBeTruthy();
       expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
+    } finally { f.c.stop(); }
+  });
+  // Review S2 M4: MON-10 needs the nonce, and the node may forget the original reference
+  // (sped up, cancelled or dropped while the tab was closed) before the first poll reads it.
+  test('the nonce is read straight after the wallet returns the reference, before any poll', async () => {
+    const f = moveSetup(); await f.c.connect(f.provider); await f.c.review(); f.c.confirmRecipient(true);
+    const nonce = vi.spyOn(f.evm, 'nonce').mockResolvedValue({ nonce: 7, since: 150 });
+    try {
+      await f.c.confirm(); await flush();
+      expect(nonce).toHaveBeenCalledWith(TX, call);
+      expect(f.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX, evmNonce: { nonce: 7, since: 150 } });
+      expect(parseMovesKeeping(f.c.exportHistory(), f.net, true).records[0]).toMatchObject({ evmNonce: { nonce: 7, since: 150 } });
+    } finally { f.c.stop(); }
+  });
+  test('a reference the Ethereum node never knows opens the reference form after a bounded time, and closes it once known', async () => {
+    const f = await sentIn();
+    try {
+      const nonce = vi.spyOn(f.evm, 'nonce').mockResolvedValue(null);
+      await f.c.poll();
+      expect(f.c.getSnapshot().record!.replacement).toBeUndefined();
+      f.deps.now = () => 1000 + REFERENCE_UNSEEN_MS;
+      await f.c.poll(); await f.c.poll();
+      const r = f.c.getSnapshot().record!;
+      expect(r).toMatchObject({ state: 'source', hash: TX, replacement: { original: TX, by: null } });
+      expect(r.evmNonce).toBeUndefined();
+      expect(parseMovesKeeping(f.c.exportHistory(), f.net, true).records[0]).toMatchObject({ replacement: { original: TX, by: null } });
+      const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+      render(<MemoryRouter><MoveHistory svc={svc} c={f.c} records={[r]} /></MemoryRouter>);
+      await flush();
+      expect(screen.getByText(t('move.referenceUnseen'))).toBeTruthy();
+      expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
+      // The node knows it after all: following goes on as before, with nothing replaced.
+      nonce.mockResolvedValue({ nonce: 7, since: 150 });
+      await f.c.poll();
+      expect(f.c.getSnapshot().record!.replacement).toBeUndefined();
+      expect(f.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX, evmNonce: { nonce: 7, since: 150 } });
     } finally { f.c.stop(); }
   });
   test('a sped-up move says it follows the new reference; a cancelled one says nothing moved', () => {
