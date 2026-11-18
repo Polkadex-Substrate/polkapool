@@ -12,7 +12,7 @@
 // that plays the site, and a node wrapper that records its environment.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,8 +50,12 @@ beforeAll(() => {
 // (fetchKVGetValueBase: "Failed to fetch <url> - <status>: <statusText>").
 const FAKE_NPX = `#!/usr/bin/env bash
 { printf 'npx|%s|' "$*"; env | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"
+N=$(( $(cat "$FAKE/wcount" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$FAKE/wcount"
+{ echo "ARGS $*"; echo "CWD $(pwd -P)"; env; } > "$FAKE/wrangler-env-$N"
 [ "$1 $2" = "--no-install wrangler" ] || exit 99
 shift 2
+# Something else on the Mac writes a file into the repository after the first wrangler call (review S3 H1).
+if [ -f "$FAKE/plant-after-first" ] && [ "$N" = 1 ]; then f="$(cat "$FAKE/plant-after-first")"; mkdir -p "$(dirname "$f")"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > "$f"; fi
 case "$1 $2 $3" in
   "kv key get")
     if [ -f "$FAKE/kv-get-fails" ]; then echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 403: Forbidden" >&2; exit 1; fi
@@ -74,7 +78,7 @@ if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC=
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet' }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -95,11 +99,16 @@ function publish(file: string, o: Run = {}) {
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
+  copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
+  for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
+  if (o.plantAfterFirst) writeFileSync(join(fake, 'plant-after-first'), join(repo, o.plantAfterFirst));
   const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? 'PUBLISH\n',
     env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', CLOUDFLARE_STATUS_TOKEN_TESTNET: T_STATUS, ...o.env } });
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : [];
   const kv = existsSync(join(fake, 'kv')) ? readFileSync(join(fake, 'kv'), 'utf8') : null;
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, kv, repo, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '') };
+  const wenv: string[][] = [];
+  for (let i = 1; existsSync(join(fake, `wrangler-env-${i}`)); i++) wenv.push(readFileSync(join(fake, `wrangler-env-${i}`), 'utf8').split('\n'));
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, kv, repo, wenv, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '').map((a) => a.replace(/ --config \S+$/, '')) };
 }
 const body = (f: string) => readFileSync(f, 'utf8');
 
@@ -244,5 +253,48 @@ describe('status-publish.sh: tokens and setup', () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/status public keys for polkadex are empty|different network/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+});
+
+// Variables bash itself adds to the environment of the script it runs (the fake wrangler is a bash script).
+const BASH_OWN = ['PWD', 'SHLVL', '_', 'OLDPWD'];
+const envNames = (lines: string[]) => lines.slice(2).filter((l) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(l)).map((l) => l.slice(0, l.indexOf('='))).filter((k) => !BASH_OWN.includes(k)).sort();
+const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1);
+
+describe('status-publish.sh: nothing wrangler reads besides its command line comes from outside the release (review S3 H1)', () => {
+  test('every wrangler call has --config naming the committed wrangler.jsonc and an environment built from nothing', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { NODE_OPTIONS: '--require /nowhere.js', SOME_OTHER: 'x' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.wenv.length).toBeGreaterThanOrEqual(3);
+    for (const w of r.wenv) {
+      expect(w[0]).toMatch(/^ARGS --no-install wrangler kv key (get|put) status\.json .*--binding STATUS --env testnet --remote --config \S+\/wrangler\.jsonc$/);
+      expect(w[0]!.endsWith(` --config ${w[1]!.slice(4)}/wrangler.jsonc`)).toBe(true);
+      expect(envNames(w)).toEqual(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_BASE_URL', 'CLOUDFLARE_API_TOKEN', 'HOME', 'PATH', 'WRANGLER_SEND_METRICS']);
+      expect(envValue(w, 'CLOUDFLARE_API_BASE_URL')).toBe('https://api.cloudflare.com/client/v4');
+      expect(envValue(w, 'CLOUDFLARE_API_TOKEN')).toBe(T_STATUS);
+    }
+  });
+  test('git-ignored files wrangler would read are refused by name before any wrangler call', () => {
+    const r = publish(files.s7!, { kv: files.s6!, plant: ['.env', '.env.testnet', '.dev.vars', 'wrangler.toml', '.wrangler/deploy/config.json'] });
+    expect(r.code).toBe(1);
+    for (const f of ['.env', '.env.testnet', '.dev.vars', 'wrangler.toml', '.wrangler/deploy']) expect(r.out).toContain(`FAIL status-publish: ${f} is present`);
+    expect(r.wrangler).toEqual([]);
+    expect(r.kv).toBe(body(files.s6!));
+  });
+  test.each([
+    ['.env.testnet', /FAIL status-publish: \.env\.testnet is present\. wrangler reads \.env files/],
+    ['.wrangler/deploy/config.json', /FAIL status-publish: \.wrangler\/deploy is present\. It redirects wrangler/],
+  ])('%s written after the first KV read stops the write: the check runs before every wrangler call', (f, re) => {
+    const r = publish(files.s7!, { kv: files.s6!, plantAfterFirst: f });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(re);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+    expect(r.kv).toBe(body(files.s6!));
+  });
+  test('CLOUDFLARE_*, CF_* and WRANGLER_* variables other than CLOUDFLARE_ACCOUNT_ID are refused by name, before any wrangler call', () => {
+    const r = publish(files.s7!, { kv: files.s6!, env: { CLOUDFLARE_API_BASE_URL: 'http://127.0.0.1:9', WRANGLER_HOME: '/tmp/x', CF_API_BASE_URL: 'x' } });
+    expect(r.code).toBe(1);
+    for (const v of ['CLOUDFLARE_API_BASE_URL', 'WRANGLER_HOME', 'CF_API_BASE_URL']) expect(r.out).toContain(`FAIL status-publish: ${v} is set in the environment`);
+    expect(r.wrangler).toEqual([]);
   });
 });
