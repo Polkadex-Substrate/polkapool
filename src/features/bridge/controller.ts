@@ -385,8 +385,17 @@ export class MoveController {
       const stored = readStoredMoves(this.d.storage, this.d.net);
       if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
       const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
-      const merged = history.map((m) => { const s = theirs.get(m.id); theirs.delete(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
-      merged.push(...theirs.values());
+      const merged = history.map((m) => { const s = theirs.get(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
+      // The stored order is the tracking order, newest first (review S2 M1, decision pending s3a-1):
+      // a row only the other tab has goes in just before the next row of its stored order this tab
+      // also has, so a tab that has not seen a newer move never pushes it down.
+      const ours = new Set(history.map((m) => m.id));
+      let waiting: MoveRecord[] = [];
+      for (const v of stored.records) {
+        if (!ours.has(v.id)) { waiting.push(v); continue; }
+        merged.splice(merged.findIndex((m) => m.id === v.id), 0, ...waiting); waiting = [];
+      }
+      merged.push(...waiting);
       this.d.storage.setItem(this.key(), encodeMoves(merged));
       return { saved: true, history: merged };
     } catch { return { saved: false, history }; } // the person sees the unsaved notice
