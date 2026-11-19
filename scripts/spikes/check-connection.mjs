@@ -6,6 +6,7 @@ import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { withRpcOverride } from '../../src/config/rpcOverride.ts';
 import { browserDeps, connectPolkadex } from '../../src/chain/client.ts';
 
+/** @type {Awaited<ReturnType<typeof connectPolkadex>> | undefined} */
 let client;
 const deadline = setTimeout(() => {
   console.error('Connection check exceeded 45 seconds. The endpoint did not finish answering.');
@@ -20,7 +21,7 @@ try {
   const endpoint = net.rpc.endpoints[0];
   console.log(`Network: ${id}\nConnection address: ${endpoint}`);
   const host = new URL(endpoint).hostname;
-  try { await lookup(host); } catch (e) { throw new Error(`DNS lookup failed for ${host}: ${e.code ?? e.message}`); }
+  try { await lookup(host); } catch (e) { throw new Error(`DNS lookup failed for ${host}: ${e instanceof Error ? ('code' in e ? e.code : undefined) ?? e.message : String(e)}`); }
   console.log('DNS resolved. Opening the websocket and reading runtime metadata...');
   client = await connectPolkadex(net, browserDeps((line) => console.log(line)));
   const api = client.api();

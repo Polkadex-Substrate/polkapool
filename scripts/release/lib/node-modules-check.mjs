@@ -18,8 +18,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.argv[2] ?? process.cwd();
+/** @type {string[]} */
 const problems = [];
+/** @param {string} m */
 const fail = (m) => problems.push(m);
+/** @param {string} file @returns {any} parsed JSON, or null when missing or invalid */
 const read = (file) => {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
 };
