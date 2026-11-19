@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { shortAddress } from '../../src/features/swap/format.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
@@ -375,6 +376,16 @@ test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap r
     const fresh = `0x${'cd'.repeat(32)}`; fireEvent.change(current, { target: { value: fresh } });
     await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(recover).toHaveBeenCalledExactlyOnceWith(fresh);
   }
+});
+test.each([['with a reference', TX_HASH], ['without a reference', null]] as const)('a saved swap of another account says so once, above the restored group, %s (fidelity S4)', async (_name, hash0) => {
+  const OTHER_ACCOUNT = encodeSs58(new Uint8Array(32).fill(9), hash), storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: OTHER_ACCOUNT, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: hash0, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  const note = screen.getAllByText(t('move.recovery.otherAccount', { address: shortAddress(OTHER_ACCOUNT) }));
+  expect(note).toHaveLength(1); expect(note[0]!.closest('[role]')).toBeNull();
+  expect(note[0]!.compareDocumentPosition(screen.getByText(t('move.restoreSwap'))) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 test('a typed-in swap reference can be changed until the swap result is known (audit UI-2)', async () => {
   const OTHER = `0x${'66'.repeat(32)}`, storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
