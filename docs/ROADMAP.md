@@ -35,13 +35,16 @@ Each sprint is written to be picked up cold. Roles, not names:
 
 ## Before Sprint 6: land what is built
 
-Sprints 1 to 3 are on `main`. Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5
-(`fix/s5-sprint`, `175c1af`, which contains Sprint 4) are pushed and waiting
-to merge; this guide and roadmap sit on top of Sprint 5.
+Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
+which contains Sprint 4) are pushed and, as reported when this was written,
+waiting to merge; this guide and roadmap sit on top of Sprint 5. Check what
+has landed with `git fetch` and `git branch -r --merged <main branch>` before
+you start (a stale local copy of `main` ended at PR 67, 12 November, with none
+of the audit sprint branches in it).
 
 - Merge `fix/s4-ux`, then `fix/s5-sprint`, then the docs branch, in that
   order, with merge commits.
-- Run the full gate on `main` after each merge, and `npm run test:e2e`.
+- Run the full gate on `main` after each merge, and `npm run test:e2e` (91 of 91 e2e passed on the product owner's machine at `175c1af`, as reported on 2026-11-18).
 - Acceptance: `main` contains `175c1af`; CI `check` and `e2e` jobs green.
 - Who: maintainer; product owner approves the merges.
 
@@ -68,7 +71,7 @@ so it is cheaper before the ceremony than after.
 | S6-6 | **Docs that drifted.** README guard table lacks `no-secrets`; README "Release pipeline" predates RELEASE.md and still says the status file hosting is not deployed; README layout names only the 393 fixture; RELEASE.md section 8 should say that records saved with the `expiryCheck` note are set aside (not lost) by a build older than Sprint 5. | `README.md`, `docs/RELEASE.md` |
 | S6-7 | **Sprint 5 fidelity nits N4 to N8.** N4: give the copy status line in `CopyDetails` a one-line minimum height so rows do not jump when "Copied." clears. N5: no change. N6: a short Activity badge wording for the `expiryCheck` state (today it shows only `tx.expiryCheck` in the progress tone and can read as final); design owner writes the wording first. N7: the `fixme` title of screen 1 says typed "main a", the design says "ma in"; fix it when the fixture lands (S6-8). N8: no change (full-page shots draw the sticky button; read the viewport file). With them, if the design owner has specs ready: O1 shorter `activity.searchHint` (cut off at 1280 and 320 px), O2 spacing of the Activity note stack, O3 the sticky primary covering the pay row at 320 px. | `src/features/activity/CopyDetails.tsx`, `src/ui/styles.css`, `src/copy/en.ts`, `src/features/bridge/MoveRecords.tsx`, `e2e/sprint5-screens.spec.ts`, tests in `test/ui/` |
 | S6-8 | **Fixtures for the screens the fake chain can serve.** Replace `test.fixme` in `e2e/sprint5-screens.spec.ts` for: 12 and 13 (status scenarios in `e2e/support/status.ts`: an unknown message key; a file that expires while the page is open), 1 (a wallet fixture announcing "Main account"), 20 (a hand-checked row the fake reports completed), 21 (the fake node accepts a signed swap; ring on the tracker heading after Confirm by Enter), 23 and 24 (a funded account below the minimum; an account holding pool shares so it has consumers). Recapture 3, 10, 18, 19. Close Sprint 4 open items S1 (kept row) and S2 (focus rings on Keep record, next row, tracker heading). | `e2e/support/fakeNode.ts`, `e2e/support/status.ts`, `e2e/support/wallet.ts`, `e2e/sprint5-screens.spec.ts`, `test/e2eSupport/*` |
-| S6-9 | *(stretch)* **Move the e2e fake node to the 394 metadata** (`test/fixtures/metadata-394.json`, which adds `WeightReclaim`), so browser runs sign against the runtime that is live. | `e2e/support/fakeChain.ts`, `e2e/support/fakeNode.ts`, `e2e/support/globalSetup.ts`, `test/e2eSupport/*` |
+| S6-9 | *(stretch)* **Move the e2e fake node to the 394 metadata** (`test/fixtures/metadata-394.json`; its extension list is the same as 393's), so browser runs sign against the runtime that is live. | `e2e/support/fakeChain.ts`, `e2e/support/fakeNode.ts`, `e2e/support/globalSetup.ts`, `test/e2eSupport/*` |
 
 **Acceptance criteria and tests.**
 
@@ -208,7 +211,7 @@ settled before mainnet.
 | Id | Item | Files likely touched |
 |---|---|---|
 | S9-1 | **Spike S7, Ethereum side (FR-W3)**: with a real project id whose allowlist holds the production domain, check the provider package against the constraints in `src/wallets/walletconnect.ts` (no hosted modal, no third-party scripts or images, the relay as the only new `connect-src` origin), its dependency tree under the pinning policy, and a phone wallet. Decide build or not; record it. | `src/wallets/walletconnect.ts`, `src/config/validate.ts` (today refuses the flag), `src/config/csp.ts`, `package.json` |
-| S9-2 | **Polkadex side over WalletConnect** (Nova and others): Polkapool signs every transaction with `CheckMetadataHash` mode 0 and refuses a wallet that signs with the hash enabled (DECISIONS 136). Nova over WalletConnect needs mode 1. Supporting it means computing or accepting the metadata hash for the live runtime and proving the encoding in `test/chain/signingExtensions.test.ts`. | `src/chain/submit.ts`, `src/chain/txExtensions.ts`, `src/wallets/*`, tests |
+| S9-2 | **Polkadex side over WalletConnect** (Nova and others): Polkapool signs every transaction with `CheckMetadataHash` mode 0 and refuses a wallet that signs with the hash enabled (DECISIONS 136). Nova over WalletConnect needs mode 1 (reported by the explorer workstream; not verified in this repository). Supporting it means computing or accepting the metadata hash for the live runtime and proving the encoding in `test/chain/signingExtensions.test.ts`. | `src/chain/submit.ts`, `src/chain/txExtensions.ts`, `src/wallets/*`, tests |
 | S9-3 | **Phones**: J7 in the Nova and SubWallet in-app browsers, with and without WalletConnect; 320 px and tablet viewports; the phone hand-off (`src/wallets/environment.ts`, DECISIONS 81). | fixes as found |
 | S9-4 | **Design**: phone flows and the WalletConnect pairing screen without a hosted modal; design owner spec first. | `src/features/bridge/*`, `src/ui/*` |
 
