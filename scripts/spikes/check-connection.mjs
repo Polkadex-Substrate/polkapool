@@ -19,6 +19,7 @@ try {
   if (!id) throw new Error('NETWORK must be polkadex-testnet or polkadex.');
   const net = withRpcOverride(getNetwork(id), process.env.VITE_POLKADEX_RPC_URL ?? env.VITE_POLKADEX_RPC_URL);
   const endpoint = net.rpc.endpoints[0];
+  if (endpoint === undefined) throw new Error('This network has no endpoint configured.');
   console.log(`Network: ${id}\nConnection address: ${endpoint}`);
   const host = new URL(endpoint).hostname;
   try { await lookup(host); } catch (e) { throw new Error(`DNS lookup failed for ${host}: ${e instanceof Error ? ('code' in e ? e.code : undefined) ?? e.message : String(e)}`); }

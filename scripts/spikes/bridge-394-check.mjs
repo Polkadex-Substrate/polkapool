@@ -29,9 +29,10 @@ const args = process.argv.slice(2);
 /** @param {string} name @param {string} fallback */
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
-  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+  const value = args[i + 1];
+  return i >= 0 && value ? value : fallback;
 };
-const endpoint = opt('rpc', TESTNET.rpc.endpoints[0]);
+const endpoint = opt('rpc', TESTNET.rpc.endpoints[0] ?? '');
 const out = resolve(opt('out', join(ROOT, 'test', 'fixtures')));
 
 const { call, close } = rpcClient(endpoint);
