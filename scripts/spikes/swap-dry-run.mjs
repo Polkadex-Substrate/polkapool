@@ -32,10 +32,17 @@ import { buildReview } from '../../src/core/swap/review.ts';
 import { planSwap, buildSwapTx } from '../../src/chain/swapTx.ts';
 import { amountText, issueText, percentText, symbolOf } from '../../src/features/swap/format.ts';
 
+/** @typedef {import('../../src/chain/swapSession.ts').ChainSession} ChainSession */
+/** @typedef {import('../../src/chain/swapTx.ts').SwapPlan} SwapPlan */
+/** @typedef {import('../../src/config/networks.ts').AssetKey} AssetKey */
+/** @typedef {{ address: string, rpc: string, amount: string, from: AssetKey, protectionBps: number, errors: string[] }} Args */
+
+/** @param {string[]} argv @returns {Args} */
 export function parseArgs(argv) {
-    const out = { address: '', rpc: TESTNET.rpc.endpoints[0], amount: '10', from: 'PDEX', protectionBps: TESTNET.limits.protectionDefaultBps, errors: [] };
+    /** @type {Args} */
+    const out = { address: '', rpc: TESTNET.rpc.endpoints[0] ?? '', amount: '10', from: 'PDEX', protectionBps: TESTNET.limits.protectionDefaultBps, errors: [] };
     for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
+        const a = argv[i] ?? '';
         const next = () => { const v = argv[i + 1]; i++; if (v === undefined) out.errors.push(`${a} needs a value`); return v ?? ''; };
         if (a === '--rpc') out.rpc = next();
         else if (a === '--pdex') { out.amount = next(); out.from = 'PDEX'; }
@@ -50,14 +57,25 @@ export function parseArgs(argv) {
     return out;
 }
 
-/** Everything the report needs comes through the session (the Swap screen's interface). */
+/**
+ * Everything the report needs comes through the session (the Swap screen's interface).
+ * @param {ChainSession} session
+ * @param {{ address: string, amount: string, from: AssetKey, protectionBps: number }} opts
+ * @param {(d: Uint8Array) => Uint8Array} hash
+ */
 export async function dryRunReport(session, opts, hash) {
     const net = session.network;
+    const usdtAsset = net.assets.USDT;
+    if (!usdtAsset) throw new Error('This network has no USDT asset configured; there is nothing to dry-run.');
+    /** @type {string[]} */
     const lines = [];
+    /** @param {string} s */
     const say = (s) => lines.push(s);
     const to = opts.from === 'PDEX' ? 'USDT' : 'PDEX';
-    const kindOf = (a) => (a === 'PDEX' ? net.assets.PDEX.kind : net.assets.USDT.kind);
-    const dec = (a) => (a === 'PDEX' ? net.assets.PDEX.decimals : net.assets.USDT.decimals);
+    /** @param {AssetKey} a */
+    const kindOf = (a) => (a === 'PDEX' ? net.assets.PDEX.kind : usdtAsset.kind);
+    /** @param {AssetKey} a */
+    const dec = (a) => (a === 'PDEX' ? net.assets.PDEX.decimals : usdtAsset.decimals);
 
     const addr = checkSs58(opts.address, hash);
     if (!addr.ok) { say(`FAIL address: not a Polkadex address (${addr.reason})`); return { ok: false, lines }; }
@@ -69,6 +87,7 @@ export async function dryRunReport(session, opts, hash) {
     const head = await new Promise((resolve) => { const off = session.subscribeHeads((h) => { off(); resolve(h); }); });
     say(`connected ${session.endpoint()} at #${head.number} ${head.hash}`);
 
+    /** @type {import('../../src/chain/quotes.ts').QuoteRequest} */
     const req = { kind: 'exactIn', from: kindOf(opts.from), to: kindOf(to), amount: amount.value };
     const q = await session.quote(req, head);
     if (typeof q !== 'object') { say(`FAIL quote: ${q}`); return { ok: false, lines }; }
@@ -80,14 +99,16 @@ export async function dryRunReport(session, opts, hash) {
         consistency: q.consistency, crossCheck: cc.result,
         deviationBps: quoteDeviationBps(toPoolOrder(opts.from === 'PDEX', q.reserveIn, q.reserveOut), cc.reference ? cc.reference.reserves : null),
         storedDeviationBps: null,
+        referenceAgeBlocks: cc.reference ? q.at.number - cc.reference.number : null,
     }, net.limits);
     say(`cross-check: ${cc.result}${cc.result === 'unavailable' ? ' (single-source mode: one network connection)' : ''}; deviation from finalized #${cc.at ?? '-'}: ${integrity.shownDeviationBps ?? '-'} bps`);
 
+    /** @type {SwapPlan} */
     let plan;
     try {
         plan = planSwap(q, { protectionBps: opts.protectionBps, sendTo: opts.address, keepAlive: true }, net.limits);
     } catch (e) {
-        say(`FAIL plan: ${e.message}`);
+        say(`FAIL plan: ${e instanceof Error ? e.message : String(e)}`);
         return { ok: false, lines };
     }
     say(`price protection ${percentText(opts.protectionBps)}%: you receive at least ${amountText(net, plan.amountOutMin, to, 'down')} (amount_out_min ${plan.amountOutMin})`);
@@ -95,18 +116,19 @@ export async function dryRunReport(session, opts, hash) {
     say(`call: ${call.section}.${call.method}(path, ${plan.amountIn}, ${plan.amountOutMin}, ${plan.sendTo}, keep_alive=${plan.keepAlive})`);
     say(`call data: ${call.callHex}`);
 
+    /** @type {bigint | null} */
     let fee = null;
-    try { fee = await session.estimateFee(plan, opts.address); say(`network fee (paymentInfo): ${amountText(net, fee, 'PDEX', 'up')} (${fee} base units)`); } catch (e) { say(`network fee: could not be estimated (${e.message})`); }
+    try { fee = await session.estimateFee(plan, opts.address); say(`network fee (paymentInfo): ${amountText(net, fee, 'PDEX', 'up')} (${fee} base units)`); } catch (e) { say(`network fee: could not be estimated (${e instanceof Error ? e.message : String(e)})`); }
     const balances = await session.balances(opts.address);
     say(`balances: ${amountText(net, balances.native.free, 'PDEX', 'down')} free (frozen ${balances.native.frozen}), ${symbolOf(net, 'USDT')} ${balances.usdt.status === 'none' ? 'none' : amountText(net, balances.usdt.balance, 'USDT', 'down')}`);
 
-    const review = buildReview({ kind: 'exactIn', from: opts.from, to, quote: q, protectionBps: opts.protectionBps, fee, balances, keepAlive: true, limits: net.limits });
+    const review = buildReview({ kind: 'exactIn', from: opts.from, to, quote: q, protectionBps: opts.protectionBps, fee, balances, keepAlive: true, minBalancePdex: net.assets.PDEX.minBalance, limits: net.limits });
     say(`price change from this trade: ${percentText(review.impactBps)}% (${review.impactLevel})`);
     const pre = preflightSwap({
-        configOk: problems.length === 0, approvalsAllowed: true, swapCapability: session.capabilities().swap.ok, connection: session.state(), statusAllows: true,
+        configOk: problems.length === 0, approvalsAllowed: true, swapCapability: session.capabilities().swap.ok, connection: session.state(), statusAllows: true, signingIssue: null,
         pool: 'ok', reserves: { in: q.reserveIn, out: q.reserveOut }, kind: 'exactIn', from: opts.from, to, typedDecimals: dec(opts.from), amount,
         protection: { bps: opts.protectionBps, valid: true }, quote: q, quoteFresh: true, account: opts.address, recipientValid: true, balances,
-        minBalances: { PDEX: net.assets.PDEX.minBalance, USDT: net.assets.USDT.minBalance }, keepAlive: true, fee: fee ?? 'failed',
+        minBalances: { PDEX: net.assets.PDEX.minBalance, USDT: usdtAsset.minBalance }, keepAlive: true, fee: fee ?? 'failed',
         feeBufferBps: net.limits.feeBufferBps, feeInUsdt: { allowed: false, usdtForFee: null }, integrity, singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
     });
     const issue = pre.issues[0];
@@ -115,7 +137,11 @@ export async function dryRunReport(session, opts, hash) {
     return { ok: q.consistency === 'match' && !!call.callHex, lines, plan, call, fee, issue: issue ?? null };
 }
 
-/** DryRunApi when present; else system_dryRun with a fake signature (explained). */
+/**
+ * DryRunApi when present; else system_dryRun with a fake signature (explained).
+ * @param {any} api the polkadot-js ApiPromise, which the app's own modules also type as any
+ * @param {string} address @param {SwapPlan} plan @returns {Promise<string>}
+ */
 export async function tryDryRun(api, address, plan) {
     const tx = buildSwapTx(api, plan);
     if (api.call?.dryRunApi?.dryRunCall) {
@@ -131,7 +157,7 @@ export async function tryDryRun(api, address, plan) {
         const note = /BadProof/.test(human) ? ' (expected: the script has no key, so the signature is fake and the call itself was not tried)' : '';
         return `system_dryRun: ${human}${note}`;
     } catch (e) {
-        return `system_dryRun: not allowed by this node (${e.message}); public nodes usually refuse this unsafe method`;
+        return `system_dryRun: not allowed by this node (${e instanceof Error ? e.message : String(e)}); public nodes usually refuse this unsafe method`;
     }
 }
 
@@ -142,11 +168,12 @@ async function main() {
         import('@polkadot/util-crypto'), import('../../src/chain/client.ts'), import('../../src/chain/swapSession.ts'),
     ]);
     await cryptoWaitReady();
+    /** @param {Uint8Array} d */
     const hash = (d) => blake2AsU8a(d, 512);
     const net = { ...TESTNET, rpc: { ...TESTNET.rpc, endpoints: [opts.rpc], userSelectable: [opts.rpc] } };
     const client = await connectPolkadex(net, browserDeps((l) => console.log(l)));
     const session = createChainSession(client, {
-        socket: (u) => new WebSocket(u), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (h) => clearTimeout(h), now: () => Date.now(),
+        socket: (/** @type {string} */ u) => new WebSocket(u), setTimeout: (/** @type {() => void} */ f, /** @type {number} */ ms) => setTimeout(f, ms), clearTimeout: (/** @type {any} */ h) => clearTimeout(h), now: () => Date.now(),
     });
     let code = 1;
     try {
@@ -162,5 +189,5 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    main().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
+    main().catch((e) => { console.error(`FAILED: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });
 }
