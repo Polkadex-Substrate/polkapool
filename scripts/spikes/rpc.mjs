@@ -76,7 +76,7 @@ export function readCompact(u8a, at = 0) {
     const b = byteAt(u8a, at), mode = b & 3;
     if (mode === 0) return [1, b >> 2];
     if (mode === 1) return [2, (b | (byteAt(u8a, at + 1) << 8)) >> 2];
-    if (mode === 2) return [4, ((b | (byteAt(u8a, at + 1) << 8) | (byteAt(u8a, at + 2) << 16)) + byteAt(u8a, at + 3) * 0x1000000) / 4];
+    if (mode === 2) return [4, Math.floor(((b | (byteAt(u8a, at + 1) << 8) | (byteAt(u8a, at + 2) << 16)) + byteAt(u8a, at + 3) * 0x1000000) / 4)];
     const n = (b >> 2) + 4;
     let v = 0n;
     for (let i = n - 1; i >= 0; i--) v = (v << 8n) | BigInt(byteAt(u8a, at + 1 + i));
