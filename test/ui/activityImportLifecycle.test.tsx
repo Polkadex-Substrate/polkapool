@@ -110,6 +110,14 @@ test('an oversized replacement invalidates the older read even though the new fi
   expect(status().textContent).toBe(t('activity.import.tooLarge', { size: '2 MB' }));
 });
 
+test('a repeat of the too-large failure replaces the message node so it is announced again (fidelity S3)', () => {
+  setup(); choose(file('x'.repeat(2_000_001)));
+  const first = screen.getByText(t('activity.import.tooLarge', { size: '2 MB' }));
+  choose(file('x'.repeat(2_000_001)));
+  const second = screen.getByText(t('activity.import.tooLarge', { size: '2 MB' }));
+  expect(second).not.toBe(first); expect(first.isConnected).toBe(false);
+});
+
 // Characterizations of the guarded lifecycle and the existing merge/backup contracts.
 test.each(['resolve', 'reject'] as const)('an older %s cannot clear progress while the replacement is still reading', async (outcome) => {
   const f = setup(), old = deferredFile(), next = deferredFile(bundle('bbbb2222')); choose(old.file); choose(next.file);
