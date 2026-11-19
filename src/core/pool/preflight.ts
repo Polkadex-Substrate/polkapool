@@ -27,7 +27,7 @@ import type { AssetKindJson } from '../encoding/assetKind.ts';
 import type { IntegrityVerdict } from '../quotes/integrity.ts';
 import type { Connection, IssueVar } from '../swap/preflight.ts';
 import {
-  maxRemove, planAdd, planRemove, sharesForPercent, smallestAdd, smallestRemove,
+  maxRemove, planAdd, planRemove, removeOverflows, sharesForPercent, smallestAdd, smallestRemove,
   type AddPlan, type PoolSide, type PoolState, type RemovePlan,
 } from './plan.ts';
 
@@ -271,6 +271,7 @@ export function preflightRemove(c: RemoveContext): RemovePreflight {
   if (shares === 0n) return result(block('removeTooSmall', 'pool.removeTooSmall', null, { min: sharesText(min) }));
   const cap = maxRemove(state, c.minBalances);
   if (shares > cap) return result(block('reserveLeft', 'err.reserveLeft.main', 'pool.reserveLeft.second', { max: sharesText(minBig(cap, c.held)) }));
+  if (removeOverflows(shares, state)) return result(block('tooLarge', 'pool.tooLarge', null));
   const p = planRemove(state, shares, c.protection.bps, c.account, c.pair);
   if (p.expectedPdex === 0n || p.expectedUsdt === 0n) return result(block('removeTooSmall', 'pool.removeTooSmall', null, { min: sharesText(min) }));
   plan = p;

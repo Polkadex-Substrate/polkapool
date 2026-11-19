@@ -181,10 +181,19 @@ export function maxRemove(p: PoolState, minBalances: { PDEX: bigint; USDT: bigin
 }
 
 export type RemoveFailure =
-  | 'emptyPool' | 'ZeroLiquidity' | 'BalanceLow'
+  | 'emptyPool' | 'ZeroLiquidity' | 'BalanceLow' | 'Overflow'
   | 'AssetOneWithdrawalDidNotMeetMinimum' | 'AssetTwoWithdrawalDidNotMeetMinimum' | 'ReserveLeftLessThanMinimal';
 
 export type RemoveSimulation = { ok: true; pdex: bigint; usdt: bigint } | { ok: false; error: RemoveFailure };
+
+/**
+ * The pallet computes each side of a withdrawal as mul_div(lp_token_burn, reserve, total_supply)
+ * in u128, so a product above 2^128 - 1 is its Overflow (as for deposits, DECISIONS 232).
+ * Not reachable with real balances; mirrored so the replay and the pre-flight agree with the chain.
+ */
+export function removeOverflows(shares: bigint, p: PoolState): boolean {
+  return mulDivChecked(shares, p.reservePdex, p.lpSupply) === null || mulDivChecked(shares, p.reserveUsdt, p.lpSupply) === null;
+}
 
 /** What remove_liquidity would do with this plan's arguments at pool state `p` (pallet 27.0.0). */
 export function simulateRemove(
@@ -193,6 +202,7 @@ export function simulateRemove(
   if (poolIsEmpty(p)) return { ok: false, error: 'emptyPool' };
   if (plan.shares <= 0n) return { ok: false, error: 'ZeroLiquidity' };
   if (plan.shares > p.lpSupply) return { ok: false, error: 'BalanceLow' };
+  if (removeOverflows(plan.shares, p)) return { ok: false, error: 'Overflow' };
   const out = expectedOut(plan.shares, p);
   if (out.pdex === 0n || out.pdex < plan.pdexMin) return { ok: false, error: 'AssetOneWithdrawalDidNotMeetMinimum' };
   if (out.usdt === 0n || out.usdt < plan.usdtMin) return { ok: false, error: 'AssetTwoWithdrawalDidNotMeetMinimum' };
