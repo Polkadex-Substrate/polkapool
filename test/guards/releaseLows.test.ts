@@ -43,17 +43,17 @@ describe('csp-present (REL-11)', () => {
     expect(run('csp-present', tree(withVersion(real(TESTNET)))).code).toBe(0);
     const r = run('csp-present', tree(withVersion(real(TESTNET).replace("connect-src 'self'", "connect-src 'self' https://planted.example"))));
     expect(r.code, r.out).toBe(1);
-    expect(r.out).toContain("FAIL csp-present: connect-src has 'https://planted.example', which the network config does not produce");
+    expect(r.out).toContain("FAIL csp-present: connect-src has https://planted.example, which the network config does not produce");
   });
   test('a configured endpoint missing from connect-src fails, named', () => {
     const r = run('csp-present', tree(withVersion(real(TESTNET).replace(' https://ethereum-sepolia-rpc.publicnode.com', ''))));
     expect(r.code, r.out).toBe(1);
-    expect(r.out).toContain("FAIL csp-present: connect-src is missing 'https://ethereum-sepolia-rpc.publicnode.com', which the network config requires");
+    expect(r.out).toContain("FAIL csp-present: connect-src is missing https://ethereum-sepolia-rpc.publicnode.com, which the network config requires");
   });
   test('the RPC override of a testnet build is part of the expected list; an unreadable or unknown network fails closed', () => {
     const over = withRpcOverride(TESTNET, 'wss://rpc.example.org');
     expect(run('csp-present', tree(withVersion(real(over))), { VITE_POLKADEX_RPC_URL: 'wss://rpc.example.org' }).code).toBe(0);
-    expect(run('csp-present', tree(withVersion(real(over)))).out).toContain("connect-src has 'wss://rpc.example.org'");
+    expect(run('csp-present', tree(withVersion(real(over)))).out).toContain("connect-src has wss://rpc.example.org");
     const files = withVersion(real(TESTNET));
     const unknown = run('csp-present', tree({ ...files, 'dist/version.json': JSON.stringify({ network: 'nope' }) }));
     expect(unknown.code).toBe(1);

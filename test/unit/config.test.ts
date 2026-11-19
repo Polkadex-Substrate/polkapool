@@ -205,8 +205,8 @@ describe('connectProblems (csp-present: connect-src against the config)', () => 
   test('an extra entry and a missing one are each named', () => {
     const built = [...expected.filter((s) => s !== "'self'"), 'https://planted.example'];
     expect(connectProblems(built, expected)).toEqual([
-      "connect-src has 'https://planted.example', which the network config does not produce (src/config/csp.ts connectSources)",
-      "connect-src is missing ''self'', which the network config requires",
+      "connect-src has https://planted.example, which the network config does not produce (src/config/csp.ts connectSources)",
+      "connect-src is missing 'self', which the network config requires",
     ]);
   });
 });
