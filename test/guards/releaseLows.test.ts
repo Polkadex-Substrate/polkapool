@@ -7,6 +7,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildCsp } from '../../src/config/csp.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { withRpcOverride } from '../../src/config/rpcOverride.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const made: string[] = [];
@@ -34,6 +37,36 @@ const page = (csp: string, beforeMeta = '') => `<!doctype html><html><head>${bef
 const dist = (csp: string, beforeMeta = '') => ({ 'dist/index.html': page(csp, beforeMeta), 'dist/assets/index-abc.js': 'console.log(1)' });
 
 describe('csp-present (REL-11)', () => {
+  const real = (net: typeof TESTNET) => buildCsp(net);
+  const withVersion = (csp: string) => ({ ...dist(csp), 'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }) });
+  test('connect-src that equals the config list passes; a planted entry the config does not produce fails, named', () => {
+    expect(run('csp-present', tree(withVersion(real(TESTNET)))).code).toBe(0);
+    const r = run('csp-present', tree(withVersion(real(TESTNET).replace("connect-src 'self'", "connect-src 'self' https://planted.example"))));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("FAIL csp-present: connect-src has 'https://planted.example', which the network config does not produce");
+  });
+  test('a configured endpoint missing from connect-src fails, named', () => {
+    const r = run('csp-present', tree(withVersion(real(TESTNET).replace(' https://ethereum-sepolia-rpc.publicnode.com', ''))));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("FAIL csp-present: connect-src is missing 'https://ethereum-sepolia-rpc.publicnode.com', which the network config requires");
+  });
+  test('the RPC override of a testnet build is part of the expected list; an unreadable or unknown network fails closed', () => {
+    const over = withRpcOverride(TESTNET, 'wss://rpc.example.org');
+    expect(run('csp-present', tree(withVersion(real(over))), { VITE_POLKADEX_RPC_URL: 'wss://rpc.example.org' }).code).toBe(0);
+    expect(run('csp-present', tree(withVersion(real(over)))).out).toContain("connect-src has 'wss://rpc.example.org'");
+    const files = withVersion(real(TESTNET));
+    const unknown = run('csp-present', tree({ ...files, 'dist/version.json': JSON.stringify({ network: 'nope' }) }));
+    expect(unknown.code).toBe(1);
+    expect(unknown.out).toContain('FAIL csp-present: connect-src could not be compared with the network config: dist/version.json names the network "nope"');
+    const broken = run('csp-present', tree({ ...files, 'dist/version.json': '{' }));
+    expect(broken.out).toContain('could not be compared with the network config: dist/version.json is missing or unreadable');
+    const mainnetOverride = run('csp-present', tree({ ...files, 'dist/version.json': JSON.stringify({ network: 'polkadex' }) }), { VITE_POLKADEX_RPC_URL: 'wss://rpc.example.org' });
+    expect(mainnetOverride.out).toContain('the RPC override is refused for polkadex');
+  });
+  test('without dist/version.json the comparison is skipped, and says so (release-files fails that tree)', () => {
+    const r = run('csp-present', tree(dist(GOOD_CSP)));
+    expect(r.out).toContain('connect-src comparison with the network config skipped: no dist/version.json');
+  });
   test('a wildcard host in connect-src is refused, whatever the scheme', () => {
     for (const bad of ['https://*', 'wss://*.evil.example', 'https://*.polkadex.ee']) {
       const r = run('csp-present', tree(dist(GOOD_CSP.replace("connect-src 'self'", `connect-src 'self' ${bad}`))));
