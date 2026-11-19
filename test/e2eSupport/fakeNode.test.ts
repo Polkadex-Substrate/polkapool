@@ -230,6 +230,22 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     expect(node.account(wallet.publicKey)).toEqual({ ...before, free: before.free - FEE, nonce: before.nonce + 1 });
   });
 
+  test('the pool keeps the out token minimum: a swap that would take it below fails as NotExpendable, like the pallet (DECISIONS 256)', async () => {
+    // pallet-asset-conversion 27.0.0: credit_swap pays the output with withdraw(pool, amount_out, keep_alive = true).
+    const [rP, rU] = node.reserves()!;
+    node.armFrontRun('USDT', rP - ED + 1n, 'exactOut'); // all the pool's PDEX but one base unit less than 1 PDEX
+    const amountIn = PDEX_UNIT;
+    const out = (ref.amountOut(amountIn, rP, rU) as { v: bigint }).v;
+    const r = await send(swapPlan({ kind: 'exactIn', amountIn, amountOut: out, amountOutMin: 1n }));
+    expect(r.events.at(-1)).toMatchObject({ type: 'finalized', outcome: { ok: true } });
+    const block = node.included.filter((x) => x.block === node.included.at(-1)!.block);
+    expect(block.map((x) => [x.who, x.call, x.ok, x.error])).toEqual([
+      [MOVER, 'assetConversion.swapTokensForExactTokens', false, 'token.NotExpendable'],
+      [wallet.publicKey, 'assetConversion.swapExactTokensForTokens', true, null],
+    ]);
+    expect(node.reserves()).toEqual([rP + amountIn, rU - out]); // the refused swap moved nothing
+  });
+
   test('keep-alive: spending into the existential deposit fails as NotExpendable; everything else in the account stays', async () => {
     const before = node.account(wallet.publicKey);
     const amountIn = before.free - FEE - ED + 1n; // one base unit too many
