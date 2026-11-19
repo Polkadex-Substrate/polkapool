@@ -60,13 +60,6 @@ test('disabled by the caller: the field and the button are both disabled, and En
   render(<RecoveryReferenceForm onRecover={onRecover} disabled />);
   expect(field().disabled).toBe(true); expect(button().disabled).toBe(true);
 });
-test('the other-account note shows once above the group, as a note, not a live region', () => {
-  const view = render(<RecoveryReferenceForm onRecover={vi.fn()} disabled otherAccount="5Grw...utQY" />);
-  const note = view.container.querySelector('p.note')!;
-  expect(note.textContent).toBe(t('move.recovery.otherAccount', { address: '5Grw...utQY' }));
-  expect(note.closest('[role]')).toBeNull(); expect(note.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  cleanup(); render(<RecoveryReferenceForm onRecover={vi.fn()} disabled />); expect(document.querySelector('p.note')).toBeNull();
-});
 test('Enter in the field submits like the button', async () => {
   const onRecover = vi.fn(async () => null); const user = userEvent.setup();
   render(<RecoveryReferenceForm onRecover={onRecover} />);

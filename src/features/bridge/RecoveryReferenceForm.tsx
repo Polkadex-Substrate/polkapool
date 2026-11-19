@@ -7,9 +7,7 @@ import { isTxReference } from '../../core/tx/reference.ts';
  * `onRecover` answers null when the reference was saved, else the reason the
  * networks gave (audit UI-2): the field, the typed text and the message stay.
  */
-export function RecoveryReferenceForm({ onRecover, disabled = false, focus = false, otherAccount }: { onRecover(hash: string): Promise<string | null> | void; disabled?: boolean; focus?: boolean;
-  /** The short form of the account the saved swap belongs to, when that is why the form is disabled (UI-23). */
-  otherAccount?: string }) {
+export function RecoveryReferenceForm({ onRecover, disabled = false, focus = false }: { onRecover(hash: string): Promise<string | null> | void; disabled?: boolean; focus?: boolean }) {
   const [hash, setHash] = useState(''), [problem, setProblem] = useState<string | null>(null), [checking, setChecking] = useState(false);
   const errorId = useId(), input = useRef<HTMLInputElement>(null), live = useRef(true);
   useEffect(() => { live.current = true; if (focus) input.current!.focus(); return () => { live.current = false; }; }, [focus]);
@@ -26,7 +24,6 @@ export function RecoveryReferenceForm({ onRecover, disabled = false, focus = fal
       if (answer) { setProblem(answer); input.current!.focus(); }
     });
   }}>
-    {otherAccount && <p className="note">{t('move.recovery.otherAccount', { address: otherAccount })}</p>}
     <label>{t('move.recoverHash')}<input ref={input} className="input mono" value={hash} disabled={disabled} readOnly={checking}
       autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} inputMode="text" enterKeyHint="go" placeholder="0x"
       aria-invalid={problem !== null} aria-describedby={problem ? errorId : undefined}

@@ -241,12 +241,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       {stage !== 'move' && <>
         <p>{t(stage === 'localIn' ? 'move.arrivedForSwap' : 'move.swapThenMove')}</p>
         <button type="button" className="btn btn-secondary" onClick={() => { c.clearError(); setStage('move'); }}>{t('move.back')}</button>
+        {restoring && s.checkpoint?.account && s.checkpoint.account !== s.account && <p className="note">{t('move.recovery.otherAccount', { address: shortAddress(s.checkpoint.account) })}</p>}
         {restoring && <><p>{t('move.restoreSwap')}</p><button type="button" ref={checkSwap} className="btn btn-secondary" disabled={s.busy || !s.checkpoint?.hash || s.checkpoint.account !== s.account} onClick={() => void c.checkPreviousSwap()}>{t('move.checkSwap')}</button></>}
         {restoring && s.checkpointFailed && <button type="button" className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.retryFailedSwap()}>{t('move.retrySwap')}</button>}
         {/* Audit UI-1: a swap with no reference holds nothing to check; it can be set aside, the reference form stays the other way out. */}
         {restoring && !s.checkpoint?.hash && <><p className="muted">{t('move.neverSentNote')}</p>
           <button type="button" className="btn btn-secondary" disabled={s.busy || s.checkpoint?.account !== s.account} onClick={() => c.discardUnsentSwap()}>{t('move.neverSent')}</button></>}
-        {restoring && !s.checkpoint?.hash && <RecoveryReferenceForm key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint?.account !== s.account} {...(s.checkpoint?.account && s.checkpoint.account !== s.account ? { otherAccount: shortAddress(s.checkpoint.account) } : {})} />}
+        {restoring && !s.checkpoint?.hash && <RecoveryReferenceForm key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint?.account !== s.account} />}
         {/* A typed-in swap reference can be changed until the swap result is known (audit UI-2). */}
         {restoring && s.checkpoint?.hash && s.checkpoint.entered && s.recovered === null && !s.checkpointFailed && <ChangeReference key={`${svc.net.id}:${s.checkpoint.account}:${s.checkpoint.id}:${s.checkpoint.hash}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint.account !== s.account} />}
         {stage === 'localOut' && <button type="button" className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
