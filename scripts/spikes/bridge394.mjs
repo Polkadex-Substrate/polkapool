@@ -16,7 +16,7 @@ import { compactStripLength, hexToU8a, u8aToHex } from '@polkadot/util';
 /** @typedef {import('@polkadot/types/types').CallFunction} CallFunction */
 /** @typedef {import('@polkadot/types/primitive/types').StorageEntry} StorageEntry */
 /** @typedef {import('@polkadot/types/metadata/decorate/types').DecoratedMeta} Decorated */
-/** @typedef {import('../../src/config/networks.ts').PolkadexNetworkConfig} Net */
+/** @typedef {Readonly<import('../../src/config/networks.ts').PolkadexNetworkConfig>} Net */
 /** @typedef {{ registry: Registry, metadata: MetadataLatest, decorated: Decorated }} Meta */
 /** A JSON-RPC read: the result is wire data, narrowed by the caller. @typedef {(method: string, params?: unknown[]) => Promise<unknown>} RpcCall */
 /** One storage entry decoded to JSON. @typedef {{ args: unknown[], value: unknown }} Entry */
@@ -217,7 +217,7 @@ async function plain(call, entry, at, registry) {
  * `write`, saves the metadata fixture as metadata-<spec>.json in `out`, the
  * same format as fetch-metadata-393.mjs. Returns { ok, lines, file }.
  * @param {RpcCall} call
- * @param {{ endpoint: string, net: Net, write?: boolean, out: string, maxBlocks?: number, samples?: number, log?: (line: string) => void }} opts
+ * @param {{ endpoint: string, net: Net, write?: boolean, out?: string, maxBlocks?: number, samples?: number, log?: (line: string) => void }} opts
  */
 export async function run(call, { endpoint, net, write = false, out, maxBlocks = 100, samples = 12, log = () => {} }) {
   const bridge = net.bridge, usdtAsset = net.assets.USDT;
@@ -258,6 +258,7 @@ export async function run(call, { endpoint, net, write = false, out, maxBlocks =
   const result = summary(surface, usdt, pdex, { specVersion: rv.specVersion, minSpecVersion: net.minSpecVersion, fees, net });
   let file = null;
   if (write) {
+    if (out === undefined) throw new Error('Refusing to write a fixture: no output directory was given.');
     if (genesisHash !== net.genesisHash) throw new Error('Refusing to write a fixture: the genesis is not the configured testnet.');
     /** @type {{ block: number, blockHash: string, index: number, specVersion: number, hex: string }[]} */
     const extrinsics = [];

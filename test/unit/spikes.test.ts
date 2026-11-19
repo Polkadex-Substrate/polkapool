@@ -3,7 +3,6 @@
 
 import { describe, expect, test } from 'vitest';
 import { TESTNET } from '../../src/config/networks.ts';
-// @ts-expect-error plain JS module without types
 import { TESTNET_GENESIS, TESTNET_RPC, TESTNET_SPEC, readCompact, u32le, hexToBytes, bytesToHex } from '../../scripts/spikes/rpc.mjs';
 
 describe('spike constants follow the config', () => {
