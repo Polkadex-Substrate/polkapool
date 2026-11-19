@@ -33,10 +33,10 @@ test('broken Node reports the loader failure and repair guidance before npm', ()
   expect(r.output).toContain('libsimdjson.34.dylib'); expect(r.output).toContain('Node could not start');
   expect(r.output).toContain('working Node 22'); expect(r.output).not.toContain('npm was not found');
 });
-test.each(['v20.19.0', 'v22.9.0', 'v24.0.0', 'unexpected', 'v22.10.0-pre'])('rejects unsupported Node %s', (version) => {
-  const r = run(version); expect(r.code).toBe(1); expect(r.output).toContain('Node 22.10 or newer within Node 22');
+test.each(['v20.19.0', 'v22.9.0', 'v22.10.0', 'v22.11.0', 'v24.0.0', 'unexpected', 'v22.12.0-pre'])('rejects unsupported Node %s', (version) => {
+  const r = run(version); expect(r.code).toBe(1); expect(r.output).toContain('Node 22.12 or newer within Node 22');
 });
-test('accepts the minimum supported Node version', () => { expect(run('v22.10.0').code).toBe(0); });
+test('accepts the minimum supported Node version (DECISIONS 255)', () => { expect(run('v22.12.0').code).toBe(0); });
 test('missing npm provides a separate diagnosis', () => {
   const r = run('v22.23.0', null); expect(r.code).toBe(1); expect(r.output).toContain('npm was not found');
 });
