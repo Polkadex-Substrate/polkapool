@@ -289,6 +289,16 @@ describe('the receiving wallet minimum (BelowMinimum before the wallet opens)', 
     expect(first({ ...c, kind: 'exactOut', typedDecimals: 6, amount: { ok: true, value: 5_000n }, quote: { amountIn: v, amountOut: 5_000n } })).toMatchObject({ code: 'belowAssetMinimum', copyKey: 'preflight.receiveAtLeastUsdt' });
     expect(first({ ...c, reserves: { in: R_PDEX, out: 9_000n } })?.code).toBe('amountOutTooHigh');
   });
+  test('a tUSDT minimum the pool can no longer pay while it keeps its own: the most it can pay, not an input it would refuse (DECISIONS 256)', () => {
+    // 15,000 base units with a 10,000 minimum: the pool pays out at most 5,000. The formula alone
+    // reaches the minimum at 4,535.542654900729 PDEX in (10,050 out), which would leave it 4,950.
+    const noUsdt = { native: { free: 1000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' as const } };
+    const shallow = { in: R_PDEX, out: 15_000n };
+    const v = 100n * P;
+    const q = getAmountOut(v, shallow.in, shallow.out) as { value: bigint };
+    expect(first(ctx({ minBalances: { PDEX: P, USDT: 10_000n }, reserves: shallow, balances: noUsdt, amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: q.value } })))
+      .toMatchObject({ code: 'amountOutTooHigh', copyKey: 'err.amountOutTooHigh.main', secondKey: 'err.amountOutTooHigh.second', vars: { asset: { text: 'USDT' }, max: { amount: 5_000n, asset: 'USDT', round: 'down' } } });
+  });
   test('leastOutOf: minimum received for exact in, the exact amount for exact out', () => {
     expect(leastOutOf('exactIn', { amountOut: 17_100_388n }, 50)).toBe(17_014_887n);
     expect(leastOutOf('exactOut', { amountOut: 5n }, 50)).toBe(5n);
