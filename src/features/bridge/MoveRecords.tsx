@@ -87,7 +87,7 @@ function MoveCheck({ c, id, hasReference, buttonRef, onChecked, onLost }: { c: M
     if (request === generation.current) setResult(next);
   }
   return <>
-    <button ref={buttonRef} className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
+    <button ref={buttonRef} type="button" className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
     <p className="muted small" role="status" aria-label={t('move.checkStatus')} aria-live="polite">{!hasReference ? t('move.check.missing') : result ? tKey(`move.check.${result}`, {}, 'move.check.unavailable') : ''}</p>
   </>;
 }
@@ -168,7 +168,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={recover} />}
     {/* A finished move is not checked again (audit UI-13); an unreadable one can be (review S2 M3). */}
     {!foreign && (!finalMove(r) || r.state === 'unreadable') && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} buttonRef={again} onChecked={onChecked ? () => onChecked(r.id) : undefined} onLost={checkLost} />
-      : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
+      : <><button type="button" className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
     {keptNote && <p className="muted small">{t('activity.keptByCheck')}</p>}
   </div>;
 }

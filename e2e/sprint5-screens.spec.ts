@@ -34,13 +34,26 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
   const keep = page.viewportSize() ?? { width: 1280, height: 800 };
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
+    // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
+    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'nearest' }));
     // No sideways scroll at 320 (WCAG reflow).
     if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false });
-    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}-full.png`), fullPage: true });
+    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
+    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}-full.png`), fullPage: true, animations: 'disabled' });
   }
   await page.setViewportSize(keep);
 }
+/** The request pattern of the wallet-crypto chunk: the one chunk the app entry imports as index-<hash>.js. */
+async function walletChunk(page: Page): Promise<RegExp> {
+  const html = await (await page.request.get('/')).text();
+  const entry = /src="\.?\/?(assets\/index-[^"]+\.js)"/.exec(html)?.[1];
+  if (!entry) throw new Error('the app entry script was not found in index.html');
+  const js = await (await page.request.get(`/${entry}`)).text();
+  const names = [...js.matchAll(/import\("\.\/(index-[^"]+\.js)"\)/g)].map((m) => m[1]!);
+  if (names.length !== 1) throw new Error(`expected exactly one index-*.js dynamic import in the entry, found ${names.length}`);
+  return new RegExp(`/assets/${names[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+}
+const failWalletChunk = async (page: Page) => { await page.route(await walletChunk(page), (route) => route.abort('failed')); };
 /** Reach a control with the keyboard model: focus it, then press a key. */
 async function press(page: Page, target: Locator, key = 'Enter'): Promise<void> { await target.focus(); await page.keyboard.press(key); }
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true });
@@ -167,8 +180,11 @@ test('16 swap: no Polkadex wallet connected shows one pink button', async ({ pag
 });
 
 test('17 swap and pool: chunk failed, Try again and Reload page look like buttons', async ({ page }) => {
-  await page.route(/\/assets\/.*\.js$/, (route) => (route.request().url().includes('wallet') ? route.abort('failed') : route.continue()));
-  await open(page, '/', COPY['nav.swap']); await shoot(page, 17, 'swap', 'chunk-failed');
+  await failWalletChunk(page); await open(page, '/', COPY['nav.swap']);
+  await expect(page.getByRole('alert')).toHaveText(COPY['conn.appPartLoadFailed']);
+  await expect(page.getByRole('button', { name: 'Try again' }).first()).toBeVisible(); await shoot(page, 17, 'swap', 'chunk-failed');
+  await open(page, '/pool', COPY['nav.pool']);
+  await expect(page.getByRole('alert')).toHaveText(COPY['conn.appPartLoadFailed']); await shoot(page, 17, 'pool', 'chunk-failed');
 });
 
 test('18 activity: Dismiss by Enter puts the ring on Keep record', async ({ page, wallet }) => {
