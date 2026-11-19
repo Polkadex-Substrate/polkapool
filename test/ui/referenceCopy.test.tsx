@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { TxProgress } from '../../src/ui/TxProgress.tsx';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
+import type { TxState } from '../../src/core/lifecycle/txMachine.ts';
 
 const HASH = `0x${'ab'.repeat(32)}`, NEXT = `0x${'cd'.repeat(32)}`;
 const status = () => screen.getByRole('status', { name: 'Network record copy status' });
@@ -13,7 +14,7 @@ const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal(
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function tracker() {
-  const props = { net: TESTNET, title: 'Swap progress', state: { name: 'unconfirmed' as const, note: 'sendUnknown' as const },
+  const props = { net: TESTNET, title: 'Swap progress', state: { name: 'unconfirmed', note: 'sendUnknown' } as TxState,
     retracted: false, supportCode: 'first', txHash: HASH as string | null, vars: {}, result: null, againLabel: 'Swap again', onAgain: vi.fn() };
   const content = () => <StrictMode><TxProgress {...props} /></StrictMode>;
   const view = render(content());
@@ -101,7 +102,7 @@ test.each(['resolve', 'reject'] as const)('unmount ignores a clipboard request t
 test('a missing transaction reference removes copying and invalidates a late failure', async () => {
   let fail!: () => void;
   const p = tracker(); clipboard(() => new Promise<void>((_, reject) => { fail = () => reject(new Error('denied')); }));
-  fireEvent.click(button()); p.props.txHash = null; p.rerender();
+  fireEvent.click(button()); p.props.txHash = null; p.props.state = { name: 'unconfirmed', note: 'noHash' }; p.rerender();
   const again = screen.getByRole('button', { name: 'Swap again' }); again.focus();
   await act(async () => { fail(); });
   expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();

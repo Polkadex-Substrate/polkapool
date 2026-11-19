@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t, tKey, type CopyKey } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
-import type { TxState } from '../core/lifecycle/txMachine.ts';
+import type { TxNote, TxState } from '../core/lifecycle/txMachine.ts';
 import { txLine, txSucceeded } from '../core/swap/txView.ts';
 import { trackerSteps } from '../features/swap/view.ts';
 import { limitVars } from '../features/swap/format.ts';
@@ -9,6 +9,12 @@ import { CheckIcon, CloseIcon } from './icons.tsx';
 import { ReferenceCopy } from './ReferenceCopy.tsx';
 
 const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.step.included', 'tx.step.final'];
+
+/**
+ * Unconfirmed notes whose message says the outcome is still being settled
+ * (some say "Do not try again yet"): no again action until the check answers.
+ */
+const HOLD_AGAIN: readonly (TxNote | undefined)[] = ['expiryCheck', 'failedInBlock', 'sendUnknown', 'outcomeUnknown'];
 
 /**
  * The tracker that replaces a form once the wallet opens, shared by Swap and
@@ -76,7 +82,7 @@ export function TxProgress(p: {
           <ReferenceCopy identity={`${p.net.id}:${p.supportCode}`} value={p.txHash} label={t('details.txHash')} />
         </div>
       )}
-      {(line.terminal || succeeded || p.state.name === 'unconfirmed') && (
+      {(line.terminal || succeeded || (p.state.name === 'unconfirmed' && !HOLD_AGAIN.includes(p.state.note))) && (
         <button type="button" className="btn btn-cta" onClick={p.onAgain}>{p.againLabel}</button>
       )}
     </div>
