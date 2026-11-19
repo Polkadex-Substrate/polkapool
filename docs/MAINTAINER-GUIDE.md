@@ -393,7 +393,8 @@ Files: `src/features/swap/controller.ts`, `src/core/quotes/*`,
    reserves at the same block; a mismatch is refused.
 3. Pre-flight (`core/swap/preflight.ts`): balance, network fee (estimated up
    front, x1.2 buffer for Max), the 1 PDEX minimum and keep-alive, consumer
-   limit, the receiving minimum, the single-source cap, impact level.
+   limit, the minimum the pool keeps on the out side (DECISIONS 256), the
+   receiving minimum, the single-source cap, impact level.
 4. Review: `SwapPlan` (`chain/swapTx.ts` `planSwap`) with `amountOutMin` or
    `amountInMax` from the protection, the exact call hex, and the fee. The
    review sheet shows that call.
@@ -521,6 +522,7 @@ Testnet, read from the live chain on 2026-11-09 (`test/fixtures/metadata-394.jso
 | tUSDT | Assets id 777001, 6 decimals, min balance 1, sufficient | `TESTNET.assets.USDT` |
 | Pool | PDEX/777001, share token 256008 (PoolAssets), pool account in config | `TESTNET.pool` |
 | Pool fee | 0.3% (`LPFee` 3 per mille), stays in the pool | `core/amm/formula.ts`, checked against the constant at start |
+| Swap payout | the pool pays the output keep-alive (`credit_swap`, `Preserve`): at most the reserve less the out token's minimum, else `token.NotExpendable` | `core/amm/limits.ts` `poolOutLimit`, DECISIONS 256 |
 | First-deposit floor | `MintMinLiquidity` 100 | `core/amm/liquidity.ts` |
 | Network fee | paid in PDEX through TransactionPayment, withdrawn keep-alive; paying in tUSDT via ChargeAssetTxPayment `WithId(777001)` is possible on chain but off in the app | `core/fees/feeAssetPlanner.ts`, flag `feeInUsdt` |
 | Consumer limit | `MaxConsumers` 16 (not exposed as a constant in 393; a runtime that exposes it wins) | `limits.maxConsumers`, `queries.ts readConsumerLimit` |
@@ -563,7 +565,7 @@ test first, and the strongest review (section 8.11).
 | I11 | **Unknown transaction extensions are refused before the wallet opens**, and every transaction uses CheckMetadataHash mode 0 (the library's encoding; the test fails if a wallet signs with the hash). | `chain/submit.ts`, `chain/txExtensions.ts` `unsignableExtensions`; DECISIONS 136 | `test/chain/signingExtensions.test.ts` |
 | I12 | **The status bypass exists only in a development build on testnet with no keys configured.** A bad signature, expiry, rollback or halt never bypasses. | `chain/statusGate.ts` (`import.meta.env.DEV`), guard `no-dev-bypass` | `test/chain/statusGate.test.tsx`, `test/guards/guards.test.ts` |
 | I13 | **No first deposit, and the pool can never be emptied.** | `core/pool/plan.ts`, `core/pool/preflight.ts`; DECISIONS 63 | `test/unit/pool.test.ts`, `test/ui/poolController.test.ts` |
-| I14 | **Pre-flight against the pallet's real limits**: keep-alive and the 1 PDEX minimum, consumers, u128 overflow, the minimum received for the least the signed call accepts. | `core/swap/preflight.ts`, `core/pool/preflight.ts`, `core/amm/*`; DECISIONS 228, 229, 232 | `test/unit/preflight.test.ts`, `test/unit/amm.reference.test.ts`, `test/unit/amm.property.test.ts` |
+| I14 | **Pre-flight against the pallet's real limits**: keep-alive and the 1 PDEX minimum, consumers, u128 overflow, the out token minimum the pool keeps, the minimum received for the least the signed call accepts. | `core/swap/preflight.ts`, `core/pool/preflight.ts`, `core/amm/*`; DECISIONS 228, 229, 232, 256 | `test/unit/preflight.test.ts`, `test/unit/amm.reference.test.ts`, `test/unit/amm.property.test.ts` |
 | I15 | **No keys, secrets or keyed URLs in the repo or the build**; tests never send real funds; the e2e signer key never reaches `src` or `dist`. | guards `no-secrets`, `keyed-url`, `no-test-signer`; `e2e/support/wallet.ts` | `test/guards/guards.test.ts`, `test/e2eSupport/walletLeak.test.ts` |
 | I16 | **Only bundled code runs**: strict CSP from config, no inline or third-party script or style, no Ethereum code in the Swap first load. | `config/csp.ts`, guards `csp-present`, `swap-first-load`, `sdk-confinement` | `test/guards/guards.test.ts`, `test/guards/releaseLows.test.ts` |
 | I17 | **A release is what the commit says.** Clean tree, two byte-identical builds, `node_modules` equal to the lockfile, no env files, signed tag for mainnet. | `scripts/release/build.sh`, `repro-check.sh`, `lib/node-modules-check.mjs`, `check-tag.sh` | `test/guards/releaseScripts.test.ts`, `test/guards/tagRelease.test.ts`, `test/guards/nodeModulesCheck.test.ts` |

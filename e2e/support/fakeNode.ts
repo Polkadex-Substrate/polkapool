@@ -756,7 +756,8 @@ export class FakeNode {
       if (exactIn && amountOut < limit) this.pallet('ProvidedMinimumNotSufficientForSwap');
       if (!exactIn && amountIn > limit) this.pallet('ProvidedMaximumNotSufficientForSwap');
       this.withdraw(s, who, from, amountIn, a.keepAlive as boolean);
-      if (rOut - amountOut < minBal(to)) this.pallet('ReserveLeftLessThanMinimal');
+      // credit_swap pays the output with keep_alive, so the pool keeps the out token minimum (DECISIONS 256).
+      if (rOut - amountOut < minBal(to)) this.token('NotExpendable');
       const r = s.reserves!;
       s.reserves = from === 'PDEX' ? [r[0] + amountIn, r[1] - amountOut] : [r[0] - amountOut, r[1] + amountIn];
       this.deposit(s, a.sendTo as string, to, amountOut);
