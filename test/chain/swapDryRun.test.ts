@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { dryRunReport, parseArgs, tryDryRun } from '../../scripts/spikes/swap-dry-run.mjs';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
-import { P, fakeSession, flush } from '../helpers/fakeSession.ts';
+import { P, R_PDEX, R_USDT, fakeSession, flush } from '../helpers/fakeSession.ts';
 import { plain } from '../helpers/nb.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
@@ -59,6 +59,10 @@ describe('the report', () => {
     const r = await report({ quoteOffset: 1n });
     expect(r.ok).toBe(false);
     expect(r.lines.join('\n')).toMatch(/FAIL plan: quote does not match/);
+  });
+  test('a far-off reference that is also stale reads as stale, as in the app (the script left referenceAgeBlocks out)', async () => {
+    const skew = await report({ crossCheck: { result: 'match', reference: { number: 1, reserves: [R_PDEX * 2n, R_USDT] } } });
+    expect(skew.issue?.code).toBe('referenceStale');
   });
   test('bad address and bad amount stop before any read', async () => {
     const f = fakeSession();
