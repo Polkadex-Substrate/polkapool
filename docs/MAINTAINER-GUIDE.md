@@ -405,8 +405,9 @@ Files: `src/features/swap/controller.ts`, `src/core/quotes/*`,
    keeps (MON-16, DECISIONS 229); the status file read again; then send.
 6. `swapSession.send` rebuilds the call and throws `CallChangedError` if its
    hex is not the reviewed one. `submit.ts` signs with an explicit mortal era
-   (64 blocks), `CheckMetadataHash` mode 0, `allowCallDataAlteration: false`,
-   and refuses unknown or drifted extensions before the wallet opens
+   (64 blocks), `allowCallDataAlteration: false` and `withSignedTransaction`
+   (`signAndSendOptions`), leaves `CheckMetadataHash` at mode 0 (the library's
+   encoding, pinned by `test/chain/signingExtensions.test.ts`), and refuses unknown or drifted extensions before the wallet opens
    (`sign.UnknownExtension`, DECISIONS 136).
 7. Tracking: lifecycle events go through `txMachine.ts`. Success needs
    `system.ExtrinsicSuccess` in our extrinsic's events; the result is the
@@ -515,7 +516,7 @@ Testnet, read from the live chain on 2026-11-09 (`test/fixtures/metadata-394.jso
 | SS58 prefix | 88 | `PolkadexNetworkConfig.ss58Prefix`, `core/encoding/ss58.ts` |
 | Pallet indices (394) | System 0, Utility 1, Babe 2, Timestamp 3, Balances 6, TransactionPayment 7, Assets 34, AssetConversion 46, AssetConversionTxPayment 47, PoolAssets 51, Ismp 68, IsmpGrandpa 69, HyperFungibleToken 72, IsmpParams 73 | read from metadata at run time, never hard-coded |
 | Transaction extensions (394) | CheckNonZeroSender, CheckSpecVersion, CheckTxVersion, CheckGenesis, CheckMortality, CheckNonce, CheckWeight, ChargeAssetTxPayment, CheckMetadataHash, WeightReclaim | `chain/txExtensions.ts`, `test/chain/signingExtensions.test.ts` |
-| CheckMetadataHash | mode 0, no hash, on every transaction | `chain/submit.ts`, DECISIONS 136 |
+| CheckMetadataHash | mode 0, no hash, on every transaction: the library's own encoding, not set in `submit.ts`; proved by test, and a wallet that signs with the hash enabled is refused in the test | `test/chain/signingExtensions.test.ts`, DECISIONS 136 |
 | PDEX | native, 12 decimals, existential deposit 1 PDEX | `networks.ts` `PDEX` |
 | tUSDT | Assets id 777001, 6 decimals, min balance 1, sufficient | `TESTNET.assets.USDT` |
 | Pool | PDEX/777001, share token 256008 (PoolAssets), pool account in config | `TESTNET.pool` |
@@ -559,7 +560,7 @@ test first, and the strongest review (section 8.11).
 | I8 | **An Ethereum recipient is exactly 20 bytes, not zero, and not a contract the move uses.** Checked at every entry point and again where the send is encoded. | `core/bridge/evmAddress.ts`, `bridge/polkadex.ts`, `features/bridge/controller.ts`; DECISIONS 186, 192 | `test/unit/evmAddress20.test.ts`, `test/ui/evmAddress20.test.ts`, `test/ui/evmRecipientContract.test.ts` |
 | I9 | **Only the pinned token contracts.** A route whose registry entry is any other contract, or does not map back to the same asset, is refused; a saved move naming an unpinned contract is flagged. | `bridge/polkadex.ts` `route()`, `config/validate.ts`, `features/bridge/history.ts` `pinMismatch`; DECISIONS 191, 199 | `test/chain/bridge394Route.test.ts`, `test/ui/movePinAndHelp.test.tsx` |
 | I10 | **Assets by id, never by symbol.** Only configured ids; decimals cross-checked with the chain at start. | `config/networks.ts`, `core/encoding/assetKind.ts`, `chain/swapSession.ts`; DECISIONS 69 | `test/unit/config.test.ts`, `test/chain/verifyAndSession.test.ts` |
-| I11 | **Unknown transaction extensions are refused before the wallet opens**, and every transaction uses CheckMetadataHash mode 0. | `chain/submit.ts`, `chain/txExtensions.ts` `unsignableExtensions`; DECISIONS 136 | `test/chain/signingExtensions.test.ts` |
+| I11 | **Unknown transaction extensions are refused before the wallet opens**, and every transaction uses CheckMetadataHash mode 0 (the library's encoding; the test fails if a wallet signs with the hash). | `chain/submit.ts`, `chain/txExtensions.ts` `unsignableExtensions`; DECISIONS 136 | `test/chain/signingExtensions.test.ts` |
 | I12 | **The status bypass exists only in a development build on testnet with no keys configured.** A bad signature, expiry, rollback or halt never bypasses. | `chain/statusGate.ts` (`import.meta.env.DEV`), guard `no-dev-bypass` | `test/chain/statusGate.test.tsx`, `test/guards/guards.test.ts` |
 | I13 | **No first deposit, and the pool can never be emptied.** | `core/pool/plan.ts`, `core/pool/preflight.ts`; DECISIONS 63 | `test/unit/pool.test.ts`, `test/ui/poolController.test.ts` |
 | I14 | **Pre-flight against the pallet's real limits**: keep-alive and the 1 PDEX minimum, consumers, u128 overflow, the minimum received for the least the signed call accepts. | `core/swap/preflight.ts`, `core/pool/preflight.ts`, `core/amm/*`; DECISIONS 228, 229, 232 | `test/unit/preflight.test.ts`, `test/unit/amm.reference.test.ts`, `test/unit/amm.property.test.ts` |
@@ -792,9 +793,11 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 - **Two coverage ignore pragmas** in `src/core/pool/plan.ts` and
   `src/core/amm/liquidity.ts` contradict AGENTS.md rule 4 (DECISIONS 239).
 - **CLI scripts are not typechecked** (347 strict errors, DECISIONS 237).
-- **The e2e fake chain runs on spec 393 metadata**, while the live testnet is
-  394 (which adds the `WeightReclaim` extension). Signing against 394 is
-  proved in `test/chain/signingExtensions.test.ts`, not in the browser runs.
+- **The e2e fake chain and `test/chain/signingExtensions.test.ts` run on
+  spec 393 metadata**, while the live testnet is 394. The two fixtures list
+  the same ten transaction extensions (checked by decoding both), so the
+  signing proofs carry over, but nothing signs against the 394 fixture itself
+  yet (ROADMAP S6-9).
 - **Bridge fee on top or out of the amount is unproven** (DECISIONS 193); the
   review assumes on top. `sellAsOneApproval` stays off until the live run
   settles it (DECISIONS 104).
@@ -819,7 +822,9 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
   it serves the status file it was uploaded with (RELEASE.md section 8).
 - **WalletConnect is refused by config validation**; turning the flag on
   fails at start (DECISIONS 80). Phone wallets that sign over WalletConnect
-  with `CheckMetadataHash` mode 1 will need the extension handling revisited.
+  with `CheckMetadataHash` mode 1 will need the extension handling revisited
+  (reported by the explorer workstream for Nova; not verified in this
+  repository).
 - **`docs/TESTING-M*.md` and `TDD-REVIEW.md` are dated snapshots**; their
   test counts are not current (QUALITY.md).
 - **README gaps**: the guard table omits `no-secrets`; the "Release pipeline"
