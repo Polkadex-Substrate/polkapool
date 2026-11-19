@@ -51,9 +51,12 @@ const seedMoves = (page: Page, moves: unknown[]) => page.addInitScript(({ key, m
 }, { key: movesKey(NET.id), moves });
 const swapRecord = (account: string, n: number, state = 'failed') => {
   const digit = (n % 9 + 1).toString(); const id = n.toString(16).padStart(8, '0');
+  // Only a record that never got a reference can be dismissed (activity.ts dismissible): unconfirmed, note noHash.
+  const leg = state === 'unconfirmed' ? { chain: 'polkadex', kind: 'swap', state, note: 'noHash' }
+    : { chain: 'polkadex', kind: 'swap', state, txHash: `0x${id}${digit.repeat(56)}`, sentBlock: 10 };
   return {
     v: 1, id, network: NET.id, account, kind: 'swap', state, createdMs: 1_000 + n, updatedMs: 1_000 + n,
-    legs: [{ chain: 'polkadex', kind: 'swap', state, txHash: `0x${id}${digit.repeat(56)}`, sentBlock: 10 }], amounts: { in: '1000000000000', outMin: '1000000' },
+    legs: [leg], amounts: { in: '1000000000000', outMin: '1000000' },
     pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'screens', supportCode: `0x${id}`,
   };
 };
@@ -64,7 +67,9 @@ const toActivity = async (page: Page, wallet: Parameters<typeof connectWallet>[1
   await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
   await press(page, nav(page, COPY['nav.activity'])); await expect(page.getByRole('heading', { level: 1, name: COPY['nav.activity'] })).toBeVisible();
 };
-const importFile = (page: Page, name: string, body: string | Buffer) => page.getByLabel(COPY['activity.import']).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
+// Exact: the status region's label "Activity import status" also contains "Import".
+const importInput = (page: Page) => page.getByLabel(COPY['activity.import'], { exact: true });
+const importFile = (page: Page, name: string, body: string | Buffer) => importInput(page).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
 const importStatus = (page: Page) => page.getByRole('status', { name: COPY['activity.importStatus'] });
 
 test('1 wallet menu: typed "main a" on a list with "Main account"', async () => { test.fixme(true, 'needs a wallet extension fixture that announces an account named "Main account"; the shared fixture names its accounts differently'); });
@@ -73,7 +78,7 @@ test('2 activity: import of a file over the limit', async ({ page, wallet }) => 
   await toActivity(page, wallet);
   await importFile(page, 'big.json', Buffer.alloc(2_000_001, 120));
   await expect(importStatus(page)).toHaveText(t('activity.import.tooLarge', { size: '2 MB' }));
-  await page.getByLabel(COPY['activity.import']).focus();
+  await importInput(page).focus();
   await shoot(page, 2, 'activity', 'import-too-large');
 });
 
@@ -86,7 +91,7 @@ test('3 activity: import of another network, a wrong version and a text file', a
   ];
   for (const [state, body, line] of cases) {
     await importFile(page, `${state}.json`, body); await expect(importStatus(page)).toHaveText(line);
-    await page.getByLabel(COPY['activity.import']).focus(); await shoot(page, 3, 'activity', state);
+    await importInput(page).focus(); await shoot(page, 3, 'activity', state);
   }
 });
 
@@ -138,7 +143,10 @@ test('9 pool: settings open with an invalid custom value', async ({ page, wallet
 
 test('10 swap: review opened with Enter from the pay field, then Back', async ({ page, wallet }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
-  const pay = page.getByRole('textbox', { name: /^You pay/ }); await pay.focus(); await page.keyboard.type('1'); await page.keyboard.press('Enter');
+  const pay = page.getByRole('textbox', { name: /^You pay/ }); await pay.focus(); await page.keyboard.type('1');
+  // Enter opens the review only while Review swap is enabled (design 5.2); before the quote arrives it does nothing.
+  await expect(page.getByRole('button', { name: COPY['swap.review'], exact: true })).toBeEnabled(); await expect(pay).toBeFocused();
+  await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog', { name: COPY['swap.reviewTitle'] }); await expect(sheet).toBeVisible();
   await expect(sheet.locator('.sheet-head button.icon-button')).toHaveAttribute('aria-label', COPY['wallet.close']);
   await shoot(page, 10, 'swap', 'review-by-enter');
@@ -164,16 +172,17 @@ test('17 swap and pool: chunk failed, Try again and Reload page look like button
 });
 
 test('18 activity: Dismiss by Enter puts the ring on Keep record', async ({ page, wallet }) => {
-  await seedSwaps(page, wallet.address, 2); await toActivity(page, wallet);
+  await seedSwaps(page, wallet.address, 2, 'unconfirmed'); await toActivity(page, wallet);
   await press(page, page.getByRole('button', { name: COPY['activity.dismiss'] }).first());
   await expect(page.getByRole('button', { name: COPY['activity.dismissNo'] })).toBeFocused(); await shoot(page, 18, 'activity', 'dismiss-keep');
 });
 
 test('19 activity: after Remove record by Enter the ring is on the next row', async ({ page, wallet }) => {
-  await seedSwaps(page, wallet.address, 3); await toActivity(page, wallet);
+  await seedSwaps(page, wallet.address, 3, 'unconfirmed'); await toActivity(page, wallet);
   await press(page, page.getByRole('button', { name: COPY['activity.dismiss'] }).first());
   await press(page, page.getByRole('button', { name: COPY['activity.dismissYes'] }));
-  await expect(page.locator('ul.activity > li')).toHaveCount(2); await shoot(page, 19, 'activity', 'remove-next-row');
+  // The removed row was the first, so the row after it is now the first (UI-11 item 2b).
+  await expect(page.locator('ul.activity > li')).toHaveCount(2); await expect(page.locator('ul.activity > li').first()).toBeFocused(); await shoot(page, 19, 'activity', 'remove-next-row');
 });
 
 test('20 activity: a row checked by hand and now completed stays in the pending filter', async () => { test.fixme(true, 'needs a row the fake chain reports as included; add the seed to the activity filter fixture'); });
