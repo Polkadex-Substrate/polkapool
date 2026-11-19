@@ -20,7 +20,7 @@ for (const [pageName, module] of pages) {
     expect(requests).toBe(0);
     const nav = page.getByRole('navigation', { name: COPY['nav.main'] });
     await nav.getByRole('link', { name: COPY[`nav.${pageName}`], exact: true }).click();
-    const pending = page.getByRole('status', { name: t('page.loading', { page: COPY[`nav.${pageName}`] }) });
+    const pending = page.getByRole('status').filter({ hasText: t('page.loading', { page: COPY[`nav.${pageName}`] }) });
     await expect(pending).toBeVisible();
     await expect(page.getByRole('banner')).toBeVisible();
     expect(requests).toBe(1);
@@ -77,7 +77,7 @@ test('navigating back to Swap during a download keeps Swap visible after the lat
   const gate = new Promise<void>((r) => { release = r; });
   await page.route(chunk('HelpPage'), async (route) => { await gate; await route.continue(); });
   await page.goto('/#/help', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('status', { name: t('page.loading', { page: COPY['nav.help'] }) })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: t('page.loading', { page: COPY['nav.help'] }) })).toBeVisible();
   await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
   const response = page.waitForResponse(chunk('HelpPage'));
   release(); await response;

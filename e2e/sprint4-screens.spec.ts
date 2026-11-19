@@ -1,0 +1,269 @@
+// Fidelity screens for the Sprint 4 UX review (cto-team/plans/2026-11-17-polkapool-sprint4-ux.md, section 13).
+// Not a regression test: it saves full-page PNGs for the designer and never runs in CI. Run it on a machine with
+// Chromium:  SPRINT4_SCREENS=1 SCREENS_DIR=<dir> npx playwright test e2e/sprint4-screens.spec.ts
+// Each screen is saved at 1280 px (<n>-<route>-<state>.png) and 390 px (<n>-<route>-<state>-phone.png), dark theme.
+// States that need a live move route (fee settings, Ethereum reads) cannot be driven on the fake chain and are
+// listed as fixme with the reason; capture those on the testnet build.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Page } from '@playwright/test';
+import { COPY, t } from '../src/copy/en.ts';
+import { activityKey } from '../src/core/activity/activity.ts';
+import { movesKey } from '../src/features/bridge/shared.ts';
+import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
+import { loadFixture } from './support/fakeChain.ts';
+import { connection, open } from './support/fixtures.ts';
+import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { recoveryFixture } from './support/recoveryFixture.ts';
+
+const ENABLED = process.env.SPRINT4_SCREENS === '1' && !process.env.CI;
+const DIR = process.env.SCREENS_DIR ?? '';
+test.skip(!ENABLED, 'Sprint 4 screens are saved only on request: SPRINT4_SCREENS=1 SCREENS_DIR=<dir>, never in CI');
+// A runtime with the move declarations, so Across networks opens (synthetic, as in the picker spec).
+const withMoves = recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url))));
+
+test.beforeAll(() => {
+  if (!DIR) throw new Error('SCREENS_DIR is not set: say where the PNGs go');
+  mkdirSync(DIR, { recursive: true });
+});
+
+/** Saves the page as it stands, at desktop and at phone width. */
+async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
+  for (const [width, suffix] of [[1280, ''], [390, '-phone']] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}${suffix}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+const nav = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true });
+
+/** The request pattern of the wallet-crypto chunk: the one chunk the app entry imports as index-<hash>.js. */
+async function walletChunk(page: Page): Promise<RegExp> {
+  const html = await (await page.request.get('/')).text();
+  const entry = /src="\.?\/?(assets\/index-[^"]+\.js)"/.exec(html)?.[1];
+  if (!entry) throw new Error('the app entry script was not found in index.html');
+  const js = await (await page.request.get(`/${entry}`)).text();
+  const names = [...js.matchAll(/import\("\.\/(index-[^"]+\.js)"\)/g)].map((m) => m[1]!);
+  if (names.length !== 1) throw new Error(`expected exactly one index-*.js dynamic import in the entry, found ${names.length}`);
+  return new RegExp(`/assets/${names[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+}
+const failWalletChunk = async (page: Page) => { await page.route(await walletChunk(page), (route) => route.abort('failed')); };
+const holdWalletChunk = async (page: Page) => { await page.route(await walletChunk(page), () => new Promise<void>(() => {})); };
+
+const move = (account: string, patch: Record<string, unknown> = {}) => ({ ...bridgeAddressFixture('out', account), ...patch });
+const seedMoves = (page: Page, moves: unknown[]) => page.addInitScript(({ key, moves }) => {
+  if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(moves));
+}, { key: movesKey(NET.id), moves });
+const unsent = (account: string, digit: string, createdMs: number) => ({
+  v: 1, id: digit.repeat(8), network: NET.id, account, kind: 'swap', state: 'unconfirmed', createdMs, updatedMs: createdMs,
+  legs: [{ chain: 'polkadex', kind: 'swap', state: 'unconfirmed', note: 'noHash' }], amounts: { in: '1000000000000', outMin: '1000000' },
+  pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'screens', supportCode: `0x${digit.repeat(8)}`,
+});
+const seedActivity = (page: Page, records: unknown[]) => page.addInitScript(({ key, records }) => {
+  if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(records));
+}, { key: activityKey(NET.id), records });
+const connected = async (page: Page) => { await expect(connection(page, COPY['network.connection.connected'])).toBeVisible(); };
+
+test('1 swap: wallet-crypto chunk failed', async ({ page }) => {
+  await failWalletChunk(page); await open(page, '/', COPY['nav.swap']);
+  await expect(page.getByRole('alert')).toHaveText(COPY['conn.appPartLoadFailed']);
+  await shoot(page, 1, 'swap', 'chunk-failed');
+});
+
+test('2 swap: connected, controller not ready', async ({ page }) => {
+  await holdWalletChunk(page); await open(page, '/', COPY['nav.swap']); await connected(page);
+  await expect(page.getByText(COPY['conn.preparing'])).toBeVisible();
+  await shoot(page, 2, 'swap', 'preparing');
+});
+
+test('3 swap: wallet menu open, chunk failed', async ({ page }) => {
+  await failWalletChunk(page); await open(page, '/', COPY['nav.swap']);
+  await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
+  await expect(page.getByText(COPY['wallet.loadFailed'])).toBeVisible();
+  await shoot(page, 3, 'swap', 'wallet-menu-chunk-failed');
+});
+
+test('4 pool: wallet-crypto chunk failed', async ({ page }) => {
+  await failWalletChunk(page); await open(page, '/pool', COPY['nav.pool']);
+  await expect(page.getByRole('alert')).toHaveText(COPY['conn.appPartLoadFailed']);
+  await shoot(page, 4, 'pool', 'chunk-failed');
+});
+
+test('5 activity: chunk failed, one saved move', async ({ page, wallet }) => {
+  await seedMoves(page, [move(wallet.address)]); await failWalletChunk(page);
+  await open(page, '/activity', COPY['nav.activity']);
+  await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
+  await expect(page.getByText(COPY['wallet.loadFailed'])).toBeVisible(); await expect(page.getByText(COPY['activity.emptyTitle'])).toHaveCount(0);
+  await shoot(page, 5, 'activity', 'chunk-failed-one-move');
+});
+
+test.describe('across networks', () => {
+  test.use({ chainFixture: withMoves });
+
+  test('6 across: error after an earlier error shows one alert, the later message', async ({ page, wallet }) => {
+    await open(page, '/', COPY['nav.swap']); await connected(page);
+    await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+    await page.getByRole('combobox', { name: COPY['move.direction'], exact: true }).selectOption('out');
+    await page.getByRole('textbox', { name: /^Amount/ }).fill('1');
+    await page.getByRole('button', { name: COPY['move.review'] }).click();
+    await expect(page.getByRole('alert').filter({ hasText: COPY['move.connectPolkadex'] })).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true }).fill('not an address');
+    await page.getByRole('button', { name: COPY['move.review'] }).click();
+    await expect(page.locator('main [role="alert"].issue-block')).toHaveCount(1);
+    await expect(page.locator('main [role="alert"].issue-block')).not.toHaveText(COPY['move.connectPolkadex']);
+    await shoot(page, 6, 'across', 'second-error');
+  });
+
+  test('9 across: the form, both directions in the select', async ({ page }) => {
+    await open(page, '/', COPY['nav.swap']); await connected(page);
+    await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+    const select = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
+    await expect(select.locator('option')).toHaveText([t('move.in', { chain: NET.bridge!.chainName, network: NET.label }), t('move.out', { chain: NET.bridge!.chainName, network: NET.label })]);
+    await select.selectOption('out');
+    await expect(page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true })).toBeVisible();
+    await shoot(page, 9, 'across', 'form-both-directions');
+  });
+
+  test('7 across: review sheet open with an error', async () => { test.fixme(true, 'needs a live move route (fee settings and Ethereum reads) the fake chain does not serve; capture on the testnet build'); });
+  test('8 across: route check failed with an unknown error', async () => { test.fixme(true, 'needs a route read that fails with an unknown error; the fake chain answers with a known one; capture on the testnet build'); });
+  test('10 across: latest move card, state changing', async () => { test.fixme(true, 'needs a move whose state advances during the run; capture on the testnet build with a screen reader'); });
+  test('29 across: review sheet with a 3600 second window', async () => { test.fixme(true, 'needs a live move route and a build whose config sets a 3600 second window (test build)'); });
+});
+
+test('11 activity: two move rows', async ({ page, wallet }) => {
+  await seedMoves(page, [move(wallet.address, { id: 'one', created: 2000 }), move(wallet.address, { id: 'two', created: 1000, hash: `0x${'cd'.repeat(32)}` })]);
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  await nav(page, COPY['nav.activity']).click();
+  await expect(page.locator('.move-progress')).toHaveCount(2);
+  await shoot(page, 11, 'activity', 'two-moves');
+});
+
+test('12 to 14 activity: Dismiss asked, Remove record, and a hand check in a filtered list', async ({ page, wallet }) => {
+  await seedActivity(page, [unsent(wallet.address, 'a', 3000), unsent(wallet.address, 'b', 2000), unsent(wallet.address, 'c', 1000)]);
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  await nav(page, COPY['nav.activity']).click();
+  const rows = page.locator('ul.activity > li');
+  await expect(rows).toHaveCount(3);
+  await rows.nth(1).getByRole('button', { name: COPY['activity.dismiss'] }).click();
+  await expect(rows.nth(1).getByRole('button', { name: COPY['activity.dismissNo'] })).toBeFocused();
+  await shoot(page, 12, 'activity', 'dismiss-pressed');
+  await rows.nth(1).getByRole('button', { name: COPY['activity.dismissYes'] }).click();
+  await expect(rows).toHaveCount(2); await expect(rows.nth(1)).toBeFocused();
+  await shoot(page, 13, 'activity', 'after-remove');
+  await page.getByRole('combobox', { name: COPY['activity.status'] }).selectOption('pending');
+  await shoot(page, 14, 'activity', 'pending-filter');
+});
+
+test('15 swap: just after Confirm', async ({ page, wallet }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('10');
+  await page.getByRole('button', { name: COPY['swap.review'] }).click();
+  await page.getByRole('dialog', { name: COPY['swap.reviewTitle'] }).getByRole('button', { name: COPY['swap.confirm'] }).click();
+  await expect(page.locator('.tracker-title')).toBeFocused();
+  await shoot(page, 15, 'swap', 'after-confirm');
+});
+
+test('16 pool: just after Confirm', async ({ page, wallet }) => {
+  await open(page, '/pool', COPY['nav.pool']); await connected(page); await connectWallet(page, wallet);
+  await page.getByRole('textbox', { name: `${COPY['pool.add.label']} PDEX` }).fill('20');
+  await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }).click();
+  await page.getByRole('dialog', { name: COPY['pool.review.addTitle'] }).getByRole('button', { name: COPY['pool.confirmAdd'] }).click();
+  await expect(page.locator('.tracker-title')).toBeFocused();
+  await shoot(page, 16, 'pool', 'after-confirm');
+});
+
+test('17 every route arrived from the nav: title and heading focus', async ({ page }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page);
+  let n = 0;
+  for (const [name, route] of [[COPY['nav.pool'], 'pool'], [COPY['nav.activity'], 'activity'], [COPY['nav.status'], 'status'], [COPY['nav.help'], 'help'], [COPY['nav.swap'], 'swap']] as const) {
+    await nav(page, name).click();
+    await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeFocused();
+    await expect(page).toHaveTitle(t('page.title', { page: name, app: t('app.titleTestnet', { app: COPY['app.name'] }) }));
+    await shoot(page, 17, route, `arrived-from-nav-${++n}`);
+  }
+});
+
+test('18 activity: deferred page loading', async ({ page }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page);
+  await page.route(/\/assets\/ActivityPage-[^/]+\.js$/, () => new Promise<void>(() => {}));
+  await nav(page, COPY['nav.activity']).click();
+  await expect(page.getByText(t('page.loading', { page: COPY['nav.activity'] }))).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: COPY['nav.activity'] })).toBeFocused();
+  await shoot(page, 18, 'activity', 'loading');
+});
+
+test('19 not found', async ({ page }) => {
+  await page.goto('/#/nope');
+  await expect(page.getByRole('heading', { level: 1, name: COPY['shell.notFound'] })).toBeVisible();
+  await expect(page).toHaveTitle(t('page.title', { page: COPY['page.notFoundTitle'], app: t('app.titleTestnet', { app: COPY['app.name'] }) }));
+  await shoot(page, 19, 'nope', 'not-found');
+});
+
+test.describe('help states', () => {
+  test.describe('moves out open', () => {
+    test.use({ chainFixture: withMoves });
+    test('20 help: moves out open', async ({ page }) => {
+      await open(page, '/help', COPY['nav.help']); await connected(page);
+      await expect(page.getByText(t('help.moveOut.open', { chain: NET.bridge!.chainName })).first()).toBeAttached();
+      await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+      await shoot(page, 20, 'help', 'moves-out-open');
+    });
+    test('21 help: moves out paused by the status file', async ({ page, statusHost }) => {
+      statusHost.scenario = 'halt';
+      await open(page, '/help', COPY['nav.help']); await connected(page);
+      await expect(page.getByText(t('help.moveOut.paused', { chain: NET.bridge!.chainName })).first()).toBeAttached();
+      await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+      await shoot(page, 21, 'help', 'moves-out-paused');
+    });
+  });
+  test('22 help: runtime not capable', async ({ page }) => {
+    await open(page, '/help', COPY['nav.help']); await connected(page);
+    await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName })).first()).toBeAttached();
+    await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+    await shoot(page, 22, 'help', 'runtime-not-capable');
+  });
+});
+
+test('23 status: a status file with an unknown message key', async () => {
+  test.fixme(true, 'the status host has no scenario that signs an unknown message key; add one to e2e/support/status.ts, or capture with a hand-signed file');
+});
+
+test('24 swap: paused by the status file', async ({ page, statusHost }) => {
+  statusHost.scenario = 'halt';
+  await open(page, '/', COPY['nav.swap']); await connected(page);
+  await expect(page.getByText(COPY['status.paused.second']).first()).toBeVisible();
+  await shoot(page, 24, 'swap', 'paused');
+});
+
+test('25 swap: no wallet found', async ({ page }) => {
+  await page.addInitScript(() => { delete (window as unknown as { injectedWeb3?: unknown }).injectedWeb3; });
+  await open(page, '/', COPY['nav.swap']); await connected(page);
+  await expect(page.getByText(COPY['wallet.get']).first()).toBeVisible();
+  await shoot(page, 25, 'swap', 'no-wallet');
+});
+
+test('26 to 28 swap and pool settings: invalid protection, fee row, keep-minimum toggle', async ({ page, wallet }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('10');
+  await page.getByRole('button', { name: COPY['swap.settings'] }).click();
+  await page.getByRole('radio', { name: COPY['swap.protection.custom'] }).check();
+  await page.getByRole('textbox', { name: COPY['swap.protection.customLabel'], exact: true }).fill('9');
+  await expect(page.getByText(t('protection.invalid', { protectionMax: '5%' })).first()).toBeVisible();
+  await shoot(page, 26, 'swap', 'protection-invalid');
+  await page.getByRole('textbox', { name: COPY['swap.protection.customLabel'], exact: true }).fill('1');
+  const toggle = page.getByRole('checkbox', { name: /Allow my wallet to go below/ });
+  await shoot(page, 28, 'swap', 'keep-minimum-off');
+  await toggle.check();
+  await expect(page.getByText(/below 1 PDEX, and the PDEX left/)).toBeVisible();
+  await shoot(page, 28, 'swap', 'keep-minimum-on');
+  await nav(page, COPY['nav.pool']).click();
+  // The fee row lives in the Pool details disclosure, closed by default; opened first, because a click outside closes Settings.
+  await page.getByText(COPY['pool.overview'], { exact: true }).click();
+  await page.getByRole('button', { name: COPY['swap.settings'] }).click();
+  await expect(page.getByText(/At most 5%\./)).toBeVisible();
+  await expect(page.getByText(t('pool.feeValue', { poolFee: '0.3%' }))).toBeVisible();
+  await shoot(page, 27, 'pool', 'settings-and-fee');
+});

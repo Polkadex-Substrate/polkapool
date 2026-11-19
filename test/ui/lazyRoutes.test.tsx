@@ -57,13 +57,13 @@ test.each(pages)('a direct /%s link loads only that page and keeps the shell ava
   const loads = pages.map((p) => vi.spyOn(pageLoaders, p).mockReturnValue(d.promise));
   const m = mount(`/${page}`);
   await act(async () => { await flush(); });
-  expect(screen.getByRole('status', { name: loading(page) })).toBeTruthy();
+  expect(screen.getByText(loading(page))).toBeTruthy();
   expect(screen.getByRole('banner')).toBeTruthy();
   expect(within(screen.getByRole('contentinfo')).getByRole('link').getAttribute('href')).toBe('https://explorer.polkadex.ee/');
   loads.forEach((load, i) => expect(load).toHaveBeenCalledTimes(pages[i] === page ? 1 : 0));
   await act(async () => { d.resolve({ default: ({ net, build }) => <h1>{`${net.label}: ${build.version}`}</h1> }); });
   expect(screen.getByRole('heading', { name: 'Polkadex testnet: m15' })).toBeTruthy();
-  expect(screen.queryByRole('status', { name: loading(page) })).toBeNull();
+  expect(screen.queryByText(loading(page))).toBeNull();
   expect(m.f.sent).toHaveLength(0);
 });
 
@@ -75,7 +75,7 @@ test.each(pages)('/%s download failure offers an explicit retry and page reload'
   await user.click(screen.getByRole('button', { name: t('move.reloadPage') }));
   expect(reload).toHaveBeenCalledOnce();
   await user.click(screen.getByRole('button', { name: t('move.retryLoad') }));
-  expect(screen.getByRole('status', { name: loading(page) })).toBeTruthy();
+  expect(screen.getByText(loading(page))).toBeTruthy();
   expect(screen.queryByRole('button', { name: t('move.retryLoad') })).toBeNull();
   expect(load).toHaveBeenCalledTimes(2);
   await act(async () => { d.resolve({ default: () => <h1>Recovered page</h1> }); });
@@ -101,7 +101,7 @@ test('switching between unloaded pages cannot show the earlier result on the new
   vi.spyOn(pageLoaders, 'help').mockReturnValue(help.promise);
   const m = mount('/pool');
   await act(async () => { await m.router.navigate('/help'); pool.resolve({ default: () => <h1>Old pool</h1> }); });
-  expect(screen.getByRole('status', { name: loading('help') })).toBeTruthy();
+  expect(screen.getByText(loading('help'))).toBeTruthy();
   expect(screen.queryByText('Old pool')).toBeNull();
   await act(async () => { help.resolve({ default: () => <h1>Current help</h1> }); });
   expect(screen.getByRole('heading', { name: 'Current help' })).toBeTruthy();
@@ -130,7 +130,7 @@ test('a swap can finalize while another page downloads; returning retains its re
   const h = m.f.sent[0]!.h;
   await act(async () => { h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' }); });
   await act(async () => { await m.router.navigate('/help'); });
-  expect(screen.getByRole('status', { name: loading('help') })).toBeTruthy();
+  expect(screen.getByText(loading('help'))).toBeTruthy();
   await act(async () => { h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); await m.router.navigate('/'); });
   expect(screen.getByText(t('tx.done'))).toBeTruthy();
   expect(m.services().swap).toBe(swap);
@@ -159,7 +159,7 @@ for (const outcome of ['resolve', 'reject'] as const) {
     retry.focus(); await user.keyboard('{Enter}');
     const main = screen.getByRole('main');
     expect(document.activeElement).toBe(main);
-    expect(screen.getByRole('status', { name: loading(page) })).toBeTruthy();
+    expect(screen.getByText(loading(page))).toBeTruthy();
     await act(async () => {
       if (outcome === 'resolve') d.resolve({ default: () => <h1>Recovered page</h1> });
       else d.reject(new Error('still offline'));
@@ -200,7 +200,7 @@ test('retry remains usable when rendered without the application main landmark',
   vi.spyOn(pageLoaders, 'help').mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(d.promise);
   render(<DeferredPage page="help" net={TESTNET} build={{ version: 'test', commit: 'abc', network: TESTNET.id }} />);
   await userEvent.setup().click(await screen.findByRole('button', { name: t('move.retryLoad') }));
-  expect(screen.getByRole('status', { name: loading('help') })).toBeTruthy();
+  expect(screen.getByText(loading('help'))).toBeTruthy();
   await act(async () => { d.resolve({ default: () => <h1>Recovered page</h1> }); });
   expect(screen.getByRole('heading', { name: 'Recovered page' })).toBeTruthy();
 });

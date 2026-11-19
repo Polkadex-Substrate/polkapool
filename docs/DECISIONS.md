@@ -2478,6 +2478,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     Why: audit gate review F1 to F6, due before the picomatch exception
     expires on 2026-12-15.
 
+    Update: the picomatch exception (GHSA-fc5q-39xc-vjpf) was removed
+    2026-11-18: advisory no longer reported (npm audit shows 0
+    vulnerabilities with picomatch still at 4.0.7). audit-exceptions.json is
+    now an empty array.
+
 220. **postbuild applies the same RPC override as the Vite config.**
     Decision: scripts/release/postbuild.mjs reads VITE_POLKADEX_RPC_URL the
     way vite.config.ts does (environment, then .env files in production
@@ -2582,3 +2587,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     both succeed and leave the lower sequence in KV. The extra reads cannot
     close the race but make the loser's run end in a FAIL that names it.
     An unserved halt reported as WARN with exit 0 could be read as done.
+
+226. **Sprint 4 UX: three choices the design left open.**
+    A repeated Move error is announced again (the alert is keyed by an
+    error sequence number on the snapshot), because a screen reader says
+    nothing when the same text is set twice. After a route change focus
+    goes to the page heading (tabIndex -1), but never on first load, and
+    a deferred page takes it only when it arrives after a navigation, not
+    after a load. Headings get scroll-margin-top 80px; the exact top bar
+    height was not measured, so the value is generous and no token was
+    added.
+
+    Why: spec 2026-11-17 section 12 named the behaviours but not these
+    mechanisms. The 80px value needs a look at the fidelity screens.

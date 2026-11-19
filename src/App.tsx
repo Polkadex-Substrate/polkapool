@@ -1,7 +1,8 @@
 import { ReloadPageButton } from './ui/reload.tsx';
 import { connectionName } from './ui/connectionName.ts';
-import { createHashRouter, RouterProvider, NavLink, Outlet, Link, type RouteObject } from 'react-router-dom';
-import { useMemo, useState } from 'react';
+import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, type RouteObject } from 'react-router-dom';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { focusRouteHeading, routeFocus } from './ui/routeFocus.ts';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
@@ -33,8 +34,27 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
   );
 }
 
+const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help' };
+
+/**
+ * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state), and an
+ * in-app route change moves focus to the new page heading. The first load only sets the title.
+ */
+function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
+  const { pathname } = useLocation();
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const key = PAGE_NAMES[pathname];
+    const app = net.isTestnet ? t('app.titleTestnet', { app: t('app.name') }) : t('app.name');
+    document.title = t('page.title', { page: key ? t(key) : t('page.notFoundTitle'), app });
+    if (first.current) { first.current = false; routeFocus.pending = false; return; }
+    focusRouteHeading();
+  }, [pathname, net]);
+}
+
 function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 'factories'>) {
   const svc = useAppServices()!; // Shell is always inside AppServicesProvider.
+  useRoutePresentation(net);
   const [testnetHidden, setTestnetHidden] = useState(false);
   const connection = svc.conn;
   const connectionLabel = t(({
@@ -93,8 +113,8 @@ function Shell({ net, build, pathGateway, configOk }: Omit<AppProps, 'framed' | 
         </div>
       </header>
       {connection === 'connected' && svc.capabilities?.signing.ok === false && (
-        <div className="strip strip-warn" role="alert" aria-label={t('runtime.approvals')}>
-          <span className="strip-text">{tKey(svc.capabilities.signing.reason)} {t('runtime.readsAvailable')}</span>
+        <div className="strip strip-warn">
+          <span className="strip-text" role="alert" aria-label={t('runtime.approvals')}>{tKey(svc.capabilities.signing.reason, {}, 'runtime.approvalsUnavailable')} {t('runtime.readsAvailable')}</span>
           {(svc.capabilities.signing.reason === 'runtime.approvalsUnavailable' || svc.capabilities.signing.reason === 'runtime.updateDelayed') && <ReloadPageButton />}
         </div>
       )}
@@ -118,7 +138,7 @@ function NotFound() {
   return (
     <section className="card page-card empty" aria-labelledby="notfound-title">
       <EmptyIcon kind="help" className="empty-icon" />
-      <h1 id="notfound-title" className="empty-title">{t('shell.notFound')}</h1>
+      <h1 id="notfound-title" className="empty-title" tabIndex={-1}>{t('shell.notFound')}</h1>
       <Link to="/" className="btn btn-accent">{t('shell.backToSwap')}</Link>
     </section>
   );

@@ -29,8 +29,8 @@ for (const legacy of [false, true]) {
     const label = legacy ? COPY['move.windowUnknown'] : COPY['move.windowHour'];
     await expect(row).toContainText(label);
     // This app's own saved delivery is kept and not read again (audit MON-8); an old timestamp changes nothing.
-    await expect(history.getByText(COPY['move.state.delivered'], { exact: true })).toBeVisible();
-    await expect(history.getByText(COPY['move.state.source'], { exact: true })).toHaveCount(0);
+    await expect(history.getByText(COPY['move.state.delivered'])).toBeVisible();
+    await expect(history.getByText(COPY['move.state.source'])).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
 
@@ -43,7 +43,7 @@ for (const legacy of [false, true]) {
     await page.reload();
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await expect(row).toContainText(label);
-    await expect(history.getByText(COPY['move.state.delivered'], { exact: true })).toBeVisible();
+    await expect(history.getByText(COPY['move.state.delivered'])).toBeVisible();
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]);
     expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);

@@ -25,7 +25,7 @@ export function RecoveryReferenceForm({ onRecover, disabled = false, focus = fal
     <label>{t('move.recoverHash')}<input ref={input} className="input" value={hash}
       aria-invalid={problem !== null} aria-describedby={problem ? errorId : undefined}
       onChange={(e) => { setHash(e.target.value); setProblem(null); }} /></label>
-    {problem && <p id={errorId} className="issue issue-block" role="alert">{tKey(problem)}</p>}
+    {problem && <p id={errorId} className="issue issue-block" role="alert">{tKey(problem, {}, 'move.referenceUnchecked')}</p>}
     <button type="submit" className="btn btn-secondary" disabled={disabled || checking}>{t('move.recover')}</button>
   </form>;
 }

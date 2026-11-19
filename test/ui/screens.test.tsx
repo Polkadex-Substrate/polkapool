@@ -140,6 +140,10 @@ describe('Swap screen', () => {
     await user.click(d.getByRole('button', { name: COPY['swap.confirm'] }));
     await settle();
     expect(m.f.sent).toHaveLength(1);
+    // UI-11 5a: the tracker replaced the sheet and the form, so its heading takes focus and describes itself with the first status line.
+    const trackerTitle = document.querySelector('.tracker-title') as HTMLElement;
+    expect(document.activeElement).toBe(trackerTitle);
+    expect(trackerTitle.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id); expect(document.querySelector('.tracker-status')!.id).not.toBe('');
     const status = screen.getByText(COPY['tx.waitingWallet']);
     expect(status.closest('[aria-live="polite"]')).toBeTruthy(); // announced through the live region
 
@@ -422,7 +426,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     const p2 = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
     await user.click(p2.getByRole('radio', { name: COPY['swap.protection.custom'] }));
     await user.type(p2.getByLabelText(COPY['swap.protection.customLabel']), '6');
-    expect(p2.getByText(COPY['protection.invalid'])).toBeTruthy();
+    expect(p2.getByText(t('protection.invalid', { protectionMax: '5%' }))).toBeTruthy();
     expect((cta(COPY['swap.review']) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -676,7 +680,7 @@ describe('Activity page', () => {
     expect(screen.queryByText(COPY['activity.empty'])).toBeNull();
     expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy();
   });
-  test('a record stuck before the wallet answered: "check your wallet", and Dismiss removes it', async () => {
+  test('a record stuck before the wallet answered: "check your wallet", and Dismiss, then Remove record, removes it', async () => {
     const user = userEvent.setup();
     const storage = withAlice();
     const stuck = { ...record('signing'), legs: [{ chain: 'polkadex', kind: 'swap', state: 'signing', sentBlock: 40 }] };
@@ -689,6 +693,7 @@ describe('Activity page', () => {
     const saved = JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!) as Array<{ state: string; legs: Array<{ note?: string }> }>;
     expect(saved[0]).toMatchObject({ state: 'unconfirmed', legs: [{ note: 'noHash' }] });
     await user.click(screen.getByRole('button', { name: COPY['activity.dismiss'] }));
+    await user.click(screen.getByRole('button', { name: COPY['activity.dismissYes'] }));
     await settle();
     expect(screen.queryByText(COPY['tx.checkWallet'])).toBeNull();
     expect(JSON.parse(storage.getItem('polkapool:v1:polkadex-testnet:activity')!)).toEqual([]);
@@ -726,7 +731,7 @@ describe('Settings keyboard dismissal', () => {
     await user.click(gear);
     const reopened = within(screen.getByRole('group', { name: COPY['swap.settingsTitle'] }));
     expect((reopened.getByLabelText(COPY['swap.protection.customLabel']) as HTMLInputElement).value).toBe(value);
-    expect(reopened.queryByText(COPY['protection.invalid']) !== null).toBe(value === '9');
+    expect(reopened.queryByText(t('protection.invalid', { protectionMax: '5%' })) !== null).toBe(value === '9');
   });
 
   test('Shift+Tab beyond the settings trigger closes the panel without redirecting focus', async () => {

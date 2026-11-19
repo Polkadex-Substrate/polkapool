@@ -48,7 +48,7 @@ for (const denied of [false, true]) {
       await expect(copy).toBeFocused();
     }
     await expect(copy).toBeEnabled();
-    await expect(history.getByText(COPY['move.state.source'], { exact: true })).toBeVisible();
+    await expect(history.getByText(COPY['move.state.source'])).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
     await page.reload();

@@ -18,7 +18,7 @@ async function moveOut(m: ReturnType<typeof mountApp>, user: ReturnType<typeof u
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
-  if (recipient) await user.type(screen.getByLabelText(t('move.recipient')), recipient);
+  if (recipient) await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   return screen.findByRole('dialog');
 }

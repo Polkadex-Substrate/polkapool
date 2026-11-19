@@ -233,9 +233,14 @@ describe('how the suite is wired', () => {
   });
   test('the browser tests are type-checked with the rest, and none is focused or skipped', () => {
     expect(JSON.parse(readFileSync(join(REPO, 'tsconfig.json'), 'utf8')).include).toEqual(expect.arrayContaining(['e2e/**/*.ts', 'playwright.config.ts']));
-    for (const f of readdirSync(join(REPO, 'e2e')).filter((x) => x.endsWith('.spec.ts'))) {
+    // The one allowed exception is the designer's screenshot run, which skips itself unless asked for and never in CI.
+    const onRequest = 'sprint4-screens.spec.ts';
+    for (const f of readdirSync(join(REPO, 'e2e')).filter((x) => x.endsWith('.spec.ts') && x !== onRequest)) {
       expect(readFileSync(join(REPO, 'e2e', f), 'utf8'), f).not.toMatch(/\.only\(|\.skip\(|test\.fixme|test\.fail\(/);
     }
+    const screens = readFileSync(join(REPO, 'e2e', onRequest), 'utf8');
+    expect(screens).toMatch(/SPRINT4_SCREENS === '1' && !process\.env\.CI/);
+    expect(screens).not.toMatch(/\.only\(/);
   });
   test('CI supplies a preinstalled browser and runs the suite as its own job', () => {
     const ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');

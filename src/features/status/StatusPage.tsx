@@ -6,10 +6,10 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
-import { directionView, fileView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
-import type { Feature } from '../../core/status/statusFile.ts';
+import { fileView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
+import { moveDirection } from './direction.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
-import { amountText } from '../swap/format.ts';
+import { amountText, limitVars } from '../swap/format.ts';
 
 const NO_SUBSCRIBE = (): (() => void) => () => {};
 const NO_SNAPSHOT = (): null => null;
@@ -36,8 +36,6 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const conn = svc?.conn ?? 'connecting';
   const connKey = conn === 'connected' ? 'status.conn.connected' : conn === 'wrong-network' ? 'conn.wrongNetwork' : conn === 'connecting' ? 'conn.connecting' : 'conn.offline';
   // Words carry every state; the dot only repeats them (never colour alone).
-  const nowS = Math.floor(Date.now() / 1000);
-  const gate = (f: Feature): boolean => (svc?.status ? svc.status.allows(f) : statusGate(f, st, nowS, net));
   const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
   const file = fileView(st);
   const signing = conn === 'connected' ? svc?.capabilities?.signing : null;
@@ -55,7 +53,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
         </div>
         <div className="status-row">
           <dt>{t('status.row.runtimeCheck')}</dt>
-          <dd><span role="status" aria-live="polite" aria-label={t('status.row.runtimeCheck')}><span className={`dot dot-${signingTone}`} aria-hidden="true" />{tKey(signingKey)}</span></dd>
+          <dd><span role="status" aria-live="polite" aria-label={t('status.row.runtimeCheck')}><span className={`dot dot-${signingTone}`} aria-hidden="true" />{tKey(signingKey, {}, 'status.noMessage')}</span></dd>
         </div>
         <div className="status-row">
           <dt>{t('status.row.endpoint')}</dt>
@@ -84,17 +82,17 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
         <div className="status-row" data-row="pool">
           <dt>{t('status.row.pool')}</dt>
           <dd>{poolView.kind === 'value'
-            ? t('status.pool.exists', { pdex: amountText(net, poolView.reservePdex, 'PDEX', 'down'), usdt: amountText(net, poolView.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue') })
+            ? t('status.pool.exists', { pdex: amountText(net, poolView.reservePdex, 'PDEX', 'down'), usdt: amountText(net, poolView.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', limitVars(net)) })
             : t(poolView.kind === 'loading' ? 'pool.depth.loading' : poolView.kind === 'none' ? 'value.none' : 'value.unknown')}</dd>
         </div>
         {DIRECTIONS.map(([d, feature, rowKey]) => {
-          const v = directionView({ configured: net.bridge !== null, flag: net.features[feature], capable: svc?.session ? !!svc.session.bridge?.ready() : null, allowed: gate(feature), status: st, feature });
+          const v = moveDirection(net, svc, feature);
           return (
             <div key={d} className="status-row" data-direction={d} data-state={v.kind}>
               <dt>{t(rowKey)}</dt>
               <dd>
                 <span className={`dot dot-${DOT[v.kind]}`} aria-hidden="true" />{t(v.kind === 'unknown' ? 'value.unknown' : `status.dir.${v.kind}`)}
-                <span className="dd-note">{tKey(v.whyKey)}</span>
+                <span className="dd-note">{tKey(v.whyKey, {}, 'status.noMessage')}</span>
               </dd>
             </div>
           );
@@ -106,9 +104,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
               ? <>
                   {t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.expires })}
                   <span className="dd-note">{file.off.length > 0 ? t('status.file.off', { list: file.off.map((f) => t(`status.feature.${f}`)).join(', ') }) : t('status.file.none')}</span>
-                  {file.messageKey && <span className="dd-note">{tKey(file.messageKey)}</span>}
+                  {file.messageKey && <span className="dd-note">{tKey(file.messageKey, {}, 'status.noMessage')}</span>}
                 </>
-              : tKey(file.reasonKey)}
+              : tKey(file.reasonKey, {}, 'status.noMessage')}
           </dd>
         </div>
         <div className="status-row">

@@ -78,12 +78,12 @@ describe('Pool screen', () => {
   test('price protection supports presets, empty custom input, close button and outside clicks', async () => {
     const { user } = await start(); const gear = screen.getByRole('button', { name: t('swap.settings') });
     await user.click(gear); await user.click(screen.getByRole('radio', { name: t('swap.protection.custom') }));
-    expect(screen.getAllByText(t('protection.invalid')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(t('protection.invalid', { protectionMax: '5%' })).length).toBeGreaterThan(0);
     await user.type(screen.getByLabelText(t('swap.protection.customLabel')), '1');
     await user.click(screen.getByRole('radio', { name: '0.5%' }));
     await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(document.activeElement).toBe(gear);
     await user.click(gear); await user.click(screen.getByRole('heading', { name: t('nav.pool'), level: 1 }));
-    expect(screen.queryByText(t('pool.settingsHelp'))).toBeNull();
+    expect(screen.queryByText(t('pool.settingsHelp', { protectionMax: '5%' }))).toBeNull();
   });
   test('a failed fee check shows a retry beside the sentence, once; the retry asks again and the block lifts', async () => {
     const { user, m } = await start({ held: 1n });
@@ -124,11 +124,11 @@ describe('Pool screen', () => {
     expect(screen.getByText(t('swap.rate', { from: 'PDEX', rate: '0.179196 tUSDT' }))).toBeTruthy();
     expect(screen.getByText(t('swap.rate', { from: 'tUSDT', rate: '5.580471 PDEX' }))).toBeTruthy();
     expect(screen.getByText('942,809,041,582')).toBeTruthy();
-    expect(screen.getByText(COPY['pool.feeValue'])).toBeTruthy();
+    expect(screen.getByText(t('pool.feeValue', { poolFee: '0.3%' }))).toBeTruthy();
     expect(screen.getByText(COPY['pool.position.connect'])).toBeTruthy();
     // Disclosures in plain words: pool risk and the fee that stays in the pool.
     expect(screen.getByText(COPY['pool.risk.body'])).toBeTruthy();
-    expect(screen.getByText(COPY['pool.fees.body'])).toBeTruthy();
+    expect(screen.getByText(t('pool.fees.body', { poolFee: '0.3%' }))).toBeTruthy();
     // The button performs the next step.
     expect(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] })).toBeTruthy();
   });
@@ -175,6 +175,9 @@ describe('Pool screen', () => {
     await settle();
     expect(m.f.sent).toHaveLength(1);
     expect(screen.getByText(COPY['pool.tx.titleAdd'])).toBeTruthy();
+    // UI-11 5a: the same focus rule as the swap tracker.
+    expect(document.activeElement).toBe(document.querySelector('.tracker-title'));
+    expect(document.querySelector('.tracker-title')!.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id);
     expect(screen.getByText(COPY['tx.waitingWallet'])).toBeTruthy();
 
     const h = m.f.sent[0]!.h;
@@ -284,12 +287,12 @@ describe('Pool screen', () => {
     expect(screen.getByText(COPY['pool.noShares'])).toBeTruthy();
     const gear = screen.getByRole('button', { name: COPY['swap.settings'] });
     await user.click(gear);
-    expect(screen.getByText(COPY['pool.settingsHelp'])).toBeTruthy();
+    expect(screen.getByText(t('pool.settingsHelp', { protectionMax: '5%' }))).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: COPY['swap.protection.custom'] }));
     await user.type(screen.getByLabelText(COPY['swap.protection.customLabel']), '9');
-    expect(screen.getAllByText(COPY['protection.invalid']).length).toBe(2); // in the popover and on the card
+    expect(screen.getAllByText(t('protection.invalid', { protectionMax: '5%' })).length).toBe(2); // in the popover and on the card
     await user.keyboard('{Escape}');
-    expect(screen.queryByText(COPY['pool.settingsHelp'])).toBeNull();
+    expect(screen.queryByText(t('pool.settingsHelp', { protectionMax: '5%' }))).toBeNull();
     expect(document.activeElement).toBe(gear);
   });
 
@@ -329,7 +332,7 @@ describe('Pool settings keyboard dismissal', () => {
     expect(gear.getAttribute('aria-expanded')).toBe('false');
     await user.click(gear); const reopened = within(screen.getByRole('group', { name: t('swap.settingsTitle') }));
     expect((reopened.getByLabelText(t('swap.protection.customLabel')) as HTMLInputElement).value).toBe(value);
-    expect(reopened.queryByText(t('protection.invalid')) !== null).toBe(value === '9');
+    expect(reopened.queryByText(t('protection.invalid', { protectionMax: '5%' })) !== null).toBe(value === '9');
     await user.keyboard('{Escape}'); expect(document.activeElement).toBe(gear);
     if (tab === 'add') expect((screen.getByLabelText(/You add PDEX/) as HTMLInputElement).value).toBe('10');
     else expect((screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }) as HTMLInputElement).checked).toBe(true);

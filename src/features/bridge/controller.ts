@@ -107,7 +107,10 @@ export interface MoveSnapshot {
   evmWallet: string | null;
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
-  busy: boolean; error: string | null; record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
+  busy: boolean; error: string | null;
+  /** Counts every error that is set, so the same message arriving twice is a new alert and is announced again. */
+  errorSeq: number;
+  record: MoveRecord | null; history: MoveRecord[]; saved: boolean;
   /** History persistence is independent of the staged swap checkpoint. `saved` requires both. */
   historySaved: boolean;
   /** Persistence of the staged swap's recovery details, independent of move history. */
@@ -223,7 +226,7 @@ export class MoveController {
     this.historyReadable = d.storage !== null;
     this.journeyReadable = d.storage !== null;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
+      review: null, busy: false, error: null, errorSeq: 0, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0, unchecked: [] };
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
@@ -253,9 +256,21 @@ export class MoveController {
   subscribe = (cb: () => void): (() => void) => { this.listeners.add(cb); return () => { this.listeners.delete(cb); }; };
   private update(p: Partial<MoveSnapshot>): void {
     const vars = 'error' in p && !('errorVars' in p) ? { errorVars: null } : {};
+    const seq = p.error ? { errorSeq: this.s.errorSeq + 1 } : {};
     // A tick belongs to one review: closing, replacing or clearing it clears the tick.
     const tick = 'review' in p && p.review !== this.s.review && !('recipientConfirmed' in p) ? { recipientConfirmed: false } : {};
-    this.s = { ...this.s, ...p, ...vars, ...tick }; for (const cb of this.listeners) cb();
+    this.s = { ...this.s, ...p, ...vars, ...seq, ...tick }; for (const cb of this.listeners) cb();
+  }
+  /** The screen's one error: the latest replaces the previous one (UI-7). */
+  setError(error: string, vars: Record<string, string> | null = null): void { this.update({ error, errorVars: vars }); }
+  clearError(): void { this.update({ error: null }); }
+  /**
+   * An error caught while only reading a route. An unrecognised one says nothing was sent,
+   * which is true because a route check never sends anything (UI-8).
+   */
+  failRoute(e: unknown): void {
+    const known = e instanceof Error && failure(e) === e.message;
+    this.update({ error: known ? failure(e) : 'move.routeUnchecked', errorVars: known ? failureVars(e) : null });
   }
   setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
   /**

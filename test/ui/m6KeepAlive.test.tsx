@@ -14,19 +14,19 @@ const open = async () => { const m = await setupM6(), user = userEvent.setup(); 
 
 test('the toggle is off by default with a short note, and the plan keeps the wallet alive', async () => {
   const { m } = await open();
-  expect((screen.getByRole('checkbox', { name: t('swap.keepMinToggle') }) as HTMLInputElement).checked).toBe(false);
-  expect(screen.getByText(t('swap.keepMinOff'))).toBeTruthy();
-  expect(screen.queryByText(t('swap.keepMinWarn'))).toBeNull();
+  expect((screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: '1 PDEX' }) }) as HTMLInputElement).checked).toBe(false);
+  expect(screen.getByText(t('swap.keepMinOff', { walletMin: '1 PDEX' }))).toBeTruthy();
+  expect(screen.queryByText(t('swap.keepMinWarn', { walletMin: '1 PDEX' }))).toBeNull();
   m.swap.openReview(); expect(m.swap.getSnapshot().review!.plan.keepAlive).toBe(true);
 });
 test('turning it on shows the removal warning and the reviewed call is keep_alive false; the review repeats the warning', async () => {
   const { m, user } = await open();
-  await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle') }));
-  expect(screen.getByRole('alert').textContent).toBe(t('swap.keepMinWarn'));
-  expect(screen.queryByText(t('swap.keepMinOff'))).toBeNull();
+  await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: '1 PDEX' }) }));
+  expect(screen.getByRole('alert').textContent).toBe(t('swap.keepMinWarn', { walletMin: '1 PDEX' }));
+  expect(screen.queryByText(t('swap.keepMinOff', { walletMin: '1 PDEX' }))).toBeNull();
   m.swap.openReview(); expect(m.swap.getSnapshot().review!.plan.keepAlive).toBe(false);
   cleanup(); render(<MemoryRouter><SwapPage /></MemoryRouter>);
-  expect(screen.getByText(t('swap.keepMinWarn'))).toBeTruthy();
+  expect(screen.getByText(t('swap.keepMinWarn', { walletMin: '1 PDEX' }))).toBeTruthy();
 });
 test('typing an exact receive amount switches mode, hides the toggle and puts keep_alive back on', async () => {
   const { m } = await open(); m.swap.setKeepAlive(false);
@@ -34,5 +34,5 @@ test('typing an exact receive amount switches mode, hides the toggle and puts ke
   expect(m.swap.getSnapshot().form.keepAlive).toBe(true);
   cleanup(); render(<MemoryRouter><SwapPage /></MemoryRouter>);
   await userEvent.setup().click(screen.getByRole('button', { name: t('swap.settings') }));
-  expect(screen.queryByRole('checkbox', { name: t('swap.keepMinToggle') })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: '1 PDEX' }) })).toBeNull();
 });

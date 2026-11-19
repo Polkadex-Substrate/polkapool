@@ -55,7 +55,10 @@ for (const ethereumOnly of [false, true]) {
     await expect(status).toHaveText(''); await expect(field).toHaveCount(0); await expect(close).toBeFocused();
 
     await page.evaluate(() => { window.location.hash = '/help'; });
-    await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'] })).toBeVisible(); await expect(status).toHaveText('');
+    await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'] })).toBeVisible(); await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'] })).toBeFocused();
+    // UI-12: the route change moves focus to the page heading, outside the menu, so the menu closes; reopening shows a clean status.
+    await expect(menu).toHaveCount(0);
+    await trigger.click(); await expect(status).toHaveText('');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async (text: string) => { (window as unknown as { copiedHandoff: string }).copiedHandoff = text; },
     } }));

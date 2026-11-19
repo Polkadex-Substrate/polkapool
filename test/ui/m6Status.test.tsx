@@ -33,7 +33,7 @@ const dir = (d: 'in' | 'out') => document.querySelector(`[data-direction="${d}"]
 
 test('pool state: exists with reserves and the fee', async () => {
   const m = await page(); const st = m.pool.getSnapshot().state!;
-  expect(within(row('pool')).getByText(t('status.pool.exists', { pdex: amountText(TESTNET, st.reservePdex, 'PDEX', 'down'), usdt: amountText(TESTNET, st.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue') }))).toBeTruthy();
+  expect(within(row('pool')).getByText(t('status.pool.exists', { pdex: amountText(TESTNET, st.reservePdex, 'PDEX', 'down'), usdt: amountText(TESTNET, st.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', { poolFee: '0.3%' }) }))).toBeTruthy();
 });
 test.each([
   ['loading', { pool: 'unknown', state: null, head: null }, 'pool.depth.loading'],

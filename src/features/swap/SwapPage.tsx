@@ -1,11 +1,11 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
-import { RetryLoadButton, ReloadPageButton, SessionLoadFailed } from '../../ui/reload.tsx';
+import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed, connLineKey } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
 import { decimalsOf, type SwapController, type SwapSnapshot } from './controller.ts';
-import { amountText, issueText, percentText, symbolOf } from './format.ts';
+import { amountText, issueText, limitVars, percentText, symbolOf } from './format.ts';
 import { fieldTexts, rateBase, swapCta, switchForInput, type Field } from './view.ts';
 import { ReviewSheet } from './ReviewSheet.tsx';
 import { TxTracker } from './TxTracker.tsx';
@@ -17,6 +17,7 @@ import { loaders } from '../bridge/loaders.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
+import { useFocusTrackerAfterReview } from '../../ui/focusFallback.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
@@ -96,9 +97,9 @@ function MoveStatusLink({ move, route }: { move: MoveController; route: boolean 
 
 function SwapContent({ svc }: { svc: AppServicesValue | null }) {
   if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.swap')} onRetry={svc.retryConnection} />;
+  if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('nav.swap')} onRetry={svc.retryHash} />;
   if (!svc || !svc.swap) {
-    const conn = svc?.conn ?? 'connecting';
-    const key = conn === 'offline' || conn === 'reconnecting' ? 'conn.offline' : conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.connecting';
+    const key = connLineKey(svc?.conn);
     return (
       <section className="card swap-card" aria-labelledby="swap-title">
         <div className="card-head">
@@ -129,6 +130,7 @@ function SwapScreen({ svc, controller }: { svc: AppServicesValue; controller: Sw
   const gear = useRef<HTMLButtonElement>(null);
   const settingsId = useId();
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  useFocusTrackerAfterReview(!!s.review, !!s.tx);
   return (
     <section className="card swap-card" aria-labelledby="swap-title">
       <div className="card-head">
@@ -223,18 +225,18 @@ function SettingsPopover({ id, svc, s, c, trigger, onClose }: {
         </div>
       )}
       <div role="status" aria-live="polite" className="small">
-        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid')}</p>}
+        {s.protectionError && <p className={s.protectionError === 'empty' ? 'muted' : 'text-danger'}>{t('protection.invalid', limitVars(net))}</p>}
       </div>
       {s.form.from === 'PDEX' && s.form.kind === 'exactIn' && (
         <div className="advanced">
           <p className="advanced-title">{t('swap.advanced')}</p>
           <label className="check">
             <input type="checkbox" checked={!s.form.keepAlive} onChange={(e) => c.setKeepAlive(!e.target.checked)} />
-            <span>{t('swap.keepMinToggle')}</span>
+            <span>{t('swap.keepMinToggle', limitVars(net))}</span>
           </label>
           {s.form.keepAlive
-            ? <p className="muted small">{t('swap.keepMinOff')}</p>
-            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn')}</p>}
+            ? <p className="muted small">{t('swap.keepMinOff', limitVars(net))}</p>
+            : <p className="note note-warn" role="alert">{t('swap.keepMinWarn', limitVars(net))}</p>}
         </div>
       )}
     </div>
@@ -441,7 +443,7 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
           </div>
           <div>
             <dt>{t('swap.poolFeeLabel')}</dt>
-            <dd>{updating ? t('value.updating') : t('swap.poolFee', { amount: amountText(net, q.lpFee, from, 'up') })}</dd>
+            <dd>{updating ? t('value.updating') : t('swap.poolFee', { ...limitVars(net), amount: amountText(net, q.lpFee, from, 'up') })}</dd>
           </div>
         </dl>
         <p className="muted small protection-explainer">{t('swap.protectionSummary')}</p>

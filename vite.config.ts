@@ -40,7 +40,7 @@ function staticHead(net: Readonly<PolkadexNetworkConfig>): Plugin {
       command = config.command;
     },
     transformIndexHtml(html) {
-      const title = net.isTestnet ? `${COPY['app.name']} (testnet)` : COPY['app.name'];
+      const title = net.isTestnet ? COPY['app.titleTestnet'].replace('{app}', COPY['app.name']) : COPY['app.name'];
       return html
         .replace('%CSP%', escapeAttr(cspForCommand(command, net)))
         .replaceAll('%TITLE%', escapeAttr(title))

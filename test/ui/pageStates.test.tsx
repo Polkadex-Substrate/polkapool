@@ -28,7 +28,7 @@ async function setup(net = TESTNET) {
   const wallet = new WalletController({ win: { injectedWeb3: { k: { enable: async () => ({ signer: {}, accounts: { get: async () => [{ address: account }] } }) } } }, storage, hash, genesisHash: net.genesisHash, ...timers });
   swap.start(); pool.start(); f.emitHead(10); swap.setAccount({ address: account, signer: {} }); pool.setAccount({ address: account, signer: {} }); await wallet.connect('k');
   await flush(); swap.setText('10'); timers.runAll(); pool.setAddText('PDEX', '10'); await flush();
-  const svc: services.AppServicesValue = { net, swap, pool, wallet, hash, session: f.session, conn: 'connected', capabilities: null, activity, configOk: true, appCommit: 'abc', connectionError: null, sessionLoadFailed: false, retryConnection: () => {}, move: null, loadMove: () => {}, moveLoadFailed: false, moveGate: { allows: () => true, allowsRoute: () => true }, statusAllows: () => true, factories: { ...timers, now: () => 1000, connect: async () => f.session, loadHash: async () => hash, win: null, storage, random: () => 0.5, randomId: () => 'abcd1234' }, approvalsAllowed: true };
+  const svc: services.AppServicesValue = { net, swap, pool, wallet, hash, session: f.session, conn: 'connected', capabilities: null, activity, configOk: true, appCommit: 'abc', connectionError: null, sessionLoadFailed: false, retryConnection: () => {}, hashLoadFailed: false, retryHash: () => {}, move: null, loadMove: () => {}, moveLoadFailed: false, moveGate: { allows: () => true, allowsRoute: () => true }, statusAllows: () => true, factories: { ...timers, now: () => 1000, connect: async () => f.session, loadHash: async () => hash, win: null, storage, random: () => 0.5, randomId: () => 'abcd1234' }, approvalsAllowed: true };
   vi.spyOn(services, 'useAppServices').mockReturnValue(svc); stops.push(() => { swap.stop(); pool.stop(); wallet.stop(); });
   return { f, swap, pool, svc, timers };
 }
@@ -94,7 +94,7 @@ test.each(['swap', 'pool'] as const)('%s settings ignore targetless events and c
   const handler = [...add.mock.calls].reverse().find(([name]) => name === 'pointerdown')![1] as EventListener;
   act(() => handler(new Event('pointerdown'))); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();
   if (kind === 'swap') {
-    await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle') })); expect(m.swap.getSnapshot().form.keepAlive).toBe(false);
+    await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: '1 PDEX' }) })); expect(m.swap.getSnapshot().form.keepAlive).toBe(false);
   }
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(document.activeElement).toBe(gear);
   await user.click(gear); fireEvent.pointerDown(gear); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();

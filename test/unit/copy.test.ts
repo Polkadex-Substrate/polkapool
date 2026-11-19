@@ -84,9 +84,24 @@ describe('every copy key the code names exists (no raw keys or braces on screen)
     for (const code of ['rejected', 'noAccounts', 'failed', 'noExtension']) expect(hasCopy(`wallet.error.${code}`)).toBe(true);
     for (const k of ['in', 'out', 'outMin', 'inMax', 'inActual', 'outActual', 'fee', 'feePaid', 'pdex', 'usdt', 'pdexMin', 'usdtMin', 'shares', 'pdexActual', 'usdtActual', 'sharesActual']) expect(hasCopy(`details.amount.${k}`)).toBe(true);
   });
-  test('tKey falls back to the generic line for an unknown key', async () => {
+  test('tKey falls back to a line that claims nothing about a fee for an unknown key (UI-8)', async () => {
     const { tKey } = await import('../../src/copy/en.ts');
-    expect(tKey('nope.nope')).toBe(COPY['err.unexpected.main']);
+    expect(tKey('nope.nope')).toBe(COPY['err.noMessage']);
+    expect(tKey('nope.nope')).not.toMatch(/fee/i);
+    expect(tKey('nope.nope', {}, 'move.unavailable')).toBe(COPY['move.unavailable']);
     expect(tKey('swap.balance', { amount: '1 PDEX' })).toBe('In your wallet: 1 PDEX');
+    expect(COPY['err.unexpected.main']).toBe('This did not go through. Nothing changed except the network fee.');
+  });
+});
+
+describe('names and limits come from config, never from literals (UI-14)', () => {
+  const FORBIDDEN = ['Sepolia', 'testnet', '5%', '1 PDEX', '0.3%', '394', 'get funds back'];
+  const ALLOW: Record<string, string[]> = {};
+  test.each(FORBIDDEN)('no copy key carries the literal %s', (word) => {
+    const hits = Object.entries(COPY).filter(([k, v]) => v.includes(word) && !(ALLOW[k] ?? []).includes(word)).map(([k]) => k);
+    expect(hits).toEqual([]);
+  });
+  test('"in Settings" appears only in settings keys', () => {
+    expect(Object.entries(COPY).filter(([k, v]) => v.includes('in Settings') && !/settings/i.test(k)).map(([k]) => k)).toEqual([]);
   });
 });

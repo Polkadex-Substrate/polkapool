@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
@@ -6,7 +6,7 @@ import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx'
 import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txLine } from '../../core/swap/txView.ts';
-import { amountText, shortAddress, symbolOf } from '../swap/format.ts';
+import { amountText, limitVars, shortAddress, symbolOf } from '../swap/format.ts';
 import { sharesOf } from '../pool/view.ts';
 import { WalletConnectOptions, useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
@@ -18,6 +18,7 @@ import { encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../b
 import { recheckActivity } from './recheck.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
+import { runRescue, useRescueFocus } from '../../ui/focusFallback.ts';
 import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter, type ActivityOrder } from './filter.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
@@ -256,29 +257,38 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
   const [status, setStatus] = useState<ActivityStatusFilter>('all');
   const [order, setOrder] = useState<ActivityOrder>('newest');
   const [showOthers, setShowOthers] = useState(false);
+  // Rows the person checked by hand stay in view, with their result, until any filter changes (UI-11 item 2).
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const keep = useCallback((id: string) => setKept((s) => (s.has(id) ? s : new Set(s).add(id))), []);
+  const resetKept = (): void => setKept((s) => (s.size === 0 ? s : new Set()));
+  // A deleted row or card that held focus hands it on once the list has re-rendered (UI-11 item 2b).
+  useLayoutEffect(() => { runRescue(); });
   const moves = showOthers ? movesNewestFirst([...own, ...others]) : own;
-  const visibleLocal = filterLocalActivity(list, svc.net, kind, query, status, order), visibleMoves = filterMoves(moves, svc.net, kind, query, status, order);
+  const matchedLocal = filterLocalActivity(list, svc.net, kind, query, status, order), matchedMoves = filterMoves(moves, svc.net, kind, query, status, order);
+  const visibleLocal = kept.size === 0 ? matchedLocal : filterLocalActivity(list.filter((r) => matchedLocal.includes(r) || kept.has(r.id)), svc.net, 'all', '', 'all', order);
+  const visibleMoves = kept.size === 0 ? matchedMoves : filterMoves(moves.filter((r) => matchedMoves.includes(r) || kept.has(r.id)), svc.net, 'all', '', 'all', order);
+  const keptLocal = new Set(visibleLocal.filter((r) => !matchedLocal.includes(r)).map((r) => r.id)), keptMoves = new Set(visibleMoves.filter((r) => !matchedMoves.includes(r)).map((r) => r.id));
   const hasHistory = list.length + moves.length > 0, count = visibleLocal.length + visibleMoves.length;
   return <>
     {others.length > 0 && <p className="muted small">{t('activity.otherMoves', { n: String(others.length) })}{' '}
       <button type="button" className="btn btn-ghost btn-sm" aria-expanded={showOthers} onClick={() => setShowOthers(!showOthers)}>{t(showOthers ? 'activity.hideOtherMoves' : 'activity.showOtherMoves')}</button></p>}
     {hasHistory && <>
       <div role="search" aria-label={t('activity.filterTitle')} className="activity-filters">
-        <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => setQuery(e.currentTarget.value)} /></label>
-        <label><span className="small">{t('activity.type')}</span><select className="input" value={kind} onChange={(e) => setKind(e.currentTarget.value as ActivityFilter)}>
+        <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => { setQuery(e.currentTarget.value); resetKept(); }} /></label>
+        <label><span className="small">{t('activity.type')}</span><select className="input" value={kind} onChange={(e) => { setKind(e.currentTarget.value as ActivityFilter); resetKept(); }}>
           {(['all', 'swap', 'pool', 'poolAdd', 'poolRemove', 'move', 'moveIn', 'moveOut', 'approval'] as const).map((value) => <option key={value} value={value}>{t(`activity.type.${value}`)}</option>)}
         </select></label>
-        <label><span className="small">{t('activity.status')}</span><select className="input" value={status} onChange={(e) => setStatus(e.currentTarget.value as ActivityStatusFilter)}>
+        <label><span className="small">{t('activity.status')}</span><select className="input" value={status} onChange={(e) => { setStatus(e.currentTarget.value as ActivityStatusFilter); resetKept(); }}>
           {(['all', 'pending', 'completed', 'stopped'] as const).map((value) => <option key={value} value={value}>{t(`activity.status.${value}`)}</option>)}
         </select></label>
-        <label><span className="small">{t('activity.order')}</span><select className="input" value={order} onChange={(e) => setOrder(e.currentTarget.value as ActivityOrder)}>
+        <label><span className="small">{t('activity.order')}</span><select className="input" value={order} onChange={(e) => { setOrder(e.currentTarget.value as ActivityOrder); resetKept(); }}>
           {(['newest', 'oldest'] as const).map((value) => <option key={value} value={value}>{t(`activity.order.${value}`)}</option>)}
         </select></label>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); setStatus('all'); setOrder('newest'); }}>{t('activity.clearFilters')}</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); setStatus('all'); setOrder('newest'); resetKept(); }}>{t('activity.clearFilters')}</button>
       </div>
       <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(count) })}</p>
     </>}
-    {(svc.move || visibleMoves.length > 0) && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} />}
+    {(svc.move || visibleMoves.length > 0) && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} kept={keptMoves} onChecked={keep} />}
     {hasHistory && count === 0 && <div className="empty">
       <h2 className="empty-title">{t('activity.noMatches')}</h2>
       <p className="muted">{t(complete ? 'activity.noMatchesHint' : 'activity.noMatchesPartial')}</p>
@@ -291,8 +301,8 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
       </div>
     )}
     {visibleLocal.length > 0 && <section className="activity-section" aria-label={t('activity.localTitle')}>
-      <h2 className="section-title">{t('activity.localTitle')}</h2>
-      <ul className="activity">{visibleLocal.map((r) => <ActivityItem key={r.id} svc={svc} r={r} />)}</ul>
+      <h2 className="section-title" tabIndex={-1}>{t('activity.localTitle')}</h2>
+      <ul className="activity">{visibleLocal.map((r) => <ActivityItem key={r.id} svc={svc} r={r} keptNote={keptLocal.has(r.id)} onChecked={keep} />)}</ul>
     </section>}
   </>;
 }
@@ -311,8 +321,20 @@ function collectUnreadable(svc: AppServicesValue): UnreadableRow[] {
   return mergeUnreadable(readUnreadable(storage, net.id, now), pending, now).list;
 }
 
-function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) {
+function ActivityItem({ svc, r, keptNote, onChecked }: { svc: AppServicesValue; r: ActivityRecord; keptNote: boolean; onChecked(id: string): void }) {
   const [note, setNote] = useState<string | null>(null);
+  const row = useRef<HTMLLIElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  const [confirming, setConfirming] = useState(false), confirmId = useId();
+  useRescueFocus(row);
+  // Dismiss asks first; Keep record is the default and takes focus, and returns it to Dismiss.
+  useEffect(() => {
+    if (confirming) keep.current?.focus();
+    else if (back.current) { back.current = false; dismiss.current?.focus(); }
+  }, [confirming]);
+  const keepRecord = (): void => { back.current = true; setConfirming(false); };
   const [checking, setChecking] = useState(false);
   const generation = useRef(0);
   const net = svc.net;
@@ -328,6 +350,7 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
   const details = detailLines(r).map(([k, v]) => `${hasCopy(k) ? tKey(k) : k}: ${v}`).join('\n');
   const onCheck = async (): Promise<void> => {
     const request = ++generation.current;
+    onChecked(r.id);
     setChecking(true); setNote(t('activity.checking'));
     const res = await recheckActivity(svc, r);
     if (request !== generation.current) return;
@@ -336,27 +359,34 @@ function ActivityItem({ svc, r }: { svc: AppServicesValue; r: ActivityRecord }) 
     setNote(t(keys[res]));
   };
   return (
-    <li className="activity-item">
+    <li className="activity-item" ref={row} tabIndex={-1}>
       <div className="activity-head">
         <span className="pair-icons" aria-hidden="true">
           <TokenIcon asset={from} size={24} />
           <TokenIcon asset={to} size={24} className="pair-second" />
         </span>
         <span className="activity-title">{title}</span>
-        <span className={`badge-tone tone-${line.tone}`}>{tKey(lineKey, { fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
+        <span className={`badge-tone tone-${line.tone}`}>{tKey(lineKey, { ...limitVars(net), fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
       </div>
       <p className="activity-amounts">{summary}</p>
       <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
-      <div className="row">
-        {r.legs[0].txHash && r.legs[0].sentBlock !== undefined && svc.session && (
-          <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
-        )}
-        {dismissible(r) && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismiss')}</button>
-        )}
-        <CopyDetails value={details} />
-      </div>
+      {confirming
+        ? <div role="group" aria-labelledby={confirmId} className="row" onKeyDown={(e) => { if (!e.nativeEvent.isComposing && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); keepRecord(); } }}>
+          <p id={confirmId} className="small">{t('activity.dismissConfirm')}</p>
+          <button type="button" ref={keep} className="btn btn-ghost btn-sm" onClick={keepRecord}>{t('activity.dismissNo')}</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { svc.activity.remove(r.id); }}>{t('activity.dismissYes')}</button>
+        </div>
+        : <div className="row">
+          {r.legs[0].txHash && r.legs[0].sentBlock !== undefined && svc.session && (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={() => { void onCheck(); }}>{t('activity.verify')}</button>
+          )}
+          {dismissible(r) && (
+            <button type="button" ref={dismiss} className="btn btn-ghost btn-sm" onClick={() => setConfirming(true)}>{t('activity.dismiss')}</button>
+          )}
+          <CopyDetails value={details} />
+        </div>}
       <div role="status" aria-label={t('activity.checkStatus')} aria-live="polite" className="small">{note && <p>{note}</p>}</div>
+      {keptNote && <p className="muted small">{t('activity.keptByCheck')}</p>}
     </li>
   );
 }

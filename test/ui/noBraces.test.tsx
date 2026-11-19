@@ -1,0 +1,40 @@
+// @vitest-environment happy-dom
+// UI-14 / rule 7: no rendered screen shows an unfilled {variable}. Each screen is mounted with the testnet config.
+import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { act, cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { t } from '../../src/copy/en.ts';
+import { loaders } from '../../src/features/bridge/loaders.ts';
+import { mountApp, settle } from '../helpers/mountApp.tsx';
+
+beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const body = () => document.body.textContent ?? '';
+
+test.each(['/', '/pool', '/activity', '/status', '/help', '/nope'])('%s renders no brace', async (path) => {
+  const m = mountApp(); await settle(m);
+  if (path !== '/') { await act(async () => { await m.router.navigate(path); }); await settle(m); await screen.findByRole('heading', { level: 1 }); }
+  expect(body()).not.toContain('{');
+});
+
+test('Swap with the settings and the keep-minimum toggle on, Pool with settings and fees, show config values', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  await user.click(screen.getByRole('button', { name: t('swap.settings') }));
+  await user.click(screen.getByRole('checkbox', { name: /Allow my wallet to go below/ }));
+  expect(body()).toContain('Allow my wallet to go below 1 PDEX'); expect(body()).toContain('below 1 PDEX, and the PDEX left');
+  expect(body()).not.toContain('{');
+  await act(async () => { await m.router.navigate('/pool'); }); await settle(m);
+  await user.click(await screen.findByRole('button', { name: t('swap.settings') }));
+  expect(body()).toContain('At most 5%.'); expect(body()).toContain('0.3% of every swap, kept in the pool'); expect(body()).not.toContain('{');
+});
+
+test('the Move screen names the chain and the network from config in the select, the recipient label and the steps', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  await user.click(await screen.findByRole('button', { name: t('move.across') }));
+  const select = await screen.findByLabelText(t('move.direction'));
+  expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Sepolia to Polkadex testnet', 'Polkadex testnet to Sepolia']);
+  await user.selectOptions(select, 'out');
+  expect(screen.getByText('Receiving address on Sepolia')).toBeTruthy();
+  expect(body()).toContain('Move tokens between Sepolia and Polkadex testnet'); expect(body()).toContain('Move to Sepolia');
+  expect(body()).not.toContain('{');
+});

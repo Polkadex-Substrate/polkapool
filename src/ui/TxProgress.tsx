@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t, tKey, type CopyKey } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import type { TxState } from '../core/lifecycle/txMachine.ts';
 import { txLine, txSucceeded } from '../core/swap/txView.ts';
 import { trackerSteps } from '../features/swap/view.ts';
+import { limitVars } from '../features/swap/format.ts';
 import { CheckIcon, CloseIcon } from './icons.tsx';
 import { ReferenceCopy } from './ReferenceCopy.tsx';
 
@@ -33,7 +34,7 @@ export function TxProgress(p: {
   againLabel: string;
   onAgain: () => void;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null), statusId = useId();
   const line = txLine(p.state, p.retracted);
   const succeeded = txSucceeded(p.state);
   const terminalOrDone = line.terminal || succeeded;
@@ -43,9 +44,10 @@ export function TxProgress(p: {
   const key = (k: string): string => p.keyOverrides?.[k] ?? k;
   const explorer = p.net.explorer.extrinsicUrl && p.txHash ? p.net.explorer.extrinsicUrl.replace('{hash}', p.txHash) : null;
   const steps = trackerSteps(p.state);
+  const vars = { ...limitVars(p.net), ...p.vars };
   return (
     <div className={`tracker tone-${line.tone}`}>
-      <h2 tabIndex={-1} ref={heading} className="tracker-title">{p.title}</h2>
+      <h2 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h2>
       <ol className="steps" aria-label={t('tx.steps')}>
         {steps.map((st, i) => (
           <li key={STEP_KEYS[i]} className={`step step-${st}`} aria-current={st === 'active' ? 'step' : undefined}>
@@ -57,9 +59,9 @@ export function TxProgress(p: {
           </li>
         ))}
       </ol>
-      <div role="status" aria-live="polite" className="tracker-status">
-        <p className="tracker-main">{tKey(key(line.copyKey), p.vars)}</p>
-        {line.secondKey && <p>{tKey(key(line.secondKey), p.vars)}</p>}
+      <div id={statusId} role="status" aria-live="polite" className="tracker-status">
+        <p className="tracker-main">{tKey(key(line.copyKey), vars)}</p>
+        {line.secondKey && <p>{tKey(key(line.secondKey), vars)}</p>}
         {p.result}
       </div>
       <p className="muted small">{t('activity.supportCode', { code: p.supportCode })}</p>

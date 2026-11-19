@@ -1,7 +1,7 @@
 // What the Status page says (FR-C2, FR-B9), decided without React.
 import { describe, expect, test } from 'vitest';
 import { FEATURES, type StatusBody, type StatusState } from '../../src/core/status/statusFile.ts';
-import { directionView, fileView, formatUtc, poolStatusView, type DirectionInput } from '../../src/core/status/view.ts';
+import { directionView, fileView, formatUtc, helpMoveOutKey, poolStatusView, type DirectionInput } from '../../src/core/status/view.ts';
 import { hasCopy } from '../../src/copy/en.ts';
 
 const body = (over: Partial<StatusBody> = {}): StatusBody => ({ v: 1, network: 'polkadex-testnet', seq: 7, issuedAt: 1_700_000_000, expiresAt: 1_700_086_400, mode: 'normal', off: [], messageKey: null, ...over });
@@ -64,4 +64,18 @@ describe('poolStatusView: loading, unknown, none, value', () => {
     [{ pool: 'empty', state: { ...state, lpSupply: 0n }, headKnown: true }, { kind: 'none' }],
     [{ pool: 'ok', state, headKnown: true }, { kind: 'value', reservePdex: 5n, reserveUsdt: 6n }],
   ] as const)('state %#', (input, expected) => expect(poolStatusView(input)).toEqual(expected));
+});
+
+describe('helpMoveOutKey: the Help sentence is the Status row, one function (UI-9)', () => {
+  test.each([
+    ['open', directionView(base), 'help.moveOut.open'],
+    ['paused (switched off by the file)', directionView({ ...base, allowed: false, status: verified({ off: ['moveIn'], mode: 'maintenance' }) }), 'help.moveOut.paused'],
+    ['paused (unverified)', directionView({ ...base, allowed: false, status: { kind: 'unverified', reason: 'unreachable' } }), 'help.moveOut.paused'],
+    ['unavailable: upgrade', directionView({ ...base, capable: false }), 'help.moveOut.upgrade'],
+    ['unavailable: off in this build', directionView({ ...base, flag: false }), 'help.moveOut.off'],
+    ['unavailable: no setup on this network', directionView({ ...base, configured: false }), 'help.moveOut.none'],
+    ['unknown: no connection yet', directionView({ ...base, capable: null }), 'help.moveOut.connecting'],
+  ])('%s', (_name, view, key) => {
+    expect(helpMoveOutKey(view)).toBe(key); expect(hasCopy(key)).toBe(true);
+  });
 });

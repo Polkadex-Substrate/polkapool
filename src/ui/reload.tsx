@@ -22,13 +22,30 @@ export function RetryLoadButton({ onRetry, className = 'btn btn-secondary' }: { 
   }}>{t('move.retryLoad')}</button>;
 }
 
-/** The chain session chunk could not load: say so, offer Try again and Reload page (same pair as every lazy chunk). */
-export function SessionLoadFailed({ title, onRetry }: { title: string; onRetry(): void }) {
+/** A chunk could not load: say so, offer Try again and Reload page (same pair as every lazy chunk). */
+function LoadFailedCard({ title, message, onRetry }: { title: string; message: 'conn.sessionLoadFailed' | 'conn.appPartLoadFailed'; onRetry(): void }) {
   return (
     <section className="card">
       <h1>{title}</h1>
-      <p className="issue issue-block" role="alert">{t('conn.sessionLoadFailed')}</p>
+      <p className="issue issue-block" role="alert">{t(message)}</p>
       <div className="row"><RetryLoadButton onRetry={onRetry} /><ReloadPageButton /></div>
     </section>
   );
+}
+
+/** The chain session chunk could not load. */
+export function SessionLoadFailed({ title, onRetry }: { title: string; onRetry(): void }) {
+  return <LoadFailedCard title={title} message="conn.sessionLoadFailed" onRetry={onRetry} />;
+}
+
+/** The wallet-crypto chunk could not load (UI-6): nothing was sent, wallets and swaps cannot be used yet. */
+export function AppPartLoadFailed({ title, onRetry }: { title: string; onRetry(): void }) {
+  return <LoadFailedCard title={title} message="conn.appPartLoadFailed" onRetry={onRetry} />;
+}
+
+/** The skeleton card's one status line while there is no controller (UI-6 rows 3 to 6). Connected means the last part of the app is loading. */
+export function connLineKey(conn: 'connected' | 'connecting' | 'reconnecting' | 'offline' | 'wrong-network' | undefined): 'conn.offline' | 'conn.wrongNetwork' | 'conn.preparing' | 'conn.connecting' {
+  if (conn === 'offline' || conn === 'reconnecting') return 'conn.offline';
+  if (conn === 'wrong-network') return 'conn.wrongNetwork';
+  return conn === 'connected' ? 'conn.preparing' : 'conn.connecting';
 }

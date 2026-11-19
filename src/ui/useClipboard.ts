@@ -8,6 +8,8 @@ export function useClipboard(value: string) {
   // A new attempt also restores selection after repeated synchronous failures.
   const [state, setState] = useState<{ phase: 'idle' | 'pending' | 'copied' | 'failed'; request: number }>({ phase: 'idle', request: 0 });
   useEffect(() => () => { generation.current++; }, []);
+  // A changed value starts fresh feedback without remounting the control (a background update must not move focus).
+  useEffect(() => { generation.current++; busy.current = false; setState((s) => (s.phase === 'idle' ? s : { phase: 'idle', request: 0 })); }, [value]);
   useEffect(() => {
     if (state.phase === 'failed' && document.activeElement === focusOwner.current) { field.current!.focus(); field.current!.select(); }
   }, [state]);
@@ -26,7 +28,7 @@ export function useClipboard(value: string) {
       if (request === generation.current) setState({ phase: 'copied', request });
     } catch {
       if (request === generation.current) setState({ phase: 'failed', request });
-    } finally { busy.current = false; }
+    } finally { if (request === generation.current) busy.current = false; }
   }
   return { phase: state.phase, field, copy };
 }

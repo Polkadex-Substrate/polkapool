@@ -34,6 +34,16 @@ export function directionView(i: DirectionInput): DirectionView {
   return { kind: 'paused', whyKey: 'status.dir.why.refresh' };
 }
 
+/** The Help sentence for the move-out state: the same view Status shows in its "Moves out of Polkadex" row. */
+export function helpMoveOutKey(v: DirectionView): string {
+  if (v.kind === 'open') return 'help.moveOut.open';
+  if (v.kind === 'paused') return 'help.moveOut.paused';
+  if (v.kind === 'unknown') return 'help.moveOut.connecting';
+  if (v.whyKey === 'status.dir.why.upgrade') return 'help.moveOut.upgrade';
+  if (v.whyKey === 'status.dir.why.off') return 'help.moveOut.off';
+  return 'help.moveOut.none';
+}
+
 export type FileView =
   | { kind: 'verified'; mode: StatusMode; seq: number; expires: string; off: Feature[]; messageKey: string | null }
   | { kind: 'unverified'; reasonKey: string };

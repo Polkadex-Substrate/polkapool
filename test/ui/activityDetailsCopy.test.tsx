@@ -29,7 +29,7 @@ async function open(records = [record()]) {
   const storage = memoryStorage(); storage.setItem(activityKey(TESTNET.id), JSON.stringify(records));
   const m = mountApp({ storage }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: 'Activity' });
+  await screen.findByRole('heading', { name: 'Activity' }); await screen.findAllByRole('button', { name: 'Copy details' });
   return m;
 }
 function update(m: Awaited<ReturnType<typeof open>>) {

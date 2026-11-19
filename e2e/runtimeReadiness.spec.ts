@@ -32,7 +32,9 @@ test('unsupported runtime stays connected, explains approvals, and recovers afte
   await expect(page.getByRole('heading', { name: COPY['nav.activity'], level: 1 })).toBeVisible();
   await expect(notice).toBeVisible();
   fixture = supported;
-  await notice.getByRole('button', { name: COPY['move.reloadPage'] }).click();
+  // UI-5: the Reload button is a sibling of the alert (the alert is only the text), in the same strip.
+  await expect(notice.getByRole('button')).toHaveCount(0);
+  await page.locator('.strip').filter({ has: notice }).getByRole('button', { name: COPY['move.reloadPage'] }).click();
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   await expect(notice).toHaveCount(0);
   await expect(page.getByRole('heading', { name: COPY['nav.activity'], level: 1 })).toBeVisible();

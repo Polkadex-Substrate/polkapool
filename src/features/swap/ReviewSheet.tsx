@@ -3,7 +3,7 @@ import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import type { PolkadexAccount } from '../../wallets/injected.ts';
 import type { SwapController, SwapSnapshot } from './controller.ts';
-import { amountText, issueText, percentText, shortAddress, symbolOf } from './format.ts';
+import { amountText, issueText, limitVars, percentText, shortAddress, symbolOf } from './format.ts';
 import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
 import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
@@ -73,7 +73,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
           <div><dt>{t('swap.priceChange')}</dt><dd className={`sev sev-${m.impactLevel}`}>{t('swap.percent', { x })}</dd></div>
           <div>
             <dt>{t('swap.poolFeeLabel')}</dt>
-            <dd>{t('swap.poolFee', { amount: fmt(m.poolFee) })} <span className="dd-note">{t('swap.poolFeeNote')}</span></dd>
+            <dd>{t('swap.poolFee', { ...limitVars(net), amount: fmt(m.poolFee) })} <span className="dd-note">{t('swap.poolFeeNote')}</span></dd>
           </div>
           <div>
             <dt>{t('swap.networkFeeLabel')}</dt>
@@ -91,7 +91,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
           </div>
         </dl>
 
-        {!m.keepAlive && <p className="note note-warn">{t('swap.keepMinWarn')}</p>}
+        {!m.keepAlive && <p className="note note-warn">{t('swap.keepMinWarn', limitVars(net))}</p>}
         {r.singleSource && <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>}
 
         {m.impactLevel !== 'none' && (
