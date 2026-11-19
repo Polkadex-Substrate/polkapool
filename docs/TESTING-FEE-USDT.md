@@ -28,7 +28,7 @@ It changes no configuration. The flag stays off.
 Use a throwaway testnet account that holds a little tUSDT and, to make the
 point, no more PDEX than the 1 PDEX minimum. The secret goes in the
 environment for one command; it is not read from a file, not printed and not
-committed. The first command prints your Node version: it must be 22.10 or newer within Node 22.
+committed. The first command prints your Node version: it must be 22.12 or newer within Node 22.
 
 ```sh
 node --version

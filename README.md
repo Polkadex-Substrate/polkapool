@@ -46,7 +46,7 @@ and `docs/TESTING-M3.md` for the manual test checklists.
 
 ## Run it
 
-Node 22.10 or newer within Node 22 (earlier Node 22 releases ship npm 10.8), and npm 10.9 (the npm Node 22.10 and later ship). The SBOM bytes depend on the npm line, so another npm is refused twice: `npm ci` stops first (`.npmrc` has `engine-strict`, so it prints `EBADENGINE`), and `npm run build` would stop second. The fix is the same either way: `npm install -g npm@10.9`, then run again.
+Node 22.12 or newer within Node 22 (`npm ci` refuses earlier Node 22 releases: the locked test tools need 22.12), and npm 10.9 (the npm Node 22.12 and later ship). The SBOM bytes depend on the npm line, so another npm is refused twice: `npm ci` stops first (`.npmrc` has `engine-strict`, so it prints `EBADENGINE`), and `npm run build` would stop second. The fix is the same either way: `npm install -g npm@10.9`, then run again.
 
 ```
 bash scripts/check-runtime.sh &&

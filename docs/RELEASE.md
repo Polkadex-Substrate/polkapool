@@ -221,7 +221,7 @@ Three different people each make one status key on their own computer. Any
 two of them can later switch new swaps on or off; one alone cannot. Keep the
 key file and its passphrase apart (for example key on an encrypted USB stick,
 passphrase in a password manager). Nothing is sent over the network by these
-scripts. Each holder needs Node 22.10 or newer and a copy of this repository;
+scripts. Each holder needs Node 22.12 or newer and a copy of this repository;
 `npm install` is not needed for this step.
 
 On each key holder's machine (choose your own file name; it must be outside
@@ -662,8 +662,9 @@ Offline and deterministic: `ipfs-car` is a pinned dev dependency (see
 nothing is uploaded by the script.
 
 1. On your Mac, build the release from a clean, committed tree and pack it.
-The build needs Node 22.10 or newer within Node 22 (earlier Node 22
-releases ship npm 10.8) and npm 10.9 (the npm that ships with Node 22.10 and later): the SBOM
+The build needs Node 22.12 or newer within Node 22 (`npm ci` refuses earlier
+Node 22 releases: the locked test tools need 22.12) and npm 10.9 (the npm
+that ships with Node 22.12 and later): the SBOM
 in `dist/` is written by `npm sbom`, whose output changes between npm
 releases, and its hash is in the manifest and so in the CID. On any other npm
 line `npm ci` stops first: `.npmrc` has `engine-strict`, so it fails with

@@ -941,7 +941,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     first gate (M9 review L7, L8).** Node 22.6 to 22.9 ship npm 10.8, which
     decision 105 refuses, so `engines.node` was allowing a Node that its own
     `engines.npm` rejected. It is now `>=22.10.0 <23` (the first Node 22 with
-    npm 10.9), and every statement of the floor follows it: README, RELEASE.md,
+    npm 10.9; raised to `>=22.12.0 <23` by decision 255), and every statement
+    of the floor follows it: README, RELEASE.md,
     the testing notes, and the CI `setup-node` steps, which now carry the same
     range string instead of a bare `22` (a test compares them with
     `package.json`). The docs also said "`npm run build` stops" on a wrong
@@ -2885,3 +2886,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     already fails that tree; an unreadable or unknown network fails closed.
 
     Why: DECISIONS 249 deferred it; ROADMAP S6-2.
+
+255. **The Node floor is 22.12: Node 22.10 and 22.11 cannot install the locked packages.**
+    Decision: engines.node is `>=22.12.0 <23` (raising decision 115's floor) and every statement of
+    the floor follows it: scripts/check-runtime.sh, both CI setup-node steps, README, RELEASE.md,
+    STARTUP.md, the maintainer guide, the roadmap and the testing notes.
+    test/guards/nodeFloorLockfile.test.ts reads package-lock.json and fails, naming the package,
+    when one that `npm ci` installs states an engines.node the floor does not meet. Optional
+    packages are left out, because npm skips one whose engines or platform do not match instead of
+    stopping; the one a Linux x64 install skips below 22.20, @napi-rs/lzma-linux-x64-gnu (an
+    optional dependency of rollup), is loaded by neither the build nor ipfs-car. Node 22.12.0 ships
+    npm 10.9.0, so the npm line of decisions 105 and 115 is unchanged.
+
+    Why: with engine-strict, `npm ci --ignore-scripts` stopped with EBADENGINE on Node 22.10.0 and
+    22.11.0, because vitest 5.1.0 needs ^22.12.0 and @axe-core/playwright 4.14.0 needs >=22.12.0,
+    while every document said 22.10 was enough. Decision 115 set the floor from the npm line alone,
+    and nothing compared it with the lockfile.

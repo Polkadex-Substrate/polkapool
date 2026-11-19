@@ -10,7 +10,7 @@ npm run check &&
 npm run dev
 ```
 
-Open the address printed by Vite. The check accepts Node 22.10 or newer within
+Open the address printed by Vite. The check accepts Node 22.12 or newer within
 Node 22 and npm 10.9.x, matching the package engine requirements. It prints the
 executable paths, preserves startup errors, and stops without modifying your
 machine. It does not verify dependencies, chain connectivity or wallet readiness.
