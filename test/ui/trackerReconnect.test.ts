@@ -46,7 +46,9 @@ for (const kind of ['swap', 'pool'] as const) {
       expect(activity.getSnapshot()[0]!.state).toBe('unconfirmed');
       verify.mockResolvedValue(found());
       f.setState('connected'); await flush();
-      expect(verify).toHaveBeenLastCalledWith(TX_HASH, 10);
+      expect(verify.mock.lastCall!.slice(0, 2)).toEqual([TX_HASH, 10]);
+      // A swap asks for its own SwapExecuted by the plan's exact side (audit MON-17).
+      if (kind === 'swap') expect(verify.mock.lastCall![2]).toMatchObject({ kind: 'exactIn' });
       expect(ctl.getSnapshot().tx?.state.name).toBe('finalized');
       expect(activity.getSnapshot()[0]!.state).toBe('finalized');
     } finally { ctl.stop(); }

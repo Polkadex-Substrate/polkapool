@@ -68,9 +68,21 @@ test('tracker links to the configured explorer and clipboard errors remain recov
   await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: t('details.txHash') }) })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
   view.rerender(<TxProgress {...props} txHash={null} />); expect(screen.queryByRole('link')).toBeNull();
 });
+test('no again button while the outcome is pending and the note says not to try again (MON-14, M1)', () => {
+  const base = { net: TESTNET, title: 'Tracking', retracted: false, supportCode: 'code', txHash: HASH, vars: {}, result: null, againLabel: 'Try again', onAgain: () => {} };
+  const pending = ['expiryCheck', 'failedInBlock', 'sendUnknown', 'outcomeUnknown'] as const;
+  for (const note of pending) {
+    const view = render(<TxProgress {...base} state={{ name: 'unconfirmed', note }} />);
+    expect(view.container.querySelector('.btn-cta'), note).toBeNull(); expect(screen.queryByRole('button', { name: 'Try again' }), note).toBeNull();
+    view.unmount();
+  }
+  for (const state of [{ name: 'unconfirmed' as const, note: 'noHash' as const }, { name: 'unconfirmed' as const }, { name: 'dropped' as const }]) {
+    const view = render(<TxProgress {...base} state={state} />); expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy(); view.unmount();
+  }
+});
 test('swap review exposes the changed price, exact-output limit and explicit risk acknowledgement', async () => {
   const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn(), setAcknowledged: vi.fn(), setRetyped: vi.fn() };
-  const model = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: false, limits: TESTNET.limits });
+  const model = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: false, minBalancePdex: 10n ** 12n, limits: TESTNET.limits });
   model.impactLevel = 'confirm'; model.leftAfter = [{ asset: 'PDEX', amount: null }];
   const s: any = { confirmEnabled: true, preflight: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { model, notice: 'priceChanged', deviationBps: 10, singleSource: false, checking: true, acknowledged: false, retyped: '', typedText: '20', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
   const view = render(<ReviewSheet svc={svc} s={s} c={c} account={null} />);
@@ -93,7 +105,7 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
   view.rerender(<PoolReviewSheet svc={svc} s={{ ...s, review: null }} c={c} account={null} />); expect(view.container.textContent).toBe('');
 });
 test('a review whose fresh reads could not be made stays open and announces it (role=alert), swap and pool alike', () => {
-  const model = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n, amountOut: 99n, reserveIn: 10n ** 12n, reserveOut: 10n ** 12n }, protectionBps: 50, fee: null, balances: null, keepAlive: true, limits: TESTNET.limits });
+  const model = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n, amountOut: 99n, reserveIn: 10n ** 12n, reserveOut: 10n ** 12n }, protectionBps: 50, fee: null, balances: null, keepAlive: true, minBalancePdex: 10n ** 12n, limits: TESTNET.limits });
   const swap: any = { confirmEnabled: true, preflight: { issues: [] }, review: { model, notice: 'notConfirmed', deviationBps: null, singleSource: false, checking: false, acknowledged: false, retyped: '', typedText: '100', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
   const view = render(<ReviewSheet svc={svc} s={swap} c={{} as any} account={null} />);
   expect(screen.getByRole('alert').textContent).toBe(t('review.notConfirmed'));

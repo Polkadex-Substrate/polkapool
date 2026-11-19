@@ -329,6 +329,13 @@ describe('ChainSession', () => {
     // Constants that cannot be read at all fail closed, not open.
     expect(await run(null)).toEqual(['pool withdrawal fee could not be read from the chain', 'pool minimum liquidity could not be read from the chain', 'PDEX existential deposit could not be read from the chain']);
   });
+  test('the block time follows the chain, else the configured 12 s (audit MON-20)', () => {
+    const api = fakeApi().api as { consts: Record<string, unknown> };
+    expect(createChainSession(fakeClient(api).client, deps).blockTimeMs()).toBe(TESTNET.limits.blockTimeMs);
+    expect(TESTNET.limits.blockTimeMs).toBe(12_000);
+    api.consts.babe = { expectedBlockTime: c(6_000) };
+    expect(createChainSession(fakeClient(api).client, deps).blockTimeMs()).toBe(6_000);
+  });
   test('the consumer limit follows the chain constant, else the configured 16', () => {
     expect(createChainSession(fakeClient(fakeApi({ maxConsumers: 8 }).api).client, deps).maxConsumers()).toBe(8);
     expect(createChainSession(fakeClient(fakeApi().api).client, deps).maxConsumers()).toBe(TESTNET.limits.maxConsumers);

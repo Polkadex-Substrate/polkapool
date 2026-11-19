@@ -107,7 +107,15 @@ test('a replacement move controller receives the import instead of the abandoned
 test('an oversized replacement invalidates the older read even though the new file is rejected', async () => {
   const f = setup(), old = deferredFile(); choose(old.file);
   choose(file('x'.repeat(2_000_001))); await finish(old); expectEmpty(f);
-  expect(status().textContent).toBe('Added 0. Skipped 1.');
+  expect(status().textContent).toBe(t('activity.import.tooLarge', { size: '2 MB' }));
+});
+
+test('a repeat of the too-large failure replaces the message node so it is announced again (fidelity S3)', () => {
+  setup(); choose(file('x'.repeat(2_000_001)));
+  const first = screen.getByText(t('activity.import.tooLarge', { size: '2 MB' }));
+  choose(file('x'.repeat(2_000_001)));
+  const second = screen.getByText(t('activity.import.tooLarge', { size: '2 MB' }));
+  expect(second).not.toBe(first); expect(first.isConnected).toBe(false);
 });
 
 // Characterizations of the guarded lifecycle and the existing merge/backup contracts.
@@ -152,12 +160,12 @@ test.each(['resolve', 'reject'] as const)('export feedback stays separate while 
   expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy(); expect(status().textContent).toBe('Reading activity file...');
   await finish(read, outcome === 'reject');
   expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy();
-  expect(status().textContent).toBe(outcome === 'reject' ? 'Added 0. Skipped 1.' : 'Added 2. Skipped 0.');
+  expect(status().textContent).toBe(outcome === 'reject' ? t('activity.import.unreadable') : 'Added 2. Skipped 0.');
 });
 
 test('a synchronous file read error ends progress and retains rejection feedback', () => {
   const f = setup(), input = file(); vi.spyOn(input, 'text').mockImplementation(() => { throw new Error('denied'); });
-  choose(input); expectEmpty(f); expect(status().textContent).toBe('Added 0. Skipped 1.');
+  choose(input); expectEmpty(f); expect(status().textContent).toBe(t('activity.import.unreadable'));
   expect(screen.queryByRole('button', { name: 'Cancel import' })).toBeNull();
 });
 
@@ -166,7 +174,7 @@ test.each(['switch', 'disconnect'] as const)('wallet %s during a read preserves 
   const wallet = m.services().wallet!, win = m.services().factories.win as any;
   win.injectedWeb3['polkadot-js'].enable = async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE }, { address: BOB }] } });
   await act(async () => { await wallet.connect('polkadot-js'); wallet.select(ALICE, 'polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('region', { name: t('move.historyTitle') });
+  await screen.findByRole('status', { name: t('activity.importStatus') }); await settle(m);
   const read = deferredFile(); choose(read.file);
   act(() => { if (action === 'switch') wallet.select(BOB, 'polkadot-js'); else wallet.disconnect(); });
   await finish(read);

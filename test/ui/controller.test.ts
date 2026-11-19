@@ -5,7 +5,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { STORED_REFERENCE_MAX_AGE_MS, SwapController } from '../../src/features/swap/controller.ts';
-import { HEAD_STALL_MS } from '../../src/core/swap/confirmNotice.ts';
+import { headStallMs } from '../../src/core/swap/confirmNotice.ts';
+
+const HEAD_STALL_MS = headStallMs(12_000); // five block times on the testnet's 12 s blocks (audit MON-20)
+import { feeWithBuffer } from '../../src/core/amounts/balances.ts';
 import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -136,6 +139,14 @@ describe('before a swap can be reviewed', () => {
   test('prices and balances both unreadable: the notice says the connection is the problem', async () => {
     s = await ready(); s.ctl.openReview(); vi.spyOn(s.f.session, 'balances').mockRejectedValue(new Error('offline')); vi.spyOn(s.f.session, 'quote').mockRejectedValue(new Error('offline'));
     await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedConnection', checking: false }); expect(s.f.sent).toHaveLength(0);
+  });
+  test('two missed heads at 12 s blocks (45 s) are not a stall: Confirm goes on (audit MON-20)', async () => {
+    s = await ready(); s.ctl.openReview(); s.clock.t += 45_000;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review?.notice ?? null).toBeNull(); expect(s.f.sent).toHaveLength(1);
+  });
+  test('the stall limit follows the block time the network reports (audit MON-20)', async () => {
+    s = await ready({ blockTimeMs: 6_000 }); s.ctl.openReview(); s.clock.t += 30_001;
+    await s.ctl.confirm(); expect(s.ctl.getSnapshot().review).toMatchObject({ notice: 'notConfirmedStalled' });
   });
   test('no new head for exactly the stall limit is still a live stream: Confirm goes on', async () => {
     s = await ready(); s.ctl.openReview(); s.clock.t += HEAD_STALL_MS;
@@ -384,6 +395,18 @@ describe('review, approval and the result', () => {
     s.ctl.resetTx();
     expect(s.ctl.getSnapshot()).toMatchObject({ tx: null, form: { text: '' } });
   });
+  test('a fee swap before the user swap in the same events: the result is the user swap, matched on the plan amount (audit MON-17)', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    const h = s.f.sent[0]!.h;
+    h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' });
+    h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [
+      ev('assetConversion', 'SwapExecuted', ['w', 'w', c(4n), c(17_100_390n), [['Native', 4], [{ WithId: '777001' }, 2]]]),
+      ev('assetConversion', 'SwapExecuted', ['w', 't', c(100n * P), c(17_100_388n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+    ] });
+    expect(s.ctl.getSnapshot().tx!.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_388n });
+  });
   test('the price moved more than 0.1% before the wallet: the review re-opens with "The price changed"', async () => {
     s = await ready();
     s.ctl.openReview();
@@ -398,6 +421,26 @@ describe('review, approval and the result', () => {
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(1);
     expect((s.f.sent[0]!.plan as typeof r.plan).amountOutMin).toBe(r.plan.amountOutMin);
+  });
+  test('exact-out: a cheaper fresh quote does not hide that the balance must cover the signed most-you-pay; the review re-opens (audit MON-16)', async () => {
+    s = await ready();
+    s.ctl.setKind('exactOut'); await typeAndQuote(s, '1');
+    s.ctl.openReview();
+    const reviewed = s.ctl.getSnapshot().review!;
+    const signedMax = reviewed.plan.amountInMax;
+    // Cheaper now: the fresh most-you-pay is about 1% lower than the one in the reviewed call.
+    s.f.setReserves([R_PDEX, (R_USDT * 101n) / 100n]);
+    // The balance covers the fresh figure, not the signed one (1 PDEX minimum and the buffered fee kept).
+    s.f.setBalances({ native: { free: 10n ** 12n + feeWithBuffer(reviewed.model.networkFee!.amount, TESTNET.limits.feeBufferBps) + signedMax - 1n, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' } });
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    const r = s.ctl.getSnapshot().review!;
+    expect(r.id).not.toBe(reviewed.id);
+    expect(r.notice).toBe('priceChanged');
+    expect(r.plan.amountInMax < signedMax).toBe(true);
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(1);
+    expect((s.f.sent[0]!.plan as typeof r.plan).amountInMax).toBe(r.plan.amountInMax);
   });
   test('heads land during every confirm quote: the reviewed swap is still signed once, quoted at the head of the press', async () => {
     for (const kind of ['exactIn', 'exactOut'] as const) {
@@ -674,6 +717,22 @@ describe('M2 review fixes', () => {
     expect(asked).toBe(1);
     tx = st.ctl.getSnapshot().tx!;
     expect(tx.state.name).toBe('finalized');
+  });
+  test('the best head passes the sending window: never "nothing happened" from that alone, settled by hash on final blocks (audit MON-14)', async () => {
+    const { st, h } = await sentAndIncluded();
+    s = st;
+    let asked = 0;
+    st.f.session.verify = async () => {
+      asked += 1;
+      return { found: true, blockHash: `0x${'33'.repeat(32)}`, blockNumber: 74, finalized: true, outcome: { ok: true },
+        swap: { amountIn: 100n * P, amountOut: 17_100_390n, pathFirst: 'Native', pathLast: { WithId: '777001' } }, liquidity: null, feePaid: 19_000_000_000n };
+    };
+    h.emit({ type: 'eraExpired' });
+    expect(st.ctl.getSnapshot().tx!.state).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
+    expect(st.activity.getSnapshot()[0]?.legs[0]).toMatchObject({ state: 'unconfirmed', note: 'expiryCheck' });
+    await flush();
+    expect(asked).toBe(1);
+    expect(st.ctl.getSnapshot().tx!.state.name).toBe('finalized');
   });
   test('included with no events and nothing found by hash yet: stays "checking", the record says so', async () => {
     const { st, h } = await sentAndIncluded();

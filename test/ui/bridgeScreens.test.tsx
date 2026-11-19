@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { shortAddress } from '../../src/features/swap/format.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
@@ -57,9 +58,9 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.type(field, 'invalid');
   await user.click(screen.getByRole('button', { name: t('move.recover') }));
   expect(document.activeElement).toBe(field);
-  expect(screen.getByRole('alert').textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
+  expect(document.querySelector('p.issue-block')!.textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
   expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
-  await user.clear(field); expect(screen.queryByRole('alert')).toBeNull();
+  await user.clear(field); expect(document.querySelector('p.issue-block')).toBeNull();
   // The reference is saved and checked only once a block of the window holds it (audit UI-2).
   m.chain.locate = vi.fn(async () => true);
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
@@ -102,6 +103,30 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
   await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
 }
+test('UI-22 Move: Enter does what "Continue to swap" does, the same function the click calls', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  const button = screen.getByRole('button', { name: t('move.startSwap') });
+  expect(button.getAttribute('type')).toBe('submit');
+  vi.spyOn(m.services().move!, 'checkRoute').mockRejectedValue('offline');
+  fireEvent.submit(button.closest('form')!);
+  expect(await screen.findByText(t('move.routeUnchecked'))).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+});
+// Review S5 L5 (design 5.2): the submit handler guards itself, so a second submit while the first
+// check runs does nothing even if the fieldset ever stops blocking Enter.
+test('UI-22 Move: a second submit while Continue to swap is checking starts nothing', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  const form = screen.getByRole('button', { name: t('move.startSwap') }).closest('form')!;
+  const check = vi.spyOn(m.services().move!, 'checkRoute').mockImplementation(() => new Promise(() => {}));
+  fireEvent.submit(form);
+  await screen.findByRole('button', { name: t('move.checking') });
+  fireEvent.submit(form); fireEvent.submit(form);
+  expect(check).toHaveBeenCalledTimes(1);
+});
 test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap handles %s without a new signing request', async (mode) => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
@@ -352,6 +377,16 @@ test.each(['id', 'account', 'absent', 'known', 'same', 'busy'] as const)('swap r
     await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(recover).toHaveBeenCalledExactlyOnceWith(fresh);
   }
 });
+test.each([['with a reference', TX_HASH], ['without a reference', null]] as const)('a saved swap of another account says so once, above the restored group, %s (fidelity S4)', async (_name, hash0) => {
+  const OTHER_ACCOUNT = encodeSs58(new Uint8Array(32).fill(9), hash), storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: OTHER_ACCOUNT, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: hash0, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  const note = screen.getAllByText(t('move.recovery.otherAccount', { address: shortAddress(OTHER_ACCOUNT) }));
+  expect(note).toHaveLength(1); expect(note[0]!.closest('[role]')).toBeNull();
+  expect(note[0]!.compareDocumentPosition(screen.getByText(t('move.restoreSwap'))) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
 test('a typed-in swap reference can be changed until the swap result is known (audit UI-2)', async () => {
   const OTHER = `0x${'66'.repeat(32)}`, storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
     checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10, entered: true }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
@@ -380,8 +415,10 @@ test('a staged swap cancelled in the wallet shows the swap form again after "Swa
   expect(move!.getSnapshot().checkpoint).toMatchObject({ hash: null });
   await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
   expect(move!.getSnapshot().checkpoint).toBeNull();
+  // UI-24: with the swap card (and its tracker) under the Move card there is still exactly one h1.
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: t('swap.again') }));
-  expect(document.getElementById('swap-pay')).not.toBeNull();
+  expect(document.getElementById('swap-pay')).not.toBeNull(); expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
   expect(m.f.sent).toHaveLength(1); expect(m.chain.send).not.toHaveBeenCalled();
 });
@@ -397,4 +434,43 @@ test('a restored swap with no reference can be set aside as never sent, and the 
   expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(document.getElementById('swap-pay')).not.toBeNull();
   expect(storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.localSwap).not.toHaveBeenCalled();
+});
+
+test('UI-22 Move: Enter in the amount field does what Review move does, in one form with typed buttons', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  const amount = screen.getByLabelText(t('move.amount', { asset: 'tUSDT' }));
+  expect(amount.closest('form')).not.toBeNull(); expect(amount.closest('form')!.getAttribute('novalidate')).not.toBeNull();
+  const form = amount.closest('form')!;
+  expect([...form.querySelectorAll('button:not([type])')].map((b) => b.outerHTML)).toEqual([]);
+  expect(screen.getByRole('button', { name: t('move.review') }).getAttribute('type')).toBe('submit');
+  expect([...form.querySelectorAll('button[type=submit]')]).toHaveLength(1);
+  await user.type(amount, '1{Enter}');
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  await waitFor(() => expect(document.activeElement?.id).toBe('move-review-title'));
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+  // Same head and actions as the other review sheets: icon Close in the head, Back then the primary in sheet-actions.
+  const close = dialog.querySelector('.sheet-head button.icon-button')!;
+  expect(close.getAttribute('aria-label')).toBe(t('wallet.close')); expect(close.getAttribute('type')).toBe('button');
+  const actions = dialog.querySelector('.sheet-actions')!;
+  expect([...actions.querySelectorAll('button')].map((b) => b.textContent)).toEqual([t('swap.cancel'), t('move.confirm')]);
+  expect(actions.querySelectorAll('button.btn-ghost')).toHaveLength(1); expect(actions.querySelector('button.btn-cta')).not.toBeNull();
+  expect([...dialog.querySelectorAll('button:not([type])')]).toEqual([]);
+  for (const how of ['Escape', 'Close', 'Back'] as const) {
+    const open = screen.getByRole('dialog');
+    if (how === 'Escape') await user.keyboard('{Escape}'); else if (how === 'Close') await user.click(within(open).getByRole('button', { name: t('wallet.close') })); else await user.click(within(open).getByRole('button', { name: t('swap.cancel') }));
+    expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(amount);
+    expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+    if (how !== 'Back') { amount.focus(); await user.keyboard('{Enter}'); await screen.findByRole('dialog', { name: t('move.reviewTitle') }); }
+  }
+});
+
+test('UI-24: switching between the two modes shows "Loading the Move screen" at most once', async () => {
+  const m = mount(), user = userEvent.setup(); await act(async () => { await flush(); }); await act(async () => { m.f.emitHead(10); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await screen.findByRole('button', { name: t('move.connectPolkadex') });
+  await user.click(screen.getByRole('button', { name: t('move.local') }));
+  fireEvent.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.queryByText(t('move.loading'))).toBeNull(); expect(screen.getByRole('button', { name: t('move.connectPolkadex') })).toBeTruthy();
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 });

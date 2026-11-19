@@ -17,7 +17,7 @@
 //   protection a minimum of the typed amount would refuse an unchanged pool).
 
 import type { AssetKindJson } from '../encoding/assetKind.ts';
-import { addLiquidityAmounts, maxBurnForReserveLeft, quoteOtherSide, MINT_MIN_LIQUIDITY } from '../amm/liquidity.ts';
+import { addLiquidityAmounts, maxBurnForReserveLeft, mulDivChecked, quoteOtherSide, MINT_MIN_LIQUIDITY } from '../amm/liquidity.ts';
 import { minReceived } from '../amm/protection.ts';
 import { BPS_DENOMINATOR } from '../amounts/rounding.ts';
 
@@ -65,7 +65,7 @@ export function linkedAmount(side: PoolSide, amount: bigint, p: PoolState): bigi
 
 export type AddPlanResult =
   | { ok: true; plan: AddPlan }
-  | { ok: false; error: 'emptyPool' | 'zero' | 'tooSmall' };
+  | { ok: false; error: 'emptyPool' | 'zero' | 'tooSmall' | 'overflow' };
 
 /** A deposit of `amount` on `side`, the other side linked to the pool ratio. */
 export function planAdd(
@@ -77,7 +77,8 @@ export function planAdd(
   const pdexDesired = side === 'PDEX' ? amount : other;
   const usdtDesired = side === 'PDEX' ? other : amount;
   const r = addLiquidityAmounts(pdexDesired, usdtDesired, p.reservePdex, p.reserveUsdt, p.lpSupply);
-  if (!r.ok) return { ok: false, error: 'tooSmall' }; // the other side is 0 (WrongDesiredAmount) or 100 shares or fewer
+  // The pallet's u128 maths overflows (audit MON-21); else the other side is 0 (WrongDesiredAmount) or 100 shares or fewer.
+  if (!r.ok) return { ok: false, error: r.error === 'Overflow' ? 'overflow' : 'tooSmall' };
   return {
     ok: true,
     plan: {
@@ -116,7 +117,7 @@ export function shareAfterBps(held: bigint, minted: bigint, lpSupply: bigint): n
 
 export type AddFailure =
   | 'emptyPool' | 'WrongDesiredAmount' | 'OptimalAmountLessThanDesired'
-  | 'AssetOneDepositDidNotMeetMinimum' | 'AssetTwoDepositDidNotMeetMinimum' | 'InsufficientLiquidityMinted';
+  | 'AssetOneDepositDidNotMeetMinimum' | 'AssetTwoDepositDidNotMeetMinimum' | 'InsufficientLiquidityMinted' | 'Overflow';
 
 export type AddSimulation = { ok: true; pdex: bigint; usdt: bigint; shares: bigint } | { ok: false; error: AddFailure };
 
@@ -124,10 +125,12 @@ export type AddSimulation = { ok: true; pdex: bigint; usdt: bigint; shares: bigi
 export function simulateAdd(plan: Pick<AddPlan, 'pdexDesired' | 'usdtDesired' | 'pdexMin' | 'usdtMin'>, p: PoolState): AddSimulation {
   if (poolIsEmpty(p)) return { ok: false, error: 'emptyPool' };
   if (plan.pdexDesired <= 0n || plan.usdtDesired <= 0n) return { ok: false, error: 'WrongDesiredAmount' };
-  const usdtOptimal = quoteOtherSide(plan.pdexDesired, p.reservePdex, p.reserveUsdt);
+  const usdtOptimal = mulDivChecked(plan.pdexDesired, p.reserveUsdt, p.reservePdex);
+  if (usdtOptimal === null) return { ok: false, error: 'Overflow' };
   if (usdtOptimal <= plan.usdtDesired) {
     if (usdtOptimal < plan.usdtMin) return { ok: false, error: 'AssetTwoDepositDidNotMeetMinimum' };
   } else {
+    // Fits u128: usdtDesired * reservePdex < pdexDesired * reserveUsdt, which fitted above.
     const pdexOptimal = quoteOtherSide(plan.usdtDesired, p.reserveUsdt, p.reservePdex);
     // Kept as the pallet keeps it; unreachable when usdtOptimal > usdtDesired.
     /* v8 ignore if -- @preserve */
@@ -135,7 +138,7 @@ export function simulateAdd(plan: Pick<AddPlan, 'pdexDesired' | 'usdtDesired' | 
     if (pdexOptimal < plan.pdexMin) return { ok: false, error: 'AssetOneDepositDidNotMeetMinimum' };
   }
   const r = addLiquidityAmounts(plan.pdexDesired, plan.usdtDesired, p.reservePdex, p.reserveUsdt, p.lpSupply);
-  if (!r.ok) return { ok: false, error: 'InsufficientLiquidityMinted' };
+  if (!r.ok) return { ok: false, error: r.error === 'Overflow' ? 'Overflow' : 'InsufficientLiquidityMinted' };
   return { ok: true, pdex: r.amount1, usdt: r.amount2, shares: r.lpMinted };
 }
 

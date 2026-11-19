@@ -1,0 +1,227 @@
+// Fidelity screens for the Sprint 5b UX review (cto-team/plans/2026-11-18-polkapool-sprint5-ux.md, section 14).
+// Not a regression test: it saves PNGs for the designer and never runs in CI. Run it on a machine with Chromium:
+//   SPRINT5_SCREENS=1 SCREENS_DIR=<dir> npx playwright test e2e/sprint5-screens.spec.ts
+// Dark theme, two widths (1280 and 320). Keyboard only: every control is reached with locator.focus() and acted on
+// with page.keyboard.press(), never .click(), so :focus-visible is on and the focus ring is in the picture.
+// Each screen is saved as the viewport (fullPage false) and, beside it, the full page (-full) when the page is taller.
+// States the fake chain cannot serve are listed as fixme with the reason; capture those on the testnet build.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Locator, Page } from '@playwright/test';
+import { COPY, t } from '../src/copy/en.ts';
+import { activityKey } from '../src/core/activity/activity.ts';
+import { movesKey } from '../src/features/bridge/shared.ts';
+import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
+import { loadFixture } from './support/fakeChain.ts';
+import { connection, open } from './support/fixtures.ts';
+import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { recoveryFixture } from './support/recoveryFixture.ts';
+
+const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
+const DIR = process.env.SCREENS_DIR ?? '';
+test.skip(!ENABLED, 'Sprint 5b screens are saved only on request: SPRINT5_SCREENS=1 SCREENS_DIR=<dir>, never in CI');
+const withMoves = recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url))));
+const WIDTHS = [1280, 320] as const;
+
+test.beforeAll(() => {
+  if (!DIR) throw new Error('SCREENS_DIR is not set: say where the PNGs go');
+  mkdirSync(DIR, { recursive: true });
+});
+
+/** Saves the page as it stands at both widths: the viewport, and the full page beside it. The state is kept. */
+async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
+  const keep = page.viewportSize() ?? { width: 1280, height: 800 };
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 800 });
+    // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
+    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'nearest' }));
+    // No sideways scroll at 320 (WCAG reflow).
+    if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
+    await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}-full.png`), fullPage: true, animations: 'disabled' });
+  }
+  await page.setViewportSize(keep);
+}
+/** The request pattern of the wallet-crypto chunk: the one chunk the app entry imports as index-<hash>.js. */
+async function walletChunk(page: Page): Promise<RegExp> {
+  const html = await (await page.request.get('/')).text();
+  const entry = /src="\.?\/?(assets\/index-[^"]+\.js)"/.exec(html)?.[1];
+  if (!entry) throw new Error('the app entry script was not found in index.html');
+  const js = await (await page.request.get(`/${entry}`)).text();
+  const names = [...js.matchAll(/import\("\.\/(index-[^"]+\.js)"\)/g)].map((m) => m[1]!);
+  if (names.length !== 1) throw new Error(`expected exactly one index-*.js dynamic import in the entry, found ${names.length}`);
+  return new RegExp(`/assets/${names[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+}
+const failWalletChunk = async (page: Page) => { await page.route(await walletChunk(page), (route) => route.abort('failed')); };
+/** Reach a control with the keyboard model: focus it, then press a key. */
+async function press(page: Page, target: Locator, key = 'Enter'): Promise<void> { await target.focus(); await page.keyboard.press(key); }
+const nav = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true });
+const connected = async (page: Page) => { await expect(connection(page, COPY['network.connection.connected'])).toBeVisible(); };
+const move = (account: string, patch: Record<string, unknown> = {}) => ({ ...bridgeAddressFixture('out', account), ...patch });
+const seedMoves = (page: Page, moves: unknown[]) => page.addInitScript(({ key, moves }) => {
+  if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(moves));
+}, { key: movesKey(NET.id), moves });
+const swapRecord = (account: string, n: number, state = 'failed') => {
+  const digit = (n % 9 + 1).toString(); const id = n.toString(16).padStart(8, '0');
+  // Only a record that never got a reference can be dismissed (activity.ts dismissible): unconfirmed, note noHash.
+  const leg = state === 'unconfirmed' ? { chain: 'polkadex', kind: 'swap', state, note: 'noHash' }
+    : { chain: 'polkadex', kind: 'swap', state, txHash: `0x${id}${digit.repeat(56)}`, sentBlock: 10 };
+  return {
+    v: 1, id, network: NET.id, account, kind: 'swap', state, createdMs: 1_000 + n, updatedMs: 1_000 + n,
+    legs: [leg], amounts: { in: '1000000000000', outMin: '1000000' },
+    pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'screens', supportCode: `0x${id}`,
+  };
+};
+const seedSwaps = (page: Page, account: string, count: number, state = 'failed') => page.addInitScript(({ key, records }) => {
+  if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(records));
+}, { key: activityKey(NET.id), records: Array.from({ length: count }, (_, i) => swapRecord(account, i + 1, state)) });
+const toActivity = async (page: Page, wallet: Parameters<typeof connectWallet>[1]) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  await press(page, nav(page, COPY['nav.activity'])); await expect(page.getByRole('heading', { level: 1, name: COPY['nav.activity'] })).toBeVisible();
+};
+// Exact: the status region's label "Activity import status" also contains "Import".
+const importInput = (page: Page) => page.getByLabel(COPY['activity.import'], { exact: true });
+const importFile = (page: Page, name: string, body: string | Buffer) => importInput(page).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
+const importStatus = (page: Page) => page.getByRole('status', { name: COPY['activity.importStatus'] });
+
+test('1 wallet menu: typed "main a" on a list with "Main account"', async () => { test.fixme(true, 'needs a wallet extension fixture that announces an account named "Main account"; the shared fixture names its accounts differently'); });
+
+test('2 activity: import of a file over the limit', async ({ page, wallet }) => {
+  await toActivity(page, wallet);
+  await importFile(page, 'big.json', Buffer.alloc(2_000_001, 120));
+  await expect(importStatus(page)).toHaveText(t('activity.import.tooLarge', { size: '2 MB' }));
+  await importInput(page).focus();
+  await shoot(page, 2, 'activity', 'import-too-large');
+});
+
+test('3 activity: import of another network, a wrong version and a text file', async ({ page, wallet }) => {
+  await toActivity(page, wallet);
+  const cases: [string, string, string][] = [
+    ['other-network', JSON.stringify({ v: 2, network: 'another', activity: [], moves: [] }), t('activity.import.wrongNetwork', { network: NET.label })],
+    ['wrong-version', JSON.stringify({ v: 9, network: NET.id, activity: [], moves: [] }), COPY['activity.import.wrongVersion']],
+    ['text-file', 'this is not an activity export', COPY['activity.import.unreadable']],
+  ];
+  for (const [state, body, line] of cases) {
+    await importFile(page, `${state}.json`, body); await expect(importStatus(page)).toHaveText(line);
+    await importInput(page).focus(); await shoot(page, 3, 'activity', state);
+  }
+});
+
+test('4 activity: Copy details by Enter, then six seconds later', async ({ page, wallet, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await seedSwaps(page, wallet.address, 1); await toActivity(page, wallet);
+  const copy = page.getByRole('button', { name: COPY['activity.copy'] }).first(); await press(page, copy);
+  await expect(page.getByText(COPY['activity.copied'])).toBeVisible(); await shoot(page, 4, 'activity', 'copied');
+  await page.waitForTimeout(6_000); await expect(page.getByText(COPY['activity.copied'])).toHaveCount(0);
+  await expect(copy).toBeFocused(); await shoot(page, 4, 'activity', 'copied-after-6s');
+});
+
+test('5 activity: 120 swaps, first view', async ({ page, wallet }) => {
+  await seedSwaps(page, wallet.address, 120); await toActivity(page, wallet);
+  await expect(page.locator('ul.activity > li')).toHaveCount(50);
+  await expect(page.getByRole('button', { name: t('activity.showMore', { n: '50' }) })).toBeVisible();
+  await expect(page.getByRole('status', { name: COPY['activity.results'] })).toHaveText(t('activity.resultCount', { n: '120' }));
+  await shoot(page, 5, 'activity', '120-swaps');
+});
+
+test('6 activity: after Enter on Show more the ring is on row 51', async ({ page, wallet }) => {
+  await seedSwaps(page, wallet.address, 120); await toActivity(page, wallet);
+  await press(page, page.getByRole('button', { name: t('activity.showMore', { n: '50' }) }));
+  await expect(page.locator('ul.activity > li')).toHaveCount(100);
+  await expect(page.locator('ul.activity > li').nth(50)).toBeFocused(); await shoot(page, 6, 'activity', 'show-more-row-51');
+});
+
+test('7 activity: 450 records show the near-limit note', async ({ page, wallet }) => {
+  await seedSwaps(page, wallet.address, 450); await toActivity(page, wallet);
+  await expect(page.getByText(t('activity.nearLimit', { max: '500' }))).toBeVisible(); await shoot(page, 7, 'activity', 'near-limit');
+});
+
+test('8 swap: settings open with an invalid custom value', async ({ page, wallet }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  await press(page, page.getByRole('button', { name: COPY['swap.settings'] }));
+  await page.getByRole('radio', { name: COPY['swap.protection.custom'] }).focus(); await page.keyboard.press('Space');
+  await page.getByLabel(COPY['swap.protection.customLabel']).fill('99');
+  await expect(page.locator('.settings-panel [role="status"] p')).toHaveCount(1);
+  await shoot(page, 8, 'swap', 'settings-invalid');
+});
+
+test('9 pool: settings open with an invalid custom value', async ({ page, wallet }) => {
+  await open(page, '/pool', COPY['nav.pool']); await connected(page); await connectWallet(page, wallet);
+  await press(page, page.getByRole('button', { name: COPY['swap.settings'] }));
+  await page.getByRole('radio', { name: COPY['swap.protection.custom'] }).focus(); await page.keyboard.press('Space');
+  await page.getByLabel(COPY['swap.protection.customLabel']).fill('99');
+  await shoot(page, 9, 'pool', 'settings-invalid');
+});
+
+test('10 swap: review opened with Enter from the pay field, then Back', async ({ page, wallet }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  const pay = page.getByRole('textbox', { name: /^You pay/ }); await pay.focus(); await page.keyboard.type('1');
+  // Enter opens the review only while Review swap is enabled (design 5.2); before the quote arrives it does nothing.
+  await expect(page.getByRole('button', { name: COPY['swap.review'], exact: true })).toBeEnabled(); await expect(pay).toBeFocused();
+  await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog', { name: COPY['swap.reviewTitle'] }); await expect(sheet).toBeVisible();
+  await expect(sheet.locator('.sheet-head button.icon-button')).toHaveAttribute('aria-label', COPY['wallet.close']);
+  await shoot(page, 10, 'swap', 'review-by-enter');
+  await press(page, sheet.getByRole('button', { name: COPY['swap.cancel'] })); await expect(pay).toBeFocused(); await shoot(page, 10, 'swap', 'review-back');
+});
+
+test('11 across: Move review opened with Enter', async () => { test.fixme(true, 'needs a live move route (fee settings and Ethereum reads) the fake chain does not serve; capture on the testnet build'); });
+test('12 status: a status file with an unknown message key', async () => { test.fixme(true, 'needs the new scenario in e2e/support/status.ts (a signed file whose message key is not in the copy table); add it with the fixture signer'); });
+test('13 status: before and after the status file expires with the page left open', async () => { test.fixme(true, 'needs a status file that expires within the run; capture with the status fixture clock'); });
+test('14 staged route: the reference field in its four states', async () => { test.fixme(true, 'needs a saved staged swap checkpoint from another account; capture on the testnet build'); });
+test('15 staged buy route with the swap card: heading outline', async () => { test.fixme(true, 'needs a live move route; the unit test counts one h1 under a staged route'); });
+
+test('16 swap: no Polkadex wallet connected shows one pink button', async ({ page }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page);
+  await expect(page.locator('main .btn-cta')).toHaveCount(1); await expect(page.locator('.btn-accent')).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] })).toHaveClass(/btn-ghost/);
+  await shoot(page, 16, 'swap', 'one-pink-action');
+});
+
+test('17 swap and pool: chunk failed, Try again and Reload page look like buttons', async ({ page }) => {
+  await failWalletChunk(page); await open(page, '/', COPY['nav.swap']);
+  await expect(page.getByRole('alert')).toHaveText(COPY['conn.appPartLoadFailed']);
+  await expect(page.getByRole('button', { name: 'Try again' }).first()).toBeVisible(); await shoot(page, 17, 'swap', 'chunk-failed');
+  await open(page, '/pool', COPY['nav.pool']);
+  await expect(page.getByRole('alert')).toHaveText(COPY['conn.appPartLoadFailed']); await shoot(page, 17, 'pool', 'chunk-failed');
+});
+
+test('18 activity: Dismiss by Enter puts the ring on Keep record', async ({ page, wallet }) => {
+  await seedSwaps(page, wallet.address, 2, 'unconfirmed'); await toActivity(page, wallet);
+  await press(page, page.getByRole('button', { name: COPY['activity.dismiss'] }).first());
+  await expect(page.getByRole('button', { name: COPY['activity.dismissNo'] })).toBeFocused(); await shoot(page, 18, 'activity', 'dismiss-keep');
+});
+
+test('19 activity: after Remove record by Enter the ring is on the next row', async ({ page, wallet }) => {
+  await seedSwaps(page, wallet.address, 3, 'unconfirmed'); await toActivity(page, wallet);
+  await press(page, page.getByRole('button', { name: COPY['activity.dismiss'] }).first());
+  await press(page, page.getByRole('button', { name: COPY['activity.dismissYes'] }));
+  // The removed row was the first, so the row after it is now the first (UI-11 item 2b).
+  await expect(page.locator('ul.activity > li')).toHaveCount(2); await expect(page.locator('ul.activity > li').first()).toBeFocused(); await shoot(page, 19, 'activity', 'remove-next-row');
+});
+
+test('20 activity: a row checked by hand and now completed stays in the pending filter', async () => { test.fixme(true, 'needs a row the fake chain reports as included; add the seed to the activity filter fixture'); });
+test('21 swap and pool: ring on the tracker heading after Confirm by Enter', async () => { test.fixme(true, 'needs the fake chain to accept the signed swap end to end; capture on the testnet build'); });
+
+test('22 every page: arrival from the nav by Enter puts the ring on the h1 below the top bar', async ({ page, wallet }) => {
+  await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+  for (const name of [COPY['nav.activity'], COPY['nav.status'], COPY['nav.help'], COPY['nav.pool'], COPY['nav.swap']]) {
+    await press(page, nav(page, name)); await expect(page.getByRole('heading', { level: 1, name })).toBeFocused();
+    await shoot(page, 22, 'nav', name.toLowerCase().replace(/\W+/g, '-'));
+  }
+});
+
+test('23 swap: keep-minimum off with a remainder under the minimum', async () => { test.fixme(true, 'needs a funded account on the fake chain whose balance leaves a remainder under the minimum; capture with the funded fixture'); });
+test('24 swap: keep-minimum off on a wallet that cannot be emptied', async () => { test.fixme(true, 'needs a fake account that holds pool shares (consumers above zero); capture with the funded fixture'); });
+
+test.describe('across networks', () => {
+  test.use({ chainFixture: withMoves });
+  test('25 activity: two moves of the same token and direction, one changes state', async ({ page, wallet }) => {
+    await seedMoves(page, [move(wallet.address, { id: 'one', created: 2000 }), move(wallet.address, { id: 'two', created: 1000, hash: `0x${'cd'.repeat(32)}` })]);
+    await toActivity(page, wallet);
+    await expect(page.locator('.move-progress')).toHaveCount(2);
+    await expect(page.locator('.move-progress .sr-only').first()).toContainText(/started/);
+    await shoot(page, 25, 'activity', 'two-moves-start-time');
+  });
+});

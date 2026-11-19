@@ -1,10 +1,11 @@
 // The saved moves and the progress of one move. Shown on the Activity page
 // and in the Move screen. No Ethereum code here (FR-W2): this file is part of
 // the first load, so it only reads the controller it is handed.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { Link } from 'react-router-dom';
 import { t, tKey } from '../../copy/en.ts';
+import { moreCount } from '../activity/paging.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { toDecimalString } from '../../core/amounts/format.ts';
 import { symbolOf } from '../swap/format.ts';
@@ -17,9 +18,11 @@ import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
 import { supportCodeOf } from '../../core/activity/activity.ts';
-import { focusFirst, useRescueFocus } from '../../ui/focusFallback.ts';
+import { focusFirst } from '../../ui/focusFallback.ts';
+import { useRescueFocus } from '../../ui/focusHooks.ts';
+import { noSub } from '../../ui/noSub.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
-const noSub = (): (() => void) => () => {};
 const noSnapshot = (): null => null;
 
 /**
@@ -27,16 +30,30 @@ const noSnapshot = (): null => null;
  * Without a controller (the Move chunk or the connection is not there, audit UI-10)
  * the rows are the saved ones, shown as last saved, with their actions disabled.
  */
-export function MoveHistory({ svc, c, records, kept, onChecked }: {
+export function MoveHistory({ svc, c, records, kept, onChecked, more }: {
   svc: AppServicesValue; c: MoveController | null; records: readonly MoveRecord[];
   /** Rows listed only because the person checked them by hand (UI-11 item 2). */
   kept?: ReadonlySet<string>; onChecked?: (id: string) => void;
+  /** Rows still hidden below the fifty shown, and how to show the next page (UI-18). */
+  more?: { hidden: number; onMore(): void };
 }) {
+  // Read once here, not by every row: a controller notification that changes no row re-renders none.
+  const readUnchecked = c ? () => c.getSnapshot().unchecked : noSnapshot;
+  const unread = useSyncExternalStore(c ? c.subscribe : noSub, readUnchecked, readUnchecked);
+  const list = useRef<HTMLUListElement>(null), focusRow = useRef(-1);
+  // "Show more" puts focus on the first newly shown row (never on the button, which may be gone).
+  useLayoutEffect(() => {
+    if (focusRow.current < 0) return;
+    const row = list.current?.children[focusRow.current] as HTMLElement | undefined;
+    focusRow.current = -1; row?.focus();
+  });
+  if (records.length === 0) return null;
   return <section className="activity-section" aria-label={t('move.historyTitle')}>
-    {records.length > 0 && <><h2 className="section-title" tabIndex={-1}>{t('move.historyTitle')}</h2>
-      <ul className="activity move-history" role="list" aria-label={t('move.historyTitle')}>
-        {records.map((r) => <HistoryRow key={r.id}><MoveProgress svc={svc} c={c} record={r} inHistory keptNote={kept?.has(r.id) ?? false} {...(onChecked ? { onChecked } : {})} /></HistoryRow>)}
-      </ul></>}
+    <h2 className="section-title" tabIndex={-1}>{t('move.historyTitle')}</h2>
+    <ul ref={list} className="activity move-history" role="list" aria-label={t('move.historyTitle')}>
+      {records.map((r) => <HistoryRow key={r.id}><MoveRow svc={svc} c={c} record={r} inHistory keptNote={kept?.has(r.id) ?? false} unchecked={unread ? unread.includes(r.id) : !!r.hash && !finalMove(r)} {...(onChecked ? { onChecked } : {})} /></HistoryRow>)}
+    </ul>
+    {more && more.hidden > 0 && <div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={() => { focusRow.current = records.length; more.onMore(); }}>{t('activity.showMore', { n: String(moreCount(records.length + more.hidden, records.length)) })}</button></div>}
   </section>;
 }
 
@@ -70,13 +87,19 @@ function MoveCheck({ c, id, hasReference, buttonRef, onChecked, onLost }: { c: M
     if (request === generation.current) setResult(next);
   }
   return <>
-    <button ref={buttonRef} className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
+    <button ref={buttonRef} type="button" className="btn btn-secondary" disabled={!hasReference || result === 'checking'} onClick={() => void check()}>{t(result === 'checking' ? 'move.check.action' : 'move.recheck')}</button>
     <p className="muted small" role="status" aria-label={t('move.checkStatus')} aria-live="polite">{!hasReference ? t('move.check.missing') : result ? tKey(`move.check.${result}`, {}, 'move.check.unavailable') : ''}</p>
   </>;
 }
 
-export function MoveProgress({ svc, c, record, inHistory = false, keptNote = false, onChecked }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean; keptNote?: boolean; onChecked?: (id: string) => void }) {
-  const s = useSyncExternalStore(c ? c.subscribe : noSub, c ? c.getSnapshot : noSnapshot, c ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
+/**
+ * One move. On the Move screen (no `record`) it follows the controller. A history row is given its
+ * record and whether it is "not checked yet" and never subscribes, so it re-renders only when its own
+ * inputs change (memoised, UI-18 4.3).
+ */
+export function MoveProgress({ svc, c, record, inHistory = false, keptNote = false, unchecked: uncheckedRow, onChecked }: { svc: AppServicesValue; c: MoveController | null; record?: MoveRecord; inHistory?: boolean; keptNote?: boolean; unchecked?: boolean; onChecked?: (id: string) => void }) {
+  const live = !record;
+  const s = useSyncExternalStore(c && live ? c.subscribe : noSub, c && live ? c.getSnapshot : noSnapshot, c && live ? c.getSnapshot : noSnapshot), r = record ?? s?.record;
   const heading = useRef<HTMLHeadingElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const saving = useRef<{ hash: string | null } | null>(null);
@@ -91,8 +114,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   // A row naming a token contract other than the pinned one is shown as saved and never tracked (review S1 L2).
   const foreign = pinMismatch(r, svc.net);
   // Read in this visit only through the controller; a saved row shown without one is not checked yet.
-  const unchecked = !foreign && (s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r));
-  const sourceUrl = r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash)
+  const unchecked = !foreign && (uncheckedRow ?? (s ? s.unchecked.includes(r.id) : !!r.hash && !finalMove(r)));
+  const sourceUrl = r.hash && isTxReference(r.hash)
     ? r.form.direction === 'in'
       ? svc.net.bridge ? explorerTxUrl(svc.net.bridge, r.hash) : null
       : svc.net.explorer.extrinsicUrl?.replace('{hash}', r.hash)
@@ -116,7 +139,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r) })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
+    <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (noDeadline
@@ -145,7 +168,10 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={recover} />}
     {/* A finished move is not checked again (audit UI-13); an unreadable one can be (review S2 M3). */}
     {!foreign && (!finalMove(r) || r.state === 'unreadable') && (c ? <MoveCheck key={`${identity}:${r.hash ?? ''}`} c={c} id={r.id} hasReference={!!r.hash} buttonRef={again} onChecked={onChecked ? () => onChecked(r.id) : undefined} onLost={checkLost} />
-      : <><button className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
+      : <><button type="button" className="btn btn-secondary" disabled>{t('move.recheck')}</button><p className="muted small">{t('move.check.offline')}</p></>)}
     {keptNote && <p className="muted small">{t('activity.keptByCheck')}</p>}
   </div>;
 }
+
+/** The history row: memoised, so it re-renders only when its own record, flags or services change. */
+const MoveRow = memo(MoveProgress);

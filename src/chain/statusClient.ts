@@ -1,6 +1,6 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { COPY } from '../copy/en.ts';
-import { parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
+import { minCommitMet, parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
@@ -88,7 +88,7 @@ export class StatusClient {
         }
         this.lastSeq = body.seq; this.lastBody = signed.body;
         try { this.d.storage?.setItem(this.key(), JSON.stringify(signed)); } catch { /* memory still preserves the rollback floor */ }
-        if (body.minCommit && !this.d.appCommit.startsWith(body.minCommit)) {
+        if (!minCommitMet(this.d.appCommit, body.minCommit)) {
           this.update({ kind: 'unverified', reason: 'updateRequired' }); return;
         }
         this.lastRead = this.d.now(); this.update({ kind: 'verified', body });

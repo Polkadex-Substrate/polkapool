@@ -47,10 +47,18 @@ describe('reorgs, drops, link loss', () => {
     expect(s1.name).toBe('broadcast');
     expect(txStep(s1, { type: 'inBlock', blockHash: '0x2', outcome: OK })).toEqual({ name: 'inBlock', blockHash: '0x2' });
   });
-  test('Dropped or Usurped before inclusion is unknown (audit MON-5); era expiry is dropped', () => {
+  test('Dropped or Usurped before inclusion is unknown (audit MON-5)', () => {
     expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'pool', status: 'Dropped' }])).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
     expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Usurped' }])).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
-    expect(replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'eraExpired' }])).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
+  });
+  test('the best head past the window settles nothing: unknown, then the finalized by-hash rule decides (audit MON-14)', () => {
+    const expired = replay([{ type: 'openWallet' }, { type: 'pool', status: 'Ready' }, { type: 'eraExpired' }]);
+    expect(expired).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
+    // A reorganisation at the end of the window to a fork that holds it: found, final.
+    expect(txStep(expired, { type: 'recheck', result: { found: true, finalized: true, blockHash: '0x7', outcome: OK } })).toEqual({ name: 'finalized', blockHash: '0x7' });
+    // In no final block of its window: only then nothing happened.
+    expect(txStep(expired, { type: 'recheck', result: { found: false, eraExpired: true } })).toEqual({ name: 'dropped', failure: { code: 'era.Expired' } });
+    expect(txStep(expired, { type: 'recheck', result: { found: false, eraExpired: false } }).name).toBe('unconfirmed');
   });
   test('after a clean InBlock: link loss, FinalityTimeout or Dropped mean unconfirmed, never failed', () => {
     const inBlock = at('inBlock', { blockHash: '0x9' });

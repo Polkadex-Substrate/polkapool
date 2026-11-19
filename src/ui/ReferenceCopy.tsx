@@ -8,7 +8,7 @@ export function ReferenceCopy({ identity, value, label }: { identity: string; va
 }
 
 function ReferenceValue({ value, label }: { value: string; label: string }) {
-  const id = useId(), { phase, field, copy } = useClipboard(value);
+  const id = useId(), { phase, field, copy, attempt } = useClipboard(value);
 
   return <span className="reference-copy">
     {phase === 'failed'
@@ -16,7 +16,7 @@ function ReferenceValue({ value, label }: { value: string; label: string }) {
       : <code className="mono record-hash">{value}</code>}
     <button type="button" className="pill-button" aria-label={t('reference.copy', { reference: label })} aria-describedby={`${id}-message`} aria-disabled={phase === 'pending'} onClick={() => { void copy(); }}>{t('tx.copyRecord')}</button>
     <span id={id} className="small reference-copy-status" role="status" aria-live="polite" aria-label={t('reference.status', { reference: label })}>
-      <span id={`${id}-message`}>{phase === 'pending' ? t('reference.copying') : phase === 'copied' ? t('activity.copied') : phase === 'failed' ? t('reference.failed') : ''}</span>
+      <span key={attempt} id={`${id}-message`}>{phase === 'pending' ? t('reference.copying') : phase === 'copied' ? t('activity.copied') : phase === 'failed' ? t('reference.failed') : ''}</span>
     </span>
   </span>;
 }

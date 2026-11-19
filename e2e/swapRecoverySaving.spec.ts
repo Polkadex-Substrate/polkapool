@@ -36,6 +36,9 @@ for (const destination of ['swap', 'activity'] as const) {
     await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toBeVisible();
     if (destination === 'activity') {
       await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+      // The route change renders as a transition, so for a moment the Swap screen and its own warning and Retry are
+      // still there. Wait for the Activity page itself, or the Retry focused below is the one about to go away.
+      await expect(page.getByRole('status', { name: COPY['activity.importStatus'] })).toBeAttached();
       await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toBeVisible();
     }
     const retry = page.getByRole('button', { name: COPY['move.recovery.retry'] });
@@ -53,7 +56,7 @@ for (const destination of ['swap', 'activity'] as const) {
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBe(HASH);
     await page.reload(); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     if (destination === 'activity') {
-      await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeAttached();
+      await expect(page.getByRole('status', { name: COPY['activity.importStatus'] })).toBeAttached();
       await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
     }
     await page.getByRole('button', { name: COPY['move.across'] }).click();

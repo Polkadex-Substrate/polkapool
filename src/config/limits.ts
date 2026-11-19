@@ -24,6 +24,8 @@ export interface Limits {
   singleSourceSwapCapUsdt: bigint | null;
   /** About 12.8 minutes at 12 s blocks. */
   mortalityBlocks: number;
+  /** Block time when the runtime does not report one (readBlockTimeMs); Polkadex makes a block every 12 s. */
+  blockTimeMs: number;
   /**
    * The runtime's per-account consumer limit (frame_system MaxConsumers, 16 on
    * Polkadex). Spec 393 does not expose it as a constant, so it is configured;
@@ -48,6 +50,7 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   referenceMaxAgeBlocks: 20,
   singleSourceSwapCapUsdt: null,
   mortalityBlocks: 64,
+  blockTimeMs: 12_000,
   maxConsumers: 16,
 });
 

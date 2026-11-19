@@ -5,7 +5,7 @@
 // reports an `outcome` with the InBlock / Finalized step. Retracted is not a
 // failure (the block was reorganised away; the transaction is back in the
 // pool). An explicit mortal era makes "dropped" decidable: once the era has
-// expired without inclusion the transaction can never land.
+// expired without inclusion in any final block the transaction can never land.
 
 export type TxStateName =
   | 'built' | 'signing' | 'rejected' | 'broadcast' | 'inBlock' | 'finalized'
@@ -28,12 +28,13 @@ export type TxOutcome = { ok: true } | { ok: false; failure: TxFailure } | { ok:
  *   outcomeUnknown  included, but its events could not be read yet
  *   noHash          the wallet never reported a transaction (Activity only)
  *   sendUnknown     signed and handed to the node, but the node never answered,
- *                   or its pool let it go (Dropped, Usurped): it may or may not
- *                   be included by another node (settled by hash, audit MON-5)
+ *                   or its pool let it go (Dropped, Usurped), or the best head
+ *                   passed its window: it may or may not be included (settled
+ *                   by hash on final blocks, audit MON-5, MON-14)
  *   failedInBlock   failed in a block that is not final yet: the block can be
  *                   replaced and the transaction land again (audit MON-6)
  */
-export type TxNote = 'outcomeUnknown' | 'noHash' | 'sendUnknown' | 'failedInBlock';
+export type TxNote = 'outcomeUnknown' | 'noHash' | 'sendUnknown' | 'expiryCheck' | 'failedInBlock';
 
 export type PoolStatus = 'Future' | 'Ready' | 'Broadcast' | 'Retracted' | 'Dropped' | 'Usurped' | 'Invalid' | 'FinalityTimeout';
 
@@ -132,7 +133,11 @@ export function txStep(s: TxState, e: TxEvent): TxState {
         ? applyOutcome(e.blockHash, e.outcome, 'finalized')
         : ignore(s);
     case 'eraExpired':
-      return s.name === 'broadcast' ? next('dropped', { failure: { code: 'era.Expired' } }) : ignore(s);
+      // The best head passed the window. A reorganisation to a fork that holds the
+      // transaction can still come, so this settles nothing: the by-hash check on
+      // final blocks decides (recheck below, audit MON-14).
+      // Its own note: the person is told it is being checked once more, not that the network failed to answer.
+      return s.name === 'broadcast' ? next('unconfirmed', { note: 'expiryCheck' }) : ignore(s);
     case 'disconnected':
       // The link went after sending: the live watch is gone, so it may or may not go through (audit MON-7).
       if (s.name === 'broadcast') return next('unconfirmed', { note: 'sendUnknown' });
@@ -142,7 +147,7 @@ export function txStep(s: TxState, e: TxEvent): TxState {
       const r = e.result;
       if (r.found) return applyOutcome(r.blockHash, r.outcome, r.finalized ? 'finalized' : 'inBlock');
       // Not found after the era: it can never land, so nothing was spent.
-      if (r.eraExpired && (s.name === 'broadcast' || (s.name === 'unconfirmed' && s.note === 'sendUnknown'))) return next('dropped', { failure: { code: 'era.Expired' } });
+      if (r.eraExpired && (s.name === 'broadcast' || (s.name === 'unconfirmed' && (s.note === 'sendUnknown' || s.note === 'expiryCheck')))) return next('dropped', { failure: { code: 'era.Expired' } });
       // Seen in a block, then in none of the readable, final blocks of its window: the block was
       // reorganised away and the transaction never landed again, so nothing happened (audit MON-13).
       // eraExpired is false whenever a block was pruned or not final, which proves nothing.

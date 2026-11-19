@@ -21,13 +21,13 @@ import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type 
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
 import { presignDecision, quoteView, type QuoteView } from '../../core/quotes/refresh.ts';
 import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } from '../../core/swap/confirmNotice.ts';
-import { preflightSwap, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
+import { preflightSwap, type PreflightContext, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
-import { readFeePaid, readSwapExecuted } from '../../chain/events.ts';
+import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
 import type { ConnState } from '../../chain/client.ts';
 import type { Quote, QuoteRequest } from '../../chain/quotes.ts';
@@ -35,6 +35,7 @@ import { CallChangedError } from '../../chain/callChanged.ts';
 import type { CallDescription, ChainSession, Head } from '../../chain/swapSession.ts';
 import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
 import type { ActivityStore } from '../activity/store.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 export const CROSS_CHECK_EVERY_MS = 6000;
 
@@ -120,6 +121,8 @@ export interface SwapSnapshot {
 
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
+/** The plan's exact side, to find its own SwapExecuted among the extrinsic's events (audit MON-17). */
+const wantOf = (p: SwapPlan): SwapWant => (p.kind === 'exactIn' ? { kind: 'exactIn', amount: p.amountIn } : { kind: 'exactOut', amount: p.amountOut });
 
 export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): number {
   return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
@@ -297,7 +300,7 @@ export class SwapController {
       // the chain enforces the same limits at inclusion.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
       // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
-      if (headStalled(this.headAtMs, this.monoNow())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
+      if (headStalled(this.headAtMs, this.monoNow(), this.d.session.blockTimeMs())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       const out = await this.d.session.quote(this.requestFor(r.plan), pinned).catch(() => 'error' as const);
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
@@ -328,6 +331,16 @@ export class SwapController {
       if (check.issues.length > 0) { this.review = null; this.emit(); return; }
       if (decision.action === 'reReview') {
         this.review = this.buildReviewState(quoted, decision.reason);
+        this.emit();
+        return;
+      }
+      // The call keeps the reviewed limits, which a cheaper fresh quote can hide: the
+      // balance must cover the most it can take. If only those fail, the fresh
+      // figures are shown for a new look, with limits that fit (audit MON-16).
+      const plan = r.plan;
+      const signed = { spend: plan.kind === 'exactIn' ? plan.amountIn : plan.amountInMax, leastOut: plan.kind === 'exactIn' ? plan.amountOutMin : plan.amountOut };
+      if (this.preflightFor(quoted, true, integrity, signed).issues.length > 0) {
+        this.review = this.buildReviewState(quoted, 'priceChanged');
         this.emit();
         return;
       }
@@ -564,7 +577,7 @@ export class SwapController {
     const fee = mustAmount(this.fee?.v, 'fee');
     const model = buildReview({
       kind: q.kind, from: this.form.from, to: other(this.form.from),
-      quote: q, protectionBps: p.bps, fee, balances: must(this.balances, 'balances').v, keepAlive: this.form.keepAlive, limits: this.d.net.limits,
+      quote: q, protectionBps: p.bps, fee, balances: must(this.balances, 'balances').v, keepAlive: this.form.keepAlive, minBalancePdex: this.d.net.assets.PDEX.minBalance, limits: this.d.net.limits,
     });
     const integrity = this.integrityFor(q);
     return {
@@ -599,13 +612,13 @@ export class SwapController {
       this.save(this.tx.record);
       this.emit();
       // Included but its events could not be read, or sent with no answer: settle it by hash on the network.
-      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update);
+      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown' || this.tx.state.note === 'expiryCheck')) void this.settleByHash(id, update);
     };
     const event = (e: TxEvent): void => update((t) => {
       const state = txStep(t.state, e);
       const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
-      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && isTxReference(state.blockHash) ? { blockHash: state.blockHash } : {}) };
       return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
     });
     this.live = { id, event, settle: () => { void this.settleByHash(id, update); } };
@@ -616,11 +629,11 @@ export class SwapController {
         },
         emit: event,
         onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
-        onTxHash: (hash) => update((t) => /^0x[0-9a-fA-F]{64}$/.test(hash)
+        onTxHash: (hash) => update((t) => isTxReference(hash)
           ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
           : t),
         onIncluded: (info) => update((t) => {
-          const exec = readSwapExecuted(info.events);
+          const exec = readSwapExecuted(info.events, wantOf(t.plan));
           const result = swapResult({ requested: { from: t.plan.path[0], to: t.plan.path[1] }, executed: exec });
           const fee = readFeePaid(info.events);
           const amounts2 = { ...t.record.amounts };
@@ -657,11 +670,12 @@ export class SwapController {
 
   /** One by-hash check of the swap in flight; its answer goes through the same lifecycle rules. */
   private async settleByHash(id: string, update: (fn: (t: TxView) => TxView) => void): Promise<void> {
-    const leg = this.tx?.record.legs[0];
-    if (!leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
+    const t0 = this.tx;
+    const leg = t0?.record.legs[0];
+    if (!t0 || !leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
     this.verifying = id;
     this.settleHead = this.seenHead;
-    const v = await this.d.session.verify(leg.txHash, leg.sentBlock).catch(() => null);
+    const v = await this.d.session.verify(leg.txHash, leg.sentBlock, wantOf(t0.plan)).catch(() => null);
     this.verifying = null;
     // Not found in an open window, or found with events that still say nothing: it
     // stays "checking"; settleOnHead checks again a few blocks later (audit MON-7).
@@ -693,7 +707,7 @@ export class SwapController {
   }
 
   /** The pre-flight rules for quote `q` against the current form, balances, fee and connection. */
-  private preflightFor(q: Quote | null, fresh: boolean, integrity: IntegrityVerdict | null): PreflightResult {
+  private preflightFor(q: Quote | null, fresh: boolean, integrity: IntegrityVerdict | null, signed: PreflightContext['signed'] = null): PreflightResult {
     const f = this.form;
     const net = this.d.net;
     const p = this.protection();
@@ -729,6 +743,7 @@ export class SwapController {
       feeInUsdt: { allowed: false, usdtForFee: null }, // FR-S7 stays behind its flag (off) until spike S3 proves the wallets
       integrity,
       singleSourceCapUsdt: net.limits.singleSourceSwapCapUsdt,
+      signed,
     });
   }
 

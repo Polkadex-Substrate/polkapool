@@ -34,6 +34,18 @@ HAVE="$("$TOOL" --version 2>/dev/null | sed 's/^.*, //')"
 
 NETWORK="$(node -p "JSON.parse(require('fs').readFileSync('$DIST/version.json','utf8')).network")"
 COMMIT="$(node -p "JSON.parse(require('fs').readFileSync('$DIST/version.json','utf8')).commit")"
+# The record must name a commit the bytes were built from (audit REL-17).
+case "$COMMIT" in
+  unknown|*-dirty)
+    [ "${ALLOW_DIRTY:-}" = "1" ] || die "dist is stamped $COMMIT, not a clean commit; build again from a clean checkout, or set ALLOW_DIRTY=1 for a throwaway pack" ;;
+  *)
+    HEAD_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || true)"
+    if [ "${ALLOW_DIRTY:-}" != "1" ]; then
+      [ -n "$HEAD_SHA" ] || die "this is not a git checkout with a commit, so the pack cannot be tied to one; set ALLOW_DIRTY=1 for a throwaway pack"
+      [ "$COMMIT" = "$HEAD_SHA" ] || die "dist was built from commit $COMMIT but HEAD is $HEAD_SHA; build again from this checkout, or set ALLOW_DIRTY=1 for a throwaway pack"
+      [ -z "$(git status --porcelain 2>/dev/null | head -1)" ] || die "the working tree has uncommitted changes; the pack would name a commit its files were not built from. Commit or stash them, or set ALLOW_DIRTY=1 for a throwaway pack"
+    fi ;;
+esac
 mkdir -p "$OUT" || die "cannot create $OUT"
 . scripts/release/lib/tmp.sh
 make_tmp WORK ipfs-pack dir polkapool-pack || exit 1

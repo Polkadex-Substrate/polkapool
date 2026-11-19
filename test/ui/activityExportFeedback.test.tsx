@@ -173,7 +173,7 @@ test('export feedback and import feedback remain independent in both directions'
   const imported = screen.getByRole('status', { name: t('activity.importStatus') }); expect(imported.textContent).toBe('Added 0. Skipped 0.');
   fireEvent.click(button()); expect(imported.textContent).toBe('Added 0. Skipped 0.'); expect(status().textContent).toBe(requested);
   await act(async () => { fireEvent.change(screen.getByLabelText(t('activity.import')), { target: { files: [new File(['invalid'], 'history.json')] } }); });
-  expect(imported.textContent).toBe('Added 0. Skipped 1.'); expect(status().textContent).toBe(requested);
+  expect(imported.textContent).toBe(t('activity.import.unreadable')); expect(status().textContent).toBe(requested);
 });
 
 test('filters and wallet changes leave the full network backup and its feedback intact', async () => {

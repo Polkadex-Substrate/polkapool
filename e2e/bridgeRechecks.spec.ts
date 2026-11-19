@@ -70,13 +70,14 @@ test('an unknown move needs its sending reference before rechecking; only a refe
   await reference.fill('0x123');
   await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
   await expect(reference).toBeFocused();
-  const invalid = page.getByRole('alert').filter({ hasText: COPY['move.invalidReference'] });
-  await expect(invalid).toBeVisible(); await expect(reference).toHaveAttribute('aria-invalid', 'true');
+  // UI-23: the message is the field's description, not an alert (the refocus reads it once; an alert read it twice).
+  const invalid = page.getByText(COPY['move.invalidReference'], { exact: true });
+  await expect(invalid).toBeVisible(); await expect(invalid).not.toHaveAttribute('role', 'alert'); await expect(reference).toHaveAttribute('aria-invalid', 'true');
   await expect(reference).toHaveAttribute('aria-describedby', (await invalid.getAttribute('id'))!);
   await expect(check(page)).toBeDisabled();
   await reference.fill(HASH); await expect(invalid).toHaveCount(0); await reference.press('Enter');
-  const missing = page.getByRole('alert').filter({ hasText: COPY['move.referenceNotFound'] });
-  await expect(missing).toBeVisible(); await expect(reference).toHaveValue(HASH); await expect(reference).toBeFocused();
+  const missing = page.getByText(COPY['move.referenceNotFound'], { exact: true });
+  await expect(missing).toBeVisible(); await expect(missing).not.toHaveAttribute('role', 'alert'); await expect(reference).toHaveValue(HASH); await expect(reference).toBeFocused();
   await expect(reference).toHaveAttribute('aria-describedby', (await missing.getAttribute('id'))!);
   await expect(check(page)).toBeDisabled();
   await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);

@@ -34,7 +34,7 @@ function chainWith(events: unknown[]) {
     query: { system: { events: async () => events } } };
   api.at = async () => api;
   const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
-  return { chain, setFinal: (n: number) => { final = n; } };
+  return { chain, api, setFinal: (n: number) => { final = n; } };
 }
 function chainWithThrowingEvents() {
   let final = 10;
@@ -44,7 +44,7 @@ function chainWithThrowingEvents() {
     getBlock: async () => ({ block: { extrinsics: [{ hash: codec(TX), signer: 'sender', method: { toHex: () => '0x4800' } }] } }) } } };
   api.at = async () => { throw new Error('State already discarded for 0xblock'); };
   const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);
-  return { chain, setFinal: (n: number) => { final = n; } };
+  return { chain, api, setFinal: (n: number) => { final = n; } };
 }
 const ev = (section: string, method: string, data: unknown[] = []) => ({ phase: { isApplyExtrinsic: true, asApplyExtrinsic: codec(0) }, event: { section, method, data } });
 
@@ -73,6 +73,31 @@ describe('source(): an events read that throws', () => {
     await expect(failing.chain.source(TX, 10, '0x4800', 'sender')).rejects.toThrow('State already discarded');
     failing.setFinal(11 + W);
     expect(await failing.chain.source(TX, 10, '0x4800', 'sender')).toEqual({ state: 'unreadable', block: 10 });
+  });
+});
+
+// Review S3 L4: unreadable is final, so one transient error must not make it. After the
+// window the events are read a second time; only two failed reads in a row are unreadable.
+describe('source(): one transient events error after the window', () => {
+  test('a second read that answers settles it (here: failed on proof), and reads twice at most', async () => {
+    const f = chainWith([ev('system', 'ExtrinsicFailed', ['failed'])]);
+    f.setFinal(11 + W);
+    const api = f.api;
+    let reads = 0;
+    const at = api.at;
+    api.at = async () => { reads += 1; if (reads === 1) throw new Error('socket hiccup'); return at(); };
+    expect(await f.chain.source(TX, 10, '0x4800', 'sender')).toEqual({ state: 'failed' });
+    expect(reads).toBe(2);
+  });
+  test('two failed reads in a row: unreadable at its position', async () => {
+    const failing = chainWithThrowingEvents();
+    failing.setFinal(11 + W);
+    const api = failing.api;
+    let reads = 0;
+    const at = api.at;
+    api.at = async () => { reads += 1; return at(); };
+    expect(await failing.chain.source(TX, 10, '0x4800', 'sender')).toEqual({ state: 'unreadable', block: 10 });
+    expect(reads).toBe(2);
   });
 });
 

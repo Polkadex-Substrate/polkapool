@@ -302,9 +302,9 @@ cd ~/Projects/Polkadex/polkapool
 node --experimental-strip-types scripts/release/status-sign.mjs --intent ~/polkapool-intent.json --key ~/polkapool-status-testnet.pem --out ~/polkapool-sig-$(whoami).json
 ```
 
-It shows the status in words and a `body sha256` line. Read that line to each
-other by phone: both must be identical. Type `SIGN`, enter the passphrase,
-and send the `polkapool-sig-*.json` file (it holds no secret) to the release
+The script asks for the key passphrase first, then shows the status in words
+and a `body sha256` line. Read that line to each other by phone: both must be
+identical. Then type `SIGN`, and send the `polkapool-sig-*.json` file (it holds no secret) to the release
 person.
 
 On the release person's Mac (needs `npm ci` done once):
@@ -556,7 +556,8 @@ a summary and waits for `PUBLISH`. Then it reads KV again (if the value
 changed since the first read, it stops and writes nothing), writes only that
 KV value with `wrangler kv key put`, reads it back, checks the site for about
 a minute (KV is cached at the edge for up to about 60 s), and reads KV once
-more. If the site still does not serve the file, the run ends with a `FAIL`
+more, no sooner than a minute after the write (it waits if the site answered
+sooner). If the site still does not serve the file, the run ends with a `FAIL`
 (only the first publish to an empty namespace, section 1b, ends with a
 `WARN`): run `bash scripts/release/verify-live.sh testnet` a minute later and
 do not treat the switch as changed until it passes. The same file twice is
@@ -590,14 +591,14 @@ the switch, publish (section 7).
 
 Preferred: check out the previous release and deploy it (in a window as in
 section 5; this works for any release made with this pipeline that already
-has the KV Worker). Use the real previous tag or commit in place of `v0.1.0`.
+has the KV Worker). Use the real previous tag or commit in place of `v0.1.0-testnet` (release tags end in `-testnet` or `-mainnet`).
 Run `npm ci` after the checkout: an old tag can pin different dependencies,
 and the build and tests must use those, not the ones left from the newer
 release:
 
 ```
 cd ~/Projects/Polkadex/polkapool
-git checkout v0.1.0
+git checkout v0.1.0-testnet
 npm ci --ignore-scripts
 CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/deploy-cloudflare.sh testnet
 git checkout -
@@ -675,6 +676,12 @@ npm ci --ignore-scripts
 NETWORK=polkadex-testnet bash scripts/release/build.sh
 bash scripts/release/ipfs-pack.sh
 ```
+
+Both scripts refuse a working tree with uncommitted changes, and ipfs-pack
+refuses a `dist/` that was built from another commit than HEAD, so the commit
+in `version.json` and in the pack record is the commit the bytes came from.
+`ALLOW_DIRTY=1` makes a throwaway build stamped `<sha>-dirty`; never deploy or
+publish one.
 
 It packs twice and refuses if the two CARs differ, if the CAR's root is not
 the CID the tool printed, or if the CAR does not hold exactly the files in

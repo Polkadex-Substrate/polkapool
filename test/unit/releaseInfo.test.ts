@@ -9,6 +9,9 @@ describe('parseReleaseManifest', () => {
   test('reads commit, network and filesDigest', () => {
     expect(parseReleaseManifest(JSON.stringify(good))).toEqual({ commit: 'abcdef012345', network: 'polkadex-testnet', filesDigest: D });
     expect(parseReleaseManifest(JSON.stringify({ ...good, commit: 'unknown' }))!.commit).toBe('unknown');
+    // An ALLOW_DIRTY build is stamped <sha>-dirty (audit REL-17); it still reads, and shows as what it is.
+    expect(parseReleaseManifest(JSON.stringify({ ...good, commit: 'abcdef012345-dirty' }))!.commit).toBe('abcdef012345-dirty');
+    expect(parseReleaseManifest(JSON.stringify({ ...good, commit: 'unknown-dirty' }))!.commit).toBe('unknown-dirty');
   });
   test.each([
     '{', 'null', '[]', JSON.stringify({ ...good, v: 2 }), JSON.stringify({ ...good, commit: 5 }), JSON.stringify({ ...good, commit: 'xyz' }),

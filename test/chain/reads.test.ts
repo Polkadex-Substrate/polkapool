@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  readAssetBalance, readAssetInfo, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves,
+  readAssetBalance, readAssetInfo, readBlockTimeMs, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves,
 } from '../../src/chain/queries.ts';
 import { fetchQuote } from '../../src/chain/quotes.ts';
 import { planSwap, PlanError } from '../../src/chain/swapTx.ts';
@@ -114,6 +114,25 @@ describe('queries (LLD 5.1)', () => {
     expect(readConsumerLimit({ consts: {} }, 16)).toBe(16);
     expect(readConsumerLimit({}, 16)).toBe(16);
     expect(readConsumerLimit({ consts: { system: { maxConsumers: c('x') } } }, 16)).toBe(16);
+  });
+  test('the block time is the chain constant (BABE expected block time, else twice the timestamp minimum period), else the configured one (audit MON-20)', () => {
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(12_000) } } }, 6_000)).toBe(12_000);
+    expect(readBlockTimeMs({ consts: { timestamp: { minimumPeriod: c(3_000) } } }, 12_000)).toBe(6_000);
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(0) }, timestamp: { minimumPeriod: c(6_000) } } }, 12_000)).toBe(12_000);
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c('x') } } }, 12_000)).toBe(12_000);
+    expect(readBlockTimeMs({ consts: {} }, 12_000)).toBe(12_000);
+    expect(readBlockTimeMs({}, 12_000)).toBe(12_000);
+  });
+  // Review S5 L6: a node cannot switch the stall check off (or make it fire at once) with an extreme
+  // block time: the chain's value is held within a quarter to four times the configured one.
+  test('the block time from the chain stays within a quarter to four times the configured one', () => {
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(10 ** 12) } } }, 12_000)).toBe(48_000);
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(48_001) } } }, 12_000)).toBe(48_000);
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(48_000) } } }, 12_000)).toBe(48_000);
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(1) } } }, 12_000)).toBe(3_000);
+    expect(readBlockTimeMs({ consts: { babe: { expectedBlockTime: c(3_000) } } }, 12_000)).toBe(3_000);
+    expect(readBlockTimeMs({ consts: { timestamp: { minimumPeriod: c(10 ** 9) } } }, 12_000)).toBe(48_000);
+    expect(readBlockTimeMs({ consts: { timestamp: { minimumPeriod: c(1) } } }, 12_000)).toBe(3_000);
   });
   test('asset info, pool, share token, reserves', async () => {
     expect(await readAssetInfo(api, '777001')).toEqual({ supply: 10n, minBalance: 1n, isSufficient: true, status: 'Live', decimals: 6 });

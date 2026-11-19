@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
+import { plain } from '../helpers/nb.ts';
 
 beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -21,7 +22,7 @@ test('Swap with the settings and the keep-minimum toggle on, Pool with settings 
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('swap.settings') }));
   await user.click(screen.getByRole('checkbox', { name: /Allow my wallet to go below/ }));
-  expect(body()).toContain('Allow my wallet to go below 1 PDEX'); expect(body()).toContain('below 1 PDEX, and the PDEX left');
+  expect(plain(body())).toContain('Allow my wallet to go below 1 PDEX'); expect(plain(body())).toContain('below 1 PDEX, and the PDEX left');
   expect(body()).not.toContain('{');
   await act(async () => { await m.router.navigate('/pool'); }); await settle(m);
   await user.click(await screen.findByRole('button', { name: t('swap.settings') }));

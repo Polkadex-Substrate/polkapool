@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t, tKey, type CopyKey } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
-import type { TxState } from '../core/lifecycle/txMachine.ts';
+import type { TxNote, TxState } from '../core/lifecycle/txMachine.ts';
 import { txLine, txSucceeded } from '../core/swap/txView.ts';
 import { trackerSteps } from '../features/swap/view.ts';
 import { limitVars } from '../features/swap/format.ts';
@@ -9,6 +9,12 @@ import { CheckIcon, CloseIcon } from './icons.tsx';
 import { ReferenceCopy } from './ReferenceCopy.tsx';
 
 const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.step.included', 'tx.step.final'];
+
+/**
+ * Unconfirmed notes whose message says the outcome is still being settled
+ * (some say "Do not try again yet"): no again action until the check answers.
+ */
+const HOLD_AGAIN: readonly (TxNote | undefined)[] = ['expiryCheck', 'failedInBlock', 'sendUnknown', 'outcomeUnknown'];
 
 /**
  * The tracker that replaces a form once the wallet opens, shared by Swap and
@@ -23,6 +29,8 @@ const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.ste
 export function TxProgress(p: {
   net: Readonly<PolkadexNetworkConfig>;
   title: string;
+  /** The title's heading level: 2 on a page, 3 when the card sits under another card (UI-24). */
+  titleLevel?: 2 | 3;
   state: TxState;
   retracted: boolean;
   supportCode: string;
@@ -47,7 +55,9 @@ export function TxProgress(p: {
   const vars = { ...limitVars(p.net), ...p.vars };
   return (
     <div className={`tracker tone-${line.tone}`}>
-      <h2 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h2>
+      {p.titleLevel === 3
+        ? <h3 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h3>
+        : <h2 tabIndex={-1} ref={heading} className="tracker-title" aria-describedby={statusId}>{p.title}</h2>}
       <ol className="steps" aria-label={t('tx.steps')}>
         {steps.map((st, i) => (
           <li key={STEP_KEYS[i]} className={`step step-${st}`} aria-current={st === 'active' ? 'step' : undefined}>
@@ -72,7 +82,7 @@ export function TxProgress(p: {
           <ReferenceCopy identity={`${p.net.id}:${p.supportCode}`} value={p.txHash} label={t('details.txHash')} />
         </div>
       )}
-      {(line.terminal || succeeded || p.state.name === 'unconfirmed') && (
+      {(line.terminal || succeeded || (p.state.name === 'unconfirmed' && !HOLD_AGAIN.includes(p.state.note))) && (
         <button type="button" className="btn btn-cta" onClick={p.onAgain}>{p.againLabel}</button>
       )}
     </div>

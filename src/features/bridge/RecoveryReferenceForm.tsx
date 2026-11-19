@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { t, tKey } from '../../copy/en.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 /**
  * The caller keys this form by the saved transfer or swap identity.
@@ -10,11 +11,12 @@ export function RecoveryReferenceForm({ onRecover, disabled = false, focus = fal
   const [hash, setHash] = useState(''), [problem, setProblem] = useState<string | null>(null), [checking, setChecking] = useState(false);
   const errorId = useId(), input = useRef<HTMLInputElement>(null), live = useRef(true);
   useEffect(() => { live.current = true; if (focus) input.current!.focus(); return () => { live.current = false; }; }, [focus]);
-  return <form onSubmit={(e) => {
+  return <form aria-busy={checking} noValidate onSubmit={(e) => {
     e.preventDefault();
     if (disabled || checking) return;
-    const reference = hash.trim();
-    if (!/^0x[0-9a-fA-F]{64}$/.test(reference)) { setProblem('move.invalidReference'); input.current!.focus(); return; }
+    // White space at both ends is dropped and a leading 0X is read as 0x; the 64 characters are kept as typed.
+    const reference = hash.trim().replace(/^0X/, '0x');
+    if (!isTxReference(reference)) { setProblem('move.invalidReference'); input.current!.focus(); return; }
     setProblem(null); setChecking(true);
     void Promise.resolve(onRecover(reference)).then((answer) => {
       if (!live.current) return;
@@ -22,11 +24,12 @@ export function RecoveryReferenceForm({ onRecover, disabled = false, focus = fal
       if (answer) { setProblem(answer); input.current!.focus(); }
     });
   }}>
-    <label>{t('move.recoverHash')}<input ref={input} className="input" value={hash}
+    <label>{t('move.recoverHash')}<input ref={input} className="input mono" value={hash} disabled={disabled} readOnly={checking}
+      autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} inputMode="text" enterKeyHint="go" placeholder="0x"
       aria-invalid={problem !== null} aria-describedby={problem ? errorId : undefined}
       onChange={(e) => { setHash(e.target.value); setProblem(null); }} /></label>
-    {problem && <p id={errorId} className="issue issue-block" role="alert">{tKey(problem, {}, 'move.referenceUnchecked')}</p>}
-    <button type="submit" className="btn btn-secondary" disabled={disabled || checking}>{t('move.recover')}</button>
+    {problem && <p id={errorId} className="issue issue-block">{tKey(problem, {}, 'move.referenceUnchecked')}</p>}
+    <button type="submit" className="btn btn-secondary" disabled={disabled || checking}>{t(checking ? 'move.check.action' : 'move.recover')}</button>
   </form>;
 }
 

@@ -12,6 +12,7 @@ import { amountText } from '../../src/features/swap/format.ts';
 import { t } from '../../src/copy/en.ts';
 import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
 import { definitionListBreaches } from '../helpers/definitionLists.ts';
+import { plain } from '../helpers/nb.ts';
 
 afterEach(() => { cleanup(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
@@ -33,7 +34,7 @@ const dir = (d: 'in' | 'out') => document.querySelector(`[data-direction="${d}"]
 
 test('pool state: exists with reserves and the fee', async () => {
   const m = await page(); const st = m.pool.getSnapshot().state!;
-  expect(within(row('pool')).getByText(t('status.pool.exists', { pdex: amountText(TESTNET, st.reservePdex, 'PDEX', 'down'), usdt: amountText(TESTNET, st.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', { poolFee: '0.3%' }) }))).toBeTruthy();
+  expect(within(row('pool')).getByText(plain(t('status.pool.exists', { pdex: amountText(TESTNET, st.reservePdex, 'PDEX', 'down'), usdt: amountText(TESTNET, st.reserveUsdt, 'USDT', 'down'), fee: t('pool.feeValue', { poolFee: '0.3%' }) })))).toBeTruthy();
 });
 test.each([
   ['loading', { pool: 'unknown', state: null, head: null }, 'pool.depth.loading'],
@@ -107,12 +108,11 @@ test('every definition list on the page is valid markup: only dt, dd or div wrap
   expect(document.querySelectorAll('dl').length).toBeGreaterThan(0);
   expect(definitionListBreaches(document)).toEqual([]);
 });
-test('the connection state is still announced politely, by a status region inside its value', async () => {
+test('the connection row says the state in words and is not a live region (the top bar badge announces it, UI-21)', async () => {
   await page();
-  const region = within(document.querySelector('.status-row') as HTMLElement).getByRole('status');
-  expect(region.tagName).toBe('SPAN');
-  expect(region.closest('dd')).not.toBeNull();
-  expect(region.textContent).toContain(t('status.conn.connected', { endpoint: 'wss://x' }));
+  const first = document.querySelector('.status-row') as HTMLElement;
+  expect(within(first).queryByRole('status')).toBeNull();
+  expect(first.querySelector('dd')!.textContent).toContain(t('status.conn.connected', { endpoint: 'wss://x' }));
 });
 test('the definition-list checker names each kind of breach', () => {
   document.body.innerHTML = '<dl><p>x</p><dd role="status">a</dd><div><span>y</span><dt role="x">b</dt></div><script></script></dl>';

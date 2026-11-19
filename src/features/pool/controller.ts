@@ -44,6 +44,7 @@ import type { CallDescription, ChainSession, Head } from '../../chain/swapSessio
 import type { ActivityStore } from '../activity/store.ts';
 import { CROSS_CHECK_EVERY_MS, type SwapAccount } from '../swap/controller.ts';
 import type { PoolTab } from './view.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 export interface PoolControllerDeps {
   session: ChainSession;
@@ -316,7 +317,7 @@ export class PoolController {
       // is as good.
       const pinned = must(this.head, 'head'); // An enabled review requires a head; heads are never cleared.
       // A head stream that has gone quiet would pin the same old block for every press: say so, read nothing.
-      if (headStalled(this.headAtMs, this.monoNow())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
+      if (headStalled(this.headAtMs, this.monoNow(), this.d.session.blockTimeMs())) { this.review = { ...r, checking: false, notice: 'notConfirmedStalled' }; this.emit(); return; }
       this.confirmAt = pinned;
       const own = await this.readPool(pinned).catch(() => false);
       const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);
@@ -585,13 +586,13 @@ export class PoolController {
           void this.refreshAtHead(head);
         }
       }
-      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown')) void this.settleByHash(id, update, requested, withResult);
+      if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown' || this.tx.state.note === 'expiryCheck')) void this.settleByHash(id, update, requested, withResult);
     };
     const event = (e: TxEvent): void => update((t) => {
       const state = txStep(t.state, e);
       const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
-      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && /^0x[0-9a-fA-F]{64}$/.test(state.blockHash) ? { blockHash: state.blockHash } : {}) };
+      const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && isTxReference(state.blockHash) ? { blockHash: state.blockHash } : {}) };
       return { ...t, state, retracted, record: { ...t.record, legs: [leg] } };
     });
     this.live = { id, event, settle: () => { void this.settleByHash(id, update, requested, withResult); } };
@@ -602,7 +603,7 @@ export class PoolController {
         },
         emit: event,
         onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
-        onTxHash: (hash) => update((t) => /^0x[0-9a-fA-F]{64}$/.test(hash)
+        onTxHash: (hash) => update((t) => isTxReference(hash)
           ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
           : t),
         onIncluded: (info) => update((t) => {

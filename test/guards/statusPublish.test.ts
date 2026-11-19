@@ -18,6 +18,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { minCommitMet } from '../../src/core/status/statusFile.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
@@ -33,18 +34,22 @@ function node(script: string, args: string[]) {
   return r.stdout;
 }
 
+// Review S5 M2: the minCommit shapes a publisher may paste, against a live build abcdef012345.
+const LIVE_12 = 'abcdef012345';
+const MIN_CASES: [string, string][] = [['minExact', LIVE_12], ['minShort', 'abcdef0'], ['minFull', `${LIVE_12}6789abcdef0123456789abcdef01`], ['minSuffix', 'ef012345'], ['minOther', '1234567']];
 const pubs: string[] = [];
 const files: Record<string, string> = {};
 beforeAll(() => {
   for (const k of ['a', 'b', 'c']) pubs.push(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${k}.pem`), '--test-key']).trim());
   const now = Math.floor(Date.now() / 1000);
-  const make = (name: string, seq: number, hours: number) => {
-    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null }));
+  const make = (name: string, seq: number, hours: number, minCommit?: string) => {
+    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null, ...(minCommit ? { minCommit } : {}) }));
     for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
     node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
     files[name] = join(TMP, `${name}.json`);
   };
-  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2);
+  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2); make('min7', 7, 100, 'abcdef012345');
+  for (const [name, min] of MIN_CASES) make(name, 7, 100, min);
 }, 120_000);
 
 // The error lines are what wrangler 4.153 prints for a failed KV read
@@ -102,6 +107,8 @@ function publish(file: string, o: Run = {}) {
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   // wrangler starts with an environment built from nothing (review S3 H1), so the fake carries its folder in its text.
   put('npx', FAKE_NPX.replaceAll('$FAKE', fake)); put('curl', FAKE_CURL);
+  // sleep records how long the script waits and returns at once (review S3 M4 residual).
+  put('sleep', `#!/usr/bin/env bash\necho "sleep|$*|" >> "${fake}/calls"\n`);
   // The macOS Keychain (TOKEN_FROM_KEYCHAIN=1): prints the stored token for the one entry o.keychain names.
   put('security', `#!/usr/bin/env bash\necho "security|$*|" >> "$FAKE/calls"\n[ "$1 $2 $3 $4" = "find-generic-password -s ${o.keychain ?? 'none'} -w" ] && { echo '${T_STATUS}'; exit 0; }\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`);
   put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
@@ -363,6 +370,19 @@ describe('status-publish.sh: two publishers at once (review S3 M4)', () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written.*another publisher/);
   });
+  test('the last KV read is never sooner than a minute after the write, even when the site serves the file at once (review S3 M4 residual)', () => {
+    const r = publish(files.s7!, { kv: files.s6! });
+    expect(r.code, r.out).toBe(0);
+    const put = r.calls.findIndex((l) => l.startsWith('npx|') && l.includes('kv key put'));
+    const last = r.calls.map((l, i) => (l.startsWith('npx|') && l.includes('kv key get') ? i : -1)).filter((i) => i >= 0).at(-1)!;
+    const waits = r.calls.slice(put, last).filter((l) => l.startsWith('sleep|')).map((l) => Number(l.split('|')[1]));
+    expect(waits.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(55);
+    expect(r.calls.at(-1)).not.toMatch(/^sleep\|/);
+    // STATUS_PUBLISH_FINAL_AFTER sets that minimum; already past it, nothing more is waited.
+    const now = publish(files.s7!, { kv: files.s6!, env: { STATUS_PUBLISH_FINAL_AFTER: '0' } });
+    expect(now.code, now.out).toBe(0);
+    expect(now.calls.filter((l) => l.startsWith('sleep|'))).toEqual([]);
+  });
   test('a normal run reads KV again after PUBLISH and once more at the end', () => {
     const r = publish(files.s7!, { kv: files.s6! });
     expect(r.code, r.out).toBe(0);
@@ -396,6 +416,34 @@ describe('status-publish.sh: review S3 lows', () => {
     expect(same.out).toMatch(/the site runs this checkout's commit [0-9a-f]{12}/);
     const none = publish(files.s7!, { kv: files.s6! });
     expect(none.out).toMatch(/WARN status-publish: could not read https:\/\/swap-testnet\.polkadex\.ee\/version\.json/);
+  });
+  test('REL-18: a minCommit the live build does not match is refused (it would turn the app off for everyone) unless MIN_COMMIT_MISMATCH_OK=1; a matching or absent minCommit passes', () => {
+    const bad = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999' });
+    expect(bad.code, bad.out).toBe(1);
+    expect(bad.out).toContain('FAIL status-publish: the file sets minCommit abcdef012345 but the site runs commit 999999999999; the app would show "update required" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point');
+    const ok = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999', env: { MIN_COMMIT_MISMATCH_OK: '1' } });
+    expect(ok.code, ok.out).toBe(0);
+    const match = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
+    expect(match.code, match.out).toBe(0);
+    const unread = publish(files.min7!, { kv: files.s6! });
+    expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the live commit could not be read');
+  });
+  test('review S5 M2: publish passes a minCommit exactly when the app would run under it (the app\'s own rule), a full SHA and a suffix included', () => {
+    expect(MIN_CASES.find(([n]) => n === 'minFull')![1]).toHaveLength(40);
+    for (const [name, min] of MIN_CASES) {
+      const r = publish(files[name]!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
+      expect(r.out).toContain(`minCommit: ${min}`);
+      if (minCommitMet(LIVE_12, min)) expect(r.code, `${name}\n${r.out}`).toBe(0);
+      else {
+        expect(r.code, `${name}\n${r.out}`).toBe(1);
+        expect(r.out).toContain(`FAIL status-publish: the file sets minCommit ${min} but the site runs commit ${LIVE_12}; the app would show "update required" to everyone.`);
+      }
+    }
+    expect(MIN_CASES.filter(([, min]) => minCommitMet(LIVE_12, min)).map(([n]) => n)).toEqual(['minExact', 'minShort']);
+  });
+  test('review S5 M2: a file with no minCommit says so, so a skipped check is never silent', () => {
+    const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
+    expect(r.code, r.out).toBe(0); expect(r.out).toContain('minCommit: none');
   });
   test('L8: a commented-out STATUS binding above the real one is skipped, as wrangler (JSONC) skips it', () => {
     const other = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

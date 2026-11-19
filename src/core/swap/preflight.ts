@@ -82,6 +82,13 @@ export interface PreflightContext {
   feeInUsdt: { allowed: boolean; usdtForFee: bigint | null };
   integrity: IntegrityVerdict | null;
   singleSourceCapUsdt: bigint | null;
+  /**
+   * Right before the wallet: the limits the reviewed call carries (audit MON-16).
+   * The balance must cover the most it can take (amountIn, or amountInMax for
+   * exact-out) and the receiving minimum must hold for the least it accepts,
+   * whatever the fresh quote says. Absent while the form is being filled.
+   */
+  signed?: { spend: bigint; leastOut: bigint } | null;
 }
 
 const idle = (code: PreflightCode, copyKey: string, vars: Record<string, IssueVar> = {}): PreflightIssue => ({ code, severity: 'idle', copyKey, vars });
@@ -101,13 +108,23 @@ export interface MaxInputContext {
   reserves: PreflightContext['reserves'];
 }
 
+/**
+ * Whether the PDEX minimum must stay: keep-alive on, or a wallet with consumers
+ * (pool shares, reserves), which the network cannot remove, so a sale below the
+ * minimum fails on chain and costs the fee (audit MON-15). Consumers not read: the
+ * user's choice stands.
+ */
+export function keepsMinimum(keepAlive: boolean, native: NativeBalance): boolean {
+  return keepAlive || (native.consumers ?? 0) > 0;
+}
+
 /** The most the user can put in for an exact-in swap; null while a needed figure is unknown. */
 export function maxInput(c: MaxInputContext, feePayer: FeePayer | null): bigint | null {
   if (!c.balances || c.fee === null || c.fee === 'failed') return null;
   const feeBuf = feeWithBuffer(c.fee, c.feeBufferBps);
   let max: bigint;
   if (c.from === 'PDEX') {
-    max = maxSpend(spendableNative(c.balances.native, c.minBalances.PDEX, c.keepAlive), feeBuf, 0n);
+    max = maxSpend(spendableNative(c.balances.native, c.minBalances.PDEX, keepsMinimum(c.keepAlive, c.balances.native)), feeBuf, 0n);
   } else {
     const feeInUsdt = feePayer && feePayer.asset === 'USDT' ? feePayer.estUsdt : 0n;
     max = maxSpend(spendableAsset(c.balances.usdt, c.minBalances.USDT, c.keepAlive), feeInUsdt, 0n);
@@ -134,7 +151,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   });
 
   // 1. Settings, runtime, connection, status: nothing the amount can fix.
-  if (!c.configOk) return result(block('config', 'shell.configProblem', null));
+  if (!c.configOk) return result(block('config', 'shell.configBlocked', null));
   if (!c.approvalsAllowed) return result(block('approvalsOff', 'shell.pathGateway', null));
   if (c.connection === 'connecting') return result(idle('connecting', 'conn.connecting'));
   if (c.connection === 'offline' || c.connection === 'reconnecting') return result(idle('offline', 'conn.offline'));
@@ -187,18 +204,21 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const { native, usdt } = c.balances;
   const ed = c.minBalances.PDEX;
   const feeBuf = feeWithBuffer(c.fee, c.feeBufferBps);
-  const spend = spendOf(c.kind, c.quote, c.protection.bps);
+  const spend = maxBig(spendOf(c.kind, c.quote, c.protection.bps), c.signed?.spend ?? 0n);
   const feeSpendable = spendableNative(native, ed, true); // fees always leave the 1 PDEX minimum
   // Unclamped: negative when the wallet is below its minimum, so "add at least"
   // names everything missing (UX rule 5.11), not just the fee.
   const feeRoom = native.free - maxBig(native.frozen - native.reserved, ed);
   let feePayer: FeePayer;
   if (c.from === 'PDEX') {
-    const spendable = spendableNative(native, ed, c.keepAlive);
+    const keep = keepsMinimum(c.keepAlive, native);
+    const spendable = spendableNative(native, ed, keep);
     if (spend + feeBuf > spendable) {
       const max = maxSpend(spendable, feeBuf, 0n);
       const fitsWithoutMinimum = spend + feeBuf <= spendableNative(native, ed, false);
-      if (c.keepAlive && fitsWithoutMinimum) {
+      if (keep && fitsWithoutMinimum) {
+        // Keep-minimum was turned off but the wallet holds consumers (pool shares, tokens, staking): it cannot be emptied.
+        if (!c.keepAlive) return result(block('keepMin', 'err.cannotEmpty.main', 'err.cannotEmpty.second', { max: amt(max, 'PDEX', 'down') }));
         return result(block('keepMin', 'err.keepMin.main', 'err.keepMin.second', { max: amt(max, 'PDEX', 'down'), asset: { text: 'PDEX' }, min: amt(ed, 'PDEX', 'up') }));
       }
       return result(block('notEnough', 'err.notEnough.main', 'err.notEnough.second', { asset: { text: 'PDEX' }, max: amt(max, 'PDEX', 'down') }));
@@ -225,7 +245,8 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   }
 
   // 5. The receiving wallet's minimum (BelowMinimum before the wallet opens).
-  const leastOut = leastOutOf(c.kind, c.quote, c.protection.bps);
+  const fresh = leastOutOf(c.kind, c.quote, c.protection.bps);
+  const leastOut = c.signed ? minBig(fresh, c.signed.leastOut) : fresh;
   if (c.to === 'PDEX' && native.free === 0n && leastOut < ed) {
     if (c.kind === 'exactIn') {
       const x = smallestInputForMinReceived(ed, c.protection.bps, c.reserves.in, c.reserves.out);

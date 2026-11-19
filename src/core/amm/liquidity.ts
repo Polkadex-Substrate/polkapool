@@ -2,7 +2,7 @@
 // do_add_liquidity / do_remove_liquidity arithmetic (the version the Polkadex
 // runtime pins). Import-free. Used by Pool (M3).
 
-import { isqrt, minBig } from '../amounts/rounding.ts';
+import { isqrt, minBig, U128_MAX } from '../amounts/rounding.ts';
 
 /** MintMinLiquidity = 100 base units of pool share locked on the first deposit. */
 export const MINT_MIN_LIQUIDITY = 100n;
@@ -13,9 +13,19 @@ export function quoteOtherSide(amount: bigint, reserveThis: bigint, reserveOther
   return (amount * reserveOther) / reserveThis;
 }
 
+/**
+ * The pallet's mul_div: floor(a * b / c) in HigherPrecisionBalance, which is
+ * u128 on Polkadex, so a product above 2^128 - 1 is the pallet's Overflow
+ * (audit MON-21; formula.ts does the same for swaps). null on overflow.
+ */
+export function mulDivChecked(a: bigint, b: bigint, c: bigint): bigint | null {
+  const product = a * b;
+  return product > U128_MAX ? null : product / c;
+}
+
 export type AddAmounts =
   | { ok: true; amount1: bigint; amount2: bigint; lpMinted: bigint }
-  | { ok: false; error: 'OptimalAmountLessThanDesired' | 'InsufficientLiquidityMinted' | 'ZeroAmount' };
+  | { ok: false; error: 'OptimalAmountLessThanDesired' | 'InsufficientLiquidityMinted' | 'ZeroAmount' | 'Overflow' };
 
 /**
  * What the pallet actually takes and mints for a deposit into an existing pool
@@ -30,17 +40,20 @@ export function addLiquidityAmounts(
 ): AddAmounts {
   if (a1Desired <= 0n || a2Desired <= 0n) return { ok: false, error: 'ZeroAmount' };
   if (reserve1 === 0n && reserve2 === 0n) {
+    if (a1Desired * a2Desired > U128_MAX) return { ok: false, error: 'Overflow' };
     const root = isqrt(a1Desired * a2Desired);
     if (root <= MINT_MIN_LIQUIDITY || root - MINT_MIN_LIQUIDITY <= MINT_MIN_LIQUIDITY) return { ok: false, error: 'InsufficientLiquidityMinted' };
     return { ok: true, amount1: a1Desired, amount2: a2Desired, lpMinted: root - MINT_MIN_LIQUIDITY };
   }
   let amount1: bigint;
   let amount2: bigint;
-  const amount2Optimal = quoteOtherSide(a1Desired, reserve1, reserve2);
+  const amount2Optimal = mulDivChecked(a1Desired, reserve2, reserve1);
+  if (amount2Optimal === null) return { ok: false, error: 'Overflow' };
   if (amount2Optimal <= a2Desired) {
     amount1 = a1Desired;
     amount2 = amount2Optimal;
   } else {
+    // Fits u128: a2Desired * r1 < a1Desired * r2, which fitted above.
     const amount1Optimal = quoteOtherSide(a2Desired, reserve2, reserve1);
     // Mirrors the pallet's ensure!(amount1_optimal <= amount1_desired). It
     // cannot fail when reached: amount2Optimal > a2Desired implies
@@ -50,7 +63,10 @@ export function addLiquidityAmounts(
     amount1 = amount1Optimal;
     amount2 = a2Desired;
   }
-  const lpMinted = minBig((amount1 * lpSupply) / reserve1, (amount2 * lpSupply) / reserve2);
+  const shares1 = mulDivChecked(amount1, lpSupply, reserve1);
+  const shares2 = mulDivChecked(amount2, lpSupply, reserve2);
+  if (shares1 === null || shares2 === null) return { ok: false, error: 'Overflow' };
+  const lpMinted = minBig(shares1, shares2);
   if (lpMinted <= MINT_MIN_LIQUIDITY) return { ok: false, error: 'InsufficientLiquidityMinted' };
   return { ok: true, amount1, amount2, lpMinted };
 }

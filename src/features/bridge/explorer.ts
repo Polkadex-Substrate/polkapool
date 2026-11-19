@@ -1,3 +1,4 @@
+import { isTxReference } from '../../core/tx/reference.ts';
 // Block explorer links for the Ethereum side of a move, built from the
 // network's own bridge config (Sepolia Etherscan on the test network,
 // Etherscan once a mainnet config exists), never from a constant in a screen.
@@ -12,5 +13,5 @@ export function explorerAddressUrl(c: ExplorerBase, address: string): string | n
 }
 
 export function explorerTxUrl(c: ExplorerBase, hash: string): string | null {
-  return /^0x[0-9a-fA-F]{64}$/.test(hash) ? `${base(c)}/tx/${hash}` : null;
+  return isTxReference(hash) ? `${base(c)}/tx/${hash}` : null;
 }

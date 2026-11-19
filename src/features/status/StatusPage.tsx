@@ -3,19 +3,20 @@ import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import type { BuildInfo } from '../../ui/environment.ts';
 import { STATUS_GATE_ID, currentStatusState, statusGate } from '../../chain/statusGate.ts';
 import { useAppServices } from '../../ui/AppServices.tsx';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReleaseLoader } from '../../core/release/manifest.ts';
 import { useReleaseView } from '../../ui/useRelease.ts';
 import { fileView, poolStatusView, type DirectionKind } from '../../core/status/view.ts';
 import { moveDirection } from './direction.ts';
 import type { PoolController, PoolSnapshot } from '../pool/controller.ts';
 import { amountText, limitVars } from '../swap/format.ts';
+import { noSub } from '../../ui/noSub.ts';
+import { connectionCopy } from '../../ui/connectionCopy.ts';
 
-const NO_SUBSCRIBE = (): (() => void) => () => {};
 const NO_SNAPSHOT = (): null => null;
 /** The pool snapshot, or null before the pool controller exists. */
 function usePoolSnapshot(c: PoolController | null | undefined): PoolSnapshot | null {
-  return useSyncExternalStore(c?.subscribe ?? NO_SUBSCRIBE, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
+  return useSyncExternalStore(c?.subscribe ?? noSub, c?.getSnapshot ?? NO_SNAPSHOT, c?.getSnapshot ?? NO_SNAPSHOT);
 }
 const DIRECTIONS = [['in', 'moveIn', 'status.row.moveIn'], ['out', 'moveOut', 'status.row.moveOut']] as const;
 const DOT: Record<DirectionKind, string> = { open: 'ok', paused: 'bad', unavailable: 'bad', unknown: 'wait' };
@@ -31,10 +32,31 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
     pool.setActive(true);
     return () => pool.setActive(false);
   }, [pool]);
+  // The rows that depend on time (New swaps, both Moves rows, Status file) are read again once a minute and
+  // when the tab is shown again. A row that flips is not announced and nothing takes focus (UI-21).
+  const [, setTick] = useState(0);
+  const factories = svc?.factories;
+  useEffect(() => {
+    const again = (): void => setTick((n) => n + 1);
+    let handle: unknown = null;
+    const schedule = (): void => {
+      handle = factories?.setTimeout ? factories.setTimeout(() => { again(); schedule(); }, 60_000) : globalThis.setTimeout(() => { again(); schedule(); }, 60_000);
+    };
+    schedule();
+    const onVisible = (): void => { if (document.visibilityState !== 'hidden') again(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      if (factories?.clearTimeout) factories.clearTimeout(handle); else globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [factories]);
+  // Only the injected clock (review S5 L4). Without services there is no clock and no verified file:
+  // a time past every expiry keeps the fallback gate closed.
+  const nowS = factories ? Math.floor(factories.now() / 1000) : Number.POSITIVE_INFINITY;
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
-  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, Math.floor(Date.now() / 1000), net);
+  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, nowS, net);
   const conn = svc?.conn ?? 'connecting';
-  const connKey = conn === 'connected' ? 'status.conn.connected' : conn === 'wrong-network' ? 'conn.wrongNetwork' : conn === 'connecting' ? 'conn.connecting' : 'conn.offline';
+  const connKey = connectionCopy(conn).status;
   // Words carry every state; the dot only repeats them (never colour alone).
   const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
   const file = fileView(st);
@@ -49,7 +71,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
       <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.connection')}</dt>
-          <dd><span role="status"><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
+          <dd><span><span className={`dot dot-${connTone}`} aria-hidden="true" />{t(connKey, { endpoint: svc?.session?.endpoint() ?? '' })}</span></dd>
         </div>
         <div className="status-row">
           <dt>{t('status.row.runtimeCheck')}</dt>

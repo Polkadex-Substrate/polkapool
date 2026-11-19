@@ -48,6 +48,8 @@ async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await settle(m);
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('heading', { name: t('nav.activity') });
+  // The page is a lazy chunk whose loading fallback has the same heading: wait for the page itself.
+  await screen.findByLabelText(t('activity.import'));
 }
 
 test('the saved record used here is one the Move controller accepts', () => {
@@ -224,4 +226,22 @@ test('N1 after the chunk failed: the failure line still says Export includes the
   const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
   expect(await screen.findByText(t('activity.movesLoadFailed'))).toBeTruthy();
   expect(screen.getByText(t('activity.unreadable', { n: '2' }))).toBeTruthy();
+});
+
+// Review S5 M1: a file with more moves than this browser has room for adds what fits, drops nothing
+// already here, and says how many moves were not imported and why.
+test('an import past the move cap says how many moves were not imported, and every saved move stays', async () => {
+  const storage = memoryStorage(), finished = { ...savedMove, state: 'delivered' };
+  storage.setItem(MOVES, JSON.stringify(Array.from({ length: 499 }, (_, i) => ({ ...finished, id: `own${i}`, created: 10_000 - i }))));
+  const m = mountApp({ storage }); await openActivity(m);
+  await act(async () => { await flush(); });
+  const user = userEvent.setup();
+  await user.upload(screen.getByLabelText(t('activity.import')), new File([bundle([1, 2, 3].map((i) => ({ ...finished, id: `file${i}`, created: i })))], 'a.json', { type: 'application/json' }));
+  await act(async () => { await flush(); });
+  const status = screen.getByRole('status', { name: t('activity.importStatus') });
+  expect(status.textContent).toContain(t('activity.imported', { added: '1', skipped: '2' }));
+  expect(status.textContent).toContain(t('activity.importMovesFull', { n: '2' }));
+  const kept = JSON.parse(storage.getItem(MOVES)!) as { id: string }[];
+  expect(kept).toHaveLength(500); expect(kept.filter((r) => r.id.startsWith('own'))).toHaveLength(499);
+  expect(kept.some((r) => r.id === 'file3')).toBe(true);
 });

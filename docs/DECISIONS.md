@@ -2600,3 +2600,247 @@ the same date. Each entry says what differs, why, and what follows from it.
 
     Why: spec 2026-11-17 section 12 named the behaviours but not these
     mechanisms. The 80px value needs a look at the fidelity screens.
+
+227. **The best head past the sending window settles nothing.**
+    Decision: when the best head passes sentBlock + mortality without
+    inclusion, a swap or pool change becomes unconfirmed with note
+    sendUnknown, not dropped. The existing settle-by-hash loop then decides
+    with verifyByHash, which says "never included" only when every block of
+    the window is readable and final.
+
+    Why: audit MON-14. A reorganisation at the end of the window to a fork
+    that includes the transaction was missed (watch stopped, terminal
+    state). The visible line for this state is the sendUnknown copy until
+    the designer gives it its own.
+
+228. **Sell everything keeps the minimum on a wallet the network cannot
+    remove.**
+    Decision: with keep-alive off, a wallet with consumers above zero is
+    treated as keep-alive on in the swap pre-flight and in Max
+    (keepsMinimum), so the sale is refused with the keepMin message before
+    the wallet. Consumers not read: the user's choice stands. The review's
+    "left after" for a PDEX remainder between 0 and the minimum is 0, with
+    the amount the network removes in a separate `removed` field.
+
+    Why: audit MON-15. A remainder below the minimum goes with the wallet,
+    so printing it as left after was wrong; a wallet holding pool shares or
+    reserves cannot be reaped, so the same swap failed on chain and cost the
+    fee. Approximation: the chain's rule is "cannot drop a provider", which
+    also depends on providers; consumers above zero is the common case and
+    fails closed.
+
+229. **Before the wallet, the balance is checked against the signed call's
+    limits.**
+    Decision: confirm() runs the pre-flight a second time with the reviewed
+    plan's limits (most it can take: amountIn or amountInMax; least it
+    accepts: amountOutMin or amountOut). If only that run fails, the review
+    re-opens on the fresh quote with the existing "price changed" notice, so
+    the next Confirm signs limits that fit.
+
+    Why: audit MON-16. A cheaper fresh quote hid that the balance did not
+    cover the most-you-pay in the call. Re-opening (rather than refusing)
+    keeps the user one click from a swap that fits.
+
+230. **The swap result is matched on the plan's exact side.**
+    Decision: readSwapExecuted takes the wanted amount (amount_in for
+    exact-in, amount_out for exact-out) and returns the SwapExecuted whose
+    amount equals it; none means "unreadable". The live path, the by-hash
+    check (verify gains an optional `want`) and the Activity check all use
+    it, and the Activity check applies the live pair rule (swapResult).
+
+    Why: audit MON-17. With fees in USDT the fee swap emits its own
+    SwapExecuted first. `who` and `send_to` cannot tell them apart (the fee
+    swap's who is the signer too), so the exact amount, which the pallet
+    reproduces exactly for the user's swap, is the key.
+
+231. **The head stall limit is five block times read from the chain.**
+    Decision: ChainSession.blockTimeMs() reads BABE expectedBlockTime, else
+    twice timestamp.minimumPeriod, else limits.blockTimeMs (12 000).
+    headStalled uses 5 x that (60 s on Polkadex). HEAD_STALL_MS is gone.
+
+    Why: audit MON-20. The 30 s limit assumed 6 s blocks; at 12 s two missed
+    heads refused Confirm. Not changed: ActivityPage's own 12 s BLOCK_MS for
+    the "stuck" hint (no money effect).
+
+232. **Pool deposit maths overflows where the pallet does.**
+    Decision: mulDivChecked mirrors the pallet's u128 mul_div; the first
+    quote, both share products and the empty-pool product answer Overflow
+    past 2^128 - 1. planAdd returns `overflow`, which the deposit pre-flight
+    shows with the existing `pool.tooLarge` message. The second quote is
+    left unchecked: it provably fits when the first did.
+
+    Why: audit MON-21. Not reachable with real balances, but an absurd
+    deposit passed pre-flight and would have failed on chain for the fee.
+
+233. **A move's source is unreadable only after two failed events reads.**
+    Decision: after the sending window, a failed events read is retried
+    once at once; only a second failure makes the move unreadable.
+
+    Why: review S3 L4. Unreadable is final and stops automatic tracking, so
+    one transient error must not make it. Polling unreadable rows slowly
+    was the alternative; two reads keeps the state rules unchanged.
+
+234. **status-publish's last KV read waits for a minute after the write.**
+    Decision: the script records the write time and, before its final KV
+    read, sleeps until STATUS_PUBLISH_FINAL_AFTER (default 60) seconds have
+    passed since it. The comment no longer says both publishers cannot end
+    with OK.
+
+    Why: review S3 M4 residual. The site loop ends at once when the site
+    already serves the file, so the "minute later" read could be a second
+    later. KV has no compare-and-set: this narrows the race, it does not
+    close it; one publisher at a time stays the rule (DECISIONS 225).
+
+235. **A build is stamped with the commit it came from, or it is stamped
+    dirty.** build.sh and ipfs-pack.sh refuse a working tree with uncommitted
+    changes, a tree that is not a git checkout, and (ipfs-pack) a dist whose
+    commit is not HEAD. ALLOW_DIRTY=1 is the escape hatch for a throwaway build
+    and stamps `<sha>-dirty` (or `unknown-dirty`); the app's manifest reader
+    accepts that stamp so the About row shows what it is. Why: audit REL-17, a
+    version.json or pack record that names a commit the bytes were not built
+    from. The Cloudflare path was already protected by deploy step 2; the IPFS
+    path relied on a human running git status.
+
+236. **A status file whose minCommit is not the live build is refused.**
+    status-publish.sh reads the live version.json (it already did, for the
+    rules warning) and refuses a body with a minCommit that neither is a prefix
+    of nor extends the live commit, unless MIN_COMMIT_MISMATCH_OK=1; an
+    unreadable live commit is a WARN. Why: audit REL-18, the app compares the
+    commit by prefix, so such a file turns the app off for everyone. Publishing
+    it after the new build is live (the normal order) needs no override.
+
+237. **REL-21 is not done: scripts/*.mjs stay outside typecheck and
+    coverage.** Checking them with `checkJs` under the repository's strict
+    settings gives 347 errors (almost all missing parameter types; the rest are
+    `die()` not typed as `never`, which breaks the Result narrowing in
+    status-sign, status-combine and status-rewrap). Under non-strict settings it
+    gives 84. Coverage cannot include cli.mjs while its tests run it as a child
+    process. Recommendation: a separate sprint that renames them to .mts
+    (erasable syntax is already enforced and the scripts run with
+    --experimental-strip-types) and types the helpers once; behaviour tests
+    exist and killed the mutations the audit tried.
+
+238. **REL-12 stays open for the CEO's Mac.** The action SHAs in ci.yml
+    cannot be checked from the sandbox (no GitHub access). Run, on the Mac:
+    `git ls-remote https://github.com/actions/checkout 'refs/tags/v7.0.1^{}'`
+    (also actions/setup-node v7.1.0 and actions/upload-artifact v7.0.2) and
+    compare with the pinned commits; `bash scripts/release/pin-actions.sh`
+    rewrites them. The two guard bypasses are closed (flow style, quoted keys,
+    composite action files, container image digests; REL-12 part 2).
+
+239. **`/* v8 ignore if */` in src/core/pool/plan.ts:133 and
+    src/core/amm/liquidity.ts:48 against AGENTS.md rule 4 (REL-23, third bullet)
+    is for the money-path reviewer.** Either the two branches get a test that
+    reaches them, or rule 4 gets a written exception with the reasoning that
+    they are unreachable. Not touched here (src money code is another sprint's).
+
+240. **The source-tree secret scan has two markers.** A line carrying
+    `secret-scan: test-fixture` (test data) or `secret-scan: format-header` (a
+    key file's first line, used once in status.ts) is skipped; scripts/guards
+    and test/guards are never scanned because they hold the patterns. The names
+    CLOUDFLARE_API_TOKEN and POLKAPOOL_TEST_SIGNER are only checked in dist, as
+    they are legitimate in scripts and docs. keyed-url has the same kind of
+    marker for tests that feed the config validator a bad URL
+    (`keyed-url: fixture`, test/ files only), and its path-key floor is 32
+    characters, or 20 when the segment holds a digit, so hyphenated words in
+    documentation URLs are not read as keys.
+
+241. **Move history is capped at 500, trimmed in saveHistory, and "finished" excludes the unreadable.**
+    Decision: MOVE_HISTORY_CAP is ACTIVITY_CAP (one constant). saveHistory trims the merged list with
+    trimMoves: only moves in a final state other than unreadable can drop, oldest by created time first;
+    the move on screen and the one just recorded are never dropped, so the list may stay over the cap
+    when nothing else can go. The near-limit note counts the whole stored lists (not one account's) and
+    shows from 90% of the cap.
+
+    Why: CEO decision 2 and design 4.4. An unreadable row is awaiting a newer build, so dropping it
+    would lose it; an in-flight row is still tracked; dropping the active one would leave the Move
+    screen without its record.
+
+242. **Activity: counts and paging details the design left open.**
+    Decision: a row kept in view by a hand check stays shown even when it falls past the fiftieth row
+    (cutRows). The count region follows typing 400 ms after the last key, a select or Clear at once.
+    "Show more" focuses the first new row through a layout effect keyed to the click. The import size
+    limit is one constant and the "too large" line writes it as 2 MB from the same constant. The
+    history row is memoised (MoveProgress given a record never subscribes; MoveHistory reads the
+    not-checked-yet list once).
+
+    Why: design sections 2 and 4. The design fixed the behaviours, not these mechanisms.
+
+243. **The unused-copy guard allows the err. prefix as computed, and the Status page leaves expiry
+    to the status client.**
+    Decision: test/guards/unusedCopy.test.ts adds the prefix err. (the error-table families) to the
+    design's list of computed prefixes. The Status tick only re-reads the file row; the status client's
+    own expiry refresh makes it flip. Without services the Status clock reads new Date().getTime().
+
+    Why: the error tables build their keys at run time, so no quoted literal names them; the client
+    already owns expiry and a second timer in the page would race it.
+
+244. **MON-14: the sending window passed, result not settled, is its own note (expiryCheck).**
+    Decision: when the best head passes sentBlock + mortality the swap or pool change becomes
+    unconfirmed with note expiryCheck (not sendUnknown, DECISIONS 227), shown with tx.expiryCheck and
+    tx.expiryCheckSecond in the progress tone (there is no wait tone). Only the settled by-hash check
+    can then drop or settle it.
+
+    Why: design 12.2 asked for "expired, nothing happened" never to show before the settled check.
+    A separate note keeps the sendUnknown wording for a submit that got no answer.
+
+245. **MON-15 splits the keep-minimum wording; MON-16's design line is not wired.**
+    Decision: with keep-minimum off, a remainder above zero and below the minimum shows "0 PDEX", the
+    removed note and swap.review.removedWarn instead of swap.keepMinWarn; a wallet that cannot be
+    emptied gets err.cannotEmpty.main and .second in the card. review.notConfirmedMax is not added:
+    DECISIONS 229 makes confirm re-open the review on the fresh quote, so "nothing was sent, go back
+    and lower the amount" would mislead; the re-opened sheet already says the price changed.
+
+    Why: design 12.1 and 12.3 against the money engineer's conditions ("use a string only on the
+    code path that can prove it").
+
+246. **Enter on the Move screen also does what "Continue to swap" does; the Move screen is created once.**
+    Decision: the Move primary is always type submit; onSubmit calls review() when it opens a review
+    and the staged-swap start otherwise, the same functions the click called. The lazy Move screen is
+    created at module level and replaced only by replaceMoveScreen (Try again). review() on the Move
+    screen is proved never to sign or submit, and an unrecognised review failure now shows
+    move.routeUnchecked (design N2).
+
+    Why: design 5.2 lists "Continue to swap" among the buttons Enter follows; N2 was conditional on
+    the proof, which test/ui/moveReviewNeverSends.test.ts supplies.
+
+247. **An activity import adds only the moves that fit; it never displaces a move already here.**
+    Decision: importHistory adds at most (500 minus the moves here) new rows, newest first, and
+    counts the rest as not added. They are included in "Skipped" and named on their own line,
+    activity.importMovesFull, with the reason (the browser holds as many as it allows) and the way
+    out (export first). Nothing already here is dropped by an import, finished or not. The whole
+    import is not refused: swaps and the moves that fit still come in.
+
+    Why: review S5 M1. Imported rows restart as in progress, so the cap trim took the room from this
+    browser's own newer finished moves, with no notice. Design 4.4: nothing is hidden without saying
+    so. The new line reuses the wording of activity.importUnreadableCapped and is listed for the
+    designer.
+
+248. **minCommit has one rule, the app's: the live commit starts with it.**
+    Decision: minCommitMet in src/core/status/statusFile.ts is the rule; StatusClient uses it and
+    status-publish.sh applies the same prefix test, with no suffix match and no "minCommit starts
+    with live" match. The script reads minCommit through the app's parser (status-verify.mjs
+    --min-commit) and always prints it, or "minCommit: none". The file format still allows 7 to 40
+    characters; a value longer than the 12 character build commit can never be met, so publish
+    refuses it unless MIN_COMMIT_MISMATCH_OK=1.
+
+    Why: review S5 M2. A pasted full SHA passed the script and turned the app off for everyone, the
+    outage REL-18 was written to stop. The test runs every shape through the script and compares
+    with minCommitMet.
+
+249. **Audit REL-16 is closed by Sprint 3; REL-11's connect-src comparison is deferred.**
+    Decision: REL-16 needs no change in Sprint 5: status-publish.sh reads the sequence floor from KV
+    on every publish and never skips it (FIRST_PUBLISH=1 is the only empty-KV path, and it fails if
+    KV holds a file). REL-11's second half, comparing connect-src with the list computed from the
+    network config, is not done here; csp-present refuses wildcard and scheme-only sources, and the
+    computed comparison goes to the backlog.
+
+    Why: review S5 L2 and L3 asked for the audit table to close with a line for each.
+
+250. **The block time from the chain is held within a quarter to four times the configured one.**
+    Decision: readBlockTimeMs clamps BABE's expected block time (or twice the minimum period) to
+    3 s to 48 s for the configured 12 s. The configured value is used as is when the chain gives
+    none.
+
+    Why: review S5 L6. A node reporting a huge block time would switch the stall check off, failing
+    open where it must fail closed; a tiny one would make it fire on every Confirm.

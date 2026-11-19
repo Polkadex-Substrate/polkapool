@@ -12,6 +12,7 @@
 
 import { TERMINAL_STATES, type TxNote, type TxStateName } from '../lifecycle/txMachine.ts';
 import { jsonItems, reasonOf, type UnreadableReason } from '../storage/unreadable.ts';
+import { isTxReference } from '../tx/reference.ts';
 
 export const ACTIVITY_CAP = 500;
 
@@ -66,7 +67,6 @@ export function activityKey(network: ActivityNetwork): string {
 }
 
 const STATES: readonly string[] = ['built', 'signing', 'rejected', 'broadcast', 'inBlock', 'finalized', 'failed', 'invalid', 'dropped', 'unconfirmed'];
-const HASH = /^0x[0-9a-fA-F]{64}$/;
 const DEC = /^(0|[1-9]\d{0,38})$/;
 const ID = /^[0-9a-f]{8,64}$/;
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -78,7 +78,7 @@ export function isFinished(r: Pick<ActivityRecord, 'state'>): boolean {
 
 /** Support code (FR-H4): the first 10 characters of the network record id (the transaction hash). */
 export function supportCodeOf(txHash: string | undefined, id: string): string {
-  return (txHash && HASH.test(txHash) ? txHash : `0x${id}`).slice(0, 10);
+  return (txHash && isTxReference(txHash) ? txHash : `0x${id}`).slice(0, 10);
 }
 
 function validLeg(l: unknown): ActivityLeg | null {
@@ -86,11 +86,11 @@ function validLeg(l: unknown): ActivityLeg | null {
   const o = l as Record<string, unknown>;
   if (o.chain !== 'polkadex' || typeof o.kind !== 'string' || !KINDS.includes(o.kind) || typeof o.state !== 'string' || !STATES.includes(o.state)) return null;
   const leg: ActivityLeg = { chain: 'polkadex', kind: o.kind as ActivityKind, state: o.state as TxStateName };
-  if (o.txHash !== undefined) { if (typeof o.txHash !== 'string' || !HASH.test(o.txHash)) return null; leg.txHash = o.txHash; }
-  if (o.blockHash !== undefined) { if (typeof o.blockHash !== 'string' || !HASH.test(o.blockHash)) return null; leg.blockHash = o.blockHash; }
+  if (o.txHash !== undefined) { if (typeof o.txHash !== 'string' || !isTxReference(o.txHash)) return null; leg.txHash = o.txHash; }
+  if (o.blockHash !== undefined) { if (typeof o.blockHash !== 'string' || !isTxReference(o.blockHash)) return null; leg.blockHash = o.blockHash; }
   if (o.blockNumber !== undefined) { if (!isCount(o.blockNumber)) return null; leg.blockNumber = o.blockNumber; }
   if (o.sentBlock !== undefined) { if (!isCount(o.sentBlock)) return null; leg.sentBlock = o.sentBlock; }
-  if (o.note !== undefined) { if (o.note !== 'outcomeUnknown' && o.note !== 'noHash' && o.note !== 'sendUnknown' && o.note !== 'failedInBlock') return null; leg.note = o.note; }
+  if (o.note !== undefined) { if (o.note !== 'outcomeUnknown' && o.note !== 'noHash' && o.note !== 'sendUnknown' && o.note !== 'expiryCheck' && o.note !== 'failedInBlock') return null; leg.note = o.note; }
   if (o.error !== undefined) {
     const e = o.error as Record<string, unknown> | null;
     if (!e || typeof e.code !== 'string' || typeof e.copyKey !== 'string' || e.code.length > 80 || e.copyKey.length > 80) return null;

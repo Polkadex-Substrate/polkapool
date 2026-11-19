@@ -82,7 +82,7 @@ describe('submit end to end through the reducer', () => {
     expect(dropped.state).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
     expect(dropped.captured.unsubscribed).toBeUndefined();
   });
-  test('era expiry from the head subscription drops a transaction that never landed', async () => {
+  test('era expiry from the head subscription makes a transaction that never landed unknown, for the by-hash check (audit MON-14)', async () => {
     let headCb: ((n: number) => void) | null = null;
     const events: TxEvent[] = [];
     const h = submit(fakeTx([{ status: status('Ready'), events: [] }]), { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
@@ -94,7 +94,7 @@ describe('submit end to end through the reducer', () => {
     (headCb as unknown as (n: number) => void)(150);
     expect(replay(events).name).toBe('broadcast');
     (headCb as unknown as (n: number) => void)(165);
-    expect(replay(events).name).toBe('dropped');
+    expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'expiryCheck' }); // settled by hash on final blocks (audit MON-14)
     expect(headCb).toBeNull();
   });
   test('era expiry still fires after the transaction was included and then retracted', async () => {
@@ -112,7 +112,7 @@ describe('submit end to end through the reducer', () => {
     expect(replay(events).name).toBe('broadcast');
     (headCb as unknown as (n: number) => void)(165);
     expect(events.map((e) => e.type)).toContain('eraExpired');
-    expect(replay(events).name).toBe('dropped');
+    expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'expiryCheck' }); // settled by hash on final blocks (audit MON-14)
     expect(headCb).toBeNull();
   });
   test('an included, never retracted transaction is not dropped by era expiry', async () => {

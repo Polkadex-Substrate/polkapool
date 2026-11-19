@@ -12,12 +12,13 @@ import { apiReader, rawReader, runCrossCheck, type CrossCheckRun, type CrossChec
 import { LP_FEE_PER_MILLE } from '../core/amm/formula.ts';
 import { MINT_MIN_LIQUIDITY } from '../core/amm/liquidity.ts';
 import type { PoolReserves } from '../core/quotes/integrity.ts';
-import { readAssetBalance, readAssetInfo, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
+import { readAssetBalance, readAssetInfo, readBlockTimeMs, readConsumerLimit, readLpBalance, readLpSupply, readNativeBalance, readPoolLpToken, readReserves } from './queries.ts';
 import { fetchQuote, type QuoteOutcome, type QuoteRequest } from './quotes.ts';
 import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
 import { buildPlanTx, type AnyPlan } from './liquidityTx.ts';
 import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
+import type { SwapWant } from './events.ts';
 import { createBridgeChain, type BridgeChain } from '../bridge/polkadex.ts';
 import { CallChangedError } from './callChanged.ts';
 
@@ -67,6 +68,8 @@ export interface ChainSession {
   selfCheck(): Promise<string[]>;
   /** The runtime's per-account consumer limit: the chain's constant when exposed, else the configured one. */
   maxConsumers(): number;
+  /** The network's block time in ms: the chain's constant when exposed, else the configured one (audit MON-20). */
+  blockTimeMs(): number;
   /** Pool reserves in pool order [PDEX, USDT] at a head; 'none' when there is no pool. */
   reserves(at: Head): Promise<PoolReserves | 'none'>;
   quote(req: QuoteRequest, at: Head): Promise<QuoteOutcome>;
@@ -78,7 +81,8 @@ export interface ChainSession {
   describe(plan: AnyPlan): CallDescription;
   /** Sends the plan; refuses if its call data differs from what the review showed. */
   send(plan: AnyPlan, reviewedCallHex: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle;
-  verify(txHash: string, sentBlock: number): Promise<VerifyResult>;
+  /** With `want` (a swap), the swap result is the event with the plan's amount on its exact side (audit MON-17). */
+  verify(txHash: string, sentBlock: number, want?: SwapWant): Promise<VerifyResult>;
   close(): Promise<void>;
 }
 
@@ -201,6 +205,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       return r === null ? 'none' : [r[0], r[1]];
     },
     maxConsumers: () => readConsumerLimit(client.api(), net.limits.maxConsumers),
+    blockTimeMs: () => readBlockTimeMs(client.api(), net.limits.blockTimeMs),
     quote: (req, at) => fetchQuote(client.api(), req, at, { endpoint: client.endpoint(), nowMs: deps.now() }),
     async poolState(at, address) {
       const lp = net.pool.lpTokenId;
@@ -247,7 +252,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
         ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
       });
     },
-    verify: (txHash, sentBlock) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry),
+    verify: (txHash, sentBlock, want) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry, want),
     async close() {
       closed = true; headListeners.clear(); stopHeads();
       offState();

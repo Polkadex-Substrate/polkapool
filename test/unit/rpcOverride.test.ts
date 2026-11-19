@@ -21,7 +21,7 @@ describe('public RPC override', () => {
     const net = withRpcOverride({ ...TESTNET, rpc: { ...TESTNET.rpc, crossCheck: ['wss://other.example'] } }, 'wss://other.example');
     expect(net.rpc.crossCheck).toEqual([]);
   });
-  test.each(['https://node.example', 'ws://node.example', 'wss://user:password@node.example', 'wss://node.example/#fragment', 'wss://node.example/?' + 'token=secret'])('rejects invalid or credentialed overrides: %s', (url) => {
+  test.each(['https://node.example', 'ws://node.example', 'wss://user:password@node.example', 'wss://node.example/#fragment', 'wss://node.example/?' + 'token=secret'])('rejects invalid or credentialed overrides: %s', (url) => { // keyed-url: fixture
     expect(() => withRpcOverride(TESTNET, url)).toThrow(/Invalid VITE_POLKADEX_RPC_URL/);
   });
 });

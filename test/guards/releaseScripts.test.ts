@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,15 @@ function bash(script: string, args: string[], env: Record<string, string>) {
   const clean = { ...process.env };
   for (const k of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET']) delete clean[k];
   delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
-  const r = spawnSync('bash', [join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO, env: { ...clean, ...env } });
+  // deploy-cloudflare.sh creates .deploy/logs and .deploy/history under its own root, so it runs
+  // from a temporary copy of what it reads, never the real checkout (audit REL-22).
+  let root = REPO;
+  if (script === 'deploy-cloudflare.sh') {
+    root = mkdtempSync(join(TMP, 'deploy-root-'));
+    cpSync(join(REPO, 'scripts'), join(root, 'scripts'), { recursive: true });
+    for (const f of ['wrangler.jsonc', '.npmrc', '.env.example', 'package.json']) cpSync(join(REPO, f), join(root, f));
+  }
+  const r = spawnSync('bash', [join(root, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: root, env: { ...clean, ...env } });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -118,6 +126,16 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(tok.code).toBe(1);
     expect(tok.out).not.toMatch(/fake-token-value-123/);
     expect(bash('verify-live.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/verify-live.sh testnet\|mainnet/);
+  });
+  test('REL-22: running the deploy refusals above leaves the real checkout\'s .deploy folder exactly as it was', () => {
+    const snap = (dir: string): string[] => {
+      if (!existsSync(dir)) return ['<absent>'];
+      return readdirSync(dir, { recursive: true, withFileTypes: false }).map((f) => `${f}:${statSync(join(dir, String(f))).mtimeMs}`).sort();
+    };
+    const before = snap(join(REPO, '.deploy'));
+    bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(snap(join(REPO, '.deploy'))).toEqual(before);
   });
   test('review S3 L8: the scripts read the same STATUS namespace id from wrangler.jsonc as wrangler (JSONC) does, for both environments', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
@@ -257,7 +275,7 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
 describe('a Vite env file never changes release bytes silently (audit REL-3)', () => {
   // In a throwaway copy of the release scripts, never the real checkout. A fake
   // npm records whether a build was started; mainnet-nulls is stubbed to pass.
-  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}, planted?: string) {
+  function release(script: 'build.sh' | 'repro-check.sh', files: string[], env: Record<string, string> = {}, planted?: string, gitState?: 'clean' | 'dirty') {
     const dir = mkdtempSync(join(TMP, 'envfiles-')), bin = join(dir, 'bin');
     for (const d of [bin, join(dir, 'scripts/release/lib'), join(dir, 'scripts/guards')]) mkdirSync(d, { recursive: true });
     writeFileSync(join(dir, 'scripts/release', script), readFileSync(join(REPO, 'scripts/release', script)));
@@ -269,11 +287,21 @@ describe('a Vite env file never changes release bytes silently (audit REL-3)', (
     writeFileSync(join(dir, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/a': { version: planted ?? '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-a' } } }));
     mkdirSync(join(dir, 'node_modules/a'), { recursive: true });
     writeFileSync(join(dir, 'node_modules/a/package.json'), JSON.stringify({ name: 'a', version: planted ?? '1.0.0' }));
-    writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\necho "npm $*" >> "${join(dir, 'npm.calls')}"\nexit 1\n`); chmodSync(join(bin, 'npm'), 0o755);
+    writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\necho "npm $* APP_COMMIT=$APP_COMMIT" >> "${join(dir, 'npm.calls')}"\nexit 1\n`); chmodSync(join(bin, 'npm'), 0o755);
     for (const f of files) writeFileSync(join(dir, f), 'VITE_POLKADEX_RPC_URL=wss://override.example\n');
-    const clean = { ...process.env }; delete clean.VITE_POLKADEX_RPC_URL; delete clean.NETWORK;
-    const r = spawnSync('bash', [join(dir, 'scripts/release', script)], { encoding: 'utf8', cwd: dir, env: { ...clean, PATH: `${bin}:${process.env.PATH}`, NETWORK: 'polkadex-testnet', ...env } });
-    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, built: existsSync(join(dir, 'npm.calls')) };
+    let sha = '';
+    if (gitState) {
+      // A real repository holding exactly these files, so the clean-tree check (REL-17) has something to read.
+      const ident = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
+      const g = (...a: string[]) => spawnSync('git', [...ident, ...a], { cwd: dir, encoding: 'utf8' });
+      g('init', '-q'); writeFileSync(join(dir, '.gitignore'), 'node_modules\nnpm.calls\nbin\n'); g('add', '-A'); g('commit', '-q', '-m', 'x');
+      sha = g('rev-parse', '--short=12', 'HEAD').stdout.trim();
+      if (gitState === 'dirty') writeFileSync(join(dir, 'scripts/release/changed.txt'), 'uncommitted\n');
+    }
+    const clean = { ...process.env }; delete clean.VITE_POLKADEX_RPC_URL; delete clean.NETWORK; delete clean.ALLOW_DIRTY; delete clean.APP_COMMIT;
+    const r = spawnSync('bash', [join(dir, 'scripts/release', script)], { encoding: 'utf8', cwd: dir, env: { ...clean, PATH: `${bin}:${process.env.PATH}`, NETWORK: 'polkadex-testnet', ...(gitState ? {} : { ALLOW_DIRTY: '1' }), ...env } });
+    const calls = existsSync(join(dir, 'npm.calls')) ? readFileSync(join(dir, 'npm.calls'), 'utf8') : '';
+    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, built: calls !== '', calls, sha };
   }
   test.each(['.env', '.env.local', '.env.production', '.env.production.local'])('build.sh refuses while %s exists, names it, and builds nothing', (file) => {
     const r = release('build.sh', [file]);
@@ -298,6 +326,29 @@ describe('a Vite env file never changes release bytes silently (audit REL-3)', (
     const r = release('repro-check.sh', ['.env.local']);
     expect(r.code).toBe(1); expect(r.built).toBe(false);
     expect(r.out).toContain('FAIL repro-check: .env.local is present; Vite would read it into the build');
+  });
+
+  // Audit REL-17: the stamped commit is the commit the bytes were built from.
+  test('build.sh refuses a dirty tree, names the changed file, and builds nothing (REL-17)', () => {
+    const r = release('build.sh', [], {}, undefined, 'dirty');
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain('FAIL build: the working tree has uncommitted changes (?? scripts/release/changed.txt)');
+    expect(r.out).toContain('ALLOW_DIRTY=1');
+  });
+  test('build.sh refuses a tree that is not a git checkout, because the commit would be "unknown" (REL-17)', () => {
+    const r = release('build.sh', [], { ALLOW_DIRTY: '' });
+    expect(r.code).toBe(1); expect(r.built).toBe(false);
+    expect(r.out).toContain('FAIL build: this is not a git checkout with a commit, so the build cannot name the commit it is built from');
+  });
+  test('build.sh on a clean tree stamps HEAD; with ALLOW_DIRTY=1 on a dirty tree it stamps <sha>-dirty and says so (REL-17)', () => {
+    const clean = release('build.sh', [], {}, undefined, 'clean');
+    expect(clean.built).toBe(true);
+    expect(clean.calls).toContain(`APP_COMMIT=${clean.sha}\n`);
+    const dirty = release('build.sh', [], { ALLOW_DIRTY: '1' }, undefined, 'dirty');
+    expect(dirty.calls).toContain(`APP_COMMIT=${dirty.sha}-dirty\n`);
+    expect(dirty.out).toContain(`WARN build: ALLOW_DIRTY=1, stamping ${dirty.sha}-dirty; never deploy or publish this build`);
+    const nogit = release('build.sh', [], { ALLOW_DIRTY: '1' });
+    expect(nogit.calls).toContain('APP_COMMIT=unknown-dirty\n');
   });
 
   // Audit REL-9: a stale or hand-edited node_modules never reaches a release build.

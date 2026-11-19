@@ -67,6 +67,12 @@ export function parseStatusBody(text: string): StatusBody | null {
   return body;
 }
 
+/**
+ * The app runs under a status file's minCommit only when its own commit starts with it (audit REL-18).
+ * status-publish.sh applies the same rule before it publishes; its test checks both agree (review S5 M2).
+ */
+export const minCommitMet = (appCommit: string, minCommit: string | undefined): boolean => !minCommit || appCommit.startsWith(minCommit);
+
 export interface VerifyParams {
   keys: readonly string[] | null; // built-in public keys; null until issued (M7)
   threshold: number;

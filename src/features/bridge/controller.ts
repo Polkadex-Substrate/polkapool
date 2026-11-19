@@ -22,10 +22,11 @@ import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quo
 import { impactLevel } from '../../config/limits.ts';
 import { EvmBridge, SubmissionNotStarted, type Eip1193, type EvmNonce, type EvmQuote, type EvmTransaction } from '../../bridge/evm.ts';
 import type { SwapAccount, SwapSnapshot, StorageLike } from '../swap/controller.ts';
-import { encodeMoves, finalMove, parseMoves, pinMismatch } from './history.ts';
+import { encodeMoves, finalMove, MOVE_HISTORY_CAP, parseMoves, pinMismatch, trimMoves } from './history.ts';
 import { JOURNEY_MAX, readJourney, type SwapCheckpoint } from './journey.ts';
 import { ensureChain } from '../../wallets/eip6963.ts';
 import type { RouteKind } from './route.ts';
+import { isTxReference } from '../../core/tx/reference.ts';
 
 export type Direction = 'in' | 'out';
 /** A read outcome, separate from the saved transfer state. Busy/unavailable do not imply a network read. */
@@ -143,7 +144,6 @@ export interface MoveSnapshot {
  * reference ranks above it, in a read and in a two-tab merge (review S2 M3, L1).
  */
 const STAGE: Readonly<Record<MoveRecord['state'], number>> = Object.freeze({ unknown: 0, source: 1, unreadable: 2, delivery: 3, delivered: 4, approved: 4, failed: 4 });
-const REFERENCE = /^0x[0-9a-fA-F]{64}$/;
 /**
  * A move with no reference yet, or with a typed-in one the sending network
  * has not confirmed, takes a typed reference (audit UI-2).
@@ -371,7 +371,7 @@ export class MoveController {
     const c = this.s.checkpoint;
     if (!this.swapReferenceOpen(c) || this.s.busy) return null;
     const reference = hash.trim();
-    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    if (!isTxReference(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
     const problem = await this.checkReference(reference, 'out', c.firstBlock, c.callHex, c.account, null);
     if (problem) return problem;
     const now = this.s.checkpoint;
@@ -406,7 +406,7 @@ export class MoveController {
    * (else nothing is written), and the other tab's moves and further-along
    * states are kept. Returns the merged history, or this one when not saved.
    */
-  private saveHistory(history: MoveRecord[]): { saved: boolean; history: MoveRecord[] } {
+  private saveHistory(history: MoveRecord[], justRecorded?: string): { saved: boolean; history: MoveRecord[] } {
     if (!this.d.storage || !this.historyReadable || !this.s.unreadableKept) return { saved: false, history };
     try {
       const stored = readStoredMoves(this.d.storage, this.d.net);
@@ -423,13 +423,15 @@ export class MoveController {
         merged.splice(merged.findIndex((m) => m.id === v.id), 0, ...waiting); waiting = [];
       }
       merged.push(...waiting);
-      this.d.storage.setItem(this.key(), encodeMoves(merged));
-      return { saved: true, history: merged };
+      // The list stays within the cap: only the oldest finished moves go, never the move on screen (UI-18).
+      const kept = trimMoves(merged, undefined, new Set([this.s.record?.id, justRecorded].filter((id): id is string => !!id)));
+      this.d.storage.setItem(this.key(), encodeMoves(kept));
+      return { saved: true, history: kept };
     } catch { return { saved: false, history }; } // the person sees the unsaved notice
   }
   private record(r: MoveRecord, activate = true): void {
     const next = this.s.history.some((v) => v.id === r.id) ? this.s.history.map((v) => v.id === r.id ? r : v) : [r, ...this.s.history];
-    const { saved: historySaved, history } = this.saveHistory(next), current = this.s.record;
+    const { saved: historySaved, history } = this.saveHistory(next, r.id), current = this.s.record;
     const latest = (id: string): MoveRecord => history.find((v) => v.id === id)!;
     this.update({ history, record: activate ? latest(r.id) : current && latest(current.id), historySaved, saved: historySaved && this.s.journeySaved });
   }
@@ -440,13 +442,22 @@ export class MoveController {
     this.update({ history, record: current && history.find((v) => v.id === current.id)!, historySaved, saved: historySaved && this.s.journeySaved });
     return historySaved;
   }
-  importHistory(text: string): { added: number; rejected: number; saved: boolean } {
+  /**
+   * Review S5 M1: an import never displaces a move already here. Imported rows are in progress until
+   * read again, so the cap trim would take the room from this browser's own finished moves. Only as
+   * many rows as fit are added, newest first; `full` counts the rest, and the page says so.
+   */
+  importHistory(text: string): { added: number; rejected: number; full: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
-    const added = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
+    const fresh = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
+    const room = Math.max(0, MOVE_HISTORY_CAP - this.s.history.length);
+    const fits = new Set([...fresh].sort((a, b) => b.created - a.created).slice(0, room).map((r) => r.id));
+    const added = fresh.filter((r) => fits.has(r.id));
+    const full = fresh.length - added.length;
     const { saved, history } = this.saveHistory([...this.s.history, ...added]);
     // Imported rows are read by "Check again", or by the reload pass on the next visit.
     this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
-    return { added: added.length, rejected: parsed.rejected, saved };
+    return { added: added.length, rejected: parsed.rejected, full, saved };
   }
   start(): void {
     this.stopped = false;
@@ -854,7 +865,8 @@ export class MoveController {
     if (this.s.busy || this.pending()) return;
     const version = ++this.version; this.update({ busy: true, review: null, error: null });
     try { const review = await this.prepare(); if (version === this.version) this.update({ review, recipientConfirmed: false }); }
-    catch (e) { if (version === this.version) this.update({ error: failure(e), errorVars: failureVars(e) }); }
+    // review() only reads (nothing is signed or submitted before confirm()), so an unrecognised error truthfully says nothing was sent.
+    catch (e) { if (version === this.version) this.failRoute(e); }
     finally { this.update({ busy: false }); }
   }
   closeReview(): void { this.version++; this.update({ review: null }); }
@@ -867,7 +879,7 @@ export class MoveController {
     const r = id ? this.s.history.find((v) => v.id === id) : this.s.record;
     if (!r || !referenceOpen(r) || pinMismatch(r, this.d.net) || this.stopped) return null;
     const reference = hash.trim();
-    if (!REFERENCE.test(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
+    if (!isTxReference(reference)) { this.update({ error: 'move.invalid' }); return 'move.invalidReference'; }
     const problem = await this.checkReference(reference, r.form.direction, r.firstBlock, r.callHex, r.sender, r.evmTx, r.evmNonce);
     if (problem) return problem;
     const now = this.s.history.find((v) => v.id === r.id)!;

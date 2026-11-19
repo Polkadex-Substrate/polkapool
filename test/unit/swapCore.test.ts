@@ -129,7 +129,7 @@ describe('review model (LLD 6.1, 6.2)', () => {
   const lim = { impactWarnBps: 500, impactConfirmBps: 1500 };
   const balances = { native: { free: 1000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } };
   test('E1 sell 100 PDEX: at least 17.014887, 4.29%, pool fee 0.3 PDEX, left after excludes the minimum', () => {
-    const m = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n * P, amountOut: 17_100_388n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: 19_408_000_000n, balances, keepAlive: true, limits: lim });
+    const m = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 100n * P, amountOut: 17_100_388n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: 19_408_000_000n, balances, keepAlive: true, minBalancePdex: P, limits: lim });
     expect(m.minReceive).toEqual({ amount: 17_014_887n, asset: 'USDT', round: 'down' });
     expect(m.maxPay).toBeNull();
     expect(m.impactBps).toBe(429);
@@ -141,7 +141,7 @@ describe('review model (LLD 6.1, 6.2)', () => {
     expect(m.receive.round).toBe('down');
   });
   test('E3 receive exactly 50 PDEX: pay at most 9.239125', () => {
-    const m = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 9_193_160n, amountOut: 50n * P, reserveIn: R[1], reserveOut: R[0] }, protectionBps: 50, fee: null, balances, keepAlive: true, limits: lim });
+    const m = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 9_193_160n, amountOut: 50n * P, reserveIn: R[1], reserveOut: R[0] }, protectionBps: 50, fee: null, balances, keepAlive: true, minBalancePdex: P, limits: lim });
     expect(m.maxPay).toEqual({ amount: 9_239_125n, asset: 'USDT', round: 'up' });
     expect(m.minReceive).toBeNull();
     expect(m.impactBps).toBe(225);
@@ -149,16 +149,28 @@ describe('review model (LLD 6.1, 6.2)', () => {
     expect(m.leftAfter).toEqual([{ asset: 'USDT', amount: 50_000_000n - 9_193_160n }, { asset: 'PDEX', amount: null }]);
   });
   test('E2 sell 1,000 PDEX: 30.9% needs "Swap anyway"; left after unknown when it does not fit; no balances', () => {
-    const m = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 1000n * P, amountOut: 123_413_560n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: 1n, balances, keepAlive: false, limits: lim });
+    const m = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 1000n * P, amountOut: 123_413_560n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: 1n, balances, keepAlive: false, minBalancePdex: P, limits: lim });
     expect(m.impactBps).toBe(3093);
     expect(m.impactLevel).toBe('confirm');
     expect(m.leftAfter).toEqual([{ asset: 'PDEX', amount: null }]);
     expect(m.keepAlive).toBe(false);
-    const u = buildReview({ kind: 'exactIn', from: 'USDT', to: 'PDEX', quote: { amountIn: 60_000_000n, amountOut: 1n, reserveIn: R[1], reserveOut: R[0] }, protectionBps: 50, fee: 2000n * P, balances, keepAlive: true, limits: lim });
+    const u = buildReview({ kind: 'exactIn', from: 'USDT', to: 'PDEX', quote: { amountIn: 60_000_000n, amountOut: 1n, reserveIn: R[1], reserveOut: R[0] }, protectionBps: 50, fee: 2000n * P, balances, keepAlive: true, minBalancePdex: P, limits: lim });
     expect(u.leftAfter).toEqual([{ asset: 'USDT', amount: null }, { asset: 'PDEX', amount: null }]);
-    const u2 = buildReview({ kind: 'exactIn', from: 'USDT', to: 'PDEX', quote: { amountIn: 1_000_000n, amountOut: 1n, reserveIn: R[1], reserveOut: R[0] }, protectionBps: 50, fee: 5n, balances, keepAlive: true, limits: lim });
+    const u2 = buildReview({ kind: 'exactIn', from: 'USDT', to: 'PDEX', quote: { amountIn: 1_000_000n, amountOut: 1n, reserveIn: R[1], reserveOut: R[0] }, protectionBps: 50, fee: 5n, balances, keepAlive: true, minBalancePdex: P, limits: lim });
     expect(u2.leftAfter).toEqual([{ asset: 'USDT', amount: 49_000_000n }, { asset: 'PDEX', amount: 1000n * P - 5n }]);
-    expect(buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 0n, amountOut: 0n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: null, balances: null, keepAlive: true, limits: lim }).leftAfter).toEqual([]);
+    expect(buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 0n, amountOut: 0n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: null, balances: null, keepAlive: true, minBalancePdex: P, limits: lim }).leftAfter).toEqual([]);
+  });
+  test('sell everything: PDEX below the minimum that the network removes with the wallet is not "left after" (audit MON-15)', () => {
+    const ten = { native: { free: 10n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' as const } };
+    const sell = (amountIn: bigint, keepAlive: boolean) => buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn, amountOut: 1_000_000n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: P / 100n, balances: ten, keepAlive, minBalancePdex: P, limits: lim });
+    // free 10, in 9.4, fee 0.01: 0.59 would stay below the 1 PDEX minimum and goes with the wallet.
+    expect(sell(94n * P / 10n, false).leftAfter).toEqual([{ asset: 'PDEX', amount: 0n, removed: 59n * P / 100n }]);
+    // Exactly everything: nothing left, nothing removed.
+    expect(sell(10n * P - P / 100n, false).leftAfter).toEqual([{ asset: 'PDEX', amount: 0n }]);
+    // At or above the minimum the wallet stays, and so does the remainder.
+    expect(sell(9n * P - P / 100n, false).leftAfter).toEqual([{ asset: 'PDEX', amount: P }]);
+    // Keep-alive on: pre-flight never lets it end below the minimum; the figure is the plain remainder.
+    expect(sell(94n * P / 10n, true).leftAfter).toEqual([{ asset: 'PDEX', amount: 59n * P / 100n }]);
   });
   test('impact levels and the confirm rule (J3)', () => {
     expect(impactLevelOf(499, lim)).toBe('none');

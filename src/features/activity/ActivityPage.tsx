@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasCopy, t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
-import { detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
+import { ACTIVITY_CAP, detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, limitVars, shortAddress, symbolOf } from '../swap/format.ts';
@@ -14,12 +14,15 @@ import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import { SwapRecoverySaveStatus } from '../bridge/SwapRecoverySaveStatus.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
-import { encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../bridge/history.ts';
+import { MOVE_HISTORY_CAP, encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../bridge/history.ts';
 import { recheckActivity } from './recheck.ts';
+import { PAGE_SIZE, cutRows, moreCount, nearCap } from './paging.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
-import { runRescue, useRescueFocus } from '../../ui/focusFallback.ts';
+import { runRescue } from '../../ui/focusFallback.ts';
+import { useRescueFocus } from '../../ui/focusHooks.ts';
 import { filterLocalActivity, filterMoves, type ActivityFilter, type ActivityStatusFilter, type ActivityOrder } from './filter.ts';
+import { noSub } from '../../ui/noSub.ts';
 import {
   keepImported, mergeUnreadable, partitionUnreadable, readUnreadable, rowsFromFile, UNREADABLE_FIELDS, type NewUnreadableRow, type UnreadableRow,
 } from '../../core/storage/unreadable.ts';
@@ -27,7 +30,9 @@ import {
 /** Polkadex block time used to turn the mortality window into a duration. */
 const BLOCK_MS = 12_000;
 
-const noSub = (): (() => void) => () => {};
+/** The most an import file may hold; the "too large" line names it from here. */
+const IMPORT_MAX_BYTES = 2_000_000;
+
 const empty: ActivityRecord[] = [];
 const noMoves: MoveRecord[] = [];
 
@@ -79,7 +84,8 @@ export function ActivityPage() {
   const asideCount = aside ? aside.length : null;
   const notKept = !moveKept || svc?.activity.unreadableKept === false;
   const [exportMessage, setExportMessage] = useState<string | null>(null);
-  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null), [importAttempt, setImportAttempt] = useState(0);
+  const [importFailed, setImportFailed] = useState(false);
   const [reading, setReading] = useState(false);
   const importVersion = useRef(0), importServices = useRef(svc);
   const importInput = useRef<HTMLInputElement>(null);
@@ -91,16 +97,17 @@ export function ActivityPage() {
   // wallet/account changes do not change this browser-wide backup's scope.
   useLayoutEffect(() => { importServices.current = svc; }, [svc]);
   useLayoutEffect(() => {
-    setReading(false); setImportMessage(null);
+    setReading(false); setImportMessage(null); setImportFailed(false);
     return () => { importVersion.current++; };
   }, [net, storage, activity]);
   const checked = useRef(new Set<string>());
 
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
-  const list = account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty;
-  const moveList = account ? movesForAccount(listed, account, hash) : movesNewestFirst(listed);
-  const otherMoves = account ? movesNewestFirst(listed.filter((r) => !moveList.includes(r))) : [];
+  // Memoised so the two effects below run when the history changes, not on every render (UI-18 4.3).
+  const list = useMemo(() => (account && hash ? forAccount(records, account, (a, b) => sameAccount(a, b, hash)) : empty), [records, account, hash]);
+  const moveList = useMemo(() => (account ? movesForAccount(listed, account, hash) : movesNewestFirst(listed)), [listed, account, hash]);
+  const otherMoves = useMemo(() => (account ? movesNewestFirst(listed.filter((r) => !moveList.includes(r))) : noMoves), [listed, account, moveList]);
 
   // Records left in built or signing with no transaction hash past the
   // mortality window can never be found from here: "check your wallet".
@@ -159,26 +166,34 @@ export function ActivityPage() {
   const onImport = async (file: File | undefined): Promise<void> => {
     if (!file) return;
     const version = ++importVersion.current;
-    setReading(true); setImportMessage(null);
+    setReading(true); setImportMessage(null); setImportFailed(false); setImportAttempt(version);
+    // Every check runs before anything is stored, so "Nothing was added" is true on each line.
+    // No text from the file is ever shown.
+    const fail = (key: 'tooLarge' | 'unreadable' | 'wrongNetwork' | 'wrongVersion', vars: Record<string, string> = {}): void => {
+      setImportFailed(true); setImportMessage(t(`activity.import.${key}`, vars));
+    };
     let text: string;
+    if (file.size > IMPORT_MAX_BYTES) {
+      endRead(); fail('tooLarge', { size: `${IMPORT_MAX_BYTES / 1_000_000} MB` }); return;
+    }
     try {
-      if (file.size > 2_000_000) throw new Error('size');
       text = await file.text();
     } catch {
       if (version !== importVersion.current) return;
-      endRead(); setImportMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
+      endRead(); fail('unreadable'); return;
     }
     if (version !== importVersion.current) return;
     endRead();
     // Losing services invalidates the version in the scope cleanup above.
     const current = importServices.current!;
     let bundle: unknown;
-    try { bundle = JSON.parse(text); } catch { /* legacy parser reports the rejected input */ }
-    if (bundle && typeof bundle === 'object' && !Array.isArray(bundle)) {
+    try { bundle = JSON.parse(text); } catch { fail('unreadable'); return; }
+    if (!Array.isArray(bundle)) {
+      if (bundle === null || typeof bundle !== 'object') { fail('unreadable'); return; }
       const b = bundle as Record<string, unknown>;
-      if (b.v !== 2 || b.network !== current.net.id || !Array.isArray(b.activity) || !Array.isArray(b.moves)) {
-        setImportMessage(t('activity.imported', { added: '0', skipped: '1' })); return;
-      }
+      if (b.v !== 2) { fail('wrongVersion'); return; }
+      if (b.network !== current.net.id) { fail('wrongNetwork', { network: current.net.label }); return; }
+      if (!Array.isArray(b.activity) || !Array.isArray(b.moves)) { fail('unreadable'); return; }
       // The file's set-aside rows are kept here as they are, so a round trip loses none of them.
       const now = current.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
       let keptLine: string | null = null;
@@ -193,9 +208,11 @@ export function ActivityPage() {
       // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
       // counting as skipped, and the person is told to import the file again (review H1).
       const checked = current.net.bridge && !current.move ? parseMoves(JSON.stringify(b.moves), current.net) : null;
-      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length };
-      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected) });
-      setImportMessage([line, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
+      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length, full: 0 };
+      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected + moved.full) });
+      // Review S5 M1: moves that did not fit are named with the reason, never dropped from what is here.
+      const fullLine = moved.full > 0 ? [t('activity.importMovesFull', { n: String(moved.full) })] : [];
+      setImportMessage([line, ...fullLine, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
     }
     const r = current.activity.importText(text);
     setImportMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
@@ -218,7 +235,7 @@ export function ActivityPage() {
       <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
-          : importMessage?.split('\n').map((line) => <p key={line} className="note">{line}</p>)}
+          : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-warn' : 'note'}>{line}</p>)}
       </div>
       {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
         importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));
@@ -234,6 +251,7 @@ export function ActivityPage() {
       {svc.move && <SwapRecoverySaveStatus key={`recovery:${svc.net.id}`} c={svc.move} />}
       {svc.activity.rejectedOnLoad > 0 && <p className="note note-warn">{t('activity.someUnreadable', { n: String(svc.activity.rejectedOnLoad) })}</p>}
       <div role="status" aria-live="polite" aria-label={t('activity.exportStatus')}>{exportMessage?.split('\n').map((l) => <p key={l} className="note">{l}</p>)}</div>
+      {(nearCap(records.length, ACTIVITY_CAP) || nearCap(listed.length, MOVE_HISTORY_CAP)) && <p className="note">{t('activity.nearLimit', { max: String(ACTIVITY_CAP) })}</p>}
       {!account && (
         <div className="empty">
           <EmptyIcon kind="wallet" className="empty-icon" />
@@ -260,35 +278,57 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
   // Rows the person checked by hand stay in view, with their result, until any filter changes (UI-11 item 2).
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const keep = useCallback((id: string) => setKept((s) => (s.has(id) ? s : new Set(s).add(id))), []);
-  const resetKept = (): void => setKept((s) => (s.size === 0 ? s : new Set()));
+  // Each list shows fifty rows at a time; any filter change goes back to fifty (UI-18 4.1).
+  const [localLimit, setLocalLimit] = useState(PAGE_SIZE), [moveLimit, setMoveLimit] = useState(PAGE_SIZE);
+  const resetKept = (): void => { setKept((s) => (s.size === 0 ? s : new Set())); setLocalLimit(PAGE_SIZE); setMoveLimit(PAGE_SIZE); };
   // A deleted row or card that held focus hands it on once the list has re-rendered (UI-11 item 2b).
   useLayoutEffect(() => { runRescue(); });
-  const moves = showOthers ? movesNewestFirst([...own, ...others]) : own;
-  const matchedLocal = filterLocalActivity(list, svc.net, kind, query, status, order), matchedMoves = filterMoves(moves, svc.net, kind, query, status, order);
-  const visibleLocal = kept.size === 0 ? matchedLocal : filterLocalActivity(list.filter((r) => matchedLocal.includes(r) || kept.has(r.id)), svc.net, 'all', '', 'all', order);
-  const visibleMoves = kept.size === 0 ? matchedMoves : filterMoves(moves.filter((r) => matchedMoves.includes(r) || kept.has(r.id)), svc.net, 'all', '', 'all', order);
-  const keptLocal = new Set(visibleLocal.filter((r) => !matchedLocal.includes(r)).map((r) => r.id)), keptMoves = new Set(visibleMoves.filter((r) => !matchedMoves.includes(r)).map((r) => r.id));
-  const hasHistory = list.length + moves.length > 0, count = visibleLocal.length + visibleMoves.length;
+  const moves = useMemo(() => (showOthers ? movesNewestFirst([...own, ...others]) : own), [showOthers, own, others]);
+  const net = svc.net;
+  const matchedLocal = useMemo(() => filterLocalActivity(list, net, kind, query, status, order), [list, net, kind, query, status, order]);
+  const matchedMoves = useMemo(() => filterMoves(moves, net, kind, query, status, order), [moves, net, kind, query, status, order]);
+  const fullLocal = useMemo(() => (kept.size === 0 ? matchedLocal : filterLocalActivity(list.filter((r) => matchedLocal.includes(r) || kept.has(r.id)), net, 'all', '', 'all', order)), [kept, list, matchedLocal, net, order]);
+  const fullMoves = useMemo(() => (kept.size === 0 ? matchedMoves : filterMoves(moves.filter((r) => matchedMoves.includes(r) || kept.has(r.id)), net, 'all', '', 'all', order)), [kept, moves, matchedMoves, net, order]);
+  const visibleLocal = useMemo(() => cutRows(fullLocal, localLimit, kept), [fullLocal, localLimit, kept]);
+  const visibleMoves = useMemo(() => cutRows(fullMoves, moveLimit, kept), [fullMoves, moveLimit, kept]);
+  const keptLocal = new Set(fullLocal.filter((r) => !matchedLocal.includes(r)).map((r) => r.id)), keptMoves = new Set(fullMoves.filter((r) => !matchedMoves.includes(r)).map((r) => r.id));
+  const hasHistory = list.length + moves.length > 0, count = fullLocal.length + fullMoves.length;
+  // The count is read aloud, so it follows typing 400 ms after the last key; a select or Clear is at once (UI-18 4.2).
+  const [shownCount, setShownCount] = useState(count);
+  const settledQuery = useRef(query), atOnce = useRef(false), [selects, setSelects] = useState(0);
+  useEffect(() => {
+    if (query === settledQuery.current || atOnce.current) { atOnce.current = false; settledQuery.current = query; setShownCount(count); return; }
+    const timer = globalThis.setTimeout(() => { settledQuery.current = query; setShownCount(count); }, 400);
+    return () => globalThis.clearTimeout(timer);
+  }, [count, query, selects]);
+  const localList = useRef<HTMLUListElement>(null), focusLocal = useRef(-1);
+  useLayoutEffect(() => {
+    if (focusLocal.current < 0) return;
+    const row = localList.current?.children[focusLocal.current] as HTMLElement | undefined;
+    focusLocal.current = -1; row?.focus();
+  });
+  const moreLocal = fullLocal.length - visibleLocal.length;
+  const select = (apply: () => void) => (): void => { atOnce.current = true; setSelects((n) => n + 1); apply(); resetKept(); };
   return <>
     {others.length > 0 && <p className="muted small">{t('activity.otherMoves', { n: String(others.length) })}{' '}
       <button type="button" className="btn btn-ghost btn-sm" aria-expanded={showOthers} onClick={() => setShowOthers(!showOthers)}>{t(showOthers ? 'activity.hideOtherMoves' : 'activity.showOtherMoves')}</button></p>}
     {hasHistory && <>
       <div role="search" aria-label={t('activity.filterTitle')} className="activity-filters">
         <label><span className="small">{t('activity.search')}</span><input type="search" className="input" value={query} maxLength={200} autoComplete="off" placeholder={t('activity.searchHint')} onChange={(e) => { setQuery(e.currentTarget.value); resetKept(); }} /></label>
-        <label><span className="small">{t('activity.type')}</span><select className="input" value={kind} onChange={(e) => { setKind(e.currentTarget.value as ActivityFilter); resetKept(); }}>
+        <label><span className="small">{t('activity.type')}</span><select className="input" value={kind} onChange={(e) => { const v = e.currentTarget.value as ActivityFilter; select(() => setKind(v))(); }}>
           {(['all', 'swap', 'pool', 'poolAdd', 'poolRemove', 'move', 'moveIn', 'moveOut', 'approval'] as const).map((value) => <option key={value} value={value}>{t(`activity.type.${value}`)}</option>)}
         </select></label>
-        <label><span className="small">{t('activity.status')}</span><select className="input" value={status} onChange={(e) => { setStatus(e.currentTarget.value as ActivityStatusFilter); resetKept(); }}>
+        <label><span className="small">{t('activity.status')}</span><select className="input" value={status} onChange={(e) => { const v = e.currentTarget.value as ActivityStatusFilter; select(() => setStatus(v))(); }}>
           {(['all', 'pending', 'completed', 'stopped'] as const).map((value) => <option key={value} value={value}>{t(`activity.status.${value}`)}</option>)}
         </select></label>
-        <label><span className="small">{t('activity.order')}</span><select className="input" value={order} onChange={(e) => { setOrder(e.currentTarget.value as ActivityOrder); resetKept(); }}>
+        <label><span className="small">{t('activity.order')}</span><select className="input" value={order} onChange={(e) => { const v = e.currentTarget.value as ActivityOrder; select(() => setOrder(v))(); }}>
           {(['newest', 'oldest'] as const).map((value) => <option key={value} value={value}>{t(`activity.order.${value}`)}</option>)}
         </select></label>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setKind('all'); setQuery(''); setStatus('all'); setOrder('newest'); resetKept(); }}>{t('activity.clearFilters')}</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={select(() => { setKind('all'); setQuery(''); setStatus('all'); setOrder('newest'); })}>{t('activity.clearFilters')}</button>
       </div>
-      <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(count) })}</p>
+      <p className="small muted" role="status" aria-live="polite" aria-atomic="true" aria-label={t('activity.results')}>{t('activity.resultCount', { n: String(shownCount) })}</p>
     </>}
-    {(svc.move || visibleMoves.length > 0) && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} kept={keptMoves} onChecked={keep} />}
+    {(svc.move || visibleMoves.length > 0) && <MoveHistory svc={svc} c={svc.move} records={visibleMoves} kept={keptMoves} onChecked={keep} more={{ hidden: fullMoves.length - visibleMoves.length, onMore: () => setMoveLimit((n) => n + PAGE_SIZE) }} />}
     {hasHistory && count === 0 && <div className="empty">
       <h2 className="empty-title">{t('activity.noMatches')}</h2>
       <p className="muted">{t(complete ? 'activity.noMatchesHint' : 'activity.noMatchesPartial')}</p>
@@ -302,7 +342,8 @@ function AccountHistory({ svc, list, moves: own, others, complete, showEmpty }: 
     )}
     {visibleLocal.length > 0 && <section className="activity-section" aria-label={t('activity.localTitle')}>
       <h2 className="section-title" tabIndex={-1}>{t('activity.localTitle')}</h2>
-      <ul className="activity">{visibleLocal.map((r) => <ActivityItem key={r.id} svc={svc} r={r} keptNote={keptLocal.has(r.id)} onChecked={keep} />)}</ul>
+      <ul ref={localList} className="activity">{visibleLocal.map((r) => <ActivityItem key={r.id} svc={svc} r={r} keptNote={keptLocal.has(r.id)} onChecked={keep} />)}</ul>
+      {moreLocal !== 0 && <div className="row"><button type="button" className="btn btn-secondary btn-sm" onClick={() => { focusLocal.current = visibleLocal.length; setLocalLimit((n) => n + PAGE_SIZE); }}>{t('activity.showMore', { n: String(moreCount(fullLocal.length, visibleLocal.length)) })}</button></div>}
     </section>}
   </>;
 }
@@ -321,7 +362,7 @@ function collectUnreadable(svc: AppServicesValue): UnreadableRow[] {
   return mergeUnreadable(readUnreadable(storage, net.id, now), pending, now).list;
 }
 
-function ActivityItem({ svc, r, keptNote, onChecked }: { svc: AppServicesValue; r: ActivityRecord; keptNote: boolean; onChecked(id: string): void }) {
+const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }: { svc: AppServicesValue; r: ActivityRecord; keptNote: boolean; onChecked(id: string): void }) {
   const [note, setNote] = useState<string | null>(null);
   const row = useRef<HTMLLIElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
@@ -389,7 +430,7 @@ function ActivityItem({ svc, r, keptNote, onChecked }: { svc: AppServicesValue; 
       {keptNote && <p className="muted small">{t('activity.keptByCheck')}</p>}
     </li>
   );
-}
+});
 
 type Amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up') => string | null;
 

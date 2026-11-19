@@ -54,6 +54,43 @@ describe('the happy path', () => {
   });
 });
 
+describe('sell everything on a wallet the network cannot remove (audit MON-15)', () => {
+  // Pool shares or reserves are consumers: the wallet cannot be reaped, so a sale
+  // that would leave less than the minimum fails on chain and costs the fee.
+  const ten = (consumers?: number) => ({ native: { free: 10n * P, reserved: 0n, frozen: 0n, ...(consumers === undefined ? {} : { consumers }) }, usdt: { balance: 0n, status: 'none' as const } });
+  const v = 94n * P / 10n;
+  const sell = (consumers?: number) => ctx({ keepAlive: false, balances: ten(consumers), amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
+  test('with consumers it is refused before the wallet, saying the wallet cannot be emptied and the most that can be sold', () => {
+    expect(first(sell(1))).toMatchObject({ code: 'keepMin', copyKey: 'err.cannotEmpty.main', secondKey: 'err.cannotEmpty.second', vars: { max: { amount: 9n * P - FEE_BUF, asset: 'PDEX', round: 'down' } } });
+  });
+  test('Max on such a wallet keeps the minimum, so Max passes', () => {
+    expect(preflightSwap(sell(2)).max).toBe(9n * P - FEE_BUF);
+  });
+  test('no consumers, or not read: selling everything stays allowed', () => {
+    expect(first(sell(0))).toBeNull();
+    expect(first(sell())).toBeNull();
+    expect(preflightSwap(sell(0)).max).toBe(10n * P - FEE_BUF);
+  });
+});
+
+describe('the limits the signed call keeps (audit MON-16)', () => {
+  test('the balance is checked against the larger of the fresh spend and the signed one', () => {
+    const v = 900n * P;
+    const c = ctx({ amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
+    expect(first(c)).toBeNull();
+    // The signed call may take 999.5 PDEX: with 1000 free and 1 PDEX kept, that no longer fits.
+    expect(first({ ...c, signed: { spend: 9995n * P / 10n, leastOut: 1n } })?.code).toBe('keepMin');
+    expect(first({ ...c, signed: { spend: 1n, leastOut: 1n } })).toBeNull();
+  });
+  test('the receiving minimum is checked against the smaller of the fresh least-out and the signed one', () => {
+    const empty = { native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Liquid' as const } };
+    const c = usdtIn({ balances: empty, feeInUsdt: { allowed: true, usdtForFee: 1_000_000n }, kind: 'exactOut', typedDecimals: 12, amount: { ok: true, value: 2n * P }, quote: { amountIn: 400_000n, amountOut: 2n * P } });
+    const base = first(c);
+    expect(base?.code).not.toBe('belowMinimum');
+    expect(first({ ...c, signed: { spend: 1n, leastOut: P - 1n } })?.code).toBe('belowMinimum');
+  });
+});
+
 describe('order: what the amount cannot fix comes first', () => {
   test.each([
     [{ configOk: false }, 'config', 'block'],
@@ -248,5 +285,13 @@ describe('maxInput', () => {
     const rich = ctx({ balances: { native: { free: 10n ** 30n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' } }, reserves: { in: 10n, out: 10n ** 30n } });
     expect(maxInput(rich, null)).toBe(swapOverflowLimit(10n, 10n ** 30n));
     expect(maxInput(ctx({ reserves: null }), null)).toBe(999n * P - FEE_BUF);
+  });
+});
+
+describe('keep-minimum on keeps the old keepMin wording (MON-15 copy split)', () => {
+  test('keep-alive on and too much: err.keepMin, not err.cannotEmpty', () => {
+    const v = 94n * P / 10n;
+    const c = ctx({ keepAlive: true, balances: { native: { free: 10n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'none' as const } }, amount: { ok: true, value: v }, quote: { amountIn: v, amountOut: 1_000_000n } });
+    expect(first(c)).toMatchObject({ copyKey: 'err.keepMin.main', secondKey: 'err.keepMin.second' });
   });
 });
