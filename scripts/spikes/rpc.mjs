@@ -61,7 +61,7 @@ export function bytesToHex(u8a) {
  * The byte at an index; a compact value cut short is an error, not zeros.
  * @param {Uint8Array} u8a @param {number} i
  */
-function byteAt(u8a, i) {
+export function byteAt(u8a, i) {
     const b = u8a[i];
     if (b === undefined) throw new RangeError(`compact value cut short at byte ${i}`);
     return b;
