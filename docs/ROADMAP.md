@@ -1,0 +1,315 @@
+# Roadmap: sprints from the end of the audit backlog
+
+Starting point: commit `175c1af` (branch `fix/s5-sprint`), 2026-11-18. Audit
+Sprints 1 to 5 (70 findings from the full audit of 2026-11-12) are built and
+reviewed; what is left of them is in Sprint 6. Read
+[MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md) first; the ids below (MON-, UI-,
+REL-, FR-, NFR-, DECISIONS numbers) are explained there.
+
+Each sprint is written to be picked up cold. Roles, not names:
+
+- **product owner**: product scope, money limits, PRD changes, funding of
+  test wallets, Cloudflare account, release approval.
+- **chain team**: runtime, governance proposals, testnet faucet.
+- **design owner**: writes the UX spec before code and reviews fidelity
+  against screenshots.
+- **status key holders**: three people, any two sign the status file.
+- **reviewer**: an engineer other than the author; "full review" means an
+  independent read of the whole diff with the tests run and failure cases
+  attacked, "light review" means a diff read and the checks run.
+- **maintainer**: you.
+
+## How every sprint runs
+
+1. Branch from current `main`. Only one open branch per workstream at a time.
+2. For each item: a failing test committed first (`test(red): ...`), then the
+   smallest fix (`fix: ...` / `feat: ...`), then refactor. Characterization
+   tests are labelled as such.
+3. A real design choice gets the next DECISIONS number (251 onwards).
+4. Before asking for review: `npm run check`, `bash
+   scripts/release/repro-check.sh`, `npx playwright test --list`, and
+   `npm run test:e2e` on a machine with Chromium.
+5. Review as stated in the sprint. Fix findings red then green.
+6. Merge with a merge commit (never squash), resolving conflicts locally,
+   never with the hosting site's merge buttons.
+
+## Before Sprint 6: land what is built
+
+Sprints 1 to 3 are on `main`. Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5
+(`fix/s5-sprint`, `175c1af`, which contains Sprint 4) are pushed and waiting
+to merge; this guide and roadmap sit on top of Sprint 5.
+
+- Merge `fix/s4-ux`, then `fix/s5-sprint`, then the docs branch, in that
+  order, with merge commits.
+- Run the full gate on `main` after each merge, and `npm run test:e2e`.
+- Acceptance: `main` contains `175c1af`; CI `check` and `e2e` jobs green.
+- Who: maintainer; product owner approves the merges.
+
+---
+
+## Sprint 6: close the audit backlog (start now, no external blockers)
+
+**Goal.** Finish every audit and review item that needs nobody else, so the
+next sprints start on a clean gate.
+
+**Why now.** These are the only open findings that do not wait on funds,
+keys or governance; REL-21 also changes the commands the key ceremony uses,
+so it is cheaper before the ceremony than after.
+
+**Scope.**
+
+| Id | Item | Files likely touched |
+|---|---|---|
+| S6-1 | **REL-21: type-check the CLI scripts.** Today `scripts/release/*.mjs`, `scripts/release/lib/cli.mjs`, `scripts/guards/lockfile-audit.mjs` and `scripts/spikes/*.mjs` are outside `tsc` and coverage; strict `checkJs` reports 347 errors, mostly missing parameter types plus `die()` not typed `never` (DECISIONS 237). Recommended: rename to `.mts` (the scripts already run with `--experimental-strip-types` and the repo enforces erasable syntax), type the shared helpers once, add the paths to `tsconfig.json`, and move any pure logic still inside a CLI into `scripts/release/lib/*.ts` so coverage measures it. | `scripts/release/*`, `scripts/spikes/*`, `scripts/guards/lockfile-audit.*`, `tsconfig.json`, `vitest.config.ts`, `package.json` scripts, `docs/RELEASE.md`, `docs/TESTING-*.md`, `README.md`, tests that spawn the scripts (`test/guards/releaseScripts.test.ts`, `statusPublish.test.ts`, `auditCheck.test.ts`, `test/unit/releaseStatus.test.ts`, `spikes.test.ts`) |
+| S6-2 | **REL-11, second half: connect-src checked against the config.** `csp-present` already refuses wildcard and scheme-only sources; it does not compare `connect-src` with the list computed from the network config (DECISIONS 249). | `scripts/guards/csp-present.sh` (or a `.mts` helper like `mainnet-nulls.mts`), `src/config/csp.ts`, `test/guards/releaseLows.test.ts` |
+| S6-3 | **The two coverage ignore pragmas** in `src/core/pool/plan.ts` and `src/core/amm/liquidity.ts` (DECISIONS 239). Either a test reaches each branch and the pragma goes, or a DECISIONS entry gives the proof that it is unreachable and AGENTS.md rule 4 gets a written exception naming those two lines. | `src/core/pool/plan.ts`, `src/core/amm/liquidity.ts`, `test/unit/pool.test.ts`, `test/unit/amm.*.test.ts` |
+| S6-4 | **Pool withdrawal overflow mirror** (Sprint 5 review, info): `mul_div(lp, reserve, supply)` on withdrawal is not mirrored as deposits are (DECISIONS 232). Mirror it, or record why real balances cannot reach it. | `src/core/amm/liquidity.ts`, `src/core/pool/plan.ts` `simulateRemove`, tests |
+| S6-5 | **REL-12: verify the pinned CI action SHAs and the Playwright container digest** from a machine with GitHub access (DECISIONS 238): `git ls-remote` each pinned tag, compare, `bash scripts/release/pin-actions.sh --dry-run`. | `.github/workflows/ci.yml` only if a SHA is wrong; a DECISIONS line closing REL-12 |
+| S6-6 | **Docs that drifted.** README guard table lacks `no-secrets`; README "Release pipeline" predates RELEASE.md and still says the status file hosting is not deployed; README layout names only the 393 fixture; RELEASE.md section 8 should say that records saved with the `expiryCheck` note are set aside (not lost) by a build older than Sprint 5. | `README.md`, `docs/RELEASE.md` |
+| S6-7 | **Sprint 5 fidelity nits N4 to N8.** N4: give the copy status line in `CopyDetails` a one-line minimum height so rows do not jump when "Copied." clears. N5: no change. N6: a short Activity badge wording for the `expiryCheck` state (today it shows only `tx.expiryCheck` in the progress tone and can read as final); design owner writes the wording first. N7: the `fixme` title of screen 1 says typed "main a", the design says "ma in"; fix it when the fixture lands (S6-8). N8: no change (full-page shots draw the sticky button; read the viewport file). With them, if the design owner has specs ready: O1 shorter `activity.searchHint` (cut off at 1280 and 320 px), O2 spacing of the Activity note stack, O3 the sticky primary covering the pay row at 320 px. | `src/features/activity/CopyDetails.tsx`, `src/ui/styles.css`, `src/copy/en.ts`, `src/features/bridge/MoveRecords.tsx`, `e2e/sprint5-screens.spec.ts`, tests in `test/ui/` |
+| S6-8 | **Fixtures for the screens the fake chain can serve.** Replace `test.fixme` in `e2e/sprint5-screens.spec.ts` for: 12 and 13 (status scenarios in `e2e/support/status.ts`: an unknown message key; a file that expires while the page is open), 1 (a wallet fixture announcing "Main account"), 20 (a hand-checked row the fake reports completed), 21 (the fake node accepts a signed swap; ring on the tracker heading after Confirm by Enter), 23 and 24 (a funded account below the minimum; an account holding pool shares so it has consumers). Recapture 3, 10, 18, 19. Close Sprint 4 open items S1 (kept row) and S2 (focus rings on Keep record, next row, tracker heading). | `e2e/support/fakeNode.ts`, `e2e/support/status.ts`, `e2e/support/wallet.ts`, `e2e/sprint5-screens.spec.ts`, `test/e2eSupport/*` |
+| S6-9 | *(stretch)* **Move the e2e fake node to the 394 metadata** (`test/fixtures/metadata-394.json`, which adds `WeightReclaim`), so browser runs sign against the runtime that is live. | `e2e/support/fakeChain.ts`, `e2e/support/fakeNode.ts`, `e2e/support/globalSetup.ts`, `test/e2eSupport/*` |
+
+**Acceptance criteria and tests.**
+
+- S6-1: `npm run typecheck` includes every CLI script with zero errors under
+  the repository's strict settings; no `// @ts-nocheck` or `any` escape added
+  to get there; the existing behaviour tests pass unchanged in what they
+  assert; every command printed in RELEASE.md and TESTING-*.md still runs on
+  Node 22.10 (check the ceremony commands by hand: `status-keygen`,
+  `status-sign`, `status-combine`, `status-verify`, `status-rewrap`);
+  `test/guards/qualityDocs.test.ts` (docs name only files that exist) green;
+  repro check byte-identical.
+- S6-2: a planted `connect-src` entry that the config does not produce makes
+  the guard fail with a readable message; a missing configured endpoint fails
+  too; the real tree passes.
+- S6-3 and S6-4: no ignore pragma left in `src`, or a DECISIONS exception;
+  boundary tests at exactly `2^128 - 1` and `2^128` for each mirrored product.
+- S6-5: a DECISIONS line with the date and the three tags checked.
+- S6-7 and S6-8: unit tests for N4 (no layout shift: the region keeps its
+  height) and N6 (badge text); the screens spec captures every listed screen
+  at 1280 and 320 px with no `fixme` left except 11, 14, 15 (Sprint 7); design
+  fidelity review signs off.
+- Whole sprint: `npm run check` green, 100% coverage, 17 guards (or more),
+  repro OK, `npm run test:e2e` green.
+
+**Dependencies and decisions.**
+
+- S6-1: maintainer decides rename versus JSDoc `checkJs` and records it. If
+  renamed, the status key holders' run sheet changes: tell the release owner
+  before the key ceremony.
+- S6-3, S6-4: none external.
+- S6-5: needs GitHub access (maintainer).
+- S6-7 N6, O1 to O3: design owner writes the wording or rule first.
+
+**Risk and review.** S6-1 and S6-5: medium, release path, full review.
+S6-3 and S6-4: money path, full review. S6-2: medium, full review of the
+guard (prove it failing). S6-6 to S6-9: low, light review plus design
+fidelity review for S6-7 and S6-8.
+
+---
+
+## Sprint 7: live testnet bridge round trip and the live-route screens
+
+**Goal.** Move tUSDT both ways between Sepolia and the Polkadex testnet with
+the deployed app, settle what the code still assumes, and capture the
+screens only a live route can show.
+
+**Why now.** The bridge code is complete and reviewed, but no transfer has
+gone through the app on a live chain. Until one does, the fee placement
+(DECISIONS 193), the one-approval sell (DECISIONS 104) and the live-route
+screens stay unproven, and mainnet planning rests on assumptions.
+
+**Scope.**
+
+| Id | Item | Files likely touched |
+|---|---|---|
+| S7-1 | **Testnet relaunch**: Cloudflare setup (RELEASE.md 1, 1b), key ceremony (3), first status file and publish (4, 7), deploy of current `main` (5), `verify-live.sh` all OK (6), tag (6a). | `wrangler.jsonc` (KV ids), `src/config/statusKeys.ts` (testnet slots), `scripts/release/allowed-signers` |
+| S7-2 | **Readiness**: `node --experimental-strip-types scripts/spikes/bridge-394-check.mjs` says READY; if the spec moved past 394, `--write` a new fixture and rerun the 394 tests. | `test/fixtures/*` if refreshed |
+| S7-3 | **Run sheet both directions** (TESTING-BRIDGE.md "Live testnet run sheet"): 1 tUSDT out, 0.5 tUSDT in; references, balances before and after, times. | none (evidence) |
+| S7-4 | **Fee on top or out of the amount**: record the observed answer as a DECISIONS entry. If out of the amount: red test, then fix `bridgeBudget` and the review lines. | `src/core/bridge/amount.ts`, `src/features/bridge/controller.ts`, `src/copy/en.ts`, tests |
+| S7-5 | **One-approval sell** (`sellAsOneApproval`, FR-R4): only after S7-4, decide whether to turn it on for testnet; if on, a live sell batch run. | `src/config/flags.ts`, DECISIONS |
+| S7-6 | **PDEX moves** (6 PDEX fee, PRD says phase 2): run one each way, or turn PDEX moves off on testnet until decided. | `src/config/flags.ts` or route config, DECISIONS |
+| S7-7 | **Failure and recovery checks** live (TESTING-BRIDGE.md "Failure and recovery checks"): reload mid-flight, account change, wrong Ethereum network, a sped-up and a cancelled Ethereum transaction, recovery by reference. | fixes as found, red then green |
+| S7-8 | **Live-route screens**: 11, 14, 15 (and 21 if not done in Sprint 6); Sprint 4 S4 (live move route); confirm that Back after Enter returns focus to the amount field, not `body`. | `e2e/sprint5-screens.spec.ts` notes, design review |
+| S7-9 | **Delivery times**: ten transfers each way with measured times (PRD gate D12), feeding the Help wording on how long things take. | `src/copy/en.ts` if Help changes |
+
+**Acceptance criteria and tests.** Both directions delivered and shown as
+"Received" from the destination receipt; balances match the review to the
+base unit; S7-4 recorded with evidence; every code change from findings has
+a red test first; screens 11, 14, 15 captured and design-reviewed;
+`verify-live.sh testnet` all OK after the relaunch.
+
+**Dependencies and decisions.**
+
+- Chain team: a tUSDT faucet or tUSDT sent to the test accounts.
+- Product owner: a funded Polkadex test wallet (at least 3 tUSDT and a few
+  PDEX) and a Sepolia wallet with Sepolia ETH; the Cloudflare setup; naming
+  the three status key holders.
+- Status key holders: the ceremony and two signatures.
+- **Open decision (product owner)**: PDEX moves on or off until a tUSDT round
+  trip works (S7-6).
+- **Open decision (maintainer, then reviewer)**: `sellAsOneApproval` on
+  testnet (S7-5).
+
+**Risk and review.** High: first live money movement through the app (test
+tokens, real signing path). Every code change: full review. The run itself:
+a second person checks the references and balances.
+
+---
+
+## Sprint 8: network fee paid in tUSDT (FR-S7, spike S3)
+
+**Goal.** Let a wallet that holds tUSDT and only the 1 PDEX minimum swap, by
+paying the network fee in tUSDT through `ChargeAssetTxPayment`.
+
+**Why now.** It removes the first-fee wall for buyers who arrive with only
+USDT (PRD journey J1, gate D8), and the planner is already built
+(`src/core/fees/feeAssetPlanner.ts`, flag `feeInUsdt` off, DECISIONS 38).
+
+**Scope.**
+
+| Id | Item | Files likely touched |
+|---|---|---|
+| S8-1 | **Spike S3 on chain**: `fee-in-usdt-check.mjs` with a throwaway account (TESTING-FEE-USDT.md): extension shape ok, fee in tUSDT quoted, signed with the fee asset, dry run ok (or `--submit` on testnet). | none (evidence), DECISIONS |
+| S8-2 | **MON-17 signer match**: the fee swap emits its own `SwapExecuted` in the same extrinsic; today the result is matched on the plan's exact side only. Also match `who` and `send_to` before the flag can be on (Sprint 5 review, info). | `src/chain/events.ts`, `src/chain/verifyTx.ts`, `src/core/activity/activity.ts`, `test/unit/userSwapEvent.test.ts` |
+| S8-3 | **Wire the planner**: the swap controller passes `allowed: false` today. Pass the real verdict (flag, wallet allowlist, extension check, pool present); the review shows which asset pays and how much; pre-flight accounts for the fee swap moving the pool before the user's swap; the tracker reads `AssetTxFeePaid`; Activity records the fee asset. | `src/features/swap/controller.ts`, `src/core/swap/preflight.ts`, `src/core/swap/review.ts`, `src/chain/submit.ts`, `src/features/swap/ReviewSheet.tsx`, `src/copy/en.ts` |
+| S8-4 | **Wallet matrix**: each wallet signs the call with the fee asset from its own screen (polkadot.js, Talisman, SubWallet, Nova) before its name goes on `feeInUsdt.walletAllowlist`. | `src/config/flags.ts` |
+| S8-5 | **Design**: how the fee asset is shown and chosen; design owner spec first. | `src/copy/en.ts`, styles |
+
+**Acceptance criteria and tests.** Chain proof recorded; red tests for
+S8-2 (a fee swap whose amount equals the plan's exact amount is not taken as
+the result) and S8-3 (planner verdict reaches the review; a wallet not on
+the allowlist pays in PDEX or is refused with the first-fee copy; the signed
+`assetId` encodes `Some(WithId(777001))` as u128,
+`test/chain/signingExtensions.test.ts`); e2e with the fake node charging the
+fee in tUSDT; the flag stays off on mainnet.
+
+**Dependencies and decisions.** Product owner: a funded throwaway testnet
+account. Testers with each wallet. **Open decision (product owner)**: the
+first-fee approach for USDT-only buyers on mainnet (PRD Q4, D8).
+
+**Risk and review.** High: signing extension field and money path. Full
+review; design fidelity review for S8-5.
+
+---
+
+## Sprint 9: WalletConnect and mobile
+
+**Goal.** Phone users can complete J7 (Nova or SubWallet in-app browser) and,
+where a second phone wallet is needed, connect it over WalletConnect.
+
+**Why now.** The PRD's mobile journey and wallet matrix are launch evidence
+(D12), and the WalletConnect choice affects signing (below), which must be
+settled before mainnet.
+
+**Scope.**
+
+| Id | Item | Files likely touched |
+|---|---|---|
+| S9-1 | **Spike S7, Ethereum side (FR-W3)**: with a real project id whose allowlist holds the production domain, check the provider package against the constraints in `src/wallets/walletconnect.ts` (no hosted modal, no third-party scripts or images, the relay as the only new `connect-src` origin), its dependency tree under the pinning policy, and a phone wallet. Decide build or not; record it. | `src/wallets/walletconnect.ts`, `src/config/validate.ts` (today refuses the flag), `src/config/csp.ts`, `package.json` |
+| S9-2 | **Polkadex side over WalletConnect** (Nova and others): Polkapool signs every transaction with `CheckMetadataHash` mode 0 and refuses a wallet that signs with the hash enabled (DECISIONS 136). Nova over WalletConnect needs mode 1. Supporting it means computing or accepting the metadata hash for the live runtime and proving the encoding in `test/chain/signingExtensions.test.ts`. | `src/chain/submit.ts`, `src/chain/txExtensions.ts`, `src/wallets/*`, tests |
+| S9-3 | **Phones**: J7 in the Nova and SubWallet in-app browsers, with and without WalletConnect; 320 px and tablet viewports; the phone hand-off (`src/wallets/environment.ts`, DECISIONS 81). | fixes as found |
+| S9-4 | **Design**: phone flows and the WalletConnect pairing screen without a hosted modal; design owner spec first. | `src/features/bridge/*`, `src/ui/*` |
+
+**Acceptance criteria and tests.** A recorded S7 verdict; if built, CSP
+guard and bundle budget still pass, the WalletConnect code is not in the
+Swap first load (`swap-first-load`), dependency review done; mode 1 signing
+proved against the 394 metadata with a wallet that computes the hash, and
+mode 0 unchanged for every other wallet; manual J7 checklist passed on both
+phones.
+
+**Dependencies and decisions.** Product owner: a WalletConnect project id and
+its domain allowlist; phones and testers. Chain team: confirm the runtime is
+built so that mode 1 verifies (the metadata-hash build feature), on testnet
+and for the mainnet runtime. **Open decision (product owner and
+maintainer)**: support mode 1 in the app, or keep Polkadex-side WalletConnect
+out of scope.
+
+**Risk and review.** High: signing path and a new dependency tree. Full
+review plus a dependency diff review; design fidelity review.
+
+---
+
+## Sprint 10: mainnet readiness
+
+**Goal.** Everything the app needs for the mainnet build to open, so that it
+can go live the day governance enacts the runtime, the USDT asset and the
+seeded pool.
+
+**Why now.** Each item below is either a decision that takes time or work
+that can be done before the chain values exist; doing it late makes the
+launch wait on the app.
+
+**Scope.**
+
+| Id | Item | Files likely touched |
+|---|---|---|
+| S10-1 | **MON-19: price source and cap.** Mainnet must have independent cross-check endpoints (validator-run, PRD D16) or a per-swap cap in single-source mode; `requiredNulls` refuses mainnet until one exists. Fill `rpc.crossCheck` and/or `limits.singleSourceSwapCapUsdt` (a per-network limit, so `MAINNET` gets its own `limits`). | `src/config/networks.ts`, `src/config/limits.ts`, tests in `test/unit/config.test.ts` |
+| S10-2 | **Mainnet config nulls**: genesis (read once from chain, committed with a test), `minSpecVersion` (first runtime with `Ismp` and `HyperFungibleToken`), USDT asset (id, decimals, minimum, sufficient), pool share token and account after seeding, explorer templates, release links. | `src/config/networks.ts`, tests, a refreshed metadata fixture |
+| S10-3 | **Mainnet bridge config and timeout window.** A `BridgeConfig` for Ethereum mainnet (chain id, host, token contracts pinned from the registry after the governance registration, state machine id, native asset id, relayer fee, advisory caps, `blockListCheck` true for a token that exposes `isBlackListed`). `validate.ts` accepts only Sepolia routes and refuses timeout 0 outside a testnet: both need a code change. Choose the window: 0 has no refund path; a window makes stuck transfers recoverable only after the manual recovery in TESTING-BRIDGE.md is proved and in-app recovery (FR-B6) exists. | `src/config/bridge.ts`, `src/config/validate.ts`, `src/config/contracts.ts`, `src/config/csp.ts`, tests |
+| S10-4 | **Mainnet key ceremony and status file**: three holders, scrypt key files (never the old format), the `polkadex` slots, first mainnet status file, halt drill. | `src/config/statusKeys.ts` |
+| S10-5 | **Mainnet hosting**: KV namespace, deploy and status tokens (consider a separate Cloudflare account for mainnet, DECISIONS 213), signed tag before the deploy, `check-tag.sh mainnet`. | `wrangler.jsonc`, `scripts/release/allowed-signers` |
+| S10-6 | **PRD amendments** A1 to A5 (dark theme only, delivery window, Workers instead of IPFS and DNSLink, network fixed per origin, no RPC chooser) decided and the PRD or the build changed to match. A2 is superseded by the S10-3 decision. | depends on the decisions |
+| S10-7 | **Launch evidence**: screen-reader pass (Sprint 4 S3), every `fixme` screen captured, wallet matrix, ten transfers each way, kill-switch drill, Lighthouse targets (QUALITY.md), two machines building the same `filesDigest`, an external security review of the bridge path (PRD D10). | docs, fixes as found |
+| S10-8 | **Chain swap fixes** (U256): rerun the swap reference tests against the testnet once they land, before any limit is raised (DECISIONS 190). | `test/unit/amm.reference.test.ts` |
+| S10-9 | **Public repository**: choose the licence (DECISIONS 28), run `no-secrets` over the full history, confirm no personnel or private detail in docs. | `package.json`, `LICENSE`, `README.md` |
+| S10-10 | **Legal surfaces**: terms and risk notice text (FR-C3), support mailbox and owner (FR-K4). Text from counsel. | `src/copy/en.ts`, `src/features/help/HelpPage.tsx` |
+
+**Acceptance criteria and tests.** `scripts/guards/mainnet-nulls.sh` passes
+with `RELEASE_NETWORK=polkadex`; `validateNetwork(MAINNET)` has no problems;
+every filled value has a test pinning it; a mainnet release dry run (build,
+repro, guards, wrangler `--dry-run --env mainnet`) is clean; launch evidence
+filed.
+
+**Dependencies and decisions.** Chain team and governance: mainnet runtime
+with Hyperbridge, the USDT asset registered with the bridge, the seeded pool,
+validator-run public RPC endpoints. Product owner: **MON-19** (second source
+or cap, and the cap value), **mainnet bridge timeout window**, **relayer fee
+policy** (PRD D7), **PRD amendments**, **PDEX on Ethereum** (PRD Q8, phase 2),
+legal gate, licence. Status key holders for mainnet.
+
+**Risk and review.** Highest. Every item: full review; S10-3 and S10-1 also
+a second full review by a different reviewer; a release rehearsal on testnet
+with the same scripts.
+
+---
+
+## Sprint 11 and later: post-launch PRD items still missing
+
+Ordered by the product owner after launch; each is its own small sprint with
+the same rules. None is started.
+
+| Id | Item (PRD) | What it needs | Owner of the dependency |
+|---|---|---|---|
+| P-1 | **Indexer history** (FR-H3): Activity from an indexer, not only this browser; `historyIndexerUrl` and flag `historyIndexer` exist, off. Also enables the pool's 24 h volume and change (FR-P1). | an indexer that indexes `assetConversion` and Hyperbridge events, public URL in `connect-src` | indexer owner |
+| P-2 | **Chainlink USD hint** (NFR-2): ETH/USD from Chainlink on Ethereum for fee hints; USD for PDEX and USDT from the pool's own price. | a read through the existing Ethereum RPC; no new origin | maintainer, design owner |
+| P-3 | **Self-delivery** (FR-B7, flag `selfDeliver`): let the user deliver a stuck message themselves when the relayer does not. | after P-4; Hyperbridge proof format | maintainer, Hyperbridge docs |
+| P-4 | **In-app timeout recovery** (FR-B6): build the timeout proof and submit the refund, both directions. Only if mainnet uses a timeout window. | S10-3 decision | product owner |
+| P-5 | **Hyperbridge status names** (FR-B5): show the message's stages from the Hyperbridge indexer, with the SDK isolated in a worker (flag `hbSdkWorker`, guard `sdk-confinement` relaxed only for that worker). | dependency review of the SDK | maintainer |
+| P-6 | **Bridge and swap in one step** (FR-R3, Could). | a design and a chain-side call path | product owner |
+| P-7 | **Price chart** (FR-P4, Could). | P-1 | product owner |
+| P-8 | **Opt-in error reporting** (NFR-15, Should). | a reporting endpoint we run; CSP | product owner |
+| P-9 | **Light theme** (NFR-18), if amendment A1 is not accepted. | contrast re-measured | design owner |
+| P-10 | **RPC chooser and light client** (NFR-6, NFR-22; flag `lightClientOption`): pick an allow-listed endpoint in Settings; smoldot only if spike S6 passes. | amendment A5; second public endpoint | product owner |
+| P-11 | **IPFS copy with two pinners, DNSLink, ENS** (NFR-1, NFR-3) and the "Is this the real app?" panel with the CID (FR-C4). | amendment A3; pinners | product owner, ops |
+| P-12 | **Cheaper Ethereum L2 routes** (PRD later options). | Hyperbridge support on those chains | product owner |
+
+---
+
+## Open decisions
+
+| Decision | Who decides | Blocks |
+|---|---|---|
+| MON-19: second price source, per-swap cap and its value | product owner | Sprint 10, mainnet |
+| Mainnet bridge timeout window (0 or 1 to 24 hours) | product owner, with chain team | S10-3, P-4 |
+| Relayer fee policy on mainnet (PRD D7) | product owner | S10-3 |
+| First-fee approach for USDT-only buyers (PRD D8, Q4) | product owner, chain team | Sprint 8 on mainnet |
+| PDEX moves on testnet until a tUSDT round trip works; PDEX on Ethereum for mainnet (PRD Q8) | product owner | S7-6, S10-3 |
+| `sellAsOneApproval` after the live fee result | maintainer, reviewed | S7-5 |
+| Five PRD amendments A1 to A5 | product owner | S10-6, P-9 to P-11 |
+| WalletConnect: build S7 or not; support `CheckMetadataHash` mode 1 | product owner, maintainer | Sprint 9 |
+| REL-21 approach: rename to `.mts` or JSDoc `checkJs` | maintainer | S6-1 |
+| The two coverage ignore pragmas: test or written exception | maintainer, money-path reviewer | S6-3 |
+| Licence | product owner | S10-9 |
+| Terms, risk notice, support mailbox | product owner, counsel | S10-10 |
