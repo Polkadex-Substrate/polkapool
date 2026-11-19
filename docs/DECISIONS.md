@@ -2908,10 +2908,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     (poolOutLimit in src/core/amm/limits.ts: 1 PDEX for PDEX, 1 base unit for tUSDT). An exact-out
     amount above it gets the amountOutTooHigh message with that number; an exact-in quote whose
     output is above it gets the same first line and "Swap at most" the largest input that fits
-    (largestInputForOut, exact over the pallet formula). Max stops at the same input, and the hint
-    for a pool too shallow to deliver the receiving minimum names the same limit. The e2e fake node
-    refuses such a swap with `token.NotExpendable`. This supersedes the part of 123 that kept
-    `ReserveLeftLessThanMinimal` for it.
+    (largestInputForOut, exact over the pallet formula). Max stops at the same input. The receiving
+    minimum hint offers an input only when the pool can pay its output and still keep its own
+    minimum; otherwise it names the same limit. The e2e fake node refuses such a swap with
+    `token.NotExpendable`. This supersedes the part of 123 that kept `ReserveLeftLessThanMinimal`
+    for it.
 
     Why: pallet-asset-conversion 27.0.0 (polkadot-sdk stable2512) pays the output in credit_swap
     with withdraw(pool, amount_out, keep_alive = true), so Preservation::Preserve: the pallet's own

@@ -98,6 +98,12 @@ const block = (code: PreflightCode, copyKey: string, secondKey: string | null, v
 });
 const amt = (amount: bigint, asset: SwapAsset, round: 'down' | 'up'): IssueVar => ({ amount, asset, round });
 
+/** The least input whose least out reaches `min`, if the pool can pay that out and keep its own minimum (`poolOut`, DECISIONS 256). */
+function inputForMinimum(min: bigint, bps: number, reserves: { in: bigint; out: bigint }, poolOut: bigint): bigint | null {
+  const x = smallestInputForMinReceived(min, bps, reserves.in, reserves.out);
+  return x !== null && x <= largestInputForOut(poolOut, reserves.in, reserves.out) ? x : null;
+}
+
 /** The figures the Max button needs (a subset of PreflightContext). */
 export interface MaxInputContext {
   from: SwapAsset;
@@ -260,7 +266,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const leastOut = c.signed ? minBig(fresh, c.signed.leastOut) : fresh;
   if (c.to === 'PDEX' && native.free === 0n && leastOut < ed) {
     if (c.kind === 'exactIn') {
-      const x = smallestInputForMinReceived(ed, c.protection.bps, c.reserves.in, c.reserves.out);
+      const x = inputForMinimum(ed, c.protection.bps, c.reserves, poolOut);
       if (x === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: 'PDEX' }, max: amt(poolOut, 'PDEX', 'down') }), feePayer);
       return result(block('belowMinimum', 'swap.spendAtLeast', null, { amount: amt(x, c.from, 'up'), asset: { text: c.from } }), feePayer);
     }
@@ -269,7 +275,7 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const usdtMin = c.minBalances.USDT;
   if (c.to === 'USDT' && usdt.status === 'none' && usdtMin > 1n && leastOut < usdtMin) {
     if (c.kind === 'exactIn') {
-      const x = smallestInputForMinReceived(usdtMin, c.protection.bps, c.reserves.in, c.reserves.out);
+      const x = inputForMinimum(usdtMin, c.protection.bps, c.reserves, poolOut);
       if (x === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: 'USDT' }, max: amt(poolOut, 'USDT', 'down') }), feePayer);
       return result(block('belowAssetMinimum', 'preflight.spendAtLeastForUsdt', null, { amount: amt(x, c.from, 'up'), asset: { text: c.from }, min: amt(usdtMin, 'USDT', 'up') }), feePayer);
     }
