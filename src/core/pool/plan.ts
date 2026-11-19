@@ -132,7 +132,7 @@ export function simulateAdd(plan: Pick<AddPlan, 'pdexDesired' | 'usdtDesired' | 
   } else {
     // Fits u128: usdtDesired * reservePdex < pdexDesired * reserveUsdt, which fitted above.
     const pdexOptimal = quoteOtherSide(plan.usdtDesired, p.reserveUsdt, p.reservePdex);
-    // Kept as the pallet keeps it; unreachable when usdtOptimal > usdtDesired.
+    // Kept as the pallet keeps it; unreachable when usdtOptimal > usdtDesired (DECISIONS 252).
     /* v8 ignore if -- @preserve */
     if (pdexOptimal > plan.pdexDesired) return { ok: false, error: 'OptimalAmountLessThanDesired' };
     if (pdexOptimal < plan.pdexMin) return { ok: false, error: 'AssetOneDepositDidNotMeetMinimum' };

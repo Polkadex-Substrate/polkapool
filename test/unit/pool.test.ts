@@ -430,6 +430,21 @@ describe('withdrawal pre-flight', () => {
   });
 });
 
+describe('the two ignored branches are unreachable (DECISIONS 252)', () => {
+  // addLiquidityAmounts and simulateAdd both keep the pallet's ensure!(amount1_optimal <= amount1_desired).
+  // Proof: amount2_optimal = floor(a1 r2 / r1) > a2 gives a1 r2 >= (a2 + 1) r1 > a2 r1, so
+  // a2 r1 / r2 < a1 and its floor is below a1. The loop checks the claim on every small case.
+  test('when the second side is the limit, the first side quoted from it never exceeds what was desired', () => {
+    let reached = 0;
+    for (let a1 = 1n; a1 <= 14n; a1++) for (let a2 = 1n; a2 <= 14n; a2++) for (let r1 = 1n; r1 <= 14n; r1++) for (let r2 = 1n; r2 <= 14n; r2++) {
+      if ((a1 * r2) / r1 <= a2) continue;
+      reached++;
+      expect((a2 * r1) / r2).toBeLessThan(a1);
+    }
+    expect(reached).toBeGreaterThan(5000);
+  });
+});
+
 describe('withdrawal maths overflows where the pallet does (Sprint 5 review, info; S6-4)', () => {
   // remove_liquidity computes mul_div(lp_token_burn, reserve, total_supply) in u128 too: a product
   // above 2^128 - 1 is the pallet's Overflow, so the local replay must refuse the same withdrawals.
