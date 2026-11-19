@@ -18,4 +18,11 @@ describe('spike constants follow the config', () => {
     expect(readCompact(hexToBytes('0x1501'))).toEqual([2, 69]);
     expect(bytesToHex(hexToBytes('0xabcd'))).toBe('0xabcd');
   });
+  test('readCompact refuses a value cut short instead of decoding missing bytes as zero', () => {
+    expect(() => readCompact(hexToBytes('0x'))).toThrow(RangeError);
+    expect(() => readCompact(hexToBytes('0x15'))).toThrow(RangeError);
+    expect(() => readCompact(hexToBytes('0x0200'))).toThrow(RangeError);
+    expect(() => readCompact(hexToBytes('0x03aabb'))).toThrow(RangeError);
+    expect(readCompact(hexToBytes('0xfeffffff'))).toEqual([4, 0x3fffffff]);
+  });
 });
