@@ -10,6 +10,9 @@ The user requires strict test-driven development.
 4. Run `npm run check` with Node 22. Keep the coverage gate at 100% for lines,
    statements, branches and functions across all runtime TypeScript in `src/`.
    Do not narrow coverage or add ignore hints to conceal missing tests.
+   The only exceptions are the two `v8 ignore if` branches named in
+   docs/DECISIONS.md 252 (the pallet's amount1_optimal check in
+   `addLiquidityAmounts` and `simulateAdd`), which are proved unreachable.
 5. Test async cancellation, account changes, uncertain submissions and reload
    recovery when changing transaction flows. Tests must never send real funds.
 6. Report environment-blocked checks accurately. Keep socket integration

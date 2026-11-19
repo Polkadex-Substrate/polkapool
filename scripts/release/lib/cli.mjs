@@ -9,15 +9,18 @@ import { STATUS_KEY_SLOTS, statusKeysFrom, statusKeysProblem } from '../../../sr
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
+/** @param {string} msg @returns {never} */
 export function die(msg) {
   process.stderr.write(`ERROR: ${msg}\n`);
   process.exit(1);
 }
 
+/** @param {string} msg */
 export function note(msg) {
   process.stderr.write(`${msg}\n`);
 }
 
+/** @param {string} path @param {string} what @returns {string} */
 export function readText(path, what) {
   try {
     return readFileSync(path, 'utf8');
@@ -26,7 +29,10 @@ export function readText(path, what) {
   }
 }
 
-/** Write a new file (never overwrite) or print to stdout when no path is given. */
+/**
+ * Write a new file (never overwrite) or print to stdout when no path is given.
+ * @param {string | undefined | null} path @param {string} text @param {number} [mode]
+ */
 export function writeNew(path, text, mode = 0o644) {
   if (!path) {
     process.stdout.write(text);
@@ -35,11 +41,14 @@ export function writeNew(path, text, mode = 0o644) {
   try {
     writeFileSync(path, text, { flag: 'wx', mode });
   } catch (e) {
-    die(e && e.code === 'EEXIST' ? `${path} already exists; choose a new file name` : `cannot write ${path}`);
+    die(e instanceof Error && 'code' in e && e.code === 'EEXIST' ? `${path} already exists; choose a new file name` : `cannot write ${path}`);
   }
 }
 
-/** True when path is inside this repository or any git work tree. */
+/**
+ * True when path is inside this repository or any git work tree.
+ * @param {string} path @returns {boolean}
+ */
 export function insideGitTree(path) {
   const abs = resolve(path);
   const rel = relative(REPO_ROOT, abs);
@@ -55,27 +64,49 @@ export function insideGitTree(path) {
 /**
  * The status public keys for a network: from src/config/statusKeys.ts, or,
  * for a drill or a test only, from --keys a,b,c (announced on stderr).
+ * @param {'polkadex-testnet' | 'polkadex'} network @param {string | undefined} [keysFlag]
+ * @returns {import('../../../src/config/statusKeys.ts').StatusKeys}
  */
 export function resolveKeys(network, keysFlag) {
   if (keysFlag) {
-    const slots = keysFlag.split(',').map((s) => s.trim());
-    if (slots.length !== 3) die('--keys needs exactly three comma-separated public keys');
+    const parts = keysFlag.split(',').map((s) => s.trim());
+    const [k0, k1, k2] = parts;
+    if (parts.length !== 3 || k0 === undefined || k1 === undefined || k2 === undefined) {
+      die('--keys needs exactly three comma-separated public keys');
+    }
+    const slots = /** @type {[string, string, string]} */ ([k0, k1, k2]);
     const problem = statusKeysProblem(network, slots);
     if (problem) die(problem.replace(/; fill after ceremony.*$/, ''));
     note('DRILL: using the public keys given with --keys, not the ones in src/config/statusKeys.ts. The app accepts only the configured keys.');
-    return statusKeysFrom(slots);
+    return keysOrDie(slots);
   }
   const problem = statusKeysProblem(network);
   if (problem) die(problem);
-  return statusKeysFrom(STATUS_KEY_SLOTS[network]);
+  return keysOrDie(STATUS_KEY_SLOTS[network]);
 }
 
+/**
+ * statusKeysProblem has already refused empty slots, so null cannot happen here; the
+ * check lets the type say so.
+ * @param {import('../../../src/config/statusKeys.ts').StatusKeySlots} slots
+ * @returns {import('../../../src/config/statusKeys.ts').StatusKeys}
+ */
+function keysOrDie(slots) {
+  const keys = statusKeysFrom(slots);
+  if (keys === null) die('the status public keys are empty');
+  return keys;
+}
+
+/** @param {string | undefined} v @returns {'polkadex-testnet' | 'polkadex'} */
 export function parseNetwork(v) {
   if (v !== 'polkadex-testnet' && v !== 'polkadex') die('--network must be polkadex-testnet or polkadex');
   return v;
 }
 
-/** Read a line from the terminal without echoing it. Refuses when stdin is not a terminal. */
+/**
+ * Read a line from the terminal without echoing it. Refuses when stdin is not a terminal.
+ * @param {string} prompt @returns {Promise<string>}
+ */
 export function askHidden(prompt) {
   if (!process.stdin.isTTY) die('a passphrase is needed and this is not an interactive terminal; run the script yourself in Terminal');
   return new Promise((done) => {
@@ -85,6 +116,7 @@ export function askHidden(prompt) {
     stdin.resume();
     stdin.setEncoding('utf8');
     let value = '';
+    /** @param {string} chunk */
     const onData = (chunk) => {
       for (const ch of chunk) {
         if (ch === '\r' || ch === '\n' || ch === '\u0004') {
@@ -108,7 +140,10 @@ export function askHidden(prompt) {
   });
 }
 
-/** Ask for a typed confirmation word on the terminal. */
+/**
+ * Ask for a typed confirmation word on the terminal.
+ * @param {string} prompt @param {string} word @returns {Promise<boolean>}
+ */
 export function askConfirm(prompt, word) {
   if (!process.stdin.isTTY) die(`not an interactive terminal; re-run in Terminal, or pass --yes after reading the summary`);
   return new Promise((done) => {
@@ -121,7 +156,10 @@ export function askConfirm(prompt, word) {
   });
 }
 
-/** Ask twice for a new passphrase (at least MIN_PASSPHRASE_CHARS) without echo. */
+/**
+ * Ask twice for a new passphrase (at least MIN_PASSPHRASE_CHARS) without echo.
+ * @returns {Promise<string>}
+ */
 export async function askNewPassphrase() {
   note(`Choose a passphrase of at least ${MIN_PASSPHRASE_CHARS} characters. Write it down and keep it apart from the key file.`);
   const first = await askHidden('New passphrase: ');

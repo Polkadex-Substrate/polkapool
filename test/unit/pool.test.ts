@@ -430,6 +430,42 @@ describe('withdrawal pre-flight', () => {
   });
 });
 
+describe('the two ignored branches are unreachable (DECISIONS 252)', () => {
+  // addLiquidityAmounts and simulateAdd both keep the pallet's ensure!(amount1_optimal <= amount1_desired).
+  // Proof: amount2_optimal = floor(a1 r2 / r1) > a2 gives a1 r2 >= (a2 + 1) r1 > a2 r1, so
+  // a2 r1 / r2 < a1 and its floor is below a1. The loop checks the claim on every small case.
+  test('when the second side is the limit, the first side quoted from it never exceeds what was desired', () => {
+    let reached = 0;
+    for (let a1 = 1n; a1 <= 14n; a1++) for (let a2 = 1n; a2 <= 14n; a2++) for (let r1 = 1n; r1 <= 14n; r1++) for (let r2 = 1n; r2 <= 14n; r2++) {
+      if ((a1 * r2) / r1 <= a2) continue;
+      reached++;
+      expect((a2 * r1) / r2).toBeLessThan(a1);
+    }
+    expect(reached).toBeGreaterThan(5000);
+  });
+});
+
+describe('withdrawal maths overflows where the pallet does (Sprint 5 review, info; S6-4)', () => {
+  // remove_liquidity computes mul_div(lp_token_burn, reserve, total_supply) in u128 too: a product
+  // above 2^128 - 1 is the pallet's Overflow, so the local replay must refuse the same withdrawals.
+  const MAX = 2n ** 128n - 1n, THIRD = MAX / 3n;
+  const HUGE: PoolState = { reservePdex: 10n ** 30n, reserveUsdt: 10n ** 12n, lpSupply: 10n ** 20n };
+  const NO_MIN = { PDEX: 0n, USDT: 0n };
+  test('shares x reserve above u128 is Overflow on either side, never a smaller number', () => {
+    expect(simulateRemove({ shares: 5n * 10n ** 19n, pdexMin: 0n, usdtMin: 0n }, HUGE, NO_MIN)).toEqual({ ok: false, error: 'Overflow' });
+    expect(simulateRemove({ shares: 5n * 10n ** 19n, pdexMin: 0n, usdtMin: 0n }, { ...HUGE, reservePdex: 10n ** 12n, reserveUsdt: 10n ** 30n }, NO_MIN)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('the exact boundary: a product of 2^128 - 1 is taken, 2^128 is Overflow', () => {
+    expect(simulateRemove({ shares: 3n, pdexMin: 0n, usdtMin: 0n }, { reservePdex: THIRD, reserveUsdt: THIRD, lpSupply: 3n }, NO_MIN)).toEqual({ ok: true, pdex: THIRD, usdt: THIRD });
+    expect(simulateRemove({ shares: 2n, pdexMin: 0n, usdtMin: 0n }, { reservePdex: 2n ** 127n, reserveUsdt: 1n, lpSupply: 2n }, NO_MIN)).toEqual({ ok: false, error: 'Overflow' });
+  });
+  test('the pre-flight refuses it before the wallet, as too large', () => {
+    const r = preflightRemove(remCtx({ state: HUGE, held: HUGE.lpSupply, request: { kind: 'percent', percent: 50 }, minBalances: NO_MIN }));
+    expect(r.issues[0]?.code).toBe('tooLarge');
+    expect(r.plan).toBeNull();
+  });
+});
+
 describe('deposit maths overflows where the pallet does (audit MON-21)', () => {
   // The pallet's mul_div works in u128 (HigherPrecisionBalance) and answers
   // Overflow past 2^128 - 1; the local replay must refuse the same deposits.

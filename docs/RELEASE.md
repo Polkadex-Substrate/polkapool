@@ -626,6 +626,13 @@ unset T
 
 Then run section 6 and announce it.
 
+A rollback to a build older than Sprint 5 meets Activity records that a newer
+build saved with the `expiryCheck` note (a swap not seen on the network in the
+time allowed, still being checked). The older build does not know that note, so
+it cannot read those records and sets them aside exactly as written instead of
+showing or rewriting them; they are not lost. Deploying the newer build again
+reads them as before.
+
 ## 9. Where the status file lives, and the fallback
 
 The app reads `https://swap-testnet.polkadex.ee/status.json` (mainnet:

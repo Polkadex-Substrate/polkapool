@@ -62,6 +62,23 @@ for src in $CONNECT; do
   esac
 done
 
+# connect-src must be exactly what the network config produces (REL-11): no
+# entry the config does not produce, no configured endpoint missing. The
+# network comes from dist/version.json (release-files fails when that is absent).
+if [ -f "$ROOT/dist/version.json" ]; then
+  make_tmp CONNECT_OUT "$GUARD_NAME" file connect || exit 1
+  CONNECT_CODE=0
+  node --no-warnings --experimental-strip-types "$(dirname "$0")/csp-connect.mts" "$ROOT" "$CONNECT" > "$CONNECT_OUT" 2> "$CONNECT_OUT.err" || CONNECT_CODE=$?
+  if [ "$CONNECT_CODE" -eq 0 ]; then
+    while IFS= read -r l; do fail "$l"; done < "$CONNECT_OUT"
+  else
+    fail "connect-src could not be compared with the network config: $(head -c 300 "$CONNECT_OUT.err")"
+  fi
+  rm -f "$CONNECT_OUT" "$CONNECT_OUT.err"
+else
+  info "connect-src comparison with the network config skipped: no dist/version.json (release-files reports that)"
+fi
+
 # The meta tag only governs what comes after it: no <script> may precede it.
 META_AT="$(grep -ob 'http-equiv="Content-Security-Policy"' "$HTML" | head -1 | cut -d: -f1)"
 SCRIPT_AT="$(grep -ob '<script' "$HTML" | head -1 | cut -d: -f1)"

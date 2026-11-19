@@ -7,11 +7,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TESTNET } from '../../src/config/networks.ts';
 import { computeCapabilities } from '../../src/chain/capabilities.ts';
-// @ts-expect-error plain JS module without types
 import { bridgeFee, bridgeSurface, decodeEntry, decodeMetadata, mintMapping, run, storageKey, storagePrefix, summary, verdict } from '../../scripts/spikes/bridge394.mjs';
 import { blake2AsHex, xxhashAsHex } from '@polkadot/util-crypto';
 import { u8aToHex } from '@polkadot/util';
+import type { StorageEntry } from '@polkadot/types/primitive/types';
 
+type Storage = ReturnType<typeof decodeMetadata>['decorated']['query'];
+/** One storage entry of the decoded metadata, or a clear failure when the pallet or item is missing. */
+const entry = (q: Storage, section: string, item: string): StorageEntry => {
+  const e = q[section]?.[item];
+  if (!e) throw new Error(`no storage entry ${section}.${item}`);
+  return e;
+};
 const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8'));
 const fx394 = JSON.parse(readFileSync(new URL('../fixtures/metadata-394.json', import.meta.url), 'utf8'));
 const live = JSON.parse(readFileSync(new URL('../fixtures/storage-394.json', import.meta.url), 'utf8')) as { entries: { item: string; args: unknown[]; value: string }[] };
@@ -34,24 +41,25 @@ describe('the bridge surface of a runtime (393 fixture)', () => {
   test('the send call signature: recipient is plain Bytes and timeout is u64', () => {
     const s = bridgeSurface(meta);
     expect(s.send).toMatchObject({ pallet: 'HyperFungibleToken', call: 'send', recipient: 'Bytes', timeout: 'u64' });
-    expect(s.send.fields.map((f: { name: string }) => f.name)).toEqual(['asset_id', 'destination', 'recipient', 'amount', 'timeout', 'relayer_fee', 'call_data']);
+    expect(s.send!.fields.map((f: { name: string }) => f.name)).toEqual(['asset_id', 'destination', 'recipient', 'amount', 'timeout', 'relayer_fee', 'call_data']);
     expect(s.teleport).toBeNull();
   });
   test('with the fee storages present (as 394 should have) the gate opens; without the send call it does not', () => {
     const m = decodeMetadata(fx.metadata);
-    m.decorated.query.ismpParams.bridgeFees = () => {}; m.decorated.query.ismpParams.feeCollector = () => {};
+    const ismpParams = m.decorated.query.ismpParams!;
+    ismpParams.bridgeFees = (() => {}) as unknown as StorageEntry; ismpParams.feeCollector = (() => {}) as unknown as StorageEntry;
     expect(bridgeSurface(m)).toMatchObject({ ready: true, missing: [] });
     delete m.decorated.tx.hyperFungibleToken;
     expect(bridgeSurface(m)).toMatchObject({ ready: false, missing: ['HyperFungibleToken.send'], send: null });
   });
   test('storage entries decode back to their key arguments and value', () => {
     const { registry, decorated } = meta, q = decorated.query;
-    const c2a = q.hyperFungibleToken.contractToAsset, key = storageKey(c2a, { Evm: CHAIN }, C1);
+    const c2a = entry(q, 'hyperFungibleToken', 'contractToAsset'), key = storageKey(c2a, { Evm: CHAIN }, C1);
     expect(key.startsWith(storagePrefix(c2a))).toBe(true);
     expect(decodeEntry(registry, c2a, key, scale(registry.createType('u128', 6)))).toEqual({ args: [{ evm: CHAIN }, C1], value: 6 });
-    const tc = q.hyperFungibleToken.tokenContracts;
+    const tc = entry(q, 'hyperFungibleToken', 'tokenContracts');
     expect(decodeEntry(registry, tc, storageKey(tc, { Evm: CHAIN }, POOL), scale(registry.createType('Bytes', C1)))).toEqual({ args: [{ evm: CHAIN }, Number(POOL)], value: C1 });
-    const cop = q.ismpParams.coprocessor;
+    const cop = entry(q, 'ismpParams', 'coprocessor');
     expect(decodeEntry(registry, cop, storageKey(cop), null)).toEqual({ args: [], value: null });
   });
 });
@@ -92,12 +100,12 @@ describe('which local asset an arrival mints', () => {
 
 describe('the whole check over a fake node serving the 393 fixture', () => {
   function fakeCall(o: { genesis?: string; c2a?: number | null } = {}) {
-    const meta = decodeMetadata(fx.metadata), { registry, decorated } = meta, hft = decorated.query.hyperFungibleToken;
+    const meta = decodeMetadata(fx.metadata), { registry, decorated } = meta, q = decorated.query;
     const store = new Map<string, string>();
-    store.set(storageKey(hft.tokenContracts, { Evm: CHAIN }, POOL), scale(registry.createType('Bytes', C1)));
-    if (o.c2a !== null) store.set(storageKey(hft.contractToAsset, { Evm: CHAIN }, C1), scale(registry.createType('u128', o.c2a ?? 6)));
+    store.set(storageKey(entry(q, 'hyperFungibleToken', 'tokenContracts'), { Evm: CHAIN }, POOL), scale(registry.createType('Bytes', C1)));
+    if (o.c2a !== null) store.set(storageKey(entry(q, 'hyperFungibleToken', 'contractToAsset'), { Evm: CHAIN }, C1), scale(registry.createType('u128', o.c2a ?? 6)));
     const calls: string[] = [];
-    const call = async (method: string, params: any[]) => {
+    const call = async (method: string, params: any[] = []) => {
       calls.push(method);
       switch (method) {
         case 'chain_getBlockHash': return o.genesis ?? fx.genesisHash;
@@ -125,8 +133,8 @@ describe('the whole check over a fake node serving the 393 fixture', () => {
   test('--write saves metadata-<spec>.json in the fetch-metadata-393 format, and says when the spec is not 394', async () => {
     const f = fakeCall({ c2a: Number(POOL) }), log: string[] = [];
     const r = await run(f.call, { endpoint: 'wss://example', net: TESTNET, write: true, out: tmp, maxBlocks: 2, samples: 3, log: (s: string) => log.push(s) });
-    expect(r.usdt.verdict).toBe('ok'); expect(r.file).toBe(join(tmp, 'metadata-393.json')); expect(existsSync(r.file)).toBe(true);
-    const saved = JSON.parse(readFileSync(r.file, 'utf8'));
+    expect(r.usdt.verdict).toBe('ok'); expect(r.file).toBe(join(tmp, 'metadata-393.json')); expect(existsSync(r.file!)).toBe(true);
+    const saved = JSON.parse(readFileSync(r.file!, 'utf8'));
     expect(saved).toMatchObject({ network: 'testnet', specVersion: 393, genesisHash: fx.genesisHash, blockHash: fx.blockHash, metadata: fx.metadata });
     expect(saved.extrinsics).toHaveLength(3); expect(decodeMetadata(saved.metadata).metadata.asLatest.pallets.length).toBeGreaterThan(0);
     expect(log.join('\n')).toMatch(/NOTE: the chain runs spec 393, not 394/);
@@ -149,7 +157,7 @@ describe('the app accepts runtime 394', () => {
 
 describe('the live 394 state from the CEO\'s run (2026-11-09), decoded with the 394 metadata', () => {
   const meta = decodeMetadata(fx394.metadata), { registry, decorated } = meta, q = decorated.query;
-  const entryOf = (item: string) => { const [p, s] = item.split('.') as [string, string]; return q[p[0]!.toLowerCase() + p.slice(1)][s[0]!.toLowerCase() + s.slice(1)]; };
+  const entryOf = (item: string) => { const [p, s] = item.split('.') as [string, string]; return entry(q, p[0]!.toLowerCase() + p.slice(1), s[0]!.toLowerCase() + s.slice(1)); };
   const decoded = live.entries.map((e) => ({ item: e.item, ...decodeEntry(registry, entryOf(e.item), storageKey(entryOf(e.item), ...e.args), e.value) }));
   const value = (item: string, i = 0) => decoded.filter((d) => d.item === item)[i]!.value;
   const CONTRACT_USDT = '0x48224cdca08dbeb1b388ad1d408584c23e33db3b', CONTRACT_PDEX = '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9';
@@ -159,11 +167,11 @@ describe('the live 394 state from the CEO\'s run (2026-11-09), decoded with the 
     const s = bridgeSurface(meta);
     expect(s).toMatchObject({ ready: true, missing: [], ismpParams: { BridgeFees: true, FeeCollector: true, Coprocessor: true } });
     expect(s.pallets).toMatchObject({ HyperFungibleToken: 72, IsmpParams: 73, TokenGateway: null, Hyperbridge: null });
-    expect(s.send.fields.map((f: { name: string; type: string }) => `${f.name}:${f.type}`).filter((f: string) => !f.startsWith('destination')))
+    expect(s.send!.fields.map((f: { name: string; type: string }) => `${f.name}:${f.type}`).filter((f: string) => !f.startsWith('destination')))
       .toEqual(['asset_id:u128', 'recipient:Bytes', 'amount:u128', 'timeout:u64', 'relayer_fee:u128', 'call_data:Option<Bytes>']);
   });
   test('a storage key the script computes matches one built by hand from the hashers', () => {
-    const tc = q.hyperFungibleToken.tokenContracts;
+    const tc = entry(q, 'hyperFungibleToken', 'tokenContracts');
     // Evm is variant 0, then the chain id as u32 little endian; the asset id is u128 little endian.
     const evmLe = `00${(11155111).toString(16).padStart(8, '0').match(/../g)!.reverse().join('')}`;
     expect(evmLe).toBe('00a736aa00');
@@ -203,7 +211,7 @@ describe('the live 394 state from the CEO\'s run (2026-11-09), decoded with the 
       const v = o.replace && o.replace[0] === e.item && o.replace[1] === i ? o.replace[2] : e.value;
       store.set(storageKey(entryOf(e.item), ...e.args), v);
     });
-    return async (method: string, params: any[]) => {
+    return async (method: string, params: any[] = []) => {
       switch (method) {
         case 'chain_getBlockHash': return fx394.genesisHash;
         case 'chain_getFinalizedHead': return fx394.blockHash;

@@ -30,6 +30,22 @@ export function connectSources(c: PolkadexNetworkConfig): string[] {
   return [...list];
 }
 
+/**
+ * The problems in a built connect-src, given the entries the config produces:
+ * an entry the config does not produce, or a configured one that is missing.
+ * Used by the csp-present guard (scripts/guards/csp-connect.mts).
+ */
+export function connectProblems(built: readonly string[], expected: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const src of built) {
+    if (!expected.includes(src)) problems.push(`connect-src has ${src}, which the network config does not produce (src/config/csp.ts connectSources)`);
+  }
+  for (const src of expected) {
+    if (!built.includes(src)) problems.push(`connect-src is missing ${src}, which the network config requires`);
+  }
+  return problems;
+}
+
 export function buildCsp(c: PolkadexNetworkConfig): string {
   const directives: Array<[string, string[]]> = [
     ['default-src', ["'none'"]],

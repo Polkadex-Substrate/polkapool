@@ -2,6 +2,7 @@
 // through the same ChainSession interface the Pool screen uses (here the
 // fake), and the dry-run fallbacks. The live run is in docs/TESTING-M3.md.
 
+import type { AddPlan, RemovePlan } from '../../src/core/pool/plan.ts';
 import { describe, expect, test } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { dryRunReport, parseArgs, tryDryRun } from '../../scripts/spikes/pool-dry-run.mjs';
@@ -39,6 +40,10 @@ async function report(o: Parameters<typeof fakeSession>[0], opts: Partial<Opts> 
 }
 
 describe('the report', () => {
+  test('a pool with no shares at all is reported, not a crash (typing showed positionOf can be null)', async () => {
+    const r = await report({ lpSupply: 0n, held: 0n });
+    expect(r.lines.join('\n')).toMatch(/pool has no shares/);
+  });
   test('an address with 1% of the pool: both calls, expected figures, fees, verdicts', async () => {
     const r = await report({ held: LP_SUPPLY / 100n });
     const text = r.lines.join('\n');
@@ -103,8 +108,8 @@ describe('dry run fallbacks', () => {
   const method = { toHex: () => '0x' };
   const txOf = (signs: string[]) => ({ method, signFake: () => signs.push('fake'), toHex: () => '0xsigned' });
   const tx = (api: Record<string, unknown>) => ({ ...api, tx: { assetConversion: { addLiquidity: () => api.__tx, removeLiquidity: () => api.__tx } } });
-  const add = { kind: 'add', pair: ['Native', { WithId: '777001' }], pdexDesired: 1n, usdtDesired: 1n, pdexMin: 1n, usdtMin: 1n, expectedPdex: 1n, expectedUsdt: 1n, expectedShares: 101n, mintTo: ADDR };
-  const remove = { kind: 'remove', pair: ['Native', { WithId: '777001' }], shares: 1n, pdexMin: 1n, usdtMin: 1n, expectedPdex: 1n, expectedUsdt: 1n, withdrawTo: ADDR };
+  const add: AddPlan = { kind: 'add', pair: ['Native', { WithId: '777001' }], pdexDesired: 1n, usdtDesired: 1n, pdexMin: 1n, usdtMin: 1n, expectedPdex: 1n, expectedUsdt: 1n, expectedShares: 101n, mintTo: ADDR };
+  const remove: RemovePlan = { kind: 'remove', pair: ['Native', { WithId: '777001' }], shares: 1n, pdexMin: 1n, usdtMin: 1n, expectedPdex: 1n, expectedUsdt: 1n, withdrawTo: ADDR };
   test('DryRunApi when the runtime has it', async () => {
     const api = tx({ __tx: txOf([]), call: { dryRunApi: { dryRunCall: async () => ({ toHuman: () => ({ Ok: {} }) }) } } });
     expect(await tryDryRun(api, ADDR, add)).toMatch(/^deposit: DryRunApi.dry_run_call: \{"Ok"/);

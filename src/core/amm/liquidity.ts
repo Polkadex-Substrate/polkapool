@@ -57,7 +57,7 @@ export function addLiquidityAmounts(
     const amount1Optimal = quoteOtherSide(a2Desired, reserve2, reserve1);
     // Mirrors the pallet's ensure!(amount1_optimal <= amount1_desired). It
     // cannot fail when reached: amount2Optimal > a2Desired implies
-    // a2Desired * r1 / r2 < a1Desired. Kept as the pallet keeps it.
+    // a2Desired * r1 / r2 < a1Desired. Kept as the pallet keeps it (DECISIONS 252).
     /* v8 ignore if -- @preserve */
     if (amount1Optimal > a1Desired) return { ok: false, error: 'OptimalAmountLessThanDesired' };
     amount1 = amount1Optimal;

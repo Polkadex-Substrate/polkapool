@@ -19,6 +19,7 @@ const network = parseNetwork(values.network);
 if (!values.out) die('--out <file> is required: where to keep your secret key, outside this repository (for example ~/polkapool-status-testnet.pem)');
 if (insideGitTree(values.out)) die(`${values.out} is inside a git repository; keep the secret key outside any repository`);
 
+/** @type {string | null} */
 let passphrase = null;
 if (!values['test-key']) {
   note(`Choose a passphrase of at least ${MIN_PASSPHRASE_CHARS} characters. Write it down and keep it apart from the key file.`);

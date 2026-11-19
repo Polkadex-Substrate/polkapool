@@ -2844,3 +2844,44 @@ the same date. Each entry says what differs, why, and what follows from it.
 
     Why: review S5 L6. A node reporting a huge block time would switch the stall check off, failing
     open where it must fail closed; a tiny one would make it fire on every Confirm.
+
+251. **The CLI scripts are type-checked in place with JSDoc (`allowJs` + `checkJs`), not renamed.**
+    Decision: scripts/release/*.mjs, scripts/release/lib/*.mjs, scripts/guards/lockfile-audit.mjs and
+    scripts/spikes/*.mjs stay `.mjs` and are in tsconfig.json under the same strict settings as the
+    rest (no `@ts-nocheck`, no loosening). Types are JSDoc. The ROADMAP recommended `.mts`; a rename
+    would change every command in RELEASE.md, TESTING-*.md and the key ceremony run sheet for no
+    gain. The three d.ts shims in test/types for these scripts are gone, the tests now see the real
+    types. Typing found three real defects, each fixed red then green: readCompact decoded a
+    four-byte value with a stray .5 and read missing bytes as zero; the swap dry-run left out
+    referenceAgeBlocks, minBalancePdex and signingIssue, so its pre-flight verdict could differ from
+    the app's; the pool dry-run crashed on a pool with no shares. Pure logic in a CLI was not moved
+    into lib/: the scripts are exercised by the tests that run them.
+
+    Why: ROADMAP S6-1 (audit REL-21); the strictness of the rest of the repo is untouched.
+
+252. **The two `v8 ignore if` branches stay, with a written exception to AGENTS.md rule 4.**
+    Decision: the pallet's `ensure!(amount1_optimal <= amount1_desired)` is kept in
+    addLiquidityAmounts (src/core/amm/liquidity.ts) and simulateAdd (src/core/pool/plan.ts) with an
+    ignore hint, because it cannot fail where it is reached: amount2_optimal = floor(a1 r2 / r1) > a2
+    gives a1 r2 >= (a2 + 1) r1 > a2 r1, so a2 r1 / r2 < a1 and its floor is below a1. An exhaustive
+    small-domain test states the claim. AGENTS.md rule 4 names these two branches as the only
+    exceptions.
+
+    Why: ROADMAP S6-3, DECISIONS 239. Deleting the check would leave the replay different from the
+    pallet's code for no benefit; a test cannot reach it.
+
+253. **A withdrawal is refused when the pallet's u128 mul_div would overflow.**
+    Decision: removeOverflows (shares x reserve above 2^128 - 1 on either side) makes simulateRemove
+    answer `Overflow` and the withdrawal pre-flight show the existing `pool.tooLarge` message, as
+    deposits do (DECISIONS 232). Not reachable with real balances.
+
+    Why: ROADMAP S6-4, Sprint 5 review (info).
+
+254. **REL-11 is closed: csp-present compares connect-src with the network config.**
+    Decision: scripts/guards/csp-connect.mts recomputes connectSources for the network named in
+    dist/version.json (with the same RPC override the build applies) and csp-present fails on any
+    entry the config does not produce and on any configured endpoint that is missing, by name. A
+    tree with no dist/version.json skips the comparison with a printed note, because release-files
+    already fails that tree; an unreadable or unknown network fails closed.
+
+    Why: DECISIONS 249 deferred it; ROADMAP S6-2.

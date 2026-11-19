@@ -4,7 +4,7 @@ import { isKeyedUrl, requiredNulls, validateConfig, validateNetwork } from '../.
 import { DEFAULT_LIMITS, impactLevel, isAllowedProtection } from '../../src/config/limits.ts';
 import { MAINNET_FLAGS, TESTNET_FLAGS } from '../../src/config/flags.ts';
 import { CONTRACTS } from '../../src/config/contracts.ts';
-import { buildCsp, connectSources } from '../../src/config/csp.ts';
+import { buildCsp, connectProblems, connectSources } from '../../src/config/csp.ts';
 
 const hx = (v: string) => v as `0x${string}`;
 const withChanges = (o: Partial<PolkadexNetworkConfig>): PolkadexNetworkConfig => ({ ...TESTNET, ...o });
@@ -193,5 +193,20 @@ describe('move asset ids come from config per network', () => {
     expect(moveAssetId({ ...TESTNET, bridge: null }, 'USDT')).toBe(TESTNET.assets.USDT!.assetsPalletId);
     expect(moveAssetId({ ...TESTNET, bridge: null }, 'PDEX')).toBeNull();
     expect(moveAssetId({ ...TESTNET, assets: { ...TESTNET.assets, USDT: null } }, 'USDT')).toBeNull();
+  });
+});
+
+describe('connectProblems (csp-present: connect-src against the config)', () => {
+  const expected = connectSources(TESTNET);
+  test('equal lists, in any order, have no problem', () => {
+    expect(connectProblems(expected, expected)).toEqual([]);
+    expect(connectProblems([...expected].reverse(), expected)).toEqual([]);
+  });
+  test('an extra entry and a missing one are each named', () => {
+    const built = [...expected.filter((s) => s !== "'self'"), 'https://planted.example'];
+    expect(connectProblems(built, expected)).toEqual([
+      "connect-src has https://planted.example, which the network config does not produce (src/config/csp.ts connectSources)",
+      "connect-src is missing 'self', which the network config requires",
+    ]);
   });
 });

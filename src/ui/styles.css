@@ -652,6 +652,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .activity { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; }
 .activity-item { background: var(--panel); border-radius: 14px; padding: 14px 16px; display: grid; gap: 4px; }
 .activity-copy-status, .activity-copy-field { flex-basis: 100%; }
+.activity-copy-status { min-height: 1.5em; }
 .activity-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .pair-icons { display: inline-flex; }
 .pair-second { margin-left: -8px; }

@@ -50,7 +50,7 @@ let net;
 try {
   net = withRpcOverride(getNetwork(network), rpc);
 } catch (e) {
-  console.error(`postbuild: ${e.message}`);
+  console.error(`postbuild: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
 }
 writeFileSync(join(dist, HEADERS_FILE), headersFileText(net));
@@ -60,7 +60,7 @@ try {
   npmLine = sbomNpmLine(pkg.engines?.npm);
   sbom = generateSbom(root, pkg.name, npmLine);
 } catch (e) {
-  console.error(`postbuild: ${e.message}`);
+  console.error(`postbuild: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
 }
 writeFileSync(join(dist, SBOM_FILE), sbom);
@@ -68,7 +68,7 @@ let workerSources;
 try {
   workerSources = readWorkerSources(root);
 } catch (e) {
-  console.error(`postbuild: ${e.message}`);
+  console.error(`postbuild: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
 }
 const manifest = buildManifest(readTree(dist), meta, SBOM_FILE, `npm ${npmLine}`, workerSources);

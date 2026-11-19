@@ -247,9 +247,10 @@ src/copy/     every user-facing string and the banned-words list
 src/wallets/  injected-extension connection (window.injectedWeb3, no wallet library) and the wallet session (port of the explorer's)
 src/features/ screens: Swap (controller + form, review sheet, tracker), Pool (controller, card, add and withdraw, review, tracker), Activity, Status, Help
 src/ui/       app services (connection with retry, wallet, Activity store, status gate), the shared tracker and dialog keys, styles
-scripts/guards/  release guards (bash 3.2)
+scripts/guards/  release guards (bash 3.2; the Node helpers beside them are type-checked)
+scripts/release/ the release, status-signing and deploy scripts (type-checked with the rest: `npm run typecheck` covers `scripts/`, DECISIONS 251)
 scripts/spikes/  read-only scripts to run against the live testnet
-test/         unit, adapter, screen (Testing Library + happy-dom) and guard tests; test/fixtures/metadata-393.json
+test/         unit, adapter, screen (Testing Library + happy-dom) and guard tests; test/fixtures/ holds the recorded runtime metadata (393 and 394) and the live 394 bridge storage
 ```
 
 `src/core` may import only `src/core` and must not touch browser or network
@@ -278,6 +279,7 @@ message, in `test/guards/guards.test.ts`, then run on the real tree by
 | `bundle-budget` | the first load exceeds the budget, raw or gzip (measured + 10%, `scripts/guards/bundle-budget.conf`; how to re-measure is in that file) |
 | `tracked-paths` | the git index holds a path named `node_modules`, or a symlink that points outside the repository (a worktree once committed one, which `.gitignore`'s `node_modules/` does not match) |
 | `swap-first-load` | a chunk in the Swap first load (the entry graph of `dist/index.html`: scripts, modulepreloads and static imports) holds Ethereum wallet or bridge code (EIP-6963, `eth_*` calls, a viem-style library); also fails if the marker list is stale and no chunk holds the code (FR-W2) |
+| `no-secrets` | a deploy token, private key or other secret pattern is in the source tree or in `dist/` (two marked exceptions are listed in DECISIONS 240) |
 | `actions-pinned` | a workflow `uses:` is not pinned by commit SHA. Enforced with `ACTIONS_PINNED_MODE="fail"`; use `scripts/release/pin-actions.sh` when reviewing action upgrades. |
 
 ## Scripts to run against the testnet (on a machine that can reach it)
@@ -308,9 +310,12 @@ four are read-only: nothing is approved or sent.
 
 ## Release pipeline
 
-Coming in M7: content-addressed release (CAR file), pinning, two-person CID
-check, DNSLink switch, signed release notes, and status signing-key deployment.
-Deviations from the design document are recorded in `docs/DECISIONS.md`.
+The release path is written down step by step in `docs/RELEASE.md`: the
+reproducible build (`npm run release:build`, `bash scripts/release/repro-check.sh`),
+the Cloudflare Worker deploy, the signed status file (two of three keys; the
+Worker serves it from KV), the live checks, tagging, rollback and the IPFS
+backup. Content-addressed hosting with DNSLink is the later step it marks as
+such. Deviations from the design document are recorded in `docs/DECISIONS.md`.
 
 ## Licence
 

@@ -34,10 +34,16 @@ import { buildPlanTx } from '../../src/chain/liquidityTx.ts';
 import { amountText, issueText, percentText, symbolOf } from '../../src/features/swap/format.ts';
 import { sharesOf } from '../../src/features/pool/view.ts';
 
+/** @typedef {import('../../src/chain/swapSession.ts').ChainSession} ChainSession */
+/** @typedef {import('../../src/config/networks.ts').AssetKey} AssetKey */
+/** @typedef {{ address: string, rpc: string, amount: string, side: AssetKey, percent: number, shares: string | null, protectionBps: number, errors: string[] }} Args */
+
+/** @param {string[]} argv @returns {Args} */
 export function parseArgs(argv) {
-    const out = { address: '', rpc: TESTNET.rpc.endpoints[0], amount: '1', side: 'USDT', percent: 25, shares: null, protectionBps: TESTNET.limits.protectionDefaultBps, errors: [] };
+    /** @type {Args} */
+    const out = { address: '', rpc: TESTNET.rpc.endpoints[0] ?? '', amount: '1', side: 'USDT', percent: 25, shares: null, protectionBps: TESTNET.limits.protectionDefaultBps, errors: [] };
     for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
+        const a = argv[i] ?? '';
         const next = () => { const v = argv[i + 1]; i++; if (v === undefined) out.errors.push(`${a} needs a value`); return v ?? ''; };
         if (a === '--rpc') out.rpc = next();
         else if (a === '--pdex') { out.amount = next(); out.side = 'PDEX'; }
@@ -56,14 +62,26 @@ export function parseArgs(argv) {
     return out;
 }
 
-/** Everything the report needs comes through the session (the Pool screen's interface). */
+/**
+ * Everything the report needs comes through the session (the Pool screen's interface).
+ * @param {ChainSession} session
+ * @param {{ address: string, amount: string, side: AssetKey, percent: number, shares: string | null, protectionBps: number }} opts
+ * @param {(d: Uint8Array) => Uint8Array} hash
+ */
 export async function dryRunReport(session, opts, hash) {
     const net = session.network;
+    const usdtAsset = net.assets.USDT;
+    if (!usdtAsset) throw new Error('This network has no USDT asset configured; there is nothing to dry-run.');
+    /** @type {string[]} */
     const lines = [];
+    /** @param {string} s */
     const say = (s) => lines.push(s);
-    const dec = (a) => (a === 'PDEX' ? net.assets.PDEX.decimals : net.assets.USDT.decimals);
-    const pair = [net.assets.PDEX.kind, net.assets.USDT.kind];
-    const minBalances = { PDEX: net.assets.PDEX.minBalance, USDT: net.assets.USDT.minBalance };
+    /** @param {AssetKey} a */
+    const dec = (a) => (a === 'PDEX' ? net.assets.PDEX.decimals : usdtAsset.decimals);
+    /** @type {[import('../../src/core/encoding/assetKind.ts').AssetKindJson, import('../../src/core/encoding/assetKind.ts').AssetKindJson]} */
+    const pair = [net.assets.PDEX.kind, usdtAsset.kind];
+    const minBalances = { PDEX: net.assets.PDEX.minBalance, USDT: usdtAsset.minBalance };
+    /** @param {bigint} p @param {bigint} u @param {'up' | 'down'} [round] */
     const both = (p, u, round = 'down') => `${amountText(net, p, 'PDEX', round)} and ${amountText(net, u, 'USDT', round)}`;
 
     const addr = checkSs58(opts.address, hash);
@@ -81,9 +99,11 @@ export async function dryRunReport(session, opts, hash) {
     const state = { reservePdex: read.reserves[0], reserveUsdt: read.reserves[1], lpSupply: read.lpSupply };
     const held = read.held ?? 0n;
     say(`pool at #${head.number}: ${both(state.reservePdex, state.reserveUsdt)}; total pool shares ${sharesOf(state.lpSupply)} (token ${net.pool.lpTokenId})`);
+    if (state.lpSupply === 0n) { say('FAIL pool: the pool has no shares yet, so there is no position to show and nothing to withdraw'); return { ok: false, lines }; }
     const prices = poolPrices(state, { PDEX: dec('PDEX'), USDT: dec('USDT') });
     if (prices) say(`pool price: 1 PDEX = ${amountText(net, prices.usdtPerPdex, 'USDT', 'down')}; 1 ${symbolOf(net, 'USDT')} = ${amountText(net, prices.pdexPerUsdt, 'PDEX', 'down')}`);
     const pos = positionOf(held, state);
+    if (pos === null) throw new Error('unreachable: the pool has shares here');
     say(`this address holds ${sharesOf(held)} pool shares (${pos.tiny ? 'less than 0.01' : percentText(pos.shareBps)}% of the pool), worth ${both(pos.pdex, pos.usdt)} now`);
 
     const cc = await session.crossCheck();
@@ -95,20 +115,24 @@ export async function dryRunReport(session, opts, hash) {
     say(`cross-check: ${cc.result}${cc.result === 'unavailable' ? ' (single-source mode: one network connection)' : ''}; deviation from finalized #${cc.at ?? '-'}: ${integrity.shownDeviationBps ?? '-'} bps`);
     const balances = await session.balances(opts.address);
     say(`balances: ${amountText(net, balances.native.free, 'PDEX', 'down')} free (frozen ${balances.native.frozen}), ${symbolOf(net, 'USDT')} ${balances.usdt.status === 'none' ? 'none' : amountText(net, balances.usdt.balance, 'USDT', 'down')}`);
+    /** @type {'empty' | 'ok'} */
+    const poolKind = state.reservePdex === 0n || state.reserveUsdt === 0n || state.lpSupply === 0n ? 'empty' : 'ok';
     const base = {
         configOk: problems.length === 0, approvalsAllowed: true, poolCapability: session.capabilities().pool.ok && net.pool.lpTokenId !== null,
-        connection: session.state(), pool: state.reservePdex === 0n || state.reserveUsdt === 0n || state.lpSupply === 0n ? 'empty' : 'ok',
+        connection: session.state(), pool: poolKind,
         state, fresh: true, protection: { bps: opts.protectionBps, valid: true }, account: opts.address, recipientValid: true,
-        integrity, balances, minBalances, feeBufferBps: net.limits.feeBufferBps, pair, maxConsumers: session.maxConsumers(),
+        integrity, balances, signingIssue: null, minBalances, feeBufferBps: net.limits.feeBufferBps, pair, maxConsumers: session.maxConsumers(),
     };
+    /** @param {import('../../src/core/pool/preflight.ts').PoolIssue | null} issue */
     const verdict = (issue) => {
         if (!issue) return 'the app would open the wallet for this (status file aside: testnet keys arrive in M7)';
         const tx = issueText(net, issue);
         return `the app would NOT open the wallet: ${tx.main}${tx.second ? ` ${tx.second}` : ''} [${issue.code}]`;
     };
+    /** @param {import('../../src/core/pool/plan.ts').LiquidityPlan} plan */
     const fee = async (plan) => {
         try { const f = await session.estimateFee(plan, opts.address); say(`  network fee (paymentInfo): ${amountText(net, f, 'PDEX', 'up')} (${f} base units)`); return f; }
-        catch (e) { say(`  network fee: could not be estimated (${e.message})`); return 'failed'; }
+        catch (e) { say(`  network fee: could not be estimated (${e instanceof Error ? e.message : String(e)})`); return 'failed'; }
     };
 
     say('');
@@ -131,6 +155,7 @@ export async function dryRunReport(session, opts, hash) {
     }
 
     say('');
+    /** @type {import('../../src/core/pool/preflight.ts').RemoveRequest} */
     const request = opts.shares !== null ? { kind: 'exact', amount: parseAmount(opts.shares, 0) } : { kind: 'percent', percent: opts.percent };
     let shares = opts.shares !== null ? BigInt(opts.shares) : sharesForPercent(held, opts.percent);
     const illustrative = held === 0n || shares === 0n;
@@ -150,7 +175,11 @@ export async function dryRunReport(session, opts, hash) {
     return { ok: !!addCall && !!removeCall.callHex, lines, addPlan, removePlan, addIssue, removeIssue };
 }
 
-/** DryRunApi when present; else system_dryRun with a fake signature (explained). */
+/**
+ * DryRunApi when present; else system_dryRun with a fake signature (explained).
+ * @param {any} api the polkadot-js ApiPromise, which the app's own modules also type as any
+ * @param {string} address @param {import('../../src/core/pool/plan.ts').LiquidityPlan} plan @returns {Promise<string>}
+ */
 export async function tryDryRun(api, address, plan) {
     const tx = buildPlanTx(api, plan);
     const label = plan.kind === 'add' ? 'deposit' : 'withdrawal';
@@ -167,7 +196,7 @@ export async function tryDryRun(api, address, plan) {
         const note = /BadProof/.test(human) ? ' (expected: the script has no key, so the signature is fake and the call itself was not tried)' : '';
         return `${label}: system_dryRun: ${human}${note}`;
     } catch (e) {
-        return `${label}: system_dryRun: not allowed by this node (${e.message}); public nodes usually refuse this unsafe method`;
+        return `${label}: system_dryRun: not allowed by this node (${e instanceof Error ? e.message : String(e)}); public nodes usually refuse this unsafe method`;
     }
 }
 
@@ -178,11 +207,12 @@ async function main() {
         import('@polkadot/util-crypto'), import('../../src/chain/client.ts'), import('../../src/chain/swapSession.ts'),
     ]);
     await cryptoWaitReady();
+    /** @param {Uint8Array} d */
     const hash = (d) => blake2AsU8a(d, 512);
     const net = { ...TESTNET, rpc: { ...TESTNET.rpc, endpoints: [opts.rpc], userSelectable: [opts.rpc] } };
     const client = await connectPolkadex(net, browserDeps((l) => console.log(l)));
     const session = createChainSession(client, {
-        socket: (u) => new WebSocket(u), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (h) => clearTimeout(h), now: () => Date.now(),
+        socket: (/** @type {string} */ u) => new WebSocket(u), setTimeout: (/** @type {() => void} */ f, /** @type {number} */ ms) => setTimeout(f, ms), clearTimeout: (/** @type {any} */ h) => clearTimeout(h), now: () => Date.now(),
     });
     let code = 1;
     try {
@@ -200,5 +230,5 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    main().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
+    main().catch((e) => { console.error(`FAILED: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });
 }

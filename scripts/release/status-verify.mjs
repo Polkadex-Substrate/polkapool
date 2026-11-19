@@ -25,13 +25,16 @@ const keys = resolveKeys(network, values.keys);
 if (positionals.length !== 1) die('give exactly one status file');
 const minHours = Number(values['min-hours']);
 if (!Number.isFinite(minHours) || minHours < 0) die('--min-hours must be a number, 0 or more');
+const filePath = positionals[0] ?? '';
+/** @type {any} */
 let file;
-try { file = JSON.parse(readText(positionals[0], 'the status file')); } catch { die(`${positionals[0]} is not valid JSON`); }
+try { file = JSON.parse(readText(filePath, 'the status file')); } catch { die(`${filePath} is not valid JSON`); }
 if (values['min-commit']) {
   const body = file && typeof file.body === 'string' ? parseStatusBody(file.body) : null;
   process.stdout.write(body?.minCommit ?? '');
   process.exit(0);
 }
+/** @type {any} */
 let previous = null;
 if (values.previous && existsSync(values.previous)) {
   try { previous = JSON.parse(readText(values.previous, 'the previous status file')); } catch { die(`${values.previous} is not valid JSON`); }
@@ -42,6 +45,6 @@ if (values['strict-previous']) {
   if (!prevBody || prevBody.network !== network) die(`${values.previous} is not a status file for ${network}; the sequence floor cannot be read from it`);
 }
 const r = checkForPublish(file, { keys, threshold: 2, network, verify: await statusVerifier(), nowS: Math.floor(Date.now() / 1000), minRemainingS: Math.round(minHours * 3600), previous });
-if (!r.ok) die(`${positionals[0]}: ${r.error}`);
+if (!r.ok) die(`${filePath}: ${r.error}`);
 for (const l of describeBody(file.body)) note(`  ${l}`);
-process.stdout.write(`OK   ${positionals[0]}: the app accepts this status file for ${network}\n`);
+process.stdout.write(`OK   ${filePath}: the app accepts this status file for ${network}\n`);

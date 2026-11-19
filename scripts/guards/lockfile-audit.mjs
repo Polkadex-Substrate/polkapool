@@ -16,7 +16,13 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.argv[2];
+if (root === undefined) {
+  console.error('usage: lockfile-audit.mjs <repo root>');
+  process.exit(2);
+}
+/** @type {string[]} */
 const problems = [];
+/** @param {string} m */
 const fail = (m) => problems.push(m);
 const EXACT = /^\d+\.\d+\.\d+$/;
 
@@ -45,7 +51,7 @@ for (const [path, e] of Object.entries(packages)) {
     // The name npm ci installs under is the path, whatever the name field says;
     // a name field that differs would put another package's tarball there
     // (review S3 M1). Aliases (npm:<name>@<version>) are not used and not allowed.
-    const name = path.split('node_modules/').pop();
+    const name = path.split('node_modules/').pop() ?? path;
     if (e.name !== undefined && e.name !== name) fail(`${path} has "name": ${JSON.stringify(e.name)}, but its path installs it as ${name}; npm ci would put another package's tarball there (aliases are not allowed)`);
     const expected = `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${e.version}.tgz`;
     if (e.resolved !== expected) fail(`${path} resolves to ${e.resolved}, expected ${expected}`);
@@ -54,7 +60,9 @@ for (const [path, e] of Object.entries(packages)) {
 }
 
 const overrides = pkg.overrides || {};
+/** @param {string} s */
 const loose = (s) => /^(latest|next|\*|x|X)?$/.test(s) || /^>=?\s*[^<\s|]*$/.test(s) || /:\/\/|^git|^file:|^github:|^link:/.test(s) || /^[a-z][a-z-]*$/i.test(s);
+/** @param {string} name */
 const installed = (name) => Object.keys(packages).some((p) => p === `node_modules/${name}` || p.endsWith(`/node_modules/${name}`));
 let skippedAbsent = 0;
 for (const [path, e] of Object.entries(packages)) {
@@ -69,6 +77,7 @@ for (const [path, e] of Object.entries(packages)) {
 }
 
 finish();
+/** @returns {never} */
 function finish() {
   for (const p of problems) console.log(`FAIL lockfile-audit: ${p}`);
   if (problems.length) {

@@ -24,3 +24,8 @@ test('O2: the top bar wallet button is outlined, so the card carries the one pin
   const button = document.querySelector('.topbar button[aria-expanded]') as HTMLElement;
   expect(button.className).toContain('btn-ghost'); expect(button.className).not.toContain('btn-accent');
 });
+test('Sprint 5 N4: the Activity copy status line keeps one line of height, so rows below do not jump when "Copied." clears', () => {
+  expect(rule('.activity-copy-status')).toBe('.activity-copy-status { min-height: 1.5em; }');
+  // one line of the existing 1.5 body line height, no new token; the width rule stays with the field
+  expect(css).toContain('.activity-copy-status, .activity-copy-field { flex-basis: 100%; }');
+});

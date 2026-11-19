@@ -11,39 +11,68 @@ import { join } from 'node:path';
 import { Metadata, TypeRegistry, expandMetadata } from '@polkadot/types';
 import { compactStripLength, hexToU8a, u8aToHex } from '@polkadot/util';
 
+/** @typedef {import('@polkadot/types').TypeRegistry} Registry */
+/** @typedef {import('@polkadot/types').Metadata} MetadataLatest */
+/** @typedef {import('@polkadot/types/types').CallFunction} CallFunction */
+/** @typedef {import('@polkadot/types/primitive/types').StorageEntry} StorageEntry */
+/** @typedef {import('@polkadot/types/metadata/decorate/types').DecoratedMeta} Decorated */
+/** @typedef {Readonly<import('../../src/config/networks.ts').PolkadexNetworkConfig>} Net */
+/** @typedef {{ registry: Registry, metadata: MetadataLatest, decorated: Decorated }} Meta */
+/** A JSON-RPC read: the result is wire data, narrowed by the caller. @typedef {(method: string, params?: unknown[]) => Promise<unknown>} RpcCall */
+/** One storage entry decoded to JSON. @typedef {{ args: unknown[], value: unknown }} Entry */
+/** @typedef {{ name: string, type: string }} Field */
+/** @typedef {{ pallet: string, call: string, fields: Field[], recipient: string | null, timeout: string | null }} Signature */
+/** @typedef {{ poolAssetId: string, contract: string | null, mintsTo: string | null, registered: { contract: string, assetId: string }[], verdict: 'ok' | 'notRegistered' | 'mintsOther' | 'oneWay' }} Mapping */
+/** @typedef {{ pallets: Record<string, number | null>, storage: Record<string, string[]>, ismpParams: Record<string, boolean>, missing: string[], ready: boolean, send: Signature | null, teleport: Signature | null }} Surface */
+/** @typedef {{ usdt?: bigint | null | undefined, pdex?: bigint | null | undefined }} Fees */
+
 export const PALLETS = ['Ismp', 'IsmpParams', 'HyperFungibleToken', 'TokenGateway', 'Hyperbridge'];
 /** What the app's capability gate (src/bridge/polkadex.ts ready()) needs, by pallet and item. */
+/** @type {readonly (readonly [kind: 'tx' | 'query', section: string, item: string, label: string])[]} */
 export const REQUIRED = [['tx', 'hyperFungibleToken', 'send', 'HyperFungibleToken.send'],
   ['query', 'ismpParams', 'bridgeFees', 'IsmpParams.BridgeFees'], ['query', 'ismpParams', 'feeCollector', 'IsmpParams.FeeCollector'],
   ['query', 'ismpParams', 'coprocessor', 'IsmpParams.Coprocessor']];
 
+/** @param {string} metadataHex @returns {Meta} */
 export function decodeMetadata(metadataHex) {
   const registry = new TypeRegistry();
-  const metadata = new Metadata(registry, metadataHex);
+  const metadata = new Metadata(registry, /** @type {`0x${string}`} */ (metadataHex));
   registry.setMetadata(metadata);
   return { registry, metadata, decorated: expandMetadata(registry, metadata) };
 }
 
+/** @param {Registry} registry @param {Parameters<Registry['lookup']['getTypeDef']>[0]} id */
 const typeOf = (registry, id) => registry.lookup.getTypeDef(id).type;
-/** A call's fields, with a struct argument (HFT send takes one `params`) opened up. */
+/**
+ * A call's fields, with a struct argument (HFT send takes one `params`) opened up.
+ * @param {Registry} registry @param {CallFunction} call @returns {Field[]}
+ */
 function callFields(registry, call) {
   const fields = call.meta.fields;
-  if (fields.length === 1) {
-    const def = registry.lookup.getSiType(fields[0].type).def;
+  const only = fields[0];
+  if (fields.length === 1 && only) {
+    const def = registry.lookup.getSiType(only.type).def;
     if (def.isComposite) return def.asComposite.fields.map((f) => ({ name: f.name.toString(), type: typeOf(registry, f.type) }));
   }
   return fields.map((f) => ({ name: f.name.toString(), type: typeOf(registry, f.type) }));
 }
+/** @param {Registry} registry @param {CallFunction | undefined} call @param {string} pallet @param {string} name @returns {Signature | null} */
 function signature(registry, call, pallet, name) {
   if (!call) return null;
   const fields = callFields(registry, call);
+  /** @param {RegExp} re */
   const find = (re) => fields.find((f) => re.test(f.name))?.type ?? null;
   return { pallet, call: name, fields, recipient: find(/^(recipient|to)$/), timeout: find(/^timeout$/) };
 }
 
-/** The bridge surface of one runtime: pallets, fee storages, send signatures, and whether the app's gate would open. */
+/**
+ * The bridge surface of one runtime: pallets, fee storages, send signatures, and whether the app's gate would open.
+ * @param {Meta} meta @returns {Surface}
+ */
 export function bridgeSurface({ registry, metadata, decorated }) {
+  /** @type {Record<string, number | null>} */
   const pallets = Object.fromEntries(PALLETS.map((n) => [n, null]));
+  /** @type {Record<string, string[]>} */
   const storage = {};
   for (const p of metadata.asLatest.pallets) {
     const name = p.name.toString();
@@ -60,8 +89,15 @@ export function bridgeSurface({ registry, metadata, decorated }) {
   };
 }
 
-/** The raw storage key of an entry (no length prefix), and the prefix that lists a map. */
+/** @typedef {{ specName: string, specVersion: number, transactionVersion: number }} RuntimeVersion */
+/** @typedef {{ block: { extrinsics: string[], header: { parentHash: string } } }} Block */
+
+/**
+ * The raw storage key of an entry (no length prefix), and the prefix that lists a map.
+ * @param {StorageEntry} entry @param {unknown[]} args
+ */
 export const storageKey = (entry, ...args) => u8aToHex(compactStripLength(entry(...args))[1]);
+/** @param {StorageEntry} entry */
 export const storagePrefix = (entry) => u8aToHex(entry.keyPrefix());
 
 /**
@@ -69,6 +105,8 @@ export const storagePrefix = (entry) => u8aToHex(entry.keyPrefix());
  * (null when absent). The value is SCALE as the node returns it, so it is
  * decoded from bytes: a hex string given to createType is read as the value
  * itself (Bytes keep their length prefix, integers are read big endian).
+ * @param {Registry} registry @param {StorageEntry} entry @param {string} keyHex @param {string | null | undefined} valueHex
+ * @returns {Entry}
  */
 export function decodeEntry(registry, entry, keyHex, valueHex) {
   const key = registry.createType('StorageKey', keyHex);
@@ -77,18 +115,24 @@ export function decodeEntry(registry, entry, keyHex, valueHex) {
   return { args: key.args.map((a) => a.toJSON()), value: valueHex == null ? null : registry.createType(valueType, hexToU8a(valueHex)).toJSON() };
 }
 
-/** The IsmpParams.BridgeFees entry for one asset to this chain, in local base units; null when not set. */
+/**
+ * The IsmpParams.BridgeFees entry for one asset to this chain, in local base units; null when not set.
+ * @param {Entry[]} fees @param {{ chainId: number, assetId: string | number }} where @returns {bigint | null}
+ */
 export function bridgeFee(fees, { chainId, assetId }) {
   const hit = fees.find((e) => String(e.args[0]) === String(assetId) && destIs(e.args[1], chainId));
-  return hit && hit.value !== null ? BigInt(hit.value) : null;
+  return hit && hit.value !== null ? BigInt(/** @type {string | number} */ (hit.value)) : null;
 }
 
+/** @param {bigint} v @param {number} decimals */
 const units = (v, decimals) => {
   const s = v.toString().padStart(decimals + 1, '0'), whole = s.slice(0, s.length - decimals), frac = s.slice(s.length - decimals).replace(/0+$/, '');
   return frac ? `${whole}.${frac}` : whole;
 };
 
-const destIs = (d, chainId) => !!d && typeof d === 'object' && Number(d.evm ?? d.Evm) === chainId;
+/** @param {unknown} d @param {number} chainId */
+const destIs = (d, chainId) => !!d && typeof d === 'object' && Number(/** @type {Record<string, unknown>} */ (d).evm ?? /** @type {Record<string, unknown>} */ (d).Evm) === chainId;
+/** @param {unknown} x */
 const lower = (x) => String(x).toLowerCase();
 
 /**
@@ -99,6 +143,9 @@ const lower = (x) => String(x).toLowerCase();
  *   notRegistered  no contract for the pool asset (arrivals cannot mint it)
  *   mintsOther     the pool asset's contract mints another asset on arrival
  *   oneWay         the contract is registered for the pool asset but not mapped back
+ * @param {{ tokenContracts: Entry[], contractToAsset: Entry[] }} regs
+ * @param {{ chainId: number, poolAssetId: string | number | null }} where
+ * @returns {Mapping}
  */
 export function mintMapping({ tokenContracts, contractToAsset }, { chainId, poolAssetId }) {
   const registered = contractToAsset.filter((e) => destIs(e.args[0], chainId)).map((e) => ({ contract: lower(e.args[1]), assetId: String(e.value) }));
@@ -114,18 +161,24 @@ export function mintMapping({ tokenContracts, contractToAsset }, { chainId, pool
  * The verdict lines for the CEO and the exit decision: ready only when the
  * gate would open, the pool asset and PDEX map both ways and both have a
  * bridge fee set (the app refuses a route without one).
+ * @param {Surface} surface @param {Mapping} usdt @param {Mapping} pdex
+ * @param {{ specVersion: number, minSpecVersion: number | null, fees?: Fees, net?: Net | null }} info
+ * @returns {{ lines: string[], ok: boolean }}
  */
 export function summary(surface, usdt, pdex, { specVersion, minSpecVersion, fees = {}, net = null }) {
+  /** @type {string[]} */
   const lines = [];
   lines.push(`Runtime spec ${specVersion}: ${minSpecVersion !== null && specVersion >= minSpecVersion ? 'at or above' : 'BELOW'} the app's minimum ${minSpecVersion}.`);
   lines.push(surface.ready ? 'Bridge storages and the send call are present: the app\'s capability gate would open.'
     : `The app's capability gate stays closed; missing: ${surface.missing.join(', ')}.`);
+  /** @param {string} label @param {Mapping} m */
   const say = (label, m) => m.verdict === 'ok' ? `${label} ${m.poolAssetId}: registered both ways (contract ${m.contract}); an arrival mints asset ${m.mintsTo}.`
     : m.verdict === 'notRegistered' ? `${label} ${m.poolAssetId}: NOT registered for this chain; arrivals cannot mint it.`
       : m.verdict === 'oneWay' ? `${label} ${m.poolAssetId}: contract ${m.contract} is registered but does not map back; the app refuses this route.`
         : `${label} ${m.poolAssetId}: contract ${m.contract} mints asset ${m.mintsTo} on arrival, NOT ${m.poolAssetId}; the app refuses this route.`;
   lines.push(say('USDT (pool asset)', usdt));
   lines.push(say('PDEX (native)', pdex));
+  /** @param {string} label @param {Mapping} m @param {bigint | null | undefined} v @param {{ decimals: number, symbol: string }} asset */
   const fee = (label, m, v, asset) => v == null ? `Bridge fee for ${label} ${m.poolAssetId}: NOT SET; the app refuses this route.`
     : `Bridge fee for ${label} ${m.poolAssetId}: ${units(v, asset.decimals)} ${asset.symbol} (${v} base units), taken on top of the amount sent from Polkadex.`;
   lines.push(fee('USDT (pool asset)', usdt, fees.usdt, net?.assets.USDT ?? { decimals: 0, symbol: 'units' }));
@@ -137,39 +190,47 @@ export function summary(surface, usdt, pdex, { specVersion, minSpecVersion, fees
   return { lines, ok: surface.ready && usdt.verdict === 'ok' && pdex.verdict === 'ok' && fees.usdt != null && fees.pdex != null };
 }
 
-/** The last line the CEO reads. */
+/** The last line the CEO reads. @param {boolean} ok */
 export const verdict = (ok) => ok ? '\nREADY: the bridge can be tested on this runtime (the app still checks every route itself).'
   : '\nNOT READY: see the lines above. The bridge stays off in the app.';
 
+/** @param {unknown} v */
 const json = (v) => JSON.stringify(v, (_, x) => typeof x === 'bigint' ? x.toString() : x);
 
+/** @param {RpcCall} call @param {StorageEntry} entry @param {string} at @param {number} limit @param {Registry} registry @returns {Promise<Entry[]>} */
 async function entries(call, entry, at, limit, registry) {
-  const keys = await call('state_getKeysPaged', [storagePrefix(entry), limit, null, at]) ?? [];
+  const keys = /** @type {string[] | null} */ (await call('state_getKeysPaged', [storagePrefix(entry), limit, null, at])) ?? [];
+  /** @type {Entry[]} */
   const out = [];
-  for (const k of keys) out.push(decodeEntry(registry, entry, k, await call('state_getStorage', [k, at])));
+  for (const k of keys) out.push(decodeEntry(registry, entry, k, /** @type {string | null} */ (await call('state_getStorage', [k, at]))));
   return out;
 }
+/** @param {RpcCall} call @param {StorageEntry | undefined} entry @param {string} at @param {Registry} registry */
 async function plain(call, entry, at, registry) {
   if (!entry) return { present: false };
   const k = storageKey(entry);
-  return { present: true, ...decodeEntry(registry, entry, k, await call('state_getStorage', [k, at])) };
+  return { present: true, ...decodeEntry(registry, entry, k, /** @type {string | null} */ (await call('state_getStorage', [k, at]))) };
 }
 
 /**
  * The whole check over a JSON-RPC `call` (read-only methods only). With
  * `write`, saves the metadata fixture as metadata-<spec>.json in `out`, the
  * same format as fetch-metadata-393.mjs. Returns { ok, lines, file }.
+ * @param {RpcCall} call
+ * @param {{ endpoint: string, net: Net, write?: boolean, out?: string, maxBlocks?: number, samples?: number, log?: (line: string) => void }} opts
  */
 export async function run(call, { endpoint, net, write = false, out, maxBlocks = 100, samples = 12, log = () => {} }) {
-  const genesisHash = await call('chain_getBlockHash', [0]);
-  const blockHash = await call('chain_getFinalizedHead', []);
-  const header = await call('chain_getHeader', [blockHash]);
+  const bridge = net.bridge, usdtAsset = net.assets.USDT;
+  if (!bridge || !usdtAsset) throw new Error('This network has no bridge or no USDT asset configured; there is nothing to check.');
+  const genesisHash = /** @type {string} */ (await call('chain_getBlockHash', [0]));
+  const blockHash = /** @type {string} */ (await call('chain_getFinalizedHead', []));
+  const header = /** @type {{ number: string }} */ (await call('chain_getHeader', [blockHash]));
   const blockNumber = parseInt(header.number, 16);
-  const rv = await call('state_getRuntimeVersion', [blockHash]);
+  const rv = /** @type {RuntimeVersion} */ (await call('state_getRuntimeVersion', [blockHash]));
   log(`Endpoint ${endpoint}, finalized #${blockNumber} ${blockHash}`);
   log(`Genesis ${genesisHash} ${genesisHash === net.genesisHash ? 'matches the app config' : `DIFFERS from the app config ${net.genesisHash}`}`);
   log(`Runtime ${rv.specName} spec ${rv.specVersion} (transaction version ${rv.transactionVersion})`);
-  const metadataHex = await call('state_getMetadata', [blockHash]);
+  const metadataHex = /** @type {string} */ (await call('state_getMetadata', [blockHash]));
   const meta = decodeMetadata(metadataHex), { registry, decorated } = meta;
   const surface = bridgeSurface(meta);
   log(`Pallets: ${PALLETS.map((p) => `${p} ${surface.pallets[p] ?? 'ABSENT'}`).join(', ')}`);
@@ -182,6 +243,7 @@ export async function run(call, { endpoint, net, write = false, out, maxBlocks =
   const bridgeFees = q.ismpParams?.bridgeFees ? await entries(call, q.ismpParams.bridgeFees, blockHash, limit, registry) : [];
   if (q.ismpParams?.bridgeFees) log(`IsmpParams.BridgeFees: ${json(bridgeFees)}`);
   const hft = q.hyperFungibleToken ?? {};
+  /** @param {string} name */
   const read = async (name) => hft[name] ? entries(call, hft[name], blockHash, limit, registry) : [];
   const tokenContracts = await read('tokenContracts'), contractToAsset = await read('contractToAsset');
   log(`HyperFungibleToken.TokenContracts: ${json(tokenContracts)}`);
@@ -189,19 +251,21 @@ export async function run(call, { endpoint, net, write = false, out, maxBlocks =
   log(`HyperFungibleToken.Precisions: ${json(await read('precisions'))}`);
   log(`HyperFungibleToken.NativeAssets: ${json(await read('nativeAssets'))}`);
   if (surface.teleport) log(`TokenGateway.teleport(${surface.teleport.fields.map((f) => `${f.name}: ${f.type}`).join(', ')})`);
-  const chainId = net.bridge.chainId, regs = { tokenContracts, contractToAsset };
-  const usdt = mintMapping(regs, { chainId, poolAssetId: net.assets.USDT.assetsPalletId });
-  const pdex = mintMapping(regs, { chainId, poolAssetId: net.bridge.nativeAssetId });
+  const chainId = bridge.chainId, regs = { tokenContracts, contractToAsset };
+  const usdt = mintMapping(regs, { chainId, poolAssetId: usdtAsset.assetsPalletId });
+  const pdex = mintMapping(regs, { chainId, poolAssetId: bridge.nativeAssetId });
   const fees = { usdt: bridgeFee(bridgeFees, { chainId, assetId: usdt.poolAssetId }), pdex: bridgeFee(bridgeFees, { chainId, assetId: pdex.poolAssetId }) };
   const result = summary(surface, usdt, pdex, { specVersion: rv.specVersion, minSpecVersion: net.minSpecVersion, fees, net });
   let file = null;
   if (write) {
+    if (out === undefined) throw new Error('Refusing to write a fixture: no output directory was given.');
     if (genesisHash !== net.genesisHash) throw new Error('Refusing to write a fixture: the genesis is not the configured testnet.');
+    /** @type {{ block: number, blockHash: string, index: number, specVersion: number, hex: string }[]} */
     const extrinsics = [];
     let hash = blockHash, n = blockNumber, walked = 0;
     while (walked < maxBlocks && n > 0 && extrinsics.length < samples) {
-      const blk = await call('chain_getBlock', [hash]);
-      if ((await call('state_getRuntimeVersion', [hash])).specVersion !== rv.specVersion) break;
+      const blk = /** @type {Block} */ (await call('chain_getBlock', [hash]));
+      if (/** @type {RuntimeVersion} */ (await call('state_getRuntimeVersion', [hash])).specVersion !== rv.specVersion) break;
       blk.block.extrinsics.forEach((hex, index) => { if (extrinsics.length < samples) extrinsics.push({ block: n, blockHash: hash, index, specVersion: rv.specVersion, hex }); });
       hash = blk.block.header.parentHash; n -= 1; walked += 1;
     }

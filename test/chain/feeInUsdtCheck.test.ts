@@ -2,6 +2,8 @@
 // every line, the fee asset on every call that takes one, and no submission
 // without --submit. The live run is the CEO checklist (docs/TESTING-FEE-USDT.md).
 
+import type { SwapPlan } from '../../src/chain/swapTx.ts';
+import type { AssetFeeCheck } from '../../src/chain/txExtensions.ts';
 import { describe, expect, test, vi } from 'vitest';
 import { feeCheck, parseArgs } from '../../scripts/spikes/fee-in-usdt-check.mjs';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -30,7 +32,7 @@ describe('arguments', () => {
   });
 });
 
-function fakeChain(over: { paymentInfo?: () => Promise<unknown>; dryRun?: () => Promise<unknown>; signAsync?: () => Promise<unknown>; check?: unknown } = {}) {
+function fakeChain(over: { paymentInfo?: () => Promise<unknown>; dryRun?: () => Promise<unknown>; signAsync?: () => Promise<unknown>; check?: AssetFeeCheck } = {}) {
   const sent = vi.fn(async () => ({ toHex: () => '0xsent' }));
   const signed = { toHex: () => '0xsigned', send: sent };
   const calls = { paymentInfo: [] as unknown[], signAsync: [] as unknown[], dryRun: [] as unknown[] };
@@ -44,10 +46,11 @@ function fakeChain(over: { paymentInfo?: () => Promise<unknown>; dryRun?: () => 
     registry: {},
     rpc: { system: { dryRun: async (hex: string) => { calls.dryRun.push(hex); return over.dryRun ? over.dryRun() : { toHuman: () => ({ Ok: { Ok: [] } }) }; } } },
   };
-  const deps = { check: () => over.check ?? { ok: true, status: 'ok', expected: 'x', actual: 'x', message: 'extension matches' } };
+  const fine: AssetFeeCheck = { ok: true, status: 'ok', expected: 'x', actual: 'x', message: 'extension matches' };
+  const deps = { check: () => over.check ?? fine };
   return { api, calls, sent, deps };
 }
-const PLAN = { kind: 'exactIn', path: [TESTNET.assets.PDEX.kind, ASSET], amountIn: 1n, amountOutMin: 1n, amountOut: 1n, amountInMax: 0n, sendTo: 'es-a', keepAlive: true } as const;
+const PLAN: SwapPlan = { kind: 'exactIn', path: [TESTNET.assets.PDEX.kind, ASSET], amountIn: 1n, amountOutMin: 1n, amountOut: 1n, amountInMax: 0n, sendTo: 'es-a', keepAlive: true };
 const run = (c: ReturnType<typeof fakeChain>, submit = false) => feeCheck({ api: c.api, pair: { address: 'es-a' }, address: 'es-a', plan: PLAN, assetId: ASSET, submit }, c.deps);
 
 describe('the checks', () => {

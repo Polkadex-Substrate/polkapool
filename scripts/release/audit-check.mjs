@@ -30,15 +30,20 @@ const NPM = process.env.AUDIT_NPM ?? 'npm';
 const TODAY = process.env.AUDIT_TODAY ?? new Date().toISOString().slice(0, 10);
 const MAX_DAYS = 30;
 const NOT_SERIOUS = new Set(['info', 'low', 'moderate']);
+/** @param {string} sev */
 const serious = (sev) => !NOT_SERIOUS.has(sev);
 const NAME = 'audit-exceptions.json';
 
+/** @type {string[]} */
 const problems = [];
+/** @param {string} msg */
 const fail = (msg) => problems.push(msg);
 for (const seam of ['AUDIT_NPM', 'AUDIT_EXCEPTIONS', 'AUDIT_TODAY']) {
   if (process.env[seam] !== undefined) console.error(`WARNING: test seam ${seam} is set (${JSON.stringify(process.env[seam])}); this is not a normal audit run`);
 }
+/** @param {string} s */
 const dayNumber = (s) => Math.floor(Date.parse(`${s}T00:00:00Z`) / 86400000);
+/** @param {unknown} s @returns {s is string} */
 const realDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
@@ -47,7 +52,12 @@ if (!realDate(TODAY)) {
   process.exit(1);
 }
 
-/** Every high or critical root advisory in an `npm audit --json` report: Map "id|package" -> finding. */
+/**
+ * Every high or critical root advisory in an `npm audit --json` report: Map "id|package" -> finding.
+ * @typedef {{ id: string, package: string, severity: string, title: string, range: string }} Finding
+ * @param {string} label @param {string[]} args @param {{ needDev: boolean }} opts
+ * @returns {Map<string, Finding>}
+ */
 function findings(label, args, { needDev }) {
   const env = { ...process.env };
   delete env.NODE_ENV;
@@ -67,11 +77,12 @@ function findings(label, args, { needDev }) {
     console.error(`ERROR: npm audit ${args.join(' ')} counted no dev dependencies (metadata.dependencies.dev is ${JSON.stringify(j.metadata?.dependencies?.dev)}). Failing closed: the full run is blind.`);
     process.exit(1);
   }
+  /** @type {Map<string, Finding>} */
   const out = new Map();
   for (const v of Object.values(j.vulnerabilities)) {
     for (const via of v.via ?? []) {
       if (typeof via !== 'object' || via === null || !serious(via.severity)) continue;
-      const id = String(via.url ?? '').split('/').pop();
+      const id = String(via.url ?? '').split('/').pop() ?? '';
       out.set(`${id}|${via.name}`, { id, package: via.name, severity: via.severity ?? 'unknown', title: via.title, range: via.range });
     }
   }
@@ -79,19 +90,23 @@ function findings(label, args, { needDev }) {
   return out;
 }
 
-/** The report's own totals and package ratings must agree with the advisories we extracted. */
+/**
+ * The report's own totals and package ratings must agree with the advisories we extracted.
+ * @param {string} label @param {any} j @param {Map<string, Finding>} roots
+ */
 function crossCheck(label, j, roots) {
   const meta = j.metadata?.vulnerabilities ?? {};
   const counted = Number(meta.high ?? 0) + Number(meta.critical ?? 0);
   if (counted > 0 && roots.size === 0) {
     fail(`${label}: metadata counts ${counted} high or critical package(s) but no root advisory was found in the report; the report format is not understood`);
   }
+  /** @param {string} name @param {Set<string>} seen @returns {boolean} */
   const reaches = (name, seen) => {
     if (seen.has(name)) return false;
     seen.add(name);
     const v = j.vulnerabilities[name];
     if (!v) return false;
-    return (v.via ?? []).some((x) => (typeof x === 'object' && x !== null ? serious(x.severity) : reaches(String(x), seen)));
+    return (v.via ?? []).some((/** @type {any} */ x) => (typeof x === 'object' && x !== null ? serious(x.severity) : reaches(String(x), seen)));
   };
   for (const [name, v] of Object.entries(j.vulnerabilities)) {
     if (serious(v.severity) && !reaches(name, new Set())) {
@@ -100,15 +115,21 @@ function crossCheck(label, j, roots) {
   }
 }
 
+/**
+ * @typedef {{ id: string, package: string, reason: string, scope: string, expires: string }} Exception
+ * @returns {Exception[]}
+ */
 function loadExceptions() {
   if (!existsSync(FILE)) return [];
   let list;
   try { list = JSON.parse(readFileSync(FILE, 'utf8')); } catch { list = null; }
   if (!Array.isArray(list)) { fail(`${NAME} must be a JSON array of exceptions`); return []; }
   const seen = new Set();
+  /** @type {Exception[]} */
   const ok = [];
-  list.forEach((e, i) => {
+  list.forEach((/** @type {any} */ e, /** @type {number} */ i) => {
     const at = `${NAME} entry ${i + 1}`;
+    /** @type {string[]} */
     const bad = [];
     if (typeof e !== 'object' || e === null) { fail(`${at}: not an object`); return; }
     if (typeof e.id !== 'string' || !/^GHSA(-[2-9cfghjmpqrvwx]{4}){3}$/.test(e.id)) bad.push('id must be a GHSA advisory id');

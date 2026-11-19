@@ -5,8 +5,9 @@
 import { describe, expect, test } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { dryRunReport, parseArgs, tryDryRun } from '../../scripts/spikes/swap-dry-run.mjs';
+import type { SwapPlan } from '../../src/chain/swapTx.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
-import { P, fakeSession, flush } from '../helpers/fakeSession.ts';
+import { P, R_PDEX, R_USDT, fakeSession, flush } from '../helpers/fakeSession.ts';
 import { plain } from '../helpers/nb.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
@@ -60,6 +61,10 @@ describe('the report', () => {
     expect(r.ok).toBe(false);
     expect(r.lines.join('\n')).toMatch(/FAIL plan: quote does not match/);
   });
+  test('a far-off reference that is also stale reads as stale, as in the app (the script left referenceAgeBlocks out)', async () => {
+    const skew = await report({ crossCheck: { result: 'match', reference: { number: 1, reserves: [R_PDEX * 2n, R_USDT] } } });
+    expect(skew.issue?.code).toBe('referenceStale');
+  });
   test('bad address and bad amount stop before any read', async () => {
     const f = fakeSession();
     expect((await dryRunReport(f.session, { address: '0x12', amount: '10', from: 'PDEX', protectionBps: 50 }, hash)).lines[0]).toMatch(/FAIL address/);
@@ -77,7 +82,7 @@ describe('dry run fallbacks', () => {
   const method = { toHex: () => '0x' };
   const txOf = (signs: string[]) => ({ method, signFake: () => signs.push('fake'), toHex: () => '0xsigned' });
   const tx = (api: Record<string, unknown>) => ({ ...api, tx: { assetConversion: { swapExactTokensForTokens: () => api.__tx, swapTokensForExactTokens: () => api.__tx } } });
-  const plan = { kind: 'exactIn', path: ['Native', { WithId: '777001' }], amountIn: 1n, amountOutMin: 1n, amountOut: 1n, amountInMax: 0n, sendTo: ADDR, keepAlive: true };
+  const plan: SwapPlan = { kind: 'exactIn', path: ['Native', { WithId: '777001' }], amountIn: 1n, amountOutMin: 1n, amountOut: 1n, amountInMax: 0n, sendTo: ADDR, keepAlive: true };
   test('DryRunApi when the runtime has it', async () => {
     const api = tx({ __tx: txOf([]), call: { dryRunApi: { dryRunCall: async () => ({ toHuman: () => ({ Ok: { executionResult: { Ok: {} } } }) }) } } });
     expect(await tryDryRun(api, ADDR, plan)).toMatch(/^DryRunApi.dry_run_call: \{"Ok"/);
