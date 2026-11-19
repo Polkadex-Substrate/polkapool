@@ -4,7 +4,7 @@
 /**
  * @param {string} url
  * @param {{ timeoutMs?: number }} [opts]
- * @returns {{ call: (method: string, params?: unknown[]) => Promise<any>, close: () => void }}
+ * @returns {{ call: (method: string, params?: unknown[]) => Promise<unknown>, close: () => void }}
  */
 export function rpcClient(url, { timeoutMs = 20000 } = {}) {
     if (typeof WebSocket !== 'function') {
@@ -12,7 +12,7 @@ export function rpcClient(url, { timeoutMs = 20000 } = {}) {
     }
     const ws = new WebSocket(url);
     let nextId = 1;
-    /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout>, method: string }>} */
+    /** @type {Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout>, method: string }>} */
     const pending = new Map();
     /** @type {Promise<void>} */
     const opened = new Promise((resolve, reject) => {
@@ -30,7 +30,7 @@ export function rpcClient(url, { timeoutMs = 20000 } = {}) {
         if (msg.error) p.reject(new Error(`${p.method}: ${msg.error.message || JSON.stringify(msg.error)}`));
         else p.resolve(msg.result);
     });
-    /** @param {string} method @param {unknown[]} [params] @returns {Promise<any>} */
+    /** @param {string} method @param {unknown[]} [params] @returns {Promise<unknown>} */
     async function call(method, params = []) {
         await opened;
         const id = nextId++;

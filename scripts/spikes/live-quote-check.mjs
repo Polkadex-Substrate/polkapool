@@ -21,40 +21,51 @@ import { formatAmount } from '../../src/core/amounts/format.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 
 const args = process.argv.slice(2);
+/** @param {string} name @param {string} fallback */
 const opt = (name, fallback) => {
     const i = args.indexOf(`--${name}`);
-    return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+    const value = args[i + 1];
+    return i >= 0 && value ? value : fallback;
 };
 const URL_ = opt('rpc', TESTNET_RPC);
 // Asset ids and decimals come from the app config (scripts/guards/config-literals.sh).
-const PDEX_DEC = TESTNET.assets.PDEX.decimals, USDT_DEC = TESTNET.assets.USDT.decimals;
+const USDT_ASSET = TESTNET.assets.USDT;
+if (!USDT_ASSET) { console.error('The testnet config has no USDT asset; nothing to check.'); process.exit(2); }
+const PDEX_DEC = TESTNET.assets.PDEX.decimals, USDT_DEC = USDT_ASSET.decimals;
 const PDEX_IN = parseAmount(opt('pdex', '10'), PDEX_DEC);
 if (!PDEX_IN.ok) { console.error(`--pdex: ${PDEX_IN.reason}`); process.exit(2); }
+const PDEX_AMOUNT = PDEX_IN.value;
 const NATIVE = 'Native';
-const TUSDT = TESTNET.assets.USDT.kind;
+const TUSDT = USDT_ASSET.kind;
 
+/** @param {bigint} v @param {number} dec */
 const fmt = (v, dec) => formatAmount(v, dec, { maxFrac: dec, round: 'down' });
 
 async function main() {
     const { call, close } = rpcClient(URL_);
     let failures = 0;
     try {
-        const genesis = await call('chain_getBlockHash', [0]);
+        const genesis = /** @type {string} */ (await call('chain_getBlockHash', [0]));
         if (genesis !== TESTNET_GENESIS) throw new Error(`genesis ${genesis} is not the configured testnet genesis; refusing to compare`);
-        const hash = args.includes('--best') ? await call('chain_getBlockHash', []) : await call('chain_getFinalizedHead');
-        const header = await call('chain_getHeader', [hash]);
+        const hash = /** @type {string} */ (args.includes('--best') ? await call('chain_getBlockHash', []) : await call('chain_getFinalizedHead'));
+        const header = /** @type {{ number: string }} */ (await call('chain_getHeader', [hash]));
         const number = parseInt(header.number, 16);
-        const rv = await call('state_getRuntimeVersion', [hash]);
+        const rv = /** @type {{ specVersion: number }} */ (await call('state_getRuntimeVersion', [hash]));
         console.log(`[live-quote-check] ${URL_} spec ${rv.specVersion} block #${number} ${hash}`);
 
-        const reservesHex = await call('state_call', [RUNTIME_API.getReserves, encodeGetReservesArgs(NATIVE, TUSDT), hash]);
+        const reservesHex = /** @type {string} */ (await call('state_call', [RUNTIME_API.getReserves, encodeGetReservesArgs(NATIVE, TUSDT), hash]));
         const reserves = decodeReservesResult(reservesHex);
         if (!reserves) throw new Error('get_reserves returned None: no PDEX/tUSDT pool');
         const [rPdex, rUsdt] = reserves;
         console.log(`  reserves: ${fmt(rPdex, PDEX_DEC)} PDEX / ${fmt(rUsdt, USDT_DEC)} tUSDT (raw ${reservesHex})`);
 
+        /**
+         * @param {string} label @param {string} apiName @param {import('../../src/core/encoding/assetKind.ts').AssetKindJson} a1
+         * @param {import('../../src/core/encoding/assetKind.ts').AssetKindJson} a2 @param {bigint} amount
+         * @param {import('../../src/core/quotes/quotes.ts').LocalQuote} local @param {number} decIn @param {number} decOut
+         */
         const check = async (label, apiName, a1, a2, amount, local, decIn, decOut) => {
-            const hex = await call('state_call', [apiName, encodeQuoteArgs(a1, a2, amount, true), hash]);
+            const hex = /** @type {string} */ (await call('state_call', [apiName, encodeQuoteArgs(a1, a2, amount, true), hash]));
             const runtime = decodeQuoteResult(hex);
             const verdict = checkConsistency(runtime, local);
             const localText = local.ok ? String(local.value) : `error ${local.error}`;
@@ -63,7 +74,7 @@ async function main() {
             return { runtime, decIn, decOut };
         };
 
-        const x = PDEX_IN.value;
+        const x = PDEX_AMOUNT;
         const outLocal = getAmountOut(x, rPdex, rUsdt);
         const r1 = await check(`exact in ${fmt(x, PDEX_DEC)} PDEX -> tUSDT`, RUNTIME_API.quoteExactIn, NATIVE, TUSDT, x, outLocal, PDEX_DEC, USDT_DEC);
         if (r1.runtime !== null && outLocal.ok) {
@@ -80,4 +91,4 @@ async function main() {
     console.log('\nOK: every runtime API quote equals the local recompute at the same block.');
 }
 
-main().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
+main().catch((e) => { console.error(`FAILED: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });

@@ -115,9 +115,11 @@ export async function dryRunReport(session, opts, hash) {
     say(`cross-check: ${cc.result}${cc.result === 'unavailable' ? ' (single-source mode: one network connection)' : ''}; deviation from finalized #${cc.at ?? '-'}: ${integrity.shownDeviationBps ?? '-'} bps`);
     const balances = await session.balances(opts.address);
     say(`balances: ${amountText(net, balances.native.free, 'PDEX', 'down')} free (frozen ${balances.native.frozen}), ${symbolOf(net, 'USDT')} ${balances.usdt.status === 'none' ? 'none' : amountText(net, balances.usdt.balance, 'USDT', 'down')}`);
+    /** @type {'empty' | 'ok'} */
+    const poolKind = state.reservePdex === 0n || state.reserveUsdt === 0n || state.lpSupply === 0n ? 'empty' : 'ok';
     const base = {
         configOk: problems.length === 0, approvalsAllowed: true, poolCapability: session.capabilities().pool.ok && net.pool.lpTokenId !== null,
-        connection: session.state(), pool: /** @type {const} */ (state.reservePdex === 0n || state.reserveUsdt === 0n || state.lpSupply === 0n ? 'empty' : 'ok'),
+        connection: session.state(), pool: poolKind,
         state, fresh: true, protection: { bps: opts.protectionBps, valid: true }, account: opts.address, recipientValid: true,
         integrity, balances, signingIssue: null, minBalances, feeBufferBps: net.limits.feeBufferBps, pair, maxConsumers: session.maxConsumers(),
     };
