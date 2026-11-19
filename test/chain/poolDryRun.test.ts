@@ -39,6 +39,10 @@ async function report(o: Parameters<typeof fakeSession>[0], opts: Partial<Opts> 
 }
 
 describe('the report', () => {
+  test('a pool with no shares at all is reported, not a crash (typing showed positionOf can be null)', async () => {
+    const r = await report({ lpSupply: 0n, held: 0n });
+    expect(r.lines.join('\n')).toMatch(/pool has no shares/);
+  });
   test('an address with 1% of the pool: both calls, expected figures, fees, verdicts', async () => {
     const r = await report({ held: LP_SUPPLY / 100n });
     const text = r.lines.join('\n');
