@@ -68,6 +68,18 @@ test('tracker links to the configured explorer and clipboard errors remain recov
   await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: t('details.txHash') }) })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
   view.rerender(<TxProgress {...props} txHash={null} />); expect(screen.queryByRole('link')).toBeNull();
 });
+test('no again button while the outcome is pending and the note says not to try again (MON-14, M1)', () => {
+  const base = { net: TESTNET, title: 'Tracking', retracted: false, supportCode: 'code', txHash: HASH, vars: {}, result: null, againLabel: 'Try again', onAgain: () => {} };
+  const pending = ['expiryCheck', 'failedInBlock', 'sendUnknown', 'outcomeUnknown'] as const;
+  for (const note of pending) {
+    const view = render(<TxProgress {...base} state={{ name: 'unconfirmed', note }} />);
+    expect(view.container.querySelector('.btn-cta'), note).toBeNull(); expect(screen.queryByRole('button', { name: 'Try again' }), note).toBeNull();
+    view.unmount();
+  }
+  for (const state of [{ name: 'unconfirmed' as const, note: 'noHash' as const }, { name: 'unconfirmed' as const }, { name: 'dropped' as const }]) {
+    const view = render(<TxProgress {...base} state={state} />); expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy(); view.unmount();
+  }
+});
 test('swap review exposes the changed price, exact-output limit and explicit risk acknowledgement', async () => {
   const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn(), setAcknowledged: vi.fn(), setRetyped: vi.fn() };
   const model = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: false, minBalancePdex: 10n ** 12n, limits: TESTNET.limits });
