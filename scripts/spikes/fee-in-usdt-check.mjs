@@ -25,12 +25,21 @@ import { buildSwapTx } from '../../src/chain/swapTx.ts';
 import { dryRunReport } from './swap-dry-run.mjs';
 
 const SECRET_VAR = 'FEE_CHECK_SURI';
-const FEE_SYMBOL = TESTNET.assets.USDT.symbol;
+const FEE_ASSET = TESTNET.assets.USDT;
+if (!FEE_ASSET) throw new Error('The testnet config has no USDT asset; there is no fee asset to check.');
+const FEE_SYMBOL = FEE_ASSET.symbol;
+const FEE_KIND = FEE_ASSET.kind;
 
+/** @typedef {import('../../src/config/networks.ts').AssetKey} AssetKey */
+/** @typedef {import('../../src/chain/swapTx.ts').SwapPlan} SwapPlan */
+/** @typedef {{ rpc: string, amount: string, from: AssetKey, protectionBps: number, submit: boolean, suri: string, errors: string[] }} Args */
+
+/** @param {string[]} argv @param {Record<string, string | undefined>} env @returns {Args} */
 export function parseArgs(argv, env) {
-    const out = { rpc: TESTNET.rpc.endpoints[0], amount: '1', from: 'PDEX', protectionBps: TESTNET.limits.protectionDefaultBps, submit: false, suri: (env[SECRET_VAR] ?? '').trim(), errors: [] };
+    /** @type {Args} */
+    const out = { rpc: TESTNET.rpc.endpoints[0] ?? '', amount: '1', from: 'PDEX', protectionBps: TESTNET.limits.protectionDefaultBps, submit: false, suri: (env[SECRET_VAR] ?? '').trim(), errors: [] };
     for (let i = 0; i < argv.length; i++) {
-        const a = argv[i];
+        const a = argv[i] ?? '';
         const next = () => { const v = argv[i + 1]; i++; if (v === undefined) out.errors.push(`${a} needs a value`); return v ?? ''; };
         if (a === '--rpc') out.rpc = next();
         else if (a === '--pdex') { out.amount = next(); out.from = 'PDEX'; }
@@ -45,17 +54,26 @@ export function parseArgs(argv, env) {
     return out;
 }
 
+/** @param {unknown} e */
 const message = (e) => (e instanceof Error ? e.message : String(e));
 
 /**
  * The fee-asset steps. `api` and `pair` come from the caller (a live
  * connection and the dev keypair; fakes in the tests). Returns every step's
  * outcome and the printable lines; no step throws.
+ * @typedef {{ toHex(): string, send(): Promise<{ toHex?: () => string }> }} SignedTx
+ * @param {{ api: any, pair: unknown, address: string, plan: SwapPlan, assetId: unknown, submit: boolean }} input
+ *   the polkadot-js api and pair stay loosely typed, as in src/chain/swapTx.ts (buildSwapTx takes any)
+ * @param {{ check: typeof checkAssetFeeExtension }} [deps]
  */
 export async function feeCheck({ api, pair, address, plan, assetId, submit }, deps = { check: checkAssetFeeExtension }) {
+    /** @type {{ name: string, ok: boolean }[]} */
     const steps = [];
+    /** @type {string[]} */
     const lines = [];
+    /** @param {string} name @param {boolean} ok @param {string} text */
     const record = (name, ok, text) => { steps.push({ name, ok }); lines.push(`${name}: ${ok ? 'ok' : 'FAIL'} ${text}`.replace(/ $/, '')); return ok; };
+    /** @param {string} name @param {() => Promise<string>} fn */
     const attempt = async (name, fn) => {
         try { const text = await fn(); return record(name, true, text); } catch (e) { return record(name, false, message(e)); }
     };
@@ -70,15 +88,17 @@ export async function feeCheck({ api, pair, address, plan, assetId, submit }, de
     await attempt('paymentInfo in PDEX', async () => `fee ${(await tx.paymentInfo(address)).partialFee.toString()} base units of PDEX`);
     await attempt(`paymentInfo in ${FEE_SYMBOL}`, async () => `fee in ${FEE_SYMBOL}: ${(await tx.paymentInfo(address, { assetId })).partialFee.toString()} base units`);
 
-    let signed = null;
+    /** The signing step runs in a callback, so the result is kept in a box the types can follow. @type {{ tx: SignedTx | null }} */
+    const signed = { tx: null };
     await attempt('sign with the fee asset', async () => {
-        signed = await tx.signAsync(pair, { assetId, nonce: -1 });
+        signed.tx = await tx.signAsync(pair, { assetId, nonce: -1 });
         return `call ${tx.method.toHex()}`;
     });
 
-    if (signed) {
+    if (signed.tx) {
+        const ready = signed.tx;
         await attempt('dry run', async () => {
-            const human = JSON.stringify((await api.rpc.system.dryRun(signed.toHex())).toHuman());
+            const human = JSON.stringify((await api.rpc.system.dryRun(ready.toHex())).toHuman());
             if (/"Err"/.test(human)) throw new Error(`the chain refused the swap: ${human}`);
             return human;
         });
@@ -89,10 +109,10 @@ export async function feeCheck({ api, pair, address, plan, assetId, submit }, de
     const earlier = steps.every((s) => s.ok);
     let sendOk = true;
     if (!submit) lines.push('submit: not sent (add --submit to send it)');
-    else if (!earlier) lines.push('submit: skipped because an earlier step failed');
+    else if (!earlier || !signed.tx) lines.push('submit: skipped because an earlier step failed');
     else {
         try {
-            const h = await signed.send();
+            const h = await signed.tx.send();
             lines.push(`submit: sent, hash ${String(h.toHex ? h.toHex() : h)}`);
         } catch (e) { sendOk = false; lines.push(`submit: FAIL ${message(e)}`); }
     }
@@ -117,14 +137,14 @@ async function main() {
     const net = { ...TESTNET, rpc: { ...TESTNET.rpc, endpoints: [opts.rpc], userSelectable: [opts.rpc] } };
     const client = await connectPolkadex(net, browserDeps((l) => console.log(l)));
     const session = createChainSession(client, {
-        socket: (u) => new WebSocket(u), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (h) => clearTimeout(h), now: () => Date.now(),
+        socket: (/** @type {string} */ u) => new WebSocket(u), setTimeout: (/** @type {() => void} */ f, /** @type {number} */ ms) => setTimeout(f, ms), clearTimeout: (/** @type {any} */ h) => clearTimeout(h), now: () => Date.now(),
     });
     let code = 1;
     try {
         const base = await dryRunReport(session, { address: pair.address, amount: opts.amount, from: opts.from, protectionBps: opts.protectionBps }, (d) => blake2AsU8a(d, 512));
         for (const l of base.lines) console.log(l);
         if (!base.plan) { console.log('\nFAIL: the swap could not be built; see above. Nothing was sent.'); } else {
-            const r = await feeCheck({ api: client.api(), pair, address: pair.address, plan: base.plan, assetId: TESTNET.assets.USDT.kind, submit: opts.submit });
+            const r = await feeCheck({ api: client.api(), pair, address: pair.address, plan: base.plan, assetId: FEE_KIND, submit: opts.submit });
             for (const l of r.lines) console.log(l);
             code = r.ok ? 0 : 1;
             console.log(r.ok ? `\nOK: every step passed with the fee paid in ${FEE_SYMBOL}.` : '\nFAIL: see the lines above.');
@@ -136,5 +156,5 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    main().catch((e) => { console.error(`FAILED: ${e.message}`); process.exit(1); });
+    main().catch((e) => { console.error(`FAILED: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });
 }
