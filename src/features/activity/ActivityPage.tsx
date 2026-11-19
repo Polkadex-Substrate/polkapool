@@ -84,7 +84,7 @@ export function ActivityPage() {
   const asideCount = aside ? aside.length : null;
   const notKept = !moveKept || svc?.activity.unreadableKept === false;
   const [exportMessage, setExportMessage] = useState<string | null>(null);
-  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null), [importAttempt, setImportAttempt] = useState(0);
   const [importFailed, setImportFailed] = useState(false);
   const [reading, setReading] = useState(false);
   const importVersion = useRef(0), importServices = useRef(svc);
@@ -166,7 +166,7 @@ export function ActivityPage() {
   const onImport = async (file: File | undefined): Promise<void> => {
     if (!file) return;
     const version = ++importVersion.current;
-    setReading(true); setImportMessage(null); setImportFailed(false);
+    setReading(true); setImportMessage(null); setImportFailed(false); setImportAttempt(version);
     // Every check runs before anything is stored, so "Nothing was added" is true on each line.
     // No text from the file is ever shown.
     const fail = (key: 'tooLarge' | 'unreadable' | 'wrongNetwork' | 'wrongVersion', vars: Record<string, string> = {}): void => {
@@ -235,7 +235,7 @@ export function ActivityPage() {
       <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
-          : importMessage?.split('\n').map((line) => <p key={line} className={importFailed ? 'note note-warn' : 'note'}>{line}</p>)}
+          : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-warn' : 'note'}>{line}</p>)}
       </div>
       {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
         importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));
