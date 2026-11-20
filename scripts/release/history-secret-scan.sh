@@ -10,6 +10,12 @@
 # commit that introduced it. Skipped like the guard: lines carrying
 # `secret-scan: test-fixture` or `secret-scan: format-header`, scripts/guards/
 # and test/guards/ (they hold the patterns), images, fonts, lockfiles.
+# A private key header alone is NOT a hit (code that checks for the header, a
+# test stub with a short body: 12887088da20 and acfb80a73314 in this repo's
+# history are exactly that). A header counts when a key body follows it: 40 or
+# more base64 characters after the header on the same line (a space or an
+# escaped \n between is fine) or alone on the very next added line. The
+# working-tree guard keeps flagging a bare header, as before.
 # HISTORY_SCAN_ROOT (default: the repo this script is in) picks the repository.
 # bash 3.2 safe.
 ROOT="${HISTORY_SCAN_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
@@ -52,8 +58,43 @@ scan_pass() {  # scan_pass FLAG PATTERN
     esac
   done
 }
+# pem_pass: header lines with the line after them (-A1, so adjacency is kept).
+pem_pass() {
+  commit=""; path=""; hdr=0
+  git -C "$ROOT" log --all --no-merges -p -U0 --no-color --no-ext-diff --format='@@COMMIT@@ %H' 2>"$TMP/git.err" \
+    | LC_ALL=C grep -aE -A1 -e '^@@COMMIT@@ |^\+\+\+ ' -e "^\\+.*($SECRET_PEM_HEADER)" \
+    | while IFS= read -r line; do
+    case "$line" in
+      '@@COMMIT@@ '*) commit="${line#@@COMMIT@@ }"; path=""; hdr=0; continue ;;
+      '+++ /dev/null') path=""; hdr=0; continue ;;
+      '+++ b/'*) path="${line#+++ b/}"; hdr=0; continue ;;
+      '+++ '*) path="${line#+++ }"; hdr=0; continue ;;
+      --) hdr=0; continue ;;
+    esac
+    found=0
+    case "$line" in
+      +*)
+        if [ "$hdr" -eq 1 ] && printf '%s\n' "$line" | LC_ALL=C grep -qE "^\\+[[:space:]]*$SECRET_KEY_BODY[[:space:]]*\$"; then found=1; fi
+        hdr=0
+        if printf '%s\n' "$line" | LC_ALL=C grep -qE -e "$SECRET_PEM_HEADER"; then
+          if printf '%s\n' "$line" | LC_ALL=C grep -qE -e "$SECRET_PEM_HEADER([[:space:]]|\\\\r|\\\\n)*$SECRET_KEY_BODY"; then found=1; else hdr=1; fi
+        fi
+        ;;
+      *) hdr=0 ;;
+    esac
+    [ "$found" -eq 1 ] || continue
+    [ -n "$path" ] || continue
+    case "$line" in *'secret-scan: test-fixture'*|*'secret-scan: format-header'*) continue ;; esac
+    case "$path" in
+      scripts/guards/*|test/guards/*|*.png|*.jpg|*.jpeg|*.gif|*.ico|*.woff|*.woff2|*.car|*.lock|package-lock.json) continue ;;
+    esac
+    printf '%s %s\n' "$(printf '%s' "$commit" | cut -c1-12)" "$path"
+  done
+}
 : > "$TMP/hits"
-scan_pass "" "$SECRET_SRC_PATTERNS" >> "$TMP/hits"
+pem_pass >> "$TMP/hits"
+if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP/git.err")"; exit 1; fi
+scan_pass "" "$SECRET_TOKEN_PATTERNS" >> "$TMP/hits"
 if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP/git.err")"; exit 1; fi
 scan_pass "-i" "$SECRET_ASSIGN" >> "$TMP/hits"
 if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP/git.err")"; exit 1; fi
