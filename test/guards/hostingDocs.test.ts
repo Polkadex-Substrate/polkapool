@@ -37,7 +37,7 @@ describe('docs/RELEASE.md: tokens (audit REL-4)', () => {
 describe('docs/RELEASE.md: the status file in KV (audit REL-7)', () => {
   test('section 1b is the one-time migration: two namespaces, their ids in wrangler.jsonc, the first publish before the first KV deploy', () => {
     const s = section('## 1b.', '## 2.');
-    for (const needle of ['polkapool-status-testnet', 'polkapool-status-mainnet', 'wrangler.jsonc', 'FILL_TESTNET_STATUS_KV_ID', 'FIRST_PUBLISH=1', 'status-publish.sh', 'deploy-cloudflare.sh']) expect(s, needle).toContain(needle);
+    for (const needle of ['polkapool-status-testnet', 'polkapool-status-mainnet', 'wrangler.jsonc', 'FILL_MAINNET_STATUS_KV_ID', 'FIRST_PUBLISH=1', 'status-publish.sh', 'deploy-cloudflare.sh']) expect(s, needle).toContain(needle);
     expect(s.indexOf('FIRST_PUBLISH=1')).toBeLessThan(s.lastIndexOf('deploy-cloudflare.sh'));
   });
   test('no deploy carries a status file any more', () => {

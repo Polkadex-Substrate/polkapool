@@ -120,7 +120,7 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(bash('deploy-cloudflare.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/deploy-cloudflare.sh testnet\|mainnet/);
     expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
     expect(bash('deploy-cloudflare.sh', ['mainnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
-    const placeholder = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    const placeholder = bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
     expect(placeholder.out).toMatch(/has no STATUS KV namespace id/);
     const tok = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc' });
     expect(tok.code).toBe(1);

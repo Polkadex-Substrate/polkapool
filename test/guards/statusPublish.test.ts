@@ -88,7 +88,7 @@ if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC=
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -97,7 +97,7 @@ function publish(file: string, o: Run = {}) {
   for (const f of ['package.json', 'tsconfig.json']) cpSync(join(REPO, f), join(repo, f));
   symlinkSync(join(REPO, 'node_modules'), join(repo, 'node_modules'));
   const w = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
-  const wtext = w.replace('FILL_TESTNET_STATUS_KV_ID', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', 'fedcba9876543210fedcba9876543210');
+  const wtext = w.replace('f710d9f7a7de44e08ea1713fa1251617', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', o.mainKvId ?? 'fedcba9876543210fedcba9876543210');
   writeFileSync(join(repo, 'wrangler.jsonc'), o.wranglerText ? o.wranglerText(wtext) : wtext);
   const keysTs = join(repo, 'src/config/statusKeys.ts');
   const k = readFileSync(keysTs, 'utf8');
@@ -291,6 +291,9 @@ describe('status-publish.sh: tokens and setup', () => {
     const id = publish(files.s7!, { kvId: 'FILL_TESTNET_STATUS_KV_ID' });
     expect(id.out).toMatch(/FAIL status-publish: wrangler\.jsonc env\.testnet has no STATUS KV namespace id/);
     expect(id.calls).toEqual([]);
+    const main = publish(files.s7!, { target: 'mainnet', mainKvId: 'FILL_MAINNET_STATUS_KV_ID' });
+    expect(main.out).toMatch(/FAIL status-publish: wrangler\.jsonc env\.mainnet has no STATUS KV namespace id \(32 hex characters; found 'FILL_MAINNET_STATUS_KV_ID'\)/);
+    expect(main.calls).toEqual([]);
   });
   test('a testnet file sent to mainnet is refused by the app rules (mainnet keys are not issued yet)', () => {
     const r = publish(files.s7!, { target: 'mainnet' });

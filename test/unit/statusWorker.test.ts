@@ -91,6 +91,8 @@ describe('a code rollback cannot change the status (audit REL-7)', () => {
       expect(c.env[e].kv_namespaces[0].binding, e).toBe('STATUS');
       expect(typeof c.env[e].kv_namespaces[0].id, e).toBe('string');
     }
+    expect(c.env.testnet.kv_namespaces[0].id).toMatch(/^[0-9a-f]{32}$/);
+    expect(c.env.mainnet.kv_namespaces[0].id).toBe('FILL_MAINNET_STATUS_KV_ID');
     expect(c.env.testnet.kv_namespaces[0].id).not.toBe(c.env.mainnet.kv_namespaces[0].id);
   });
 });

@@ -151,11 +151,11 @@ cd ~/Projects/Polkadex/polkapool
 If wrangler still asks "Would you like Wrangler to add it on your behalf?",
 answer no.
 
-Write the two IDs into `wrangler.jsonc` in place of
-`FILL_TESTNET_STATUS_KV_ID` (under `env.testnet.kv_namespaces`) and
-`FILL_MAINNET_STATUS_KV_ID` (under `env.mainnet.kv_namespaces`), run
-`npm run check`, and commit. Until then the deploy and the publish script
-refuse to run. The change is part of the Worker fingerprint, so it is a new
+The testnet id (`polkapool-status-testnet`) is already in `wrangler.jsonc`
+under `env.testnet.kv_namespaces`. Write the mainnet ID into `wrangler.jsonc`
+in place of `FILL_MAINNET_STATUS_KV_ID` (under `env.mainnet.kv_namespaces`),
+run `npm run check`, and commit. Until then the mainnet deploy and publish
+script refuse to run. The change is part of the Worker fingerprint, so it is a new
 release.
 
 Then, in this order (testnet shown; mainnet is the same with `mainnet`):

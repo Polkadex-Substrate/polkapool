@@ -49,9 +49,9 @@ ${tail}
 // CEO does once (docs/RELEASE.md section 1b). Fails loudly if the placeholders move.
 function wranglerConfig(test: string, main: string) {
   const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
-  expect(text).toContain('"id": "FILL_TESTNET_STATUS_KV_ID"');
+  expect(text).toMatch(/"testnet"[\s\S]*"id": "f710d9f7a7de44e08ea1713fa1251617"[\s\S]*"mainnet"/);
   expect(text).toContain('"id": "FILL_MAINNET_STATUS_KV_ID"');
-  return text.replace('FILL_TESTNET_STATUS_KV_ID', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
+  return text.replace('f710d9f7a7de44e08ea1713fa1251617', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
 }
 
 interface Run { verifyLiveFails?: boolean; tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; token?: string; answer?: string; plant?: string[]; plantDuringTests?: string[]; keychain?: Record<string, string> }
