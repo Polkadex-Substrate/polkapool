@@ -1,0 +1,471 @@
+// The scripted bridge round trip (scripts/spikes/bridge-live-roundtrip.mjs),
+// offline: the hidden prompt, the local Sepolia wallet (the EIP-155 example
+// signed through the same secp256k1 call the script makes), the polkadot.js
+// signer, both legs against fakes of the app's ChainSession and EvmBridge
+// (dry runs send nothing; refusals stop before anything is signed; a sent leg
+// is watched to delivery and its fee placement read), the run loop and the
+// evidence writer. The live run is the CEO's (docs/TESTING-BRIDGE.md, Scripted round trip).
+
+import { EventEmitter } from 'node:events';
+import { describe, expect, test, vi } from 'vitest';
+import { hexToU8a, u8aToHex } from '@polkadot/util';
+import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
+import {
+  inboundLeg, localEvmWallet, outboundLeg, pairSigner, readHidden, runLegs, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+} from '../../scripts/spikes/bridge-live-roundtrip.mjs';
+import * as core from '../../scripts/spikes/lib/roundtrip.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { SEPOLIA } from '../../src/config/bridge.ts';
+
+const KEY = `0x${'46'.repeat(32)}`; // secret-scan: test-fixture (the EIP-155 example key)
+const U = 1_000_000n;
+const C = `0x${'cd'.repeat(32)}`;
+
+class FakeTty extends EventEmitter {
+  isTTY = true;
+  raw: boolean[] = [];
+  setRawMode(v: boolean) { this.raw.push(v); }
+  setEncoding() {}
+  resume() {}
+  pause() {}
+}
+const sink = () => { const written: string[] = []; return { written, write: (s: string) => { written.push(s); } }; };
+
+describe('readHidden', () => {
+  test('a terminal only; a pipe or file is refused', async () => {
+    await expect(readHidden('Q: ', { input: { isTTY: false }, output: sink() })).rejects.toThrow('run this in a terminal: the secrets are read from a hidden prompt only');
+  });
+  test('reads without echo, with backspace, and restores the terminal', async () => {
+    const input = new FakeTty(), output = sink();
+    const p = readHidden('Q: ', { input, output });
+    input.emit('data', 'word one\u007f\u007f\u007fne two\u001b');
+    input.emit('data', 'x\r');
+    expect(await p).toBe('word ne twox');
+    expect(output.written).toEqual(['Q: ', '\n']);
+    expect(input.raw).toEqual([true, false]);
+    expect(input.listenerCount('data')).toBe(0);
+  });
+  test('Ctrl-C cancels; Ctrl-D and a newline end the line', async () => {
+    const a = new FakeTty();
+    const pa = readHidden('Q: ', { input: a, output: sink() });
+    a.emit('data', 'ab\u0003');
+    await expect(pa).rejects.toThrow('cancelled');
+    const b = new FakeTty();
+    const pb = readHidden('Q: ', { input: b, output: sink() });
+    b.emit('data', 'ab\u0004cd');
+    expect(await pb).toBe('ab');
+    const c = new FakeTty();
+    const pc = readHidden('Q: ', { input: c, output: sink() });
+    c.emit('data', Buffer.from('pasted\n'));
+    expect(await pc).toBe('pasted');
+  });
+});
+
+describe('the local Sepolia wallet', () => {
+  const secretKey = hexToU8a(KEY);
+  const address = ethereumEncode(secp256k1PairFromSeed(secretKey).publicKey).toLowerCase();
+  const sign = (payload: Uint8Array) => { const s = secp256k1Sign(payload, { secretKey }, 'keccak', true); return { r: s.slice(0, 32), s: s.slice(32, 64), recovery: s[64]! }; };
+  const keccak = (d: Uint8Array) => keccakAsU8a(d, 256, true);
+  const node = (over: Record<string, unknown> = {}) => {
+    const calls: [string, unknown[]][] = [];
+    const rpc = vi.fn(async (method: string, params: unknown[]) => {
+      calls.push([method, params]);
+      if (method in over) { const v = over[method]; return typeof v === 'function' ? (v as (p: unknown[]) => unknown)(params) : v; }
+      switch (method) {
+        case 'eth_chainId': return '0x1';
+        case 'eth_getTransactionCount': return '0x9';
+        // 16 gwei and 16,800 gas: with the 25% headroom, the EIP's 20 gwei and 21,000.
+        case 'eth_gasPrice': return `0x${(16_000_000_000n).toString(16)}`;
+        case 'eth_estimateGas': return `0x${(16_800).toString(16)}`;
+        case 'eth_getBalance': return `0x${(10n ** 19n).toString(16)}`;
+        case 'eth_sendRawTransaction': return u8aToHex(keccak(hexToU8a(params[0] as string)));
+        default: throw new Error(method);
+      }
+    });
+    return { rpc, calls };
+  };
+  const TX = { from: address, to: `0x${'35'.repeat(20)}`, data: '0x', value: '0xde0b6b3a7640000', chainId: '0x1' };
+  const SIGNED = '0xf86c098504a817c800825208943535353535353535353535353535353535353535880de0b6b3a76400008025a028ef61340bd939bc2195fe537567866003e1a15d3c71ff63e1590620aa636276a067cbe9d8997f761aecb703304b3800ccf555c9f3dc64214b297fb1966a3b6d83';
+
+  test('the key gives the EIP-155 example sender, and the example transaction is signed byte for byte', async () => {
+    expect(address).toBe('0x9d8a62f656a8d1615c1294fd71e9cfb3e4855a4f');
+    const n = node();
+    const wallet = localEvmWallet({ address, rpc: n.rpc, chainId: 1, sign, keccak });
+    const hash = await wallet.request({ method: 'eth_sendTransaction', params: [TX] });
+    const raw = n.calls.find(([m]) => m === 'eth_sendRawTransaction')![1][0];
+    expect(raw).toBe(SIGNED);
+    expect(hash).toBe(u8aToHex(keccak(hexToU8a(SIGNED))));
+    expect(n.calls.find(([m]) => m === 'eth_getTransactionCount')![1]).toEqual([address, 'pending']);
+    expect(await wallet.request({ method: 'eth_chainId' })).toBe('0x1');
+    expect(await wallet.request({ method: 'eth_accounts' })).toEqual([address]);
+    await expect(wallet.request({ method: 'personal_sign', params: [] })).rejects.toThrow('the local wallet does not answer personal_sign');
+  });
+  test('a transaction without value is sent with value 0', async () => {
+    const n = node();
+    await localEvmWallet({ address, rpc: n.rpc, chainId: 1, sign, keccak }).request({ method: 'eth_sendTransaction', params: [{ from: address, to: TX.to, data: '0x1234' }] });
+    expect(n.calls.find(([m]) => m === 'eth_estimateGas')![1]).toEqual([{ from: address, to: TX.to, data: '0x1234', value: '0x0' }]);
+  });
+  test('refuses another account, another chain, too little ETH, or a reference that is not its own; nothing is sent', async () => {
+    const n = node({ eth_getBalance: `0x${(10n ** 18n).toString(16)}` });
+    const w = localEvmWallet({ address, rpc: n.rpc, chainId: 1, sign, keccak });
+    await expect(w.request({ method: 'eth_sendTransaction', params: [{ ...TX, from: `0x${'11'.repeat(20)}` }] })).rejects.toThrow('move.accountChanged');
+    await expect(w.request({ method: 'eth_sendTransaction', params: [] })).rejects.toThrow('move.accountChanged');
+    await expect(w.request({ method: 'eth_sendTransaction', params: [{ ...TX, chainId: '0x2' }] })).rejects.toThrow('move.wrongNetwork');
+    await expect(w.request({ method: 'eth_sendTransaction', params: [TX] })).rejects.toThrow('not enough Sepolia ETH: this transaction can cost up to 1000420000000000000 wei and the account holds 1000000000000000000');
+    expect(n.calls.some(([m]) => m === 'eth_sendRawTransaction')).toBe(false);
+    const liar = node({ eth_sendRawTransaction: `0x${'00'.repeat(32)}` });
+    await expect(localEvmWallet({ address, rpc: liar.rpc, chainId: 1, sign, keccak }).request({ method: 'eth_sendTransaction', params: [TX] }))
+      .rejects.toThrow(/^the node returned reference 0x0{64} for transaction 0x/);
+  });
+});
+
+describe('pairSigner', () => {
+  test('signs the payload for its own account only, through the registry', async () => {
+    const sign = vi.fn(() => ({ signature: '0xsig' }));
+    const createType = vi.fn(() => ({ sign }));
+    const pair = { address: 'es-a' };
+    const s = pairSigner(pair, { createType });
+    expect(await s.signPayload({ address: 'es-a', version: 4 })).toEqual({ id: 1, signature: '0xsig' });
+    expect(await s.signPayload({ address: 'es-a', version: 4 })).toEqual({ id: 2, signature: '0xsig' });
+    expect(createType).toHaveBeenCalledWith('ExtrinsicPayload', { address: 'es-a', version: 4 }, { version: 4 });
+    expect(sign).toHaveBeenCalledWith(pair);
+    await expect(s.signPayload({ address: 'es-b', version: 4 })).rejects.toThrow('the payload is for another account');
+  });
+});
+
+const clock = (start = 1_000_000) => {
+  let t = start;
+  return { now: () => t, sleep: vi.fn(async (ms: number) => { t += ms; }), advance: (ms: number) => { t += ms; } };
+};
+
+describe('watchDelivery', () => {
+  test('both signs, retrying passing read errors, never a settled one', async () => {
+    const c = clock(), log = vi.fn();
+    let polls = 0;
+    const w = await watchDelivery({ ...c, log, deadline: c.now() + 10 * 15_000, pollMs: 15_000, before: 5n,
+      confirmed: async () => { polls++; if (polls === 1) throw new Error('move.rpc'); return polls >= 4; },
+      balance: async () => { if (polls === 1) throw new Error('socket'); return polls >= 2 ? 6n : 5n; } });
+    expect(w).toEqual({ arrivedAt: 1_000_000 + 15_000, confirmedAt: 1_000_000 + 45_000 });
+    expect(log.mock.calls.map((x) => x[0])).toEqual(['delivery receipt not readable yet (move.rpc); trying again', 'receiving balance not readable (socket); trying again']);
+    await expect(watchDelivery({ ...c, log, deadline: c.now() + 1, pollMs: 1, before: 0n, confirmed: async () => { throw new Error('move.failed'); }, balance: async () => 0n }))
+      .rejects.toThrow('move.failed');
+  });
+  test('stops at the deadline with what it saw', async () => {
+    const c = clock();
+    const w = await watchDelivery({ ...c, log: () => {}, deadline: c.now() + 30_000, pollMs: 15_000, before: 5n, confirmed: async () => false, balance: async () => 5n });
+    expect(w).toEqual({ arrivedAt: null, confirmedAt: null });
+    expect(c.sleep).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('submitAndWait', () => {
+  const chainWith = (script: (h: any) => void, throwing = false) => {
+    const cancelWatch = vi.fn();
+    return { cancelWatch, chain: { send: vi.fn((_p: unknown, _c: string, _a: unknown, h: any) => { if (throwing) throw new Error('move.changed'); setTimeout(() => script(h), 0); return { cancelWatch, done: Promise.resolve() }; }) } };
+  };
+  const go = (chain: any, timeoutMs = 1000) => submitAndWait(chain, { plan: 1 }, '0xcall', { address: 'es-a', signer: {} }, { timeoutMs, now: () => 42 });
+  test('final with a clean outcome: the reference, the first block and the final events', async () => {
+    const { chain, cancelWatch } = chainWith((h) => {
+      h.onSentBlock(100); h.onTxHash('0xh'); h.emit({ type: 'inBlock', outcome: { ok: true } });
+      h.onIncluded({ finalized: false, events: ['early'] }); h.onIncluded({ finalized: true, events: ['ev'] });
+      h.emit({ type: 'pool', status: 'Ready' }); h.emit({ type: 'finalized', outcome: { ok: true } }); h.emit({ type: 'thrown', failure: { code: 'late' } });
+    });
+    expect(await go(chain)).toEqual({ ok: true, reason: 'final', hash: '0xh', firstBlock: 100, events: ['ev'], at: 42 });
+    expect(chain.send.mock.calls[0]!.slice(0, 2)).toEqual([{ plan: 1 }, '0xcall']);
+    expect(cancelWatch).toHaveBeenCalledTimes(1);
+  });
+  test('every way it can end without a delivery reference', async () => {
+    const ends: [object, string][] = [
+      [{ type: 'finalized', outcome: { ok: false, failure: { code: 'x' } } }, 'final with an error: {"ok":false,"failure":{"code":"x"}}'],
+      [{ type: 'thrown', failure: { code: 'pool.x' } }, 'not sent: pool.x'],
+      [{ type: 'walletRejected' }, 'the signer refused'],
+      [{ type: 'eraExpired' }, 'the sending window passed without the transaction; it was not sent'],
+      [{ type: 'pool', status: 'Invalid' }, 'the node refused the transaction as invalid'],
+      [{ type: 'sendUnknown' }, 'the connection failed after signing; the outcome is unknown, check the reference before sending again'],
+    ];
+    for (const [e, reason] of ends) {
+      const r = await go(chainWith((h) => h.emit(e)).chain);
+      expect(r).toMatchObject({ ok: false, reason, at: null });
+    }
+    expect(await go(chainWith(() => {}).chain, 5)).toMatchObject({ ok: false, reason: 'not final on Polkadex within the watch time; check the reference before sending again' });
+    expect(await go(chainWith(() => {}, true).chain)).toMatchObject({ ok: false, reason: 'move.changed', hash: null });
+  });
+});
+
+const USDT = TESTNET.assets.USDT!;
+const ROUTE = { asset: 'USDT', assetId: USDT.assetsPalletId!, contract: SEPOLIA.tokens.USDT, localDecimals: USDT.decimals, evmDecimals: USDT.decimals, tokenFee: U, collector: 'es-collector', spec: 394 };
+const TOKEN = `0x${'77'.repeat(20)}`;
+const SEP = `0x${'AB'.repeat(20)}`;
+const POLKADEX = encodeAddress(new Uint8Array(32).fill(1), TESTNET.ss58Prefix);
+const word = (v: bigint) => `0x${v.toString(16).padStart(64, '0')}`;
+
+/** A fake of both networks: balances move when the fakes say a transfer happened; each poll (sleep) is one tick. */
+function world(o: { placement?: 'onTop' | 'fromAmount'; feeIn?: bigint; allowance?: bigint; approvalStatus?: string; source?: any[]; sepToken?: bigint; usdt?: bigint; eth?: bigint } = {}) {
+  const c = clock();
+  const s = { pdexFree: 10n * 10n ** 12n, usdt: o.usdt ?? 10n * U, usdtStatus: 'Liquid', sepToken: o.sepToken ?? 0n, eth: o.eth ?? 10n ** 17n, allowance: o.allowance ?? 0n, tick: 0, credits: [] as [number, () => void][] };
+  const feeIn = o.feeIn ?? 0n;
+  const onTop = (o.placement ?? 'onTop') === 'onTop';
+  const sources = [...(o.source ?? [{ state: 'sent', commitment: C }])];
+  const ev = (method: string, data: unknown[]) => ({ event: { section: 'hyperFungibleToken', method, data } });
+  const chain = {
+    route: vi.fn(async () => ROUTE),
+    describe: vi.fn((_p: any) => '0xcall'),
+    fee: vi.fn(async () => 10n ** 10n),
+    send: vi.fn((plan: any, _c: string, _a: unknown, h: any) => {
+      queueMicrotask(() => {
+        h.onSentBlock(100); h.onTxHash('0xph');
+        s.usdt -= onTop ? plan.amount + ROUTE.tokenFee : plan.amount;
+        const got = onTop ? plan.amount : plan.amount - ROUTE.tokenFee;
+        s.credits.push([s.tick + 1, () => { s.sepToken += got; }]);
+        h.onIncluded({ finalized: true, events: [ev('BridgeFeePaid', ['me', 'col', ROUTE.assetId, { Evm: 1 }, String(ROUTE.tokenFee)]), ev('TokenSent', ['me', '0x', String(plan.amount), { Evm: 1 }, C])] });
+        h.emit({ type: 'finalized', outcome: { ok: true } });
+      });
+      return { cancelWatch: () => {}, done: Promise.resolve() };
+    }),
+    source: vi.fn(async () => sources.length > 1 ? sources.shift() : sources[0]),
+    delivered: vi.fn(async (x: string) => x === C && s.tick >= 3),
+  };
+  const session = { bridge: chain, balances: vi.fn(async () => ({ native: { free: s.pdexFree, reserved: 0n, frozen: 0n }, usdt: { balance: s.usdt, status: s.usdtStatus } })) };
+  const quote = vi.fn(async (_r: unknown, from: string, _to: string, amount: bigint) => ({
+    token: TOKEN, tokenFee: feeIn, value: 0n, balance: s.sepToken, allowance: s.allowance, nativeBalance: s.eth, gasFee: 21_000n * 10n ** 9n, approvalGasFee: 50_000n * 10n ** 9n,
+    approval: s.allowance < amount + feeIn ? { from, to: TOKEN, data: '0xapprove', value: '0x0' } : null,
+    send: { from, to: ROUTE.contract, data: '0xsend', value: '0x0' },
+  }));
+  const evm = {
+    checkRoute: vi.fn(async () => TOKEN),
+    read: vi.fn(async () => word(s.sepToken)),
+    rpc: vi.fn(async (m: string) => m === 'eth_getBalance' ? `0x${s.eth.toString(16)}` : m === 'eth_getTransactionReceipt' ? (s.tick >= 1 ? { status: o.approvalStatus ?? '0x1' } : null) : null),
+    delivered: vi.fn(async (x: string) => x === C && s.tick >= 2),
+    quote,
+    send: vi.fn(async (_w: unknown, tx: any) => {
+      if (tx.data === '0xapprove') { s.allowance = 100n * U; return `0xa${s.tick}`; }
+      const amount = (quote.mock.calls.at(-1)![3] as bigint);
+      s.sepToken -= onTop ? amount + feeIn : amount;
+      const got = onTop ? amount : amount - feeIn;
+      s.credits.push([s.tick + 2, () => { s.usdt += got; }]);
+      const at = s.tick;
+      evm.sent.mockImplementation(async () => (s.tick >= at + 1 ? C : null));
+      return '0xes';
+    }),
+    sent: vi.fn(async (): Promise<string | null> => null),
+  };
+  const log = vi.fn();
+  const ctx = {
+    net: TESTNET, session, evm, wallet: { request: vi.fn() }, polkadex: { address: POLKADEX, signer: {} }, sepolia: { address: SEP }, ready: true,
+    hash: (d: Uint8Array) => blake2AsU8a(d, 512), now: c.now, log,
+    sleep: vi.fn(async (ms: number) => { c.advance(ms); s.tick++; for (const [at, f] of s.credits) if (at === s.tick) f(); }),
+  };
+  return { s, ctx, chain, session, evm, log };
+}
+const opts = (over: Partial<{ text: string; send: boolean; run: number; watchMs: number; pollMs: number }> = {}) => ({ text: '2', send: false, run: 1, watchMs: 60 * 60_000, pollMs: 15_000, ...over });
+
+describe('outboundLeg (Polkadex to Sepolia)', () => {
+  test('dry run: the plan the app would review, the BridgeFees value, the minimums; nothing is signed', async () => {
+    const w = world();
+    const r = await outboundLeg(w.ctx, opts());
+    expect(r.outcome).toBe('dryRun');
+    const plan = { assetId: ROUTE.assetId, destination: { Evm: SEPOLIA.chainId }, recipient: SEP.toLowerCase(), amount: 2n * U, timeout: 0, relayerFee: SEPOLIA.relayerFee, callData: null };
+    expect(w.chain.describe).toHaveBeenCalledWith(plan);
+    expect(w.chain.fee).toHaveBeenCalledWith(plan, POLKADEX);
+    expect(w.chain.send).not.toHaveBeenCalled();
+    expect(r.fees.tokenFee).toBe(String(U));
+    expect(r.expectedReceived.text).toBe('2 tUSDT on Sepolia');
+    expect(r.balances.before).toEqual({ sourceToken: String(10n * U), sourceGas: String(10n * 10n ** 12n), destToken: '0', destGas: String(10n ** 17n) });
+    expect(r.notes[0]).toMatch(/^Polkadex call 0xcall \(HyperFungibleToken.send: asset \d+, to Sepolia \d+, timeout 0, relayer fee 0\)$/);
+    expect(r.notes[1]).toBe('minimums: 0.000001 tUSDT stays on Polkadex, 1 PDEX existential deposit');
+    expect(r.recipient).toBe(SEP.toLowerCase());
+  });
+  test('the collector pays no move fee; an amount Sepolia cannot hold is rounded down and said', async () => {
+    const w = world();
+    w.ctx.polkadex.address = ROUTE.collector;
+    expect((await outboundLeg(w.ctx, opts())).fees.tokenFee).toBe('0');
+    const d = world();
+    d.chain.route.mockResolvedValue({ ...ROUTE, evmDecimals: 4 });
+    const r = await outboundLeg(d.ctx, opts({ text: '2.000099' }));
+    expect(r.amountSent.baseUnits).toBe('2000000');
+    expect(r.notes).toContain('rounded down by 0.000099 tUSDT to what Sepolia can hold');
+  });
+  test('refusals stop it before anything is signed, even with --send', async () => {
+    const w = world({ usdt: 3n * U });
+    const r = await outboundLeg(w.ctx, opts({ send: true }));
+    expect(r.outcome).toBe('refused');
+    expect(r.refused).toEqual(['not enough tUSDT on Polkadex: the amount and the move fee need 3 tUSDT above the token minimum; 2.999999 tUSDT can be spent']);
+    expect(w.chain.send).not.toHaveBeenCalled();
+    const nr = world();
+    nr.ctx.ready = false;
+    expect((await outboundLeg(nr.ctx, opts({ send: true }))).refused).toEqual(['the readiness check did not say READY']);
+  });
+  test('sent: final, delivery reference, arrival, receipt; the fee read as on top', async () => {
+    const w = world();
+    const r = await outboundLeg(w.ctx, opts({ send: true }));
+    expect(r.outcome).toBe('delivered');
+    expect(r.references).toEqual({ approvals: [], send: '0xph', commitment: C });
+    expect(r.fees.eventFee).toBe(String(U));
+    expect(r.fees.eventSentAmount).toBe(String(2n * U));
+    expect(r.observed).toMatchObject({ debit: String(3n * U), credit: String(2n * U), feeObserved: String(U) });
+    expect(r.feePlacement.placement).toBe('onTop');
+    expect(r.times.secondsToArrive).toBe(15);
+    expect(r.times.secondsToConfirm).toBe(30);
+    expect(w.evm.delivered).toHaveBeenCalledWith(C);
+  });
+  test('sent: the fee read as out of the amount when that is what the balances say', async () => {
+    const r = await outboundLeg(world({ placement: 'fromAmount' }).ctx, opts({ send: true }));
+    expect(r.feePlacement.placement).toBe('fromAmount');
+    expect(r.observed.feeObserved).toBe(String(U));
+  });
+  test('a pending source is read again; a TokenSent commitment that differs is noted', async () => {
+    const w = world({ source: [{ state: 'pending' }, { state: 'sent', commitment: `0x${'ef'.repeat(32)}` }] });
+    const r = await outboundLeg(w.ctx, opts({ send: true, watchMs: 60_000 }));
+    expect(w.chain.source).toHaveBeenCalledTimes(2);
+    expect(r.references.commitment).toBe(`0x${'ef'.repeat(32)}`);
+    expect(r.notes).toContain(`the TokenSent event names ${C}, the block read names 0x${'ef'.repeat(32)}`);
+    expect(r.outcome).toBe('arrived');
+    expect(r.notes.at(-1)).toBe('watching stopped after 1 minutes; the move has timeout 0 and may still arrive: do not send it again, check the references');
+  });
+  test('failures are recorded, never retried by sending again', async () => {
+    const failed = world({ source: [{ state: 'failed' }] });
+    expect((await outboundLeg(failed.ctx, opts({ send: true }))).error).toBe('the send is failed on Polkadex');
+    const thrown = world();
+    thrown.chain.send.mockImplementation((_p: any, _c: string, _a: unknown, h: any) => { queueMicrotask(() => h.emit({ type: 'thrown', failure: { code: 'pool.x' } })); return { cancelWatch: () => {}, done: Promise.resolve() }; });
+    const t = await outboundLeg(thrown.ctx, opts({ send: true }));
+    expect(t).toMatchObject({ outcome: 'failed', error: 'not sent: pool.x' });
+    expect(thrown.chain.send).toHaveBeenCalledTimes(1);
+    const broken = world();
+    broken.chain.route.mockRejectedValue(new Error('move.routeMismatch'));
+    expect(await outboundLeg(broken.ctx, opts())).toMatchObject({ outcome: 'failed', error: 'move.routeMismatch' });
+    expect((await outboundLeg(world().ctx, opts({ text: 'two' }))).error).toBe('the amount two cannot be read (grammar)');
+    const ok = world();
+    const calls = { n: 0 };
+    const real = ok.session.balances.getMockImplementation()!;
+    ok.session.balances.mockImplementation(async (...a: any[]) => { calls.n++; if (calls.n === 2) throw new Error('gone'); return real(...(a as [])); });
+    expect((await outboundLeg(ok.ctx, opts({ send: true }))).notes).toContain('balances after could not be read: gone');
+  });
+});
+
+describe('inboundLeg (Sepolia to Polkadex)', () => {
+  const pub = `0x${'01'.repeat(32)}`;
+  test('dry run: the app quote for the recipient key, the permission it needs first; nothing is sent', async () => {
+    const w = world({ sepToken: 5n * U, feeIn: U });
+    const r = await inboundLeg(w.ctx, opts({ text: '1' }));
+    expect(r.outcome).toBe('dryRun');
+    expect(w.evm.quote).toHaveBeenCalledWith(ROUTE, SEP.toLowerCase(), pub, U);
+    expect(w.evm.send).not.toHaveBeenCalled();
+    expect(r.fees).toMatchObject({ tokenFee: String(U), deliveryFee: '0', networkFeeEstimate: String(50_000n * 10n ** 9n) });
+    expect(r.notes).toEqual([`Sepolia send 0xsend to ${ROUTE.contract} with value 0`, 'a token permission is needed first (0xapprove); with --send it is sent, waited for, and the move is quoted again']);
+    expect(r.balances.before).toEqual({ sourceToken: String(5n * U), sourceGas: String(10n ** 17n), destToken: String(10n * U), destGas: String(10n * 10n ** 12n) });
+    expect(r.route).toBe('Sepolia tUSDT on Sepolia to Polkadex');
+  });
+  test('sent: permission, quoted again, sent, final on Sepolia, delivered on Polkadex; fee on top', async () => {
+    const w = world({ sepToken: 5n * U, feeIn: U });
+    const r = await inboundLeg(w.ctx, opts({ text: '1', send: true }));
+    expect(r.outcome).toBe('delivered');
+    expect(w.evm.quote).toHaveBeenCalledTimes(2);
+    expect(w.evm.send.mock.calls.map((c) => (c[1] as any).data)).toEqual(['0xapprove', '0xsend']);
+    expect(w.evm.send.mock.calls[0]![0]).toBe(w.ctx.wallet);
+    expect(r.references).toEqual({ approvals: ['0xa0'], send: '0xes', commitment: C });
+    expect(r.fees.networkFeeEstimate).toBe(String(21_000n * 10n ** 9n));
+    expect(r.observed).toMatchObject({ debit: String(2n * U), credit: String(U), feeObserved: String(U) });
+    expect(r.feePlacement.placement).toBe('onTop');
+    expect(r.times.sourceFinalAt).not.toBeNull();
+    expect(w.chain.delivered).toHaveBeenCalledWith(C);
+    expect(w.log.mock.calls.map((x) => x[0])).toContain(`run 1 in: final on Sepolia, delivery reference ${C}`);
+  });
+  test('no permission needed: sent at once', async () => {
+    const w = world({ sepToken: 5n * U, allowance: 100n * U });
+    const r = await inboundLeg(w.ctx, opts({ text: '1', send: true }));
+    expect(r.outcome).toBe('delivered');
+    expect(r.references.approvals).toEqual([]);
+    expect(r.feePlacement.placement).toBe('noFee');
+  });
+  test('refusals: too little on Sepolia, a frozen receiving account, short gas after the permission', async () => {
+    const poor = world({ sepToken: U, feeIn: U });
+    const r = await inboundLeg(poor.ctx, opts({ text: '1', send: true }));
+    expect(r.refused).toEqual(['not enough tUSDT on Sepolia on Sepolia: the amount and the Sepolia move fee need 2 tUSDT on Sepolia; the account holds 1 tUSDT on Sepolia']);
+    expect(poor.evm.send).not.toHaveBeenCalled();
+    const frozen = world({ sepToken: 5n * U });
+    frozen.s.usdtStatus = 'Frozen';
+    expect((await inboundLeg(frozen.ctx, opts({ text: '1' }))).refused).toEqual(["the receiving Polkadex account's tUSDT is Frozen"]);
+    const gas = world({ sepToken: 5n * U, eth: 70_000n * 10n ** 9n });
+    gas.evm.send.mockImplementationOnce(async () => { gas.s.allowance = 100n * U; gas.s.eth = 0n; return '0xa'; });
+    const g = await inboundLeg(gas.ctx, opts({ text: '1', send: true }));
+    expect(g.outcome).toBe('refused');
+    expect(g.references.approvals).toEqual(['0xa']);
+    expect(g.refused[0]).toMatch(/^not enough ETH for gas and the delivery fee/);
+  });
+  test('a failed permission, one that never settles, a bad recipient or amount: recorded, the move is not sent', async () => {
+    const failed = world({ sepToken: 5n * U, approvalStatus: '0x0' });
+    const f = await inboundLeg(failed.ctx, opts({ text: '1', send: true }));
+    expect(f.error).toBe('the token permission 0xa0 failed on Sepolia');
+    expect(failed.evm.send).toHaveBeenCalledTimes(1);
+    const stuck = world({ sepToken: 5n * U });
+    stuck.evm.send.mockImplementation(async () => '0xa');
+    expect((await inboundLeg(stuck.ctx, opts({ text: '1', send: true }))).error).toBe('the token permission still falls short after two approvals');
+    expect(stuck.evm.send).toHaveBeenCalledTimes(2);
+    const bad = world();
+    bad.ctx.polkadex.address = 'not an address';
+    expect((await inboundLeg(bad.ctx, opts({ text: '1' }))).error).toBe('move.invalid');
+    expect((await inboundLeg(world().ctx, opts({ text: '1.0000001' }))).error).toBe('the amount 1.0000001 cannot be read (tooManyDecimals)');
+    const reverted = world({ sepToken: 5n * U, allowance: 100n * U });
+    reverted.evm.sent.mockRejectedValue(new Error('move.failed'));
+    reverted.evm.send.mockResolvedValue('0xes');
+    expect(await inboundLeg(reverted.ctx, opts({ text: '1', send: true }))).toMatchObject({ outcome: 'failed', error: 'move.failed' });
+  });
+  test('watching stops at the deadline; the leg says so and that nothing is resent', async () => {
+    const w = world({ sepToken: 5n * U, allowance: 100n * U });
+    w.evm.sent.mockResolvedValue(null);
+    w.evm.send.mockResolvedValue('0xes');
+    const r = await inboundLeg(w.ctx, opts({ text: '1', send: true, watchMs: 30_000 }));
+    expect(r.outcome).toBe('notObserved');
+    expect(r.notes.at(-1)).toBe('watching stopped after 0.5 minutes; the move has timeout 0 and may still arrive: do not send it again, check the references');
+    const lost = world({ sepToken: 5n * U, allowance: 100n * U });
+    lost.evm.read.mockImplementationOnce(async () => word(5n * U)).mockImplementationOnce(async () => word(5n * U)).mockRejectedValue(new Error('rpc down'));
+    lost.evm.sent.mockResolvedValue(null);
+    lost.evm.send.mockResolvedValue('0xes');
+    expect((await inboundLeg(lost.ctx, opts({ text: '1', send: true, watchMs: 15_000 }))).notes).toContain('balances after could not be read: rpc down');
+  });
+});
+
+describe('untilMined', () => {
+  test('waits for a block, refuses a failure, stops at the deadline', async () => {
+    const c = clock();
+    const evm = { rpc: vi.fn(async () => null) };
+    await expect(untilMined(evm, '0xa', { ...c, deadline: c.now() + 30_000, pollMs: 15_000 })).rejects.toThrow('the token permission 0xa was not in a block within the watch time');
+    expect(c.sleep).toHaveBeenCalledTimes(2);
+    evm.rpc.mockResolvedValueOnce(null).mockResolvedValueOnce({ status: '0x1' } as never);
+    await expect(untilMined(evm, '0xa', { ...c, deadline: c.now() + 60_000, pollMs: 15_000 })).resolves.toBeUndefined();
+  });
+});
+
+describe('runLegs and the evidence', () => {
+  const rec = (d: 'out' | 'in', run: number, outcome: string) => ({ direction: d, run, outcome }) as unknown as core.LegRecord;
+  const base = { directions: ['out', 'in'] as ('out' | 'in')[], runs: 3, amount: { out: '2', in: '1' }, watchMinutes: 5 };
+  test('a dry run does every leg in order and saves after each', async () => {
+    const save = vi.fn(), seen: unknown[] = [];
+    const leg = (d: 'out' | 'in') => vi.fn(async (_c: unknown, o: any) => { seen.push([d, o]); return rec(d, o.run, 'dryRun'); });
+    const legs = await runLegs({ log: vi.fn() } as any, { ...base, send: false }, { save, legs: { out: leg('out'), in: leg('in') } as any });
+    expect(legs.map((l) => `${l.run}${l.direction}`)).toEqual(['1out', '1in', '2out', '2in', '3out', '3in']);
+    expect(save).toHaveBeenCalledTimes(6);
+    expect(seen[1]).toEqual(['in', { text: '1', send: false, run: 1, watchMs: 300_000, pollMs: 15_000 }]);
+  });
+  test('with --send the first leg that is not delivered stops everything after it', async () => {
+    const log = vi.fn();
+    const legs = await runLegs({ log } as any, { ...base, send: true }, { save: vi.fn(), pollMs: 5,
+      legs: { out: async (_c: unknown, o: any) => rec('out', o.run, 'delivered'), in: async (_c: unknown, o: any) => rec('in', o.run, o.run === 2 ? 'notObserved' : 'delivered') } as any });
+    expect(legs.map((l) => `${l.run}${l.direction}`)).toEqual(['1out', '1in', '2out', '2in']);
+    expect(log).toHaveBeenCalledWith('stopping: run 2 in is notObserved; nothing more is sent');
+  });
+  test('the evidence is never written with a secret in it', () => {
+    const write = vi.fn();
+    const ev = { kind: 'x', note: 'hello' } as unknown as core.Evidence;
+    writeEvidence('/x.json', ev, [KEY, 'twelve words of a throwaway mnemonic'], write);
+    expect(write).toHaveBeenCalledWith('/x.json', `${JSON.stringify(ev, null, 2)}\n`);
+    expect(() => writeEvidence('/x.json', { leak: KEY.slice(2) } as unknown as core.Evidence, [KEY], write)).toThrow('refusing to write the evidence: it would contain a secret');
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+  test('units per direction come from the route and the config', () => {
+    const out = unitsFor(TESTNET, ROUTE as any, 'out');
+    expect(out).toEqual({ source: { symbol: USDT.symbol, decimals: ROUTE.localDecimals }, dest: { symbol: `${USDT.symbol} on Sepolia`, decimals: ROUTE.evmDecimals },
+      sourceGas: { symbol: 'PDEX', decimals: TESTNET.assets.PDEX.decimals }, destGas: { symbol: 'ETH', decimals: SEPOLIA.nativeCurrency.decimals } });
+    expect(unitsFor(TESTNET, ROUTE as any, 'in')).toEqual({ source: out.dest, dest: out.source, sourceGas: out.destGas, destGas: out.sourceGas });
+  });
+});
