@@ -13,9 +13,8 @@
 # HISTORY_SCAN_ROOT (default: the repo this script is in) picks the repository.
 # bash 3.2 safe.
 ROOT="${HISTORY_SCAN_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
-LIB="$(cd "$(dirname "$0")" && pwd)/lib"
-. "$LIB/secret-patterns.sh"
-. "$LIB/tmp.sh"
+. "$(dirname "$0")/lib/secret-patterns.sh"
+. "$(dirname "$0")/lib/tmp.sh"
 NAME=history-secret-scan
 if ! git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   echo "FAIL $NAME: $ROOT is not a git repository; nothing was scanned"; exit 1

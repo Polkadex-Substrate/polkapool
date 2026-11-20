@@ -59,7 +59,7 @@ describe('history-secret-scan.sh', () => {
     const { dir, ids } = repo([{ 'a.txt': 'x\n' }, { 'config/env.ts': `export const t = '${TOKEN}';\n` }, { 'config/env.ts': null }]);
     const r = scan(dir);
     expect(r.code).toBe(1);
-    expect(r.out).toContain(`FAIL history-secret-scan: commit ${ids[1].slice(0, 12)} path config/env.ts`);
+    expect(r.out).toContain(`FAIL history-secret-scan: commit ${ids[1]!.slice(0, 12)} path config/env.ts`);
     expect(r.out).toMatch(/FAIL history-secret-scan: 1 hit\(s\) in 1 commit\(s\)/);
     expect(r.out).not.toContain(TOKEN);
     expect(r.out).not.toContain(TOKEN.slice(0, 12));
@@ -73,7 +73,7 @@ describe('history-secret-scan.sh', () => {
     }]);
     const r = scan(dir);
     expect(r.code).toBe(1);
-    for (const p of ['k.pem', 'aws.txt', 'src/p.ts']) expect(r.out).toContain(`commit ${ids[0].slice(0, 12)} path ${p}`);
+    for (const p of ['k.pem', 'aws.txt', 'src/p.ts']) expect(r.out).toContain(`commit ${ids[0]!.slice(0, 12)} path ${p}`);
     expect(r.out).toMatch(/3 hit\(s\) in 1 commit\(s\)/);
     for (const v of [AWS, PASSWORD, 'BEGIN RSA']) expect(r.out).not.toContain(v);
   });
@@ -106,7 +106,7 @@ describe('history-secret-scan.sh', () => {
     const { dir, ids } = repo([{ 'a.txt': `${AWS}\n` }, { 'a.txt': 'clean\n' }, { 'b.txt': 'more\n' }]);
     const r = scan(dir);
     expect(r.out.match(/FAIL history-secret-scan: commit /g)).toHaveLength(1);
-    expect(r.out).toContain(ids[0].slice(0, 12));
+    expect(r.out).toContain(ids[0]!.slice(0, 12));
   });
 
   test('not a git repository, or no commits: one FAIL naming it, never a pass on nothing', () => {
