@@ -209,7 +209,7 @@ describe('stats, evidence and summary', () => {
   });
   const meta = (mode: 'dryRun' | 'send'): core.EvidenceMeta => ({
     createdAt: T0, mode, script: 's.mjs',
-    network: { label: 'Polkadex testnet', genesis: '0xg', spec: 394, polkadexRpc: 'wss://user:pw@Node.Example/path?x=1', sepoliaRpc: 'https://rpc.example/path/more', sepoliaChainId: 1 },
+    network: { label: 'Polkadex testnet', genesis: '0xg', spec: 394, polkadexRpc: 'wss://user:pw@Node.Example/path?x=1', sepoliaRpc: 'https://rpc.example/path/more', sepoliaChainId: 1 }, // keyed-url: fixture (originOf drops the user part)
     accounts: { polkadex: 'es-a', sepolia: '0xb' }, readiness: { ok: true, lines: ['READY'] },
     options: { directions: ['out', 'in'], runs: 1, amount: { out: '2', in: '1' }, watchMinutes: 90 },
   });
