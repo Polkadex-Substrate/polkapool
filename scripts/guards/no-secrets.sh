@@ -26,8 +26,9 @@ if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$(grep -c . "$TMP_OUT"); : > "$
 # and docs refuse or mention them), so only dist is checked for those.
 # Runs with the default dist scan, or alone with NO_SECRETS_SOURCE_ONLY=1; the
 # deploy scan of .deploy/site (NO_SECRETS_DIR) skips it.
-ASSIGN='(secret|password|passphrase|private_?key|api_?key|api_?token|auth_?token|access_?token|client_?secret|mnemonic|seed_?phrase)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9+/_=.-]{16,}["'"'"']'
-SRC_PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}'
+. "$(dirname "$0")/../release/lib/secret-patterns.sh"  # SECRET_ASSIGN, SECRET_SRC_PATTERNS (shared with history-secret-scan.sh)
+ASSIGN="$SECRET_ASSIGN"
+SRC_PATTERNS="$SECRET_SRC_PATTERNS"
 scan_source() {
   _sl="$(list_files scripts/guards test/guards)"
   # A tree with no source files is fine here (the dist scan still reads files);
