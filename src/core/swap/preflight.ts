@@ -12,7 +12,8 @@
 //   price protection valid, amount parses, overflow bound / pool depth,
 //   wallet connected and recipient valid, fresh quote, quote integrity
 //   (a lying connection is named before anything that depends on its
-//   figures), balances read, fee estimated, input balance (with the fee when
+//   figures), the pool's own minimum against an exact-in output,
+//   balances read, fee estimated, input balance (with the fee when
 //   paid in the same token), fee payable, the receiving wallet's minimum,
 //   single-source cap.
 //
@@ -22,7 +23,7 @@
 import { feeWithBuffer, maxSpend, spendableAsset, spendableNative, type AssetBalance, type NativeBalance } from '../amounts/balances.ts';
 import type { ParseResult } from '../amounts/parse.ts';
 import { maxBig, minBig } from '../amounts/rounding.ts';
-import { exactOutOverflowLimit, smallestInputForMinReceived, swapOverflowLimit } from '../amm/limits.ts';
+import { exactOutOverflowLimit, largestInputForOut, poolOutLimit, smallestInputForMinReceived, swapOverflowLimit } from '../amm/limits.ts';
 import { maxSold, minReceived } from '../amm/protection.ts';
 import { planFeePayer, type FeePayer } from '../fees/feeAssetPlanner.ts';
 import { usdtSideOf, type IntegrityVerdict } from '../quotes/integrity.ts';
@@ -97,6 +98,12 @@ const block = (code: PreflightCode, copyKey: string, secondKey: string | null, v
 });
 const amt = (amount: bigint, asset: SwapAsset, round: 'down' | 'up'): IssueVar => ({ amount, asset, round });
 
+/** The least input whose least out reaches `min`, if the pool can pay that out and keep its own minimum (`poolOut`, DECISIONS 256). */
+function inputForMinimum(min: bigint, bps: number, reserves: { in: bigint; out: bigint }, poolOut: bigint): bigint | null {
+  const x = smallestInputForMinReceived(min, bps, reserves.in, reserves.out);
+  return x !== null && x <= largestInputForOut(poolOut, reserves.in, reserves.out) ? x : null;
+}
+
 /** The figures the Max button needs (a subset of PreflightContext). */
 export interface MaxInputContext {
   from: SwapAsset;
@@ -129,7 +136,11 @@ export function maxInput(c: MaxInputContext, feePayer: FeePayer | null): bigint 
     const feeInUsdt = feePayer && feePayer.asset === 'USDT' ? feePayer.estUsdt : 0n;
     max = maxSpend(spendableAsset(c.balances.usdt, c.minBalances.USDT, c.keepAlive), feeInUsdt, 0n);
   }
-  if (c.reserves) max = minBig(max, swapOverflowLimit(c.reserves.in, c.reserves.out));
+  // Within the overflow bound, and the output leaves the pool its out token minimum (DECISIONS 256).
+  if (c.reserves) {
+    const to: SwapAsset = c.from === 'PDEX' ? 'USDT' : 'PDEX';
+    max = minBig(max, largestInputForOut(poolOutLimit(c.reserves.out, c.minBalances[to]), c.reserves.in, c.reserves.out));
+  }
   return max;
 }
 
@@ -176,12 +187,14 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   }
   if (!c.reserves) return result(idle('quoting', 'swap.quoting'));
   const typed = c.amount.ok ? c.amount.value : null;
+  // The most the pool pays out: it keeps the out token minimum (DECISIONS 256).
+  const poolOut = poolOutLimit(c.reserves.out, c.minBalances[c.to]);
   if (c.kind === 'exactIn') {
     const limit = swapOverflowLimit(c.reserves.in, c.reserves.out);
     if (typed === null || typed > limit) return result(block('overflow', 'err.overflow.main', 'swap.maxAtOnce', { limit: amt(limit, c.from, 'down') }));
   } else {
-    const limit = exactOutOverflowLimit(c.reserves.in, c.reserves.out);
-    if (typed === null || typed >= c.reserves.out) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: c.to }, max: amt(limit, c.to, 'down') }));
+    const limit = minBig(exactOutOverflowLimit(c.reserves.in, c.reserves.out), poolOut);
+    if (typed === null || typed > poolOut) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: c.to }, max: amt(limit, c.to, 'down') }));
     if (typed > limit) return result(block('overflow', 'err.overflow.main', 'swap.maxAtOnce', { limit: amt(limit, c.to, 'down') }));
   }
 
@@ -196,6 +209,10 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   if (c.integrity.block === 'mismatch') return result(block('mismatch', 'quote.mismatch.main', 'quote.mismatch.second'));
   if (c.integrity.block === 'deviationRefuse') return result(block('deviationRefuse', 'quote.deviationRefuse.main', 'quote.deviationRefuse.second'));
   if (c.integrity.block === 'referenceStale') return result(block('referenceStale', 'quote.referenceStale.main', 'quote.referenceStale.second'));
+  // An exact-in output past the pool's own minimum fails on chain (token.NotExpendable, DECISIONS 256).
+  if (c.kind === 'exactIn' && c.quote.amountOut > poolOut) {
+    return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'swap.maxAtOnce', { asset: { text: c.to }, limit: amt(largestInputForOut(poolOut, c.reserves.in, c.reserves.out), c.from, 'down') }));
+  }
   if (!c.balances) return result(idle('balances', 'swap.readingBalances'));
   if (c.fee === null) return result(idle('feeEstimating', 'swap.estimatingFee'));
   if (c.fee === 'failed') return result(block('feeFailed', 'preflight.feeFailed', null));
@@ -249,8 +266,8 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const leastOut = c.signed ? minBig(fresh, c.signed.leastOut) : fresh;
   if (c.to === 'PDEX' && native.free === 0n && leastOut < ed) {
     if (c.kind === 'exactIn') {
-      const x = smallestInputForMinReceived(ed, c.protection.bps, c.reserves.in, c.reserves.out);
-      if (x === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: 'PDEX' }, max: amt(c.reserves.out - 1n, 'PDEX', 'down') }), feePayer);
+      const x = inputForMinimum(ed, c.protection.bps, c.reserves, poolOut);
+      if (x === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: 'PDEX' }, max: amt(poolOut, 'PDEX', 'down') }), feePayer);
       return result(block('belowMinimum', 'swap.spendAtLeast', null, { amount: amt(x, c.from, 'up'), asset: { text: c.from } }), feePayer);
     }
     return result(block('belowMinimum', 'err.belowMinimum.main', 'err.belowMinimum.second'), feePayer);
@@ -258,8 +275,8 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
   const usdtMin = c.minBalances.USDT;
   if (c.to === 'USDT' && usdt.status === 'none' && usdtMin > 1n && leastOut < usdtMin) {
     if (c.kind === 'exactIn') {
-      const x = smallestInputForMinReceived(usdtMin, c.protection.bps, c.reserves.in, c.reserves.out);
-      if (x === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: 'USDT' }, max: amt(c.reserves.out - 1n, 'USDT', 'down') }), feePayer);
+      const x = inputForMinimum(usdtMin, c.protection.bps, c.reserves, poolOut);
+      if (x === null) return result(block('amountOutTooHigh', 'err.amountOutTooHigh.main', 'err.amountOutTooHigh.second', { asset: { text: 'USDT' }, max: amt(poolOut, 'USDT', 'down') }), feePayer);
       return result(block('belowAssetMinimum', 'preflight.spendAtLeastForUsdt', null, { amount: amt(x, c.from, 'up'), asset: { text: c.from }, min: amt(usdtMin, 'USDT', 'up') }), feePayer);
     }
     return result(block('belowAssetMinimum', 'preflight.receiveAtLeastUsdt', null, { min: amt(usdtMin, 'USDT', 'up') }), feePayer);

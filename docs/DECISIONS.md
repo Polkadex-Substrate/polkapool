@@ -1115,7 +1115,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     returns `ReserveLeftLessThanMinimal` before it withdraws from the pool
     account (as far as the 27.0.0 source is known here; the crate is not on
     this machine), so the fake keeps that error until someone reads the
-    crate and shows otherwise.
+    crate and shows otherwise (decision 256 did: it is `token.NotExpendable`).
 124. **The low findings of the M10 review.** L1: while the Move screen chunk
     or the controller loads, the screen says "Loading the Move screen.";
     "Connecting" is shown only when there is no connection. L2:
@@ -2902,3 +2902,24 @@ the same date. Each entry says what differs, why, and what follows from it.
     22.11.0, because vitest 5.1.0 needs ^22.12.0 and @axe-core/playwright 4.14.0 needs >=22.12.0,
     while every document said 22.10 was enough. Decision 115 set the floor from the npm line alone,
     and nothing compared it with the lockfile.
+
+256. **A swap's output leaves the pool its out token minimum.**
+    Decision: the swap pre-flight caps the output at the out reserve less the out token's minimum
+    (poolOutLimit in src/core/amm/limits.ts: 1 PDEX for PDEX, 1 base unit for tUSDT). An exact-out
+    amount above it gets the amountOutTooHigh message with that number; an exact-in quote whose
+    output is above it gets the same first line and "Swap at most" the largest input that fits
+    (largestInputForOut, exact over the pallet formula). Max stops at the same input. The receiving
+    minimum hint offers an input only when the pool can pay its output and still keep its own
+    minimum; otherwise it names the same limit. The e2e fake node refuses such a swap with
+    `token.NotExpendable`. This supersedes the part of 123 that kept `ReserveLeftLessThanMinimal`
+    for it.
+
+    Why: pallet-asset-conversion 27.0.0 (polkadot-sdk stable2512) pays the output in credit_swap
+    with withdraw(pool, amount_out, keep_alive = true), so Preservation::Preserve: the pallet's own
+    check refuses an amount above the reducible balance (the reserve less the minimum) with
+    `TokenError::NotExpendable`. The swap path has no `ReserveLeftLessThanMinimal`; only
+    remove_liquidity has. The app capped exact out at the reserve less 1 base unit and exact in not
+    at all, so with the pool at 2,227.222222222222 PDEX a request for 2,227 PDEX passed the
+    pre-flight and failed on chain after the fee was paid, and the message offered
+    2,227.222222222221 PDEX where 2,226.222222222222 is the most. The tUSDT side is unchanged: its
+    minimum is 1 base unit.

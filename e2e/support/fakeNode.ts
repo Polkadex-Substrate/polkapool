@@ -154,7 +154,7 @@ export class FakeNode {
   private auto: unknown = null;
   private inclusion: unknown = null;
   private stopped = false;
-  private frontRun: { from: Asset; amountIn: bigint } | null = null;
+  private frontRun: { from: Asset; amount: bigint; kind: 'exactIn' | 'exactOut' } | null = null;
 
   constructor(fx: ChainFixture, o: NodeOptions) {
     this.fx = fx;
@@ -194,8 +194,11 @@ export class FakeNode {
   reserves(): [bigint, bigint] | null { return this.state.reserves ? [this.state.reserves[0], this.state.reserves[1]] : null; }
   lpSupply(): bigint { return this.state.lpSupply; }
 
-  /** The next block that includes a transaction first applies this swap by MOVER (a price move between quote and inclusion). */
-  armFrontRun(from: Asset, amountIn: bigint): void { this.frontRun = { from, amountIn }; }
+  /**
+   * The next block that includes a transaction first applies this swap by MOVER (a price move between
+   * quote and inclusion): `amount` in for exact in, `amount` out for exact out. MOVER is given what it pays.
+   */
+  armFrontRun(from: Asset, amount: bigint, kind: 'exactIn' | 'exactOut' = 'exactIn'): void { this.frontRun = { from, amount, kind }; }
 
   /**
    * Places a transaction signed (with a placeholder signature) by `address` in
@@ -607,15 +610,22 @@ export class FakeNode {
     if (this.frontRun) {
       const fr = this.frontRun;
       this.frontRun = null;
+      const exactIn = fr.kind === 'exactIn';
+      const assets: Asset[] = fr.from === 'PDEX' ? ['PDEX', 'USDT'] : ['USDT', 'PDEX'];
+      const [rIn, rOut] = this.pairReserves(this.state, assets[0]!, assets[1]!) ?? [0n, 0n];
+      const asked = amm.amountIn(fr.amount, rIn, rOut);
+      const pays = exactIn ? fr.amount : asked.ok ? asked.v : 0n;
       const mover = this.state.accounts.get(MOVER) ?? { nonce: 0, free: 0n, reserved: 0n, frozen: 0n, usdt: 0n, lp: 0n };
-      if (fr.from === 'PDEX') mover.free += fr.amountIn + ED; else mover.usdt += fr.amountIn + USDT_MIN;
+      if (fr.from === 'PDEX') mover.free += pays + ED; else mover.usdt += pays + USDT_MIN;
       this.state.accounts.set(MOVER, mover);
       const path = fr.from === 'PDEX' ? ['Native', { WithId: USDT_ID }] : [{ WithId: USDT_ID }, 'Native'];
-      const call = this.d.tx.assetConversion.swapExactTokensForTokens(path, fr.amountIn, 1, MOVER, true);
+      const method = exactIn ? 'swapExactTokensForTokens' : 'swapTokensForExactTokens';
+      const call = exactIn ? this.d.tx.assetConversion.swapExactTokensForTokens(path, fr.amount, 1, MOVER, true)
+        : this.d.tx.assetConversion.swapTokensForExactTokens(path, fr.amount, pays, MOVER, true);
       const hex = this.registry.createType('Extrinsic', call).toHex();
-      const r = this.dispatch(MOVER, 'swapExactTokensForTokens', { path: path.map((x) => (x === 'Native' ? 'PDEX' : 'USDT')) as Asset[], amountIn: fr.amountIn, amountOutMin: 1n, sendTo: MOVER, keepAlive: true });
+      const r = this.dispatch(MOVER, method, { path: assets, ...(exactIn ? { amountIn: fr.amount, amountOutMin: 1n } : { amountOut: fr.amount, amountInMax: pays }), sendTo: MOVER, keepAlive: true });
       applied.push({ hex, events: [...r.events, r.ok ? { section: 'system', method: 'ExtrinsicSuccess', data: {} } : { section: 'system', method: 'ExtrinsicFailed', data: { dispatchError: r.errorJson } }] });
-      records.push({ index: applied.length, txHash: blake2AsHex(hexToU8a(hex)), who: MOVER, call: 'assetConversion.swapExactTokensForTokens', args: {}, ok: r.ok, error: r.label, fee: 0n, events: applied[applied.length - 1]!.events });
+      records.push({ index: applied.length, txHash: blake2AsHex(hexToU8a(hex)), who: MOVER, call: `assetConversion.${method}`, args: {}, ok: r.ok, error: r.label, fee: 0n, events: applied[applied.length - 1]!.events });
     }
     for (const p of batch) {
       const acct = this.state.accounts.get(p.who) ?? { nonce: 0, free: 0n, reserved: 0n, frozen: 0n, usdt: 0n, lp: 0n };
@@ -746,7 +756,8 @@ export class FakeNode {
       if (exactIn && amountOut < limit) this.pallet('ProvidedMinimumNotSufficientForSwap');
       if (!exactIn && amountIn > limit) this.pallet('ProvidedMaximumNotSufficientForSwap');
       this.withdraw(s, who, from, amountIn, a.keepAlive as boolean);
-      if (rOut - amountOut < minBal(to)) this.pallet('ReserveLeftLessThanMinimal');
+      // credit_swap pays the output with keep_alive, so the pool keeps the out token minimum (DECISIONS 256).
+      if (rOut - amountOut < minBal(to)) this.token('NotExpendable');
       const r = s.reserves!;
       s.reserves = from === 'PDEX' ? [r[0] + amountIn, r[1] - amountOut] : [r[0] - amountOut, r[1] + amountIn];
       this.deposit(s, a.sendTo as string, to, amountOut);

@@ -1,6 +1,6 @@
 // Size limits that come from the pool maths. Import-free.
 
-import { U128_MAX, minBig } from '../amounts/rounding.ts';
+import { U128_MAX, maxBig, minBig } from '../amounts/rounding.ts';
 import { getAmountOut, LP_FEE_PER_MILLE, PER_MILLE } from './formula.ts';
 import { minReceived } from './protection.ts';
 
@@ -33,6 +33,15 @@ export function exactOutOverflowLimit(reserveIn: bigint, reserveOut: bigint): bi
 }
 
 /**
+ * The most a swap can take out of the pool. The pallet pays the output with
+ * keep_alive (credit_swap, Preservation::Preserve), so the pool keeps the out
+ * token's minimum or the swap fails with token.NotExpendable (DECISIONS 256).
+ */
+export function poolOutLimit(reserveOut: bigint, minOut: bigint): bigint {
+  return maxBig(reserveOut - minOut, 0n);
+}
+
+/**
  * Smallest exact-in amount whose minimum received (at `protectionBps`) is at
  * least `targetOut`. Binary search over the pallet formula, so it is exact.
  * null when no input can reach it (the pool does not hold that much).
@@ -54,4 +63,10 @@ export function smallestInputForMinReceived(
     else lo = mid;
   }
   return hi;
+}
+
+/** Largest exact-in amount whose output is at most `maxOut`: one below the smallest input that gives more, else the overflow bound. */
+export function largestInputForOut(maxOut: bigint, reserveIn: bigint, reserveOut: bigint): bigint {
+  const over = smallestInputForMinReceived(maxOut + 1n, 0, reserveIn, reserveOut);
+  return over === null ? swapOverflowLimit(reserveIn, reserveOut) : over - 1n;
 }
