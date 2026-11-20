@@ -57,6 +57,19 @@ esac
 CODE=200
 [ -n "$FILE" ] && [ -f "$FILE" ] || CODE=404
 [ "$P" = "/status.json" ] && [ "$CODE" = 200 ] && H="$FAKE/h-status"
+# flaky: "pattern|N|404" or "pattern|N|<file under FAKE>": the first N requests for a matching URL
+# see the old edge (not found, or that file); later ones see the real site.
+if [ -f "$FAKE/flaky" ]; then
+  while IFS='|' read -r pat cnt mode; do
+    case "$URL" in *"$pat"*)
+      c="$FAKE/cnt.$(printf %s "$pat" | tr -c 'A-Za-z0-9' _)"; k="$(cat "$c" 2>/dev/null || echo 0)"
+      if [ "$k" -lt "$cnt" ]; then
+        echo $((k + 1)) > "$c"; CODE=404; FILE=""
+        [ "$mode" != 404 ] && { FILE="$FAKE/$mode"; CODE=200; }
+      fi ;;
+    esac
+  done < "$FAKE/flaky"
+fi
 [ -n "$HDR" ] && { [ -f "$H" ] && cat "$H" > "$HDR" || : > "$HDR"; }
 if [ "$CODE" = 200 ]; then
   [ -n "$OUT" ] && [ "$OUT" != /dev/null ] && cp "$FILE" "$OUT"
@@ -77,7 +90,7 @@ const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n
 const MANIFEST = `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(SITE).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string }
+interface Setup { site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -108,10 +121,13 @@ function run(setup: Setup = {}) {
   if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? '{"body":"{}","sigs":[]}');
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
+  if (setup.flaky) writeFileSync(join(fake, 'flaky'), setup.flaky);
+  for (const [f, body] of Object.entries(setup.stale ?? {})) writeFileSync(join(fake, f), body);
+  if (setup.sleepSeconds) { rmSync(join(bin, 'sleep')); put('sleep', `#!${BASH}\necho "$1" >> "$FAKE/sleeps"\n`); }
   const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), 'testnet'], {
-    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
+    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: setup.sleepSeconds ?? '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
   });
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '' };
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '', sleeps: existsSync(join(fake, 'sleeps')) ? readFileSync(join(fake, 'sleeps'), 'utf8').split('\n').filter(Boolean).map(Number) : [] as number[] };
 }
 const DIG_OK = { dig: 'printf "%s\\n" "swap-testnet.polkadex.ee.cdn.example." "104.21.9.9" "2606:4700::6810:1"' };
 
@@ -219,7 +235,7 @@ describe('verify-live.sh: every failure says what curl said', () => {
   test('a transport failure on one request only is reported for that request', () => {
     const r = run({ resolvers: DIG_OK, fail: 'release-manifest.json|22|curl: (22) The requested URL returned error: 503\n' });
     expect(r.out).toMatch(/FAIL verify-live: release-manifest\.json served differs from dist or is missing \(curl exit 22, HTTP 000: curl: \(22\) The requested URL returned error: 503\)/);
-    expect(r.out.match(/FAIL verify-live: (?!1 problem)/g)).toHaveLength(1);
+    expect(r.out.match(/FAIL verify-live: (?!1 problem|the same content problems)/g)).toHaveLength(1);
   });
   test('a dist/index.html with no entry script is named as that, not as a fetch failure', () => {
     const r = run({ resolvers: DIG_OK, noEntry: true });
@@ -343,5 +359,54 @@ describe('verify-live.sh: the status file comes from KV through the site (audit 
     const r = run({ resolvers: DIG_OK, noStatus: true });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/no signed status\.json is served; new swaps stay off until one is published to KV \(status-publish\.sh\)/);
+  });
+});
+
+describe('verify-live.sh: edge propagation after a deploy (seen 2026-11-20)', () => {
+  const POOL = 'assets/Pool-def.js';
+  test('lazy assets and the manifest that are not there yet for a few tries, then are: passes, and says which try was clean', () => {
+    const r = run({ resolvers: DIG_OK, flaky: `${POOL}|2|404\nrelease-manifest.json|3|404\n` });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: swap-testnet\.polkadex\.ee serves this release unchanged/);
+    expect(r.out).toMatch(/content checks were clean on try 4 of 6/);
+    expect(r.out).not.toMatch(/FAIL|propagating:/);
+  });
+  test('the old file served for a few tries, then the right one: passes', () => {
+    const r = run({ resolvers: DIG_OK, flaky: `${POOL}|2|old-pool.js\nrelease-manifest.json|1|old-manifest.json\n`, stale: { 'old-pool.js': 'export const pool = 0;\n', 'old-manifest.json': '{}\n' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toMatch(/FAIL/);
+  });
+  test('a file that is wrong on every try is a real mismatch: fails, says so, and never says propagating', () => {
+    const r = run({ resolvers: DIG_OK, site: { [POOL]: 'export const pool = 2;\n' } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: assets\/Pool-def\.js served differs from the release manifest/);
+    expect(r.out).toMatch(/FAIL verify-live: the same content problems appeared on all 6 tries: this is a real mismatch, not propagation/);
+    expect(r.out).not.toMatch(/still propagating|serves this release unchanged/);
+    expect(r.calls.split('\n').filter((l) => l.endsWith('/Pool-def.js'))).toHaveLength(6);
+  });
+  test('still changing on the last try (the edge has not settled): fails with "still propagating", distinct from a mismatch', () => {
+    const r = run({ resolvers: DIG_OK, flaky: `${POOL}|99|404\nrelease-manifest.json|3|404\n` });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: still propagating: the failing content checks changed between the 6 tries/);
+    expect(r.out).not.toMatch(/real mismatch/);
+    expect(r.out).not.toMatch(/serves this release unchanged/);
+  });
+  test('a different problem set after the first try is still never a pass', () => {
+    const r = run({ resolvers: DIG_OK, site: { [POOL]: 'export const pool = 2;\n' }, flaky: 'release-manifest.json|1|404\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: assets\/Pool-def\.js served differs/);
+  });
+  test('the wait is bounded: at most 5 pauses of 1 to 5 x the base per phase (150 s at the default 10), 300 s in all', () => {
+    const r = run({ resolvers: DIG_OK, site: { [POOL]: 'export const pool = 2;\n' }, liveVersion: '{"commit": "abc1234"}\n', sleepSeconds: '10' });
+    expect(r.code).toBe(1);
+    expect(r.sleeps).toEqual([10, 20, 30, 40, 50]);
+    const v = run({ resolvers: DIG_OK, fail: 'version.json|6|curl: (6) boom\n', sleepSeconds: '10' });
+    expect(v.sleeps.slice(0, 5)).toEqual([10, 20, 30, 40, 50]);
+    expect(v.sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(300);
+  });
+  test('a clean first try waits for nothing', () => {
+    const r = run({ resolvers: DIG_OK, sleepSeconds: '10' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.sleeps).toEqual([]);
   });
 });
