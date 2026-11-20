@@ -100,6 +100,12 @@ export function decodeAnySs58(address: string, hash: Blake2b512): Ss58Result {
   return checkSs58(s, hash, p.prefix);
 }
 
+/** The 32-byte public key of an address at any prefix; empty (matches no key) when it does not decode. */
+export function publicKeyOf(address: string, hash: Blake2b512): Uint8Array {
+  const d = decodeAnySs58(address, hash);
+  return d.ok ? d.publicKey : new Uint8Array(0);
+}
+
 /** Same account? Compares public keys; anything that does not decode is "not the same" (never a false match). */
 export function sameAccount(a: string, b: string, hash: Blake2b512): boolean {
   const x = decodeAnySs58(a, hash);

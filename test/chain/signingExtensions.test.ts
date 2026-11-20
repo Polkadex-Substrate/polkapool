@@ -298,7 +298,7 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
   test('S9-2: the hash cannot be computed: refused before the wallet is asked, nothing signed, nothing spent', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      for (const hash of [async () => { throw new Error('metadata v14 cannot give the hash'); }, async () => '0x1234']) {
+      for (const hash of [async () => { throw new Error('metadata v14 cannot give the hash'); }, async () => '0x1234', () => Promise.reject('offline')]) {
         const signAndSend = vi.fn();
         const wallet = vi.fn();
         const events: TxEvent[] = [];

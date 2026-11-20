@@ -15,7 +15,7 @@ import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
-import { checkSs58, decodeAnySs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import { checkSs58, publicKeyOf, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
 import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
@@ -127,11 +127,8 @@ const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
  * signer, for the plan's pair, with the plan's exact amount. A signer that
  * does not decode gives an empty key, which matches no event.
  */
-const wantOf = (p: SwapPlan, signer: string, hash: Blake2b512): SwapWant => {
-  const key = decodeAnySs58(signer, hash);
-  const exact = p.kind === 'exactIn' ? p.amountIn : p.amountOut;
-  return { kind: p.kind, amount: exact, account: key.ok ? key.publicKey : new Uint8Array(0), path: p.path };
-};
+const wantOf = (p: SwapPlan, signer: string, hash: Blake2b512): SwapWant =>
+  ({ kind: p.kind, amount: p.kind === 'exactIn' ? p.amountIn : p.amountOut, account: publicKeyOf(signer, hash), path: p.path });
 
 export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): number {
   return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
