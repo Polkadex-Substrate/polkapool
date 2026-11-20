@@ -18,6 +18,9 @@ const GIT_ID = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GI
 const TOKEN = `gh${'p'}_${'A1b2C3d4E5'.repeat(3)}${'abcdef'}`; // 36 chars after ghp_
 const AWS = `AK${'IA'}${'ABCDEFGHIJKLMNOP'}`;
 const PASSWORD = 'correct-horse-battery-staple-9';
+// A real-looking key body: 64 base64 characters (an ed25519 PKCS#8 key is 64).
+const BODY = `${'MC4CAQAwBQYDK2VwBCIEI'}${'Zk3xQ9vLw0TnR7aYb2PdUe5HcJmGs8FiOq1Vt4XyNAB'}`;
+const HEADER = `-----BEGIN ${'PRIVATE'} KEY-----`;
 
 function git(dir: string, ...args: string[]): string {
   const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: childEnv(GIT_ID) });
@@ -67,7 +70,7 @@ describe('history-secret-scan.sh', () => {
 
   test('finds a key block, an AWS id and a long quoted password; each file counted once per commit', () => {
     const { dir, ids } = repo([{
-      'k.pem': `-----BEGIN ${'RSA PRIVATE'} KEY-----\nabc\n`,
+      'k.pem': `-----BEGIN ${'RSA PRIVATE'} KEY-----\n${BODY}\n-----END ${'RSA PRIVATE'} KEY-----\n`,
       'aws.txt': `${AWS}\nand again ${AWS}\n`,
       'src/p.ts': `const PassWord = "${PASSWORD}";\n`,
     }]);
@@ -76,6 +79,29 @@ describe('history-secret-scan.sh', () => {
     for (const p of ['k.pem', 'aws.txt', 'src/p.ts']) expect(r.out).toContain(`commit ${ids[0]!.slice(0, 12)} path ${p}`);
     expect(r.out).toMatch(/3 hit\(s\) in 1 commit\(s\)/);
     for (const v of [AWS, PASSWORD, 'BEGIN RSA']) expect(r.out).not.toContain(v);
+  });
+
+  test('a key header literal alone is not a hit (format checks in code, a stub body, a body-less comment); a header followed by a key body is, in each layout', () => {
+    const lits = repo([{
+      'lib/s.ts': `export const isPem = (s: string) => s.includes('${HEADER}');\nconst re = /${HEADER}/;\n`,
+      'test/t.ts': `const stub = '${HEADER}\\nAAAA\\n-----END ${'PRIVATE'} KEY-----';\nconst start = '${HEADER}\\nMC4CAQAwBQYDK2VwBCIEI';\n`,
+      'doc.md': `${HEADER}\n\nthe next line is blank\n`,
+    }]);
+    const a = scan(lits.dir);
+    expect(a.code, a.out).toBe(0);
+    const kinds: Array<[string, string]> = [
+      ['next line', `${HEADER}\n${BODY}\n`],
+      ['same line, escaped newline', `const k = '${HEADER}\\n${BODY}\\n';\n`],
+      ['same line, space', `${HEADER} ${BODY}\n`],
+      ['indented next line', `  ${HEADER}\n    ${BODY}\n`],
+    ];
+    for (const [name, text] of kinds) {
+      const { dir, ids } = repo([{ 'a.txt': 'x\n' }, { 'keys/k.txt': text }]);
+      const r = scan(dir);
+      expect(r.code, name).toBe(1);
+      expect(r.out, name).toContain(`commit ${ids[1]!.slice(0, 12)} path keys/k.txt`);
+      expect(r.out, name).not.toContain(BODY.slice(0, 20));
+    }
   });
 
   test('every ref is read: a secret only on a side branch is found', () => {
