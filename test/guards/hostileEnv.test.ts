@@ -4,11 +4,11 @@
 // TOKEN_FROM_KEYCHAIN=1 and CLOUDFLARE_ACCOUNT_ID exported).
 import { expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { childEnv } from './childEnv.ts';
+import { childEnv, removeChildHome } from './childEnv.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -32,15 +32,28 @@ test('childEnv is built from nothing: no variable of the outer environment reach
   try { expect(childEnv().PATH).toBe(''); } finally { process.env.PATH = bare; }
 });
 
-test('the deploy and publish tests pass with TOKEN_FROM_KEYCHAIN=1, CLOUDFLARE_ACCOUNT_ID, WRANGLER_LOG and a HOME holding .wrangler', () => {
+test('childEnv\'s temp HOME is removed by removeChildHome (registered as afterAll in every test file), and a later call makes a new one', () => {
+  const first = childEnv().HOME!;
+  expect(first).toContain('polkapool-childhome-');
+  expect(existsSync(first)).toBe(true);
+  removeChildHome();
+  expect(existsSync(first)).toBe(false);
+  const second = childEnv().HOME!;
+  expect(second).not.toBe(first);
+  removeChildHome();
+  expect(existsSync(second)).toBe(false);
+  removeChildHome();
+});
+
+test('the deploy and publish tests (whole files) pass with TOKEN_FROM_KEYCHAIN=1, CLOUDFLARE_ACCOUNT_ID, WRANGLER_LOG and a HOME holding .wrangler', () => {
   const fake = mkdtempSync(join(tmpdir(), 'polkapool-hostile-'));
   try {
     mkdirSync(join(fake, '.wrangler', 'config'), { recursive: true });
     writeFileSync(join(fake, '.wrangler', 'config', 'default.toml'), 'oauth_token = "hostile"\n');
     const r = spawnSync(process.execPath, [
       join(REPO, 'node_modules/vitest/vitest.mjs'), 'run', '--coverage.enabled=false',
+      // The two files whole, not a filtered subset: any env-sensitive test added to them is exercised in the hostile environment too.
       'test/guards/deployTokens.test.ts', 'test/guards/statusPublish.test.ts',
-      '-t', 'full testnet run|is present|no token typed|TOKEN_FROM_KEYCHAIN|mainnet asks|minCommit|read-back|PUBLISH',
     ], {
       cwd: REPO, encoding: 'utf8', timeout: 240_000,
       env: { ...process.env, HOME: fake, TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'x', CF_ACCOUNT_ID: 'x', WRANGLER_LOG: 'debug', WRANGLER_HOME: join(fake, '.wrangler'), NO_COLOR: '1' },
