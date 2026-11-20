@@ -62,7 +62,7 @@ finalized scan. Both scenarios assert zero signing and transaction submission.
 
 ## Run locally
 
-Use Node 22 (`>=22.10.0 <23`) and npm 10.9.x.
+Use Node 22 (`>=22.12.0 <23`) and npm 10.9.x.
 
 ```sh
 git fetch origin

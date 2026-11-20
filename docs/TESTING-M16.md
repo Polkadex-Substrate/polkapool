@@ -44,7 +44,7 @@ are faked. No transaction was sent to a live network.
 
 ## Run locally
 
-Use a working Node 22 installation (`>=22.10.0 <23`) and npm 10.9.x.
+Use a working Node 22 installation (`>=22.12.0 <23`) and npm 10.9.x.
 
 ```sh
 git fetch origin

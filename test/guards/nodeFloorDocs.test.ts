@@ -1,10 +1,12 @@
-// M9 review L7 and L8. The toolchain floor must be one statement everywhere:
-// Node 22.6 to 22.9 ship npm 10.8, which the pinned npm line (10.9) refuses,
-// so engines.node starts at 22.10. And `.npmrc` has engine-strict, so on the
-// wrong npm it is `npm ci` that stops first (EBADENGINE), not the build; the
-// docs have to say so and give the one fix command.
+// M9 review L7 and L8, then DECISIONS 255. The toolchain floor must be one
+// statement everywhere: Node 22.6 to 22.9 ship npm 10.8, which the pinned npm
+// line (10.9) refuses, and Node 22.10 and 22.11 cannot install the locked test
+// tools (test/guards/nodeFloorLockfile.test.ts), so engines.node starts at
+// 22.12. And `.npmrc` has engine-strict, so on the wrong npm it is `npm ci`
+// that stops first (EBADENGINE), not the build; the docs have to say so and
+// give the one fix command.
 import { describe, expect, test } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,24 +15,28 @@ const read = (f: string) => readFileSync(join(REPO, f), 'utf8');
 const PKG = JSON.parse(read('package.json')) as { engines: { node: string; npm: string } };
 const FIX = 'npm install -g npm@10.9';
 
-describe('the Node floor (L8)', () => {
-  test('engines.node starts at 22.10.0, the first Node 22 that ships npm 10.9', () => {
-    expect(PKG.engines.node).toBe('>=22.10.0 <23');
+describe('the Node floor (L8, DECISIONS 255)', () => {
+  test('engines.node starts at 22.12.0, the first Node 22 that installs every locked package (it ships npm 10.9)', () => {
+    expect(PKG.engines.node).toBe('>=22.12.0 <23');
   });
   test('CI installs a Node the same range allows (every setup-node step uses engines.node)', () => {
     const versions = [...read('.github/workflows/ci.yml').matchAll(/node-version: '([^']*)'/g)].map((m) => m[1]);
     expect(versions.length).toBeGreaterThanOrEqual(2);
     for (const v of versions) expect(v).toBe(PKG.engines.node);
   });
-  test('no operator document still says a floor below 22.10 (earlier Node 22 releases ship npm 10.8)', () => {
-    for (const f of ['README.md', 'docs/RELEASE.md', 'docs/TESTING-BRIDGE.md', 'docs/TESTING-FEE-USDT.md', 'docs/TESTING-M2.md', 'docs/UX-BLEND.md', 'docs/UX-REVIEW.md']) {
-      expect(read(f), f).not.toMatch(/22\.[0-9](?![0-9])/);
-    }
-    for (const f of ['README.md', 'docs/RELEASE.md', 'docs/TESTING-BRIDGE.md', 'docs/TESTING-FEE-USDT.md', 'docs/TESTING-M2.md']) expect(read(f), f).toContain('22.10');
+  test('no document but DECISIONS still says a floor below 22.12 (22.6 to 22.11), the testing notes included', () => {
+    const docs = ['README.md', ...readdirSync(join(REPO, 'docs')).filter((f) => f.endsWith('.md') && f !== 'DECISIONS.md').map((f) => `docs/${f}`)];
+    expect(docs.length).toBeGreaterThan(20);
+    for (const f of docs) expect(read(f), f).not.toMatch(/(?<![\d.,])22\.(?:\d|1[01])(?!\d)/);
+    for (const f of ['README.md', 'docs/RELEASE.md', 'docs/STARTUP.md', 'docs/MAINTAINER-GUIDE.md', 'docs/TESTING-BRIDGE.md', 'docs/TESTING-FEE-USDT.md', 'docs/TESTING-M2.md']) expect(read(f), f).toContain('22.12');
   });
   test('DECISIONS 18 keeps its history but says the floor moved', () => {
     const d = read('docs/DECISIONS.md');
     expect(d.slice(d.indexOf('18. Source imports'), d.indexOf('## Dependencies'))).toMatch(/raised to `>=22\.10\.0 <23` by decision 115/);
+  });
+  test('DECISIONS 115 keeps its history but says the floor moved again (255)', () => {
+    const d = read('docs/DECISIONS.md');
+    expect(d.slice(d.indexOf('115. **'), d.indexOf('116. **'))).toMatch(/raised to `>=22\.12\.0 <23` by decision 255/);
   });
 });
 

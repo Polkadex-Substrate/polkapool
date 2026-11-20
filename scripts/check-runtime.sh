@@ -15,8 +15,8 @@ if ! runtime_version=$("$runtime_node" --version); then
   exit 1
 fi
 printf 'Node version: %s\n' "$runtime_version"
-if [[ ! "$runtime_version" =~ ^v22\.([0-9]+)\.([0-9]+)$ ]] || (( 10#${BASH_REMATCH[1]} < 10 )); then
-  printf '%s\n' 'Node 22.10 or newer within Node 22 is required. Select that runtime on PATH and retry.' >&2
+if [[ ! "$runtime_version" =~ ^v22\.([0-9]+)\.([0-9]+)$ ]] || (( 10#${BASH_REMATCH[1]} < 12 )); then
+  printf '%s\n' 'Node 22.12 or newer within Node 22 is required. Select that runtime on PATH and retry.' >&2
   exit 1
 fi
 if ! runtime_npm=$(command -v npm); then

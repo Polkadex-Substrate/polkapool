@@ -79,7 +79,7 @@ so it is cheaper before the ceremony than after.
   the repository's strict settings; no `// @ts-nocheck` or `any` escape added
   to get there; the existing behaviour tests pass unchanged in what they
   assert; every command printed in RELEASE.md and TESTING-*.md still runs on
-  Node 22.10 (check the ceremony commands by hand: `status-keygen`,
+  Node 22.12 (check the ceremony commands by hand: `status-keygen`,
   `status-sign`, `status-combine`, `status-verify`, `status-rewrap`);
   `test/guards/qualityDocs.test.ts` (docs name only files that exist) green;
   repro check byte-identical.

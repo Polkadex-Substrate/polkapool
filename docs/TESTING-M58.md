@@ -9,7 +9,7 @@ merge; it is carried into this branch as `7e44f6d`.
 - A read-only `bash scripts/check-runtime.sh` works before npm, even with an
   unusable Node installation. It identifies selected executable paths and
   diagnoses missing executables, startup failures and unsupported versions.
-- Node 22.10 or newer within Node 22 and npm 10.9.x match the app requirements.
+- Node 22.12 or newer within Node 22 and npm 10.9.x match the app requirements.
   stderr warnings remain visible without contaminating version parsing.
 - README commands stop on failure. `STARTUP.md` explains worktree ownership,
   missing runtime libraries and temporary versus permanent Node installations.

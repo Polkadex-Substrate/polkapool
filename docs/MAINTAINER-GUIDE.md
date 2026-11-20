@@ -575,10 +575,11 @@ test first, and the strongest review (section 8.11).
 
 ### 8.1 Toolchain
 
-Node 22.10 or newer within Node 22, and npm 10.9 (`package.json`
-`engines`; `.npmrc` has `engine-strict`, so another npm fails `npm ci` with
-`EBADENGINE`). The SBOM bytes depend on the npm line, which is why it is
-pinned (DECISIONS 105, 115). Shell scripts must run on macOS bash 3.2 (no
+Node 22.12 or newer within Node 22, and npm 10.9 (`package.json`
+`engines`; `.npmrc` has `engine-strict`, so another npm, or a Node the locked
+packages do not support, fails `npm ci` with `EBADENGINE`). The SBOM bytes
+depend on the npm line, which is why it is pinned (DECISIONS 105, 115, 255).
+Shell scripts must run on macOS bash 3.2 (no
 `mapfile`, no `declare -A`, no `${x,,}`). Command blocks in docs must not
 contain `#` comments (zsh runs them; `test/guards/docsCommandBlocks.test.ts`).
 Startup problems: [STARTUP.md](STARTUP.md).
