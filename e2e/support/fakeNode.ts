@@ -87,6 +87,13 @@ export interface NodeOptions {
   /** From inclusion to finality. */
   finalityDelayMs?: number;
   timers?: Timers;
+  /**
+   * The runtime's own RFC-0078 metadata hash, as a runtime built with the
+   * metadata-hash feature has it (S9-2). Absent: built without it, so a
+   * CheckMetadataHash mode 1 signature is checked over None and fails, as on
+   * a real node.
+   */
+  metadataHash?: string | null;
 }
 
 interface HeaderJson { parentHash: string; number: string; stateRoot: string; extrinsicsRoot: string; digest: { logs: string[] } }
@@ -138,12 +145,14 @@ export class FakeNode {
   readonly unknownCalls: string[] = [];
   /** Every call the app made by name, in order (state_call is recorded with its runtime API method). */
   readonly calls: string[] = [];
+  /** See NodeOptions.metadataHash; tests may change it between sends. */
+  metadataHash: string | null;
   private readonly fx: ChainFixture;
   /** The decorated metadata (query keys, events, errors, calls); `any` because its section maps are index-typed. */
   private readonly d: any;
   private readonly fallback: (request: string) => string[];
   private readonly timers: Timers;
-  private readonly opts: Required<Omit<NodeOptions, 'seed' | 'timers'>>;
+  private readonly opts: Required<Omit<NodeOptions, 'seed' | 'timers' | 'metadataHash'>>;
   private state: LedgerState;
   private blocks: Block[] = [];
   private byHash = new Map<string, Block>();
@@ -160,6 +169,7 @@ export class FakeNode {
     this.fx = fx;
     this.timers = o.timers ?? { setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms), clearTimeout: (h) => globalThis.clearTimeout(h as ReturnType<typeof setTimeout>) };
     this.opts = { blockTimeMs: o.blockTimeMs ?? 0, inclusionDelayMs: o.inclusionDelayMs ?? 150, finalityDelayMs: o.finalityDelayMs ?? 150 };
+    this.metadataHash = o.metadataHash ?? null;
     installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
     this.registry = new TypeRegistry();
     const md = new Metadata(this.registry, fx.metadataAtVersion['16'] as `0x${string}`);
@@ -579,12 +589,16 @@ export class FakeNode {
     // signer ++ MultiSignature (type byte and signature) ++ the extensions' explicit fields
     const lead = sig.signer.toU8a().length + sig.multiSignature.toU8a().length;
     const extra = full.subarray(lead);
+    // CheckMetadataHash's additional-signed part: None for mode 0 (Disabled);
+    // for mode 1 (Enabled) the runtime's own hash, or None when it has none.
+    const mode = Number((ext as any).mode?.toNumber?.() ?? 0);
+    const metadataHash = mode === 1 && this.metadataHash ? u8aConcat(Uint8Array.of(1), hexToU8a(this.metadataHash)) : Uint8Array.of(0);
     const additional = u8aConcat(
       bnToU8a(Number(this.fx.specVersion), { bitLength: 32 }),
       bnToU8a(3, { bitLength: 32 }), // transactionVersion of the start-up fake's runtime version
       hexToU8a(this.fx.genesisHash),
       hexToU8a(checkpoint),
-      Uint8Array.of(0), // CheckMetadataHash: no hash
+      metadataHash,
     );
     const payload = u8aConcat(ext.method.toU8a(), extra, additional);
     const message = payload.length > 256 ? blake2AsU8a(payload) : payload;
