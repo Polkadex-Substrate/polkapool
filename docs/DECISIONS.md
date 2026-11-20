@@ -3363,3 +3363,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     'deploy from GitHub Actions' (including the workflow's own steps run against the script),
     `test/guards/releaseArtifact.test.ts`, `test/guards/deployTools.test.ts`,
     `test/guards/hostileEnv.test.ts`.
+
+272. **The Sprint 7 live evidence is scripted through the app's own bridge code.**
+    Decision: `scripts/spikes/bridge-live-roundtrip.mjs` runs the tUSDT round trip without the UI by
+    calling the same `BridgeChain` and `EvmBridge` methods and `src/core/bridge` rules the Move screen
+    uses, with the plan the controller builds. The Polkadex side signs through the app's submit path
+    with a keypair signer. The Sepolia side signs locally behind a minimal EIP-1193 wallet: a legacy
+    EIP-155 transaction (gas and price with 25% headroom), since the app hands a wallet only `to`,
+    `data` and `value`; the encoding is pinned to the EIP's own example. A token permission is waited
+    for until it is in a block (the app's quote reads the allowance at the latest block), not until it
+    is final; the move itself is followed to a final source and the destination receipt, as the app
+    does. Secrets come from a hidden terminal prompt only, never arguments, environment or files, and
+    the evidence file is refused if either would be in it. Fee placement (S7-4) is read from balance
+    changes of throwaway accounts and is `inconclusive` unless the figures match exactly one placement.
+    The pure parts are in `scripts/spikes/lib/roundtrip.ts`, measured by the coverage gate.
+
+    Why: S7-2, S7-3, S7-4 and S7-9 needed evidence before the UI runs (ten timed transfers each way
+    by hand is a day of clicking), and a script with its own encoding would prove only itself. No
+    Ethereum library was added: keccak and secp256k1 from the pinned `@polkadot/util-crypto` are
+    enough.

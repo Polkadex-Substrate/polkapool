@@ -162,6 +162,143 @@ Sepolia with a little Sepolia ETH for the return leg.
 If a leg has not arrived after a day: do not send again. Copy the support
 code from Activity and send it with the references.
 
+## Scripted round trip
+
+`scripts/spikes/bridge-live-roundtrip.mjs` produces the Sprint 7 evidence
+(ROADMAP S7-2, S7-3, S7-4, S7-9) without the UI. It moves tUSDT from the
+Polkadex testnet to Sepolia and back through the app's own code: the
+Polkadex side uses `src/bridge/polkadex.ts` (route, the encoded
+`HyperFungibleToken.send` with asset 777001, destination `Evm` 11155111, a
+20-byte recipient, timeout 0 and the configured relayer fee, the submit
+path, the finalized source read and the destination receipt), the Sepolia
+side uses `src/bridge/evm.ts` (route checks, `feeOf`, the approve and send
+calls, the final receipt and the delivery receipt), and every amount rule
+comes from `src/core/bridge`. A delivered move therefore proves the app's
+own encoding on both networks, not a hand-written copy of it.
+
+Without `--send` it is a dry run: it reads and checks everything and signs
+nothing. With `--send` each leg that passes every check is sent, then
+watched until the receiving balance rises and the destination receipt is
+read, or until `--watch-minutes` (default 90). The watch limit stops only
+the watching: the transfer itself has timeout 0, never expires and is never
+refunded, so a leg that was not seen arriving must not be sent again.
+
+### Accounts and test funds
+
+Use two throwaway accounts that nothing else touches during a run, never a
+real one: a new Polkadex testnet account (a new account in the Polkadot.js
+extension; keep its mnemonic) and a new Sepolia account (a new account in
+the Ethereum wallet; export its private key). The fee placement is read from
+balance changes, so any other activity on either account during a leg makes
+that leg inconclusive.
+
+- Polkadex testnet: the faucet gives 10 PDEX and 100 tUSDT per address per
+  24 hours. Its status is at
+  https://polkadex-testnet.polkadex.ee/faucet/v1/status; the request format
+  is still to be confirmed with the chain team, so ask them (or use the
+  faucet page when it is published) with the Polkadex address the script
+  prints. One default round trip needs about 3 tUSDT (2 out plus the 1
+  tUSDT move fee) and well under 1 PDEX of network fees above the 1 PDEX
+  minimum; ten runs need about 21 tUSDT.
+- Sepolia: ETH from any public Sepolia faucet, sent to the Sepolia address
+  the script prints; 0.05 ETH covers the token permission and ten sends.
+  The Sepolia account needs no tUSDT to start: the outbound leg delivers it.
+
+### Commands
+
+On your Mac, from the polkapool checkout that has the script:
+
+```sh
+git log -1 --oneline
+npm ci --ignore-scripts
+node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --send
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction in
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction in --send
+```
+
+Each run asks for the Polkadex secret (mnemonic or URI) and the Sepolia
+private key at a hidden prompt; nothing is shown while typing or pasting.
+It prints both addresses; check them before any `--send`. The first dry run
+of `--direction in` (or of the default, both directions) on a new Sepolia
+account says "not enough tUSDT on Sepolia": that is expected until the
+outbound leg has delivered.
+
+For the delivery times (S7-9), once one round trip has worked:
+
+```sh
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --runs 10
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --runs 10 --send
+```
+
+Each run is one leg out, then one leg in. With `--send` the first leg that
+is not delivered stops the script: nothing more is sent while a move is
+unsettled. Other options: `--amount 3` sets both amounts, `--amount-out 2`
+and `--amount-in 1` set one each (the defaults), `--watch-minutes 120`,
+`--rpc` and `--sepolia-rpc` for other public endpoints (`--help` lists
+them). Exit code 0 means a dry run with nothing refused, or every leg
+delivered.
+
+The secrets are read from a hidden prompt only, never from arguments,
+environment variables or files: a secret in an environment variable or on
+the command line stays in the shell history and is visible to every process
+the shell starts. The script refuses to run without a terminal for that
+reason. The secrets are never printed, and the evidence file is checked for
+both before it is written.
+
+### What it refuses
+
+Before anything is signed, a leg is refused (and nothing is sent) when: the
+readiness check (the same as `bridge-394-check.mjs`) or the app's start-up
+self-check fails; the network is not the testnet or the configured timeout
+is not 0; the amount is over the advisory cap; out, the account's tUSDT
+above its minimum does not cover the amount and the move fee, or its PDEX
+above the 1 PDEX existential deposit does not cover the network fee with
+the app's 20% buffer; in, the Sepolia tUSDT does not cover the amount and
+the Sepolia contract's fee, the Sepolia ETH does not cover the gas (20%
+buffer) and the delivery fee, or the receiving Polkadex tUSDT account is
+frozen or blocked. The local Sepolia signer also refuses a transaction the
+account cannot pay at its 25% gas headroom.
+
+### The evidence file
+
+Every run (dry or sent) writes `bridge-roundtrip-<UTC time>.json` in the
+current directory and prints a short summary. Send both to the CTO team.
+It holds addresses, references, balances, fees and times; no secret, and
+the endpoints as their host only.
+
+| Field | What it proves |
+| --- | --- |
+| `readiness.ok`, `readiness.lines` | S7-2: the readiness check's verdict and lines (spec, fees, registrations). |
+| `network.spec`, `network.genesis` | Which runtime and chain the run used. |
+| `legs[].notes` | The encoded Polkadex call, or the Sepolia send call and value, as the app built them; the minimums. |
+| `legs[].references.send` | S7-3: the sending reference (Polkadex extrinsic or Sepolia transaction hash). |
+| `legs[].references.commitment` | S7-3: the delivery reference (the Hyperbridge commitment). |
+| `legs[].references.approvals` | The Sepolia token permission transactions, if any. |
+| `legs[].balances.before`, `.after` | S7-3: token and gas balances of the sender and the recipient, base units (`units` gives symbols and decimals). |
+| `legs[].amountSent`, `.expectedReceived` | What was sent and what the app said would arrive. |
+| `legs[].observed.debit`, `.credit` | What left the sender and what reached the recipient, in base units. |
+| `legs[].fees.tokenFee` | The configured move fee: `BridgeFees` out, the Sepolia contract's `feeOf` in. |
+| `legs[].fees.eventFee` | Out only: the fee in the chain's own `BridgeFeePaid` event. |
+| `legs[].observed.feeObserved` | Debit less credit, in sending units: the fee actually taken. |
+| `legs[].feePlacement`, `summary.out.answer`, `summary.in.answer` | S7-4: `onTop` (debit = amount + fee, credit = amount), `fromAmount` (debit = amount, credit = amount less the fee), `noFee`, or `inconclusive` (anything else); the answer is given only when every arrived leg agrees. |
+| `legs[].times.secondsToArrive` | S7-9: seconds from just before sending until the receiving balance rose. |
+| `legs[].times.secondsToConfirm` | Seconds until the destination receipt was read at a final block (Sepolia finality adds about 13 minutes out). |
+| `summary.out`, `summary.in` | Legs, delivered, and min, median and max of both times. |
+| `legs[].outcome` | `delivered` (balance and receipt), `arrived` (balance only), `confirmed` (receipt only), `notObserved`, `failed`, `refused` or `dryRun`. |
+
+What it cannot determine: a balance change caused by anything else during
+the leg (the answer is then `inconclusive`, never a guess); times finer
+than the 15-second poll; whether a leg not seen within the watch time will
+still arrive; anything about the UI, recovery, sped-up or cancelled
+Ethereum transactions (S7-7), PDEX moves (S7-6) or the sell batch (S7-5).
+Inbound, the Sepolia token fee is in the token balances but the ETH
+delivery fee and gas are not part of the fee placement. The Sepolia
+transactions are signed as legacy (type 0) transactions with the app's
+calldata and value; a browser wallet would send the same calls with its own
+gas pricing.
+
 ## Deployment requirements
 
 - The configured Polkadex genesis must match. The app checks capabilities,
