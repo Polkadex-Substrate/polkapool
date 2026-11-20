@@ -77,7 +77,7 @@ fi
 # The release tag gate (audit REL-8): mainnet needs a signed vX.Y.Z-mainnet tag
 # made by tag-release.sh on a pushed commit; testnet needs none. It only reads.
 check=0
-bash scripts/release/check-tag.sh "$ENV_NAME" || check=$?
+release_child bash scripts/release/check-tag.sh "$ENV_NAME" || check=$?
 [ "$check" -eq 0 ] || die "no valid release tag for $ENV_NAME (see the FAIL line above; docs/RELEASE.md section 6a)"
 echo "commit $SHA_FULL ${TAG:-(no tag; testnet only)}"
 # The previous upload copy is generated output. Remove it before any check
@@ -89,22 +89,22 @@ echo "removed the previous upload copy .deploy/site (generated; it is rebuilt in
 
 step "3/8 reproducible build ($NETWORK)"
 check=0
-RELEASE_NETWORK="$NETWORK" bash scripts/guards/mainnet-nulls.sh || check=$?
+release_child env RELEASE_NETWORK="$NETWORK" bash scripts/guards/mainnet-nulls.sh || check=$?
 [ "$check" -eq 0 ] || die "the $NETWORK configuration is not releasable"
 check=0
-NETWORK="$NETWORK" bash scripts/release/repro-check.sh > .deploy/logs/repro.log 2>&1 || check=$?
+release_child env NETWORK="$NETWORK" bash scripts/release/repro-check.sh > .deploy/logs/repro.log 2>&1 || check=$?
 [ "$check" -eq 0 ] || { tail -20 .deploy/logs/repro.log; die "repro-check failed (log: .deploy/logs/repro.log)"; }
 grep -E '^(OK|FAIL)' .deploy/logs/repro.log
 
 step "4/8 unit tests"
 check=0
-npm test > .deploy/logs/test.log 2>&1 || check=$?
+release_child npm test > .deploy/logs/test.log 2>&1 || check=$?
 [ "$check" -eq 0 ] || { tail -20 .deploy/logs/test.log; die "unit tests failed (full log: .deploy/logs/test.log)"; }
 echo "tests passed"
 
 step "5/8 guards"
 check=0
-RELEASE_NETWORK="$NETWORK" npm run guards > .deploy/logs/guards.log 2>&1 || check=$?
+release_child env RELEASE_NETWORK="$NETWORK" npm run guards > .deploy/logs/guards.log 2>&1 || check=$?
 [ "$check" -eq 0 ] || { grep -E '^FAIL' .deploy/logs/guards.log; die "guards failed (log: .deploy/logs/guards.log)"; }
 grep -E '^ALL GUARDS' .deploy/logs/guards.log
 BUILT_NET="$(sed -n 's/.*"network": "\([^"]*\)".*/\1/p' dist/version.json)"
@@ -122,7 +122,7 @@ rm -rf .deploy/site
 mkdir -p .deploy/site
 cp -R dist/. .deploy/site/
 check=0
-NO_SECRETS_DIR=.deploy/site bash scripts/guards/no-secrets.sh || check=$?
+release_child env NO_SECRETS_DIR=.deploy/site bash scripts/guards/no-secrets.sh || check=$?
 [ "$check" -eq 0 ] || die "the upload directory contains something secret-looking"
 
 step "7/8 confirm"
@@ -156,7 +156,7 @@ echo "  status:      unchanged (KV); publish a new one with status-publish.sh"
 echo "  rollback:    docs/RELEASE.md section 8 (never to a version from before the status moved to KV)"
 echo
 check=0
-bash scripts/release/verify-live.sh "$ENV_NAME" || check=$?
+release_child bash scripts/release/verify-live.sh "$ENV_NAME" || check=$?
 # The upload copy is generated and one directory serves both hosts: a hand-run
 # `wrangler deploy --env mainnet` after this would publish this build there with
 # no check (audit REL-19). Logs and history stay.

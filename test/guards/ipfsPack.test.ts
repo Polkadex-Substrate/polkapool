@@ -3,6 +3,7 @@
 // cannot be inside dist: the manifest is part of what the CID covers).
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { childEnv } from './childEnv.ts';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,7 +16,7 @@ afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 function pack(dist: string, out: string, env: Record<string, string> = {}) {
   const r = spawnSync('bash', [join(REPO, 'scripts/release/ipfs-pack.sh')], {
-    encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dist, OUT_DIR: out, ALLOW_DIRTY: '1', ...env },
+    encoding: 'utf8', cwd: REPO, env: childEnv({ DIST_DIR: dist, OUT_DIR: out, ALLOW_DIRTY: '1', ...env }),
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
@@ -24,7 +25,7 @@ function postbuild(dir: string, files: Record<string, string> = {}) {
   writeFileSync(join(dir, 'index.html'), '<html></html>');
   for (const [p, c] of Object.entries(files)) writeFileSync(join(dir, p), c);
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], {
-    encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet', APP_COMMIT: 'abcdef123456' },
+    encoding: 'utf8', cwd: REPO, env: childEnv({ DIST_DIR: dir, NETWORK: 'polkadex-testnet', APP_COMMIT: 'abcdef123456' }),
   });
   expect(r.status, r.stdout + r.stderr).toBe(0);
 }

@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { childEnv } from './childEnv.ts';
 import { fileURLToPath } from 'node:url';
 import { minCommitMet } from '../../src/core/status/statusFile.ts';
 
@@ -25,8 +26,7 @@ const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 const T_STATUS = 'tok-status-5f4e3d2c1b-SECRET';
-const VARS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_ACCOUNT_ID', 'FIRST_PUBLISH', 'STATUS_FILE'];
-const cleanEnv = () => { const e = { ...process.env }; for (const k of VARS) delete e[k]; return e; };
+const cleanEnv = (): NodeJS.ProcessEnv => childEnv();
 
 function node(script: string, args: string[]) {
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO });

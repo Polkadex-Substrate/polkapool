@@ -4,6 +4,7 @@
 // happen before anything is built or any network is touched.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { childEnv } from './childEnv.ts';
 import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,13 +16,10 @@ const TMP = mkdtempSync(join(tmpdir(), 'polkapool-status-'));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 function node(script: string, args: string[]) {
-  const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO });
+  const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO, env: childEnv() });
   return { code: r.status ?? -1, out: r.stdout, err: r.stderr };
 }
 function bash(script: string, args: string[], env: Record<string, string>) {
-  const clean = { ...process.env };
-  for (const k of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET']) delete clean[k];
-  delete clean.CLOUDFLARE_ACCOUNT_ID; delete clean.STATUS_FILE; delete clean.NO_STATUS; delete clean.NETWORK;
   // deploy-cloudflare.sh creates .deploy/logs and .deploy/history under its own root, so it runs
   // from a temporary copy of what it reads, never the real checkout (audit REL-22).
   let root = REPO;
@@ -30,7 +28,7 @@ function bash(script: string, args: string[], env: Record<string, string>) {
     cpSync(join(REPO, 'scripts'), join(root, 'scripts'), { recursive: true });
     for (const f of ['wrangler.jsonc', '.npmrc', '.env.example', 'package.json']) cpSync(join(REPO, f), join(root, f));
   }
-  const r = spawnSync('bash', [join(root, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: root, env: { ...clean, ...env } });
+  const r = spawnSync('bash', [join(root, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: root, env: childEnv(env) });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -143,7 +141,7 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(text).not.toMatch(/^\s*\/\*/m);
     const c = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
     for (const env of ['testnet', 'mainnet']) {
-      const r = spawnSync('bash', ['-c', `. scripts/release/lib/wrangler.sh && wrangler_kv_id ${env}`], { cwd: REPO, encoding: 'utf8' });
+      const r = spawnSync('bash', ['-c', `. scripts/release/lib/wrangler.sh && wrangler_kv_id ${env}`], { cwd: REPO, encoding: 'utf8', env: childEnv() });
       expect(r.stdout.trim(), env).toBe(c.env[env].kv_namespaces[0].id);
       expect(c.env[env].kv_namespaces).toHaveLength(1);
       expect(c.env[env].kv_namespaces[0].binding).toBe('STATUS');
@@ -221,7 +219,7 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
     const dir = join(TMP, 'pb');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'index.html'), '<html></html>');
-    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet' } });
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { encoding: 'utf8', cwd: REPO, env: childEnv({ DIST_DIR: dir, NETWORK: 'polkadex-testnet' }) });
     expect(r.status).toBe(0);
     for (const f of ['version.json', '_headers', 'release-manifest.json']) expect(existsSync(join(dir, f))).toBe(true);
   });
@@ -240,7 +238,7 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
       writeFileSync(join(stubDir, 'curl'), `#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && OUT="$2"; ARGS="$ARGS $1"; shift; done\necho "$ARGS" > "${work}/curl.args"\n${body}\n`);
       chmodSync(join(stubDir, 'curl'), 0o755);
       if (local !== null) writeFileSync(join(work, 'history/testnet-status.json'), local);
-      const r = spawnSync('bash', [join(REPO, 'scripts/release/previous-status.sh'), 'testnet', 'swap-testnet.polkadex.ee', work], { encoding: 'utf8', env: { ...process.env, PATH: `${stubDir}:${process.env.PATH}` } });
+      const r = spawnSync('bash', [join(REPO, 'scripts/release/previous-status.sh'), 'testnet', 'swap-testnet.polkadex.ee', work], { encoding: 'utf8', env: childEnv({ PATH: `${stubDir}:${process.env.PATH}` }) });
       return { work, code: r.status ?? -1, out: r.stdout.trim(), err: r.stderr };
     };
     test('uses the live file when it is fetched and looks like a status file', () => {
@@ -293,13 +291,12 @@ describe('a Vite env file never changes release bytes silently (audit REL-3)', (
     if (gitState) {
       // A real repository holding exactly these files, so the clean-tree check (REL-17) has something to read.
       const ident = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
-      const g = (...a: string[]) => spawnSync('git', [...ident, ...a], { cwd: dir, encoding: 'utf8' });
+      const g = (...a: string[]) => spawnSync('git', [...ident, ...a], { cwd: dir, encoding: 'utf8', env: childEnv() });
       g('init', '-q'); writeFileSync(join(dir, '.gitignore'), 'node_modules\nnpm.calls\nbin\n'); g('add', '-A'); g('commit', '-q', '-m', 'x');
       sha = g('rev-parse', '--short=12', 'HEAD').stdout.trim();
       if (gitState === 'dirty') writeFileSync(join(dir, 'scripts/release/changed.txt'), 'uncommitted\n');
     }
-    const clean = { ...process.env }; delete clean.VITE_POLKADEX_RPC_URL; delete clean.NETWORK; delete clean.ALLOW_DIRTY; delete clean.APP_COMMIT;
-    const r = spawnSync('bash', [join(dir, 'scripts/release', script)], { encoding: 'utf8', cwd: dir, env: { ...clean, PATH: `${bin}:${process.env.PATH}`, NETWORK: 'polkadex-testnet', ...(gitState ? {} : { ALLOW_DIRTY: '1' }), ...env } });
+    const r = spawnSync('bash', [join(dir, 'scripts/release', script)], { encoding: 'utf8', cwd: dir, env: childEnv({ PATH: `${bin}:${process.env.PATH}`, NETWORK: 'polkadex-testnet', ...(gitState ? {} : { ALLOW_DIRTY: '1' }), ...env }) });
     const calls = existsSync(join(dir, 'npm.calls')) ? readFileSync(join(dir, 'npm.calls'), 'utf8') : '';
     return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, built: calls !== '', calls, sha };
   }

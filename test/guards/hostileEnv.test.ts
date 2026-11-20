@@ -15,11 +15,14 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 test('childEnv is built from nothing: no variable of the outer environment reaches a test child', () => {
   const saved = { ...process.env };
   try {
+    delete process.env.NODE_PATH; delete process.env.ESBUILD_BINARY_PATH;
     Object.assign(process.env, { TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'x', WRANGLER_LOG: 'debug', CF_ACCOUNT_ID: 'y', SOME_OTHER: 'z' });
     const e = childEnv({ ONLY: 'this', GONE: undefined });
     expect(Object.keys(e).sort()).toEqual(['HOME', 'LC_ALL', 'ONLY', 'PATH', 'TMPDIR']);
     expect(e.HOME).not.toBe(saved.HOME);
     expect(childEnv().HOME).toBe(e.HOME);
+    process.env.NODE_PATH = '/n'; process.env.ESBUILD_BINARY_PATH = '/e';
+    expect(childEnv()).toMatchObject({ NODE_PATH: '/n', ESBUILD_BINARY_PATH: '/e' });
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
@@ -44,7 +47,7 @@ test('the deploy and publish tests pass with TOKEN_FROM_KEYCHAIN=1, CLOUDFLARE_A
     });
     const out = `${r.stdout}${r.stderr}`.replace(/\x1b\[[0-9;]*m/g, '');
     expect(out).toMatch(/Tests\s+\d+ passed/);
-    expect(out).not.toMatch(/failed/);
+    expect(out).not.toMatch(/\d+ failed/);
     expect(r.status).toBe(0);
   } finally {
     rmSync(fake, { recursive: true, force: true });

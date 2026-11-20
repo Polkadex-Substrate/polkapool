@@ -19,6 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { childEnv } from './childEnv.ts';
 import { fileURLToPath } from 'node:url';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -29,12 +30,7 @@ const T_TEST = 'tok-testnet-0b1c2d3e4f-SECRET';
 const T_MAIN = 'tok-mainnet-9a8b7c6d5e-SECRET';
 const KV_TEST = '0123456789abcdef0123456789abcdef';
 const KV_MAIN = 'fedcba9876543210fedcba9876543210';
-const TOKEN_VARS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_ACCOUNT_ID', 'STATUS_FILE', 'NO_STATUS', 'NETWORK', 'CF_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CF_API_KEY'];
-function cleanEnv(): NodeJS.ProcessEnv {
-  const e = { ...process.env };
-  for (const k of TOKEN_VARS) delete e[k];
-  return e;
-}
+const cleanEnv = (): NodeJS.ProcessEnv => childEnv();
 
 // A stub that appends one line per call: its name, its args and every
 // environment variable whose value carries "SECRET" (the fake tokens): its
