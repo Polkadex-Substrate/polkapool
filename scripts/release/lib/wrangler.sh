@@ -55,6 +55,24 @@ wrangler_refuse() {
   return "$found"
 }
 
+# release_child CMD ARG...: runs CMD with TOKEN_FROM_KEYCHAIN and every
+# CLOUDFLARE_*, CF_* and WRANGLER_* variable removed from ITS environment (the
+# script's own is unchanged). The build, the tests, the guards and the live
+# check are started this way, so what a release run was started with (direnv,
+# TOKEN_FROM_KEYCHAIN=1, an account id) can never change what they see.
+release_child() {
+  local _rc_u="" _rc_v
+  for _rc_v in $(compgen -e); do
+    case "$_rc_v" in
+      TOKEN_FROM_KEYCHAIN|CLOUDFLARE_*|CF_*|WRANGLER_*) _rc_u="$_rc_u $_rc_v" ;;
+    esac
+  done
+  (
+    for _rc_v in $_rc_u; do unset "$_rc_v"; done
+    "$@"
+  )
+}
+
 # wrangler_run TOKEN ARG...: runs `npx --no-install wrangler ARG... --config
 # <repo>/wrangler.jsonc` in an environment built from nothing: PATH, HOME,
 # CLOUDFLARE_API_TOKEN (the one token), CLOUDFLARE_ACCOUNT_ID, the API

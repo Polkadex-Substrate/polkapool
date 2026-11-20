@@ -87,7 +87,7 @@ kv_get() {
 
 step "2/5 the file, with the app's rules"
 check=0
-node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
+release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
 # The rules above are this checkout's (status keys, message keys, minCommit).
 # The live build may be another commit with other rules (review S3 L6): say so.
@@ -109,7 +109,7 @@ fi
 # ("update required"; audit REL-18). One rule, the app's (minCommitMet in
 # src/core/status/statusFile.ts; review S5 M2): the live commit starts with
 # minCommit. A full 40 character SHA or a suffix of the live commit fails it.
-MIN_COMMIT="$(node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-commit "$FILE")" || die "could not read minCommit from $FILE"
+MIN_COMMIT="$(release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-commit "$FILE")" || die "could not read minCommit from $FILE"
 echo "minCommit: ${MIN_COMMIT:-none}"
 if [ -n "$MIN_COMMIT" ]; then
   case "${LIVE_COMMIT:-}" in
@@ -141,13 +141,13 @@ else
     exit 0
   fi
   check=0
-  node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$CURRENT" --strict-previous "$FILE" > /dev/null || check=$?
+  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$CURRENT" --strict-previous "$FILE" > /dev/null || check=$?
   [ "$check" -eq 0 ] || die "refused against the value in KV (reason above); nothing was published"
 fi
-LIVE="$(bash scripts/release/previous-status.sh "$ENV_NAME" "$HOST" .deploy)"
+LIVE="$(release_child bash scripts/release/previous-status.sh "$ENV_NAME" "$HOST" .deploy)"
 if [ -f "$LIVE" ]; then
   check=0
-  node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$LIVE" "$FILE" > /dev/null || check=$?
+  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$LIVE" "$FILE" > /dev/null || check=$?
   [ "$check" -eq 0 ] || die "refused against the file the site serves or this Mac last published, $LIVE (reason above); nothing was published"
 fi
 seq_of() { sed -n 's/.*\\"seq\\":\([0-9]*\).*/\1/p' "$1" | head -1; }

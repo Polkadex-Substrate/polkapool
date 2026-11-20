@@ -4,6 +4,7 @@
 // that records every call proves the script never pushes.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { childEnv } from './childEnv.ts';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -83,11 +84,11 @@ function repo(o: Opts = {}) {
     git('config', 'gpg.program', gpg);
   }
   const run = (args: string[]) => {
-    const r = spawnSync('bash', [join(root, 'scripts/release/tag-release.sh'), ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: '1', HOME: dir } });
+    const r = spawnSync('bash', [join(root, 'scripts/release/tag-release.sh'), ...args], { cwd: root, encoding: 'utf8', env: childEnv({ PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: '1', HOME: dir }) });
     return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
   };
   const check = (network: string) => {
-    const r = spawnSync('bash', [join(root, 'scripts/release/check-tag.sh'), network], { cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: '1', HOME: dir } });
+    const r = spawnSync('bash', [join(root, 'scripts/release/check-tag.sh'), network], { cwd: root, encoding: 'utf8', env: childEnv({ PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: '1', HOME: dir }) });
     return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
   };
   return { root, head, git, run, check, calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') };
@@ -213,7 +214,7 @@ describe('tag-release.sh refuses, and creates no tag', () => {
     const dir = join(TMP, 'nogit'); mkdirSync(join(dir, 'scripts/release'), { recursive: true });
     copyFileSync(join(REPO, 'scripts/release/tag-release.sh'), join(dir, 'scripts/release/tag-release.sh'));
     mkdirSync(join(dir, 'scripts/release/lib')); copyFileSync(join(REPO, 'scripts/release/lib/tmp.sh'), join(dir, 'scripts/release/lib/tmp.sh'));
-    const r = spawnSync('bash', [join(dir, 'scripts/release/tag-release.sh'), 'v0.1.0-testnet', VERSION_ID], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: TMP } });
+    const r = spawnSync('bash', [join(dir, 'scripts/release/tag-release.sh'), 'v0.1.0-testnet', VERSION_ID], { cwd: dir, encoding: 'utf8', env: childEnv({ GIT_CEILING_DIRECTORIES: TMP }) });
     expect(r.status).toBe(1);
     expect(`${r.stdout}${r.stderr}`).toMatch(/FAIL tag-release: not inside a git repository/);
   });

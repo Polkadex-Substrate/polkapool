@@ -19,6 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { childEnv } from './childEnv.ts';
 import { fileURLToPath } from 'node:url';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -29,19 +30,14 @@ const T_TEST = 'tok-testnet-0b1c2d3e4f-SECRET';
 const T_MAIN = 'tok-mainnet-9a8b7c6d5e-SECRET';
 const KV_TEST = '0123456789abcdef0123456789abcdef';
 const KV_MAIN = 'fedcba9876543210fedcba9876543210';
-const TOKEN_VARS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_ACCOUNT_ID', 'STATUS_FILE', 'NO_STATUS', 'NETWORK', 'CF_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CF_API_KEY'];
-function cleanEnv(): NodeJS.ProcessEnv {
-  const e = { ...process.env };
-  for (const k of TOKEN_VARS) delete e[k];
-  return e;
-}
+const cleanEnv = (): NodeJS.ProcessEnv => childEnv();
 
 // A stub that appends one line per call: its name, its args and every
 // environment variable whose value carries "SECRET" (the fake tokens): its
 // own, and (prefixed "parent:") the start environment of the process that
 // started it, which any program of the same user can read (review S3 M2).
 const recorder = (name: string, log: string, tail: string) => `#!/usr/bin/env bash
-{ printf '%s|%s|' "${name}" "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "${log}"
+{ printf '%s|%s|' "${name}" "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; printf '|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "${log}"
 ${tail}
 `;
 
@@ -157,6 +153,29 @@ describe('deploy: the token is asked for after DEPLOY and given to wrangler only
     expect(r.out).toMatch(/Type DEPLOY to continue: [\s\S]*Paste the testnet deploy token \(polkapool-deploy-testnet; input hidden\): /);
     expect(r.out).not.toMatch(/SECRET/);
     expect(r.out).toMatch(/DEPLOYED swap-testnet\.polkadex\.ee/);
+  });
+  test.each(['testnet', 'mainnet'] as const)('hostile outer environment (%s, TOKEN_FROM_KEYCHAIN=1 and an account id exported): no build, test, guard or live-check child sees TOKEN_FROM_KEYCHAIN or any CLOUDFLARE_*, CF_*, WRANGLER_* variable (review M1)', (target) => {
+    const r = deploy(target, { env: { TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'acc-hostile' }, input: 'DEPLOY\n', keychain: { [`polkapool-deploy-${target}`]: target === 'testnet' ? T_TEST : T_MAIN } });
+    expect(r.code, r.out).toBe(0);
+    const seen = r.calls.map((l) => { const [name, args, , hostile] = l.split('|'); return { name: name!, args: args!, hostile: (hostile ?? '').trim() }; });
+    const children = seen.filter((c) => !['security', 'npx'].includes(c.name));
+    expect(children.map((c) => c.name)).toEqual(expect.arrayContaining(['mainnet-nulls', 'repro-check', 'npm', 'no-secrets', 'verify-live']));
+    for (const c of children) expect(c.hostile, `${c.name} ${c.args} must not see TOKEN_FROM_KEYCHAIN, CLOUDFLARE_*, CF_* or WRANGLER_*`).toBe('');
+    // wrangler still gets what it needs: the account id, from the script's own environment.
+    expect(envValue(r.wrangler!, 'CLOUDFLARE_ACCOUNT_ID')).toBe('acc-hostile');
+  });
+  test('release_child removes TOKEN_FROM_KEYCHAIN, CLOUDFLARE_*, CF_* and WRANGLER_* from the child only, and keeps the rest and the exit code', () => {
+    const script = `. "${join(REPO, 'scripts/release/lib/wrangler.sh')}"
+release_child env > "$OUT"; rc=$?
+echo "rc=$rc parent=$TOKEN_FROM_KEYCHAIN,$CLOUDFLARE_ACCOUNT_ID,$CF_X,$WRANGLER_LOG"
+release_child bash -c 'exit 7'; echo "exit=$?"`;
+    const out = join(TMP, `rc${++n}.out`);
+    const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...cleanEnv(), OUT: out, TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'a', CLOUDFLARE_FOO: 'b', CF_X: 'c', WRANGLER_LOG: 'debug', KEEP_ME: 'two words' } });
+    const child = readFileSync(out, 'utf8');
+    expect(child).not.toMatch(/^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_|CF_|WRANGLER_)/m);
+    expect(child).toContain('KEEP_ME=two words');
+    expect(r.stdout).toContain('rc=0 parent=1,a,c,debug');
+    expect(r.stdout).toContain('exit=7');
   });
   test('mainnet asks for the mainnet deploy token', () => {
     const r = deploy('mainnet');

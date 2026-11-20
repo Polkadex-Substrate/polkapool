@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { childEnv } from './childEnv.ts';
 import { fileURLToPath } from 'node:url';
 import { minCommitMet } from '../../src/core/status/statusFile.ts';
 
@@ -25,8 +26,7 @@ const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 const T_STATUS = 'tok-status-5f4e3d2c1b-SECRET';
-const VARS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_API_TOKEN_MAINNET', 'CLOUDFLARE_STATUS_TOKEN_TESTNET', 'CLOUDFLARE_STATUS_TOKEN_MAINNET', 'CLOUDFLARE_ACCOUNT_ID', 'FIRST_PUBLISH', 'STATUS_FILE'];
-const cleanEnv = () => { const e = { ...process.env }; for (const k of VARS) delete e[k]; return e; };
+const cleanEnv = (): NodeJS.ProcessEnv => childEnv();
 
 function node(script: string, args: string[]) {
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release', script), ...args], { encoding: 'utf8', cwd: REPO });
@@ -111,7 +111,10 @@ function publish(file: string, o: Run = {}) {
   put('sleep', `#!/usr/bin/env bash\necho "sleep|$*|" >> "${fake}/calls"\n`);
   // The macOS Keychain (TOKEN_FROM_KEYCHAIN=1): prints the stored token for the one entry o.keychain names.
   put('security', `#!/usr/bin/env bash\necho "security|$*|" >> "$FAKE/calls"\n[ "$1 $2 $3 $4" = "find-generic-password -s ${o.keychain ?? 'none'} -w" ] && { echo '${T_STATUS}'; exit 0; }\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`);
-  put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\nexec "${process.execPath}" "$@"\n`);
+  // Review M1: what the children started through release_child see. node (status-verify.mjs) and previous-status.sh (through a bash shim that
+  // only records when the script is previous-status.sh) log the names of any TOKEN_FROM_KEYCHAIN, CLOUDFLARE_*, CF_*, WRANGLER_* variable to $FAKE/hostile.
+  put('bash', `#!/bin/bash\ncase "$1" in *previous-status.sh) { printf 'bash-previous-status|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/hostile" ;; esac\nexec /bin/bash "$@"\n`);
+  put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\n{ printf 'node|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/hostile"\nexec "${process.execPath}" "$@"\n`);
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
@@ -130,7 +133,8 @@ function publish(file: string, o: Run = {}) {
   const kv = existsSync(join(fake, 'kv')) ? readFileSync(join(fake, 'kv'), 'utf8') : null;
   const wenv: string[][] = [];
   for (let i = 1; existsSync(join(fake, `wrangler-env-${i}`)); i++) wenv.push(readFileSync(join(fake, `wrangler-env-${i}`), 'utf8').split('\n'));
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, kv, repo, wenv, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '').map((a) => a.replace(/ --config \S+$/, '')) };
+  const hostile = existsSync(join(fake, 'hostile')) ? readFileSync(join(fake, 'hostile'), 'utf8').trim().split('\n') : [];
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, hostile, kv, repo, wenv, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '').map((a) => a.replace(/ --config \S+$/, '')) };
 }
 const body = (f: string) => readFileSync(f, 'utf8');
 
@@ -151,6 +155,14 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     expect(r.out).toMatch(/OK   status-publish: KV now holds this file/);
     expect(r.out).toMatch(/OK   status-publish: https:\/\/swap-testnet\.polkadex\.ee\/status\.json serves it/);
     expect(readFileSync(join(r.repo, '.deploy/history/testnet-status.json'), 'utf8')).toBe(body(files.s7!));
+  });
+  test('hostile outer environment: TOKEN_FROM_KEYCHAIN=1 and an account id exported, the status-verify node calls and previous-status.sh see no TOKEN_FROM_KEYCHAIN, CLOUDFLARE_*, CF_* or WRANGLER_* variable; wrangler still gets the account id (review M1)', () => {
+    const r = publish(files.s7!, { kv: files.s6!, keychain: 'polkapool-status-testnet', input: 'PUBLISH\n', env: { TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'acc-hostile' } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.hostile.filter((l) => l.startsWith('node|')).length).toBeGreaterThanOrEqual(3);
+    expect(r.hostile.filter((l) => l.startsWith('bash-previous-status|')).length).toBe(1);
+    for (const l of r.hostile) expect(l.split('|')[1]!.trim(), l).toBe('');
+    expect(r.wenv[0]!.find((l) => l.startsWith('CLOUDFLARE_ACCOUNT_ID='))).toBe('CLOUDFLARE_ACCOUNT_ID=acc-hostile');
   });
   test('flipping the switch never deploys, lists or rolls back code', () => {
     const r = publish(files.s7!, { kv: files.s6! });
