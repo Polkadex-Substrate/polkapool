@@ -57,7 +57,7 @@ describe('Activity recheck of a swap seen in a block, then not held by the netwo
       amounts: { in: '1000', outMin: '1', inActual: '1000', outActual: '5' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'test', supportCode: '0xabcd1234' };
     activity.upsert(record);
     vi.spyOn(f.session, 'verify').mockResolvedValue({ found: false, eraExpired: true, scannedTo: 75 });
-    const svc = { activity, session: f.session, net: TESTNET, factories: { now: () => 1000 } as AppServicesValue['factories'] };
+    const svc = { activity, session: f.session, net: TESTNET, hash: null, factories: { now: () => 1000 } as AppServicesValue['factories'] };
     expect(await recheckActivity(svc, record)).toBe('expired');
     const saved = activity.getSnapshot()[0]!;
     expect(saved.state).toBe('dropped');

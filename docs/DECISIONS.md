@@ -2923,3 +2923,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     pre-flight and failed on chain after the fee was paid, and the message offered
     2,227.222222222221 PDEX where 2,226.222222222222 is the most. The tUSDT side is unchanged: its
     minimum is 1 base unit.
+
+257. **The swap result is matched on the signer, the pair and the exact side (S8-2).**
+    Decision: readSwapExecuted with a wanted swap takes only a SwapExecuted whose `who` and
+    `send_to` are the signer's 32-byte key (Polkapool always sends to the signer), whose path
+    starts and ends with the plan's pair, and whose exact side (amount_in for exact-in,
+    amount_out for exact-out) equals the plan's amount. When more than one event still matches,
+    their order decides: a fee paid in an asset swaps asset to PDEX before the call and swaps a
+    refund PDEX to asset after it, so a plan selling for PDEX takes the last match and a plan
+    selling PDEX the first; a tie for any other pair is unreadable. The live path and the by-hash
+    check use the signer of the record; the Activity check decodes the record's account and asks
+    for no result (outcome only, no amounts saved) when the key, the pair, the exact amount or
+    the USDT asset is unknown. An account that does not decode matches nothing. This extends 230.
+
+    Why: roadmap S8-2 and the Sprint 5 review (info on MON-17). The fee swap of an older
+    pallet-asset-conversion-tx-payment is by and to the signer on the same pair, so a fee swap
+    whose amount equals the plan's exact amount would have been shown as the result. Runtime 394
+    (polkadot-sdk stable2512) reports its fee and refund swaps as SwapCreditExecuted, which has
+    no account and is never read here; the order rule covers a runtime that reports them as
+    SwapExecuted. `feeInUsdt` stays off; no screen changes.

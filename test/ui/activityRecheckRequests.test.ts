@@ -5,7 +5,7 @@ import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { TESTNET } from '../../src/config/networks.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
 import { recheckActivity } from '../../src/features/activity/recheck.ts';
-import { ALICE } from '../helpers/moveSetup.ts';
+import { ALICE, hash } from '../helpers/moveSetup.ts';
 import { fakeSession, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 
 const absent: VerifyResult = { found: false, eraExpired: false, scannedTo: 10 };
@@ -15,7 +15,7 @@ function setup() {
     legs: [{ chain: 'polkadex', kind: 'swap', state: 'broadcast', txHash: TX_HASH, sentBlock: 10 }], amounts: { in: '1000', outMin: '1' },
     pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'test', supportCode: '0xabcd1234' };
   activity.upsert(record);
-  const svc = { activity, session: f.session, net: TESTNET, factories: { now: () => 1000 } as AppServicesValue['factories'] };
+  const svc = { activity, session: f.session, net: TESTNET, hash: hash as AppServicesValue['hash'], factories: { now: () => 1000 } as AppServicesValue['factories'] };
   const verify = vi.spyOn(f.session, 'verify').mockResolvedValue(absent);
   return { svc, record, verify };
 }
