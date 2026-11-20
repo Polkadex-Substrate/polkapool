@@ -18,8 +18,17 @@
 # and if none does it stops with that one reason. Every failed request prints
 # curl's own error line, its exit code and the HTTP code (000 = no response),
 # so "works from elsewhere, fails on my Mac" shows where it breaks.
-# VERIFY_LIVE_RETRY_SLEEP (seconds, default 10) is the pause between the six
-# tries for version.json; tests set it to 0.
+# Edge propagation: right after a deploy Cloudflare can serve the old file for
+# a while (on 2026-11-20 a good upload showed 7 lazy assets as 404 and the
+# manifest as different for a few minutes; a recheck was clean). So BOTH the
+# version.json check and the whole content phase (manifest, index.html bytes,
+# entry script, every manifest file) are tried up to 6 times, pausing
+# VERIFY_LIVE_RETRY_SLEEP x try seconds after try 1..5 (default 10: 10, 20, 30,
+# 40, 50 = 150 s per phase, 300 s at most in all; tests set it to 0). One clean
+# try passes. If every try fails with the SAME problems, that is a real
+# mismatch and is reported as one. If the failing set kept changing between
+# tries, the run says "still propagating" (run again in a few minutes). Both
+# exit 1: a mismatch is never passed.
 # Exit 0 = all OK, 1 = something differs (each problem printed).
 cd "$(dirname "$0")/../.." || exit 1
 case "${1:-}" in
@@ -84,11 +93,14 @@ else
   echo "     verify-live: no resolver tool found (dig, dscacheutil, getent); the address check is skipped"
 fi
 
+RETRY_MAX=6
+# backoff N: the pause after try N (N x VERIFY_LIVE_RETRY_SLEEP seconds).
+backoff() { sleep $(( ${VERIFY_LIVE_RETRY_SLEEP:-10} * $1 )); }
 tries=0
 while :; do
   fetch -f -H 'Cache-Control: no-cache' "$BASE/version.json" -o "$TMP/version.json" && cmp -s "$TMP/version.json" dist/version.json && break
   tries=$((tries + 1))
-  if [ "$tries" -ge 6 ]; then
+  if [ "$tries" -ge "$RETRY_MAX" ]; then
     # A different release is live (or none was deployed): say that once and stop.
     # Every later check would only compare this checkout with the OLD site and
     # blame Cloudflare for what is simply the missing deploy.
@@ -101,33 +113,29 @@ while :; do
     bad "$BASE/version.json does not match dist/version.json after 6 tries ($(why))"
     break
   fi
-  sleep "${VERIFY_LIVE_RETRY_SLEEP:-10}"
+  backoff "$tries"
 done
-[ "$tries" -lt 6 ] && ok "version.json matches ($(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json))"
+[ "$tries" -lt "$RETRY_MAX" ] && ok "version.json matches ($(sed -n 's/.*"commit": "\([^"]*\)".*/\1/p' dist/version.json))"
 
+# The content phase: one function so it can be tried again as a whole. It only
+# prints OK/FAIL lines (it is run in a subshell, so its FAILS count and temp
+# files cannot leak into the next try).
+content_checks() {
+  FAILS=0
 if fetch -f "$BASE/release-manifest.json" -o "$TMP/manifest.json" && cmp -s "$TMP/manifest.json" dist/release-manifest.json; then
   ok "release-manifest.json matches (filesDigest $(sed -n 's/.*"filesDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json), which covers the not-found Worker source, digest $(sed -n 's/.*"workerDigest": "\([0-9a-f]*\)".*/\1/p' dist/release-manifest.json))"
 else
   bad "release-manifest.json served differs from dist or is missing ($(why))"
 fi
 
-if fetch -f "$BASE/" -o "$TMP/index.html" -D "$TMP/index.headers"; then
-  if [ "$(sha_of "$TMP/index.html")" = "$(sha_of dist/index.html)" ]; then
+
+if fetch -f "$BASE/" -o "$TMP/index.cc"; then
+  if [ "$(sha_of "$TMP/index.cc")" = "$(sha_of dist/index.html)" ]; then
     ok "index.html is byte-identical to dist (nothing injected)"
   else
     bad "index.html served differs from dist/index.html: Cloudflare is changing the page; turn off the features listed in docs/RELEASE.md"
-    diff "$TMP/index.html" dist/index.html | head -10
+    diff "$TMP/index.cc" dist/index.html | head -10
   fi
-  H="$TMP/index.headers"
-  grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$H" && ok "CSP header with frame-ancestors 'none'" || bad "no CSP response header with frame-ancestors 'none'"
-  grep -qi '^x-frame-options: *DENY' "$H" && ok "X-Frame-Options DENY" || bad "X-Frame-Options DENY missing"
-  grep -qi '^x-content-type-options: *nosniff' "$H" && ok "nosniff" || bad "X-Content-Type-Options nosniff missing"
-  grep -qi '^referrer-policy: *no-referrer' "$H" && ok "Referrer-Policy" || bad "Referrer-Policy no-referrer missing"
-  grep -qi '^permissions-policy:' "$H" && ok "Permissions-Policy" || bad "Permissions-Policy missing"
-  grep -qi '^strict-transport-security: *max-age=' "$H" && ok "HSTS" || bad "Strict-Transport-Security missing"
-  grep -qi '^cache-control:.*no-cache' "$H" && ok "index.html no-cache" || bad "index.html is not served with no-cache"
-else
-  bad "could not fetch $BASE/ ($(why))"
 fi
 
 ASSET="$(grep -oE 'src="\./assets/[^"]+\.js"' dist/index.html | head -1 | sed -E 's/src="\.\/(.*)"/\1/')"
@@ -166,6 +174,46 @@ while read -r want path; do
 done < "$TMP/manifest.files"
 if [ "$SERVED_N" -eq 0 ]; then bad "dist/release-manifest.json lists no files to compare; rebuild the release (scripts/release/build.sh)"
 elif [ "$SERVED_BAD" -eq 0 ]; then ok "all $SERVED_N files in the release manifest are served byte-identical"; fi
+
+}
+
+PROPAGATING=0
+try=0; PREV=""; SAME=1; SETTLED=0
+while :; do
+  try=$((try + 1))
+  ( content_checks ) > "$TMP/content.$try" 2>&1
+  grep '^FAIL verify-live:' "$TMP/content.$try" | sort > "$TMP/content.$try.fails"
+  if [ ! -s "$TMP/content.$try.fails" ]; then SETTLED=1; break; fi
+  if [ -n "$PREV" ] && ! cmp -s "$PREV" "$TMP/content.$try.fails"; then SAME=0; fi
+  PREV="$TMP/content.$try.fails"
+  [ "$try" -ge "$RETRY_MAX" ] && break
+  backoff "$try"
+done
+cat "$TMP/content.$try"
+if [ "$SETTLED" -eq 1 ]; then
+  [ "$try" -gt 1 ] && echo "     verify-live: the content checks were clean on try $try of $RETRY_MAX (the edge was still propagating before that)"
+else
+  FAILS=$((FAILS + $(grep -c . "$TMP/content.$try.fails")))
+  if [ "$SAME" -eq 1 ]; then
+    echo "FAIL verify-live: the same content problems appeared on all $RETRY_MAX tries: this is a real mismatch, not propagation"
+  else
+    PROPAGATING=1
+    echo "FAIL verify-live: still propagating: the failing content checks changed between the $RETRY_MAX tries, so the edge has not settled and nothing is confirmed wrong; run \`bash scripts/release/verify-live.sh <env>\` again in a few minutes"
+  fi
+fi
+
+if fetch -f "$BASE/" -o "$TMP/index.html" -D "$TMP/index.headers"; then
+  H="$TMP/index.headers"
+  grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$H" && ok "CSP header with frame-ancestors 'none'" || bad "no CSP response header with frame-ancestors 'none'"
+  grep -qi '^x-frame-options: *DENY' "$H" && ok "X-Frame-Options DENY" || bad "X-Frame-Options DENY missing"
+  grep -qi '^x-content-type-options: *nosniff' "$H" && ok "nosniff" || bad "X-Content-Type-Options nosniff missing"
+  grep -qi '^referrer-policy: *no-referrer' "$H" && ok "Referrer-Policy" || bad "Referrer-Policy no-referrer missing"
+  grep -qi '^permissions-policy:' "$H" && ok "Permissions-Policy" || bad "Permissions-Policy missing"
+  grep -qi '^strict-transport-security: *max-age=' "$H" && ok "HSTS" || bad "Strict-Transport-Security missing"
+  grep -qi '^cache-control:.*no-cache' "$H" && ok "index.html no-cache" || bad "index.html is not served with no-cache"
+else
+  bad "could not fetch $BASE/ ($(why))"
+fi
 
 # A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback),
 # and no browser may keep it: Cache-Control no-store, set by the not-found Worker
