@@ -14,6 +14,7 @@ import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
 import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
 import { unsignableExtensions } from './txExtensions.ts';
+import { METADATA_HASH_CODE } from './metadataHash.ts';
 
 /** The transaction extensions @polkadot/types has its own encoding for. */
 export const LIBRARY_EXTENSIONS: readonly string[] = Object.freeze(Object.keys(allExtensions));
@@ -23,9 +24,16 @@ export const UNKNOWN_EXTENSION_CODE = 'sign.UnknownExtension';
 export interface SubmitOptions {
   feeAsset: AssetKindJson | null; // null = PDEX
   mortalityBlocks: number;
+  /**
+   * Only for a wallet that signs with CheckMetadataHash mode 1 (S9-2,
+   * DECISIONS 258): gives the connected runtime's metadata hash. Absent: mode 0
+   * and no hash, as for every wallet today.
+   */
+  metadataHash?: () => Promise<string>;
 }
 
-export function signAndSendOptions(signer: unknown, o: SubmitOptions): Record<string, unknown> {
+/** The signAndSend options. Without `metadataHash` they are exactly the mode 0 options; with it, mode 1 and that hash are added. */
+export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHash?: string): Record<string, unknown> {
   const opts: Record<string, unknown> = {
     signer,
     withSignedTransaction: true,
@@ -34,6 +42,7 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions): Record<st
     tip: 0n,
   };
   if (o.feeAsset !== null) opts.assetId = o.feeAsset;
+  if (metadataHash !== undefined) { opts.mode = 1; opts.metadataHash = metadataHash; }
   return opts;
 }
 
@@ -137,11 +146,25 @@ export function submit(
   }
   emit({ type: 'openWallet' });
   const done = (async () => {
+    // S9-2: a mode 1 wallet needs the runtime's metadata hash. No hash, no
+    // signature: refused before the wallet is asked, nothing signed or spent.
+    let metadataHash: string | undefined;
+    if (o.metadataHash) {
+      try {
+        metadataHash = await o.metadataHash();
+        if (!/^0x[0-9a-f]{64}$/.test(metadataHash)) throw new Error(`not a 32-byte hash: ${metadataHash}`);
+      } catch (err) {
+        console.error(`[polkapool] not signing: the metadata hash this wallet signs with cannot be computed (${err instanceof Error ? err.message : String(err)})`);
+        emit({ type: 'thrown', failure: { code: METADATA_HASH_CODE } });
+        stop();
+        return;
+      }
+    }
     try {
       if (currentHead) { sentBlock = await currentHead(); onSentBlock?.(sentBlock); }
       deps.beforeWallet?.();
       deps.onWalletRequest?.();
-      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o), (r) => {
+      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o, metadataHash), (r) => {
         if (finished) return;
         if (!hashReported && r.txHash && onTxHash) {
           try { onTxHash(r.txHash.toHex()); hashReported = true; } catch { /* ignore */ }

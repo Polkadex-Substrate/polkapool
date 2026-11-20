@@ -409,7 +409,10 @@ Files: `src/features/swap/controller.ts`, `src/core/quotes/*`,
    (64 blocks), `allowCallDataAlteration: false` and `withSignedTransaction`
    (`signAndSendOptions`), leaves `CheckMetadataHash` at mode 0 (the library's
    encoding, pinned by `test/chain/signingExtensions.test.ts`), and refuses unknown or drifted extensions before the wallet opens
-   (`sign.UnknownExtension`, DECISIONS 136).
+   (`sign.UnknownExtension`, DECISIONS 136). Only a wallet named in
+   `features.metadataHashWallets` (empty on every network) signs with mode 1
+   and the runtime's RFC-0078 hash (`chain/metadataHash.ts`, lazy chunk); no
+   hash, no signature (`sign.MetadataHash`, DECISIONS 258).
 7. Tracking: lifecycle events go through `txMachine.ts`. Success needs
    `system.ExtrinsicSuccess` in our extrinsic's events; the result is the
    `assetConversion.SwapExecuted` whose exact side equals the plan amount
@@ -517,7 +520,7 @@ Testnet, read from the live chain on 2026-11-09 (`test/fixtures/metadata-394.jso
 | SS58 prefix | 88 | `PolkadexNetworkConfig.ss58Prefix`, `core/encoding/ss58.ts` |
 | Pallet indices (394) | System 0, Utility 1, Babe 2, Timestamp 3, Balances 6, TransactionPayment 7, Assets 34, AssetConversion 46, AssetConversionTxPayment 47, PoolAssets 51, Ismp 68, IsmpGrandpa 69, HyperFungibleToken 72, IsmpParams 73 | read from metadata at run time, never hard-coded |
 | Transaction extensions (394) | CheckNonZeroSender, CheckSpecVersion, CheckTxVersion, CheckGenesis, CheckMortality, CheckNonce, CheckWeight, ChargeAssetTxPayment, CheckMetadataHash, WeightReclaim | `chain/txExtensions.ts`, `test/chain/signingExtensions.test.ts` |
-| CheckMetadataHash | mode 0, no hash, on every transaction: the library's own encoding, not set in `submit.ts`; proved by test, and a wallet that signs with the hash enabled is refused in the test | `test/chain/signingExtensions.test.ts`, DECISIONS 136 |
+| CheckMetadataHash | mode 0, no hash, on every transaction: the library's own encoding, not set in `submit.ts`; proved by test, and a wallet that signs with the hash enabled is refused in the test. Mode 1 with the RFC-0078 hash only for a wallet on `features.metadataHashWallets` (empty everywhere); needs v15+ metadata from the node | `test/chain/signingExtensions.test.ts`, `test/chain/metadataHash.test.ts`, DECISIONS 136, 258 |
 | PDEX | native, 12 decimals, existential deposit 1 PDEX | `networks.ts` `PDEX` |
 | tUSDT | Assets id 777001, 6 decimals, min balance 1, sufficient | `TESTNET.assets.USDT` |
 | Pool | PDEX/777001, share token 256008 (PoolAssets), pool account in config | `TESTNET.pool` |
@@ -825,9 +828,9 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
   it serves the status file it was uploaded with (RELEASE.md section 8).
 - **WalletConnect is refused by config validation**; turning the flag on
   fails at start (DECISIONS 80). Phone wallets that sign over WalletConnect
-  with `CheckMetadataHash` mode 1 will need the extension handling revisited
-  (reported by the explorer workstream for Nova; not verified in this
-  repository).
+  with `CheckMetadataHash` mode 1 can be named in `features.metadataHashWallets`
+  (DECISIONS 258) once that is reviewed and the chain team confirms the runtime
+  is built with the metadata hash; not verified with a real wallet yet.
 - **`docs/TESTING-M*.md` and `TDD-REVIEW.md` are dated snapshots**; their
   test counts are not current (QUALITY.md).
 - **README gaps**: the guard table omits `no-secrets`; the "Release pipeline"

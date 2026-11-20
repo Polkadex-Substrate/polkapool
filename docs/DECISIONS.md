@@ -2942,3 +2942,36 @@ the same date. Each entry says what differs, why, and what follows from it.
     (polkadot-sdk stable2512) reports its fee and refund swaps as SwapCreditExecuted, which has
     no account and is never read here; the order rule covers a runtime that reports them as
     SwapExecuted. `feeInUsdt` stays off; no screen changes.
+
+258. **CheckMetadataHash mode 1 for a named wallet only, with the hash from @polkadot-api/merkleize-metadata (S9-2).**
+    NEEDS FABLE REVIEW before enabling: the dependency and the signing change are both money
+    path. No wallet is on the list until that review is done and the chain team confirms the
+    runtime is built with the metadata-hash feature (a test pins both lists empty).
+    Decision: `features.metadataHashWallets` (extension keys, empty on every network) names the
+    wallets that sign only with mode 1. For such an account `swapSession.send` and the bridge's
+    send and sell batch pass `submit()` a `metadataHash` source; `submit()` awaits it before
+    anything else, and on any failure emits `sign.MetadataHash` (spent nothing, the
+    unknown-extension copy) with the wallet never asked. Otherwise the signAndSend options are
+    exactly the mode 0 options (tested with toEqual). `chain/metadataHash.ts` computes the
+    RFC-0078 hash from `api.runtimeMetadata` as the node served it, v15 or later only (RFC-0078
+    hashes the v15 type order, which differs from v14's: v14 is refused, never converted); token
+    decimals and symbol from the node's chain properties (refused when absent); spec name, spec
+    version and the address format are passed so the library refuses a mismatch with the
+    metadata. One hash per loaded metadata object; failures are not cached.
+    Library: @polkadot-api/merkleize-metadata 1.3.2, exact pin, MIT (its five dependencies are
+    MIT and pinned exactly by it: substrate-bindings 0.21.2, metadata-builders 0.15.2, utils
+    0.4.0, @noble/hashes 2.4.0, @scure/base 2.4.0; scale-ts 1.6.1 was already in the tree).
+    Maintained by the polkadot-api team. Loaded only by dynamic import inside `metadataHashOf`,
+    so it is a separate chunk outside the first load (swap-first-load and bundle-budget pass).
+    Validation: the spec 393 hash 0x4d22d65c...6969704 was computed outside the repository by
+    the Rust reference implementation (the `merkleized-metadata` crate through its WASM wrapper
+    merkleized-metadata@0.1.0) from the fixture's v15 metadata; the app gives the same from v15
+    and from the v16 it loads, and the e2e fake node, holding that reference hash as the
+    runtime's own, accepts the app's mode 1 swap, pool add, bridge send and sell batch and
+    refuses a wrong hash or a runtime without one (BadProof).
+    Why: roadmap S9-2; Nova over WalletConnect reportedly signs only with mode 1. Own code was
+    rejected: RFC-0078 (type transformation, enum splitting, leaf order, BLAKE3 tree) is easy to
+    get subtly wrong, and a wrong hash fails only on the live node; the library is the one other
+    wallets use, and it agrees with the Rust reference here. Not done: no spec 394 vector,
+    because the 394 fixture has only the v14 metadata; fetch 394's v15 or v16 metadata (or read
+    the hash the runtime was built with) and add it before any wallet goes on the list.
