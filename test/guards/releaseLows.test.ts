@@ -221,9 +221,9 @@ describe('no-secrets scans the source tree (REL-20)', () => {
       'docs/n.md': 'apiKey: "abcdefghijklmnopqrstuvwxyz012345"\n',
     }));
     expect(r.code, r.out).toBe(1);
-    expect(r.out).toMatch(/FAIL no-secrets: src\/a\.ts:2:-----BEGIN PRIVATE KEY-----/);
-    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:1:ghp_/);
-    expect(r.out).toMatch(/FAIL no-secrets: docs\/n\.md:1:apiKey/);
+    expect(r.out).toMatch(/FAIL no-secrets: src\/a\.ts:2 \(private key block;/);
+    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:1 \(known token format;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/n\.md:1 \(secret-named assignment;/);
   });
   test('an unquoted assignment fails: .env KEY=value, export KEY=value, YAML key: value, a list item and a bare mnemonic; with file and line', () => {
     const hex = `0x${'ab12cd34'.repeat(8)}`;
@@ -236,11 +236,11 @@ describe('no-secrets scans the source tree (REL-20)', () => {
       'docs/m.env': `MNEMONIC=${words}\n`,
     }));
     expect(r.code, r.out).toBe(1);
-    expect(r.out).toMatch(/FAIL no-secrets: deploy\/\.env\.example:2:PRIVATE_KEY=0x/);
-    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:2:export API_TOKEN=abcdefgh/);
-    expect(r.out).toMatch(/FAIL no-secrets: docs\/c\.yml:2:\s+client_secret: abcdefgh/);
-    expect(r.out).toMatch(/FAIL no-secrets: docs\/c\.yml:3:\s+- password: abcdefgh/);
-    expect(r.out).toMatch(/FAIL no-secrets: docs\/m\.env:1:MNEMONIC=abandon ability/);
+    expect(r.out).toMatch(/FAIL no-secrets: deploy\/\.env\.example:2 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:2 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/c\.yml:2 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/c\.yml:3 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/m\.env:1 \(secret-named assignment;/);
   });
   test('ordinary code and config with secret-looking names do not fail: declarations, env reads, short values, placeholders, templated values, prose', () => {
     const r = run('no-secrets', tree({

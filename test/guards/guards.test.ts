@@ -783,11 +783,25 @@ describe('no-secrets', () => {
   test('FAILS on a private key, the token variable, a secret-named value and a known token format', () => {
     const r = run('no-secrets', tree({ ...goodDist(), ...Object.fromEntries(secrets) }));
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/a\.pem:1:-----BEGIN PRIVATE KEY-----/);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/x\.js:1:CLOUDFLARE_API_TOKEN/);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/y\.js:1:apiKey:"abcdefghij.*secret-named value/);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/z\.js:1:ghp_/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/a\.pem:1 \(private key block;/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/x\.js:1 \(secret variable name;/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/y\.js:1 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/z\.js:1 \(known token format;/);
     expect(r.out).toMatch(/4 problem\(s\)/);
+  });
+  test('never prints the matched value, only file:line and the pattern class (dist and source tree)', () => {
+    const token = `gh${'p'}_${'A1b2C3d4E5'.repeat(3)}abcdef`;
+    const quoted = 'abcdefghijklmnopqrstuvwxyz012345';
+    const bare = 'hunter2hunter2hunter2hunter2';
+    const dist = run('no-secrets', tree({ ...goodDist(), 'dist/assets/a.js': `x="${token}"`, 'dist/assets/b.js': `var c={apiKey:"${quoted}"}`, 'dist/c.env': `API_SECRET=${bare}\n` }));
+    expect(dist.code, dist.out).toBe(1);
+    for (const v of [token, token.slice(0, 8), quoted, quoted.slice(0, 8), bare, bare.slice(0, 8)]) expect(dist.out).not.toContain(v);
+    expect(dist.out).toMatch(/dist\/assets\/a\.js:1 \(known token format;/);
+    expect(dist.out).toMatch(/dist\/assets\/b\.js:1 \(secret-named assignment;/);
+    const src = run('no-secrets', tree({ ...goodDist(), 'src/leak.ts': `const t = "${token}";\n` }), { NO_SECRETS_SOURCE_ONLY: '1' });
+    expect(src.code, src.out).toBe(1);
+    expect(src.out).not.toContain(token); expect(src.out).not.toContain(token.slice(0, 8));
+    expect(src.out).toMatch(/src\/leak\.ts:1 \(known token format;/);
   });
   test('public keys and signatures in status.json are not secrets; NO_SECRETS_DIR scans the deploy folder', () => {
     const status = JSON.stringify({ body: '{"v":1}', sigs: [{ key: `0x${'a'.repeat(64)}`, sig: `0x${'b'.repeat(128)}` }] });
