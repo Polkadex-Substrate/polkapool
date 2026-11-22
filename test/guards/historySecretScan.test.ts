@@ -81,6 +81,26 @@ describe('history-secret-scan.sh', () => {
     for (const v of [AWS, PASSWORD, 'BEGIN RSA']) expect(r.out).not.toContain(v);
   });
 
+  test('an unquoted assignment in history is found, by commit and path, never the value; ordinary code with secret-looking names is not', () => {
+    const hex = `0x${'ab12cd34'.repeat(8)}`;
+    const words = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    const clean = repo([{ 'src/a.ts': 'const key = x;\nconst apiKey = process.env.POLKAPOOL_API_KEY;\n  apiKey: someLongIdentifierNameHere,\nPRIVATE_KEY=changeme\nsecret: ${{ secrets.DEPLOY_SECRET_NAME }}\n' }]);
+    const c = scan(clean.dir);
+    expect(c.code, c.out).toBe(0);
+    const { dir, ids } = repo([
+      { 'a.txt': 'x\n' },
+      { 'deploy/.env': `PRIVATE_KEY=${hex}\n`, 'ci/x.sh': 'export API_TOKEN=abcdefghijklmnop1234\n' },
+      { 'ci/c.yml': 'env:\n  client_secret: abcdefghijklmnopqrstuv\n', 'w.env': `MNEMONIC=${words}\n` },
+    ]);
+    const r = scan(dir);
+    expect(r.code).toBe(1);
+    for (const [i, p] of [[1, 'deploy/.env'], [1, 'ci/x.sh'], [2, 'ci/c.yml'], [2, 'w.env']] as const) {
+      expect(r.out).toContain(`FAIL history-secret-scan: commit ${ids[i]!.slice(0, 12)} path ${p}`);
+    }
+    expect(r.out).toMatch(/4 hit\(s\) in 2 commit\(s\)/);
+    for (const v of [hex, 'abcdefghijklmnop1234', 'abcdefghijklmnopqrstuv', 'abandon ability']) expect(r.out).not.toContain(v);
+  });
+
   test('a key header literal alone is not a hit (format checks in code, a stub body, a body-less comment); a header followed by a key body is, in each layout', () => {
     const lits = repo([{
       'lib/s.ts': `export const isPem = (s: string) => s.includes('${HEADER}');\nconst re = /${HEADER}/;\n`,
