@@ -649,6 +649,7 @@ allowlist; render the failure message, not only the exit code; under `set
 | `core-purity` | `src/core` importing outside core or touching browser, network, time or randomness |
 | `csp-present` | a missing or weakened CSP, wildcard or scheme-only sources, inline or third-party script |
 | `dashes` | en or em dashes in any repo file |
+| `internal-names` | an internal agent or model name in any repo file |
 | `keyed-url` | keyed URLs, credentials in URLs, dead RPC vendors |
 | `lockfile-audit` | loose versions, non-registry or non-sha512 entries, tarball name mismatch |
 | `mainnet-nulls` | a mainnet release with null config |

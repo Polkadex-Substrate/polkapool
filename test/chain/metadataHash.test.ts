@@ -113,7 +113,7 @@ describe('the per-wallet capability', () => {
     expect(wantsMetadataHash(['nova'], {})).toBe(false);
   });
 
-  test('no wallet is on the list on any network until the review (DECISIONS 258: NEEDS FABLE REVIEW before enabling)', () => {
+  test('no wallet is on the list on any network until the review (DECISIONS 258: needs a review before enabling)', () => {
     expect(TESTNET_FLAGS.metadataHashWallets).toEqual([]);
     expect(MAINNET_FLAGS.metadataHashWallets).toEqual([]);
   });

@@ -2944,7 +2944,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     SwapExecuted. `feeInUsdt` stays off; no screen changes.
 
 258. **CheckMetadataHash mode 1 for a named wallet only, with the hash from @polkadot-api/merkleize-metadata (S9-2).**
-    NEEDS FABLE REVIEW before enabling: the dependency and the signing change are both money
+    Needs a review before enabling: the dependency and the signing change are both money
     path. No wallet is on the list until that review is done and the chain team confirms the
     runtime is built with the metadata-hash feature (a test pins both lists empty).
     Decision: `features.metadataHashWallets` (extension keys, empty on every network) names the

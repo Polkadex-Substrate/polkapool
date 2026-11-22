@@ -14,7 +14,7 @@ export interface FeatureFlags {
    * Wallets (extension keys, PolkadexAccount.source) that sign only with
    * CheckMetadataHash mode 1 (RFC-0078 metadata hash, roadmap S9-2). Every
    * other wallet signs mode 0. Empty means mode 1 is never used. DECISIONS 258:
-   * NEEDS FABLE REVIEW before any wallet is added.
+   * needs a review before any wallet is added.
    */
   metadataHashWallets: readonly string[];
   walletConnect: boolean;
