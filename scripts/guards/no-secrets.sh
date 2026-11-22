@@ -4,7 +4,8 @@
 # repo root; deploy points it at .deploy/site, which also holds status.json).
 # Fails on a private key block, a marked test key, the Cloudflare token
 # variable name, well-known token formats, and a quoted secret-named
-# assignment with a long value. Public keys and signatures are not secrets
+# assignment with a long value, and the unquoted form (.env KEY=value, export,
+# YAML key: value, a bare mnemonic) at the start of a line. Public keys and signatures are not secrets
 # and are not matched.
 GUARD_NAME=no-secrets
 . "$(dirname "$0")/lib.sh"
@@ -37,7 +38,7 @@ scan_source() {
   printf '%s\n' "$_sl" | while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in *.png|*.jpg|*.ico|*.woff|*.woff2|*.car|*.lock|package-lock.json) continue ;; esac
-    { grep -noE -e "$SRC_PATTERNS" "$ROOT/$f" 2>/dev/null; grep -noiE -e "$ASSIGN" "$ROOT/$f" 2>/dev/null; } | while IFS= read -r hit; do
+    { grep -noE -e "$SRC_PATTERNS" "$ROOT/$f" 2>/dev/null; grep -noiE -e "$ASSIGN" "$ROOT/$f" 2>/dev/null; grep -noiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$f" 2>/dev/null; } | while IFS= read -r hit; do
       n="${hit%%:*}"
       if sed -n "${n}p" "$ROOT/$f" | grep -qE 'secret-scan: (test-fixture|format-header)'; then continue; fi
       printf 'FAIL %s: %s:%s (looks like a secret in the source tree; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$(printf '%s' "$hit" | cut -c1-120)"
@@ -65,7 +66,7 @@ PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|POLKAPOOL_TEST_SIGNER|CLOUDFLARE_AP
   grep -noE -e "$PATTERNS" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
     printf 'FAIL %s: %s:%s (looks like a secret; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "$(printf '%s' "$hit" | cut -c1-120)"
   done
-  grep -noiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
+  { grep -noiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null; grep -noiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$rel" 2>/dev/null; } | while IFS= read -r hit; do
     printf 'FAIL %s: %s:%s (a secret-named value; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "$(printf '%s' "$hit" | cut -c1-120)"
   done
 done > "$TMP_OUT"

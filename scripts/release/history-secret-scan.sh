@@ -34,14 +34,14 @@ trap 'rm -rf "$TMP"' EXIT
 # the commit marker, the file header and matching added lines. -m is not used:
 # a merge adds no line that its parents did not.
 # Each pass writes "commit path" pairs (no values) to $TMP/hits.
-stream() {  # stream FLAG PATTERN
+stream() {  # stream FLAG PATTERN [PREFIX] (PREFIX default ".*": anywhere in the line; "" anchors at the line start)
   git -C "$ROOT" log --all --no-merges -p -U0 --no-color --no-ext-diff --format='@@COMMIT@@ %H' 2>"$TMP/git.err" \
-    | LC_ALL=C grep -aE -e '^@@COMMIT@@ |^\+\+\+ ' -e "^\\+.*($2)" $1 || true
+    | LC_ALL=C grep -aE -e '^@@COMMIT@@ |^\+\+\+ ' -e "^\\+${3-.*}($2)" $1 || true
 }
 # grep's -i would also match the commit/header markers case-insensitively; harmless (they are literal).
-scan_pass() {  # scan_pass FLAG PATTERN
+scan_pass() {  # scan_pass FLAG PATTERN [PREFIX]
   commit=""; path=""
-  stream "$1" "$2" | while IFS= read -r line; do
+  stream "$1" "$2" "${3-.*}" | while IFS= read -r line; do
     case "$line" in
       '@@COMMIT@@ '*) commit="${line#@@COMMIT@@ }"; path="" ;;
       '+++ /dev/null') path="" ;;
@@ -97,6 +97,8 @@ if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP
 scan_pass "" "$SECRET_TOKEN_PATTERNS" >> "$TMP/hits"
 if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP/git.err")"; exit 1; fi
 scan_pass "-i" "$SECRET_ASSIGN" >> "$TMP/hits"
+if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP/git.err")"; exit 1; fi
+scan_pass "-i" "$SECRET_ENV_ASSIGN" "" >> "$TMP/hits"
 if [ -s "$TMP/git.err" ]; then echo "FAIL $NAME: git log failed: $(head -1 "$TMP/git.err")"; exit 1; fi
 sort -u "$TMP/hits" > "$TMP/hits.u"
 N="$(grep -c . "$TMP/hits.u")"
