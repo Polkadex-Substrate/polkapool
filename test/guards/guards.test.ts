@@ -325,7 +325,7 @@ describe('internal-names', () => {
     AGENT_NAMES.forEach((n, i) => { files[`src/n${i}.ts`] = `// ok\n// needs ${i % 2 ? n.toLowerCase() : n} sign-off.\n`; });
     const r = run('internal-names', tree(files));
     expect(r.code, r.out).toBe(1);
-    AGENT_NAMES.forEach((n, i) => expect(r.out).toContain(`FAIL internal-names: src/n${i}.ts:2:`));
+    AGENT_NAMES.forEach((_n, i) => expect(r.out).toContain(`FAIL internal-names: src/n${i}.ts:2:`));
     expect(r.out).not.toContain('README.md');
   });
   test('ordinary words that merely contain a name do not fail; node_modules and the lockfile are skipped; the real tree is clean', () => {
