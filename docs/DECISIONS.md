@@ -2975,3 +2975,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     wallets use, and it agrees with the Rust reference here. Not done: no spec 394 vector,
     because the 394 fixture has only the v14 metadata; fetch 394's v15 or v16 metadata (or read
     the hash the runtime was built with) and add it before any wallet goes on the list.
+259. **Two copies of @noble/hashes in the lockfile are expected: 1.8.0 (the direct pin) and 2.4.0 (one subtree).**
+    `npm ls @noble/hashes` shows 1.8.0 for the direct dependency (package.json) and for everything
+    under @polkadot/util-crypto 14.0.3 (@noble/curves 1.9.7, @scure/sr25519 0.2.0) and
+    @polkadot/api 17.0.2 (through @polkadot-api/substrate-bindings 0.6.0), all deduped to the one
+    copy. The only package that resolves 2.4.0 is @polkadot-api/substrate-bindings 0.21.2, which
+    @polkadot-api/merkleize-metadata 1.3.2 (decision 258) pins itself; it is loaded only by the
+    dynamic import in `metadataHashOf`, so 2.4.0 reaches the separate metadata-hash chunk and
+    nothing in the first load. Both copies are intended; the lockfile audit should not be read as
+    a missed dedupe.
+    Why the direct pin stays at 1.8.0: it is the version the signing and address code and the
+    polkadot-js packages already resolve to, and a bump to 2.x would change the hash primitives
+    under account and signature handling for no feature we use; a 2.x API change inside the
+    metadata-hash subtree is contained by its own pin and by the Rust reference vector in 258.
+    Do not force a single copy with an override: it would run merkleize-metadata on a major
+    version its authors did not test, and a wrong hash fails only on the live node.
+    Revisit when @polkadot/util-crypto or @noble/curves move to @noble/hashes 2.x (then move the
+    direct pin with them and expect one copy), when merkleize-metadata moves to 1.x or is
+    dropped, and at every dependency bump: re-run `npm ls @noble/hashes` and update this entry
+    if the set of packages or versions changes.
