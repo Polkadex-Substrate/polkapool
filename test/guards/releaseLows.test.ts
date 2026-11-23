@@ -221,9 +221,46 @@ describe('no-secrets scans the source tree (REL-20)', () => {
       'docs/n.md': 'apiKey: "abcdefghijklmnopqrstuvwxyz012345"\n',
     }));
     expect(r.code, r.out).toBe(1);
-    expect(r.out).toMatch(/FAIL no-secrets: src\/a\.ts:2:-----BEGIN PRIVATE KEY-----/);
-    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:1:ghp_/);
-    expect(r.out).toMatch(/FAIL no-secrets: docs\/n\.md:1:apiKey/);
+    expect(r.out).toMatch(/FAIL no-secrets: src\/a\.ts:2 \(private key block;/);
+    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:1 \(known token format;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/n\.md:1 \(secret-named assignment;/);
+  });
+  test('an unquoted assignment fails: .env KEY=value, export KEY=value, YAML key: value, a list item and a bare mnemonic; with file and line', () => {
+    const hex = `0x${'ab12cd34'.repeat(8)}`;
+    const words = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    const r = run('no-secrets', tree({
+      ...okDist,
+      'deploy/.env.example': `NAME=polkapool\nPRIVATE_KEY=${hex}\n`,
+      'scripts/x.sh': `#!/bin/sh\nexport API_TOKEN=abcdefghijklmnop1234\n`,
+      'docs/c.yml': `env:\n  client_secret: abcdefghijklmnopqrstuv\n  - password: abcdefghijklmnopqrstuv # note\n`,
+      'docs/m.env': `MNEMONIC=${words}\n`,
+    }));
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/FAIL no-secrets: deploy\/\.env\.example:2 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: scripts\/x\.sh:2 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/c\.yml:2 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/c\.yml:3 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: docs\/m\.env:1 \(secret-named assignment;/);
+  });
+  test('ordinary code and config with secret-looking names do not fail: declarations, env reads, short values, placeholders, templated values, prose', () => {
+    const r = run('no-secrets', tree({
+      ...okDist,
+      'src/a.ts': [
+        'const key = x;',
+        'const apiKey = process.env.POLKAPOOL_API_KEY;',
+        'let secret = someLongIdentifierNameHere',
+        '  apiKey: someLongIdentifierNameHere,',
+        '  password: string;',
+        'seed: 12345,',
+        'PRIVATE_KEY=',
+        'PRIVATE_KEY=changeme',
+        'PRIVATE_KEY=<your key here>',
+        'secret: ${{ secrets.DEPLOY_SECRET_NAME }}',
+        'password: see the vault for the value of it',
+      ].join('\n') + '\n',
+    }));
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   no-secrets/);
   });
   test('a line carrying the test-fixture marker, and the guard and its tests, are skipped; names alone are not secrets', () => {
     const r = run('no-secrets', tree({
