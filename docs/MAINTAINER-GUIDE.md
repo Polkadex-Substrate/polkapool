@@ -616,7 +616,7 @@ Report environment-blocked checks as blocked, never as passed.
 | `npx vitest run <files>` | while iterating: only the affected tests |
 | `npm run test:coverage` | the whole suite with the 100% gate |
 | `npm run build` | `dist/` plus postbuild files |
-| `npm run guards` | all 17 guards on the real tree (build first, or seven guards fail closed on a missing `dist/index.html`) |
+| `npm run guards` | all 19 guards on the real tree (build first, or seven guards fail closed on a missing `dist/index.html`) |
 | `npm run check` | typecheck, build, coverage, guards |
 | `bash scripts/release/repro-check.sh` | two builds, byte for byte |
 | `npm run test:e2e` | Playwright (needs `npx playwright install chromium` once) |
@@ -646,10 +646,12 @@ allowlist; render the failure message, not only the exit code; under `set
 | `core-purity` | `src/core` importing outside core or touching browser, network, time or randomness |
 | `csp-present` | a missing or weakened CSP, wildcard or scheme-only sources, inline or third-party script |
 | `dashes` | en or em dashes in any repo file |
+| `ignore-hints` | a coverage ignore hint beyond the two documented in AGENTS.md and DECISIONS 252 |
 | `keyed-url` | keyed URLs, credentials in URLs, dead RPC vendors |
 | `lockfile-audit` | loose versions, non-registry or non-sha512 entries, tarball name mismatch |
 | `mainnet-nulls` | a mainnet release with null config |
 | `no-dev-bypass` | the development status bypass in `dist/`, or the gate missing |
+| `no-ts-directives` | a type-check escape directive (nocheck, ignore) anywhere in `scripts/` |
 | `no-secrets` | secret-looking content in `dist/` or the source tree |
 | `no-test-signer` | the e2e signer marker or a dev key in `src/` or `dist/` |
 | `release-files` | missing or stale `_headers`, manifest or SBOM |

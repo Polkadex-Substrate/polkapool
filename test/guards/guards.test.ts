@@ -783,11 +783,25 @@ describe('no-secrets', () => {
   test('FAILS on a private key, the token variable, a secret-named value and a known token format', () => {
     const r = run('no-secrets', tree({ ...goodDist(), ...Object.fromEntries(secrets) }));
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/a\.pem:1:-----BEGIN PRIVATE KEY-----/);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/x\.js:1:CLOUDFLARE_API_TOKEN/);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/y\.js:1:apiKey:"abcdefghij.*secret-named value/);
-    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/z\.js:1:ghp_/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/a\.pem:1 \(private key block;/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/x\.js:1 \(secret variable name;/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/y\.js:1 \(secret-named assignment;/);
+    expect(r.out).toMatch(/FAIL no-secrets: dist\/assets\/z\.js:1 \(known token format;/);
     expect(r.out).toMatch(/4 problem\(s\)/);
+  });
+  test('never prints the matched value, only file:line and the pattern class (dist and source tree)', () => {
+    const token = `gh${'p'}_${'A1b2C3d4E5'.repeat(3)}abcdef`;
+    const quoted = 'abcdefghijklmnopqrstuvwxyz012345';
+    const bare = 'hunter2hunter2hunter2hunter2';
+    const dist = run('no-secrets', tree({ ...goodDist(), 'dist/assets/a.js': `x="${token}"`, 'dist/assets/b.js': `var c={apiKey:"${quoted}"}`, 'dist/c.env': `API_SECRET=${bare}\n` }));
+    expect(dist.code, dist.out).toBe(1);
+    for (const v of [token, token.slice(0, 8), quoted, quoted.slice(0, 8), bare, bare.slice(0, 8)]) expect(dist.out).not.toContain(v);
+    expect(dist.out).toMatch(/dist\/assets\/a\.js:1 \(known token format;/);
+    expect(dist.out).toMatch(/dist\/assets\/b\.js:1 \(secret-named assignment;/);
+    const src = run('no-secrets', tree({ ...goodDist(), 'src/leak.ts': `const t = "${token}";\n` }), { NO_SECRETS_SOURCE_ONLY: '1' });
+    expect(src.code, src.out).toBe(1);
+    expect(src.out).not.toContain(token); expect(src.out).not.toContain(token.slice(0, 8));
+    expect(src.out).toMatch(/src\/leak\.ts:1 \(known token format;/);
   });
   test('public keys and signatures in status.json are not secrets; NO_SECRETS_DIR scans the deploy folder', () => {
     const status = JSON.stringify({ body: '{"v":1}', sigs: [{ key: `0x${'a'.repeat(64)}`, sig: `0x${'b'.repeat(128)}` }] });
@@ -824,5 +838,77 @@ describe('no-secrets', () => {
   });
   test('the real build passes', () => {
     expect(run('no-secrets', realBuild()).code).toBe(0);
+  });
+});
+
+describe('ignore-hints', () => {
+  const HINT = '/* v8 ignore if -- @preserve */';
+  const good = () => ({
+    'src/core/pool/plan.ts': `x;\n    ${HINT}\n    if (pdexOptimal > plan.pdexDesired) return 1;\n`,
+    'src/core/amm/liquidity.ts': `x;\n    ${HINT}\n    if (amount1Optimal > a1Desired) return 1;\n`,
+  });
+  test('passes on exactly the two documented hints and says how many it found', () => {
+    const r = run('ignore-hints', tree(good()));
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   ignore-hints: exactly the 2 documented/);
+  });
+  test('FAILS on a third hint anywhere under src, worker or the release lib, naming file and line', () => {
+    for (const where of ['src/ui/a.tsx', 'worker/index.ts', 'scripts/release/lib/x.ts']) {
+      const r = run('ignore-hints', tree({ ...good(), [where]: `a;\n  /* v8 ignore next */\n  b();\n` }));
+      expect(r.code, where).toBe(1);
+      expect(r.out).toContain(`FAIL ignore-hints: ${where}:2: an ignore hint that is not one of the 2 documented`);
+      expect(r.out).toMatch(/AGENTS\.md/);
+    }
+  });
+  test('FAILS on istanbul and c8 spellings and on a documented file hint with a different following line', () => {
+    const r = run('ignore-hints', tree({
+      ...good(),
+      'src/a.ts': '/* istanbul ignore next */\nx();\n',
+      'src/b.ts': '// c8 ignore start\ny();\n',
+      'src/core/pool/plan.ts': `x;\n    ${HINT}\n    if (somethingElse) return 1;\n`,
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('FAIL ignore-hints: src/a.ts:1:');
+    expect(r.out).toContain('FAIL ignore-hints: src/b.ts:1:');
+    expect(r.out).toContain('FAIL ignore-hints: src/core/pool/plan.ts:2:');
+  });
+  test('FAILS when a documented hint is gone (the count is two, and the docs must change with it)', () => {
+    const r = run('ignore-hints', tree({ 'src/core/amm/liquidity.ts': good()['src/core/amm/liquidity.ts'], 'src/x.ts': 'x\n' }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL ignore-hints: found 1 hint\(s\), the docs say 2 \(src\/core\/pool\/plan\.ts has none\)/);
+  });
+  test('FAILS when it scans nothing', () => {
+    const r = run('ignore-hints', tree({ 'README.md': 'x\n' }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/scanned zero files/);
+  });
+});
+
+describe('no-ts-directives', () => {
+  // Built from pieces so this file does not contain the directives itself.
+  const NOCHECK = `// @ts-${'nocheck'}`;
+  const IGNORE = `// @ts-${'ignore'}`;
+  test('FAILS on a nocheck or ignore directive in any script, naming file, line and the rule', () => {
+    const r = run('no-ts-directives', tree({
+      'scripts/release/a.mjs': `${NOCHECK}\nexport {};\n`,
+      'scripts/spikes/b.mjs': `x;\n${IGNORE}\ny();\n`,
+      'scripts/guards/c.mts': `/* @ts-${'nocheck'} */\n`,
+      'scripts/ok.mjs': '// @ts-check\nexport {};\n',
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`FAIL no-ts-directives: scripts/release/a.mjs:1: carries a type-check escape directive; fix the type instead (DECISIONS 251)`);
+    expect(r.out).toContain('FAIL no-ts-directives: scripts/spikes/b.mjs:2:');
+    expect(r.out).toContain('FAIL no-ts-directives: scripts/guards/c.mts:1:');
+    expect(r.out).not.toContain('scripts/ok.mjs');
+  });
+  test('passes on scripts with @ts-check and says what it looked at', () => {
+    const r = run('no-ts-directives', tree({ 'scripts/a.mjs': '// @ts-check\n', 'src/x.ts': `${NOCHECK}\n` }));
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   no-ts-directives: no escape directive in 1 file\(s\) under scripts\//);
+  });
+  test('FAILS when scripts/ is missing or empty (a guard that read nothing proves nothing)', () => {
+    const r = run('no-ts-directives', tree({ 'src/x.ts': 'x\n' }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL no-ts-directives: .*scripts\/.*nothing was checked/);
   });
 });

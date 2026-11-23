@@ -4,7 +4,8 @@
 # repo root; deploy points it at .deploy/site, which also holds status.json).
 # Fails on a private key block, a marked test key, the Cloudflare token
 # variable name, well-known token formats, and a quoted secret-named
-# assignment with a long value. Public keys and signatures are not secrets
+# assignment with a long value, and the unquoted form (.env KEY=value, export,
+# YAML key: value, a bare mnemonic) at the start of a line. Public keys and signatures are not secrets
 # and are not matched.
 GUARD_NAME=no-secrets
 . "$(dirname "$0")/lib.sh"
@@ -26,8 +27,18 @@ if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$(grep -c . "$TMP_OUT"); : > "$
 # and docs refuse or mention them), so only dist is checked for those.
 # Runs with the default dist scan, or alone with NO_SECRETS_SOURCE_ONLY=1; the
 # deploy scan of .deploy/site (NO_SECRETS_DIR) skips it.
-ASSIGN='(secret|password|passphrase|private_?key|api_?key|api_?token|auth_?token|access_?token|client_?secret|mnemonic|seed_?phrase)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9+/_=.-]{16,}["'"'"']'
-SRC_PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}'
+. "$(dirname "$0")/../release/lib/secret-patterns.sh"  # SECRET_ASSIGN, SECRET_SRC_PATTERNS (shared with history-secret-scan.sh)
+# Print only the pattern class of a matched text, never the text itself: a
+# real secret must not land in a CI log. Argument: the matched text.
+secret_class() {
+  case "$1" in
+    *PRIVATE\ KEY*) printf 'private key block' ;;
+    POLKAPOOL_TEST_SIGNER|CLOUDFLARE_API_TOKEN) printf 'secret variable name' ;;
+    *) if printf '%s' "$1" | grep -qE -e '^(AKIA|gh[pousr]_|github_pat_|xox[abprs]-|sk_live_|AIza)'; then printf 'known token format'; else printf 'secret-named assignment'; fi ;;
+  esac
+}
+ASSIGN="$SECRET_ASSIGN"
+SRC_PATTERNS="$SECRET_SRC_PATTERNS"
 scan_source() {
   _sl="$(list_files scripts/guards test/guards)"
   # A tree with no source files is fine here (the dist scan still reads files);
@@ -36,10 +47,10 @@ scan_source() {
   printf '%s\n' "$_sl" | while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in *.png|*.jpg|*.ico|*.woff|*.woff2|*.car|*.lock|package-lock.json) continue ;; esac
-    { grep -noE -e "$SRC_PATTERNS" "$ROOT/$f" 2>/dev/null; grep -noiE -e "$ASSIGN" "$ROOT/$f" 2>/dev/null; } | while IFS= read -r hit; do
+    { grep -noE -e "$SRC_PATTERNS" "$ROOT/$f" 2>/dev/null; grep -noiE -e "$ASSIGN" "$ROOT/$f" 2>/dev/null; grep -noiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$f" 2>/dev/null; } | while IFS= read -r hit; do
       n="${hit%%:*}"
       if sed -n "${n}p" "$ROOT/$f" | grep -qE 'secret-scan: (test-fixture|format-header)'; then continue; fi
-      printf 'FAIL %s: %s:%s (looks like a secret in the source tree; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$(printf '%s' "$hit" | cut -c1-120)"
+      printf 'FAIL %s: %s:%s (%s; looks like a secret in the source tree, the value is not printed; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$n" "$(secret_class "${hit#*:}")"
     done
   done
 }
@@ -62,10 +73,10 @@ PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|POLKAPOOL_TEST_SIGNER|CLOUDFLARE_AP
 (cd "$ROOT/$DIR" && find . -type f | LC_ALL=C sort) | while IFS= read -r f; do
   rel="$DIR/${f#./}"
   grep -noE -e "$PATTERNS" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
-    printf 'FAIL %s: %s:%s (looks like a secret; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "$(printf '%s' "$hit" | cut -c1-120)"
+    printf 'FAIL %s: %s:%s (%s; looks like a secret, the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}" "$(secret_class "${hit#*:}")"
   done
-  grep -noiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
-    printf 'FAIL %s: %s:%s (a secret-named value; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "$(printf '%s' "$hit" | cut -c1-120)"
+  { grep -noiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null; grep -noiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$rel" 2>/dev/null; } | while IFS= read -r hit; do
+    printf 'FAIL %s: %s:%s (secret-named assignment; the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}"
   done
 done > "$TMP_OUT"
 if [ -s "$TMP_OUT" ]; then
