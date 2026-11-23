@@ -81,7 +81,14 @@ test('an unknown move needs its sending reference before rechecking; only a refe
   await expect(reference).toHaveAttribute('aria-describedby', (await missing.getAttribute('id'))!);
   await expect(check(page)).toBeDisabled();
   await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);
-  await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).press('Enter');
+  await reference.focus();
+  // Check synthetic composition cancellation before a real Enter submits.
+  expect(await reference.evaluate((field) => field.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  })))).toBe(false);
+  await expect(reference).toHaveValue(`  ${placed.hash}  `); await expect(reference).toBeFocused();
+  await expect(check(page)).toBeDisabled();
+  await reference.press('Enter');
   await expect(check(page)).toBeEnabled(); await pending(page);
   await expect(page.getByText(COPY['move.state.source'])).toBeVisible();
   await expect(page.getByRole('button', { name: COPY['move.changeReference'], exact: true })).toBeVisible();

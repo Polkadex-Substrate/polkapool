@@ -26,6 +26,7 @@ export function RecoveryReferenceForm({ onRecover, disabled = false, focus = fal
   }}>
     <label>{t('move.recoverHash')}<input ref={input} className="input mono" value={hash} disabled={disabled} readOnly={checking}
       autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} inputMode="text" enterKeyHint="go" placeholder="0x"
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
       aria-invalid={problem !== null} aria-describedby={problem ? errorId : undefined}
       onChange={(e) => { setHash(e.target.value); setProblem(null); }} /></label>
     {problem && <p id={errorId} className="issue issue-block">{tKey(problem, {}, 'move.referenceUnchecked')}</p>}

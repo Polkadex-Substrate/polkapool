@@ -82,3 +82,18 @@ test('a move without a reference shows the form at once, with no change action',
   expect(field()).toBeTruthy(); expect(change()).toBeNull();
   fireEvent.change(field(), { target: { value: TX } }); expect(field().value).toBe(TX);
 });
+
+test.each(['', TX])('composition Enter preserves reference %s until ordinary submission', async (value) => {
+  const user = userEvent.setup(), onRecover = vi.fn();
+  render(<RecoveryReferenceForm onRecover={onRecover} />);
+  const input = field(); input.focus(); fireEvent.change(input, { target: { value } });
+  expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(false);
+  expect(fireEvent.keyDown(input, { key: 'a', isComposing: true })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: false })).toBe(true);
+  expect(input.value).toBe(value); expect(document.activeElement).toBe(input);
+  expect(onRecover).not.toHaveBeenCalled(); expect(input.getAttribute('aria-invalid')).toBe('false');
+  fireEvent.change(input, { target: { value: TX } });
+  await user.keyboard('{Enter}');
+  expect(onRecover).toHaveBeenCalledExactlyOnceWith(TX);
+  await waitFor(() => expect(submit().disabled).toBe(false));
+});
