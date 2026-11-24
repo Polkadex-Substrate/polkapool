@@ -33,6 +33,33 @@ Each sprint is written to be picked up cold. Roles, not names:
 6. Merge with a merge commit (never squash), resolving conflicts locally,
    never with the hosting site's merge buttons.
 
+## Review reconciliation: 2026-11-24
+
+This is a source review against cached `main` at `6cfc3f6`, with the signing
+and tooling integration on top. It is not verification of the deployed site.
+Historical sprint entries below remain historical; confirm current remote
+heads and CI before deciding what is ready to merge. No P0 issue was proved
+by this review. Severity is separate from whether a proposal is approved.
+
+| Severity | Action and current evidence | Sprint and acceptance |
+|---|---|---|
+| P1 | The source-name release guard can print success after a shell parser failure on macOS bash 3.2. Reproduced with planted violations; fixed locally with separate failing-test and implementation commits. | Sprint 6 follow-up, before release: independent red/green reproduction, clean input and scan-failure cases; required toolchain and release checks still gate shipping. |
+| P2, unconfirmed | Check desktop swap-arrow geometry at rest, hover and keyboard focus at widths of at least 700 px. Source layout alone does not prove clipping or overlap. | Sprint 9, with Sprint 10 launch evidence: browser geometry at normal and enlarged text/zoom, screenshots and design review before any visual change. |
+| P2, unconfirmed | Check both tab labels at 320 and 360 px, including enlarged text and keyboard focus. | Sprint 9 and Sprint 10 launch evidence: full label visibility, no horizontal overflow or obscured focus; do not remove existing accessible names. |
+| P2 proposal | Assess bridge form parity and balance-plus-fee-aware Max. Do not assume a displayed balance is fully spendable or that both networks use the same fees. | Sprint 9 design, Sprint 11 unless required for mobile acceptance: written spec first; amount, fee, balance and signing review; failing behavior tests before code. |
+| P3 optional | Percentage buttons, a slider, review grouping, dual-wallet presentation, Activity next-action links, token-chip usability and a gauge need product/design prioritization. | Sprint 11: spec and usability evidence before implementation; do not treat stylistic preferences as confirmed defects. |
+| Decision required | Fiat values and a proposed 20% minimum warning need an agreed price source, units, threshold meaning and user action. | Sprint 10 price-source decision or Sprint 11 enhancement: no invented prices or warning thresholds. |
+
+Preserve the existing computed labels, withdrawal preview, pulsing loading
+placeholders and explorer links. Do not add testnet USD valuation, guessed
+12-second or 10-to-15-minute arrival promises, claim actions without a supported
+recovery path, or fixed rewards. Any timing estimate must come from verified
+network evidence. These constraints apply to the proposed design work too.
+
+Testnet activation separately requires all three public status keys in a
+reviewed and tested deployed build, followed by a fresh status with two
+signatures and live verification. A partial key set cannot enable swaps.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
