@@ -293,7 +293,8 @@ node --experimental-strip-types scripts/spikes/swap-dry-run.mjs esYOURADDRESS
 node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esYOURADDRESS
 ```
 
-The first saves `test/fixtures/metadata-393.json` and prints the pallets
+The metadata script saves `test/fixtures/metadata-<observed runtime version>.json`
+(its historical filename does not pin the runtime to 393) and prints the pallets
 present (including the Hyperbridge family), the error lists and a live quote.
 The second compares the runtime API quote with this app's own recompute from
 the pool reserves at one block. The third builds, for an address and without

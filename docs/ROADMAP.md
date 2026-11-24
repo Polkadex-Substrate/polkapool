@@ -175,6 +175,38 @@ Do not mark these complete from source inspection, mock tests, or authored
 browser cases. New branch qualification must use CI for that branch's head;
 the earlier PR 80 pass does not cover these follow-ups.
 
+### Sprint 6 runtime-fixture preparation
+
+`test/s6-runtime-fixture-selection` remains unmerged. `loadFixture(root, 394)`
+selects the committed 394 capture while the browser default stays 393.
+RPC runtime reads/subscriptions now match the selected fixture. Metadata
+negotiation advertises available versions, returns the requested bytes,
+answers None for unsupported versions and rejects malformed requests.
+The fake ledger and test wallet can initialize from the 394 v14 capture.
+Corrected red `1fae466` independently failed nine cases; source-only green
+`2ce4f80` passed 32 runtime/fake-ledger/recovery tests. Six additional
+existing real-client connection tests pass. These are Node 26 results;
+typecheck remains blocked by the missing metadata-hash dependency.
+
+The full 394 transaction experiment is **not passing**: 37 of 41 cases
+passed; four failed because the v14-only fixture leaves AssetConversionApi
+using the client's built-in `StagingXcmV3MultiLocation` argument type.
+The capture lacks newer metadata carrying the runtime API types. This
+does not establish a live-app defect. The experiment was not made the
+default test configuration. The recovery-only fixture also still assumes
+v16. Both must be resolved before S6-9's default-browser migration.
+
+A read-only attempt to refresh the capture failed to connect to the RPC.
+On a machine with access, collect into a separate directory for review:
+
+```sh
+node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --blocks 0 --out /tmp/polkapool-runtime-capture
+```
+
+Despite the historical script name, it names the output for the observed
+runtime version. Verify the runtime and complete metadata before replacing
+the committed fixture; do not invent newer metadata or patch guessed types.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
