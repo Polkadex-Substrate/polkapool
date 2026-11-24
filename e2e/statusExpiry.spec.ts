@@ -14,7 +14,8 @@ test('an unknown signed message closes new operations without rendering the key'
 test('an open status page closes operations on expiry without moving focus', async ({ page, statusHost }) => {
   statusHost.scenario = 'expiring';
   const time = new Date(statusHost.signedAtS * 1000);
-  await page.clock.install({ time });
+  // Start earlier so pauseAt cannot race the advancing installed clock.
+  await page.clock.install({ time: new Date(time.getTime() - 3_600_000) });
   await page.clock.pauseAt(time);
   await open(page, '/status', COPY['nav.status']);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
