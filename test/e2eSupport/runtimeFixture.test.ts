@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Metadata, TypeRegistry } from '@polkadot/types';
+import { hexToU8a } from '@polkadot/util';
 import { createRpcHandler, loadFixture, type ChainFixture } from '../../e2e/support/fakeChain.ts';
 import { defaultSeed, FakeNode } from '../../e2e/support/fakeNode.ts';
 import { e2eWallet } from '../../e2e/support/wallet.ts';
@@ -26,7 +27,7 @@ test('runtime reads and subscriptions report the supplied fixture version', () =
 test('metadata negotiation advertises only available versions and returns the requested bytes', () => {
   expect(request(legacy, 'state_call', ['Metadata_metadata_versions', '0x'])[0].result).toBe('0x040e000000');
   const result = request(legacy, 'state_call', ['Metadata_metadata_at_version', '0x0e000000'])[0].result;
-  const option = new TypeRegistry().createType('Option<Bytes>', result);
+  const option = new TypeRegistry().createType('Option<Bytes>', hexToU8a(result));
   expect(option.unwrap().toHex()).toBe(raw.metadata);
 });
 test('unsupported metadata is None, not bytes from another version', () => {
