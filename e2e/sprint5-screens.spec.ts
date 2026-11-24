@@ -19,6 +19,7 @@ import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
 import { showWalletMinimum } from './support/walletMinimum.ts';
+import { showWalletTypeahead } from './support/walletTypeahead.ts';
 
 const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -87,7 +88,10 @@ const importInput = (page: Page) => page.getByLabel(COPY['activity.import'], { e
 const importFile = (page: Page, name: string, body: string | Buffer) => importInput(page).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
 const importStatus = (page: Page) => page.getByRole('status', { name: COPY['activity.importStatus'] });
 
-test('1 wallet menu: typed "main a" on a list with "Main account"', async () => { test.fixme(true, 'needs a wallet extension fixture that announces an account named "Main account"; the shared fixture names its accounts differently'); });
+test('1 wallet menu: typed "main a" on a list with "Main account"', async ({ page }) => {
+  await showWalletTypeahead(page);
+  await shoot(page, 1, 'wallet', 'account-typeahead-space');
+});
 
 test('2 activity: import of a file over the limit', async ({ page, wallet }) => {
   await toActivity(page, wallet);
