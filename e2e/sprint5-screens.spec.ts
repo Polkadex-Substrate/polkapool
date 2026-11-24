@@ -17,6 +17,7 @@ import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
+import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
 
 const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -223,7 +224,22 @@ test('19 activity: after Remove record by Enter the ring is on the next row', as
 });
 
 test('20 activity: a row checked by hand and now completed stays in the pending filter', async () => { test.fixme(true, 'needs a row the fake chain reports as included; add the seed to the activity filter fixture'); });
-test('21 swap and pool: ring on the tracker heading after Confirm by Enter', async () => { test.fixme(true, 'needs the fake chain to accept the signed swap end to end; capture on the testnet build'); });
+for (const scenario of KEYBOARD_TRANSACTIONS) {
+  test(`21 ${scenario.kind}: ring on the tracker heading after Confirm by Enter`, async ({ page, wallet, node }) => {
+    await open(page, scenario.route, scenario.pageTitle);
+    await connected(page);
+    await connectWallet(page, wallet);
+    await confirmByKeyboard(page, scenario.kind);
+    await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+    const heading = page.getByRole('heading', { name: scenario.title, exact: true });
+    await expect(heading).toBeFocused();
+    expect(await heading.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    expect(wallet.signed).toHaveLength(1);
+    expect(node.included).toHaveLength(1);
+    expect(node.included[0]).toMatchObject({ call: scenario.call, ok: true, who: wallet.publicKey });
+    await shoot(page, 21, scenario.kind, 'keyboard-tracker');
+  });
+}
 
 test('22 every page: arrival from the nav by Enter puts the ring on the h1 below the top bar', async ({ page, wallet }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
