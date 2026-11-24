@@ -20,6 +20,7 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
 import { showWalletMinimum } from './support/walletMinimum.ts';
 import { showWalletTypeahead } from './support/walletTypeahead.ts';
+import { showKeptActivity } from './support/activityKept.ts';
 
 const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -228,7 +229,10 @@ test('19 activity: after Remove record by Enter the ring is on the next row', as
   await expect(page.locator('ul.activity > li')).toHaveCount(2); await expect(page.locator('ul.activity > li').first()).toBeFocused(); await shoot(page, 19, 'activity', 'remove-next-row');
 });
 
-test('20 activity: a row checked by hand and now completed stays in the pending filter', async () => { test.fixme(true, 'needs a row the fake chain reports as included; add the seed to the activity filter fixture'); });
+test('20 activity: a row checked by hand and now completed stays in the pending filter', async ({ page, wallet, chain }) => {
+  await showKeptActivity(page, wallet, chain);
+  await shoot(page, 20, 'activity', 'completed-kept-in-pending');
+});
 for (const scenario of KEYBOARD_TRANSACTIONS) {
   test(`21 ${scenario.kind}: ring on the tracker heading after Confirm by Enter`, async ({ page, wallet, node }) => {
     await open(page, scenario.route, scenario.pageTitle);
