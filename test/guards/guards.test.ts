@@ -317,6 +317,29 @@ describe('dashes', () => {
   });
 });
 
+// Internal agent and model names, built from pieces so this file holds none (the guard scans it too).
+const AGENT_NAMES = [`Fa${'ble'}`, `Op${'us'}`, `Son${'net'}`, `Hai${'ku'}`, `Cla${'ude'}`];
+describe('internal-names', () => {
+  test('FAILS on an internal agent or model name in any tracked file, any case, naming file and line', () => {
+    const files: Record<string, string> = { 'README.md': 'fine\n' };
+    AGENT_NAMES.forEach((n, i) => { files[`src/n${i}.ts`] = `// ok\n// needs ${i % 2 ? n.toLowerCase() : n} sign-off.\n`; });
+    const r = run('internal-names', tree(files));
+    expect(r.code, r.out).toBe(1);
+    AGENT_NAMES.forEach((_n, i) => expect(r.out).toContain(`FAIL internal-names: src/n${i}.ts:2:`));
+    expect(r.out).not.toContain('README.md');
+  });
+  test('ordinary words that merely contain a name do not fail; node_modules and the lockfile are skipped; the real tree is clean', () => {
+    const r = run('internal-names', tree({
+      'src/a.ts': 'const claudette = 1; const opuses = 2; const sonnets = 3; const unfabled = 4;\n',
+      'package-lock.json': `{"name":"${AGENT_NAMES[4]}"}\n`,
+      'node_modules/x/y.js': `// ${AGENT_NAMES[0]}\n`,
+    }));
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   internal-names/);
+    expect(run('internal-names').code).toBe(0);
+  });
+});
+
 describe('core-purity', () => {
   test('FAILS on a package import, an import leaving core, and a browser global', () => {
     const r = run('core-purity', tree({

@@ -153,7 +153,7 @@ describe('Swap screen', () => {
       h.onSentBlock?.(10);
       h.onTxHash?.(TX_HASH);
       h.emit({ type: 'pool', status: 'Ready' });
-      h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [ev('assetConversion', 'SwapExecuted', ['w', 't', c(100n * P), c(17_100_390n), [['Native', 1], [{ WithId: '777001' }, 2]]])] });
+      h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [ev('assetConversion', 'SwapExecuted', [{ toU8a: () => new Uint8Array(32).fill(7) }, { toU8a: () => new Uint8Array(32).fill(7) }, c(100n * P), c(17_100_390n), [['Native', 1], [{ WithId: '777001' }, 2]]])] });
       h.emit({ type: 'inBlock', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } });
     });
     expect(screen.getByText(COPY['tx.confirmed'])).toBeTruthy();

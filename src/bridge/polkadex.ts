@@ -3,6 +3,7 @@ import type { AssetKey } from '../config/networks.ts';
 import type { SendHandlers } from '../chain/swapSession.ts';
 import type { SubmitHandle } from '../chain/submit.ts';
 import { submit } from '../chain/submit.ts';
+import { metadataHashOf, wantsMetadataHash } from '../chain/metadataHash.ts';
 import { apiBlockSource, verifyByHash } from '../chain/verifyTx.ts';
 import { swapResult } from '../core/swap/review.ts';
 import { outcomeFromEvents, readSwapExecuted, type EventRecordLike } from '../chain/events.ts';
@@ -36,13 +37,13 @@ export interface BridgeChain {
   route(asset: AssetKey): Promise<Route>;
   describe(plan: MovePlan): string;
   fee(plan: MovePlan, sender: string): Promise<bigint>;
-  send(plan: MovePlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
+  send(plan: MovePlan, reviewed: string, account: { address: string; signer: unknown; source?: string }, handlers: SendHandlers): SubmitHandle;
   head(): Promise<number>;
   /** `withSwap`: also read the sell batch's SwapExecuted and TokenSent amounts. */
   source(hash: string, firstBlock: number, expectedCall: string, sender: string, withSwap?: boolean): Promise<SourceResult>;
   describeSell?(plan: SellPlan): string;
   sellFee?(plan: SellPlan, sender: string): Promise<bigint>;
-  sendSell?(plan: SellPlan, reviewed: string, account: { address: string; signer: unknown }, handlers: SendHandlers): SubmitHandle;
+  sendSell?(plan: SellPlan, reviewed: string, account: { address: string; signer: unknown; source?: string }, handlers: SendHandlers): SubmitHandle;
   /**
    * Audit UI-2: true when a block of the sending window, up to the best head,
    * holds this reference with the expected signed call and signer. Another
@@ -94,9 +95,10 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
     return client.api();
   };
   const sellTx = (a: any, p: SellPlan): any => { const move = checked(p.move); return a.tx.utility.batchAll([buildSwapTx(a, p.swap), a.tx.hyperFungibleToken.send(move)]); };
-  const submitReviewed = (a: any, tx: any, reviewed: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle => {
+  const submitReviewed = (a: any, tx: any, reviewed: string, account: { address: string; signer: unknown; source?: string }, h: SendHandlers): SubmitHandle => {
     if (String(tx.method.toHex()) !== reviewed) throw new Error('move.changed');
-    return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+    const mode1 = wantsMetadataHash(net.features.metadataHashWallets, account) ? { metadataHash: () => metadataHashOf(a) } : {};
+    return submit(tx, account, a.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks, ...mode1 }, h.emit, {
       ...(h.beforeWallet ? { beforeWallet: h.beforeWallet } : {}),
       ...(h.onWalletRequest ? { onWalletRequest: h.onWalletRequest } : {}),
       currentHead: async () => Number((await a.rpc.chain.getHeader()).number.toString()),

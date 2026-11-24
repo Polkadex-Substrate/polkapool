@@ -12,7 +12,7 @@ import { buildReview, confirmAllowed, impactLevelOf, swapResult } from '../../sr
 import { txLine, txSucceeded } from '../../src/core/swap/txView.ts';
 import { bpsToPercentText, effectiveProtection, parseProtectionPercent } from '../../src/core/swap/protectionInput.ts';
 import { planFeePayer } from '../../src/core/fees/feeAssetPlanner.ts';
-import { decodeAnySs58, encodeSs58, sameAccount } from '../../src/core/encoding/ss58.ts';
+import { decodeAnySs58, encodeSs58, publicKeyOf, sameAccount } from '../../src/core/encoding/ss58.ts';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { DEFAULT_LIMITS } from '../../src/config/limits.ts';
 
@@ -297,6 +297,11 @@ describe('SS58 under any prefix (UX rule 7.6: compare keys, never printed text)'
     expect(sameAccount(at88, other, hash)).toBe(false);
     expect(sameAccount(at88, 'nonsense', hash)).toBe(false);
     expect(sameAccount('', at88, hash)).toBe(false);
+  });
+  test('public key of an address (S8-2 signer match): 32 bytes at any prefix; empty, so matching nothing, when it does not decode', () => {
+    expect(publicKeyOf(at88, hash)).toEqual(publicKeyOf(at42, hash));
+    expect(publicKeyOf(at88, hash).length).toBe(32);
+    expect(publicKeyOf('nonsense', hash)).toEqual(new Uint8Array(0));
   });
   test('a byte above 127 is not a valid prefix byte', () => {
     expect(decodeAnySs58('5' + 'z'.repeat(47), hash).ok).toBe(false);

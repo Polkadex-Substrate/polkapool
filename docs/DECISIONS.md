@@ -2923,3 +2923,74 @@ the same date. Each entry says what differs, why, and what follows from it.
     pre-flight and failed on chain after the fee was paid, and the message offered
     2,227.222222222221 PDEX where 2,226.222222222222 is the most. The tUSDT side is unchanged: its
     minimum is 1 base unit.
+
+257. **The swap result is matched on the signer, the pair and the exact side (S8-2).**
+    Decision: readSwapExecuted with a wanted swap takes only a SwapExecuted whose `who` and
+    `send_to` are the signer's 32-byte key (Polkapool always sends to the signer), whose path
+    starts and ends with the plan's pair, and whose exact side (amount_in for exact-in,
+    amount_out for exact-out) equals the plan's amount. When more than one event still matches,
+    their order decides: a fee paid in an asset swaps asset to PDEX before the call and swaps a
+    refund PDEX to asset after it, so a plan selling for PDEX takes the last match and a plan
+    selling PDEX the first; a tie for any other pair is unreadable. The live path and the by-hash
+    check use the signer of the record; the Activity check decodes the record's account and asks
+    for no result (outcome only, no amounts saved) when the key, the pair, the exact amount or
+    the USDT asset is unknown. An account that does not decode matches nothing. This extends 230.
+
+    Why: roadmap S8-2 and the Sprint 5 review (info on MON-17). The fee swap of an older
+    pallet-asset-conversion-tx-payment is by and to the signer on the same pair, so a fee swap
+    whose amount equals the plan's exact amount would have been shown as the result. Runtime 394
+    (polkadot-sdk stable2512) reports its fee and refund swaps as SwapCreditExecuted, which has
+    no account and is never read here; the order rule covers a runtime that reports them as
+    SwapExecuted. `feeInUsdt` stays off; no screen changes.
+
+258. **CheckMetadataHash mode 1 for a named wallet only, with the hash from @polkadot-api/merkleize-metadata (S9-2).**
+    Needs a review before enabling: the dependency and the signing change are both money
+    path. No wallet is on the list until that review is done and the chain team confirms the
+    runtime is built with the metadata-hash feature (a test pins both lists empty).
+    Decision: `features.metadataHashWallets` (extension keys, empty on every network) names the
+    wallets that sign only with mode 1. For such an account `swapSession.send` and the bridge's
+    send and sell batch pass `submit()` a `metadataHash` source; `submit()` awaits it before
+    anything else, and on any failure emits `sign.MetadataHash` (spent nothing, the
+    unknown-extension copy) with the wallet never asked. Otherwise the signAndSend options are
+    exactly the mode 0 options (tested with toEqual). `chain/metadataHash.ts` computes the
+    RFC-0078 hash from `api.runtimeMetadata` as the node served it, v15 or later only (RFC-0078
+    hashes the v15 type order, which differs from v14's: v14 is refused, never converted); token
+    decimals and symbol from the node's chain properties (refused when absent); spec name, spec
+    version and the address format are passed so the library refuses a mismatch with the
+    metadata. One hash per loaded metadata object; failures are not cached.
+    Library: @polkadot-api/merkleize-metadata 1.3.2, exact pin, MIT (its five dependencies are
+    MIT and pinned exactly by it: substrate-bindings 0.21.2, metadata-builders 0.15.2, utils
+    0.4.0, @noble/hashes 2.4.0, @scure/base 2.4.0; scale-ts 1.6.1 was already in the tree).
+    Maintained by the polkadot-api team. Loaded only by dynamic import inside `metadataHashOf`,
+    so it is a separate chunk outside the first load (swap-first-load and bundle-budget pass).
+    Validation: the spec 393 hash 0x4d22d65c...6969704 was computed outside the repository by
+    the Rust reference implementation (the `merkleized-metadata` crate through its WASM wrapper
+    merkleized-metadata@0.1.0) from the fixture's v15 metadata; the app gives the same from v15
+    and from the v16 it loads, and the e2e fake node, holding that reference hash as the
+    runtime's own, accepts the app's mode 1 swap, pool add, bridge send and sell batch and
+    refuses a wrong hash or a runtime without one (BadProof).
+    Why: roadmap S9-2; Nova over WalletConnect reportedly signs only with mode 1. Own code was
+    rejected: RFC-0078 (type transformation, enum splitting, leaf order, BLAKE3 tree) is easy to
+    get subtly wrong, and a wrong hash fails only on the live node; the library is the one other
+    wallets use, and it agrees with the Rust reference here. Not done: no spec 394 vector,
+    because the 394 fixture has only the v14 metadata; fetch 394's v15 or v16 metadata (or read
+    the hash the runtime was built with) and add it before any wallet goes on the list.
+259. **Two copies of @noble/hashes in the lockfile are expected: 1.8.0 (the direct pin) and 2.4.0 (one subtree).**
+    `npm ls @noble/hashes` shows 1.8.0 for the direct dependency (package.json) and for everything
+    under @polkadot/util-crypto 14.0.3 (@noble/curves 1.9.7, @scure/sr25519 0.2.0) and
+    @polkadot/api 17.0.2 (through @polkadot-api/substrate-bindings 0.6.0), all deduped to the one
+    copy. The only package that resolves 2.4.0 is @polkadot-api/substrate-bindings 0.21.2, which
+    @polkadot-api/merkleize-metadata 1.3.2 (decision 258) pins itself; it is loaded only by the
+    dynamic import in `metadataHashOf`, so 2.4.0 reaches the separate metadata-hash chunk and
+    nothing in the first load. Both copies are intended; the lockfile audit should not be read as
+    a missed dedupe.
+    Why the direct pin stays at 1.8.0: it is the version the signing and address code and the
+    polkadot-js packages already resolve to, and a bump to 2.x would change the hash primitives
+    under account and signature handling for no feature we use; a 2.x API change inside the
+    metadata-hash subtree is contained by its own pin and by the Rust reference vector in 258.
+    Do not force a single copy with an override: it would run merkleize-metadata on a major
+    version its authors did not test, and a wrong hash fails only on the live node.
+    Revisit when @polkadot/util-crypto or @noble/curves move to @noble/hashes 2.x (then move the
+    direct pin with them and expect one copy), when merkleize-metadata moves to 1.x or is
+    dropped, and at every dependency bump: re-run `npm ls @noble/hashes` and update this entry
+    if the set of packages or versions changes.

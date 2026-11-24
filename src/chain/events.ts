@@ -92,16 +92,58 @@ export interface SwapExecuted {
   pathLast: KindJson | null;
 }
 
-/** The plan's exact side: amount_in for exact-in, amount_out for exact-out (audit MON-17). */
-export interface SwapWant { kind: 'exactIn' | 'exactOut'; amount: bigint }
+/**
+ * What identifies the user's own swap among the extrinsic's events (audit
+ * MON-17, roadmap S8-2): the plan's exact side (amount_in for exact-in,
+ * amount_out for exact-out), the signer's 32-byte public key (Polkapool sends
+ * to the signer, so it must be both `who` and `send_to`), and the plan's pair.
+ */
+export interface SwapWant { kind: 'exactIn' | 'exactOut'; amount: bigint; account: Uint8Array; path: readonly [KindJson, KindJson] }
+
+/** An AccountId32 codec (or raw bytes) as its 32 bytes; null when unreadable (never a false match). */
+function accountBytes(x: any): Uint8Array | null {
+  try {
+    const b: unknown = x instanceof Uint8Array ? x : x.toU8a();
+    return b instanceof Uint8Array && b.length === 32 ? b : null;
+  } catch {
+    return null;
+  }
+}
+
+const isAccount = (x: unknown, key: Uint8Array): boolean => {
+  const b = accountBytes(x);
+  return b !== null && key.length === 32 && b.every((v, i) => v === key[i]);
+};
+
+const sameKindJson = (a: KindJson | null, b: KindJson): boolean =>
+  a !== null && (a === 'Native' || b === 'Native' ? a === b : BigInt(a.WithId) === BigInt(b.WithId));
+
+function pathEnds(path: unknown): { first: KindJson | null; last: KindJson | null } {
+  try {
+    const items: any[] = path ? Array.from(path as Iterable<any>) : [];
+    if (items.length >= 2) return { first: assetKindOf(items[0]?.[0]), last: assetKindOf(items[items.length - 1]?.[0]) };
+  } catch { /* unreadable path: the result says so instead of guessing */ }
+  return { first: null, last: null };
+}
 
 /**
  * Exact result amounts from assetConversion.SwapExecuted (FR-S6), never the estimate.
- * With `want`, the event whose exact side equals the plan's amount: a fee paid in
- * an asset is swapped first and emits its own SwapExecuted among the same
- * extrinsic's events (audit MON-17). Without it, the first event.
+ *
+ * Without `want` (the sell batch, which holds one swap), the first event.
+ *
+ * With `want`, only an event by and to the signer, for the plan's pair, whose
+ * exact side equals the plan's amount. A fee paid in an asset can add swaps
+ * of the same shape to the extrinsic (audit MON-17): a fee swap (asset to
+ * PDEX) before the call and a refund swap (PDEX to asset) after it, both by
+ * and to the signer. Runtime 394 reports those as SwapCreditExecuted, which
+ * is never read here; for a runtime that reports them as SwapExecuted, a tie
+ * is placed by that order: a plan selling for PDEX takes the last match (its
+ * rival can only be the earlier fee swap), a plan selling PDEX the first (its
+ * rival can only be the later refund). A tie for any other pair is
+ * unreadable.
  */
 export function readSwapExecuted(events: readonly EventRecordLike[], want?: SwapWant): SwapExecuted | null {
+  const found: SwapExecuted[] = [];
   for (const rec of events) {
     if (rec.event.section !== 'assetConversion' || rec.event.method !== 'SwapExecuted') continue;
     // SwapExecuted { who, send_to, amount_in, amount_out, path: Vec<(AssetKind, Balance)> }
@@ -109,19 +151,17 @@ export function readSwapExecuted(events: readonly EventRecordLike[], want?: Swap
     const amountIn = d[2];
     const amountOut = d[3];
     if (!amountIn || !amountOut) { if (want) continue; return null; }
-    if (want && BigInt((want.kind === 'exactIn' ? amountIn : amountOut).toString()) !== want.amount) continue;
-    let pathFirst: KindJson | null = null;
-    let pathLast: KindJson | null = null;
-    try {
-      const path = d[4];
-      const items: any[] = path ? Array.from(path as Iterable<any>) : [];
-      if (items.length >= 2) {
-        pathFirst = assetKindOf(items[0]?.[0]);
-        pathLast = assetKindOf(items[items.length - 1]?.[0]);
-      }
-    } catch { /* unreadable path: the result says so instead of guessing */ }
-    return { amountIn: BigInt(amountIn.toString()), amountOut: BigInt(amountOut.toString()), pathFirst, pathLast };
+    const ends = pathEnds(d[4]);
+    const e: SwapExecuted = { amountIn: BigInt(amountIn.toString()), amountOut: BigInt(amountOut.toString()), pathFirst: ends.first, pathLast: ends.last };
+    if (!want) return e;
+    if ((want.kind === 'exactIn' ? e.amountIn : e.amountOut) !== want.amount) continue;
+    if (!isAccount(d[0], want.account) || !isAccount(d[1], want.account)) continue;
+    if (!sameKindJson(e.pathFirst, want.path[0]) || !sameKindJson(e.pathLast, want.path[1])) continue;
+    found.push(e);
   }
+  if (found.length <= 1) return found[0] ?? null;
+  if (want!.path[1] === 'Native') return found[found.length - 1]!;
+  if (want!.path[0] === 'Native') return found[0]!;
   return null;
 }
 

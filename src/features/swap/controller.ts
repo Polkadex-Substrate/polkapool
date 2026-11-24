@@ -15,7 +15,7 @@ import { must, mustAmount } from '../../core/errors/invariant.ts';
 import type { PolkadexNetworkConfig } from '../../config/networks.ts';
 import { parseAmount, type ParseResult } from '../../core/amounts/parse.ts';
 import { toDecimalString } from '../../core/amounts/format.ts';
-import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
+import { checkSs58, publicKeyOf, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import type { AssetKindJson } from '../../core/encoding/assetKind.ts';
 import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type TxState } from '../../core/lifecycle/txMachine.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
@@ -122,7 +122,13 @@ export interface SwapSnapshot {
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
 /** The plan's exact side, to find its own SwapExecuted among the extrinsic's events (audit MON-17). */
-const wantOf = (p: SwapPlan): SwapWant => (p.kind === 'exactIn' ? { kind: 'exactIn', amount: p.amountIn } : { kind: 'exactOut', amount: p.amountOut });
+/**
+ * The user's own SwapExecuted (audit MON-17, roadmap S8-2): by and to the
+ * signer, for the plan's pair, with the plan's exact amount. A signer that
+ * does not decode gives an empty key, which matches no event.
+ */
+const wantOf = (p: SwapPlan, signer: string, hash: Blake2b512): SwapWant =>
+  ({ kind: p.kind, amount: p.kind === 'exactIn' ? p.amountIn : p.amountOut, account: publicKeyOf(signer, hash), path: p.path });
 
 export function decimalsOf(net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): number {
   return a === 'PDEX' ? net.assets.PDEX.decimals : (net.assets.USDT?.decimals ?? 0);
@@ -633,7 +639,7 @@ export class SwapController {
           ? { ...t, record: { ...t.record, supportCode: supportCodeOf(hash, id), legs: [{ ...t.record.legs[0], txHash: hash }] } }
           : t),
         onIncluded: (info) => update((t) => {
-          const exec = readSwapExecuted(info.events, wantOf(t.plan));
+          const exec = readSwapExecuted(info.events, wantOf(t.plan, t.record.account, this.d.hash));
           const result = swapResult({ requested: { from: t.plan.path[0], to: t.plan.path[1] }, executed: exec });
           const fee = readFeePaid(info.events);
           const amounts2 = { ...t.record.amounts };
@@ -675,7 +681,7 @@ export class SwapController {
     if (!t0 || !leg?.txHash || leg.sentBlock === undefined || this.verifying === id) return;
     this.verifying = id;
     this.settleHead = this.seenHead;
-    const v = await this.d.session.verify(leg.txHash, leg.sentBlock, wantOf(t0.plan)).catch(() => null);
+    const v = await this.d.session.verify(leg.txHash, leg.sentBlock, wantOf(t0.plan, t0.record.account, this.d.hash)).catch(() => null);
     this.verifying = null;
     // Not found in an open window, or found with events that still say nothing: it
     // stays "checking"; settleOnHead checks again a few blocks later (audit MON-7).

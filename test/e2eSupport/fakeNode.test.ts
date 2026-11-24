@@ -180,6 +180,10 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     expect(r.events.map((e) => (e.type === 'pool' ? `pool:${e.status}` : e.type))).toEqual(['openWallet', 'pool:Ready', 'inBlock', 'finalized']);
     expect(r.events[2]).toMatchObject({ type: 'inBlock', outcome: { ok: true } });
     expect(readSwapExecuted(r.included[0]!.events)).toEqual({ amountIn, amountOut: out.v, pathFirst: 'Native', pathLast: { WithId: '777001' } });
+    // S8-2: the decoded AccountId32 of `who` and `send_to` match the signer's key; another key matches nothing.
+    const path = ['Native', { WithId: '777001' }] as const;
+    expect(readSwapExecuted(r.included[0]!.events, { kind: 'exactIn', amount: amountIn, account: decodeAddress(wallet.address), path })).toEqual({ amountIn, amountOut: out.v, pathFirst: 'Native', pathLast: { WithId: '777001' } });
+    expect(readSwapExecuted(r.included[0]!.events, { kind: 'exactIn', amount: amountIn, account: new Uint8Array(32).fill(1), path })).toBeNull();
     expect(readFeePaid(r.included[0]!.events)).toEqual({ fee: FEE, inAsset: false });
     const after = node.account(wallet.publicKey);
     expect(after.free).toBe(before.free - amountIn - FEE);

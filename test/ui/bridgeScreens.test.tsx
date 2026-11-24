@@ -273,7 +273,8 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await act(async () => {
     h.onSentBlock?.(10); h.onTxHash?.(TX_HASH);
     h.emit({ type: 'pool', status: 'Ready' });
-    h.onIncluded?.({ blockHash, finalized: false, events: [{ event: { section: 'assetConversion', method: 'SwapExecuted', data: [ALICE, ALICE, 10n * P, 1700000n, [['Native', 1], [{ WithId: '777001' }, 2]]] } }] });
+    const aliceId = { toU8a: () => new Uint8Array(32).fill(7) }; // ALICE's AccountId32, as the api gives it
+    h.onIncluded?.({ blockHash, finalized: false, events: [{ event: { section: 'assetConversion', method: 'SwapExecuted', data: [aliceId, aliceId, 10n * P, 1700000n, [['Native', 1], [{ WithId: '777001' }, 2]]] } }] });
     h.emit({ type: 'inBlock', blockHash, outcome: { ok: true } });
   });
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(true);

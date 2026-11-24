@@ -10,6 +10,13 @@ export interface FeatureFlags {
   routeSell: boolean;
   sellAsOneApproval: boolean;
   feeInUsdt: { enabled: boolean; walletAllowlist: readonly string[] };
+  /**
+   * Wallets (extension keys, PolkadexAccount.source) that sign only with
+   * CheckMetadataHash mode 1 (RFC-0078 metadata hash, roadmap S9-2). Every
+   * other wallet signs mode 0. Empty means mode 1 is never used. DECISIONS 258:
+   * needs a review before any wallet is added.
+   */
+  metadataHashWallets: readonly string[];
   walletConnect: boolean;
   selfDeliver: boolean;
   historyIndexer: boolean;
@@ -28,6 +35,7 @@ const BASE: FeatureFlags = {
   // Off everywhere until a network's release 394 run confirms where BridgeFees is taken from (DECISIONS 104).
   sellAsOneApproval: false,
   feeInUsdt: { enabled: false, walletAllowlist: [] },
+  metadataHashWallets: [],
   walletConnect: false,
   selfDeliver: false,
   historyIndexer: false,

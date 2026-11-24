@@ -16,6 +16,7 @@ import { readAssetBalance, readAssetInfo, readBlockTimeMs, readConsumerLimit, re
 import { fetchQuote, type QuoteOutcome, type QuoteRequest } from './quotes.ts';
 import { rawRpc, type RawRpc, type SocketFactory } from './rawRpc.ts';
 import { submit, type IncludedInfo, type SubmitHandle } from './submit.ts';
+import { metadataHashOf, wantsMetadataHash } from './metadataHash.ts';
 import { buildPlanTx, type AnyPlan } from './liquidityTx.ts';
 import { apiBlockSource, verifyByHash, type VerifyResult } from './verifyTx.ts';
 import type { SwapWant } from './events.ts';
@@ -80,7 +81,7 @@ export interface ChainSession {
   estimateFee(plan: AnyPlan, address: string): Promise<bigint>;
   describe(plan: AnyPlan): CallDescription;
   /** Sends the plan; refuses if its call data differs from what the review showed. */
-  send(plan: AnyPlan, reviewedCallHex: string, account: { address: string; signer: unknown }, h: SendHandlers): SubmitHandle;
+  send(plan: AnyPlan, reviewedCallHex: string, account: { address: string; signer: unknown; source?: string }, h: SendHandlers): SubmitHandle;
   /** With `want` (a swap), the swap result is the event with the plan's amount on its exact side (audit MON-17). */
   verify(txHash: string, sentBlock: number, want?: SwapWant): Promise<VerifyResult>;
   close(): Promise<void>;
@@ -242,7 +243,8 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
       const api: any = client.api();
       const tx = buildPlanTx(api, plan);
       if (String(tx.method.toHex()) !== reviewedCallHex) throw new CallChangedError();
-      return submit(tx, account, api.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks }, h.emit, {
+      const mode1 = wantsMetadataHash(net.features.metadataHashWallets, account) ? { metadataHash: () => metadataHashOf(api) } : {};
+      return submit(tx, account, api.registry, { feeAsset: null, mortalityBlocks: net.limits.mortalityBlocks, ...mode1 }, h.emit, {
         ...(h.beforeWallet ? { beforeWallet: h.beforeWallet } : {}),
         ...(h.onWalletRequest ? { onWalletRequest: h.onWalletRequest } : {}),
         currentHead: async () => Number((await api.rpc.chain.getHeader()).number.toString()),

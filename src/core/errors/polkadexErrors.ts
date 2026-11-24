@@ -214,6 +214,8 @@ export const REMOVED: UserError = Object.freeze({ main: 'err.removed.main', seco
 export const REPLACED: UserError = Object.freeze({ main: 'err.replaced.main', spent: 'nothing', code: 'pool.Usurped' });
 
 export const UNKNOWN_EXTENSION: UserError = Object.freeze({ main: 'err.unknownExtension.main', spent: 'nothing', code: 'sign.UnknownExtension' });
+/** A mode 1 wallet's metadata hash could not be computed (S9-2): refused before the wallet, same advice as an unknown extension. */
+export const METADATA_HASH: UserError = Object.freeze({ main: 'err.unknownExtension.main', spent: 'nothing', code: 'sign.MetadataHash' });
 
 const CANCEL_RX = /cancell?ed|reject|denied|declined/i;
 
@@ -235,6 +237,7 @@ export function mapFailureCode(code: string): UserError {
   if (code === REMOVED.code) return REMOVED;
   if (code === 'pool.Usurped') return REPLACED;
   if (code === UNKNOWN_EXTENSION.code) return UNKNOWN_EXTENSION;
+  if (code === METADATA_HASH.code) return METADATA_HASH;
   if (code === 'pool.Invalid') return mapPoolRejection('Other');
   const dot = code.indexOf('.');
   const section = dot > 0 ? code.slice(0, dot) : '';

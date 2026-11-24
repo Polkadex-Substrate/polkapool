@@ -21,6 +21,9 @@ const ALICE = encodeSs58(Uint8Array.from({ length: 32 }, () => 7), hash);
 const BOB = encodeSs58(Uint8Array.from({ length: 32 }, () => 8), hash);
 const ev = (section: string, method: string, data: unknown[] = []) => ({ event: { section, method, data } });
 const c = (v: unknown) => ({ toString: () => String(v) });
+// Event accounts as the api gives them (AccountId32 codecs): the signer (ALICE) and another account.
+const me = { toU8a: () => new Uint8Array(32).fill(7) };
+const someoneElse = { toU8a: () => new Uint8Array(32).fill(9) };
 
 function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storage?: ReturnType<typeof memoryStorage> | null; approvals?: boolean; refreshStatus?: () => Promise<boolean>; mono?: () => number } = {}) {
   const f = fakeSession(o);
@@ -376,7 +379,7 @@ describe('review, approval and the result', () => {
     h.onTxHash?.(TX_HASH);
     h.emit({ type: 'pool', status: 'Ready' });
     const events = [
-      ev('assetConversion', 'SwapExecuted', ['w', 't', c(100n * P), c(17_100_390n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+      ev('assetConversion', 'SwapExecuted', [me, me, c(100n * P), c(17_100_390n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
       ev('transactionPayment', 'TransactionFeePaid', ['w', c(19_000_000_000n), c(0)]),
     ];
     h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events });
@@ -402,8 +405,21 @@ describe('review, approval and the result', () => {
     const h = s.f.sent[0]!.h;
     h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' });
     h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [
-      ev('assetConversion', 'SwapExecuted', ['w', 'w', c(4n), c(17_100_390n), [['Native', 4], [{ WithId: '777001' }, 2]]]),
-      ev('assetConversion', 'SwapExecuted', ['w', 't', c(100n * P), c(17_100_388n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+      ev('assetConversion', 'SwapExecuted', [me, me, c(4n), c(17_100_390n), [['Native', 4], [{ WithId: '777001' }, 2]]]),
+      ev('assetConversion', 'SwapExecuted', [me, me, c(100n * P), c(17_100_388n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+    ] });
+    expect(s.ctl.getSnapshot().tx!.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_388n });
+  });
+  test('S8-2: a swap with the plan amount by another account, or for the other direction, is not the result; the signer\'s swap is', async () => {
+    s = await ready();
+    s.ctl.openReview();
+    await s.ctl.confirm();
+    const h = s.f.sent[0]!.h;
+    h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); h.emit({ type: 'pool', status: 'Ready' });
+    h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [
+      ev('assetConversion', 'SwapExecuted', [someoneElse, me, c(100n * P), c(1n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
+      ev('assetConversion', 'SwapExecuted', [me, me, c(100n * P), c(2n), [[{ WithId: '777001' }, 1], ['Native', 2]]]),
+      ev('assetConversion', 'SwapExecuted', [me, me, c(100n * P), c(17_100_388n), [['Native', 1], [{ WithId: '777001' }, 2]]]),
     ] });
     expect(s.ctl.getSnapshot().tx!.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_388n });
   });

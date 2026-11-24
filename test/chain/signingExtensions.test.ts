@@ -22,7 +22,12 @@ import { t, type CopyKey } from '../../src/copy/en.ts';
 import { enableExtension, type PolkadexAccount } from '../../src/wallets/injected.ts';
 import { installPolkadotFixes, unsignableExtensions } from '../../src/chain/txExtensions.ts';
 import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
-import { LIBRARY_EXTENSIONS, submit, UNKNOWN_EXTENSION_CODE } from '../../src/chain/submit.ts';
+import { LIBRARY_EXTENSIONS, signAndSendOptions, submit, UNKNOWN_EXTENSION_CODE } from '../../src/chain/submit.ts';
+import { METADATA_HASH_CODE, metadataHashOf } from '../../src/chain/metadataHash.ts';
+import { RUNTIME_393_HASH } from '../helpers/metadataHashVector.ts';
+import { Keyring } from '@polkadot/keyring';
+import { bnToU8a, hexToU8a } from '@polkadot/util';
+import { cryptoWaitReady, signatureVerify } from '@polkadot/util-crypto';
 import type { SwapPlan } from '../../src/chain/swapTx.ts';
 import type { AnyPlan } from '../../src/chain/liquidityTx.ts';
 import type { ChainSession } from '../../src/chain/swapSession.ts';
@@ -107,11 +112,16 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
   let bridge: BridgeChain;
   let api: any;
   let closeClient: () => Promise<void>;
+  /** S9-2: a session and bridge on a network whose mode 1 list holds MODE1 (no shipped config does). */
+  const MODE1 = 'e2e-mode1';
+  let session1: ChainSession;
+  let bridge1: BridgeChain;
+  let closeClient1: () => Promise<void>;
 
   beforeAll(async () => {
     vi.stubGlobal('WebSocket', NodeSocket);
     wallet = await e2eWallet(FIX);
-    node = new FakeNode(FIX, { seed: defaultSeed(wallet.publicKey), blockTimeMs: 0, inclusionDelayMs: 5, finalityDelayMs: 5 });
+    node = new FakeNode(FIX, { seed: defaultSeed(wallet.publicKey), blockTimeMs: 0, inclusionDelayMs: 5, finalityDelayMs: 5, metadataHash: RUNTIME_393_HASH });
     const win: Record<string, unknown> = { [SIGN_BRIDGE]: async (p: never) => wallet.signPayload(p) };
     vi.stubGlobal('window', win);
     injectWallet({ address: wallet.address, name: 'E2E', bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
@@ -123,8 +133,13 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
     api = client.api();
     session = createChainSession(client, { socket: () => { throw new Error('no cross-check endpoints on testnet'); }, setTimeout, clearTimeout, now: () => Date.now() });
     bridge = createBridgeChain(client);
+    const net1 = { ...TESTNET, features: { ...TESTNET.features, metadataHashWallets: [MODE1] } };
+    const client1 = await connectPolkadex(net1, browserDeps());
+    closeClient1 = () => client1.close();
+    session1 = createChainSession(client1, { socket: () => { throw new Error('no cross-check endpoints on testnet'); }, setTimeout, clearTimeout, now: () => Date.now() });
+    bridge1 = createBridgeChain(client1);
   }, 60_000);
-  afterAll(async () => { await closeClient?.(); node?.stop(); vi.unstubAllGlobals(); });
+  afterAll(async () => { await closeClient?.(); await closeClient1?.(); node?.stop(); vi.unstubAllGlobals(); });
 
   /** Sends through one of the app's send paths and waits until the transaction is in a block (or refused). */
   async function sent(go: (emit: (e: TxEvent) => void) => void): Promise<{ events: TxEvent[]; hex: string }> {
@@ -216,6 +231,115 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
     const events: TxEvent[] = [];
     await submit(tx, { address: account.address, signer: enabled }, api.registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e)).done;
     expect(events.at(-1)).toMatchObject({ type: 'thrown', failure: { code: 'pool.BadProof' } });
+  });
+
+  // ---- S9-2: CheckMetadataHash mode 1 for a wallet on the list ----------------
+
+  /** The proof for one mode 1 extrinsic: the payload carries mode 1 and the runtime's hash, the wire carries mode 0x01, and the node's check (over Some(hash)) passed. */
+  function expectMetadataHashEnabled(r: { events: TxEvent[]; hex: string }, call: string) {
+    expect(r.events.map((e) => e.type)).toContain('inBlock');
+    const payload = wallet.signed.at(-1)! as unknown as Record<string, unknown>;
+    expect(payload.signedExtensions).toEqual(SPEC_393_EXTENSIONS);
+    expect(Number(payload.mode)).toBe(1);
+    expect(payload.metadataHash).toBe(RUNTIME_393_HASH);
+    const ext: any = node.registry.createType('Extrinsic', r.hex);
+    expect(`${ext.method.section}.${ext.method.method}`).toBe(call);
+    expect(ext.mode.toNumber()).toBe(1);
+    const sig = ext.inner.signature;
+    const full: Uint8Array = sig.toU8a();
+    const extra = full.subarray(sig.signer.toU8a().length + sig.multiSignature.toU8a().length);
+    const expected = u8aConcat(ext.era.toU8a(), compactToU8a(ext.nonce.toBigInt()), compactToU8a(0), Uint8Array.of(0), Uint8Array.of(1));
+    expect(u8aToHex(extra)).toBe(u8aToHex(expected));
+  }
+  const mode1Account = () => ({ ...account, source: MODE1 });
+
+  test('S9-2: the options for mode 0 are unchanged byte for byte; mode 1 adds the mode and the hash only', () => {
+    const signer = { tag: 's' };
+    expect(signAndSendOptions(signer, { feeAsset: null, mortalityBlocks: 64 })).toEqual({ signer, withSignedTransaction: true, allowCallDataAlteration: false, era: 64, tip: 0n });
+    expect(signAndSendOptions(signer, { feeAsset: null, mortalityBlocks: 64 }, RUNTIME_393_HASH)).toEqual({ signer, withSignedTransaction: true, allowCallDataAlteration: false, era: 64, tip: 0n, mode: 1, metadataHash: RUNTIME_393_HASH });
+  });
+
+  test('S9-2: a wallet on the list signs the swap with mode 1 and the hash of the connected runtime; the node accepts it', async () => {
+    const plan = swapPlan({ kind: 'exactIn', amountIn: 2n * PDEX_UNIT, amountOut: 1n, amountOutMin: 1n });
+    expectMetadataHashEnabled(await sent((emit) => { session1.send(plan, session1.describe(plan).callHex, mode1Account(), { emit }); }), 'assetConversion.swapExactTokensForTokens');
+  });
+
+  test('S9-2: the pool add, the bridge send and the sell batch go out with mode 1 for that wallet too', async () => {
+    const [rP, rU] = node.reserves()!;
+    const add = planAdd({ reservePdex: rP, reserveUsdt: rU, lpSupply: node.lpSupply() }, 'PDEX', 5n * PDEX_UNIT, 50, account.address, ['Native', USDT]);
+    if (!add.ok) throw new Error('plan');
+    expectMetadataHashEnabled(await sent((emit) => { session1.send(add.plan, session1.describe(add.plan).callHex, mode1Account(), { emit }); }), 'assetConversion.addLiquidity');
+    expectMetadataHashEnabled(await sent((emit) => { bridge1.send(move, bridge1.describe(move), mode1Account(), { emit }); }), 'hyperFungibleToken.send');
+    const plan: SellPlan = { swap: swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: 1n, amountOutMin: 1n }), move };
+    expectMetadataHashEnabled(await sent((emit) => { bridge1.sendSell!(plan, bridge1.describeSell!(plan), mode1Account(), { emit }); }), 'utility.batchAll');
+  });
+
+  test('S9-2: on the same network a wallet not on the list, or with no source, still signs mode 0 with the same bytes', async () => {
+    const plan = swapPlan({ kind: 'exactIn', amountIn: 2n * PDEX_UNIT, amountOut: 1n, amountOutMin: 1n });
+    expectMetadataHashDisabled(await sent((emit) => { session1.send(plan, session1.describe(plan).callHex, { ...account, source: 'polkadot-js' }, { emit }); }), 'assetConversion.swapExactTokensForTokens');
+    expectMetadataHashDisabled(await sent((emit) => { session1.send(plan, session1.describe(plan).callHex, { address: account.address, signer: account.signer }, { emit }); }), 'assetConversion.swapExactTokensForTokens');
+    expectMetadataHashDisabled(await sent((emit) => { bridge1.send(move, bridge1.describe(move), { ...account, source: 'polkadot-js' }, { emit }); }), 'hyperFungibleToken.send');
+  });
+
+  test('S9-2: a wrong hash, or a runtime built without the hash, is refused by the node check (so the mode 1 tests can fail)', async () => {
+    const send = async (hash: () => Promise<string>) => {
+      const tx = api.tx.assetConversion.swapExactTokensForTokens(['Native', USDT], PDEX_UNIT, 1, account.address, true);
+      const events: TxEvent[] = [];
+      await submit(tx, { address: account.address, signer: account.signer }, api.registry, { feeAsset: null, mortalityBlocks: 64, metadataHash: hash }, (e) => events.push(e)).done;
+      return events;
+    };
+    expect((await send(async () => `0x${'00'.repeat(32)}`)).at(-1)).toMatchObject({ type: 'thrown', failure: { code: 'pool.BadProof' } });
+    node.metadataHash = null;
+    try {
+      expect((await send(() => metadataHashOf(api))).at(-1)).toMatchObject({ type: 'thrown', failure: { code: 'pool.BadProof' } });
+    } finally { node.metadataHash = RUNTIME_393_HASH; }
+  });
+
+  test('S9-2: the hash cannot be computed: refused before the wallet is asked, nothing signed, nothing spent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const hash of [async () => { throw new Error('metadata v14 cannot give the hash'); }, async () => '0x1234', () => Promise.reject('offline')]) {
+        const signAndSend = vi.fn();
+        const wallet = vi.fn();
+        const events: TxEvent[] = [];
+        await submit({ signAndSend }, { address: account.address, signer: { signPayload: wallet } }, api.registry, { feeAsset: null, mortalityBlocks: 64, metadataHash: hash }, (e) => events.push(e), { beforeWallet: wallet, onWalletRequest: wallet }).done;
+        expect(signAndSend).not.toHaveBeenCalled();
+        expect(wallet).not.toHaveBeenCalled();
+        expect(events.at(-1)).toEqual({ type: 'thrown', failure: { code: METADATA_HASH_CODE } });
+        expect(replay(events)).toMatchObject({ name: 'failed', failure: { code: METADATA_HASH_CODE } });
+      }
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('metadata hash'));
+    } finally { error.mockRestore(); }
+    const shown = mapFailureCode(METADATA_HASH_CODE);
+    expect(shown).toMatchObject({ spent: 'nothing', code: METADATA_HASH_CODE });
+    expect(t(shown.main as CopyKey)).toMatch(/nothing was sent/i);
+  });
+});
+
+describe('S9-2: mode 1 encoding with the spec 394 extension list (offline)', () => {
+  // The 394 metadata in the repository is v14 only, so its hash cannot be computed here
+  // (metadataHash.test.ts); this proves where mode 1 and a hash land in 394's layout:
+  // the mode byte after ChargeAssetTxPayment in the explicit part, and Some(hash) as
+  // CheckMetadataHash's additional-signed part, before WeightReclaim (which adds nothing).
+  test('explicit part ends with 0x01; the signed payload ends with 0x01 ++ hash; the signature verifies over those bytes', async () => {
+    await cryptoWaitReady();
+    const RAW394 = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-394.json'), 'utf8')) as { metadata: string; genesisHash: string; specVersion: number; transactionVersion: number };
+    const r = registryOf(RAW394.metadata);
+    expect(r.signedExtensions).toEqual(SPEC_393_EXTENSIONS);
+    const pair = new Keyring({ type: 'sr25519', ss58Format: 88 }).addFromUri('//Mode1');
+    const H = `0x${'ab'.repeat(32)}`;
+    const blockHash = `0x${'44'.repeat(32)}`;
+    const ext: any = r.createType('Extrinsic', r.createType('Call', { callIndex: [0, 0], args: { remark: '0x00' } }));
+    const payload = { blockHash, era: r.createType('ExtrinsicEra', '0x00'), genesisHash: RAW394.genesisHash, nonce: 7, runtimeVersion: { specVersion: RAW394.specVersion, transactionVersion: RAW394.transactionVersion }, tip: 0, mode: 1, metadataHash: H, signedExtensions: r.signedExtensions };
+    const signed = ext.sign(pair, payload);
+    expect(signed.mode.toNumber()).toBe(1);
+    const sig = signed.inner.signature;
+    const full: Uint8Array = sig.toU8a();
+    const extra = full.subarray(sig.signer.toU8a().length + sig.multiSignature.toU8a().length);
+    expect(u8aToHex(extra)).toBe(u8aToHex(u8aConcat(Uint8Array.of(0), compactToU8a(7), compactToU8a(0), Uint8Array.of(0), Uint8Array.of(1))));
+    const additional = u8aConcat(bnToU8a(RAW394.specVersion, { bitLength: 32 }), bnToU8a(RAW394.transactionVersion, { bitLength: 32 }), hexToU8a(RAW394.genesisHash), hexToU8a(blockHash), Uint8Array.of(1), hexToU8a(H));
+    const message = u8aConcat(ext.method.toU8a(), extra, additional);
+    expect(signatureVerify(message.length > 256 ? blake2AsU8a(message) : message, sig.signature.toU8a(), pair.address).isValid).toBe(true);
   });
 });
 
