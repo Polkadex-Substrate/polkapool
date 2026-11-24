@@ -18,6 +18,7 @@ import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
+import { showWalletMinimum } from './support/walletMinimum.ts';
 
 const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -249,8 +250,17 @@ test('22 every page: arrival from the nav by Enter puts the ring on the h1 below
   }
 });
 
-test('23 swap: keep-minimum off with a remainder under the minimum', async () => { test.fixme(true, 'needs a funded account on the fake chain whose balance leaves a remainder under the minimum; capture with the funded fixture'); });
-test('24 swap: keep-minimum off on a wallet that cannot be emptied', async () => { test.fixme(true, 'needs a fake account that holds pool shares (consumers above zero); capture with the funded fixture'); });
+for (const poolShares of [false, true]) {
+  test.describe(poolShares ? 'wallet with pool shares' : 'wallet without pool shares', () => {
+    test.use({ poolShares });
+    test(`${poolShares ? 24 : 23} swap: keep-minimum off`, async ({ page, wallet, node }) => {
+      await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+      await showWalletMinimum(page, poolShares);
+      expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+      await shoot(page, poolShares ? 24 : 23, 'swap', poolShares ? 'cannot-empty' : 'dust-removal');
+    });
+  });
+}
 
 test.describe('across networks', () => {
   test.use({ chainFixture: withMoves });
