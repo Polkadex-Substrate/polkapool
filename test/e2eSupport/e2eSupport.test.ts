@@ -157,7 +157,7 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     const before = verifyStatus(file, params);
     expect(before).toMatchObject({ ok: true, body: { expiresAt: nowS + 60 } });
     if (!before.ok) throw new Error('expected valid fixture');
-    for (const feature of ['swap', 'pool', 'moveIn', 'moveOut'] as const) {
+    for (const feature of ['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell'] as const) {
       expect(mayStart(feature, { kind: 'verified', body: before.body }, nowS + 59)).toBe(true);
       expect(mayStart(feature, { kind: 'verified', body: before.body }, nowS + 60)).toBe(false);
     }
