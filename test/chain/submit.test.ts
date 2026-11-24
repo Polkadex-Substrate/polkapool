@@ -246,3 +246,97 @@ describe('a signed transaction whose submit gets no answer', () => {
     expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'pool.Other' } });
   });
 });
+
+describe('cancellation before a metadata-hash wallet request', () => {
+  const HASH = `0x${'ab'.repeat(32)}`;
+  function deferred<T>() {
+    let resolve!: (value: T) => void, reject!: (reason: Error) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+  }
+  function start(metadataHash: () => Promise<string>, extra = {}) {
+    const events: TxEvent[] = [], signAndSend = vi.fn(async () => () => {});
+    const deps = { currentHead: vi.fn(async () => 100), onSentBlock: vi.fn(), beforeWallet: vi.fn(), onWalletRequest: vi.fn(), ...extra };
+    const h = submit({ signAndSend }, { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64, metadataHash }, (e) => events.push(e), deps);
+    return { h, events, signAndSend, deps };
+  }
+  test.each(['valid', 'invalid', 'rejected'] as const)('cancel during hash computation suppresses late %s completion', async (result) => {
+    const hash = deferred<string>(), error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const p = start(() => hash.promise); p.h.cancelWatch();
+      if (result === 'rejected') hash.reject(new Error('hash unavailable'));
+      else hash.resolve(result === 'valid' ? HASH : 'invalid');
+      await p.h.done;
+      expect(p.events).toEqual([{ type: 'openWallet' }]); expect(error).not.toHaveBeenCalled();
+      expect(p.deps.currentHead).not.toHaveBeenCalled(); expect(p.deps.onSentBlock).not.toHaveBeenCalled();
+      expect(p.deps.beforeWallet).not.toHaveBeenCalled(); expect(p.deps.onWalletRequest).not.toHaveBeenCalled();
+      expect(p.signAndSend).not.toHaveBeenCalled();
+    } finally { error.mockRestore(); }
+  });
+  test.each(['resolved', 'rejected'] as const)('cancel during the head read suppresses late %s completion', async (result) => {
+    const head = deferred<number>(), currentHead = vi.fn(() => head.promise);
+    const p = start(async () => HASH, { currentHead });
+    await Promise.resolve(); expect(currentHead).toHaveBeenCalledOnce(); p.h.cancelWatch();
+    if (result === 'resolved') head.resolve(100); else head.reject(new Error('head unavailable'));
+    await p.h.done;
+    expect(p.events).toEqual([{ type: 'openWallet' }]); expect(p.deps.onSentBlock).not.toHaveBeenCalled();
+    expect(p.deps.beforeWallet).not.toHaveBeenCalled(); expect(p.deps.onWalletRequest).not.toHaveBeenCalled();
+    expect(p.signAndSend).not.toHaveBeenCalled();
+  });
+  test('without cancellation the hash, head and final guard precede the wallet request', async () => {
+    const hash = deferred<string>(), order: string[] = [];
+    const p = start(() => hash.promise, { currentHead: vi.fn(async () => { order.push('head'); return 100; }),
+      beforeWallet: vi.fn(() => { order.push('guard'); }), onWalletRequest: vi.fn(() => { order.push('request'); }) });
+    expect(p.signAndSend).not.toHaveBeenCalled(); hash.resolve(HASH); await p.h.done;
+    expect(order).toEqual(['head', 'guard', 'request']); expect(p.deps.onSentBlock).toHaveBeenCalledExactlyOnceWith(100);
+    expect(p.signAndSend).toHaveBeenCalledExactlyOnceWith('es1', expect.objectContaining({ mode: 1, metadataHash: HASH }), expect.any(Function));
+    p.h.cancelWatch();
+  });
+  test.each(['account changed', 'status halted'] as const)('the final guard can refuse after hashing: %s', async (reason) => {
+    const hash = deferred<string>(); let allowed = true;
+    const p = start(() => hash.promise, { beforeWallet: vi.fn(() => { if (!allowed) throw new Error(reason); }) });
+    allowed = false; hash.resolve(HASH); await p.h.done;
+    expect(p.deps.beforeWallet).toHaveBeenCalledOnce(); expect(p.deps.onWalletRequest).not.toHaveBeenCalled();
+    expect(p.signAndSend).not.toHaveBeenCalled(); expect(p.events.at(-1)).toMatchObject({ type: 'thrown' });
+  });
+  test.each(['invalid', 'rejected'] as const)('without cancellation a %s hash still reports failure', async (result) => {
+    const hash = deferred<string>(), error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const p = start(() => hash.promise);
+      if (result === 'rejected') hash.reject(new Error('hash unavailable')); else hash.resolve('invalid');
+      await p.h.done;
+      expect(p.events).toHaveLength(2); expect(p.events.at(-1)).toMatchObject({ type: 'thrown' });
+      expect(error).toHaveBeenCalledOnce(); expect(p.signAndSend).not.toHaveBeenCalled(); expect(p.deps.currentHead).not.toHaveBeenCalled();
+    } finally { error.mockRestore(); }
+  });
+});
+
+describe('a head subscription that arrives after cancellation', () => {
+  for (const finish of ['cancel', 'finalized'] as const) test.each([false, true])(`late subscription after ${finish} is released once even if cleanup throws: %s`, async (throws) => {
+    const events: TxEvent[] = [], txCleanup = vi.fn();
+    let release!: (cleanup: () => void) => void, reportHead!: (n: number) => void, reportTx!: (r: ResultLike) => void;
+    const headCleanup = vi.fn(() => { if (throws) throw new Error('cleanup failed'); });
+    const subscribeHeads = vi.fn((cb: (n: number) => void) => {
+      reportHead = cb; return new Promise<() => void>((resolve) => { release = resolve; });
+    });
+    const h = submit({ signAndSend: async (_address, _options, cb) => { reportTx = cb; return txCleanup; } }, { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), { currentHead: async () => 100, subscribeHeads });
+    await Promise.resolve(); await Promise.resolve(); expect(subscribeHeads).toHaveBeenCalledOnce();
+    if (finish === 'cancel') h.cancelWatch();
+    else reportTx({ status: status('Finalized'), events: [ev('system', 'ExtrinsicSuccess')] });
+    h.cancelWatch(); expect(txCleanup).toHaveBeenCalledOnce();
+    reportHead(500); release(headCleanup); await h.done;
+    expect(headCleanup).toHaveBeenCalledOnce();
+    reportHead(500); h.cancelWatch(); expect(headCleanup).toHaveBeenCalledOnce();
+    expect(events.map((e) => e.type)).toEqual(finish === 'cancel' ? ['openWallet'] : ['openWallet', 'finalized']);
+  });
+  test('a live head subscription remains active until cancellation', async () => {
+    const cleanup = vi.fn(); let release!: (cleanup: () => void) => void;
+    const h = submit({ signAndSend: async () => () => {} }, { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64 }, () => {}, { currentHead: async () => 100,
+        subscribeHeads: () => new Promise<() => void>((resolve) => { release = resolve; }) });
+    await Promise.resolve(); await Promise.resolve(); release(cleanup); await h.done;
+    expect(cleanup).not.toHaveBeenCalled(); h.cancelWatch(); expect(cleanup).toHaveBeenCalledOnce();
+  });
+});

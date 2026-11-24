@@ -33,6 +33,52 @@ Each sprint is written to be picked up cold. Roles, not names:
 6. Merge with a merge commit (never squash), resolving conflicts locally,
    never with the hosting site's merge buttons.
 
+## Review reconciliation: 2026-11-23
+
+This is a source review against cached `main` at `6cfc3f6`, with the signing
+and tooling integration on top. It is not verification of the deployed site.
+Historical sprint entries below remain historical; confirm current remote
+heads and CI before deciding what is ready to merge. No P0 issue was proved
+by this review. Severity is separate from whether a proposal is approved.
+
+| Severity | Action and current evidence | Sprint and acceptance |
+|---|---|---|
+| P1 | The source-name release guard can print success after a shell parser failure on macOS bash 3.2. Reproduced with planted violations; fixed locally with separate failing-test and implementation commits. | Sprint 6 follow-up, before release: independent red/green reproduction, clean input and scan-failure cases; required toolchain and release checks still gate shipping. |
+| P2, unconfirmed | Check desktop swap-arrow geometry at rest, hover and keyboard focus at widths of at least 700 px. Source layout alone does not prove clipping or overlap. Two characterization cases in `e2e/swapLayoutGeometry.spec.ts` cover 768/1280 px at rest, keyboard focus and settled hover; browser execution is blocked. | Sprint 9, with Sprint 10 launch evidence: browser geometry at normal and enlarged text/zoom, screenshots and design review before any visual change. |
+| P2, unconfirmed | Check all five navigation labels at 320 and 360 px, including enlarged text and keyboard focus. Four characterization cases in `e2e/swapLayoutGeometry.spec.ts` cover default and 125% navigation text; browser execution is blocked. | Sprint 9 and Sprint 10 launch evidence: full label visibility, no horizontal overflow or obscured focus; do not remove existing accessible names. |
+| P2 proposal | Assess bridge form parity and balance-plus-fee-aware Max. Do not assume a displayed balance is fully spendable or that both networks use the same fees. | Sprint 9 design, Sprint 11 unless required for mobile acceptance: written spec first; amount, fee, balance and signing review; failing behavior tests before code. |
+| P3 optional | Percentage buttons, a slider, review grouping, dual-wallet presentation, Activity next-action links, token-chip usability and a gauge need product/design prioritization. | Sprint 11: spec and usability evidence before implementation; do not treat stylistic preferences as confirmed defects. |
+| Decision required | Fiat values and a proposed 20% minimum warning need an agreed price source, units, threshold meaning and user action. | Sprint 10 price-source decision or Sprint 11 enhancement: no invented prices or warning thresholds. |
+
+The six characterization cases are authored, not passing browser evidence.
+They do not cover real browser zoom, intermediate animation geometry, or
+mobile keyboard-focus appearance; these remain in the acceptance work.
+
+Preserve the existing computed labels, withdrawal preview, pulsing loading
+placeholders and explorer links. Do not add testnet USD valuation, guessed
+12-second or 10-to-15-minute arrival promises, claim actions without a supported
+recovery path, or fixed rewards. Any timing estimate must come from verified
+network evidence. These constraints apply to the proposed design work too.
+
+Testnet activation separately requires all three public status keys in a
+reviewed and tested deployed build, followed by a fresh status with two
+signatures and live verification. A partial key set cannot enable swaps.
+
+### Integrated follow-up evidence
+
+The signing cancellation and late-subscription fixes passed independent
+red/green review. The RPC follow-up below also passed independent review
+and was combined locally with a merge commit. The integrated submission,
+RPC, spike and bridge readiness suites pass 73 tests using the available
+Node 26 and Vitest 4.1.12. This is supplementary evidence, not the required
+Node 22 release qualification or live testnet evidence.
+
+Required release validation remains blocked by the broken Node 22 install,
+missing dependencies and dependency-lock mismatches. Browser geometry cases
+remain unexecuted. GitHub DNS/access failures prevent refreshing remote
+heads, pushing and checking CI. These local integrations do not close the
+sprints or authorize release; mode 1 remains disabled.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
@@ -129,6 +175,7 @@ screens stay unproven, and mainnet planning rests on assumptions.
 |---|---|---|
 | S7-1 | **Testnet relaunch**: Cloudflare setup (RELEASE.md 1, 1b), key ceremony (3), first status file and publish (4, 7), deploy of current `main` (5), `verify-live.sh` all OK (6), tag (6a). | `wrangler.jsonc` (KV ids), `src/config/statusKeys.ts` (testnet slots), `scripts/release/allowed-signers` |
 | S7-2 | **Readiness**: `node --experimental-strip-types scripts/spikes/bridge-394-check.mjs` says READY; if the spec moved past 394, `--write` a new fixture and rerun the 394 tests. | `test/fixtures/*` if refreshed |
+| S7-RPC | **Bound readiness RPC startup and shutdown**: locally implemented and independently reviewed. Red `96884e8` failed 10 of 14 new cases; source-only green `536c5da` passes 35 relevant tests. Opening has a deadline, shutdown settles queued and pending reads, and late opens cannot send. | `scripts/spikes/rpc.mjs`, `test/unit/spikeRpc.test.ts`; required Node 22 release checks and live readiness still pending. This does not verify the unavailable separate live-roundtrip script. |
 | S7-3 | **Run sheet both directions** (TESTING-BRIDGE.md "Live testnet run sheet"): 1 tUSDT out, 0.5 tUSDT in; references, balances before and after, times. | none (evidence) |
 | S7-4 | **Fee on top or out of the amount**: record the observed answer as a DECISIONS entry. If out of the amount: red test, then fix `bridgeBudget` and the review lines. | `src/core/bridge/amount.ts`, `src/features/bridge/controller.ts`, `src/copy/en.ts`, tests |
 | S7-5 | **One-approval sell** (`sellAsOneApproval`, FR-R4): only after S7-4, decide whether to turn it on for testnet; if on, a live sell batch run. | `src/config/flags.ts`, DECISIONS |
@@ -212,6 +259,8 @@ settled before mainnet.
 |---|---|---|
 | S9-1 | **Spike S7, Ethereum side (FR-W3)**: with a real project id whose allowlist holds the production domain, check the provider package against the constraints in `src/wallets/walletconnect.ts` (no hosted modal, no third-party scripts or images, the relay as the only new `connect-src` origin), its dependency tree under the pinning policy, and a phone wallet. Decide build or not; record it. | `src/wallets/walletconnect.ts`, `src/config/validate.ts` (today refuses the flag), `src/config/csp.ts`, `package.json` |
 | S9-2 | **Polkadex side over WalletConnect** (Nova and others): Polkapool signs every transaction with `CheckMetadataHash` mode 0 and refuses a wallet that signs with the hash enabled (DECISIONS 136). Nova over WalletConnect needs mode 1 (reported by the explorer workstream; not verified in this repository). Supporting it means computing or accepting the metadata hash for the live runtime and proving the encoding in `test/chain/signingExtensions.test.ts`. | `src/chain/submit.ts`, `src/chain/txExtensions.ts`, `src/wallets/*`, tests |
+| S9-L2 | **Cancel before mode 1 signing**: implemented locally in `src/chain/submit.ts`; late metadata-hash completion or failure and late head reads stop before wallet callbacks. Red `8e5c009` failed four regressions; green `fa3bc49` passes all 33 submission tests on the available Node 26 runtime (supplementary evidence), including final account/status guard refusals. Mode 1 remains disabled for shipped wallets. | Independent red/green review and required Node 22 full coverage/release validation before merge; live mode 1 qualification remains S9-2. |
+| S9-watch | **Release late head subscriptions**: cancellation or finalization while subscription setup is pending now releases the eventual handle exactly once; late callbacks remain ignored and cleanup errors do not escape. Red `e02bec7` failed four cases; green `b2b0130` passes all 38 submission tests on Node 26 (supplementary evidence). This stops local observation only, never a submitted chain transaction. | Independent red/green review and required Node 22 release gates before merge. |
 | S9-3 | **Phones**: J7 in the Nova and SubWallet in-app browsers, with and without WalletConnect; 320 px and tablet viewports; the phone hand-off (`src/wallets/environment.ts`, DECISIONS 81). | fixes as found |
 | S9-4 | **Design**: phone flows and the WalletConnect pairing screen without a hosted modal; design owner spec first. | `src/features/bridge/*`, `src/ui/*` |
 

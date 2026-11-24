@@ -320,6 +320,27 @@ describe('dashes', () => {
 // Internal agent and model names, built from pieces so this file holds none (the guard scans it too).
 const AGENT_NAMES = [`Fa${'ble'}`, `Op${'us'}`, `Son${'net'}`, `Hai${'ku'}`, `Cla${'ude'}`];
 describe('internal-names', () => {
+  test.each(['clean', 'violation'] as const)('the system shell scans %s input without parser errors', (kind) => {
+    const root = tree({ 'src/a.ts': kind === 'clean' ? 'const approved = true;\n' : `// ${AGENT_NAMES[0]}\n` });
+    const result = spawnSync('/bin/bash', [join(REPO, 'scripts/guards/internal-names.sh')], {
+      encoding: 'utf8', env: { ...process.env, GUARD_ROOT: root },
+    });
+    expect(result.stderr).toBe('');
+    expect(result.status, result.stdout).toBe(kind === 'clean' ? 0 : 1);
+    expect(result.stdout).toContain(kind === 'clean' ? 'OK   internal-names' : 'FAIL internal-names: src/a.ts:1:');
+  });
+  test.each(['find', 'grep'] as const)('fails closed if %s cannot scan the tree', (command) => {
+    const root = tree({ 'src/a.ts': 'const approved = true;\n' });
+    const bin = tree({ [command]: command === 'find' ? '#!/bin/sh\nexit 2\n' :
+      '#!/bin/sh\nfor arg do case "$arg" in */src/a.ts) exit 2 ;; esac; done\nexec /usr/bin/grep "$@"\n' });
+    chmodSync(join(bin, command), 0o755);
+    const result = run('internal-names', root, { PATH: `${bin}:${process.env.PATH}` });
+    expect(result.code, result.out).toBe(1);
+    expect(result.out).toMatch(/FAIL internal-names: .*could not (list|read)/);
+    expect(result.out).not.toContain('OK   internal-names');
+    expect(result.out).not.toMatch(/syntax error|command not found/);
+  });
+
   test('FAILS on an internal agent or model name in any tracked file, any case, naming file and line', () => {
     const files: Record<string, string> = { 'README.md': 'fine\n' };
     AGENT_NAMES.forEach((n, i) => { files[`src/n${i}.ts`] = `// ok\n// needs ${i % 2 ? n.toLowerCase() : n} sign-off.\n`; });
