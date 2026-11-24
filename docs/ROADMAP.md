@@ -118,6 +118,18 @@ required Node 22 checks remain blocked as above. Independent review and
 CI are required before these branches are eligible to merge; completing
 this authoring work does not close the remaining S6-8 visual acceptance.
 
+### Sprint 6 wallet-minimum follow-up
+
+`test/s6-wallet-minimum-captures` continues above the tracker branch without
+merging. Red `bf26709` reproduced the missing no-pool-shares fixture option;
+green `5880484` implements it without changing existing defaults. Screens
+23 and 24 now have executable captures; four normal browser cases cover the
+warning, refusal with pool shares and Max recovery at 320/1280 px. None
+requests a signature. Independent source and red/green review passed.
+The fake-chain, fixture and removed-remainder suites pass 27 tests on Node
+26. Browser cases are discoverable but unexecuted, with the same dependency
+and Node 22 limitations above. Screenshots and design approval remain open.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
