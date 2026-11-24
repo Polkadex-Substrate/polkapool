@@ -6,9 +6,10 @@ import { createRpcHandler, loadFixture } from '../../e2e/support/fakeChain.ts';
 import { recoveryFixture } from '../../e2e/support/recoveryFixture.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
-const base = loadFixture(fileURLToPath(new URL('../../', import.meta.url)));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 
-test('the recovery fixture exposes the metadata needed to open Across networks through the real client without authorizing a transfer', async () => {
+test.each([393, 394] as const)('spec %s recovery metadata opens Across through the real client without authorizing a transfer', async (spec) => {
+  const base = loadFixture(root, spec);
   const original = JSON.stringify(base), fixture = recoveryFixture(base), rpc = createRpcHandler(fixture), calls: string[] = [];
   class MemorySocket {
     onopen: (() => void) | null = null;
@@ -30,4 +31,15 @@ test('the recovery fixture exposes the metadata needed to open Across networks t
     await expect(bridge.route('USDT')).rejects.toThrow();
     expect(calls).not.toContain('author_submitAndWatchExtrinsic'); expect(JSON.stringify(base)).toBe(original);
   } finally { await client.close(); }
+});
+
+test('the complete 394 bridge schema and its metadata version map are preserved byte for byte', () => {
+  const base = loadFixture(root, 394), original = JSON.stringify(base);
+  expect(recoveryFixture(base)).toEqual(base);
+  expect(JSON.stringify(base)).toBe(original);
+});
+
+test.each([393, 394] as const)('preparing spec %s twice does not duplicate bridge storage declarations', (spec) => {
+  const once = recoveryFixture(loadFixture(root, spec));
+  expect(recoveryFixture(once)).toEqual(once);
 });
