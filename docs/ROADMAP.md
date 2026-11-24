@@ -64,6 +64,21 @@ Testnet activation separately requires all three public status keys in a
 reviewed and tested deployed build, followed by a fresh status with two
 signatures and live verification. A partial key set cannot enable swaps.
 
+### Integrated follow-up evidence
+
+The signing cancellation and late-subscription fixes passed independent
+red/green review. The RPC follow-up below also passed independent review
+and was combined locally with a merge commit. The integrated submission,
+RPC, spike and bridge readiness suites pass 73 tests using the available
+Node 26 and Vitest 4.1.12. This is supplementary evidence, not the required
+Node 22 release qualification or live testnet evidence.
+
+Required release validation remains blocked by the broken Node 22 install,
+missing dependencies and dependency-lock mismatches. Browser geometry cases
+remain unexecuted. GitHub DNS/access failures prevent refreshing remote
+heads, pushing and checking CI. These local integrations do not close the
+sprints or authorize release; mode 1 remains disabled.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
@@ -160,6 +175,7 @@ screens stay unproven, and mainnet planning rests on assumptions.
 |---|---|---|
 | S7-1 | **Testnet relaunch**: Cloudflare setup (RELEASE.md 1, 1b), key ceremony (3), first status file and publish (4, 7), deploy of current `main` (5), `verify-live.sh` all OK (6), tag (6a). | `wrangler.jsonc` (KV ids), `src/config/statusKeys.ts` (testnet slots), `scripts/release/allowed-signers` |
 | S7-2 | **Readiness**: `node --experimental-strip-types scripts/spikes/bridge-394-check.mjs` says READY; if the spec moved past 394, `--write` a new fixture and rerun the 394 tests. | `test/fixtures/*` if refreshed |
+| S7-RPC | **Bound readiness RPC startup and shutdown**: locally implemented and independently reviewed. Red `96884e8` failed 10 of 14 new cases; source-only green `536c5da` passes 35 relevant tests. Opening has a deadline, shutdown settles queued and pending reads, and late opens cannot send. | `scripts/spikes/rpc.mjs`, `test/unit/spikeRpc.test.ts`; required Node 22 release checks and live readiness still pending. This does not verify the unavailable separate live-roundtrip script. |
 | S7-3 | **Run sheet both directions** (TESTING-BRIDGE.md "Live testnet run sheet"): 1 tUSDT out, 0.5 tUSDT in; references, balances before and after, times. | none (evidence) |
 | S7-4 | **Fee on top or out of the amount**: record the observed answer as a DECISIONS entry. If out of the amount: red test, then fix `bridgeBudget` and the review lines. | `src/core/bridge/amount.ts`, `src/features/bridge/controller.ts`, `src/copy/en.ts`, tests |
 | S7-5 | **One-approval sell** (`sellAsOneApproval`, FR-R4): only after S7-4, decide whether to turn it on for testnet; if on, a live sell batch run. | `src/config/flags.ts`, DECISIONS |
