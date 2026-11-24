@@ -140,6 +140,29 @@ describe('status scenarios are accepted or refused by the app verifier for the i
   ] as const)('%s is refused as %s', async (scenario, reason) => {
     expect(await check(scenario)).toMatchObject({ result: { ok: false, reason } });
   });
+  test('unknown message is correctly signed but refused by the copy-key allowlist', async () => {
+    const res = statusResponse('unknownMessage', pems, 'polkadex-testnet', nowS);
+    if (res.kind !== 'file') throw new Error('expected signed fixture');
+    const file = JSON.parse(res.text) as StatusFile;
+    const params = { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS, lastSeq: -1, verify: await statusVerifier() };
+    expect(verifyStatus(file, params)).toMatchObject({ ok: true, body: { messageKey: 'status.message.e2eUnknown' } });
+    expect(verifyStatus(file, { ...params, knownMessageKeys: new Set(['status.message.maintenance', 'status.message.investigating']) })).toEqual({ ok: false, reason: 'schema' });
+  });
+  test('expiring fixture stays identical and closes operations at its expiry boundary', async () => {
+    const res = statusResponse('expiring', pems, 'polkadex-testnet', nowS);
+    if (res.kind !== 'file') throw new Error('expected signed fixture');
+    expect(statusResponse('expiring', pems, 'polkadex-testnet', nowS)).toEqual(res);
+    const file = JSON.parse(res.text) as StatusFile;
+    const params = { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS: nowS + 59, lastSeq: -1, verify: await statusVerifier() };
+    const before = verifyStatus(file, params);
+    expect(before).toMatchObject({ ok: true, body: { expiresAt: nowS + 60 } });
+    if (!before.ok) throw new Error('expected valid fixture');
+    for (const feature of ['swap', 'pool', 'moveIn', 'moveOut'] as const) {
+      expect(mayStart(feature, { kind: 'verified', body: before.body }, nowS + 59)).toBe(true);
+      expect(mayStart(feature, { kind: 'verified', body: before.body }, nowS + 60)).toBe(false);
+    }
+    expect(verifyStatus(file, { ...params, nowS: nowS + 60 })).toEqual({ ok: false, reason: 'expired' });
+  });
   test('missing and unreachable are not files at all; only the first two keys sign a normal file', async () => {
     expect(statusResponse('missing', pems, 'polkadex-testnet', nowS)).toEqual({ kind: 'http', status: 404 });
     expect(statusResponse('unreachable', pems, 'polkadex-testnet', nowS)).toEqual({ kind: 'abort' });
