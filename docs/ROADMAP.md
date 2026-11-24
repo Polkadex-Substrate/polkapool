@@ -101,6 +101,23 @@ fixture suite cannot build because the metadata-hash dependency is missing.
 Required Node 22 validation is still blocked by its missing shared library.
 This completes fixture authoring for these two screens, not S6-8 acceptance.
 
+### Sprint 6 keyboard-tracker follow-up
+
+Development continues on `test/s6-tracker-keyboard-captures`, based on
+`test/s6-status-screen-fixtures`; neither follow-up is merged. Screen 21
+now captures swap, deposit and withdrawal tracker headings after keyboard
+confirmation using the existing funded fake chain. Six normal CI browser
+cases cover those paths at 320 and 1280 px, checking focus visibility,
+one successful signed transaction, polite progress announcements and no
+page errors. These characterize existing behavior; no failing-test phase
+or production behavior change is claimed.
+
+The existing tracker focus and reconnect suites pass all 29 tests on Node
+26. Browser assertions and screenshots remain unexecuted locally, and
+required Node 22 checks remain blocked as above. Independent review and
+CI are required before these branches are eligible to merge; completing
+this authoring work does not close the remaining S6-8 visual acceptance.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
