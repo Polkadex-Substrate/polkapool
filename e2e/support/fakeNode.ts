@@ -172,7 +172,7 @@ export class FakeNode {
     this.metadataHash = o.metadataHash ?? null;
     installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
     this.registry = new TypeRegistry();
-    const md = new Metadata(this.registry, fx.metadataAtVersion['16'] as `0x${string}`);
+    const md = new Metadata(this.registry, (fx.metadataAtVersion['16'] ?? fx.metadataAtVersion['15'] ?? fx.metadata) as `0x${string}`);
     this.registry.setMetadata(md);
     this.registry.setChainProperties(this.registry.createType('ChainProperties', { ss58Format: 88, tokenDecimals: 12, tokenSymbol: 'PDEX' }) as never);
     this.d = expandMetadata(this.registry, md);

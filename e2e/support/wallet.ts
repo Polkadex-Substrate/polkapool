@@ -37,7 +37,7 @@ export async function e2eWallet(fx: ChainFixture): Promise<E2eWallet> {
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
   const pair: KeyringPair = new Keyring({ type: 'sr25519', ss58Format: 88 }).addFromUri(E2E_WALLET_URI);
   const registry = new TypeRegistry();
-  registry.setMetadata(new Metadata(registry, fx.metadataAtVersion['16'] as `0x${string}`));
+  registry.setMetadata(new Metadata(registry, (fx.metadataAtVersion['16'] ?? fx.metadataAtVersion['15'] ?? fx.metadata) as `0x${string}`));
   const signed: SignerPayloadJSON[] = [];
   let id = 0;
   return {
