@@ -193,8 +193,9 @@ passed; four failed because the v14-only fixture leaves AssetConversionApi
 using the client's built-in `StagingXcmV3MultiLocation` argument type.
 The capture lacks newer metadata carrying the runtime API types. This
 does not establish a live-app defect. The experiment was not made the
-default test configuration. The recovery-only fixture also still assumes
-v16. Both must be resolved before S6-9's default-browser migration.
+default test configuration. The recovery-only fixture's v16 assumption is
+resolved in the follow-up below. The transaction API mismatch still blocks
+S6-9's default-browser migration.
 
 A read-only attempt to refresh the capture failed to connect to the RPC.
 On a machine with access, collect into a separate directory for review:
@@ -206,6 +207,22 @@ node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --blocks 0
 Despite the historical script name, it names the output for the observed
 runtime version. Verify the runtime and complete metadata before replacing
 the committed fixture; do not invent newer metadata or patch guessed types.
+
+### Sprint 6 recovery-fixture compatibility
+
+`test/s6-recovery-fixture-compatibility` remains unmerged above the runtime
+selection branch. The helper now preserves a complete bridge schema without
+changing metadata bytes or its version map. Preparing a fixture twice no
+longer duplicates storage declarations. The existing synthetic additions
+for 393 remain limited to recovery tests; no bridge transfer is authorized.
+
+Red `37fde44` reproduced four failures and one pass. Source-only green
+`8cf249e` passes all five recovery tests, including real-client connection
+and refusal of an unfunded bridge route for both fixtures. The combined
+recovery, runtime and fake-node suites pass 36 tests on Node 26. This fixes
+the helper limitation only; it is not browser evidence or a solution to
+the separate 394 AssetConversionApi mismatch. Required Node 22 and complete
+dependency validation remain blocked as recorded above.
 
 ## Before Sprint 6: land what is built
 
