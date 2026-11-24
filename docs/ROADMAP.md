@@ -8,6 +8,10 @@ REL-, FR-, NFR-, DECISIONS numbers) are explained there.
 
 Each sprint is written to be picked up cold. Roles, not names:
 
+For current implementation gaps and the inputs needed through Sprint 11,
+see [remaining sprint acceptance](SPRINT-ACCEPTANCE.md). Historical scope
+tables below are not completion records.
+
 - **product owner**: product scope, money limits, PRD changes, funding of
   test wallets, Cloudflare account, release approval.
 - **chain team**: runtime, governance proposals, testnet faucet.
