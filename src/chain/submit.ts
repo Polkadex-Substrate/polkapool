@@ -152,8 +152,10 @@ export function submit(
     if (o.metadataHash) {
       try {
         metadataHash = await o.metadataHash();
+        if (finished) return;
         if (!/^0x[0-9a-f]{64}$/.test(metadataHash)) throw new Error(`not a 32-byte hash: ${metadataHash}`);
       } catch (err) {
+        if (finished) return;
         console.error(`[polkapool] not signing: the metadata hash this wallet signs with cannot be computed (${err instanceof Error ? err.message : String(err)})`);
         emit({ type: 'thrown', failure: { code: METADATA_HASH_CODE } });
         stop();
@@ -161,7 +163,11 @@ export function submit(
       }
     }
     try {
-      if (currentHead) { sentBlock = await currentHead(); onSentBlock?.(sentBlock); }
+      if (currentHead) {
+        sentBlock = await currentHead();
+        if (finished) return;
+        onSentBlock?.(sentBlock);
+      }
       deps.beforeWallet?.();
       deps.onWalletRequest?.();
       unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o, metadataHash), (r) => {
