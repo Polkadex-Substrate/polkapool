@@ -130,6 +130,16 @@ The fake-chain, fixture and removed-remainder suites pass 27 tests on Node
 26. Browser cases are discoverable but unexecuted, with the same dependency
 and Node 22 limitations above. Screenshots and design approval remain open.
 
+### Sprint 6 account-name follow-up
+
+`test/s6-wallet-typeahead-capture` remains unmerged above the minimum-wallet
+branch. Screen 1 now uses a discovery-only fixture with two named accounts;
+its signer always refuses. Two browser cases check that typing `main a`
+focuses Main account without selecting it, then Enter selects that identity
+and returns focus to the header. The eight existing Space/typeahead tests
+pass on Node 26. Source review prompted the explicit selected-address
+assertion. Browser assertions and captures still await a working build.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
