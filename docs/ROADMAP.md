@@ -140,6 +140,41 @@ and returns focus to the header. The eight existing Space/typeahead tests
 pass on Node 26. Source review prompted the explicit selected-address
 assertion. Browser assertions and captures still await a working build.
 
+### Sprint 6 retained Activity row follow-up
+
+`test/s6-activity-kept-capture` continues above the account-name branch,
+without merging. Screen 20 now uses a completed transaction on the fake
+chain and its saved reference, with a stale local state awaiting a check.
+Verification block reads are held until manual Check registers, then
+released in `finally`. Two normal browser cases check that the completed
+row stays under Pending until a filter changes, then appears under
+Completed. No extra wallet request is made by verification. Independent
+source review passed, including the account-name selected-identity fix.
+The existing action-focus and Activity recheck suites pass 33 tests on
+Node 26; these do not substitute for executing the new browser cases.
+
+All S6-8 fake-chain screen cases now have capture code. Only screens 11,
+14 and 15 remain `fixme`, each requiring the live bridge route. This is
+an authoring milestone, not completion of Sprint 6: browser runs, captured
+screens, fidelity review, reproducibility and required release checks
+remain open. The three newer branches also could not be pushed because
+GitHub DNS resolution failed. All follow-up branches remain unmerged.
+
+### Remaining external acceptance gates
+
+| Work | Required evidence or input |
+|---|---|
+| S6 qualification | Working Node 22/npm 10.9, locked dependencies including metadata hashing, Chromium, full checks/repro, screenshots and design review; network access to verify release pins. |
+| S7 activation and transfers | Third public status key, deployed complete key set, two status signatures, funded throwaway wallets and measured transfers both ways. |
+| S8 fee-in-USDT | Funded runtime proof and real-wallet signing matrix before enabling the allowlist. |
+| S9 mobile and WalletConnect | Project ID/domain allowlist and provider decision, real phones, runtime metadata-hash qualification. |
+| S10 launch | Mainnet runtime/assets/pool, governance and pricing/timeout decisions, release ceremony, legal text and licence. |
+| S11 enhancements | Product/design priority and the external services or chain support named in each item below. |
+
+Do not mark these complete from source inspection, mock tests, or authored
+browser cases. New branch qualification must use CI for that branch's head;
+the earlier PR 80 pass does not cover these follow-ups.
+
 ## Before Sprint 6: land what is built
 
 Sprint 4 (`fix/s4-ux`, `fd8e153`) and Sprint 5 (`fix/s5-sprint`, `175c1af`,
