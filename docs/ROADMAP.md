@@ -66,6 +66,11 @@ signatures and live verification. A partial key set cannot enable swaps.
 
 ### Integrated follow-up evidence
 
+PR 80 was merged and pushed to `main` at `64d9a2c`. The maintainer supplied
+successful `ci/check` and `ci/e2e` results for PR 80 before that merge.
+Those results do not cover the subsequent status-fixture work below, and
+post-merge CI has not been independently retrieved in this environment.
+
 The signing cancellation and late-subscription fixes passed independent
 red/green review. The RPC follow-up below also passed independent review
 and was combined locally with a merge commit. The integrated submission,
@@ -78,6 +83,23 @@ missing dependencies and dependency-lock mismatches. Browser geometry cases
 remain unexecuted. GitHub DNS/access failures prevent refreshing remote
 heads, pushing and checking CI. These local integrations do not close the
 sprints or authorize release; mode 1 remains disabled.
+
+### Sprint 6 status-screen follow-up
+
+S6-8 screens 12 and 13 now have signed fixtures and executable capture
+cases instead of `fixme`. The unknown-message file is correctly signed
+but refused by the message allowlist; the short-lived file stays identical
+and expires after 60 seconds. Red `f36cf3e` reproduced two fixture failures;
+green `d6ecd5c` adds only fixture implementation. Nine scenario tests and
+three status-host tests pass on the available Node 26 runtime. The browser
+cases also run in normal CI through `e2e/statusExpiry.spec.ts`, checking
+closed operations and preserved focus on expiry without navigating away.
+
+Browser execution, screenshots and design review remain pending. The local
+browser attempt cannot load Playwright from this checkout; the broader
+fixture suite cannot build because the metadata-hash dependency is missing.
+Required Node 22 validation is still blocked by its missing shared library.
+This completes fixture authoring for these two screens, not S6-8 acceptance.
 
 ## Before Sprint 6: land what is built
 
