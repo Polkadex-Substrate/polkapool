@@ -198,6 +198,8 @@ export function submit(
           if (finished || included) return;
           if (eraExpired(n, sb, o.mortalityBlocks)) { emit({ type: 'eraExpired' }); stop(); }
         });
+        // Cancellation or finalization can finish the watch while subscription setup is pending.
+        if (finished && unsubHeads) { const u: () => void = unsubHeads; unsubHeads = null; try { u(); } catch { /* ignore */ } }
       }
     } catch (err) {
       if (!finished) {
