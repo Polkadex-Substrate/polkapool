@@ -12,13 +12,35 @@ export function rpcClient(url, { timeoutMs = 20000 } = {}) {
     }
     const ws = new WebSocket(url);
     let nextId = 1;
+    /** @type {Error | null} */
+    let stopped = null;
     /** @type {Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout>, method: string }>} */
     const pending = new Map();
+    /** @type {(error: Error) => void} */
+    let rejectOpen;
+    /** @type {ReturnType<typeof setTimeout>} */
+    let openTimer;
+    /** @param {Error} error @param {boolean} [closeSocket] */
+    function stop(error, closeSocket = true) {
+        if (stopped) return;
+        stopped = error;
+        clearTimeout(openTimer);
+        rejectOpen(error);
+        for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); }
+        pending.clear();
+        if (closeSocket) { try { ws.close(); } catch { /* already closing */ } }
+    }
     /** @type {Promise<void>} */
     const opened = new Promise((resolve, reject) => {
-        ws.addEventListener('open', () => resolve());
-        ws.addEventListener('error', () => reject(new Error(`could not connect to ${url}`)));
+        rejectOpen = reject;
+        openTimer = setTimeout(() => stop(new Error(`connection timed out after ${timeoutMs} ms`)), timeoutMs);
+        ws.addEventListener('open', () => { if (!stopped) { clearTimeout(openTimer); resolve(); } });
     });
+    // Shutdown may happen before a caller starts a read. The original promise
+    // still rejects for callers, while this handler prevents an idle rejection.
+    void opened.catch(() => {});
+    ws.addEventListener('error', () => stop(new Error(`could not connect to ${url}`)));
+    ws.addEventListener('close', () => stop(new Error('connection closed'), false));
     ws.addEventListener('message', (ev) => {
         /** @type {any} */
         let msg;
@@ -33,14 +55,16 @@ export function rpcClient(url, { timeoutMs = 20000 } = {}) {
     /** @param {string} method @param {unknown[]} [params] @returns {Promise<unknown>} */
     async function call(method, params = []) {
         await opened;
+        if (stopped) throw stopped;
         const id = nextId++;
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method}: timed out after ${timeoutMs} ms`)); }, timeoutMs);
             pending.set(id, { resolve, reject, timer, method });
-            ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+            try { ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })); }
+            catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
         });
     }
-    function close() { try { ws.close(); } catch { /* ignore */ } }
+    function close() { stop(new Error('connection closed')); }
     return { call, close };
 }
 
