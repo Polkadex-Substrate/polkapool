@@ -311,3 +311,32 @@ describe('cancellation before a metadata-hash wallet request', () => {
     } finally { error.mockRestore(); }
   });
 });
+
+describe('a head subscription that arrives after cancellation', () => {
+  for (const finish of ['cancel', 'finalized'] as const) test.each([false, true])(`late subscription after ${finish} is released once even if cleanup throws: %s`, async (throws) => {
+    const events: TxEvent[] = [], txCleanup = vi.fn();
+    let release!: (cleanup: () => void) => void, reportHead!: (n: number) => void, reportTx!: (r: ResultLike) => void;
+    const headCleanup = vi.fn(() => { if (throws) throw new Error('cleanup failed'); });
+    const subscribeHeads = vi.fn((cb: (n: number) => void) => {
+      reportHead = cb; return new Promise<() => void>((resolve) => { release = resolve; });
+    });
+    const h = submit({ signAndSend: async (_address, _options, cb) => { reportTx = cb; return txCleanup; } }, { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), { currentHead: async () => 100, subscribeHeads });
+    await Promise.resolve(); await Promise.resolve(); expect(subscribeHeads).toHaveBeenCalledOnce();
+    if (finish === 'cancel') h.cancelWatch();
+    else reportTx({ status: status('Finalized'), events: [ev('system', 'ExtrinsicSuccess')] });
+    h.cancelWatch(); expect(txCleanup).toHaveBeenCalledOnce();
+    reportHead(500); release(headCleanup); await h.done;
+    expect(headCleanup).toHaveBeenCalledOnce();
+    reportHead(500); h.cancelWatch(); expect(headCleanup).toHaveBeenCalledOnce();
+    expect(events.map((e) => e.type)).toEqual(finish === 'cancel' ? ['openWallet'] : ['openWallet', 'finalized']);
+  });
+  test('a live head subscription remains active until cancellation', async () => {
+    const cleanup = vi.fn(); let release!: (cleanup: () => void) => void;
+    const h = submit({ signAndSend: async () => () => {} }, { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64 }, () => {}, { currentHead: async () => 100,
+        subscribeHeads: () => new Promise<() => void>((resolve) => { release = resolve; }) });
+    await Promise.resolve(); await Promise.resolve(); release(cleanup); await h.done;
+    expect(cleanup).not.toHaveBeenCalled(); h.cancelWatch(); expect(cleanup).toHaveBeenCalledOnce();
+  });
+});
