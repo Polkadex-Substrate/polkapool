@@ -1,4 +1,5 @@
-// Characterization of reported layout risks, not a recorded red/green bug fix.
+// Layout characterization; the mobile case also guards the Activity overflow
+// reported in PR #82, CI job 138205705703 (320px with 125% text).
 // These assertions need the real browser; source dimensions alone do not prove overlap.
 import type { Locator, Page } from '@playwright/test';
 import { COPY } from '../src/copy/en.ts';
