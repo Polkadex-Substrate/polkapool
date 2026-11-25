@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandMetadata, GenericExtrinsic, Metadata, TypeRegistry } from '@polkadot/types';
 import type { SignerPayloadJSON } from '@polkadot/types/types';
-import { eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
+import { checkedSigner, eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
 import { installPolkadotFixes } from '../../src/chain/txExtensions.ts';
 import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
@@ -416,5 +416,17 @@ describe('a wallet that hands back its own signed transaction', () => {
         expect(kept.state.name).toBe('broadcast');
       }
     } finally { error.mockRestore(); }
+  });
+
+  test('the checked signer keeps the wallet\'s signRaw and update, called on the wallet itself', async () => {
+    const seen: unknown[] = [];
+    const extension = { tag: 'ext', async signPayload() { return { id: 1, signature: '0x00' }; }, async signRaw(this: { tag: string }, p: unknown) { seen.push([this.tag, p]); return { id: 2 }; }, update(this: { tag: string }, id: number) { seen.push([this.tag, id]); } };
+    const wrapped = checkedSigner(extension, chain, () => {}, () => {}) as typeof extension;
+    expect(await wrapped.signPayload()).toEqual({ id: 1, signature: '0x00' });
+    expect(await wrapped.signRaw('raw')).toEqual({ id: 2 });
+    wrapped.update(7);
+    expect(seen).toEqual([['ext', 'raw'], ['ext', 7]]);
+    expect(Object.keys(checkedSigner({ signPayload: extension.signPayload }, chain, () => {}, () => {}) as object)).toEqual(['signPayload']);
+    expect(checkedSigner(null, chain, () => {}, () => {})).toBeNull();
   });
 });

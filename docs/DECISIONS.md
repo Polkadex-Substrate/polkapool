@@ -2994,3 +2994,35 @@ the same date. Each entry says what differs, why, and what follows from it.
     direct pin with them and expect one copy), when merkleize-metadata moves to 1.x or is
     dropped, and at every dependency bump: re-run `npm ls @noble/hashes` and update this entry
     if the set of packages or versions changes.
+
+260. **A wallet's own signed transaction must keep the era, tip, nonce, fee asset and call it was asked to sign, or it is not sent, and the hash on record is the hash of the bytes sent (test gap 1).**
+    Decision: `submit()` hands the library a checked signer (`checkedSigner`, `src/chain/submit.ts`).
+    When the wallet returns `signedTransaction` (the app asks for it with `withSignedTransaction:
+    true`), the bytes are decoded with the connected runtime's registry and compared with the
+    payload the wallet was given: era, tip, nonce, fee asset and call. A difference, or bytes that
+    do not decode, throws inside the signer, so the library stops before it submits anything, and
+    the screen shows `sign.WalletChanged` (`err.walletChanged.main`). A transaction that keeps them
+    is sent as it is, and the hash on record (the tracker, Activity, the by-hash check) is the hash
+    of those bytes. The library's own `txHash` is the hash of its copy signed again with the
+    `signature` field the wallet reported, and is used only when the wallet returned no
+    transaction.
+    Why: test gap review of 25 Nov 2026, row 1 and note A. The library checks the call only. On
+    the fake chain a wallet-made transaction with no expiry was sent as it was, and after 64 blocks
+    with the node holding it the app said "The network dropped this. Nothing happened and no fee
+    was charged." and "Try again." The node then included it and the swap went through. With the
+    era held to the one reviewed, the era check (`eraExpired`) and the sending window of the
+    by-hash check hold for every transaction the app sends, so "dropped" is said only after a
+    transaction's own era has closed. A wallet whose `signature` field differs from the signature
+    inside its transaction (sr25519 signs differently each time) made the app record a hash that
+    is never on chain. Now the live tracker reads no events for it and says it is checking, and
+    the by-hash check settles it with the hash of the bytes sent.
+    Not compared: the signer, and the CheckMetadataHash mode and hash (mode 1 for listed wallets is
+    decision 258). The hash on record still finds such a transaction. Which real wallets return a
+    signed transaction, and with what era or tip, is not known yet (gap row 22). The Move screen
+    shows its general failure text for this code.
+    Rejected: asking for a signature only (`withSignedTransaction: false`), because wallets that
+    compute the metadata hash return a signed transaction.
+    Tests: `test/chain/submit.test.ts` (each field, and bytes that do not decode, refused before
+    the library sends, a faithful one sent), `test/e2eSupport/fakeNode.test.ts` (the real api
+    against the fake node: a transaction with no expiry held past 64 blocks is refused and never
+    called dropped, and one whose reported signature differs is found by the hash of its bytes).

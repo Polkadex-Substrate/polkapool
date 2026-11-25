@@ -421,6 +421,8 @@ export const COPY = Object.freeze({
   'runtime.approvalsUnavailable': 'This app needs an update before you can approve on Polkadex. Reload the page; if this stays, wait for an app update.',
   'runtime.readsAvailable': 'You can still check balances and follow pending activity.',
   'err.unknownExtension.main': "This version of the app cannot prepare approvals for the network's latest upgrade, so nothing was sent and nothing was spent. Reload the page; if this stays, wait for an app update.",
+  'err.walletChanged.main': 'Your wallet returned a different approval from the one shown here, so it was not sent.',
+  'err.walletChanged.second': 'Check your wallet for a time limit or tip setting, then try again, or use another wallet.',
   'err.priceMoved.main': 'The price moved more than your price protection. Nothing was swapped.',
   'err.priceMoved.second': 'You paid only the network fee of {fee}. New estimate: {amount}.',
   'err.noPool.main': 'Swapping is not available right now.',

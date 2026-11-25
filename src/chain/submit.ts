@@ -4,12 +4,13 @@
 //
 // - withSignedTransaction: true lets wallets that compute the metadata hash
 //   (Nova) return a signed transaction; allowCallDataAlteration: false makes
-//   the library refuse one whose call differs from what we built.
+//   the library refuse one whose call differs from what we built, and
+//   checkedSigner refuses one with another era, tip, nonce or fee asset too.
 // - An explicit mortal era makes "dropped" decidable.
 // - Natives (timers, head subscriptions) are injected and called unbound.
 
 import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
-import { classifyPoolRejection, isTransportFailure, isWalletRejection } from '../core/errors/polkadexErrors.ts';
+import { classifyPoolRejection, isTransportFailure, isWalletRejection, WALLET_CHANGED } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
 import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
@@ -44,6 +45,72 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHa
   if (o.feeAsset !== null) opts.assetId = o.feeAsset;
   if (metadataHash !== undefined) { opts.mode = 1; opts.metadataHash = metadataHash; }
   return opts;
+}
+
+/** What the wallet was asked to sign: the library's SignerPayloadJSON (hex fields; assetId null for PDEX). */
+export interface AskedPayload { era: string; tip: string; nonce: string; assetId: string | null; method: string }
+
+interface OptionLike { isSome: boolean; toHex(): string }
+
+/** The fields of a decoded signed transaction that must equal the payload, and its hash. */
+export interface SignedFields {
+  era: { toHex(): string };
+  tip: { toString(): string };
+  nonce: { toString(): string };
+  assetId: OptionLike;
+  method: { toHex(): string };
+  hash: { toHex(): string };
+}
+
+type Decoder = { createType(type: string, value: unknown): unknown };
+
+/** Where a wallet's own signed transaction differs from the payload it was asked to sign (DECISIONS 260); empty when it differs nowhere. */
+export function walletChanges(registry: Decoder, asked: AskedPayload, tx: SignedFields): string[] {
+  // The payload carries the fee asset as the library writes it, an Option<TAssetConversion>, so the transaction's is put the same way.
+  const asset = registry.createType('Option<TAssetConversion>', tx.assetId.isSome ? tx.assetId.toHex() : null) as OptionLike;
+  const same: Array<[string, boolean]> = [
+    ['era', tx.era.toHex() === asked.era],
+    ['tip', BigInt(tx.tip.toString()) === BigInt(asked.tip)],
+    ['nonce', BigInt(tx.nonce.toString()) === BigInt(asked.nonce)],
+    ['fee asset', (asset.isSome ? asset.toHex() : null) === asked.assetId],
+    ['call', tx.method.toHex() === asked.method],
+  ];
+  return same.filter(([, kept]) => !kept).map(([field]) => field);
+}
+
+interface WalletSigner {
+  signPayload?(p: AskedPayload): Promise<{ signedTransaction?: string | Uint8Array }>;
+  signRaw?(p: unknown): Promise<unknown>;
+  update?(id: number, status: unknown): void;
+}
+
+/**
+ * The wallet's signer with one rule added (DECISIONS 260): a signed transaction
+ * it hands back must keep the era, tip, nonce, fee asset and call it was asked
+ * for, or signing throws, so the library sends nothing, and `onChanged` gets the
+ * fields. One that keeps them gives `onKept` the hash of the bytes the library sends.
+ */
+export function checkedSigner(signer: unknown, registry: unknown, onKept: (hash: string) => void, onChanged: (fields: string[]) => void): unknown {
+  const s = signer as WalletSigner | null;
+  if (!s || typeof s.signPayload !== 'function') return signer;
+  const sign = s.signPayload.bind(s);
+  return {
+    async signPayload(asked: AskedPayload) {
+      const r = await sign(asked);
+      if (r.signedTransaction === undefined) return r;
+      let changed: string[], hash = '';
+      try {
+        const tx = (registry as Decoder).createType('Extrinsic', r.signedTransaction) as SignedFields;
+        changed = walletChanges(registry as Decoder, asked, tx);
+        hash = tx.hash.toHex();
+      } catch { changed = ['transaction']; } // bytes that do not decode are not the reviewed transaction
+      if (changed.length) { onChanged(changed); throw new Error(`the wallet changed the transaction: ${changed.join(', ')}`); }
+      onKept(hash);
+      return r;
+    },
+    ...(s.signRaw ? { signRaw: s.signRaw.bind(s) } : {}),
+    ...(s.update ? { update: s.update.bind(s) } : {}),
+  };
 }
 
 /** True once a transaction sent at `sentBlock` can no longer be included. */
@@ -129,6 +196,9 @@ export function submit(
   let finished = false;
   let sentBlock: number | null = null;
   let included = false;
+  // DECISIONS 260: the hash of a wallet's own signed transaction, or the fields it changed.
+  const own: { hash: string | null; changed: string[] | null } = { hash: null, changed: null };
+  const signer = checkedSigner(account.signer, registry, (h) => { own.hash = h; }, (f) => { own.changed = f; });
 
   const stop = (): void => {
     finished = true;
@@ -170,10 +240,10 @@ export function submit(
       }
       deps.beforeWallet?.();
       deps.onWalletRequest?.();
-      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o, metadataHash), (r) => {
+      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(signer, o, metadataHash), (r) => {
         if (finished) return;
         if (!hashReported && r.txHash && onTxHash) {
-          try { onTxHash(r.txHash.toHex()); hashReported = true; } catch { /* ignore */ }
+          try { onTxHash(own.hash ?? r.txHash.toHex()); hashReported = true; } catch { /* ignore */ }
         }
         for (const e of eventsForResult(r, registry)) {
           if (e.type === 'inBlock' || e.type === 'finalized') {
@@ -202,7 +272,11 @@ export function submit(
         if (finished && unsubHeads) { const u: () => void = unsubHeads; unsubHeads = null; try { u(); } catch { /* ignore */ } }
       }
     } catch (err) {
-      if (!finished) {
+      if (!finished && own.changed) {
+        console.error(`[polkapool] not sending: the wallet handed back a transaction with another ${own.changed.join(', ')} than the one reviewed`);
+        emit({ type: 'thrown', failure: { code: WALLET_CHANGED.code } });
+        stop();
+      } else if (!finished) {
         const signed = tx.isSigned === true;
         const event = eventForThrow(err, signed);
         // The hash the library would have reported, so Activity and the
@@ -210,7 +284,7 @@ export function submit(
         // refusal after the approval keeps it too: the sending window then
         // decides it (audit MON-9).
         if (signed && !hashReported && onTxHash && tx.hash) {
-          try { onTxHash(tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
+          try { onTxHash(own.hash ?? tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
         }
         emit(event);
         stop();
