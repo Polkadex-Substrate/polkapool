@@ -20,15 +20,14 @@ export interface Variant {
   pems: [string, string, string];
 }
 
-const SLOT_LINE = "'polkadex-testnet': Object.freeze(['', '', ''] as const),";
+const SLOT_LINE = /^([ \t]*)'polkadex-testnet': Object\.freeze\(\['(?:0x[0-9a-fA-F]{64})?', '(?:0x[0-9a-fA-F]{64})?', '(?:0x[0-9a-fA-F]{64})?'\] as const\),/gm;
 
 export function patchStatusKeys(source: string, keys: readonly string[]): string {
   if (keys.length !== 3) throw new Error('three status keys are needed');
-  const at = source.indexOf(SLOT_LINE);
-  if (at < 0 || source.indexOf(SLOT_LINE, at + 1) >= 0) {
-    throw new Error('src/config/statusKeys.ts no longer has exactly one empty polkadex-testnet slot line; update e2e/support/buildVariant.ts');
+  if ([...source.matchAll(SLOT_LINE)].length !== 1) {
+    throw new Error('src/config/statusKeys.ts no longer has exactly one polkadex-testnet slot line; update e2e/support/buildVariant.ts');
   }
-  return source.replace(SLOT_LINE, `'polkadex-testnet': Object.freeze([${keys.map((k) => `'${k}'`).join(', ')}] as const),`);
+  return source.replace(SLOT_LINE, `$1'polkadex-testnet': Object.freeze([${keys.map((k) => `'${k}'`).join(', ')}] as const),`);
 }
 
 function run(nodeArgs: string[], cwd: string, env: Record<string, string>): void {
