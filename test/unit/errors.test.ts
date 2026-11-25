@@ -117,6 +117,10 @@ describe('before inclusion: nothing spent', () => {
     expect(mapFailureCode('weird').main).toBe('err.unexpected.main');
     expect(mapFailureCode('assetConversion.Overflow').main).toBe('err.overflow.main');
   });
+  test('a wallet that changed its own signed transaction is named, and it was not sent (DECISIONS 260)', () => {
+    expect(mapFailureCode('sign.WalletChanged')).toEqual({ main: 'err.walletChanged.main', second: 'err.walletChanged.second', spent: 'nothing', code: 'sign.WalletChanged' });
+    expect(allErrorCopyKeys()).toEqual(expect.arrayContaining(['err.walletChanged.main', 'err.walletChanged.second']));
+  });
 });
 
 describe('nullish inputs and odd codes', () => {

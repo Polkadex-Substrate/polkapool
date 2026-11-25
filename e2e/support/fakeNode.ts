@@ -163,6 +163,7 @@ export class FakeNode {
   private auto: unknown = null;
   private inclusion: unknown = null;
   private stopped = false;
+  private holding = false;
   private frontRun: { from: Asset; amount: bigint; kind: 'exactIn' | 'exactOut' } | null = null;
 
   constructor(fx: ChainFixture, o: NodeOptions) {
@@ -230,6 +231,9 @@ export class FakeNode {
 
   /** Produces (and finalizes) one empty block now. */
   tick(): Block { const b = this.produceBlock([]); this.finalize(b.number); return b; }
+
+  /** While on, accepted transactions wait in the pool and blocks (tick) leave them out, as a node that holds them. */
+  hold(on: boolean): void { this.holding = on; if (!on && this.pending.length > 0) this.scheduleInclusion(); }
 
   stop(): void {
     this.stopped = true;
@@ -611,7 +615,7 @@ export class FakeNode {
   }
 
   private scheduleInclusion(): void {
-    if (this.inclusion !== null || this.stopped) return;
+    if (this.inclusion !== null || this.stopped || this.holding) return;
     this.inclusion = this.timers.setTimeout(() => { this.inclusion = null; this.includePending(); }, this.opts.inclusionDelayMs);
   }
 

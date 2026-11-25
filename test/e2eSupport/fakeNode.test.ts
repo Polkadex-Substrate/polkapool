@@ -12,12 +12,13 @@ import { getAmountIn, getAmountOut } from '../../src/core/amm/formula.ts';
 import { addLiquidityAmounts, removeLiquidityAmounts } from '../../src/core/amm/liquidity.ts';
 import { maxSold, minReceived } from '../../src/core/amm/protection.ts';
 import { planAdd, planRemove } from '../../src/core/pool/plan.ts';
-import type { TxEvent } from '../../src/core/lifecycle/txMachine.ts';
+import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
 import type { IncludedInfo } from '../../src/chain/submit.ts';
 import { readFeePaid, readLiquidity, readSwapExecuted } from '../../src/chain/events.ts';
 import { enableExtension, type PolkadexAccount } from '../../src/wallets/injected.ts';
-import { blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
-import { u8aToHex } from '@polkadot/util';
+import { blake2AsHex, blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { hexToU8a, u8aToHex } from '@polkadot/util';
+import type { SignerPayloadJSON } from '@polkadot/types/types';
 import { loadFixture } from '../../e2e/support/fakeChain.ts';
 import * as ref from '../../e2e/support/amm.ts';
 import { defaultSeed, ED, FEE, FakeNode, LP_ID, MOVER, PDEX_UNIT, USDT_UNIT, type Seed } from '../../e2e/support/fakeNode.ts';
@@ -131,10 +132,10 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
   const head = (): Head => ({ number: node.best().number, hash: node.best().hash });
 
   /** Sends a plan the way the Swap and Pool screens do and waits for the final state. */
-  async function send(plan: AnyPlan): Promise<{ events: TxEvent[]; included: IncludedInfo[]; txHash: string; sentBlock: number }> {
+  async function send(plan: AnyPlan, from: PolkadexAccount = account): Promise<{ events: TxEvent[]; included: IncludedInfo[]; txHash: string; sentBlock: number }> {
     const events: TxEvent[] = []; const included: IncludedInfo[] = []; let txHash = ''; let sentBlock = -1;
     const done = new Promise<void>((resolve) => {
-      session.send(plan, session.describe(plan).callHex, account, {
+      session.send(plan, session.describe(plan).callHex, from, {
         emit: (e) => { events.push(e); if (e.type === 'finalized' || (e.type === 'inBlock' && e.outcome.ok === false) || e.type === 'thrown') resolve(); },
         onIncluded: (i) => included.push(i), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; },
       });
@@ -313,6 +314,42 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     const nonce = node.account(wallet.publicKey).nonce;
     const stale = api.tx.assetConversion.swapExactTokensForTokens(['Native', { WithId: '777001' }], PDEX_UNIT, 1n, account.address, true);
     await expect(stale.signAndSend(account.address, { signer: account.signer as never, nonce: nonce - 1, era: 64 })).rejects.toThrow(/outdated/);
+  });
+
+  /** The e2e account, signing through a wallet that hands back its own signed transaction. */
+  const walletMade = (sign: (p: SignerPayloadJSON) => ReturnType<E2eWallet['signTransaction']>): PolkadexAccount => ({ ...account, signer: { signPayload: async (p: SignerPayloadJSON) => sign(p) } });
+
+  // Test gap 1 (review of 25 Nov 2026): signed with no expiry, held by the node. The app used to send it,
+  // call it dropped once 64 blocks had passed ("nothing happened, try again"), and it landed afterwards.
+  test('a wallet-made transaction held past 64 blocks is never called dropped while its own era is open', async () => {
+    const before = node.account(wallet.publicKey); const landed = node.included.length; const [rP, rU] = node.reserves()!;
+    const out = (ref.amountOut(10n * PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    const plan = swapPlan({ kind: 'exactIn', amountIn: 10n * PDEX_UNIT, amountOut: out, amountOutMin: minReceived(out, 50) });
+    const noExpiry = walletMade((p) => wallet.signTransaction(p, { era: '0x00', blockHash: FIX.genesisHash as `0x${string}` }));
+    const events: TxEvent[] = []; let txHash = ''; let sentBlock = -1;
+    const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+    node.hold(true);
+    await session.send(plan, session.describe(plan).callHex, noExpiry, { emit: (e) => events.push(e), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; } }).done;
+    const said = [replay(events).name];
+    for (let i = 0; i < 70; i++) { node.tick(); await settle(); said.push(replay(events).name); }
+    // Past the window the screen checks once by hash on final blocks (audit MON-14).
+    if (txHash) said.push(replay([...events, { type: 'recheck', result: await session.verify(txHash, sentBlock) }]).name);
+    node.hold(false); await settle(50);
+    expect(said).not.toContain('dropped');
+    expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+    expect(node.included.length).toBe(landed);
+    expect(node.account(wallet.publicKey)).toEqual(before);
+  });
+
+  test('a wallet whose transaction carries another signature than it reports: the hash on record is the hash of the bytes sent, and the check by hash finds the swap', async () => {
+    const [rP, rU] = node.reserves()!; const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    let sent = '';
+    // sr25519 signs differently each time: the reported signature is a second one, also valid.
+    const twice = walletMade((p) => { const made = wallet.signTransaction(p); sent = String(made.signedTransaction); return { ...made, signature: wallet.signPayload(p).signature }; });
+    const r = await send(swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: out, amountOutMin: 1n }), twice);
+    expect(r.txHash).toBe(blake2AsHex(hexToU8a(sent)));
+    expect(node.included.at(-1)).toMatchObject({ txHash: r.txHash, ok: true });
+    expect(await session.verify(r.txHash, r.sentBlock)).toMatchObject({ found: true, finalized: true, outcome: { ok: true }, swap: { amountIn: PDEX_UNIT, amountOut: out } });
   });
 
   // keep_alive = false (review M2), last because it empties the account. pallet_balances keeps the
