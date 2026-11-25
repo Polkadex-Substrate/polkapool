@@ -1,5 +1,8 @@
 # Roadmap: sprints from the end of the audit backlog
 
+For current priorities and sprint status, see [PRODUCT-BACKLOG.md](PRODUCT-BACKLOG.md).
+The dated reconciliation sections below retain historical evidence.
+
 Starting point: commit `175c1af` (branch `fix/s5-sprint`), 2026-11-18. Audit
 Sprints 1 to 5 (70 findings from the full audit of 2026-11-12) are built and
 reviewed; what is left of them is in Sprint 6. Read

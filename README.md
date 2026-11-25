@@ -311,6 +311,10 @@ four are read-only: nothing is approved or sent.
 
 ## Release pipeline
 
+The [prioritized product backlog](docs/PRODUCT-BACKLOG.md) tracks the remaining
+sprints, dependencies, acceptance criteria and completed work. Update it as
+each sprint progresses.
+
 The release path is written down step by step in `docs/RELEASE.md`: the
 reproducible build (`npm run release:build`, `bash scripts/release/repro-check.sh`),
 the Cloudflare Worker deploy, the signed status file (two of three keys; the

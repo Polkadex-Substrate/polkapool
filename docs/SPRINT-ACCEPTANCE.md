@@ -1,5 +1,9 @@
 # Remaining sprint acceptance
 
+Current delivery priority and progress are tracked in
+[PRODUCT-BACKLOG.md](PRODUCT-BACKLOG.md). The dated findings below are historical;
+later merges do not by themselves establish live acceptance.
+
 Source reconciliation, 2026-11-23. Follow-up branches are unmerged. This
 file distinguishes implementation from evidence and decisions; it does
 not declare a sprint complete. The earlier PR 80 CI results do not qualify
