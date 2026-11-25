@@ -25,6 +25,14 @@ describe('testnet values (testnet note, 2026-10-28)', () => {
     expect(requiredNulls({ ...TESTNET, status: { ...TESTNET.status, publicKeys: [hx('0x' + '11'.repeat(32)), hx('0x' + '22'.repeat(32)), hx('0x' + '33'.repeat(32))] } })).toEqual([]);
     expect(validateNetwork(TESTNET)).toEqual({ ok: true, problems: [] });
   });
+  test('unkeyed testnet permits startup, but still rejects other missing required values', () => {
+    const unkeyed = { ...TESTNET, status: { ...TESTNET.status, publicKeys: null } };
+    expect(requiredNulls(unkeyed)).toEqual(['status.publicKeys']);
+    expect(validateNetwork(unkeyed)).toEqual({ ok: true, problems: [] });
+    expect(validateNetwork({ ...unkeyed, genesisHash: null })).toEqual({
+      ok: false, problems: ['required value is null: genesisHash'],
+    });
+  });
 });
 
 describe('mainnet fails closed while values are null', () => {
