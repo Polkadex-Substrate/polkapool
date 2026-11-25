@@ -18,6 +18,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { childEnv } from './childEnv.ts';
+import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
 import { fileURLToPath } from 'node:url';
 import { minCommitMet } from '../../src/core/status/statusFile.ts';
 
@@ -101,9 +102,7 @@ function publish(file: string, o: Run = {}) {
   writeFileSync(join(repo, 'wrangler.jsonc'), o.wranglerText ? o.wranglerText(wtext) : wtext);
   const keysTs = join(repo, 'src/config/statusKeys.ts');
   const k = readFileSync(keysTs, 'utf8');
-  const slot = "'polkadex-testnet': Object.freeze(['', '', ''] as const)";
-  expect(k).toContain(slot);
-  writeFileSync(keysTs, k.replace(slot, `'polkadex-testnet': Object.freeze(['${pubs.join("', '")}'] as const)`));
+  writeFileSync(keysTs, patchStatusKeys(k, pubs));
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   // wrangler starts with an environment built from nothing (review S3 H1), so the fake carries its folder in its text.
   put('npx', FAKE_NPX.replaceAll('$FAKE', fake)); put('curl', FAKE_CURL);

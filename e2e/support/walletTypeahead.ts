@@ -1,20 +1,17 @@
 import type { Page } from '@playwright/test';
+import { TYPEAHEAD_ACCOUNTS } from './walletTypeaheadAccounts.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 import { connection, expect, open } from './fixtures.ts';
 
 /** Two public test identities; this discovery-only fixture cannot sign. */
 export async function showWalletTypeahead(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const accounts = [
-      { address: `0x${'11'.repeat(32)}`, name: 'Alice', type: 'sr25519' },
-      { address: `0x${'22'.repeat(32)}`, name: 'Main account', type: 'sr25519' },
-    ];
+  await page.addInitScript((accounts) => {
     const w = window as unknown as { injectedWeb3: Record<string, unknown> };
     w.injectedWeb3 = { ...w.injectedWeb3, talisman: { version: 'e2e', enable: async () => ({
       accounts: { get: async () => accounts, subscribe: (cb: (a: typeof accounts) => void) => { cb(accounts); return () => {}; } },
       signer: { signPayload: async () => { throw new Error('discovery-only fixture cannot sign'); } },
     }) } };
-  });
+  }, TYPEAHEAD_ACCOUNTS);
   await open(page, '/', COPY['nav.swap']);
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'], exact: true });
