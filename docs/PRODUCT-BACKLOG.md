@@ -1,0 +1,92 @@
+# Prioritized product backlog
+
+Updated: 2026-11-25. This is the working queue for sprint selection and progress.
+[ROADMAP.md](ROADMAP.md) holds detailed scope; [SPRINT-ACCEPTANCE.md](SPRINT-ACCEPTANCE.md)
+records qualification requirements; [RELEASE.md](RELEASE.md) is the deployment runbook.
+If older roadmap notes say branches are unmerged, treat those as historical snapshots.
+
+The user reports the recent PRs merged. Remote `main` and its checks could not be
+verified locally because GitHub DNS is unavailable. The local reviewed source includes
+the coverage fix at `a33b062`. Merged code is not evidence of deployment or live acceptance.
+No remaining sprint is marked complete by this backlog.
+
+## Priority and status
+
+- **P0:** testnet release blockers or risks to transaction correctness/recovery.
+- **P1:** next capabilities or mainnet launch blockers, after testnet qualification.
+- **P2:** useful improvements after the release-critical work.
+- **P3:** optional expansion requiring a product decision.
+
+Rows are ranked within each priority. These are planning priorities, not claims that
+every row represents an observed defect. Newly confirmed loss-of-funds, signing,
+recovery or data-loss bugs take precedence over feature work.
+
+Statuses: **Ready**, **In progress**, **Blocked**, **Verification**, **Done**, **Deferred**.
+Verification means implementation exists but acceptance evidence is incomplete.
+Owners below are accountable roles, not assignments to unnamed people.
+
+## Ordered delivery queue
+
+| ID | Priority | Outcome / sprint | Status | Owner | Dependency and next action | Acceptance evidence required |
+|---|---|---|---|---|---|---|
+| PB-001 | P0 | Qualify merged release / S6 | Verification | Maintainer | Fetch merged main; use working Node 22/npm 10.9, locked dependencies and Chromium. | Exact release SHA; green check with 100% coverage, browser suite with skips classified, reproducible build and reviewed captures. |
+| PB-002 | P0 | Activate swap-testnet.polkadex.ee / S7 | Blocked | Release operator + key holders | PB-001; two signatures on one fresh intent, deployment/publisher access. Follow the first-KV-publish or existing-KV path in RELEASE.md. | Verified signed status, increasing sequence, deployed SHA/Cloudflare version ID and successful verify-live output. |
+| PB-003 | P0 | Prove local swaps and liquidity work / S7 | Blocked | QA + maintainer | PB-002; funded throwaway testnet accounts and wallet testers. | Swap both directions, add/withdraw liquidity, confirm fees/balances/finality; reload and uncertain-submission recovery without duplicate submission; mobile checks and transaction references. |
+| PB-004 | P0 | Qualify runtime 394 and bridge fixtures / S6–7 | Blocked | Chain team + maintainer | Capture complete public metadata; resolve the recorded metadata/API mismatch before changing the browser fixture default. | Runtime identity documented, signing/metadata compatibility tests green, bridge fixture matrix green, no unsupported runtime claim. |
+| PB-005 | P0 | Prove bridge transfers and recovery / S7 | Blocked | QA + chain/relayer operators | PB-002, PB-004; funded accounts on both networks and supported live routes. | Transfers both ways, observed fees and delivery times, recovery drills, live-route screens 11/14/15 and transaction/message references. Enable only qualified routes. |
+| PB-006 | P0 | Operate testnet safely after release / S7 | Blocked | Release operator | PB-002; identify status-renewal and incident owners. | Document renewal before expiry, live verification procedure, signed halt procedure and code rollback to a KV-compatible version. Record rehearsal outcomes. |
+| PB-007 | P1 | Pay network fees in tUSDT / S8 | Blocked | Maintainer + design + chain team | PB-005; live fee proof, fee-choice design and first-fee decision. Current payer path remains disabled. | Qualified payer verdict wired through quote/review, tracking and Activity; pool movement handled; real-wallet matrix passes before allowlisting. |
+| PB-008 | P1 | WalletConnect and real-phone journeys / S9 | Blocked | Maintainer + product owner + QA | Provider decision, project ID/domain allowlist, provider/CSP review and phone testers. | Connect, reject, sign, reconnect and return-to-app journeys on supported phones; metadata-hash mode 1 enabled only after runtime/wallet qualification. |
+| PB-009 | P1 | Resolve mainnet configuration and policy / S10 | Blocked | Product owner + chain team | Verified runtime/assets/pool/contracts; price source/cap, timeout, relayer fee and first-fee decisions. | Reviewed configuration provenance and DECISIONS entries; mainnet stays disabled until required facts and policies are complete. |
+| PB-010 | P1 | Qualify mainnet release / S10 | Blocked | Release operator + product owner | PB-009, applicable wallet/fee acceptance, mainnet key ceremony, hosting, licence and legal/support text. | Launch evidence, release rehearsal, approved legal surfaces and mainnet release gates passed; testnet keys are not reused by assumption. |
+| PB-011 | P1 | Timeout recovery / S11 P-4 | Blocked | Maintainer + chain team | PB-009 timeout decision and supported proof/refund path. | Both directions recover through verified timeout proofs with uncertain-submission/reload tests; scope depends on chosen timeout policy. |
+| PB-012 | P2 | Self-delivery of stuck messages / S11 P-3 | Blocked | Maintainer + chain team | PB-011 and supported Hyperbridge proof format. | User can deliver a supported stuck message; duplicate, invalid and already-delivered proof cases handled. |
+| PB-013 | P2 | Indexed Activity and pool history / S11 P-1 | Blocked | Indexer owner + maintainer | Endpoint, event/schema contract, retention/freshness expectations and CSP review. | Cross-device history and pool metrics verified; unavailable/stale indexer states explained without losing local recovery records. |
+| PB-014 | P2 | Clear bridge delivery stages / S11 P-5 | Blocked | Maintainer + design | Indexer/SDK review and approved worker/CSP integration. | Stage labels agree with source data; stale/unavailable data remains distinguishable from confirmed delivery. |
+| PB-015 | P2 | Trustworthy USD fee hints / S11 P-2 | Blocked | Maintainer + design | Verified feed/network configuration and valuation presentation. | Freshness/error cases tested; no invented USD value for testnet assets. |
+| PB-016 | P2 | Opt-in error reporting / S11 P-8 | Blocked | Product owner + operator | Owned endpoint, data contract, consent presentation and CSP review. | Consent and redaction tested; reporting failure does not block transactions. |
+| PB-017 | P3 | Bridge and swap in one flow / S11 P-6 | Deferred | Product owner + chain team | Supported chain call path and approved transaction/recovery design. | Explicit acceptance defined before implementation; partial completion and recovery addressed. |
+| PB-018 | P3 | Price chart / S11 P-7 | Deferred | Product owner + design | PB-013 and agreed chart scope. | Historical data provenance, empty/stale states and mobile accessibility reviewed. |
+| PB-019 | P3 | RPC chooser / light client / S11 P-10 | Deferred | Product owner + maintainer | Amendment A5, second endpoint and successful light-client spike. | Supported endpoint policy and failure/fallback acceptance agreed before implementation. |
+| PB-020 | P3 | IPFS distribution / S11 P-11 | Deferred | Product owner + operations | Amendment A3, two pinners and DNSLink/ENS ownership. | Reproducible CID, authenticity presentation and update/rollback operations qualified. |
+| PB-021 | P3 | Additional L2 bridge routes / S11 P-12 | Deferred | Product owner + chain team | Confirmed Hyperbridge route support and configuration. | Per-route transfer, fee, wallet and recovery qualification. |
+| PB-022 | P3 | Optional light theme / S11 P-9 | Deferred | Product owner + design | Explicit decision to change the current dark-only requirement. | No implementation until approved; then contrast and visual acceptance for both themes. |
+
+## Next sprint: testnet release acceptance
+
+Select PB-001 first. Prepare PB-002 signatures/access and PB-004 runtime evidence
+while validation runs. Proceed to PB-002, PB-003 and PB-005 only as their dependencies
+are met; complete PB-006 before calling the deployment operationally accepted.
+If blocked, record the concrete missing input and continue another unblocked item.
+Do not label S6/S7 complete merely because deployment code or test cases exist.
+
+## Completed implementation record
+
+These narrow fixes are complete as implementation work; their release qualification
+remains tracked under PB-001. Merge status below is user-reported, not independently fetched.
+
+| ID | Outcome | Evidence | Release follow-up |
+|---|---|---|---|
+| DONE-001 | Three testnet status public keys configured; threshold remains two; mainnet unchanged. | Source `7e96127`; focused configuration/gate tests. User reports merged. | PB-002: two real-holder signatures and activation. |
+| DONE-002 | Mobile navigation accommodates enlarged labels. | Merged-branch commit `7c80acd`; six local style checks passed; geometry assertions retained. | PB-001: Chromium at 320px/125% text. |
+| DONE-003 | Publish fixture supports populated keys; wallet typeahead fixture uses SS58 addresses. | `414ccc4`; all 43 publish guards and one wallet fixture regression passed locally. User reports merged. | PB-001: browser typeahead at 320px and 1280px. |
+| DONE-004 | Explicit unkeyed-testnet startup coverage restored. | `a33b062`; 108 focused tests passed; validate.ts:137 branch hits changed from [6,0] to [9,3]. User reports merged. | PB-001: confirm global 100% coverage on merged main. |
+
+## Updating this backlog
+
+1. At sprint start, reconcile with current main, select IDs in priority order and
+   mark the active items In progress. Record the sprint scope and any changed dependencies.
+2. For a discovered bug, add a stable ID, severity rationale, reproduction and
+   acceptance criteria. Prioritize money, signing, recovery and data-loss failures first.
+3. In the same commit/PR as work on an item, update its status, next action and
+   evidence (commit/PR, test results, and live artifacts when required).
+4. Mark Done only when that item's acceptance is met. Merged implementation with
+   outstanding live checks stays Verification; unavailable dependencies stay Blocked.
+5. At sprint close, retain completed IDs and evidence, update ROADMAP and
+   SPRINT-ACCEPTANCE where needed, and name the next unblocked work. Never silently
+   delete deferred work or remove a failed check from the acceptance criteria.
+
+## Change log
+
+- 2026-11-25: Created prioritized queue from roadmap and acceptance records;
+  recorded user-reported merges and separated implementation fixes from release evidence.
