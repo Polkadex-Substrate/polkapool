@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { hasStoredMoves } from '../../src/features/bridge/shared.ts';
 import { flush, memoryStorage } from '../helpers/fakeSession.ts';

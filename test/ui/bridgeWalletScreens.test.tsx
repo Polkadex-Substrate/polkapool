@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { appRoutes } from '../../src/App.tsx';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { t } from '../../src/copy/en.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';

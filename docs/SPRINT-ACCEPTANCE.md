@@ -8,7 +8,7 @@ later branch heads.
 | Sprint | Implemented or prepared | Still to implement or qualify | Next dependency |
 |---|---|---|---|
 | 6 | CLI typechecking, CSP comparison, withdrawal overflow handling, screen capture cases and selected-runtime fixture support are present. | Execute current-head checks, browser cases, captures, fidelity review and reproducibility. Finish runtime-394 browser migration after the metadata/API mismatch is resolved. Verify release pins with network access. | Complete runtime metadata; working Node 22/npm 10.9, locked dependencies and Chromium. |
-| 7 | Bridge flows, release/status tooling and bounded RPC startup are present. | Deploy and activate testnet; execute both transfer directions, fee observation, recovery drills, live-route captures and measured delivery runs. | Third public status key, two key-holder signatures, deployment access and funded throwaway test wallets. |
+| 7 | Bridge flows, release/status tooling and bounded RPC startup are present. | Deploy and activate testnet; execute both transfer directions, fee observation, recovery drills, live-route captures and measured delivery runs. | Deployment of the complete configured key set, two key-holder signatures, deployment access and funded throwaway test wallets. |
 | 8 | Fee planning primitives, signing-extension support and signer-aware swap result matching exist. | The swap controller still passes `allowed: false`. Wire the qualified payer verdict, quote/review, fee-related pool movement, tracking and Activity data after the live proof and design. Test the wallet matrix before enabling any wallet. | Live fee-in-tUSDT proof and approved fee-choice presentation. |
 | 9 | Mobile wallet fallback and metadata-hash signing preparation exist; mode 1 remains disabled. | Qualify provider dependencies and CSP, implement the chosen WalletConnect integration, verify mode 1 on the runtime, and complete real-phone journeys. | WalletConnect project ID/domain allowlist, provider decision and phone-wallet testers. |
 | 10 | Mainnet validation refuses missing configuration; release and status-signing tooling exist. | Populate verified chain/asset/pool/contract data, implement the chosen timeout policy, rehearse release, collect launch evidence and supply legal/licence surfaces. | Chain/governance facts, price-source/cap and timeout decisions, key ceremony, hosting and legal text. |
@@ -41,8 +41,11 @@ later branch heads.
    filename. The local attempt could not connect. Review the captured versions
    and API definitions before retrying the 394 transaction matrix.
 
-2. Provide the third public status key for deployment preparation. Private
-   keys stay with their holders; two holders sign the reviewed status file.
+2. All three testnet public status keys are now configured on
+   `feat/testnet-status-keys` (corrected third key received November 24).
+   Complete CI and deploy the reviewed build before activation. Private keys
+   stay with their holders; two holders sign the same reviewed status file.
+   Mainnet slots remain empty and the signature threshold remains two.
 
 3. Identify funded throwaway testnet accounts and their wallet types for the
    transfer/fee run sheets. Execute signing on the wallet owner's machine.
@@ -56,3 +59,15 @@ failing tests first, review it independently, and qualify the exact branch
 head. Keep branches unmerged until the current no-merge instruction changes.
 
 See [ROADMAP.md](ROADMAP.md) for item IDs and detailed acceptance criteria.
+
+### Testnet key configuration validation
+
+Focused configuration/status client checks passed (99 tests), as did the three
+key-patching tests and the release CLI rejection of unrelated signatures.
+UI fixtures explicitly model the pre-ceremony unkeyed development configuration;
+separate gate tests verify the configured testnet stays closed pending verification.
+The broader UI/gate run passed 1,556 tests, with two Activity assertions failing
+and one suite unable to resolve `@polkadot-api/merkleize-metadata`.
+Full qualification remains pending: local Node 22 cannot start because its
+`libsimdjson.34.dylib` is missing; available Node 26 and installed dependencies
+do not match the lockfile. These results do not establish deployment readiness.

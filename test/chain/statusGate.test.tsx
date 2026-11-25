@@ -77,14 +77,16 @@ describe('statusGate in a production build (DEV false)', () => {
 });
 
 describe('Status page shows the gate', () => {
-  test('production: off with the gate id present; development testnet: on', () => {
+  test('configured keys stay closed in both builds; only unkeyed development can bypass', () => {
     vi.stubEnv('DEV', false);
     const prod = renderToString(<StatusPage net={TESTNET} build={build} />);
     expect(prod).toContain(COPY['status.newOps.off']);
     expect(prod).toContain(`data-status-gate="${STATUS_GATE_ID}"`);
     vi.stubEnv('DEV', true);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(renderToString(<StatusPage net={TESTNET} build={build} />)).toContain(COPY['status.newOps.on']);
+    expect(renderToString(<StatusPage net={TESTNET} build={build} />)).toContain(COPY['status.newOps.off']);
+    const unkeyed = { ...TESTNET, status: { ...TESTNET.status, publicKeys: null } };
+    expect(renderToString(<StatusPage net={unkeyed} build={build} />)).toContain(COPY['status.newOps.on']);
     expect(renderToString(<StatusPage net={MAINNET} build={build} />)).toContain(COPY['status.newOps.off']);
   });
 });

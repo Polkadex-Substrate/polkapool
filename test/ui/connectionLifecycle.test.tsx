@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { AppServicesProvider, useAppServices } from '../../src/ui/AppServices.tsx';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { App } from '../../src/App.tsx';

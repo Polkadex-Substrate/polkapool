@@ -2,7 +2,8 @@
 import { vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
-import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import type { PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from './unkeyedTestnet.ts';
 import * as services from '../../src/ui/AppServices.tsx';
 import { SwapController } from '../../src/features/swap/controller.ts';
 import { PoolController } from '../../src/features/pool/controller.ts';

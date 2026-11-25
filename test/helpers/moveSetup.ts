@@ -8,7 +8,8 @@ import { EvmBridge, type Eip1193, type EvmQuote } from '../../src/bridge/evm.ts'
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import type { SendHandlers } from '../../src/chain/swapSession.ts';
 import { SEPOLIA, type BridgeConfig } from '../../src/config/bridge.ts';
-import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from './unkeyedTestnet.ts';
 import { TESTNET_FLAGS } from '../../src/config/flags.ts';
 import type { Capabilities } from '../../src/chain/capabilities.ts';
 import type { SwapSnapshot } from '../../src/features/swap/controller.ts';

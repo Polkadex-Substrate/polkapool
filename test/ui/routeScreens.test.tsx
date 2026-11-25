@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { COMMITMENT, hash } from '../helpers/moveSetup.ts';
 import { flush } from '../helpers/fakeSession.ts';

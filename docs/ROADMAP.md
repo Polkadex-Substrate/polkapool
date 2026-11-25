@@ -169,7 +169,7 @@ GitHub DNS resolution failed. All follow-up branches remain unmerged.
 | Work | Required evidence or input |
 |---|---|
 | S6 qualification | Working Node 22/npm 10.9, locked dependencies including metadata hashing, Chromium, full checks/repro, screenshots and design review; network access to verify release pins. |
-| S7 activation and transfers | Third public status key, deployed complete key set, two status signatures, funded throwaway wallets and measured transfers both ways. |
+| S7 activation and transfers | Deploy the complete configured testnet key set, obtain two status signatures, then use funded throwaway wallets for measured transfers both ways. |
 | S8 fee-in-USDT | Funded runtime proof and real-wallet signing matrix before enabling the allowlist. |
 | S9 mobile and WalletConnect | Project ID/domain allowlist and provider decision, real phones, runtime metadata-hash qualification. |
 | S10 launch | Mainnet runtime/assets/pool, governance and pricing/timeout decisions, release ceremony, legal text and licence. |

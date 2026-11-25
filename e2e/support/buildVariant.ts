@@ -2,8 +2,8 @@
 // the same sources, the same vite build, the same postbuild (headers, manifest,
 // SBOM), with ONE difference, the three status public keys, which are
 // throwaway test keys made for this run. The repository's own
-// src/config/statusKeys.ts is never touched (it stays empty until the key
-// ceremony), the test keys never reach dist/ of a release, and the private
+// src/config/statusKeys.ts is never touched; its configured public keys stay
+// intact. Test keys never reach dist/ of a release, and the private
 // halves exist only in the memory of the test run. Without this variant the
 // signed-status cases could not be tested: a build with empty keys keeps new
 // swaps off whatever the status file says.

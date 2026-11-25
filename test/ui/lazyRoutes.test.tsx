@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { appRoutes } from '../../src/App.tsx';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { pageLoaders, type PageModule } from '../../src/ui/pageLoaders.ts';
 import { DeferredPage } from '../../src/ui/DeferredPage.tsx';
 import { pageReload } from '../../src/ui/reload.tsx';

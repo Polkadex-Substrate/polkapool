@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import type { Route } from '../../src/bridge/polkadex.ts';
 import { ETH, moveSetup } from '../helpers/moveSetup.ts';
 import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';

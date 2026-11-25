@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { appRoutes } from '../../src/App.tsx';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from './unkeyedTestnet.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
