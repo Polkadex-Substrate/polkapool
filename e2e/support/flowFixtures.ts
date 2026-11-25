@@ -17,11 +17,15 @@ const FIXTURE = loadFixture(fileURLToPath(new URL('../../', import.meta.url)));
 /** Block time of the fake chain: quotes stay fresh (the app re-quotes on every head) without slowing the run. */
 export const BLOCK_MS = 1500;
 
-export const test = base.extend<{ wallet: E2eWallet; node: FakeNode; chainFixture: ChainFixture; poolShares: boolean }>({
+export interface FlowOptions { chainFixture: ChainFixture; poolShares: boolean; returnsSignedTransaction: boolean }
+
+export const test = base.extend<{ wallet: E2eWallet; node: FakeNode } & FlowOptions>({
   chainFixture: [FIXTURE, { option: true }],
   poolShares: [true, { option: true }],
-  wallet: [async ({ page, chainFixture }, use) => {
-    const wallet = await e2eWallet(chainFixture);
+  // Test gap 2: playwright.config.ts runs flows.spec.ts a second time with this on.
+  returnsSignedTransaction: [false, { option: true }],
+  wallet: [async ({ page, chainFixture, returnsSignedTransaction }, use) => {
+    const wallet = await e2eWallet(chainFixture, { returnsSignedTransaction });
     await page.exposeFunction(SIGN_BRIDGE, (payload: Parameters<E2eWallet['signPayload']>[0]) => wallet.signPayload(payload));
     await page.addInitScript(injectWallet, { address: wallet.address, name: E2E_ACCOUNT_NAME, bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
     await use(wallet);
