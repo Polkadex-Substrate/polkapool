@@ -167,8 +167,29 @@ test('10 swap: review opened with Enter from the pay field, then Back', async ({
 });
 
 test('11 across: Move review opened with Enter', async () => { test.fixme(true, 'needs a live move route (fee settings and Ethereum reads) the fake chain does not serve; capture on the testnet build'); });
-test('12 status: a status file with an unknown message key', async () => { test.fixme(true, 'needs the new scenario in e2e/support/status.ts (a signed file whose message key is not in the copy table); add it with the fixture signer'); });
-test('13 status: before and after the status file expires with the page left open', async () => { test.fixme(true, 'needs a status file that expires within the run; capture with the status fixture clock'); });
+test('12 status: a status file with an unknown message key', async ({ page, statusHost }) => {
+  statusHost.scenario = 'unknownMessage';
+  await open(page, '/status', COPY['nav.status']);
+  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.schema']);
+  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  await shoot(page, 12, 'status', 'unknown-message');
+});
+test('13 status: before and after the status file expires with the page left open', async ({ page, statusHost }) => {
+  statusHost.scenario = 'expiring';
+  const time = new Date(statusHost.signedAtS * 1000);
+  // Start earlier so pauseAt cannot race the advancing installed clock.
+  await page.clock.install({ time: new Date(time.getTime() - 3_600_000) });
+  await page.clock.pauseAt(time);
+  await open(page, '/status', COPY['nav.status']);
+  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
+  await nav(page, COPY['nav.help']).focus();
+  await shoot(page, 13, 'status', 'before-expiry');
+  await page.clock.fastForward(61_000);
+  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.expired']);
+  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  await expect(nav(page, COPY['nav.help'])).toBeFocused();
+  await shoot(page, 13, 'status', 'after-expiry');
+});
 test('14 staged route: the reference field in its four states', async () => { test.fixme(true, 'needs a saved staged swap checkpoint from another account; capture on the testnet build'); });
 test('15 staged buy route with the swap card: heading outline', async () => { test.fixme(true, 'needs a live move route; the unit test counts one h1 under a staged route'); });
 

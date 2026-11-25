@@ -6,7 +6,7 @@ import { bodyFromIntent, loadPrivateKey, signBody, statusFileText, type StatusIn
 import type { NetworkId, StatusFile } from '../../src/core/status/statusFile.ts';
 
 export type StatusScenario =
-  | 'valid' | 'halt' | 'expired' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable';
+  | 'valid' | 'halt' | 'expired' | 'expiring' | 'unknownMessage' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable';
 
 export type StatusResponse =
   | { kind: 'file'; text: string }
@@ -23,6 +23,10 @@ function intentFor(scenario: StatusScenario, network: NetworkId, nowS: number): 
   switch (scenario) {
     case 'halt': return { ...base, swapsOpen: false, poolOpen: false, moveOpen: false, message: 'investigating' };
     case 'expired': return { ...base, issuedAt: nowS - 9 * DAY, expiresAt: nowS - 2 * DAY };
+    case 'expiring': return { ...base, expiresAt: nowS + 60 };
+    // Deliberately outside the app copy allowlist, but signed correctly so
+    // the app rejects the message schema rather than the signatures.
+    case 'unknownMessage': return { ...base, message: 'e2eUnknown' };
     case 'wrongNetwork': return { ...base, network: network === 'polkadex' ? 'polkadex-testnet' : 'polkadex' };
     default: return base;
   }
