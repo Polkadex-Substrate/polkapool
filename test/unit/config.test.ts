@@ -19,9 +19,9 @@ describe('testnet values (testnet note, 2026-10-28)', () => {
     expect(TESTNET.assets.USDT).toMatchObject({ kind: { WithId: '777001' }, assetsPalletId: '777001', decimals: 6, minBalance: 1n, mustBeSufficient: true });
     expect(TESTNET.pool).toEqual({ lpTokenId: '256008', account: 'esnsVFAzp6U56mhTB6T9dQxYrkQyC8k9ajSpuXDdZWBRf6xs3' });
   });
-  test('testnet validates; only the status keys (M7) are outstanding', () => {
+  test('testnet validates with its configured status key set', () => {
     expect(validateConfig(TESTNET)).toEqual([]);
-    expect(requiredNulls(TESTNET)).toEqual(['status.publicKeys']);
+    expect(requiredNulls(TESTNET)).toEqual([]);
     expect(requiredNulls({ ...TESTNET, status: { ...TESTNET.status, publicKeys: [hx('0x' + '11'.repeat(32)), hx('0x' + '22'.repeat(32)), hx('0x' + '33'.repeat(32))] } })).toEqual([]);
     expect(validateNetwork(TESTNET)).toEqual({ ok: true, problems: [] });
   });
