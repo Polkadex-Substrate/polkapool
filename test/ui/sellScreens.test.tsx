@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { getAmountOut } from '../../src/core/amm/formula.ts';
 import { minReceived } from '../../src/core/amm/protection.ts';
 import { toDecimalString } from '../../src/core/amounts/format.ts';

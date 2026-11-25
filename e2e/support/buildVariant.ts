@@ -2,8 +2,8 @@
 // the same sources, the same vite build, the same postbuild (headers, manifest,
 // SBOM), with ONE difference, the three status public keys, which are
 // throwaway test keys made for this run. The repository's own
-// src/config/statusKeys.ts is never touched (it stays empty until the key
-// ceremony), the test keys never reach dist/ of a release, and the private
+// src/config/statusKeys.ts is never touched; its configured public keys stay
+// intact. Test keys never reach dist/ of a release, and the private
 // halves exist only in the memory of the test run. Without this variant the
 // signed-status cases could not be tested: a build with empty keys keeps new
 // swaps off whatever the status file says.
@@ -20,15 +20,14 @@ export interface Variant {
   pems: [string, string, string];
 }
 
-const SLOT_LINE = "'polkadex-testnet': Object.freeze(['', '', ''] as const),";
+const SLOT_LINE = /^([ \t]*)'polkadex-testnet': Object\.freeze\(\['(?:0x[0-9a-fA-F]{64})?', '(?:0x[0-9a-fA-F]{64})?', '(?:0x[0-9a-fA-F]{64})?'\] as const\),/gm;
 
 export function patchStatusKeys(source: string, keys: readonly string[]): string {
   if (keys.length !== 3) throw new Error('three status keys are needed');
-  const at = source.indexOf(SLOT_LINE);
-  if (at < 0 || source.indexOf(SLOT_LINE, at + 1) >= 0) {
-    throw new Error('src/config/statusKeys.ts no longer has exactly one empty polkadex-testnet slot line; update e2e/support/buildVariant.ts');
+  if ([...source.matchAll(SLOT_LINE)].length !== 1) {
+    throw new Error('src/config/statusKeys.ts no longer has exactly one polkadex-testnet slot line; update e2e/support/buildVariant.ts');
   }
-  return source.replace(SLOT_LINE, `'polkadex-testnet': Object.freeze([${keys.map((k) => `'${k}'`).join(', ')}] as const),`);
+  return source.replace(SLOT_LINE, `$1'polkadex-testnet': Object.freeze([${keys.map((k) => `'${k}'`).join(', ')}] as const),`);
 }
 
 function run(nodeArgs: string[], cwd: string, env: Record<string, string>): void {

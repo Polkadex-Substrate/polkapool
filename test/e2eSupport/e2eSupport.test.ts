@@ -184,13 +184,16 @@ describe('patchStatusKeys', () => {
     expect(out).toContain("polkadex: Object.freeze(['', '', ''] as const),");
   });
   test('refuses when the slot line is gone, doubled, or the key count is wrong (so a source change cannot pass silently)', () => {
-    expect(() => patchStatusKeys('nothing here', K)).toThrow(/exactly one empty polkadex-testnet slot line/);
+    expect(() => patchStatusKeys('nothing here', K)).toThrow(/exactly one polkadex-testnet slot line/);
     const line = "'polkadex-testnet': Object.freeze(['', '', ''] as const),";
     expect(() => patchStatusKeys(`${line}\n${line}`, K)).toThrow(/exactly one/);
     expect(() => patchStatusKeys(SRC, K.slice(0, 2))).toThrow(/three status keys/);
   });
-  test('the repository still has every testnet slot empty (nothing issued yet, nothing patched in place)', () => {
-    expect(SRC).toContain("'polkadex-testnet': Object.freeze(['', '', ''] as const),");
+  test('patching populated slots changes only the test copy and preserves the source', () => {
+    const populated = SRC.replace(/'polkadex-testnet': Object.freeze\(\[[^\]]*\] as const\),/, `'polkadex-testnet': Object.freeze(['${K[0]}', '${K[1]}', '${K[2]}'] as const),`);
+    const different = K.map((key) => key.replace(/1/g, '4'));
+    expect(patchStatusKeys(populated, different)).toContain(different[0]);
+    expect(readFileSync(join(REPO, 'src/config/statusKeys.ts'), 'utf8')).toBe(SRC);
   });
 });
 

@@ -172,7 +172,7 @@ export class FakeNode {
     this.metadataHash = o.metadataHash ?? null;
     installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
     this.registry = new TypeRegistry();
-    const md = new Metadata(this.registry, fx.metadataAtVersion['16'] as `0x${string}`);
+    const md = new Metadata(this.registry, (fx.metadataAtVersion['16'] ?? fx.metadataAtVersion['15'] ?? fx.metadata) as `0x${string}`);
     this.registry.setMetadata(md);
     this.registry.setChainProperties(this.registry.createType('ChainProperties', { ss58Format: 88, tokenDecimals: 12, tokenSymbol: 'PDEX' }) as never);
     this.d = expandMetadata(this.registry, md);
@@ -816,14 +816,14 @@ function consumers(a: AccountState): number {
 }
 
 /** The ledger the flows start from: a pool at 0.5 tUSDT per PDEX, and one funded account that holds 1% of the pool shares. */
-export function defaultSeed(user: string): Seed {
+export function defaultSeed(user: string, { poolShares = true }: { poolShares?: boolean } = {}): Seed {
   const reserves: [bigint, bigint] = [2_000_000n * PDEX_UNIT, 1_000_000n * USDT_UNIT];
   const lpSupply = 1_414_213_562_373_095n; // isqrt(reserves product), as a first deposit would have minted (+ the 100 kept)
   return {
     reserves,
     lpSupply,
     accounts: {
-      [user.toLowerCase()]: { free: 1000n * PDEX_UNIT, usdt: 500n * USDT_UNIT, lp: lpSupply / 100n },
+      [user.toLowerCase()]: { free: 1000n * PDEX_UNIT, usdt: 500n * USDT_UNIT, lp: poolShares ? lpSupply / 100n : 0n },
     },
   };
 }

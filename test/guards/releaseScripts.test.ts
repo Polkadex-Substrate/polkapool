@@ -63,7 +63,7 @@ describe('status key ceremony and signing, end to end with test keys', () => {
     expect(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, 'real.pem')]).err).toMatch(/not an interactive terminal/);
   });
 
-  test('two holders sign one intent; combine and verify accept it; the configured (empty) keys give the fill-after-ceremony error', () => {
+  test('two holders sign one intent; combine and verify accept it; configured real keys reject the throwaway signatures', () => {
     const keys = pubs.join(',');
     for (const n of ['a', 'b']) {
       const r = node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, `${n}.pem`), '--keys', keys, '--yes', '--out', join(TMP, `sig-${n}.json`)]);
@@ -91,7 +91,7 @@ describe('status key ceremony and signing, end to end with test keys', () => {
     ] as const) {
       const r = node(script, [...args]);
       expect(r.code).toBe(1);
-      expect(r.err).toMatch(/status public keys for polkadex-testnet are empty; fill after ceremony/);
+      expect(r.err).toMatch(/configured|valid signatures/);
     }
   });
 

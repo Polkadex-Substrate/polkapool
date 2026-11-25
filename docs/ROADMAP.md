@@ -8,6 +8,10 @@ REL-, FR-, NFR-, DECISIONS numbers) are explained there.
 
 Each sprint is written to be picked up cold. Roles, not names:
 
+For current implementation gaps and the inputs needed through Sprint 11,
+see [remaining sprint acceptance](SPRINT-ACCEPTANCE.md). Historical scope
+tables below are not completion records.
+
 - **product owner**: product scope, money limits, PRD changes, funding of
   test wallets, Cloudflare account, release approval.
 - **chain team**: runtime, governance proposals, testnet faucet.
@@ -100,6 +104,129 @@ browser attempt cannot load Playwright from this checkout; the broader
 fixture suite cannot build because the metadata-hash dependency is missing.
 Required Node 22 validation is still blocked by its missing shared library.
 This completes fixture authoring for these two screens, not S6-8 acceptance.
+
+### Sprint 6 keyboard-tracker follow-up
+
+Development continues on `test/s6-tracker-keyboard-captures`, based on
+`test/s6-status-screen-fixtures`; neither follow-up is merged. Screen 21
+now captures swap, deposit and withdrawal tracker headings after keyboard
+confirmation using the existing funded fake chain. Six normal CI browser
+cases cover those paths at 320 and 1280 px, checking focus visibility,
+one successful signed transaction, polite progress announcements and no
+page errors. These characterize existing behavior; no failing-test phase
+or production behavior change is claimed.
+
+The existing tracker focus and reconnect suites pass all 29 tests on Node
+26. Browser assertions and screenshots remain unexecuted locally, and
+required Node 22 checks remain blocked as above. Independent review and
+CI are required before these branches are eligible to merge; completing
+this authoring work does not close the remaining S6-8 visual acceptance.
+
+### Sprint 6 wallet-minimum follow-up
+
+`test/s6-wallet-minimum-captures` continues above the tracker branch without
+merging. Red `bf26709` reproduced the missing no-pool-shares fixture option;
+green `5880484` implements it without changing existing defaults. Screens
+23 and 24 now have executable captures; four normal browser cases cover the
+warning, refusal with pool shares and Max recovery at 320/1280 px. None
+requests a signature. Independent source and red/green review passed.
+The fake-chain, fixture and removed-remainder suites pass 27 tests on Node
+26. Browser cases are discoverable but unexecuted, with the same dependency
+and Node 22 limitations above. Screenshots and design approval remain open.
+
+### Sprint 6 account-name follow-up
+
+`test/s6-wallet-typeahead-capture` remains unmerged above the minimum-wallet
+branch. Screen 1 now uses a discovery-only fixture with two named accounts;
+its signer always refuses. Two browser cases check that typing `main a`
+focuses Main account without selecting it, then Enter selects that identity
+and returns focus to the header. The eight existing Space/typeahead tests
+pass on Node 26. Source review prompted the explicit selected-address
+assertion. Browser assertions and captures still await a working build.
+
+### Sprint 6 retained Activity row follow-up
+
+`test/s6-activity-kept-capture` continues above the account-name branch,
+without merging. Screen 20 now uses a completed transaction on the fake
+chain and its saved reference, with a stale local state awaiting a check.
+Verification block reads are held until manual Check registers, then
+released in `finally`. Two normal browser cases check that the completed
+row stays under Pending until a filter changes, then appears under
+Completed. No extra wallet request is made by verification. Independent
+source review passed, including the account-name selected-identity fix.
+The existing action-focus and Activity recheck suites pass 33 tests on
+Node 26; these do not substitute for executing the new browser cases.
+
+All S6-8 fake-chain screen cases now have capture code. Only screens 11,
+14 and 15 remain `fixme`, each requiring the live bridge route. This is
+an authoring milestone, not completion of Sprint 6: browser runs, captured
+screens, fidelity review, reproducibility and required release checks
+remain open. The three newer branches also could not be pushed because
+GitHub DNS resolution failed. All follow-up branches remain unmerged.
+
+### Remaining external acceptance gates
+
+| Work | Required evidence or input |
+|---|---|
+| S6 qualification | Working Node 22/npm 10.9, locked dependencies including metadata hashing, Chromium, full checks/repro, screenshots and design review; network access to verify release pins. |
+| S7 activation and transfers | Deploy the complete configured testnet key set, obtain two status signatures, then use funded throwaway wallets for measured transfers both ways. |
+| S8 fee-in-USDT | Funded runtime proof and real-wallet signing matrix before enabling the allowlist. |
+| S9 mobile and WalletConnect | Project ID/domain allowlist and provider decision, real phones, runtime metadata-hash qualification. |
+| S10 launch | Mainnet runtime/assets/pool, governance and pricing/timeout decisions, release ceremony, legal text and licence. |
+| S11 enhancements | Product/design priority and the external services or chain support named in each item below. |
+
+Do not mark these complete from source inspection, mock tests, or authored
+browser cases. New branch qualification must use CI for that branch's head;
+the earlier PR 80 pass does not cover these follow-ups.
+
+### Sprint 6 runtime-fixture preparation
+
+`test/s6-runtime-fixture-selection` remains unmerged. `loadFixture(root, 394)`
+selects the committed 394 capture while the browser default stays 393.
+RPC runtime reads/subscriptions now match the selected fixture. Metadata
+negotiation advertises available versions, returns the requested bytes,
+answers None for unsupported versions and rejects malformed requests.
+The fake ledger and test wallet can initialize from the 394 v14 capture.
+Corrected red `1fae466` independently failed nine cases; source-only green
+`2ce4f80` passed 32 runtime/fake-ledger/recovery tests. Six additional
+existing real-client connection tests pass. These are Node 26 results;
+typecheck remains blocked by the missing metadata-hash dependency.
+
+The full 394 transaction experiment is **not passing**: 37 of 41 cases
+passed; four failed because the v14-only fixture leaves AssetConversionApi
+using the client's built-in `StagingXcmV3MultiLocation` argument type.
+The capture lacks newer metadata carrying the runtime API types. This
+does not establish a live-app defect. The experiment was not made the
+default test configuration. The recovery-only fixture's v16 assumption is
+resolved in the follow-up below. The transaction API mismatch still blocks
+S6-9's default-browser migration.
+
+A read-only attempt to refresh the capture failed to connect to the RPC.
+On a machine with access, collect into a separate directory for review:
+
+```sh
+node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --blocks 0 --out /tmp/polkapool-runtime-capture
+```
+
+Despite the historical script name, it names the output for the observed
+runtime version. Verify the runtime and complete metadata before replacing
+the committed fixture; do not invent newer metadata or patch guessed types.
+
+### Sprint 6 recovery-fixture compatibility
+
+`test/s6-recovery-fixture-compatibility` remains unmerged above the runtime
+selection branch. The helper now preserves a complete bridge schema without
+changing metadata bytes or its version map. Preparing a fixture twice no
+longer duplicates storage declarations. The existing synthetic additions
+for 393 remain limited to recovery tests; no bridge transfer is authorized.
+
+Red `37fde44` reproduced four failures and one pass. Source-only green
+`8cf249e` passes all five recovery tests, including real-client connection
+and refusal of an unfunded bridge route for both fixtures. The combined
+recovery, runtime and fake-node suites pass 36 tests on Node 26. This fixes
+the helper limitation only; it is not browser evidence or a solution to
+the separate 394 AssetConversionApi mismatch. Required Node 22 and complete
+dependency validation remain blocked as recorded above.
 
 ## Before Sprint 6: land what is built
 

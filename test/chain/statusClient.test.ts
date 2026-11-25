@@ -31,7 +31,7 @@ test('starts closed, verifies the fetched file, publishes status and caches only
   expect(listener).toHaveBeenCalled(); off(); listener.mockClear(); await f.c.refresh(); expect(listener).not.toHaveBeenCalled();
 });
 test('no configured keys never fetches or silently enables production', async () => {
-  const f = setup(); const c = new StatusClient({ ...f.deps, net: TESTNET }); clients.push(c);
+  const f = setup(); const c = new StatusClient({ ...f.deps, net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: null } } }); clients.push(c);
   vi.stubEnv('DEV', false); c.start(); await c.refresh(); expect(c.allows('swap')).toBe(false);
   expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'noKeys' }); expect(f.load).not.toHaveBeenCalled();
   vi.stubEnv('DEV', true); vi.spyOn(console, 'warn').mockImplementation(() => {}); expect(await c.ensure('swap')).toBe(true);

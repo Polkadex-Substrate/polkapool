@@ -7,7 +7,7 @@ import { MoveController } from '../../src/features/bridge/controller.ts';
 import { activityKey, type ActivityRecord } from '../../src/core/activity/activity.ts';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { t } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush, memoryStorage } from '../helpers/fakeSession.ts';

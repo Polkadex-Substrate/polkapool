@@ -10,7 +10,7 @@ import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { loaders } from '../../src/features/bridge/loaders.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { t } from '../../src/copy/en.ts';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';

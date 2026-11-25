@@ -17,6 +17,10 @@ import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
+import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
+import { showWalletMinimum } from './support/walletMinimum.ts';
+import { showWalletTypeahead } from './support/walletTypeahead.ts';
+import { showKeptActivity } from './support/activityKept.ts';
 
 const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
 const DIR = process.env.SCREENS_DIR ?? '';
@@ -85,7 +89,10 @@ const importInput = (page: Page) => page.getByLabel(COPY['activity.import'], { e
 const importFile = (page: Page, name: string, body: string | Buffer) => importInput(page).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.isBuffer(body) ? body : Buffer.from(body) });
 const importStatus = (page: Page) => page.getByRole('status', { name: COPY['activity.importStatus'] });
 
-test('1 wallet menu: typed "main a" on a list with "Main account"', async () => { test.fixme(true, 'needs a wallet extension fixture that announces an account named "Main account"; the shared fixture names its accounts differently'); });
+test('1 wallet menu: typed "main a" on a list with "Main account"', async ({ page }) => {
+  await showWalletTypeahead(page);
+  await shoot(page, 1, 'wallet', 'account-typeahead-space');
+});
 
 test('2 activity: import of a file over the limit', async ({ page, wallet }) => {
   await toActivity(page, wallet);
@@ -222,8 +229,26 @@ test('19 activity: after Remove record by Enter the ring is on the next row', as
   await expect(page.locator('ul.activity > li')).toHaveCount(2); await expect(page.locator('ul.activity > li').first()).toBeFocused(); await shoot(page, 19, 'activity', 'remove-next-row');
 });
 
-test('20 activity: a row checked by hand and now completed stays in the pending filter', async () => { test.fixme(true, 'needs a row the fake chain reports as included; add the seed to the activity filter fixture'); });
-test('21 swap and pool: ring on the tracker heading after Confirm by Enter', async () => { test.fixme(true, 'needs the fake chain to accept the signed swap end to end; capture on the testnet build'); });
+test('20 activity: a row checked by hand and now completed stays in the pending filter', async ({ page, wallet, chain }) => {
+  await showKeptActivity(page, wallet, chain);
+  await shoot(page, 20, 'activity', 'completed-kept-in-pending');
+});
+for (const scenario of KEYBOARD_TRANSACTIONS) {
+  test(`21 ${scenario.kind}: ring on the tracker heading after Confirm by Enter`, async ({ page, wallet, node }) => {
+    await open(page, scenario.route, scenario.pageTitle);
+    await connected(page);
+    await connectWallet(page, wallet);
+    await confirmByKeyboard(page, scenario.kind);
+    await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+    const heading = page.getByRole('heading', { name: scenario.title, exact: true });
+    await expect(heading).toBeFocused();
+    expect(await heading.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    expect(wallet.signed).toHaveLength(1);
+    expect(node.included).toHaveLength(1);
+    expect(node.included[0]).toMatchObject({ call: scenario.call, ok: true, who: wallet.publicKey });
+    await shoot(page, 21, scenario.kind, 'keyboard-tracker');
+  });
+}
 
 test('22 every page: arrival from the nav by Enter puts the ring on the h1 below the top bar', async ({ page, wallet }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
@@ -233,8 +258,17 @@ test('22 every page: arrival from the nav by Enter puts the ring on the h1 below
   }
 });
 
-test('23 swap: keep-minimum off with a remainder under the minimum', async () => { test.fixme(true, 'needs a funded account on the fake chain whose balance leaves a remainder under the minimum; capture with the funded fixture'); });
-test('24 swap: keep-minimum off on a wallet that cannot be emptied', async () => { test.fixme(true, 'needs a fake account that holds pool shares (consumers above zero); capture with the funded fixture'); });
+for (const poolShares of [false, true]) {
+  test.describe(poolShares ? 'wallet with pool shares' : 'wallet without pool shares', () => {
+    test.use({ poolShares });
+    test(`${poolShares ? 24 : 23} swap: keep-minimum off`, async ({ page, wallet, node }) => {
+      await open(page, '/', COPY['nav.swap']); await connected(page); await connectWallet(page, wallet);
+      await showWalletMinimum(page, poolShares);
+      expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+      await shoot(page, poolShares ? 24 : 23, 'swap', poolShares ? 'cannot-empty' : 'dust-removal');
+    });
+  });
+}
 
 test.describe('across networks', () => {
   test.use({ chainFixture: withMoves });

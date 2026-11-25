@@ -16,7 +16,7 @@ export type StatusKeySlots = readonly [string, string, string];
 export type StatusKeys = readonly [`0x${string}`, `0x${string}`, `0x${string}`];
 
 export const STATUS_KEY_SLOTS: Readonly<Record<NetworkId, StatusKeySlots>> = Object.freeze({
-  'polkadex-testnet': Object.freeze(['', '', ''] as const),
+  'polkadex-testnet': Object.freeze(['0xa35a43fdd07c7eff908f3f8d87270f7f6f9a063c543195021b685cad099fe6fd', '0x8df6ae5e591d002f7452949de763c2f401d5bb9c1b84b12ede5d337925ffd726', '0xd478946aeee17159849ce05ed7bb1821a943765a290ba492fc3ee10e01e25e55'] as const),
   polkadex: Object.freeze(['', '', ''] as const),
 });
 

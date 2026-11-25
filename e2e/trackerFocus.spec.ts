@@ -2,6 +2,34 @@ import { COPY } from '../src/copy/en.ts';
 import { connection, cspViolations } from './support/fixtures.ts';
 import { connectWallet, expect, test } from './support/flowFixtures.ts';
 import { EXTENSION_KEY } from './support/wallet.ts';
+import { open } from './support/fixtures.ts';
+import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
+
+// Characterization: the existing tracker owns focus after keyboard confirmation.
+for (const scenario of KEYBOARD_TRANSACTIONS) {
+  for (const width of [320, 1280]) {
+    test(`${scenario.kind}: keyboard confirmation focuses the result heading at ${width}px`, async ({ page, wallet, node, watch }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, scenario.route, scenario.pageTitle);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      await connectWallet(page, wallet);
+      await confirmByKeyboard(page, scenario.kind);
+      await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+      const heading = page.getByRole('heading', { name: scenario.title, exact: true });
+      await expect(heading).toBeFocused();
+      await expect(heading).toHaveAttribute('tabindex', '-1');
+      expect(await heading.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+      await expect(page.locator('.tracker-status')).toHaveAttribute('aria-live', 'polite');
+      expect(wallet.signed).toHaveLength(1);
+      expect(node.included).toHaveLength(1);
+      expect(node.included[0]).toMatchObject({ call: scenario.call, ok: true, who: wallet.publicKey });
+      expect(watch.pageErrors).toEqual([]);
+      expect(watch.consoleErrors).toEqual([]);
+      expect(watch.strayRequests).toEqual([]);
+      expect(await cspViolations(page)).toEqual([]);
+    });
+  }
+}
 
 test('a swap result preserves focus moved to navigation while the wallet is pending', async ({ page, wallet, node, watch }) => {
   let release!: () => void;
