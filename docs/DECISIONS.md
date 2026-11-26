@@ -283,7 +283,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 ## Interface redesign (2026-10-29)
 
 54. **Look and frame.** The CEO's first look at the testnet build read as an
-    unstyled page. The interface is redone to the Mitrio UX v2 standard
+    unstyled page. The interface is redone to the UX v2 standard
     ("compete with centralized exchanges; never look complicated"): Polkadex
     explorer brand tokens (pink #E6007A primary, near-black surfaces), Inter
     self-hosted from `public/fonts` (SIL OFL 1.1, licence file beside it, no
