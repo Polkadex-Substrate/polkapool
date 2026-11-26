@@ -283,7 +283,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 ## Interface redesign (2026-10-29)
 
 54. **Look and frame.** The CEO's first look at the testnet build read as an
-    unstyled page. The interface is redone to the Mitrio UX v2 standard
+    unstyled page. The interface is redone to the UX v2 standard
     ("compete with centralized exchanges; never look complicated"): Polkadex
     explorer brand tokens (pink #E6007A primary, near-black surfaces), Inter
     self-hosted from `public/fonts` (SIL OFL 1.1, licence file beside it, no
@@ -2728,6 +2728,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     compare with the pinned commits; `bash scripts/release/pin-actions.sh`
     rewrites them. The two guard bypasses are closed (flow style, quoted keys,
     composite action files, container image digests; REL-12 part 2).
+
+    Closed 2026-11-25 for main `c28384d`. The three upstream Git tags resolved
+    to the checkout, setup-node and upload-artifact SHAs in ci.yml. Microsoft's
+    registry returned the pinned OCI index digest for Playwright v1.64.1-noble
+    (`sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f`).
+    The pinning script's dry run found zero changes.
 
 239. **`/* v8 ignore if */` in src/core/pool/plan.ts:133 and
     src/core/amm/liquidity.ts:48 against AGENTS.md rule 4 (REL-23, third bullet)
