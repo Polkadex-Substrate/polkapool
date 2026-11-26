@@ -98,15 +98,17 @@ describe('runtime API state_call bytes (testnet note)', () => {
   });
 });
 
-describe('swap call bytes (LLD 5.2)', () => {
+// The same bytes from the 393 capture the suites run on and from the mainnet 394 capture (test gap 5).
+const MAINNET_GENESIS = '0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c';
+for (const [file, spec, genesis] of [['metadata-393.json', 393, TESTNET.genesisHash], ['metadata-mainnet-394.json', 394, MAINNET_GENESIS]] as const) describe(`swap call bytes (LLD 5.2), ${file}`, () => {
   let registry: TypeRegistry;
   let decorated: ReturnType<typeof expandMetadata>;
   let callIndex: (name: string) => string;
 
   beforeAll(() => {
-    const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8')) as { specVersion: number; genesisHash: string; metadata: string };
-    expect(fx.specVersion).toBe(393);
-    expect(fx.genesisHash).toBe(TESTNET.genesisHash);
+    const fx = JSON.parse(readFileSync(new URL(`../fixtures/${file}`, import.meta.url), 'utf8')) as { specVersion: number; genesisHash: string; metadata: string };
+    expect(fx.specVersion).toBe(spec);
+    expect(fx.genesisHash).toBe(genesis);
     registry = new TypeRegistry();
     const md = new Metadata(registry, fx.metadata as `0x${string}`);
     registry.setMetadata(md);

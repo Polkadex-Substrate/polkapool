@@ -11,20 +11,21 @@ import {
 } from '../../src/core/errors/polkadexErrors.ts';
 import { COPY, hasCopy } from '../../src/copy/en.ts';
 
-const fx = JSON.parse(readFileSync(new URL('../fixtures/metadata-393.json', import.meta.url), 'utf8')) as { metadata: string };
-const registry = new TypeRegistry();
-const md = new Metadata(registry, fx.metadata as `0x${string}`);
-registry.setMetadata(md);
-
-function variants(palletName: string): string[] {
-  const p = md.asLatest.pallets.find((x) => x.name.toString() === palletName);
-  if (!p || p.errors.isNone) return [];
-  return registry.lookup.getSiType(p.errors.unwrap().type).def.asVariant.variants.map((v) => v.name.toString());
-}
 const pallet = (section: string): string => section.charAt(0).toUpperCase() + section.slice(1);
 
-describe('completeness against the 393 metadata snapshot', () => {
-  for (const section of COMPLETE_SECTIONS) {
+// The testnet 393 capture the suites run on, and the mainnet 394 capture (test gap 5).
+// The mainnet run leaves HyperFungibleToken out: its 394 errors are gap row 34, and the move screens are off on mainnet.
+for (const [label, file, sections] of [['393', 'metadata-393.json', COMPLETE_SECTIONS], ['mainnet 394', 'metadata-mainnet-394.json', COMPLETE_SECTIONS.filter((x) => x !== 'hyperFungibleToken')]] as const) describe(`completeness against the ${label} metadata snapshot`, () => {
+  const fx = JSON.parse(readFileSync(new URL(`../fixtures/${file}`, import.meta.url), 'utf8')) as { metadata: string };
+  const registry = new TypeRegistry();
+  const md = new Metadata(registry, fx.metadata as `0x${string}`);
+  registry.setMetadata(md);
+  const variants = (palletName: string): string[] => {
+    const p = md.asLatest.pallets.find((x) => x.name.toString() === palletName);
+    if (!p || p.errors.isNone) return [];
+    return registry.lookup.getSiType(p.errors.unwrap().type).def.asVariant.variants.map((v) => v.name.toString());
+  };
+  for (const section of sections) {
     test(`every ${section} error has an explicit entry`, () => {
       const names = variants(pallet(section));
       expect(names.length, `${section} not found in metadata`).toBeGreaterThan(0);

@@ -39,6 +39,7 @@ import { e2eWallet, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } f
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIX = loadFixture(REPO);
 const RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-393.json'), 'utf8')) as { metadata: string; metadataAtVersion: Record<string, string> };
+const MAINNET_RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-mainnet-394.json'), 'utf8')) as typeof RAW;
 const USDT = { WithId: '777001' };
 const ETH = `0x${'12'.repeat(20)}`;
 
@@ -55,9 +56,10 @@ function registryOf(hex: string): TypeRegistry {
   return r;
 }
 
-describe('spec 393 transaction extensions (fixture)', () => {
+// The same pins for the mainnet 394 capture (test gap 5).
+for (const [label, raw] of [['spec 393', RAW], ['mainnet 394', MAINNET_RAW]] as const) describe(`${label} transaction extensions (fixture)`, () => {
   test('the list and its order are pinned, in the v14 metadata and in the v16 metadata the app loads', () => {
-    for (const hex of [RAW.metadata, RAW.metadataAtVersion['16']!]) {
+    for (const hex of [raw.metadata, raw.metadataAtVersion['16']!]) {
       const r = registryOf(hex);
       expect(r.metadata.extrinsic.transactionExtensions.map((e) => e.identifier.toString())).toEqual(SPEC_393_EXTENSIONS);
       expect(r.signedExtensions).toEqual(SPEC_393_EXTENSIONS);
@@ -65,7 +67,7 @@ describe('spec 393 transaction extensions (fixture)', () => {
   });
 
   test('CheckMetadataHash: explicit part is the one-byte mode enum (0 Disabled, 1 Enabled), additional-signed part is Option<[u8; 32]>', () => {
-    const r = registryOf(RAW.metadataAtVersion['16']!);
+    const r = registryOf(raw.metadataAtVersion['16']!);
     const ext = r.metadata.extrinsic.transactionExtensions.find((e) => e.identifier.toString() === 'CheckMetadataHash')!;
     const explicit = r.lookup.getSiType(ext.type).def;
     expect(explicit.isComposite).toBe(true);
@@ -80,9 +82,9 @@ describe('spec 393 transaction extensions (fixture)', () => {
     expect(r.getSignedExtensionExtra()).toMatchObject({ metadataHash: 'Option<[u8;32]>' });
   });
 
-  test('every extension of spec 393 is one the app can sign for, and the library table the check uses knows them', () => {
+  test(`every extension of ${label} is one the app can sign for, and the library table the check uses knows them`, () => {
     for (const name of SPEC_393_EXTENSIONS) expect(LIBRARY_EXTENSIONS).toContain(name);
-    for (const hex of [RAW.metadata, RAW.metadataAtVersion['16']!]) expect(unsignableExtensions(registryOf(hex), LIBRARY_EXTENSIONS)).toEqual([]);
+    for (const hex of [raw.metadata, raw.metadataAtVersion['16']!]) expect(unsignableExtensions(registryOf(hex), LIBRARY_EXTENSIONS)).toEqual([]);
   });
 });
 
