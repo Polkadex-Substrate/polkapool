@@ -38,12 +38,14 @@ later branch heads.
 1. Capture complete public metadata without replacing the committed fixture:
 
    ```sh
-   node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --blocks 0 --out /tmp/polkapool-runtime-capture
+   node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --at-block 149531 --blocks 0 --out /tmp/polkapool-runtime-capture
    ```
 
-   The script names the output for the observed runtime despite its historical
-   filename. The local attempt could not connect. Review the captured versions
-   and API definitions before retrying the 394 transaction matrix.
+   Use an endpoint that retains historical state. Compare `genesisHash`, `blockHash`,
+   `blockNumber`, and `specVersion` with the committed 394 fixture. Require v15
+   or v16 metadata with the AssetConversion runtime API argument definitions
+   before retrying the transaction matrix. The configured RPC could not be
+   reached during this sprint.
 
 2. All three testnet public status keys are now configured on
    `feat/testnet-status-keys` (corrected third key received November 24).

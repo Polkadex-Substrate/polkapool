@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,11 @@ const fx = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-393.json')
 const R_PDEX = 2_222_222_222_222_222n;
 const R_USDT = 400_000_000n;
 const HEAD = '0x' + '11'.repeat(32);
+const HISTORIC = '0x' + '22'.repeat(32);
+let genesis = fx.genesisHash;
+let version15Reply: string | undefined;
+let versionList: string | Error | undefined;
+const reads: Array<{ method: string; params: unknown[] }> = [];
 
 let server: WebSocketServer;
 let port = 0;
@@ -42,18 +47,23 @@ function quote(method: string, argsHex: string): string {
 }
 
 function answer(method: string, params: unknown[]): unknown {
+  reads.push({ method, params });
   switch (method) {
-    case 'chain_getBlockHash': return params.length && params[0] === 0 ? fx.genesisHash : HEAD;
+    case 'chain_getBlockHash': return params[0] === 0 ? genesis : params[0] === 8 ? HISTORIC : HEAD;
     case 'chain_getFinalizedHead': return HEAD;
-    case 'chain_getHeader': return { number: '0x10', parentHash: HEAD };
+    case 'chain_getHeader': return { number: params[0] === HISTORIC ? '0x8' : '0x10', parentHash: HEAD };
     case 'state_getRuntimeVersion': return { specName: 'node', specVersion: 393, implVersion: 1, transactionVersion: 3 };
     case 'state_getMetadata': return fx.metadata;
     case 'chain_getBlock': return { block: { header: { parentHash: HEAD }, extrinsics: fx.extrinsics.slice(0, 3).map((e) => e.hex) } };
     case 'state_call': {
       const [name, argsHex] = params as [string, string];
-      if (name === 'Metadata_metadata_versions') return bytesToHex(concatBytes(encodeCompact(3), Uint8Array.of(14, 0, 0, 0, 15, 0, 0, 0, 16, 0, 0, 0)));
+      if (name === 'Metadata_metadata_versions') {
+        if (versionList instanceof Error) throw versionList;
+        return versionList ?? bytesToHex(concatBytes(encodeCompact(3), Uint8Array.of(14, 0, 0, 0, 15, 0, 0, 0, 16, 0, 0, 0)));
+      }
       if (name === 'Metadata_metadata_at_version') {
         const v = hexToBytes(argsHex)[0] as number;
+        if (v === 15 && version15Reply !== undefined) return version15Reply;
         const md = hexToBytes(fx.metadataAtVersion[String(v)] as string);
         return bytesToHex(concatBytes(Uint8Array.of(1), encodeCompact(md.length), md));
       }
@@ -92,6 +102,86 @@ function runScript(args: string[]): Promise<{ code: number; out: string }> {
 }
 
 describe('fetch-metadata-393.mjs (offline)', () => {
+  const captureAt = (dir: string, height: string) => runScript([
+    'scripts/spikes/fetch-metadata-393.mjs', '--rpc', `ws://127.0.0.1:${port}`,
+    '--out', dir, '--blocks', '0', '--at-block', height,
+  ]);
+
+  test('pins runtime, metadata and quote reads to the requested finalized height', async () => {
+    reads.length = 0;
+    const dir = join(out, 'historical');
+    const r = await captureAt(dir, '8');
+    expect(r.code, r.out).toBe(0);
+    const saved = JSON.parse(readFileSync(join(dir, 'metadata-393.json'), 'utf8'));
+    expect(saved).toMatchObject({ genesisHash: fx.genesisHash, blockNumber: 8, blockHash: HISTORIC });
+    const stateReads = reads.filter(({ method }) => method.startsWith('state_'));
+    expect(stateReads.length).toBeGreaterThan(3);
+    for (const { params } of stateReads) expect(params.at(-1)).toBe(HISTORIC);
+  });
+
+  test.each(['17', '-1', '1.5', 'abc', ''])('rejects unavailable or invalid block height %j', async (height) => {
+    const dir = join(out, 'invalid');
+    const r = await captureAt(dir, height);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/finalized|block height/i);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  test('keeps an existing fixture when the node has another genesis hash', async () => {
+    const dir = mkdtempSync(join(out, 'wrong-chain-'));
+    const file = join(dir, 'metadata-393.json');
+    writeFileSync(file, 'existing');
+    genesis = HEAD;
+    try {
+      const r = await captureAt(dir, '8');
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/genesis/i);
+      expect(readFileSync(file, 'utf8')).toBe('existing');
+    } finally { genesis = fx.genesisHash; }
+  });
+
+  test.each([
+    ['advertised version missing', '0x00'],
+    ['truncated SCALE bytes', '0x01286d6574610f'],
+    ['empty metadata body', '0x01146d6574610f'],
+    ['wrong metadata version', bytesToHex(concatBytes(Uint8Array.of(1), encodeCompact(hexToBytes(fx.metadata).length), hexToBytes(fx.metadata)))],
+  ])('keeps the fixture when version negotiation returns %s', async (_reason, reply) => {
+    const dir = mkdtempSync(join(out, 'bad-version-'));
+    const file = join(dir, 'metadata-393.json');
+    writeFileSync(file, 'existing');
+    version15Reply = reply;
+    try {
+      const r = await captureAt(dir, '8');
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/metadata.*15/i);
+      expect(readFileSync(file, 'utf8')).toBe('existing');
+    } finally { version15Reply = undefined; }
+  });
+
+  test.each([
+    ['short version list', '0x080e000000'],
+    ['temporary RPC error', new Error('runtime state unavailable')],
+  ] as const)('fails version discovery on a %s', async (_reason, response) => {
+    versionList = response;
+    const dir = join(out, 'failed-discovery');
+    try {
+      const r = await captureAt(dir, '8');
+      expect(r.code).toBe(1);
+      expect(existsSync(dir)).toBe(false);
+    } finally { versionList = undefined; }
+  });
+
+  test('captures legacy metadata when the runtime has no metadata versions API', async () => {
+    versionList = new Error('Exported method Metadata_metadata_versions is not found');
+    const dir = join(out, 'legacy');
+    try {
+      const r = await captureAt(dir, '8');
+      expect(r.code, r.out).toBe(0);
+      const saved = JSON.parse(readFileSync(join(dir, 'metadata-393.json'), 'utf8'));
+      expect(saved).toMatchObject({ metadataVersions: [14], metadataAtVersion: {} });
+    } finally { versionList = undefined; }
+  });
+
   test('writes the fixture and answers U1, the error list and the live quote', async () => {
     const r = await runScript(['scripts/spikes/fetch-metadata-393.mjs', '--rpc', `ws://127.0.0.1:${port}`, '--out', out, '--blocks', '2']);
     expect(r.code, r.out).toBe(0);
