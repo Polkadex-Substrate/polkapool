@@ -31,7 +31,7 @@ Owners below are accountable roles, not assignments to unnamed people.
 | PB-001 | P0 | Qualify merged release / S6 | Verification | Maintainer | CI verified main at `c28384d`. Review the outstanding design captures and requalify after the wallet changes merge. | Exact release SHA; green check with 100% coverage, browser suite with skips classified, reproducible build and reviewed captures. |
 | PB-002 | P0 | Activate swap-testnet.polkadex.ee / S7 | Blocked | Release operator + key holders | PB-001; two signatures on one fresh intent, deployment/publisher access. Follow the first-KV-publish or existing-KV path in RELEASE.md. | Verified signed status, increasing sequence, deployed SHA/Cloudflare version ID and successful verify-live output. |
 | PB-003 | P0 | Prove local swaps and liquidity work / S7 | Blocked | QA + maintainer | PB-002; funded throwaway testnet accounts and wallet testers. | Swap both directions, add/withdraw liquidity, confirm fees/balances/finality; reload and uncertain-submission recovery without duplicate submission; mobile checks and transaction references. |
-| PB-004 | P0 | Qualify runtime 394 and bridge fixtures / S6-7 | Blocked | Chain team + maintainer | Capture block 149531 from a testnet RPC with historical state, verify its hash and inspect the returned v15/v16 runtime API types. The configured endpoint was unreachable here. | Runtime identity documented, signing/metadata compatibility tests green, bridge fixture matrix green, no unsupported runtime claim. |
+| PB-004 | P0 | Qualify runtime 394 and bridge fixtures / S6-7 | Blocked | Chain team + maintainer | Capture block 149531 from a testnet RPC with historical state and run `test:runtime-fixture` on the external 394 file. See SPRINT-ACCEPTANCE.md for the command. | Runtime identity documented, signing/metadata compatibility tests green, bridge fixture matrix green, no unsupported runtime claim. |
 | PB-005 | P0 | Prove bridge transfers and recovery / S7 | Blocked | QA + chain/relayer operators | PB-002, PB-004; funded accounts on both networks and supported live routes. | Transfers both ways, observed fees and delivery times, recovery drills, live-route screens 11/14/15 and transaction/message references. Enable only qualified routes. |
 | PB-006 | P0 | Operate testnet safely after release / S7 | Blocked | Release operator | PB-002; identify status-renewal and incident owners. | Document renewal before expiry, live verification procedure, signed halt procedure and code rollback to a KV-compatible version. Record rehearsal outcomes. |
 | PB-007 | P1 | Pay network fees in tUSDT / S8 | Blocked | Maintainer + design + chain team | PB-005; live fee proof, fee-choice design and first-fee decision. Current payer path remains disabled. | Qualified payer verdict wired through quote/review, tracking and Activity; pool movement handled; real-wallet matrix passes before allowlisting. |
@@ -105,3 +105,16 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
   coverage measures and 20 guards). Decision 238 records the verified CI pins.
   The live read could not
   connect; the 394 transaction matrix still needs the public capture.
+
+- 2026-11-25: PB-004 gained a transaction qualification command for an external
+  capture. The complete 393 control passed all 22 tests. The committed 394 file
+  stopped at the missing v15/v16 prerequisite. A fresh read of block 149531
+  could not connect. On `bfe8d43`, `npm run check` passed with 4,821 tests
+  passing, two skipped, 100% on all four runtime coverage measures and all
+  20 guards passing. PB-004 remains blocked pending the historical capture.
+
+- PB-001: The trace from browser job 139719536626 showed the deposit review
+  button changing to disabled during the click as a new block arrived. The pool
+  transaction scenarios now control empty blocks explicitly. The deposit test
+  opens the review, advances a block, and checks the signed call, event and
+  resulting position through the usual inclusion and finalization path.

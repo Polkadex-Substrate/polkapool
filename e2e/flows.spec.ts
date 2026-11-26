@@ -186,6 +186,8 @@ test.describe('swap', () => {
 });
 
 test.describe('pool', () => {
+  // These flows advance the chain through explicit ticks and transaction inclusion.
+  test.use({ blockTimeMs: 0 });
   test('add liquidity: the linked amount, review, sign, minted shares from the event, the position grows', async ({ page, wallet, node }) => {
     await startConnected(page, wallet, '/pool', COPY['nav.pool']);
     const position = page.getByRole('region', { name: COPY['pool.position.title'] });
@@ -198,7 +200,10 @@ test.describe('pool', () => {
     await page.getByRole('textbox', { name: `${COPY['pool.add.label']} PDEX` }).fill('20');
     await expect(page.getByRole('textbox', { name: `${COPY['pool.add.label']} tUSDT` })).toHaveValue(field6(linked, 6, 'up'));
     await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }).click();
-    await page.getByRole('dialog', { name: COPY['pool.review.addTitle'] }).getByRole('button', { name: COPY['pool.confirmAdd'] }).click();
+    const review = page.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
+    await expect(review).toBeVisible();
+    node.tick(); // Exercise confirmation across a new head after the review is open.
+    await review.getByRole('button', { name: COPY['pool.confirmAdd'] }).click();
 
     await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
     const inc = node.included.at(-1)!;
