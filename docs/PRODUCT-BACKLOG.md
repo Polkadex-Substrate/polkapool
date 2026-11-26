@@ -5,10 +5,9 @@ Updated: 2026-11-25. This is the working queue for sprint selection and progress
 records qualification requirements; [RELEASE.md](RELEASE.md) is the deployment runbook.
 If older roadmap notes say branches are unmerged, treat those as historical snapshots.
 
-The user reports the recent PRs merged. Remote `main` and its checks could not be
-verified locally because GitHub DNS is unavailable. The local reviewed source includes
-the coverage fix at `a33b062`. Merged code is not evidence of deployment or live acceptance.
-No remaining sprint is marked complete by this backlog.
+GitHub main was `c28384d` at sprint selection. Its check and browser jobs passed.
+PR #86 and the wallet validation follow-up still require integration and qualification.
+The results below apply to the tested commit.
 
 ## Priority and status
 
@@ -29,10 +28,10 @@ Owners below are accountable roles, not assignments to unnamed people.
 
 | ID | Priority | Outcome / sprint | Status | Owner | Dependency and next action | Acceptance evidence required |
 |---|---|---|---|---|---|---|
-| PB-001 | P0 | Qualify merged release / S6 | Verification | Maintainer | Fetch merged main; use working Node 22/npm 10.9, locked dependencies and Chromium. | Exact release SHA; green check with 100% coverage, browser suite with skips classified, reproducible build and reviewed captures. |
+| PB-001 | P0 | Qualify merged release / S6 | Verification | Maintainer | CI verified main at `c28384d`. Review the outstanding design captures and requalify after the wallet changes merge. | Exact release SHA; green check with 100% coverage, browser suite with skips classified, reproducible build and reviewed captures. |
 | PB-002 | P0 | Activate swap-testnet.polkadex.ee / S7 | Blocked | Release operator + key holders | PB-001; two signatures on one fresh intent, deployment/publisher access. Follow the first-KV-publish or existing-KV path in RELEASE.md. | Verified signed status, increasing sequence, deployed SHA/Cloudflare version ID and successful verify-live output. |
 | PB-003 | P0 | Prove local swaps and liquidity work / S7 | Blocked | QA + maintainer | PB-002; funded throwaway testnet accounts and wallet testers. | Swap both directions, add/withdraw liquidity, confirm fees/balances/finality; reload and uncertain-submission recovery without duplicate submission; mobile checks and transaction references. |
-| PB-004 | P0 | Qualify runtime 394 and bridge fixtures / S6-7 | Blocked | Chain team + maintainer | Capture complete public metadata; resolve the recorded metadata/API mismatch before changing the browser fixture default. | Runtime identity documented, signing/metadata compatibility tests green, bridge fixture matrix green, no unsupported runtime claim. |
+| PB-004 | P0 | Qualify runtime 394 and bridge fixtures / S6-7 | Blocked | Chain team + maintainer | Capture block 149531 from a testnet RPC with historical state, verify its hash and inspect the returned v15/v16 runtime API types. The configured endpoint was unreachable here. | Runtime identity documented, signing/metadata compatibility tests green, bridge fixture matrix green, no unsupported runtime claim. |
 | PB-005 | P0 | Prove bridge transfers and recovery / S7 | Blocked | QA + chain/relayer operators | PB-002, PB-004; funded accounts on both networks and supported live routes. | Transfers both ways, observed fees and delivery times, recovery drills, live-route screens 11/14/15 and transaction/message references. Enable only qualified routes. |
 | PB-006 | P0 | Operate testnet safely after release / S7 | Blocked | Release operator | PB-002; identify status-renewal and incident owners. | Document renewal before expiry, live verification procedure, signed halt procedure and code rollback to a KV-compatible version. Record rehearsal outcomes. |
 | PB-007 | P1 | Pay network fees in tUSDT / S8 | Blocked | Maintainer + design + chain team | PB-005; live fee proof, fee-choice design and first-fee decision. Current payer path remains disabled. | Qualified payer verdict wired through quote/review, tracking and Activity; pool movement handled; real-wallet matrix passes before allowlisting. |
@@ -94,3 +93,12 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
 - 2026-11-25: Fixed the PB-004 sprint label to use a plain hyphen after PR #84
   job 139031330662 failed the dashes guard. Existing regression reproduced the
   failure before the fix; both dashes tests and the real-tree guard pass afterward.
+
+- 2026-11-25: Verified PB-001 on `c28384d`. CI passed 4,795 tests, 100% on
+  all four coverage measures and all 20 guards. Two builds matched across 43
+  files. Chromium passed 113 tests and skipped the 52 opt-in screen captures.
+  Visual acceptance remains open. [CI evidence](https://github.com/Polkadex-Substrate/polkapool/actions/runs/45681925756)
+- 2026-11-25: PB-004 can now recapture the finalized height recorded in the 394
+  fixture and reject incomplete metadata before replacing an existing file.
+  Offline capture, SCALE and fixture tests passed (29). The live read could not
+  connect; the 394 transaction matrix still needs the public capture.

@@ -208,7 +208,7 @@ A read-only attempt to refresh the capture failed to connect to the RPC.
 On a machine with access, collect into a separate directory for review:
 
 ```sh
-node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --blocks 0 --out /tmp/polkapool-runtime-capture
+node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --at-block 149531 --blocks 0 --out /tmp/polkapool-runtime-capture
 ```
 
 Despite the historical script name, it names the output for the observed
