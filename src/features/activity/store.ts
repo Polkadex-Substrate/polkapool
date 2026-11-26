@@ -121,13 +121,13 @@ export class ActivityStore {
 
   exportText(): string { return exportActivity(this.records); }
 
-  importText(text: string): { added: number; rejected: number; saved: boolean } {
+  importText(text: string): { added: number; held: number; rejected: number; otherNetwork: number; saved: boolean } {
     const m = mergeImport(this.records, text, this.network), before = new Set(this.records);
     for (const r of m.records) if (!before.has(r)) { this.dirty.add(r.id); this.removed.delete(r.id); }
     this.records = m.records;
     this.lastWriteOk = this.write();
     this.changed();
-    return { added: m.added, rejected: m.rejected, saved: this.lastWriteOk };
+    return { added: m.added, held: m.held, rejected: m.rejected, otherNetwork: m.otherNetwork, saved: this.lastWriteOk };
   }
 }
 

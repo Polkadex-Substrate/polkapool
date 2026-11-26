@@ -172,18 +172,22 @@ export function upsert(list: readonly ActivityRecord[], rec: ActivityRecord, cap
   return trim([rec, ...list.filter((r) => r.id !== rec.id)], cap);
 }
 
-/** Merges an import: unknown ids are added, known ids keep the newer copy. */
-export function mergeImport(list: readonly ActivityRecord[], text: string, network: ActivityNetwork, cap = ACTIVITY_CAP): { records: ActivityRecord[]; added: number; rejected: number } {
+/**
+ * Merges an import: unknown ids are added, known ids are held (and keep the newer copy). Every record of
+ * the file is counted once; `rejected` is the unreadable ones plus `otherNetwork`.
+ */
+export function mergeImport(list: readonly ActivityRecord[], text: string, network: ActivityNetwork, cap = ACTIVITY_CAP): { records: ActivityRecord[]; added: number; held: number; rejected: number; otherNetwork: number } {
   const parsed = parseActivity(text);
   const byId = new Map(list.map((r) => [r.id, r] as const));
-  let added = 0;
-  let rejected = parsed.rejected;
+  let added = 0, held = 0, otherNetwork = 0;
   for (const r of parsed.records) {
-    if (r.network !== network) { rejected++; continue; }
+    if (r.network !== network) { otherNetwork++; continue; }
     const have = byId.get(r.id);
-    if (!have) { byId.set(r.id, r); added++; } else if (r.updatedMs > have.updatedMs) byId.set(r.id, r);
+    if (!have) { byId.set(r.id, r); added++; continue; }
+    held++;
+    if (r.updatedMs > have.updatedMs) byId.set(r.id, r);
   }
-  return { records: trim([...byId.values()], cap), added, rejected };
+  return { records: trim([...byId.values()], cap), added, held, rejected: parsed.rejected + otherNetwork, otherNetwork };
 }
 
 /**

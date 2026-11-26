@@ -36,6 +36,14 @@ const IMPORT_MAX_BYTES = 2_000_000;
 const empty: ActivityRecord[] = [];
 const noMoves: MoveRecord[] = [];
 
+/** An import's result (round 1): what was added, what was already here, and why each skipped record was skipped. */
+function importLines(c: { added: number; held: number; unreadable: number; otherNetwork: number; full: number }): string[] {
+  const when = (v: number, line: string): string[] => (v > 0 ? [line] : []);
+  return [t('activity.imported', { added: String(c.added), skipped: String(c.unreadable + c.otherNetwork + c.full) }),
+    ...when(c.held, t('activity.importHeld', { n: String(c.held) })), ...when(c.unreadable, t('activity.importSkippedUnreadable', { n: String(c.unreadable) })),
+    ...when(c.otherNetwork, t('activity.importSkippedNetwork', { n: String(c.otherNetwork) }))];
+}
+
 /**
  * Activity v1 (PRD FR-H1 to FR-H4, J6): swaps and pool deposits and
  * withdrawals started from this browser,
@@ -208,14 +216,14 @@ export function ActivityPage() {
       // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
       // counting as skipped, and the person is told to import the file again (review H1).
       const checked = current.net.bridge && !current.move ? parseMoves(JSON.stringify(b.moves), current.net) : null;
-      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, rejected: checked ? checked.rejected : b.moves.length, full: 0 };
-      const line = t('activity.imported', { added: String(local.added + moved.added), skipped: String(local.rejected + moved.rejected + moved.full) });
+      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, held: 0, rejected: checked ? checked.rejected : b.moves.length, full: 0 };
+      const line = importLines({ added: local.added + moved.added, held: local.held + moved.held, unreadable: local.rejected - local.otherNetwork + moved.rejected, otherNetwork: local.otherNetwork, full: moved.full });
       // Review S5 M1: moves that did not fit are named with the reason, never dropped from what is here.
       const fullLine = moved.full > 0 ? [t('activity.importMovesFull', { n: String(moved.full) })] : [];
-      setImportMessage([line, ...fullLine, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
+      setImportMessage([...line, ...fullLine, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
     }
     const r = current.activity.importText(text);
-    setImportMessage(t('activity.imported', { added: String(r.added), skipped: String(r.rejected) }));
+    setImportMessage(importLines({ added: r.added, held: r.held, unreadable: r.rejected - r.otherNetwork, otherNetwork: r.otherNetwork, full: 0 }).join('\n'));
   };
 
   return (
