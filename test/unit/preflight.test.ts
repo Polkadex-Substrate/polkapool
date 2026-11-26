@@ -337,3 +337,21 @@ describe('keep-minimum on keeps the old keepMin wording (MON-15 copy split)', ()
     expect(first(c)).toMatchObject({ copyKey: 'err.keepMin.main', secondKey: 'err.keepMin.second' });
   });
 });
+
+// Round 1 (25 Nov 2026), and the 19 Nov finding: typing the whole PDEX balance on a wallet with nothing
+// staked or locked said "Staked or locked PDEX cannot be used". The real cause is the network fee plus the
+// 1 PDEX that stays in the wallet; the staked or locked line is for a wallet that has PDEX locked.
+describe('more than the balance allows: the second line names the real cause', () => {
+  const all = (b?: PreflightContext['balances'], keepAlive = true) => first(ctx({ keepAlive, ...(b ? { balances: b } : {}), amount: { ok: true, value: 1000n * P }, quote: { amountIn: 1000n * P, amountOut: 1n } }));
+  test('nothing staked or locked: the fee and the 1 PDEX that stays, with the most that fits', () => {
+    expect(all()).toMatchObject({ code: 'notEnough', copyKey: 'err.notEnough.main', secondKey: 'err.notEnough.feeAndMinimum',
+      vars: { max: { amount: 999n * P - FEE_BUF, asset: 'PDEX', round: 'down' }, min: { amount: P, asset: 'PDEX', round: 'up' } } });
+  });
+  test('keep minimum off and nothing locked: the fee only', () => {
+    expect(all(undefined, false)).toMatchObject({ code: 'notEnough', secondKey: 'preflight.useAtMost', vars: { max: { amount: 1000n * P - FEE_BUF, asset: 'PDEX', round: 'down' } } });
+  });
+  test('PDEX locked or staked: still names the locked PDEX', () => {
+    const locked = { native: { free: 1000n * P, reserved: 0n, frozen: 100n * P }, usdt: { balance: 0n, status: 'none' as const } };
+    expect(all(locked)).toMatchObject({ code: 'notEnough', secondKey: 'err.notEnough.second', vars: { max: { amount: 900n * P - FEE_BUF, asset: 'PDEX', round: 'down' } } });
+  });
+});
