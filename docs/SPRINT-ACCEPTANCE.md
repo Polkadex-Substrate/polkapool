@@ -41,11 +41,24 @@ later branch heads.
    node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --at-block 149531 --blocks 0 --out /tmp/polkapool-runtime-capture
    ```
 
-   Use an endpoint that retains historical state. Compare `genesisHash`, `blockHash`,
-   `blockNumber`, and `specVersion` with the committed 394 fixture. Require v15
-   or v16 metadata with the AssetConversion runtime API argument definitions
-   before retrying the transaction matrix. The configured RPC could not be
-   reached during this sprint.
+   Use an endpoint that retains historical state. Run the transaction suite on
+   the saved file before promoting it:
+
+   ```sh
+   npm run test:runtime-fixture -- 394 /tmp/polkapool-runtime-capture/metadata-394.json
+   ```
+
+   The command checks the candidate against the committed block, legacy metadata
+   bytes and runtime identity. It checks the advertised v15/v16 encodings for
+   `System.Version` and the reserve and quote methods on `AssetConversionApi`.
+   The real client then exercises both swap directions, liquidity, fees, signing
+   and finality against the in-memory ledger. A passing run qualifies that file
+   for these scenarios. Bridge-route and browser acceptance are separate gates.
+
+   The complete historical 393 fixture is the control:
+   `npm run test:runtime-fixture -- 393 test/fixtures/metadata-393.json`.
+   The current v14-only 394 fixture is expected to fail before any transaction
+   tests run. The configured RPC could not serve a fresh capture this sprint.
 
 2. All three testnet public status keys are now configured on
    `feat/testnet-status-keys` (corrected third key received November 24).

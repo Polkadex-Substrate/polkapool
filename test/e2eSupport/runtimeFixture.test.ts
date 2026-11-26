@@ -49,7 +49,6 @@ test('the fake ledger and test wallet accept the committed v14-only 394 metadata
   } finally { node.stop(); }
 });
 
-
 const reference = (spec: 393 | 394) => JSON.parse(readFileSync(join(root, 'test/fixtures', `metadata-${spec}.json`), 'utf8'));
 function withCapture(raw: unknown, check: (path: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'polkapool-matrix-'));
@@ -110,4 +109,13 @@ test('the matrix command refuses a missing capture argument', () => {
   const r = spawnSync(process.execPath, ['scripts/spikes/test-runtime-fixture.mjs', '394'], { cwd: root, encoding: 'utf8' });
   expect(r.status).toBe(1);
   expect(r.stderr).toContain('Usage: npm run test:runtime-fixture');
+});
+
+test('the public command fails on the incomplete 394 capture before a 393 fallback can pass', () => {
+  const path = join(root, 'test/fixtures/metadata-394.json');
+  const r = spawnSync(process.execPath, ['scripts/spikes/test-runtime-fixture.mjs', '394', path], {
+    cwd: root, encoding: 'utf8', timeout: 25_000,
+  });
+  expect(r.status).toBe(1);
+  expect(r.stdout + r.stderr).toContain('requires v15 or v16 runtime API metadata');
 });
