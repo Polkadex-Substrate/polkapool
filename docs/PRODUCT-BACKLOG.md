@@ -112,3 +112,9 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
   could not connect. On `bfe8d43`, `npm run check` passed with 4,821 tests
   passing, two skipped, 100% on all four runtime coverage measures and all
   20 guards passing. PB-004 remains blocked pending the historical capture.
+
+- PB-001: The trace from browser job 139719536626 showed the deposit review
+  button changing to disabled during the click as a new block arrived. The pool
+  transaction scenarios now control empty blocks explicitly. The deposit test
+  opens the review, advances a block, and checks the signed call, event and
+  resulting position through the usual inclusion and finalization path.
