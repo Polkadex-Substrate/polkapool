@@ -2729,6 +2729,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     rewrites them. The two guard bypasses are closed (flow style, quoted keys,
     composite action files, container image digests; REL-12 part 2).
 
+    Closed 2026-11-25 for main `c28384d`. The three upstream Git tags resolved
+    to the checkout, setup-node and upload-artifact SHAs in ci.yml. Microsoft's
+    registry returned the pinned OCI index digest for Playwright v1.64.1-noble
+    (`sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f`).
+    The pinning script's dry run found zero changes.
+
 239. **`/* v8 ignore if */` in src/core/pool/plan.ts:133 and
     src/core/amm/liquidity.ts:48 against AGENTS.md rule 4 (REL-23, third bullet)
     is for the money-path reviewer.** Either the two branches get a test that

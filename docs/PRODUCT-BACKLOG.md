@@ -100,5 +100,8 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
   Visual acceptance remains open. [CI evidence](https://github.com/Polkadex-Substrate/polkapool/actions/runs/45681925756)
 - 2026-11-25: PB-004 can now recapture the finalized height recorded in the 394
   fixture and reject incomplete metadata before replacing an existing file.
-  Offline capture, SCALE and fixture tests passed (29). The live read could not
+  Offline capture, SCALE and fixture tests passed (29). On `52c96a4`, Node 22.23.0
+  passed `npm run check` (4,807 passed, two skipped, 100% across all four
+  coverage measures and 20 guards). Decision 238 records the verified CI pins.
+  The live read could not
   connect; the 394 transaction matrix still needs the public capture.
