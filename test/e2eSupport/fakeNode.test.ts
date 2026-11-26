@@ -342,6 +342,34 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     expect(node.account(wallet.publicKey)).toEqual(before);
   });
 
+  // Review of #86, third round: blocks produced between the app reading the head and the library reading its signing
+  // header start the transaction's era later. Counted from the app's read, "dropped" came while it could still land.
+  test('blocks produced between the app reading the head and the library reading its signing header: a retry is offered only once the transaction cannot land', async () => {
+    const before = node.account(wallet.publicKey); const landed = node.included.length; const [rP, rU] = node.reserves()!;
+    const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    const plan = swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: out, amountOutMin: minReceived(out, 50) });
+    const events: TxEvent[] = []; let txHash = ''; let sentBlock = -1;
+    const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+    const recheck = async () => replay([...events, { type: 'recheck', result: await session.verify(txHash, sentBlock) }]).name;
+    node.hold(true);
+    try {
+      const read = node.best().number;
+      await session.send(plan, session.describe(plan).callHex, account, {
+        emit: (e) => events.push(e), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; },
+        onWalletRequest: () => { for (let i = 0; i < 10; i++) node.tick(); },
+      }).done;
+      expect(sentBlock).toBe(read + 10);
+      // Past the app's own read plus 64 blocks, inside the transaction's era: no retry, the check by hash is not conclusive.
+      while (node.best().number < read + 66) { node.tick(); await settle(); }
+      expect([replay(events).name, await recheck()]).toEqual(['broadcast', 'broadcast']);
+      // Past the era: the check by hash is conclusive, and only now a retry is offered.
+      while (node.best().number < sentBlock + 66) { node.tick(); await settle(); }
+      expect(await recheck()).toBe('dropped');
+    } finally { node.hold(false); await settle(50); }
+    expect(node.included.length).toBe(landed);
+    expect(node.account(wallet.publicKey)).toEqual(before);
+  });
+
   test('a wallet whose transaction carries another signature than it reports: the hash on record is the hash of the bytes sent, and the check by hash finds the swap', async () => {
     const [rP, rU] = node.reserves()!; const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
     let sent = '';
