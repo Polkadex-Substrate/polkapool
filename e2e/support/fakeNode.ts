@@ -232,7 +232,7 @@ export class FakeNode {
   /** Produces (and finalizes) one empty block now. */
   tick(): Block { const b = this.produceBlock([]); this.finalize(b.number); return b; }
 
-  /** While on, accepted transactions wait in the pool and blocks (tick) leave them out, as a node that holds them. */
+  /** While on, accepted transactions wait in the pool, one queued before the hold too, and blocks (tick) leave them out, as a node that holds them. */
   hold(on: boolean): void { this.holding = on; if (!on && this.pending.length > 0) this.scheduleInclusion(); }
 
   stop(): void {
@@ -620,7 +620,7 @@ export class FakeNode {
   }
 
   private includePending(): void {
-    if (this.stopped || this.pending.length === 0) return;
+    if (this.stopped || this.holding || this.pending.length === 0) return; // a hold set after the timer holds too
     const batch = this.pending;
     this.pending = [];
     const applied: Array<{ hex: string; events: Array<{ section: string; method: string; data: Record<string, unknown> }> }> = [];

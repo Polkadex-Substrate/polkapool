@@ -57,7 +57,7 @@ export interface SignedFields {
   era: { toHex(): string };
   tip: { toString(): string };
   nonce: { toString(): string };
-  assetId: OptionLike;
+  assetId?: OptionLike; // absent on a runtime without ChargeAssetTxPayment
   method: { toHex(): string };
   hash: { toHex(): string };
 }
@@ -67,12 +67,13 @@ type Decoder = { createType(type: string, value: unknown): unknown };
 /** Where a wallet's own signed transaction differs from the payload it was asked to sign (DECISIONS 260); empty when it differs nowhere. */
 export function walletChanges(registry: Decoder, asked: AskedPayload, tx: SignedFields): string[] {
   // The payload carries the fee asset as the library writes it, an Option<TAssetConversion>, so the transaction's is put the same way.
-  const asset = registry.createType('Option<TAssetConversion>', tx.assetId.isSome ? tx.assetId.toHex() : null) as OptionLike;
+  // No fee asset field (a runtime without ChargeAssetTxPayment) is the native fee, as the library reads it.
+  const fee = tx.assetId?.isSome ? (registry.createType('Option<TAssetConversion>', tx.assetId.toHex()) as OptionLike).toHex() : null;
   const same: Array<[string, boolean]> = [
     ['era', tx.era.toHex() === asked.era],
     ['tip', BigInt(tx.tip.toString()) === BigInt(asked.tip)],
     ['nonce', BigInt(tx.nonce.toString()) === BigInt(asked.nonce)],
-    ['fee asset', (asset.isSome ? asset.toHex() : null) === asked.assetId],
+    ['fee asset', fee === asked.assetId],
     ['call', tx.method.toHex() === asked.method],
   ];
   return same.filter(([, kept]) => !kept).map(([field]) => field);
@@ -96,12 +97,13 @@ export function checkedSigner(signer: unknown, registry: unknown, onKept: (hash:
   const sign = s.signPayload.bind(s);
   return {
     async signPayload(asked: AskedPayload) {
+      const reviewed = { ...asked }; // copied first: the wallet is handed the object itself and may edit it
       const r = await sign(asked);
       if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
       let changed: string[], hash = '';
       try {
         const tx = (registry as Decoder).createType('Extrinsic', r.signedTransaction) as SignedFields;
-        changed = walletChanges(registry as Decoder, asked, tx);
+        changed = walletChanges(registry as Decoder, reviewed, tx);
         hash = tx.hash.toHex();
       } catch { changed = ['transaction']; } // bytes that do not decode are not the reviewed transaction
       if (changed.length) { onChanged(changed); throw new Error(`the wallet changed the transaction: ${changed.join(', ')}`); }
