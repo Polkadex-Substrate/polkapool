@@ -143,6 +143,7 @@ describe('fetch-metadata-393.mjs (offline)', () => {
   test.each([
     ['advertised version missing', '0x00'],
     ['truncated SCALE bytes', '0x01286d6574610f'],
+    ['empty metadata body', '0x01146d6574610f'],
     ['wrong metadata version', bytesToHex(concatBytes(Uint8Array.of(1), encodeCompact(hexToBytes(fx.metadata).length), hexToBytes(fx.metadata)))],
   ])('keeps the fixture when version negotiation returns %s', async (_reason, reply) => {
     const dir = mkdtempSync(join(out, 'bad-version-'));
