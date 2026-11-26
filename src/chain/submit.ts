@@ -97,7 +97,7 @@ export function checkedSigner(signer: unknown, registry: unknown, onKept: (hash:
   return {
     async signPayload(asked: AskedPayload) {
       const r = await sign(asked);
-      if (r.signedTransaction === undefined) return r;
+      if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
       let changed: string[], hash = '';
       try {
         const tx = (registry as Decoder).createType('Extrinsic', r.signedTransaction) as SignedFields;
