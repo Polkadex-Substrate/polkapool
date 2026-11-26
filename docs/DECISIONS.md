@@ -3063,3 +3063,35 @@ the same date. Each entry says what differs, why, and what follows from it.
     listening and pauses again once answered. No flag, prompt text or documented step changed.
     Tests drive the prompts with a fake terminal and the real keygen and sign scripts on a pseudo
     terminal (test/unit/cliPrompts.test.ts, test/guards/signPty.test.ts).
+
+262. **A signed status file has no expiry: the 2-of-3 signed switch stays, for halting and reopening only (test gap 8, CEO decision 2026-11-26).**
+    Decision: the status body has no `expiresAt` (a body that still carries one is refused),
+    `verifyStatus` and `mayStart` have no expiry check, and the networks' `status.maxValiditySeconds`
+    is gone. The app takes the newest signed file by sequence, and a browser keeps its stored floor
+    (the highest sequence it has verified), as before. An intent with `expiresAt` is refused by
+    name, `status-verify.mjs` has no `--min-hours`, and `status-publish.sh` no longer asks for time
+    left. Its sequence floor stays: it refuses a file whose sequence is not above the one in KV or
+    on the site, and the very same file again writes nothing. `docs/RELEASE.md` has no routine
+    re-signing: the holders sign only to halt or to reopen. The Status page says when the file was
+    issued instead of when it expires.
+    Why: the CEO, on 26 Nov 2026: "that's also not practical. if we forget to sign the whole swap
+    as a product fails. i recommend to disable it and only keep the on/off switch. its too much
+    dependency on us." A file that expires turns new swaps off for everyone when nobody re-signs
+    in time, so the product depended on the holders' rhythm. The same decision overrides a monthly
+    or quarterly expiry that was offered.
+    Accepted risk: the floor lives in each browser. A browser that saw a halt refuses an older open
+    file, but a first visit, a private window or cleared storage has no floor. A token holder who
+    puts an older open file back in KV directly, past `status-publish.sh`, reopens new swaps for
+    new visitors until a newer file replaces it, and with no expiry that window has no end.
+    Accepted on 26 Nov 2026, and written down by `test/chain/statusClient.test.ts` 'first visit
+    after a halt: an older open file put back by a token holder is accepted'.
+    Rejected: a 72 hour file re-signed every 48 hours, a twice weekly re-sign, a monthly or
+    quarterly expiry, and keeping 7 days.
+    Tests: `test/unit/status.test.ts` 'a status file has no expiry', `test/chain/statusClient.test.ts`
+    'an open file signed long ago keeps swaps open, refresh after refresh, until a newer file closes
+    them' and the accepted risk above, `test/unit/releaseStatus.test.ts` 'an intent has no expiry',
+    `test/unit/config.test.ts` 'status files have no validity window on either network',
+    `test/unit/statusView.test.ts` 'fileView says when the file was signed, and no expiry',
+    `test/guards/statusPublish.test.ts` (a file signed long ago is published, an older open file put
+    back after swaps were switched off is refused, a different file with the same sequence is
+    refused), and `e2e/statusExpiry.spec.ts` (an open status page stays open a day later).

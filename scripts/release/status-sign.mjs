@@ -6,8 +6,8 @@
 //   node --experimental-strip-types scripts/release/status-sign.mjs --intent intent.json --key ~/polkapool-status-testnet.pem --out sig-yourname.json
 //
 // Intent file fields: network, sequence (higher than the last published),
-// issuedAt, expiresAt (at most 7 days later; unix seconds or
-// "2026-11-04T09:00:00Z"), swapsOpen, poolOpen, moveOpen (true or false),
+// issuedAt (unix seconds or "2026-11-04T09:00:00Z", and a status file has
+// no expiry, DECISIONS 262), swapsOpen, poolOpen, moveOpen (true or false),
 // message (null or a status.message.* name such as "maintenance").
 // The signature file holds no secret; send it to the release person.
 import { parseArgs } from 'node:util';
@@ -25,7 +25,6 @@ const keys = resolveKeys(intent.network, values.keys);
 const body = bodyFromIntent(intent);
 note('You are about to sign this status:');
 for (const l of describeBody(body)) note(`  ${l}`);
-if (intent.expiresAt * 1000 <= Date.now()) die('this status has already expired; change expiresAt');
 
 const pem = readText(values.key, 'the key file');
 const passphrase = isEncryptedKey(pem) ? await askHidden('Key passphrase: ') : null;

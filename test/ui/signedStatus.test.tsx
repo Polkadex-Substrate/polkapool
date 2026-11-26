@@ -16,7 +16,7 @@ test('production status fetch enables configured operations, then a signed halt 
   const net = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
   let seq = 1, mode = 'normal'; const now = 1_800_000_000;
   const loadStatus = vi.fn(async () => ({ body: JSON.stringify({ v: 1, network: net.id, seq, mode,
-    issuedAt: now - 1, expiresAt: now + 600, off: [], messageKey: null }), sigs: keys.slice(0, 2).map((key) => ({ key, sig: `0x${'ab'.repeat(64)}` })) }));
+    issuedAt: now - 1, off: [], messageKey: null }), sigs: keys.slice(0, 2).map((key) => ({ key, sig: `0x${'ab'.repeat(64)}` })) }));
   const f = fakeSession(), timers = manualTimers();
   const factories = { connect: async () => f.session, loadHash: async () => (b: Uint8Array) => blake2AsU8a(b, 512),
     win: null, storage: memoryStorage(), ...timers, now: () => now * 1000, random: () => 0.5, randomId: () => 'unused',

@@ -25,8 +25,8 @@
 #                          refused when KV already holds a file
 #   STATUS_PUBLISH_RETRY_SLEEP  seconds between the site checks (default 10)
 #
-# Refuses unless: the app would accept the file for this network with at
-# least 24 h left; its sequence is above the one in KV (read with the token;
+# Refuses unless: the app would accept the file for this network (a status
+# file has no expiry); its sequence is above the one in KV (read with the token;
 # an unreadable value stops it, never skips the floor) and above the one the
 # site serves (or this Mac last published); you type PUBLISH. Then it writes
 # the value, reads it back, checks what the site serves, and reads KV once
@@ -87,7 +87,7 @@ kv_get() {
 
 step "2/5 the file, with the app's rules"
 check=0
-release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
+release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "$FILE" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
 # The rules above are this checkout's (status keys, message keys, minCommit).
 # The live build may be another commit with other rules (review S3 L6): say so.

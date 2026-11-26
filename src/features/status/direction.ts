@@ -7,7 +7,7 @@ import type { AppServicesValue } from '../../ui/AppServices.tsx';
 
 export function moveDirection(net: Readonly<PolkadexNetworkConfig>, svc: AppServicesValue | null, feature: 'moveIn' | 'moveOut'): DirectionView {
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
-  const allowed = svc?.status ? svc.status.allows(feature) : statusGate(feature, st, Math.floor(Date.now() / 1000), net);
+  const allowed = svc?.status ? svc.status.allows(feature) : statusGate(feature, st, net);
   return directionView({
     configured: net.bridge !== null, flag: net.features[feature], capable: svc?.session ? !!svc.session.bridge?.ready() : null,
     allowed, status: st, feature,

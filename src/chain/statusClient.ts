@@ -50,7 +50,7 @@ export class StatusClient {
     if (this.stopped) return false;
     const now = this.d.now();
     if (this.state.kind === 'verified' && (now < this.lastRead || now - this.lastRead >= STATUS_REFRESH_MS)) return false;
-    return statusGate(feature, this.state, Math.floor(now / 1000), this.d.net);
+    return statusGate(feature, this.state, this.d.net);
   }
   async ensure(feature: Feature): Promise<boolean> { await this.refresh(); return this.allows(feature); }
   refresh(): Promise<void> {
@@ -82,8 +82,7 @@ export class StatusClient {
         const result = verifyStatus(file, { ...params, nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq });
         if (!result.ok) { this.update({ kind: 'unverified', reason: result.reason }); return; }
         const signed = file as StatusFile, body = result.body;
-        if ((body.seq === this.lastSeq && this.lastBody !== null && signed.body !== this.lastBody)
-          || body.expiresAt - body.issuedAt > this.d.net.status.maxValiditySeconds) {
+        if (body.seq === this.lastSeq && this.lastBody !== null && signed.body !== this.lastBody) {
           this.update({ kind: 'unverified', reason: 'rollback' }); return;
         }
         this.lastSeq = body.seq; this.lastBody = signed.body;
@@ -96,8 +95,7 @@ export class StatusClient {
       finally {
         if (active()) {
           this.pending = null;
-          const expiry = this.state.kind === 'verified' ? this.state.body.expiresAt * 1000 - this.d.now() : STATUS_REFRESH_MS;
-          this.timer = this.d.setTimeout(() => { void this.refresh(); }, Math.max(1, Math.min(expiry, STATUS_REFRESH_MS)));
+          this.timer = this.d.setTimeout(() => { void this.refresh(); }, STATUS_REFRESH_MS);
         }
       }
     })();

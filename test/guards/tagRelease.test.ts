@@ -224,7 +224,7 @@ describe('release notes template and RELEASE.md', () => {
   const doc = () => readFileSync(join(REPO, 'docs/RELEASE.md'), 'utf8');
   const tpl = () => readFileSync(join(REPO, 'docs/RELEASE-NOTES-TEMPLATE.md'), 'utf8');
   test('RELEASE.md has a signed tag section: the command, the warning, never pushed by the script, and verification', () => {
-    const d = doc(), s = d.slice(d.indexOf('## 6a. Tag the release'), d.indexOf('## 7. Weekly re-sign'));
+    const d = doc(), s = d.slice(d.indexOf('## 6a. Tag the release'), d.indexOf('## 7. '));
     expect(s.length).toBeGreaterThan(200);
     for (const needle of ['scripts/release/tag-release.sh', 'v0.1.0-testnet', 'git tag -v', 'user.signingkey', 'never pushes', 'git push main', 'RELEASE-NOTES-TEMPLATE.md', 'filesDigest', 'SBOM', 'version id']) expect(s, needle).toContain(needle);
   });
@@ -434,7 +434,7 @@ describe('REL-8: RELEASE.md describes one tag procedure (before the deploy, then
     expect(s).toContain('--record');
   });
   test('section 6a: tag before the deploy, record the version id after it', () => {
-    const t = d().slice(d().indexOf('## 6a. Tag the release'), d().indexOf('## 7. Weekly re-sign'));
+    const t = d().slice(d().indexOf('## 6a. Tag the release'), d().indexOf('## 7. '));
     expect(t).toMatch(/before the deploy/i);
     expect(t).toContain('tag-release.sh --record');
     expect(t).toContain('scripts/release/check-tag.sh');

@@ -181,8 +181,8 @@ test('12 status: a status file with an unknown message key', async ({ page, stat
   await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
   await shoot(page, 12, 'status', 'unknown-message');
 });
-test('13 status: before and after the status file expires with the page left open', async ({ page, statusHost }) => {
-  statusHost.scenario = 'expiring';
+test('13 status: the page left open for a day, a status file has no expiry', async ({ page, statusHost }) => {
+  statusHost.scenario = 'valid';
   const time = new Date(statusHost.signedAtS * 1000);
   // Start earlier so pauseAt cannot race the advancing installed clock.
   await page.clock.install({ time: new Date(time.getTime() - 3_600_000) });
@@ -190,12 +190,11 @@ test('13 status: before and after the status file expires with the page left ope
   await open(page, '/status', COPY['nav.status']);
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
   await nav(page, COPY['nav.help']).focus();
-  await shoot(page, 13, 'status', 'before-expiry');
-  await page.clock.fastForward(61_000);
-  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.expired']);
-  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  await shoot(page, 13, 'status', 'open');
+  await page.clock.fastForward(86_400_000);
+  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
   await expect(nav(page, COPY['nav.help'])).toBeFocused();
-  await shoot(page, 13, 'status', 'after-expiry');
+  await shoot(page, 13, 'status', 'a-day-later');
 });
 test('14 staged route: the reference field in its four states', async () => { test.fixme(true, 'needs a saved staged swap checkpoint from another account; capture on the testnet build'); });
 test('15 staged buy route with the swap card: heading outline', async () => { test.fixme(true, 'needs a live move route; the unit test counts one h1 under a staged route'); });

@@ -1,7 +1,7 @@
 // Signed status file: the kill switch as data (LLD 3.14, PRD FR-K1 to FR-K3).
 // Import-free. The cryptographic check is injected (`verify`); the chain layer
 // passes an sr25519/ed25519 verifier. Everything else (schema, 2-of-3 rule,
-// expiry, rollback) is decided here and fails closed.
+// rollback) is decided here and fails closed. A file has no expiry (DECISIONS 262).
 
 export type NetworkId = 'polkadex' | 'polkadex-testnet';
 export type Feature = 'swap' | 'poolAdd' | 'moveIn' | 'moveOut' | 'routeBuy' | 'routeSell';
@@ -13,7 +13,6 @@ export interface StatusBody {
   network: NetworkId;
   seq: number;
   issuedAt: number; // unix seconds
-  expiresAt: number; // unix seconds
   mode: StatusMode;
   off: Feature[];
   messageKey: string | null;
@@ -22,13 +21,12 @@ export interface StatusBody {
 
 export interface StatusFile { body: string; sigs: Array<{ key: string; sig: string }> }
 
-export type StatusFailure = 'schema' | 'sig' | 'expired' | 'future' | 'rollback' | 'network' | 'noKeys';
+export type StatusFailure = 'schema' | 'sig' | 'future' | 'rollback' | 'network' | 'noKeys';
 export type VerifyResult = { ok: true; body: StatusBody } | { ok: false; reason: StatusFailure };
 export type SigVerifier = (message: Uint8Array, sigHex: string, keyHex: string) => boolean;
 
 /** Domain prefix so a status signature can never be a valid transaction or message elsewhere. */
 export const STATUS_DOMAIN = 'polkapool-status/v1\n';
-export const MAX_VALIDITY_SECONDS = 7 * 24 * 3600;
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const HEX64 = /^0x[0-9a-fA-F]{128}$/;
@@ -48,19 +46,18 @@ export function parseStatusBody(text: string): StatusBody | null {
   try { o = JSON.parse(text); } catch { return null; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   const r = o as Record<string, unknown>;
-  const allowed = new Set(['v', 'network', 'seq', 'issuedAt', 'expiresAt', 'mode', 'off', 'messageKey', 'minCommit']);
+  const allowed = new Set(['v', 'network', 'seq', 'issuedAt', 'mode', 'off', 'messageKey', 'minCommit']);
   if (Object.keys(r).some((k) => !allowed.has(k))) return null;
   if (r.v !== 1) return null;
   if (r.network !== 'polkadex' && r.network !== 'polkadex-testnet') return null;
-  if (!isInt(r.seq) || !isInt(r.issuedAt) || !isInt(r.expiresAt)) return null;
-  if (r.expiresAt <= r.issuedAt || r.expiresAt - r.issuedAt > MAX_VALIDITY_SECONDS) return null;
+  if (!isInt(r.seq) || !isInt(r.issuedAt)) return null;
   if (r.mode !== 'normal' && r.mode !== 'maintenance' && r.mode !== 'halt') return null;
   if (!Array.isArray(r.off) || !r.off.every((f) => (FEATURES as readonly unknown[]).includes(f))) return null;
   if (new Set(r.off).size !== r.off.length) return null;
   if (r.messageKey !== null && (typeof r.messageKey !== 'string' || !MESSAGE_KEY.test(r.messageKey))) return null;
   if (r.minCommit !== undefined && (typeof r.minCommit !== 'string' || !/^[0-9a-f]{7,40}$/.test(r.minCommit))) return null;
   const body: StatusBody = {
-    v: 1, network: r.network, seq: r.seq, issuedAt: r.issuedAt, expiresAt: r.expiresAt,
+    v: 1, network: r.network, seq: r.seq, issuedAt: r.issuedAt,
     mode: r.mode, off: r.off as Feature[], messageKey: r.messageKey as string | null,
   };
   if (typeof r.minCommit === 'string') body.minCommit = r.minCommit;
@@ -83,7 +80,7 @@ export interface VerifyParams {
   knownMessageKeys?: ReadonlySet<string>; // when given, messageKey must be one of them
 }
 
-/** 2-of-3 (threshold of distinct built-in keys), unexpired, right network, seq not lower than seen. */
+/** 2-of-3 (threshold of distinct built-in keys), right network, not dated ahead, seq not lower than seen. No expiry (DECISIONS 262). */
 export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (!p.keys || p.keys.length === 0) return { ok: false, reason: 'noKeys' };
   if (!Number.isSafeInteger(p.threshold) || p.threshold < 1 || p.threshold > new Set(p.keys).size
@@ -109,7 +106,6 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (valid.size < p.threshold) return { ok: false, reason: 'sig' };
   if (body.network !== p.network) return { ok: false, reason: 'network' };
   if (p.nowS < body.issuedAt) return { ok: false, reason: 'future' };
-  if (p.nowS >= body.expiresAt) return { ok: false, reason: 'expired' };
   if (body.seq < p.lastSeq) return { ok: false, reason: 'rollback' };
   return { ok: true, body };
 }
@@ -120,14 +116,13 @@ export type StatusState =
   | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' | 'updateRequired' };
 
 /**
- * Fail closed for NEW operations (FR-K2). True only with a verified,
- * unexpired body: mode normal, or maintenance with the feature not switched
+ * Fail closed for NEW operations (FR-K2). True only with a verified
+ * body: mode normal, or maintenance with the feature not switched
  * off. Recovery paths (tracking, refunds, withdrawals) never call this.
  */
-export function mayStart(op: Feature, st: StatusState, nowS: number): boolean {
+export function mayStart(op: Feature, st: StatusState): boolean {
   if (st.kind !== 'verified') return false;
   const b = st.body;
-  if (nowS >= b.expiresAt) return false;
   if (b.mode === 'halt') return false;
   if (b.mode === 'maintenance') return !b.off.includes(op);
   return !b.off.includes(op);

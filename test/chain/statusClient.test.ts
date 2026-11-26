@@ -9,7 +9,7 @@ const keyHex = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
 const keys = [keyHex(1), keyHex(2), keyHex(3)] as const;
 const key = 'polkapool:v1:polkadex-testnet:signedStatus';
 const file = (p: Partial<StatusBody> = {}): StatusFile => ({ body: JSON.stringify({ v: 1, network: TESTNET.id,
-  seq: 5, issuedAt: NOW - 1, expiresAt: NOW + 3600, mode: 'normal', off: [], messageKey: null, ...p }),
+  seq: 5, issuedAt: NOW - 1, mode: 'normal', off: [], messageKey: null, ...p }),
   sigs: keys.slice(0, 2).map((key) => ({ key, sig: SIG })) });
 const clients: StatusClient[] = [];
 afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -48,20 +48,18 @@ test('maintenance disables only listed operations; an unknown message is rejecte
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'schema' });
 });
 test.each([
-  ['expired', { expiresAt: NOW }], ['future', { issuedAt: NOW + 10 }],
+  ['future', { issuedAt: NOW + 10 }],
   ['network', { network: 'polkadex' }], ['updateRequired', { minCommit: 'bbbbbbb' }],
 ] as const)('%s status refuses a new operation', async (reason, body) => {
   const f = setup(); f.load.mockResolvedValue(file(body)); f.c.start(); await f.c.refresh();
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason }); expect(f.c.allows('moveOut')).toBe(false);
 });
-test('a matching commit constraint permits the app and an overlong network validity does not', async () => {
+test('a matching commit constraint permits the app', async () => {
   const f = setup(); f.load.mockResolvedValue(file({ minCommit: 'abc1234' })); f.c.start(); await f.c.refresh();
   expect(f.c.allows('swap')).toBe(true);
-  const c = new StatusClient({ ...f.deps, net: { ...f.deps.net, status: { ...f.deps.net.status, maxValiditySeconds: 100 } } });
-  clients.push(c); c.start(); await c.refresh(); expect(c.allows('swap')).toBe(false);
 });
-test('an expired signed cache still sets the rollback floor; lower and conflicting same-sequence files are refused', async () => {
-  const f = setup(); f.storage.setItem(key, JSON.stringify(file({ seq: 10, issuedAt: NOW - 100, expiresAt: NOW - 1 })));
+test('a signed cache from long ago still sets the rollback floor; lower and conflicting same-sequence files are refused', async () => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(file({ seq: 10, issuedAt: NOW - 400 * 86_400 })));
   f.c.start(); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   f.load.mockResolvedValue(file({ seq: 10 })); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   f.load.mockResolvedValue(file({ seq: 11 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
@@ -93,14 +91,11 @@ test('null storage is supported; a bad signature, fetch failure or unavailable c
   f.load.mockRejectedValue(new Error('offline')); await c.refresh(); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
   f.verifier.mockRejectedValue(new Error('crypto')); await c.refresh(); expect(c.allows('swap')).toBe(false);
 });
-test('stale reads, expiry and a backwards clock stop authorization; the timer refreshes', async () => {
+test('stale reads and a backwards clock stop authorization; the timer refreshes', async () => {
   const f = setup(); f.c.start(); await f.c.refresh();
   f.clock(NOW * 1000 - 1); expect(f.c.allows('swap')).toBe(false);
   f.clock(NOW * 1000 + STATUS_REFRESH_MS); expect(f.c.allows('swap')).toBe(false);
   f.timers.runAll(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
-  f.load.mockResolvedValue(file({ seq: 6, expiresAt: NOW + 31 })); await f.c.refresh();
-  f.clock((NOW + 31) * 1000); expect(f.c.allows('swap')).toBe(false); f.timers.runAll(); await f.c.refresh();
-  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'expired' });
 });
 test('concurrent refreshes share a request; stop aborts it and a late response cannot overwrite a restarted client', async () => {
   const f = setup(); let release!: (v: unknown) => void;
@@ -146,4 +141,18 @@ test('an open file signed long ago keeps swaps open, refresh after refresh, unti
   expect(f.c.allows('swap')).toBe(true);
   f.load.mockResolvedValue(signedAt(10, 'halt', NOW + 400 * 86_400)); await f.c.refresh();
   expect(f.c.allows('swap')).toBe(false);
+});
+
+// The accepted risk (CEO decision 2026-11-26, DECISIONS 262): the floor lives in each browser. A browser that saw the
+// halt refuses an older open file put back, but a first visit, a private window or cleared storage has no floor and
+// takes it, so a token holder who puts an old open file back reopens swaps for new visitors until a newer file.
+test('first visit after a halt: an older open file put back by a token holder is accepted', async () => {
+  const older = file({ seq: 5 });
+  const seen = setup(); seen.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); seen.c.start(); await seen.c.refresh();
+  expect(seen.c.allows('swap')).toBe(false);
+  seen.load.mockResolvedValue(older); await seen.c.refresh();
+  expect(seen.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  const first = setup(); first.load.mockResolvedValue(older); first.c.start(); await first.c.refresh();
+  expect(first.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5, mode: 'normal' } });
+  expect(first.c.allows('swap')).toBe(true);
 });

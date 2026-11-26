@@ -50,11 +50,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [factories]);
-  // Only the injected clock (review S5 L4). Without services there is no clock and no verified file:
-  // a time past every expiry keeps the fallback gate closed.
-  const nowS = factories ? Math.floor(factories.now() / 1000) : Number.POSITIVE_INFINITY;
+  // Without services there is no verified file, so the fallback gate stays closed.
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
-  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, nowS, net);
+  const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, net);
   const conn = svc?.conn ?? 'connecting';
   const connKey = connectionCopy(conn).status;
   // Words carry every state; the dot only repeats them (never colour alone).
@@ -124,7 +122,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
           <dd>
             {file.kind === 'verified'
               ? <>
-                  {t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.expires })}
+                  {t('status.file.summary', { mode: t(`status.mode.${file.mode}`), seq: String(file.seq), when: file.signed })}
                   <span className="dd-note">{file.off.length > 0 ? t('status.file.off', { list: file.off.map((f) => t(`status.feature.${f}`)).join(', ') }) : t('status.file.none')}</span>
                   {file.messageKey && <span className="dd-note">{tKey(file.messageKey, {}, 'status.noMessage')}</span>}
                 </>

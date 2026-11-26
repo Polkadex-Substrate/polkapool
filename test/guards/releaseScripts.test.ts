@@ -43,7 +43,7 @@ describe('status key ceremony and signing, end to end with test keys', () => {
       made.push(r); pubs.push(r.out.trim());
     }
     const now = Math.floor(Date.now() / 1000);
-    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
+    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
   });
   test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
     for (const r of made) {
@@ -77,10 +77,11 @@ describe('status key ceremony and signing, end to end with test keys', () => {
     const combined = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--out', join(TMP, 'status.json'), join(TMP, 'sig-a.json'), join(TMP, 'sig-b.json')]);
     expect(combined.code, combined.err).toBe(0);
     expect(combined.err).toMatch(/Signed by 2 of 3 keys/);
-    const ok = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--min-hours', '24', join(TMP, 'status.json')]);
+    const ok = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'status.json')]);
     expect(ok.code, ok.err).toBe(0);
     expect(ok.out).toMatch(/^OK   .*the app accepts this status file for polkadex-testnet/);
-    expect(node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--min-hours', '200', join(TMP, 'status.json')]).err).toMatch(/sooner than the 200 h minimum/);
+    // No expiry (DECISIONS 262): the old time-left option is gone, and a stale command line fails loudly.
+    expect(node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--min-hours', '24', join(TMP, 'status.json')]).err).toMatch(/Unknown option '--min-hours'/);
     expect(node('status-verify.mjs', ['--network', 'polkadex', '--keys', keys, join(TMP, 'status.json')]).err).toMatch(/different network/);
     expect(node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'sig-a.json')]).err).toMatch(/at least two/);
     expect(node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'sig-a.json'), join(TMP, 'sig-a.json')]).err).toMatch(/appears twice/);

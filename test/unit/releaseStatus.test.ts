@@ -14,7 +14,7 @@ import { mayStart, parseStatusBody, verifyStatus, type StatusFile } from '../../
 
 const NOW = 1_800_000_000;
 const intent = (over: Partial<StatusIntent> = {}): StatusIntent => ({
-  network: 'polkadex-testnet', sequence: 5, issuedAt: NOW - 60, expiresAt: NOW + 3 * 86400,
+  network: 'polkadex-testnet', sequence: 5, issuedAt: NOW - 60,
   swapsOpen: true, poolOpen: true, moveOpen: true, message: null, ...over,
 });
 const intentText = (over: Record<string, unknown> = {}) => JSON.stringify({ ...intent(), ...over });
@@ -39,8 +39,8 @@ describe('a file made by these tools is accepted by the app', () => {
     const v = verifyStatus(file, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: 4, verify });
     expect(v.ok).toBe(true);
     if (!v.ok) return;
-    expect(mayStart('swap', { kind: 'verified', body: v.body }, NOW)).toBe(true);
-    expect(mayStart('moveIn', { kind: 'verified', body: v.body }, NOW)).toBe(false);
+    expect(mayStart('swap', { kind: 'verified', body: v.body })).toBe(true);
+    expect(mayStart('moveIn', { kind: 'verified', body: v.body })).toBe(false);
     expect(verifyStatus({ body, sigs: file.sigs.slice(0, 1) }, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: -1, verify })).toEqual({ ok: false, reason: 'sig' });
     expect(verify(new TextEncoder().encode(body), file.sigs[0]!.sig, file.sigs[0]!.key)).toBe(false); // domain prefix is part of the signed bytes
   });
@@ -48,8 +48,8 @@ describe('a file made by these tools is accepted by the app', () => {
 
 describe('intent', () => {
   test('parses unix seconds and UTC strings, with an optional minCommit', () => {
-    const r = parseIntent(intentText({ issuedAt: '2027-01-15T09:00:00Z', expiresAt: '2027-01-20T09:00Z', minCommit: 'abc1234', message: 'investigating' }));
-    expect(r).toEqual({ ok: true, value: { ...intent(), issuedAt: 1_800_003_600, expiresAt: 1_800_435_600, minCommit: 'abc1234', message: 'investigating' } });
+    const r = parseIntent(intentText({ issuedAt: '2027-01-15T09:00:00Z', minCommit: 'abc1234', message: 'investigating' }));
+    expect(r).toEqual({ ok: true, value: { ...intent(), issuedAt: 1_800_003_600, minCommit: 'abc1234', message: 'investigating' } });
     expect(parseIntent(intentText())).toEqual({ ok: true, value: intent() });
   });
   test.each([
@@ -64,9 +64,7 @@ describe('intent', () => {
     [intentText({ issuedAt: 'yesterday' }), 'issuedAt'],
     [intentText({ issuedAt: -5 }), 'issuedAt'],
     [intentText({ issuedAt: true }), 'issuedAt'],
-    [intentText({ expiresAt: '2027-13-45T00:00Z' }), 'expiresAt must be unix'],
-    [intentText({ expiresAt: NOW - 60 }), 'after issuedAt'],
-    [intentText({ expiresAt: NOW - 60 + 7 * 86400 + 1 }), 'more than 7 days'],
+    [intentText({ issuedAt: '2027-13-45T00:00Z' }), 'issuedAt'],
     [intentText({ poolOpen: 'yes' }), 'poolOpen must be true or false'],
     [intentText({ message: 'hello' }), 'message must be null or one of: investigating, maintenance'],
     [intentText({ message: 3 }), 'message must be'],
@@ -91,7 +89,7 @@ describe('body', () => {
   });
   test('normal, maintenance and halt bodies are exact, deterministic and accepted by the app parser', () => {
     const normal = bodyFromIntent(intent());
-    expect(normal).toBe(`{"v":1,"network":"polkadex-testnet","seq":5,"issuedAt":${NOW - 60},"expiresAt":${NOW + 259200},"mode":"normal","off":[],"messageKey":null}`);
+    expect(normal).toBe(`{"v":1,"network":"polkadex-testnet","seq":5,"issuedAt":${NOW - 60},"mode":"normal","off":[],"messageKey":null}`);
     expect(bodyFromIntent(intent())).toBe(normal);
     const maint = parseStatusBody(bodyFromIntent(intent({ poolOpen: false, message: 'maintenance', minCommit: 'abcdef0' })))!;
     expect(maint).toMatchObject({ mode: 'maintenance', off: ['poolAdd'], messageKey: 'status.message.maintenance', minCommit: 'abcdef0' });
@@ -179,7 +177,10 @@ describe('combine', () => {
     expect(err(combine([sa, sb], opts({ verify: () => false })))).toContain('does not verify');
     expect(err(combine([sa, sb], opts({ verify: () => { throw new Error('x'); } })))).toContain('does not verify');
     expect(err(combine([sa], opts()))).toBe('only 1 signature(s); 2 different holders must sign');
-    expect(err(combine([sa, sb], opts({ nowS: NOW + 4 * 86400 })))).toBe('the combined file would be refused by the app: it has expired');
+    expect(err(combine([sa, sb], opts({ nowS: NOW - 3600 })))).toBe('the combined file would be refused by the app: its issuedAt is in the future');
+  });
+  test('a file combined long after it was signed is still one the app accepts: no expiry (DECISIONS 262)', () => {
+    expect(combine([sa, sb], opts({ nowS: NOW + 400 * 86_400 })).ok).toBe(true);
   });
   test('sorts signatures by key so the output is the same whoever runs it', () => {
     const r1 = combine([sa, sb], opts()), r2 = combine([sb, sa], opts());
@@ -193,7 +194,7 @@ describe('checkForPublish', () => {
     const body = bodyFromIntent(intent({ sequence: seq, network }));
     return { body, sigs: [signBody(body, A.key), signBody(body, B.key)].map(({ key, sig }) => ({ key, sig })) };
   };
-  const opts = (over = {}) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, minRemainingS: 24 * 3600, previous: null, ...over });
+  const opts = (over = {}) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, previous: null, ...over });
   const err = (r: ReturnType<typeof checkForPublish>) => (r.ok ? '' : r.error);
   test('accepts a fresh file and a redeploy of the same bytes', () => {
     expect(checkForPublish(file(5), opts()).ok).toBe(true);
@@ -203,13 +204,12 @@ describe('checkForPublish', () => {
     expect(checkForPublish(file(5), opts({ previous: { body: '{}' } })).ok).toBe(true);
     expect(checkForPublish(file(5), opts({ previous: file(9, 'polkadex') })).ok).toBe(true);
   });
-  test('refuses what the app refuses, a file about to expire, and a sequence that does not go up', () => {
+  test('refuses what the app refuses and a sequence that does not go up', () => {
     expect(err(checkForPublish(file(5), opts({ verify: () => false })))).toContain('fewer than the required number of valid signatures');
     expect(err(checkForPublish({}, opts()))).toContain('malformed');
     expect(err(checkForPublish(file(5), opts({ network: 'polkadex' })))).toContain('different network');
     expect(err(checkForPublish(file(5), opts({ nowS: NOW - 3600 })))).toContain('in the future');
     expect(err(checkForPublish(file(5), opts({ keys: [] })))).toContain('no status public keys');
-    expect(err(checkForPublish(file(5), opts({ minRemainingS: 4 * 86400 })))).toBe('it expires in 72 h, sooner than the 96 h minimum; sign a new one');
     expect(err(checkForPublish(file(5), opts({ previous: file(6) })))).toBe('its sequence 5 is not higher than the last published 6');
     const same = file(5);
     expect(err(checkForPublish(file(5), opts({ previous: { ...same, body: same.body.replace('"normal"', '"normal" ') } })))).toContain('not higher');

@@ -1,4 +1,4 @@
-// Status file: 2-of-3 signatures, expiry, rollback, schema, and the gate.
+// Status file: 2-of-3 signatures, rollback, schema, and the gate. No expiry (DECISIONS 262).
 // Signs with throwaway sr25519/ed25519 keys made here (test only).
 
 import { beforeAll, describe, expect, test } from 'vitest';
@@ -6,7 +6,7 @@ import { Keyring } from '@polkadot/keyring';
 import { cryptoWaitReady } from '@polkadot/util-crypto';
 import { u8aToHex } from '@polkadot/util';
 import {
-  FEATURES, MAX_VALIDITY_SECONDS, STATUS_DOMAIN, mayStart, minCommitMet, parseStatusBody, statusMessageBytes, verifyStatus,
+  FEATURES, STATUS_DOMAIN, mayStart, minCommitMet, parseStatusBody, statusMessageBytes, verifyStatus,
   type StatusBody, type StatusFile, type SigVerifier,
 } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
@@ -14,7 +14,7 @@ import { COPY } from '../../src/copy/en.ts';
 
 const NOW = 1_800_000_000;
 const body = (o: Partial<StatusBody> = {}): StatusBody => ({
-  v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, expiresAt: NOW + 3600, mode: 'normal', off: [], messageKey: null, ...o,
+  v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o,
 });
 
 let keys: Array<{ pub: string; sign: (m: Uint8Array) => string }>;
@@ -74,8 +74,7 @@ describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
     f.body = JSON.stringify(body({ mode: 'halt' }));
     expect(verifyStatus(f, params())).toEqual({ ok: false, reason: 'sig' });
   });
-  test('expired, wrong network, rollback', () => {
-    expect(verifyStatus(signed(body(), [0, 1]), params({ nowS: NOW + 3600 }))).toEqual({ ok: false, reason: 'expired' });
+  test('wrong network, rollback', () => {
     expect(verifyStatus(signed(body({ network: 'polkadex' }), [0, 1]), params())).toEqual({ ok: false, reason: 'network' });
     expect(verifyStatus(signed(body({ seq: 4 }), [0, 1]), params({ lastSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
     expect(verifyStatus(signed(body({ seq: 5 }), [0, 1]), params({ lastSeq: 5 })).ok).toBe(true);
@@ -108,8 +107,6 @@ describe('parseStatusBody is strict', () => {
     ['bad network', { ...body(), network: 'kusama' }],
     ['float seq', { ...body(), seq: 1.5 }],
     ['negative seq', { ...body(), seq: -1 }],
-    ['expiry before issue', { ...body(), expiresAt: NOW - 200 }],
-    ['validity over 7 days', { ...body(), issuedAt: NOW, expiresAt: NOW + MAX_VALIDITY_SECONDS + 1 }],
     ['bad mode', { ...body(), mode: 'off' }],
     ['unknown feature', { ...body(), off: ['everything'] }],
     ['duplicate feature', { ...body(), off: ['swap', 'swap'] }],
@@ -128,17 +125,16 @@ describe('parseStatusBody is strict', () => {
 
 describe('mayStart: fail closed for new operations (FR-K2)', () => {
   test('normal allows features not switched off; maintenance allows only those not off; halt allows none', () => {
-    expect(mayStart('swap', { kind: 'verified', body: body() }, NOW)).toBe(true);
-    expect(mayStart('swap', { kind: 'verified', body: body({ off: ['swap'] }) }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) }, NOW)).toBe(true);
-    expect(mayStart('moveIn', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) }, NOW)).toBe(false);
-    for (const f of FEATURES) expect(mayStart(f, { kind: 'verified', body: body({ mode: 'halt' }) }, NOW)).toBe(false);
+    expect(mayStart('swap', { kind: 'verified', body: body() })).toBe(true);
+    expect(mayStart('swap', { kind: 'verified', body: body({ off: ['swap'] }) })).toBe(false);
+    expect(mayStart('swap', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) })).toBe(true);
+    expect(mayStart('moveIn', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) })).toBe(false);
+    for (const f of FEATURES) expect(mayStart(f, { kind: 'verified', body: body({ mode: 'halt' }) })).toBe(false);
   });
-  test('unverified, unreachable, not yet read, or expired: nothing new starts', () => {
-    expect(mayStart('swap', { kind: 'unverified', reason: 'unreachable' }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'unverified', reason: 'notYetRead' }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'unverified', reason: 'noKeys' }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'verified', body: body() }, NOW + 3600)).toBe(false);
+  test('unverified, unreachable or not yet read: nothing new starts', () => {
+    expect(mayStart('swap', { kind: 'unverified', reason: 'unreachable' })).toBe(false);
+    expect(mayStart('swap', { kind: 'unverified', reason: 'notYetRead' })).toBe(false);
+    expect(mayStart('swap', { kind: 'unverified', reason: 'noKeys' })).toBe(false);
   });
 });
 

@@ -64,7 +64,6 @@ test.describe('signed status file', () => {
     ['halt', 'a validly signed halt'],
     ['missing', 'the file is missing (404)'],
     ['unreachable', 'the status host cannot be reached'],
-    ['expired', 'the file has expired'],
     ['badSignature', 'the signatures do not verify'],
     ['oneSignature', 'only one of the three keys signed'],
     ['wrongNetwork', 'the file is for the other network'],

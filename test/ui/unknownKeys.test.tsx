@@ -65,7 +65,7 @@ test('the tracker with an unknown key claims nothing about a fee either way', ()
 });
 
 test('the Status page with a status file carrying an unknown message key says this version has no text for it', async () => {
-  const st = { kind: 'verified', body: { v: 1, network: TESTNET.id, seq: 1, issuedAt: 1, expiresAt: Math.floor(Date.now() / 1000) + 3600, mode: 'maintenance', off: [], messageKey: 'zzz.unknown' } };
+  const st = { kind: 'verified', body: { v: 1, network: TESTNET.id, seq: 1, issuedAt: 1, mode: 'maintenance', off: [], messageKey: 'zzz.unknown' } };
   vi.spyOn(services, 'useAppServices').mockReturnValue({ net: TESTNET, conn: 'connected', session: null, capabilities: null, pool: null, connectionError: null,
     status: { getSnapshot: () => st, allows: () => true } } as never);
   render(<StatusPage net={TESTNET} build={{ version: 'x', commit: 'abc', network: TESTNET.id }} loadRelease={async () => null} />);

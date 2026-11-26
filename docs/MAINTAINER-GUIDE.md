@@ -227,7 +227,7 @@ Import-free, integer maths only (`bigint`), 100% covered.
 - `quotes/`: `quotes.ts`, `integrity.ts` (cross-check and deviation verdict),
   `refresh.ts` (`presignDecision`).
 - `lifecycle/txMachine.ts`: the transaction state machine every flow uses.
-- `status/statusFile.ts`: status file schema, 2-of-3 verification, expiry,
+- `status/statusFile.ts`: status file schema, 2-of-3 verification,
   rollback, `mayStart`, `minCommitMet`.
 - `activity/activity.ts`: Activity records, merge, import, cap
   (`ACTIVITY_CAP` 500).
@@ -374,7 +374,7 @@ deterministic by `scripts/release/lib/sbom.ts`) and `release-manifest.json`
    (DECISIONS 69). It repeats on every runtime upgrade.
 4. `StatusClient` (`src/chain/statusClient.ts`) fetches `status.url`,
    verifies 2 of 3 signatures over `STATUS_DOMAIN` + body with
-   `statusVerify.ts`, checks network, expiry, sequence (never lower than one
+   `statusVerify.ts`, checks network, sequence (never lower than one
    already seen, stored under `signedStatus`) and `minCommit` against the
    build's commit. Until it says yes, `statusGate` keeps new operations off.
 
@@ -555,7 +555,7 @@ test first, and the strongest review (section 8.11).
 
 | # | Invariant | Enforced in | Proved by |
 |---|---|---|---|
-| I1 | **Fail closed for new operations.** No verified, unexpired, 2-of-3 signed status file for this network and build commit means no new swap, deposit, move or route. Withdrawals, tracking, recovery and Activity never wait for it. | `core/status/statusFile.ts` (`verifyStatus`, `mayStart`, `minCommitMet`), `chain/statusClient.ts`, `chain/statusGate.ts`; controllers re-read status right before the wallet | `test/unit/status.test.ts`, `test/chain/statusClient.test.ts`, `test/ui/signedStatus.test.tsx`, `e2e/chaos.spec.ts` |
+| I1 | **Fail closed for new operations.** No verified 2-of-3 signed status file for this network and build commit means no new swap, deposit, move or route. Withdrawals, tracking, recovery and Activity never wait for it. | `core/status/statusFile.ts` (`verifyStatus`, `mayStart`, `minCommitMet`), `chain/statusClient.ts`, `chain/statusGate.ts`; controllers re-read status right before the wallet | `test/unit/status.test.ts`, `test/chain/statusClient.test.ts`, `test/ui/signedStatus.test.tsx`, `e2e/chaos.spec.ts` |
 | I2 | **Mainnet nulls mean off.** A null required value refuses new operations at start and refuses a mainnet release. | `config/validate.ts` (`requiredNulls`, `validateNetwork`), `scripts/guards/mainnet-nulls.sh` | `test/unit/config.test.ts`, `test/guards/guards.test.ts` |
 | I3 | **The wallet signs exactly what was reviewed.** The call is rebuilt and compared by hex; the library may not alter call data; a re-quote that changes the call re-opens the review. | `chain/swapSession.ts` (`CallChangedError`), `chain/submit.ts`, `core/pool/plan.ts` `poolPresign`, `core/quotes/refresh.ts` | `test/chain/verifyAndSession.test.ts`, `test/chain/submit.test.ts`, `test/ui/controller.test.ts`, `test/ui/poolController.test.ts` |
 | I4 | **Nothing is sent on a guess.** A read that fails keeps the review open with a message; a stalled head stream refuses; a missing figure refuses. | swap and pool `confirm()`, `core/swap/confirmNotice.ts`, `core/errors/invariant.ts` | `test/unit/headStall.test.ts`, `test/ui/controllerRecovery.test.ts` |
@@ -756,7 +756,7 @@ and say why. In order:
 | Tag (mainnet requires it, before the deploy) | 6a | `tag-release.sh`, `check-tag.sh` |
 | Deploy | 5 | `deploy-cloudflare.sh` (builds twice, tests, guards, asks for the token after you type `DEPLOY`) |
 | Verify the live site | 6 | `verify-live.sh` |
-| Weekly re-sign, halt | 7 | as above |
+| Halt and reopen (no routine re-sign) | 7 | as above |
 | Rollback | 8 | redeploy the previous tag; never roll back to a Worker version from before the KV status change |
 | IPFS backup | 10 | `ipfs-pack.sh` (later) |
 
@@ -767,8 +767,8 @@ Operational rules worth knowing before you touch anything:
 - One status publisher at a time; KV has no compare-and-set (DECISIONS 225).
 - `minCommit` in a status file must be a prefix of the live build's commit,
   or the app turns itself off for everyone (DECISIONS 248).
-- The status file expires (at most 7 days); publish at least 24 hours before
-  expiry. If nobody re-signs, new operations turn off by themselves.
+- A status file has no expiry (DECISIONS 262): the holders sign only to halt
+  or to reopen, and the last published file stays live.
 - A record saved with the `expiryCheck` note is unreadable to a build older
   than Sprint 5; after a rollback past it such rows are set aside, not lost.
 

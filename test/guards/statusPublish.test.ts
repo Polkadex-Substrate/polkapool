@@ -1,7 +1,7 @@
 // scripts/release/status-publish.sh: the status switch, published on its own
 // (audit REL-7, CEO decision 2026-11-17). It checks the file with the app's
-// own rules (signatures of the configured keys, network, at least 24 h left)
-// and that its sequence is above the one in the STATUS KV namespace and the
+// own rules (signatures of the configured keys and network, as a status file
+// has no expiry) and that its sequence is above the one in the STATUS KV namespace and the
 // one the site serves, asks for PUBLISH, and writes ONLY the KV value with
 // `wrangler kv key put`. It never deploys, lists or rolls back code. The
 // publisher token (KV write only) is never taken from the environment (review
@@ -43,14 +43,14 @@ const files: Record<string, string> = {};
 beforeAll(() => {
   for (const k of ['a', 'b', 'c']) pubs.push(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${k}.pem`), '--test-key']).trim());
   const now = Math.floor(Date.now() / 1000);
-  const make = (name: string, seq: number, hours: number, minCommit?: string) => {
-    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null, ...(minCommit ? { minCommit } : {}) }));
+  const make = (name: string, seq: number, minCommit?: string, issuedAt = now - 60) => {
+    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null, ...(minCommit ? { minCommit } : {}) }));
     for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
     node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
     files[name] = join(TMP, `${name}.json`);
   };
-  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2); make('min7', 7, 100, 'abcdef012345');
-  for (const [name, min] of MIN_CASES) make(name, 7, 100, min);
+  make('s5', 5); make('s6', 6); make('s7', 7); make('s8', 8); make('old8', 8, undefined, now - 400 * 86_400); make('min7', 7, 'abcdef012345');
+  for (const [name, min] of MIN_CASES) make(name, 7, min);
 }, 120_000);
 
 // The error lines are what wrangler 4.153 prints for a failed KV read
@@ -190,10 +190,23 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     expect(r.out).toMatch(/is not higher than the last published 7/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
-  test('a file the app would refuse (less than 24 h left) is refused', () => {
-    const r = publish(files.short8!, { kv: files.s7! });
+  // No expiry (DECISIONS 262): a file signed long ago is still a file the app accepts, so nothing asks for time left.
+  test('a file signed long ago is published: there is no time left to check', () => {
+    const r = publish(files.old8!, { kv: files.s7! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.kv).toBe(body(files.old8!));
+  });
+  // The guard the switch rests on now that nothing expires: the sequence only goes up (DECISIONS 262).
+  test('an older open file put back after swaps were switched off is refused: the file in KV is the floor', () => {
+    const r = publish(files.s6!, { kv: files.s7! });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/sooner than the 24 h minimum/);
+    expect(r.out).toMatch(/its sequence 6 is not higher than the last published 7/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('a different file with the same sequence as the one in KV is refused', () => {
+    const r = publish(files.min7!, { kv: files.s7! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/its sequence 7 is not higher than the last published 7/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
   test('an answer other than PUBLISH writes nothing', () => {

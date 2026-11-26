@@ -4,7 +4,7 @@ import { FEATURES, type StatusBody, type StatusState } from '../../src/core/stat
 import { directionView, fileView, formatUtc, helpMoveOutKey, poolStatusView, type DirectionInput } from '../../src/core/status/view.ts';
 import { hasCopy } from '../../src/copy/en.ts';
 
-const body = (over: Partial<StatusBody> = {}): StatusBody => ({ v: 1, network: 'polkadex-testnet', seq: 7, issuedAt: 1_700_000_000, expiresAt: 1_700_086_400, mode: 'normal', off: [], messageKey: null, ...over });
+const body = (over: Partial<StatusBody> = {}): StatusBody => ({ v: 1, network: 'polkadex-testnet', seq: 7, issuedAt: 1_700_000_000, mode: 'normal', off: [], messageKey: null, ...over });
 const verified = (over: Partial<StatusBody> = {}): StatusState => ({ kind: 'verified', body: body(over) });
 const base: DirectionInput = { configured: true, flag: true, capable: true, allowed: true, status: verified(), feature: 'moveIn' };
 
@@ -32,14 +32,14 @@ describe('directionView: open, paused, not available, or not known yet, each wit
   });
 });
 
-describe('fileView: mode, sequence, expiry, what is switched off', () => {
+describe('fileView: mode, sequence, when it was signed, what is switched off', () => {
   test('verified', () => {
     expect(fileView(verified({ mode: 'maintenance', off: ['swap', 'moveOut'], messageKey: 'status.message.maintenance' }))).toEqual({
-      kind: 'verified', mode: 'maintenance', seq: 7, expires: formatUtc(1_700_086_400), off: ['swap', 'moveOut'], messageKey: 'status.message.maintenance',
+      kind: 'verified', mode: 'maintenance', seq: 7, signed: formatUtc(1_700_000_000), off: ['swap', 'moveOut'], messageKey: 'status.message.maintenance',
     });
   });
   test('unverified carries a copy key for every reason', () => {
-    for (const reason of ['schema', 'sig', 'expired', 'future', 'rollback', 'network', 'noKeys', 'unreachable', 'notYetRead', 'updateRequired'] as const) {
+    for (const reason of ['schema', 'sig', 'future', 'rollback', 'network', 'noKeys', 'unreachable', 'notYetRead', 'updateRequired'] as const) {
       const v = fileView({ kind: 'unverified', reason });
       expect(v).toEqual({ kind: 'unverified', reasonKey: `status.file.unverified.${reason}` });
       expect(hasCopy((v as { reasonKey: string }).reasonKey)).toBe(true);

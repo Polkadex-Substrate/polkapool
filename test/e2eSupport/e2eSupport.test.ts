@@ -129,14 +129,14 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     const v = await check('valid');
     expect(v).toMatchObject({ result: { ok: true, body: { mode: 'normal', seq: 1 } } });
     const ok = (v as { result: { ok: true; body: import('../../src/core/status/statusFile.ts').StatusBody } }).result;
-    expect(mayStart('swap', { kind: 'verified', body: ok.body }, nowS)).toBe(true);
+    expect(mayStart('swap', { kind: 'verified', body: ok.body })).toBe(true);
     const h = await check('halt');
     expect(h).toMatchObject({ result: { ok: true, body: { mode: 'halt' } } });
     const hb = (h as { result: { ok: true; body: import('../../src/core/status/statusFile.ts').StatusBody } }).result;
-    expect(mayStart('swap', { kind: 'verified', body: hb.body }, nowS)).toBe(false);
+    expect(mayStart('swap', { kind: 'verified', body: hb.body })).toBe(false);
   });
   test.each([
-    ['expired', 'expired'], ['badSignature', 'sig'], ['oneSignature', 'sig'], ['wrongNetwork', 'network'],
+    ['badSignature', 'sig'], ['oneSignature', 'sig'], ['wrongNetwork', 'network'],
   ] as const)('%s is refused as %s', async (scenario, reason) => {
     expect(await check(scenario)).toMatchObject({ result: { ok: false, reason } });
   });
@@ -148,20 +148,16 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     expect(verifyStatus(file, params)).toMatchObject({ ok: true, body: { messageKey: 'status.message.e2eUnknown' } });
     expect(verifyStatus(file, { ...params, knownMessageKeys: new Set(['status.message.maintenance', 'status.message.investigating']) })).toEqual({ ok: false, reason: 'schema' });
   });
-  test('expiring fixture stays identical and closes operations at its expiry boundary', async () => {
-    const res = statusResponse('expiring', pems, 'polkadex-testnet', nowS);
+  // CEO decision 2026-11-26 (DECISIONS 262): the fixture has no expiry, and a year later it still opens everything.
+  test('the valid fixture stays identical and has no expiry: a year later it still opens every operation', async () => {
+    const res = statusResponse('valid', pems, 'polkadex-testnet', nowS);
     if (res.kind !== 'file') throw new Error('expected signed fixture');
-    expect(statusResponse('expiring', pems, 'polkadex-testnet', nowS)).toEqual(res);
+    expect(statusResponse('valid', pems, 'polkadex-testnet', nowS)).toEqual(res);
     const file = JSON.parse(res.text) as StatusFile;
-    const params = { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS: nowS + 59, lastSeq: -1, verify: await statusVerifier() };
-    const before = verifyStatus(file, params);
-    expect(before).toMatchObject({ ok: true, body: { expiresAt: nowS + 60 } });
-    if (!before.ok) throw new Error('expected valid fixture');
-    for (const feature of ['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell'] as const) {
-      expect(mayStart(feature, { kind: 'verified', body: before.body }, nowS + 59)).toBe(true);
-      expect(mayStart(feature, { kind: 'verified', body: before.body }, nowS + 60)).toBe(false);
-    }
-    expect(verifyStatus(file, { ...params, nowS: nowS + 60 })).toEqual({ ok: false, reason: 'expired' });
+    expect(JSON.parse(file.body)).not.toHaveProperty('expiresAt');
+    const later = verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS: nowS + 365 * 86_400, lastSeq: -1, verify: await statusVerifier() });
+    if (!later.ok) throw new Error('expected valid fixture');
+    for (const feature of ['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell'] as const) expect(mayStart(feature, { kind: 'verified', body: later.body })).toBe(true);
   });
   test('missing and unreachable are not files at all; only the first two keys sign a normal file', async () => {
     expect(statusResponse('missing', pems, 'polkadex-testnet', nowS)).toEqual({ kind: 'http', status: 404 });

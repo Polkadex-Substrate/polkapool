@@ -47,7 +47,6 @@ export interface StatusConfig {
   url: string;
   publicKeys: readonly [Hex, Hex, Hex] | null; // issued at the key ceremony (M7)
   threshold: 2;
-  maxValiditySeconds: number;
 }
 
 /** Where the release notes and the published releases live. null until they exist; the pages say "not published yet". */
@@ -106,7 +105,6 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     url: 'https://swap-testnet.polkadex.ee/status.json',
     publicKeys: statusKeysFrom(STATUS_KEY_SLOTS['polkadex-testnet']),
     threshold: 2,
-    maxValiditySeconds: 604_800,
   }),
   minSpecVersion: 393,
   assets: Object.freeze({
@@ -146,7 +144,6 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     url: 'https://swap.polkadex.ee/status.json',
     publicKeys: statusKeysFrom(STATUS_KEY_SLOTS.polkadex),
     threshold: 2,
-    maxValiditySeconds: 604_800,
   }),
   minSpecVersion: null, // first runtime with Ismp + HyperFungibleToken (facts U2)
   assets: Object.freeze({ PDEX, USDT: null }), // created by governance (facts U3)
