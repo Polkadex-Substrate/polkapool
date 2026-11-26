@@ -79,3 +79,9 @@ describe('helpMoveOutKey: the Help sentence is the Status row, one function (UI-
     expect(helpMoveOutKey(view)).toBe(key); expect(hasCopy(key)).toBe(true);
   });
 });
+
+// CEO decision 2026-11-26 (DECISIONS 262): no expiry, so the Status page says when the file was signed.
+test('fileView says when the file was signed, and no expiry', () => {
+  expect(fileView(verified())).toMatchObject({ kind: 'verified', signed: formatUtc(1_700_000_000) });
+  expect(fileView(verified())).not.toHaveProperty('expires');
+});

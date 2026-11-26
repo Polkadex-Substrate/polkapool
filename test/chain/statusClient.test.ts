@@ -133,3 +133,17 @@ test('the HTTP adapter requires success, bounded JSON, no credentials, no redire
   fetcher.mockResolvedValue(new Response('x'.repeat(32769))); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow('too large');
   fetcher.mockResolvedValue(new Response('not JSON')); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow();
 });
+
+// CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry. An open file signed long ago keeps swaps
+// open, refresh after refresh, until a newer signed file closes them.
+test('an open file signed long ago keeps swaps open, refresh after refresh, until a newer file closes them', async () => {
+  const f = setup();
+  const signedAt = (seq: number, mode: string, issuedAt: number): StatusFile => ({ body: JSON.stringify({ v: 1, network: TESTNET.id, seq, issuedAt, mode, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: SIG })) });
+  f.load.mockResolvedValue(signedAt(9, 'normal', NOW - 400 * 86_400)); f.c.start(); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true);
+  f.clock((NOW + 400 * 86_400) * 1000); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true);
+  f.load.mockResolvedValue(signedAt(10, 'halt', NOW + 400 * 86_400)); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(false);
+});

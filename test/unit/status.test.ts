@@ -152,3 +152,16 @@ describe('minCommitMet', () => {
     expect(minCommitMet('abcdef012345', 'ef012345')).toBe(false);
   });
 });
+
+// CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry. Only the signed on/off switch stays.
+describe('a status file has no expiry', () => {
+  const plain = (o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o });
+  test('the body has no expiresAt, and a body that still carries one is refused', () => {
+    expect(parseStatusBody(plain())).toEqual(JSON.parse(plain()));
+    expect(parseStatusBody(plain({ expiresAt: NOW + 3600 }))).toBeNull();
+  });
+  test('an open file signed long ago still verifies', () => {
+    const old = plain({ issuedAt: NOW - 400 * 86_400 });
+    expect(verifyStatus(signed(old, [0, 1]), params())).toEqual({ ok: true, body: JSON.parse(old) });
+  });
+});

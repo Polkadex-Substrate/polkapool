@@ -349,3 +349,16 @@ describe('REL-5: status key files are encrypted with scrypt and AES-256-GCM in a
     });
   });
 });
+
+// CEO decision 2026-11-26 (DECISIONS 262): an intent has no expiresAt, and one that still has it is refused by name.
+describe('an intent has no expiry', () => {
+  const plainIntent = (over: Record<string, unknown> = {}) => { const o: Record<string, unknown> = { ...intent(), ...over }; delete o.expiresAt; return JSON.stringify(o); };
+  test('an intent without expiresAt gives a body without it', () => {
+    const r = parseIntent(plainIntent());
+    expect(r.ok).toBe(true);
+    expect(JSON.parse(bodyFromIntent((r as { value: StatusIntent }).value))).not.toHaveProperty('expiresAt');
+  });
+  test('an intent that still has expiresAt is refused with its own line', () => {
+    expect(parseIntent(intentText({ expiresAt: NOW + 3600 }))).toEqual({ ok: false, error: expect.stringMatching(/^expiresAt is gone/) });
+  });
+});
