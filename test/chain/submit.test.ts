@@ -377,7 +377,8 @@ describe('a wallet that hands back its own signed transaction', () => {
     const sent: unknown[] = [], hashes: string[] = [], events: TxEvent[] = [];
     const library = {
       async signAndSend(_address: string, options: Record<string, unknown>, cb: (r: ResultLike) => void) {
-        sent.push(await (options.signer as { signPayload(p: SignerPayloadJSON): Promise<unknown> }).signPayload(payload));
+        // A new object each call, as the library's toPayload() makes one.
+        sent.push(await (options.signer as { signPayload(p: SignerPayloadJSON): Promise<unknown> }).signPayload({ ...payload }));
         queueMicrotask(() => cb({ status: status('Ready'), events: [] }));
         return () => {};
       },
@@ -416,6 +417,32 @@ describe('a wallet that hands back its own signed transaction', () => {
         expect(kept.state.name).toBe('broadcast');
       }
     } finally { error.mockRestore(); }
+  });
+
+  // Review of #86, P1: the wallet is handed the payload object itself, so an edit in place must not change what it is held to.
+  test('a wallet that edits the payload it was handed and signs the edit is refused before it is sent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await sendWith((p) => wallet.signTransaction(Object.assign(p, { era: '0x00', blockHash: FIX.genesisHash as `0x${string}` })));
+      expect(r.sent).toEqual([]);
+      expect(r.hashes).toEqual([]);
+      expect(r.state).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally { error.mockRestore(); }
+  });
+
+  // Review of #86, P2: a runtime without ChargeAssetTxPayment has no fee asset field at all, which is the native fee.
+  test('on a runtime without ChargeAssetTxPayment, a faithful wallet-built transaction is sent as it is', async () => {
+    const layout = chain.signedExtensions.map((x) => (x === 'ChargeAssetTxPayment' ? 'ChargeTransactionPayment' : x));
+    const plain = new TypeRegistry();
+    plain.setMetadata(new Metadata(plain, (FIX.metadataAtVersion['16'] ?? FIX.metadata) as `0x${string}`), layout);
+    const kept: string[] = [], changed: string[][] = [];
+    const signer = checkedSigner({ signPayload: async (q: SignerPayloadJSON) => wallet.signTransaction(q) }, plain, (h) => kept.push(h), (f) => changed.push(f)) as { signPayload(q: SignerPayloadJSON): Promise<{ signedTransaction: string }> };
+    const r = await signer.signPayload({ ...asked, signedExtensions: layout });
+    const tx = plain.createType('Extrinsic', r.signedTransaction);
+    expect(tx.assetId).toBeUndefined();
+    expect(changed).toEqual([]);
+    expect(kept).toEqual([tx.hash.toHex()]);
   });
 
   test('a wallet that answers with an empty signed transaction is a signature-only wallet, as the library reads it', async () => {
