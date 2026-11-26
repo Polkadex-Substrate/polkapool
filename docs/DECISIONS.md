@@ -3000,3 +3000,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     direct pin with them and expect one copy), when merkleize-metadata moves to 1.x or is
     dropped, and at every dependency bump: re-run `npm ls @noble/hashes` and update this entry
     if the set of packages or versions changes.
+
+260. **The SIGN confirmation resumes the terminal after the passphrase prompt paused it.**
+    First real status signing, on a key holder's Mac (Node 22): the script printed the summary,
+    took the passphrase, printed "Type SIGN to sign it: " and Node exited at once with "Detected
+    unsettled top-level await" in status-sign.mjs; nothing was written. Cause: `askHidden` ends
+    with `stdin.pause()`, and `askConfirm` only added a `once('data')` listener. A stream that was
+    paused explicitly stays paused when a data listener is added, so no handle kept the event loop
+    alive. The same order occurs in the legacy REWRAP prompt of status-sign (passphrase, REWRAP,
+    new passphrase, SIGN); status-keygen and status-rewrap call only `askHidden` and
+    `askNewPassphrase`, so they were not affected.
+    The first signing was done with `--yes` (the summary and body sha256 were read and compared by
+    phone first), which skips the typed word. Fix: `askConfirm` calls `stdin.resume()` before
+    listening and pauses again once answered. No flag, prompt text or documented step changed.
+    Tests drive the prompts with a fake terminal and the real keygen and sign scripts on a pseudo
+    terminal (test/unit/cliPrompts.test.ts, test/guards/signPty.test.ts).
