@@ -109,4 +109,6 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
 - 2026-11-25: PB-004 gained a transaction qualification command for an external
   capture. The complete 393 control passed all 22 tests. The committed 394 file
   stopped at the missing v15/v16 prerequisite. A fresh read of block 149531
-  could not connect. PB-004 remains blocked pending the historical capture.
+  could not connect. On `bfe8d43`, `npm run check` passed with 4,821 tests
+  passing, two skipped, 100% on all four runtime coverage measures and all
+  20 guards passing. PB-004 remains blocked pending the historical capture.
