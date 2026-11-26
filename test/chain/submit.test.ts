@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandMetadata, GenericExtrinsic, Metadata, TypeRegistry } from '@polkadot/types';
 import type { SignerPayloadJSON } from '@polkadot/types/types';
+import { Keyring } from '@polkadot/keyring';
+import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { checkedSigner, eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
 import { installPolkadotFixes } from '../../src/chain/txExtensions.ts';
@@ -443,6 +445,62 @@ describe('a wallet that hands back its own signed transaction', () => {
     expect(tx.assetId).toBeUndefined();
     expect(changed).toEqual([]);
     expect(kept).toEqual([tx.hash.toHex()]);
+  });
+
+  // Review of #86, third round: a wallet that switches accounts during the approval signs with the other account. With
+  // the same nonce every other field matches, so the account is compared by its bytes, whatever its SS58 prefix.
+  test('a signed transaction from another account with the same nonce is refused before it is sent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const other = new Keyring({ type: 'sr25519', ss58Format: 88 }).addFromUri('//polkapool-other-account');
+      const r = await sendWith((p) => {
+        const { signature } = chain.createType('ExtrinsicPayload', p, { version: p.version }).sign(other);
+        const tx = chain.createType('Extrinsic', chain.createType('Call', p.method), { version: p.version });
+        tx.addSignature(other.address, signature, p as never);
+        return { id: 1, signature, signedTransaction: tx.toHex() };
+      });
+      expect(r.sent).toEqual([]);
+      expect(r.hashes).toEqual([]);
+      expect(r.state).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally { error.mockRestore(); }
+  });
+
+  test('the same account under another SS58 prefix is sent as it is', async () => {
+    const elsewhere = encodeAddress(decodeAddress(wallet.address), 0);
+    const r = await sendWith((p) => wallet.signTransaction({ ...p, address: wallet.address }), { ...asked, address: elsewhere });
+    expect(r.sent).toHaveLength(1);
+    expect(r.state.name).toBe('broadcast');
+  });
+
+  // Review of #86, third round: the app reads the head, then the library reads its own signing header. Blocks produced
+  // between the two reads start the transaction's era later, so the watch and the record count from the era it carries.
+  test('blocks produced between the app reading the head and the library reading its signing header: the watch and the record count from the era the transaction carries', async () => {
+    const at = (n: number): SignerPayloadJSON => ({ ...asked, blockNumber: chain.createType('BlockNumber', n).toHex(), era: chain.createType('ExtrinsicEra', { current: n, period: 64 }).toHex() });
+    const watch = async (payload: SignerPayloadJSON) => {
+      let head: ((n: number) => void) | null = null;
+      const events: TxEvent[] = [], sent: number[] = [];
+      const library = {
+        async signAndSend(_a: string, options: Record<string, unknown>, cb: (r: ResultLike) => void) {
+          await (options.signer as { signPayload(p: SignerPayloadJSON): Promise<unknown> }).signPayload({ ...payload });
+          queueMicrotask(() => cb({ status: status('Ready'), events: [] }));
+          return () => {};
+        },
+      };
+      await submit(library, { address: wallet.address, signer: { signPayload: async (p: SignerPayloadJSON) => wallet.signPayload(p) } }, chain,
+        { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e),
+        { currentHead: async () => 100, onSentBlock: (n) => sent.push(n), subscribeHeads: async (cb) => { head = cb; return () => { head = null; }; } }).done;
+      await new Promise((r) => setTimeout(r, 0));
+      return { sent, state: () => replay(events), head: (n: number) => (head as unknown as (n: number) => void)(n) };
+    };
+    const later = await watch(at(110));
+    expect(later.sent).toEqual([100, 110]);
+    later.head(165); // past the app's own read plus 64 blocks, inside the era
+    expect(later.state().name).toBe('broadcast');
+    later.head(175);
+    expect(later.state()).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
+    // An immortal payload (a chain at its first block) has no era to count from: the app's own read stays.
+    expect((await watch({ ...asked, era: '0x00' })).sent).toEqual([100]);
   });
 
   test('a wallet that answers with an empty signed transaction is a signature-only wallet, as the library reads it', async () => {

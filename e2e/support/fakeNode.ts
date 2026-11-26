@@ -107,7 +107,7 @@ interface Block {
   storage: Map<string, string>;
 }
 
-interface Pending { hex: string; txHash: string; who: string; ext: GenericExtrinsic; watcher: { conn: Connection; sub: string } | null }
+interface Pending { hex: string; txHash: string; who: string; ext: GenericExtrinsic; watcher: { conn: Connection; sub: string } | null; death: number | null }
 
 interface Connection {
   send(message: string): void;
@@ -561,9 +561,10 @@ export class FakeNode {
     const who = u8aToHex(decodeAddress(ext.signer.toString())).toLowerCase();
     const best = this.best().number;
     let checkpoint = this.blocks[0]!.hash;
+    let death: number | null = null;
     if (ext.era.isMortalEra) {
       const birth = ext.era.asMortalEra.birth(best);
-      const death = ext.era.asMortalEra.death(best);
+      death = ext.era.asMortalEra.death(best);
       if (best >= death) return invalid('Transaction is outdated');
       const b = this.blocks[birth];
       if (!b) return invalid('Transaction has an ancient birth block');
@@ -576,7 +577,7 @@ export class FakeNode {
     if (nonce < expected) return invalid('Transaction is outdated');
     if (nonce > expected) return invalid('Transaction will be valid in the future');
     if (acct.free - acct.frozen < FEE || acct.free - FEE < ED) return invalid('Inability to pay some fees (e.g. account balance too low)');
-    const pending: Pending = { hex, txHash: blake2AsHex(hexToU8a(hex)), who, ext, watcher: null };
+    const pending: Pending = { hex, txHash: blake2AsHex(hexToU8a(hex)), who, ext, watcher: null, death };
     this.pending.push(pending);
     this.scheduleInclusion();
     return { pending };
@@ -621,8 +622,10 @@ export class FakeNode {
 
   private includePending(): void {
     if (this.stopped || this.holding || this.pending.length === 0) return; // a hold set after the timer holds too
-    const batch = this.pending;
+    // One whose era has ended is left out, as a node drops an outdated transaction from its pool.
+    const batch = this.pending.filter((p) => p.death === null || this.best().number < p.death);
     this.pending = [];
+    if (batch.length === 0) return;
     const applied: Array<{ hex: string; events: Array<{ section: string; method: string; data: Record<string, unknown> }> }> = [];
     const records: Array<Omit<Included, 'block' | 'blockHash'>> = [];
     if (this.frontRun) {
