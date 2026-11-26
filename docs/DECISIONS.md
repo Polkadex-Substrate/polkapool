@@ -3005,7 +3005,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     is sent as it is, and the hash on record (the tracker, Activity, the by-hash check) is the hash
     of those bytes. The library's own `txHash` is the hash of its copy signed again with the
     `signature` field the wallet reported, and is used only when the wallet returned no
-    transaction.
+    transaction. The fields are copied before the wallet is handed the payload, since a wallet
+    may edit that object in place, and a runtime without ChargeAssetTxPayment has no fee asset
+    field, which is the native fee, as the library reads it (review of #86).
     Why: test gap review of 25 Nov 2026, row 1 and note A. The library checks the call only. On
     the fake chain a wallet-made transaction with no expiry was sent as it was, and after 64 blocks
     with the node holding it the app said "The network dropped this. Nothing happened and no fee
@@ -3022,7 +3024,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     shows its general failure text for this code.
     Rejected: asking for a signature only (`withSignedTransaction: false`), because wallets that
     compute the metadata hash return a signed transaction.
-    Tests: `test/chain/submit.test.ts` (each field, and bytes that do not decode, refused before
-    the library sends, a faithful one sent), `test/e2eSupport/fakeNode.test.ts` (the real api
+    Tests: `test/chain/submit.test.ts` (each field, bytes that do not decode, and a wallet that
+    edits the payload it was handed, refused before the library sends, a faithful one sent, also
+    on a runtime without ChargeAssetTxPayment), `test/e2eSupport/fakeNode.test.ts` (the real api
     against the fake node: a transaction with no expiry held past 64 blocks is refused and never
-    called dropped, and one whose reported signature differs is found by the hash of its bytes).
+    called dropped, and one whose reported signature differs is found by the hash of its bytes,
+    and the node's hold also holds a transaction it queued before and includes it once on
+    release).

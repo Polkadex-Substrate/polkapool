@@ -18,6 +18,7 @@ import { readFeePaid, readLiquidity, readSwapExecuted } from '../../src/chain/ev
 import { enableExtension, type PolkadexAccount } from '../../src/wallets/injected.ts';
 import { blake2AsHex, blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { hexToU8a, u8aToHex } from '@polkadot/util';
+import { expandMetadata, Metadata, TypeRegistry } from '@polkadot/types';
 import type { SignerPayloadJSON } from '@polkadot/types/types';
 import { loadFixture } from '../../e2e/support/fakeChain.ts';
 import * as ref from '../../e2e/support/amm.ts';
@@ -421,4 +422,32 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
   });
 
   function clientApi(): any { return clientRef!.api(); }
+});
+
+// Review of #86, P3: a hold that starts after a transaction was queued holds it too. The node's
+// timers are a list the test runs, so the order is exact.
+describe('holding a transaction the fake node had already queued', () => {
+  test('a hold that starts after the transaction was queued holds it, and the release includes it once', async () => {
+    const wallet = await e2eWallet(FIX);
+    const due: Array<() => void> = [];
+    const run = () => { while (due.length > 0) due.shift()!(); };
+    const n = new FakeNode(FIX, { seed: defaultSeed(wallet.publicKey), inclusionDelayMs: 5, finalityDelayMs: 5, timers: { setTimeout: (fn) => due.push(fn), clearTimeout: () => {} } });
+    const reg = new TypeRegistry();
+    const md = new Metadata(reg, (FIX.metadataAtVersion['16'] ?? FIX.metadata) as `0x${string}`);
+    reg.setMetadata(md);
+    const payload = reg.createType('SignerPayload', {
+      address: wallet.address, blockHash: FIX.genesisHash, blockNumber: 0, era: '0x00', genesisHash: FIX.genesisHash,
+      method: (expandMetadata(reg, md).tx as any).system.remark('0x00'), nonce: n.account(wallet.publicKey).nonce,
+      runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 }, signedExtensions: reg.signedExtensions, tip: 0, version: 4,
+    }).toPayload();
+    const replies: string[] = [];
+    const conn = n.connect((m) => replies.push(m));
+    conn.message(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'author_submitExtrinsic', params: [wallet.signTransaction(payload).signedTransaction] }));
+    expect(JSON.parse(replies[0]!)).toMatchObject({ id: 1, result: expect.stringMatching(/^0x/) });
+    n.hold(true); run();
+    expect(n.included).toHaveLength(0);
+    n.hold(false); run(); n.hold(false); run();
+    expect(n.included).toHaveLength(1);
+    conn.close(); n.stop();
+  });
 });
