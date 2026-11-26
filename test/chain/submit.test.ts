@@ -418,6 +418,14 @@ describe('a wallet that hands back its own signed transaction', () => {
     } finally { error.mockRestore(); }
   });
 
+  test('a wallet that answers with an empty signed transaction is a signature-only wallet, as the library reads it', async () => {
+    for (const empty of [null, '']) {
+      const r = await sendWith((p) => ({ ...wallet.signPayload(p), signedTransaction: empty }));
+      expect(r.sent, String(empty)).toHaveLength(1);
+      expect(r.state.name).toBe('broadcast');
+    }
+  });
+
   test('the checked signer keeps the wallet\'s signRaw and update, called on the wallet itself', async () => {
     const seen: unknown[] = [];
     const extension = { tag: 'ext', async signPayload() { return { id: 1, signature: '0x00' }; }, async signRaw(this: { tag: string }, p: unknown) { seen.push([this.tag, p]); return { id: 2 }; }, update(this: { tag: string }, id: number) { seen.push([this.tag, id]); } };
