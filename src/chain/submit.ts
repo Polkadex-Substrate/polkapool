@@ -5,8 +5,9 @@
 // - withSignedTransaction: true lets wallets that compute the metadata hash
 //   (Nova) return a signed transaction; allowCallDataAlteration: false makes
 //   the library refuse one whose call differs from what we built, and
-//   checkedSigner refuses one with another era, tip, nonce or fee asset too.
-// - An explicit mortal era makes "dropped" decidable.
+//   checkedSigner refuses one with another account, era, tip, nonce or fee asset too.
+// - An explicit mortal era makes "dropped" decidable, counted from the first
+//   block of the era the library signed with, not from the app's own read.
 // - Natives (timers, head subscriptions) are injected and called unbound.
 
 import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
@@ -48,12 +49,13 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHa
 }
 
 /** What the wallet was asked to sign: the library's SignerPayloadJSON (hex fields; assetId null for PDEX). */
-export interface AskedPayload { era: string; tip: string; nonce: string; assetId: string | null; method: string }
+export interface AskedPayload { address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; method: string }
 
 interface OptionLike { isSome: boolean; toHex(): string }
 
 /** The fields of a decoded signed transaction that must equal the payload, and its hash. */
 export interface SignedFields {
+  signer: { toString(): string };
   era: { toHex(): string };
   tip: { toString(): string };
   nonce: { toString(): string };
@@ -69,7 +71,10 @@ export function walletChanges(registry: Decoder, asked: AskedPayload, tx: Signed
   // The payload carries the fee asset as the library writes it, an Option<TAssetConversion>, so the transaction's is put the same way.
   // No fee asset field (a runtime without ChargeAssetTxPayment) is the native fee, as the library reads it.
   const fee = tx.assetId?.isSome ? (registry.createType('Option<TAssetConversion>', tx.assetId.toHex()) as OptionLike).toHex() : null;
+  // The account by its bytes, so the same account under another SS58 prefix is the same.
+  const account = (a: string) => (registry.createType('AccountId', a) as { toHex(): string }).toHex();
   const same: Array<[string, boolean]> = [
+    ['account', account(tx.signer.toString()) === account(asked.address)],
     ['era', tx.era.toHex() === asked.era],
     ['tip', BigInt(tx.tip.toString()) === BigInt(asked.tip)],
     ['nonce', BigInt(tx.nonce.toString()) === BigInt(asked.nonce)],
@@ -77,6 +82,13 @@ export function walletChanges(registry: Decoder, asked: AskedPayload, tx: Signed
     ['call', tx.method.toHex() === asked.method],
   ];
   return same.filter(([, kept]) => !kept).map(([field]) => field);
+}
+
+/** The first block of the era a signing payload carries (its signing header); null without a payload or for an immortal era. */
+export function eraStart(registry: Decoder, p: AskedPayload | undefined): number | null {
+  if (!p?.era) return null;
+  const era = registry.createType('ExtrinsicEra', p.era) as { isMortalEra: boolean; asMortalEra: { birth(n: bigint): number } };
+  return era.isMortalEra ? era.asMortalEra.birth(BigInt(p.blockNumber)) : null;
 }
 
 interface WalletSigner {
@@ -90,14 +102,19 @@ interface WalletSigner {
  * it hands back must keep the era, tip, nonce, fee asset and call it was asked
  * for, or signing throws, so the library sends nothing, and `onChanged` gets the
  * fields. One that keeps them gives `onKept` the hash of the bytes the library sends.
+ * Before the wallet is asked, `onEraStart` gets the first block of the era it signs.
  */
-export function checkedSigner(signer: unknown, registry: unknown, onKept: (hash: string) => void, onChanged: (fields: string[]) => void): unknown {
+export function checkedSigner(
+  signer: unknown, registry: unknown, onKept: (hash: string) => void, onChanged: (fields: string[]) => void, onEraStart: (block: number) => void = () => {},
+): unknown {
   const s = signer as WalletSigner | null;
   if (!s || typeof s.signPayload !== 'function') return signer;
   const sign = s.signPayload.bind(s);
   return {
     async signPayload(asked: AskedPayload) {
       const reviewed = { ...asked }; // copied first: the wallet is handed the object itself and may edit it
+      const start = eraStart(registry as Decoder, reviewed);
+      if (start !== null) onEraStart(start);
       const r = await sign(asked);
       if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
       let changed: string[], hash = '';
@@ -133,7 +150,10 @@ export interface SubmitDeps {
   /** Calls back with each new best head number; returns an unsubscribe. */
   subscribeHeads?(cb: (n: number) => void): Promise<() => void>;
   currentHead?(): Promise<number>;
-  /** The head number read just before sending (for the record's re-check window). */
+  /**
+   * Where the record's re-check window starts: the head read just before sending, then the first
+   * block of the era the library signed with, read from its payload before the wallet is asked.
+   */
   onSentBlock?(n: number): void;
   /** The transaction hash, as soon as the network reports one. */
   onTxHash?(hash: string): void;
@@ -200,7 +220,9 @@ export function submit(
   let included = false;
   // DECISIONS 260: the hash of a wallet's own signed transaction, or the fields it changed.
   const own: { hash: string | null; changed: string[] | null } = { hash: null, changed: null };
-  const signer = checkedSigner(account.signer, registry, (h) => { own.hash = h; }, (f) => { own.changed = f; });
+  // The era is counted from its first block, which the library reads apart from currentHead (DECISIONS 260).
+  const signer = checkedSigner(account.signer, registry, (h) => { own.hash = h; }, (f) => { own.changed = f; },
+    (start) => { sentBlock = start; onSentBlock?.(start); });
 
   const stop = (): void => {
     finished = true;

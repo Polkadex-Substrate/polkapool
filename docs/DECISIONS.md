@@ -2995,11 +2995,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     dropped, and at every dependency bump: re-run `npm ls @noble/hashes` and update this entry
     if the set of packages or versions changes.
 
-260. **A wallet's own signed transaction must keep the era, tip, nonce, fee asset and call it was asked to sign, or it is not sent, and the hash on record is the hash of the bytes sent (test gap 1).**
+260. **A wallet's own signed transaction must keep the account, era, tip, nonce, fee asset and call it was asked to sign, or it is not sent, the hash on record is the hash of the bytes sent, and the era is counted from the block the library signed at (test gap 1).**
     Decision: `submit()` hands the library a checked signer (`checkedSigner`, `src/chain/submit.ts`).
     When the wallet returns `signedTransaction` (the app asks for it with `withSignedTransaction:
     true`), the bytes are decoded with the connected runtime's registry and compared with the
-    payload the wallet was given: era, tip, nonce, fee asset and call. A difference, or bytes that
+    payload the wallet was given: account, era, tip, nonce, fee asset and call. A difference, or bytes that
     do not decode, throws inside the signer, so the library stops before it submits anything, and
     the screen shows `sign.WalletChanged` (`err.walletChanged.main`). A transaction that keeps them
     is sent as it is, and the hash on record (the tracker, Activity, the by-hash check) is the hash
@@ -3007,7 +3007,14 @@ the same date. Each entry says what differs, why, and what follows from it.
     `signature` field the wallet reported, and is used only when the wallet returned no
     transaction. The fields are copied before the wallet is handed the payload, since a wallet
     may edit that object in place, and a runtime without ChargeAssetTxPayment has no fee asset
-    field, which is the native fee, as the library reads it (review of #86).
+    field, which is the native fee, as the library reads it (review of #86). The account is
+    compared by its bytes, so a wallet that switched accounts during the approval is refused even
+    when both accounts have the same nonce, and the same account under another SS58 prefix is not.
+    The library reads its own signing header after the app reads the head, so the era can start
+    later than that read. Before the wallet is asked, the first block of the era in the payload
+    becomes the record's `sentBlock` (`onSentBlock` is called again), and the live era check and
+    the by-hash check, also after a reload, count from it. A signRaw-only wallet, and an immortal
+    payload (a chain at its first block), keep the app's own read (third review of #86).
     Why: test gap review of 25 Nov 2026, row 1 and note A. The library checks the call only. On
     the fake chain a wallet-made transaction with no expiry was sent as it was, and after 64 blocks
     with the node holding it the app said "The network dropped this. Nothing happened and no fee
@@ -3025,9 +3032,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     Rejected: asking for a signature only (`withSignedTransaction: false`), because wallets that
     compute the metadata hash return a signed transaction.
     Tests: `test/chain/submit.test.ts` (each field, bytes that do not decode, and a wallet that
-    edits the payload it was handed, refused before the library sends, a faithful one sent, also
-    on a runtime without ChargeAssetTxPayment), `test/e2eSupport/fakeNode.test.ts` (the real api
+    edits the payload it was handed, or one from another account with the same nonce, refused
+    before the library sends, a faithful one sent, also on a runtime without ChargeAssetTxPayment
+    and for the same account under another SS58 prefix, and the watch and the record counting from
+    the era the library signed), `test/e2eSupport/fakeNode.test.ts` (the real api
     against the fake node: a transaction with no expiry held past 64 blocks is refused and never
     called dropped, and one whose reported signature differs is found by the hash of its bytes,
     and the node's hold also holds a transaction it queued before and includes it once on
-    release).
+    release, and with blocks produced between the two head reads a retry is offered only once
+    the transaction can no longer land).
