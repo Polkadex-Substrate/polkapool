@@ -446,6 +446,7 @@ export const COPY = Object.freeze({
   'err.belowMinimum.second': 'A Polkadex wallet must keep at least {walletMin}.',
   'err.notEnough.main': 'Not enough {asset} for this amount plus fees.',
   'err.notEnough.second': 'Staked or locked PDEX cannot be used. Use at most {max}.',
+  'err.notEnough.feeAndMinimum': '{min} stays in your wallet and the network fee comes from the same balance. Use at most {max}.',
   'err.keepMin.main': 'Sell at most {max}.',
   'err.keepMin.second': '{min} must stay in your wallet.',
   'err.cannotEmpty.main': 'This wallet cannot go below {walletMin} while it holds pool shares, other tokens or staked PDEX.',
