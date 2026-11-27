@@ -511,6 +511,24 @@ describe('a wallet that hands back its own signed transaction', () => {
     }
   });
 
+  test('a raw-only signer receives the same bytes as the SDK and supplies only a signature', async () => {
+    const payload = chain.createType('SignerPayload', {
+      ...askedUsdtFee, runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 },
+      metadataHash: FIX.genesisHash, mode: 1,
+    });
+    const start = vi.fn();
+    const wallet = {
+      id: 42,
+      async signRaw(raw: unknown) {
+        expect(start).toHaveBeenCalledWith(100);
+        expect(raw).toEqual(payload.toRaw());
+        return { id: this.id, signature: '0x00', signedTransaction: 'unused on raw signers' };
+      },
+    };
+    const wrapped = checkedSigner(wallet, chain, vi.fn(), vi.fn(), start) as { signPayload(p: SignerPayloadJSON): Promise<unknown> };
+    expect(await wrapped.signPayload(payload.toPayload())).toEqual({ id: 42, signature: '0x00' });
+  });
+
   test('the checked signer keeps the wallet\'s signRaw and update, called on the wallet itself', async () => {
     const seen: unknown[] = [];
     const extension = { tag: 'ext', async signPayload() { return { id: 1, signature: '0x00' }; }, async signRaw(this: { tag: string }, p: unknown) { seen.push([this.tag, p]); return { id: 2 }; }, update(this: { tag: string }, id: number) { seen.push([this.tag, id]); } };

@@ -623,7 +623,8 @@ export class FakeNode {
   private includePending(): void {
     if (this.stopped || this.holding || this.pending.length === 0) return; // a hold set after the timer holds too
     // One whose era has ended is left out, as a node drops an outdated transaction from its pool.
-    const batch = this.pending.filter((p) => p.death === null || this.best().number < p.death);
+    const inclusionBlock = this.best().number + 1;
+    const batch = this.pending.filter((p) => p.death === null || inclusionBlock < p.death);
     this.pending = [];
     if (batch.length === 0) return;
     const applied: Array<{ hex: string; events: Array<{ section: string; method: string; data: Record<string, unknown> }> }> = [];
