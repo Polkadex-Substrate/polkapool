@@ -12,12 +12,14 @@ import { getAmountIn, getAmountOut } from '../../src/core/amm/formula.ts';
 import { addLiquidityAmounts, removeLiquidityAmounts } from '../../src/core/amm/liquidity.ts';
 import { maxSold, minReceived } from '../../src/core/amm/protection.ts';
 import { planAdd, planRemove } from '../../src/core/pool/plan.ts';
-import type { TxEvent } from '../../src/core/lifecycle/txMachine.ts';
+import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
 import type { IncludedInfo } from '../../src/chain/submit.ts';
 import { readFeePaid, readLiquidity, readSwapExecuted } from '../../src/chain/events.ts';
 import { enableExtension, type PolkadexAccount } from '../../src/wallets/injected.ts';
-import { blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
-import { u8aToHex } from '@polkadot/util';
+import { blake2AsHex, blake2AsU8a, decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { hexToU8a, u8aToHex } from '@polkadot/util';
+import { expandMetadata, Metadata, TypeRegistry } from '@polkadot/types';
+import type { SignerPayloadJSON } from '@polkadot/types/types';
 import { loadFixture } from '../../e2e/support/fakeChain.ts';
 import * as ref from '../../e2e/support/amm.ts';
 import { defaultSeed, ED, FEE, FakeNode, LP_ID, MOVER, PDEX_UNIT, USDT_UNIT, type Seed } from '../../e2e/support/fakeNode.ts';
@@ -133,10 +135,10 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
   const head = (): Head => ({ number: node.best().number, hash: node.best().hash });
 
   /** Sends a plan the way the Swap and Pool screens do and waits for the final state. */
-  async function send(plan: AnyPlan): Promise<{ events: TxEvent[]; included: IncludedInfo[]; txHash: string; sentBlock: number }> {
+  async function send(plan: AnyPlan, from: PolkadexAccount = account): Promise<{ events: TxEvent[]; included: IncludedInfo[]; txHash: string; sentBlock: number }> {
     const events: TxEvent[] = []; const included: IncludedInfo[] = []; let txHash = ''; let sentBlock = -1;
     const done = new Promise<void>((resolve) => {
-      session.send(plan, session.describe(plan).callHex, account, {
+      session.send(plan, session.describe(plan).callHex, from, {
         emit: (e) => { events.push(e); if (e.type === 'finalized' || (e.type === 'inBlock' && e.outcome.ok === false) || e.type === 'thrown') resolve(); },
         onIncluded: (i) => included.push(i), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; },
       });
@@ -317,6 +319,70 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     await expect(stale.signAndSend(account.address, { signer: account.signer as never, nonce: nonce - 1, era: 64 })).rejects.toThrow(/outdated/);
   });
 
+  /** The e2e account, signing through a wallet that hands back its own signed transaction. */
+  const walletMade = (sign: (p: SignerPayloadJSON) => ReturnType<E2eWallet['signTransaction']>): PolkadexAccount => ({ ...account, signer: { signPayload: async (p: SignerPayloadJSON) => sign(p) } });
+
+  // Test gap 1 (review of 25 Nov 2026): signed with no expiry, held by the node. The app used to send it,
+  // call it dropped once 64 blocks had passed ("nothing happened, try again"), and it landed afterwards.
+  test('a wallet-made transaction held past 64 blocks is never called dropped while its own era is open', async () => {
+    const before = node.account(wallet.publicKey); const landed = node.included.length; const [rP, rU] = node.reserves()!;
+    const out = (ref.amountOut(10n * PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    const plan = swapPlan({ kind: 'exactIn', amountIn: 10n * PDEX_UNIT, amountOut: out, amountOutMin: minReceived(out, 50) });
+    const noExpiry = walletMade((p) => wallet.signTransaction(p, { era: '0x00', blockHash: FIX.genesisHash as `0x${string}` }));
+    const events: TxEvent[] = []; let txHash = ''; let sentBlock = -1;
+    const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+    node.hold(true);
+    await session.send(plan, session.describe(plan).callHex, noExpiry, { emit: (e) => events.push(e), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; } }).done;
+    const said = [replay(events).name];
+    for (let i = 0; i < 70; i++) { node.tick(); await settle(); said.push(replay(events).name); }
+    // Past the window the screen checks once by hash on final blocks (audit MON-14).
+    if (txHash) said.push(replay([...events, { type: 'recheck', result: await session.verify(txHash, sentBlock) }]).name);
+    node.hold(false); await settle(50);
+    expect(said).not.toContain('dropped');
+    expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+    expect(node.included.length).toBe(landed);
+    expect(node.account(wallet.publicKey)).toEqual(before);
+  });
+
+  // Review of #86, third round: blocks produced between the app reading the head and the library reading its signing
+  // header start the transaction's era later. Counted from the app's read, "dropped" came while it could still land.
+  test('blocks produced between the app reading the head and the library reading its signing header: a retry is offered only once the transaction cannot land', async () => {
+    const before = node.account(wallet.publicKey); const landed = node.included.length; const [rP, rU] = node.reserves()!;
+    const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    const plan = swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: out, amountOutMin: minReceived(out, 50) });
+    const events: TxEvent[] = []; let txHash = ''; let sentBlock = -1;
+    const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+    const recheck = async () => replay([...events, { type: 'recheck', result: await session.verify(txHash, sentBlock) }]).name;
+    node.hold(true);
+    try {
+      const read = node.best().number;
+      await session.send(plan, session.describe(plan).callHex, account, {
+        emit: (e) => events.push(e), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; },
+        onWalletRequest: () => { for (let i = 0; i < 10; i++) node.tick(); },
+      }).done;
+      expect(sentBlock).toBe(read + 10);
+      // Past the app's own read plus 64 blocks, inside the transaction's era: no retry, the check by hash is not conclusive.
+      while (node.best().number < read + 66) { node.tick(); await settle(); }
+      expect([replay(events).name, await recheck()]).toEqual(['broadcast', 'broadcast']);
+      // Past the era: the check by hash is conclusive, and only now a retry is offered.
+      while (node.best().number < sentBlock + 66) { node.tick(); await settle(); }
+      expect(await recheck()).toBe('dropped');
+    } finally { node.hold(false); await settle(50); }
+    expect(node.included.length).toBe(landed);
+    expect(node.account(wallet.publicKey)).toEqual(before);
+  });
+
+  test('a wallet whose transaction carries another signature than it reports: the hash on record is the hash of the bytes sent, and the check by hash finds the swap', async () => {
+    const [rP, rU] = node.reserves()!; const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    let sent = '';
+    // sr25519 signs differently each time: the reported signature is a second one, also valid.
+    const twice = walletMade((p) => { const made = wallet.signTransaction(p); sent = String(made.signedTransaction); return { ...made, signature: wallet.signPayload(p).signature }; });
+    const r = await send(swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: out, amountOutMin: 1n }), twice);
+    expect(r.txHash).toBe(blake2AsHex(hexToU8a(sent)));
+    expect(node.included.at(-1)).toMatchObject({ txHash: r.txHash, ok: true });
+    expect(await session.verify(r.txHash, r.sentBlock)).toMatchObject({ found: true, finalized: true, outcome: { ok: true }, swap: { amountIn: PDEX_UNIT, amountOut: out } });
+  });
+
   // keep_alive = false (review M2), last because it empties the account. pallet_balances keeps the
   // existential deposit untouchable under Expendable while the account cannot drop its provider (the
   // pool share token is non-sufficient, so holding it is a consumer); without a consumer the account is
@@ -371,4 +437,32 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
   });
 
   function clientApi(): any { return clientRef!.api(); }
+});
+
+// Review of #86, P3: a hold that starts after a transaction was queued holds it too. The node's
+// timers are a list the test runs, so the order is exact.
+describe('holding a transaction the fake node had already queued', () => {
+  test('a hold that starts after the transaction was queued holds it, and the release includes it once', async () => {
+    const wallet = await e2eWallet(FIX);
+    const due: Array<() => void> = [];
+    const run = () => { while (due.length > 0) due.shift()!(); };
+    const n = new FakeNode(FIX, { seed: defaultSeed(wallet.publicKey), inclusionDelayMs: 5, finalityDelayMs: 5, timers: { setTimeout: (fn) => due.push(fn), clearTimeout: () => {} } });
+    const reg = new TypeRegistry();
+    const md = new Metadata(reg, (FIX.metadataAtVersion['16'] ?? FIX.metadata) as `0x${string}`);
+    reg.setMetadata(md);
+    const payload = reg.createType('SignerPayload', {
+      address: wallet.address, blockHash: FIX.genesisHash, blockNumber: 0, era: '0x00', genesisHash: FIX.genesisHash,
+      method: (expandMetadata(reg, md).tx as any).system.remark('0x00'), nonce: n.account(wallet.publicKey).nonce,
+      runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 }, signedExtensions: reg.signedExtensions, tip: 0, version: 4,
+    }).toPayload();
+    const replies: string[] = [];
+    const conn = n.connect((m) => replies.push(m));
+    conn.message(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'author_submitExtrinsic', params: [wallet.signTransaction(payload).signedTransaction] }));
+    expect(JSON.parse(replies[0]!)).toMatchObject({ id: 1, result: expect.stringMatching(/^0x/) });
+    n.hold(true); run();
+    expect(n.included).toHaveLength(0);
+    n.hold(false); run(); n.hold(false); run();
+    expect(n.included).toHaveLength(1);
+    conn.close(); n.stop();
+  });
 });
