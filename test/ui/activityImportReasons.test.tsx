@@ -11,16 +11,18 @@ import { unreadableKey } from '../../src/core/storage/unreadable.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { t, tKey } from '../../src/copy/en.ts';
+import { savedMove } from '../helpers/savedMove.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { moveSetup } from '../helpers/moveSetup.ts';
 import { flush } from '../helpers/fakeSession.ts';
 
 const actors: ReturnType<typeof moveSetup>[] = [];
 afterEach(() => { cleanup(); actors.splice(0).forEach((f) => f.c.stop()); vi.restoreAllMocks(); });
-function setup(held: unknown[] = []) {
+function setup(held: unknown[] = [], loading = false) {
   const f = moveSetup(); actors.push(f);
   if (held.length) f.storage.setItem(activityKey(TESTNET.id), JSON.stringify(held));
   const activity = new ActivityStore(f.storage, TESTNET.id);
-  const svc = { net: f.net, hash: f.deps.hash, factories: { storage: f.storage, now: () => 1000 }, activity, session: null, move: f.c, loadMove: vi.fn(), moveLoadFailed: false, wallet: null } as unknown as services.AppServicesValue;
+  const svc = { net: f.net, hash: f.deps.hash, factories: { storage: f.storage, now: () => 1000 }, activity, session: null, move: loading ? null : f.c, loadMove: vi.fn(), moveLoadFailed: false, wallet: null } as unknown as services.AppServicesValue;
   vi.spyOn(services, 'useAppServices').mockImplementation(() => svc);
   render(<MemoryRouter><ActivityPage /></MemoryRouter>);
   return f;
@@ -107,4 +109,52 @@ test('each skipped record says why: unreadable, or for another network', async (
   setup();
   await pick(json({ v: 2, network: TESTNET.id, activity: [swap(1), swap(2, 'polkadex'), { v: 1, id: 'broken' }], moves: [] }));
   expect(status().textContent).toBe(t('activity.imported', { added: '1', skipped: '2' }) + tKey('activity.importSkippedUnreadable', { n: '1' }) + tKey('activity.importSkippedNetwork', { n: '1' }));
+});
+
+const summary = () => Array.from(status().querySelectorAll('p'), (p) => p.textContent);
+const backup = (activity: unknown[], moves: unknown[], extra = {}) => ({ v: 2, network: TESTNET.id, activity, moves, ...extra });
+const moveRow = () => JSON.parse(encodeMoves([savedMove()]))[0];
+
+test.each(['legacy', 'bundle'])('%s import skips an older swap trimmed from full Activity history', async (format) => {
+  const newer = Array.from({ length: 500 }, (_, i) => swap(i + 1));
+  const f = setup(newer);
+  await pick(json(format === 'legacy' ? [swap(0)] : backup([swap(0)], [])));
+  expect(summary()).toEqual(['Added 0. Skipped 1.', '1 skipped because Activity history is full.']);
+  const stored = JSON.parse(f.storage.getItem(activityKey(TESTNET.id))!);
+  expect(stored).toHaveLength(500);
+  expect(stored).not.toContainEqual(expect.objectContaining({ id: swap(0).id }));
+});
+
+test('two move rows with the same ID account for both rows and store one move', async () => {
+  const f = setup(), row = moveRow();
+  await pick(json(backup([], [row, row])));
+  expect(summary()).toEqual(['Added 1. Skipped 1.', '1 skipped because the file repeats a move ID.']);
+  expect(JSON.parse(f.storage.getItem(movesKey(TESTNET.id))!).map((r: { id: string }) => r.id)).toEqual([row.id]);
+});
+
+test.each([false, true])('move import distinguishes a genesis mismatch from malformed data, loading = %s', async (loading) => {
+  const f = setup([], loading);
+  await pick(json(backup([], [{ ...moveRow(), network: '0x' + '00'.repeat(32) }, null])));
+  expect(summary()).toEqual(['Added 0. Skipped 2.', t('activity.importSkippedUnreadable', { n: '1' }), t('activity.importSkippedNetwork', { n: '1' })]);
+  expect(f.c.getSnapshot().history).toEqual([]);
+});
+
+test('a recovery-only backup reports newly saved and already saved rows on consecutive imports', async () => {
+  const f = setup();
+  const row = { key: activityKey(TESTNET.id), raw: '{"future":1}', firstSeen: 15, reason: 'invalid' };
+  const file = backup([], [], { activityUnreadable: [row] });
+  await pick(json(file));
+  expect(summary()).toEqual(['Added 1. Skipped 0.', '1 newly saved for recovery.']);
+  await pick(json(file));
+  expect(summary()).toEqual(['Added 0. Skipped 0.', '1 already saved for recovery.']);
+  expect(JSON.parse(f.storage.getItem(unreadableKey(TESTNET.id))!)).toEqual([row]);
+});
+
+test('Activity counts rows retained after reconciling history saved by another tab during the file read', async () => {
+  const f = setup();
+  const newer = Array.from({ length: 500 }, (_, i) => swap(i + 1));
+  f.storage.setItem(activityKey(TESTNET.id), JSON.stringify(newer));
+  await pick(json([swap(0)]));
+  expect(summary()).toEqual(['Added 0. Skipped 1.', '1 skipped because Activity history is full.']);
+  expect(JSON.parse(f.storage.getItem(activityKey(TESTNET.id))!)).toHaveLength(500);
 });

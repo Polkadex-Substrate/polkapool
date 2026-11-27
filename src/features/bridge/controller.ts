@@ -447,7 +447,7 @@ export class MoveController {
    * read again, so the cap trim would take the room from this browser's own finished moves. Only as
    * many rows as fit are added, newest first; `full` counts the rest, and the page says so.
    */
-  importHistory(text: string): { added: number; held: number; rejected: number; full: number; saved: boolean } {
+  importHistory(text: string): { added: number; held: number; rejected: number; duplicates: number; otherNetwork: number; full: number; saved: boolean } {
     const parsed = parseMoves(text, this.d.net);
     const fresh = parsed.records.filter((r) => !this.s.history.some((v) => v.id === r.id));
     const room = Math.max(0, MOVE_HISTORY_CAP - this.s.history.length);
@@ -457,7 +457,7 @@ export class MoveController {
     const { saved, history } = this.saveHistory([...this.s.history, ...added]);
     // Imported rows are read by "Check again", or by the reload pass on the next visit.
     this.update({ history, historySaved: saved, saved: saved && this.s.journeySaved, unchecked: [...this.s.unchecked, ...unread(added, this.d.net)] });
-    return { added: added.length, held: parsed.records.length - fresh.length, rejected: parsed.rejected, full, saved };
+    return { added: added.length, held: parsed.records.length - fresh.length, rejected: parsed.rejected, duplicates: parsed.duplicates, otherNetwork: parsed.otherNetwork, full, saved };
   }
   start(): void {
     this.stopped = false;

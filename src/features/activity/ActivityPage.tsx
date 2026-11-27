@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { hasCopy, t, tKey } from '../../copy/en.ts';
+import { hasCopy, t, tKey, type CopyKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -37,11 +37,27 @@ const empty: ActivityRecord[] = [];
 const noMoves: MoveRecord[] = [];
 
 /** An import's result (round 1): what was added, what was already here, and why each skipped record was skipped. */
-function importLines(c: { added: number; held: number; unreadable: number; otherNetwork: number; full: number }): string[] {
-  const when = (v: number, line: string): string[] => (v > 0 ? [line] : []);
-  return [t('activity.imported', { added: String(c.added), skipped: String(c.unreadable + c.otherNetwork + c.full) }),
-    ...when(c.held, t('activity.importHeld', { n: String(c.held) })), ...when(c.unreadable, t('activity.importSkippedUnreadable', { n: String(c.unreadable) })),
-    ...when(c.otherNetwork, t('activity.importSkippedNetwork', { n: String(c.otherNetwork) }))];
+function importLines(
+  local: { added: number; held: number; rejected: number; otherNetwork: number; full: number },
+  moves = { added: 0, held: 0, rejected: 0, otherNetwork: 0, full: 0, duplicates: 0 },
+  recovery = { added: 0, held: 0, refused: 0 },
+): string[] {
+  const otherNetwork = local.otherNetwork + moves.otherNetwork;
+  const unreadable = local.rejected + moves.rejected - otherNetwork;
+  const skipped = unreadable + otherNetwork + local.full + moves.full + moves.duplicates + recovery.refused;
+  const lines = [t('activity.imported', { added: String(local.added + moves.added + recovery.added), skipped: String(skipped) })];
+  const detail = (count: number, key: CopyKey) => {
+    if (count) lines.push(t(key, { n: String(count) }));
+  };
+  detail(local.held + moves.held, 'activity.importHeld');
+  detail(unreadable, 'activity.importSkippedUnreadable');
+  detail(otherNetwork, 'activity.importSkippedNetwork');
+  detail(local.full, 'activity.importActivityFull');
+  detail(moves.full, 'activity.importMovesFull');
+  detail(moves.duplicates, 'activity.importDuplicateMoves');
+  detail(recovery.added, 'activity.importRecoveryAdded');
+  detail(recovery.held, 'activity.importRecoveryHeld');
+  return lines;
 }
 
 /**
@@ -204,26 +220,35 @@ export function ActivityPage() {
       if (!Array.isArray(b.activity) || !Array.isArray(b.moves)) { fail('unreadable'); return; }
       // The file's set-aside rows are kept here as they are, so a round trip loses none of them.
       const now = current.factories.now(), rows = UNREADABLE_FIELDS.flatMap((f) => rowsFromFile(b[f], f, now));
+      const recovery = { added: 0, held: 0, refused: 0 };
       let keptLine: string | null = null;
       if (rows.length) {
         try {
-          const { refused } = keepImported(current.factories.storage!, current.net.id, rows, now);
+          const { added, refused } = keepImported(current.factories.storage!, current.net.id, rows, now);
+          recovery.added = added;
+          recovery.held = rows.length - added - refused;
+          recovery.refused = refused;
           if (refused > 0) keptLine = t('activity.importUnreadableCapped', { n: String(refused) });
-        } catch { keptLine = t('activity.importUnreadableFailed'); } // no storage throws here too
+        } catch {
+          recovery.refused = rows.length;
+          keptLine = t('activity.importUnreadableFailed');
+        }
         setAsideTick((n) => n + 1);
       }
       const local = current.activity.importText(JSON.stringify(b.activity));
       // Moves need the controller. While it loads (or failed to), the readable ones wait instead of
       // counting as skipped, and the person is told to import the file again (review H1).
       const checked = current.net.bridge && !current.move ? parseMoves(JSON.stringify(b.moves), current.net) : null;
-      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? { added: 0, held: 0, rejected: checked ? checked.rejected : b.moves.length, full: 0 };
-      const line = importLines({ added: local.added + moved.added, held: local.held + moved.held, unreadable: local.rejected - local.otherNetwork + moved.rejected, otherNetwork: local.otherNetwork, full: moved.full });
-      // Review S5 M1: moves that did not fit are named with the reason, never dropped from what is here.
-      const fullLine = moved.full > 0 ? [t('activity.importMovesFull', { n: String(moved.full) })] : [];
-      setImportMessage([...line, ...fullLine, ...(checked?.records.length ? [t('activity.importMovesWait')] : []), ...(keptLine ? [keptLine] : [])].join('\n')); return;
+      const moved = current.move?.importHistory(JSON.stringify(b.moves)) ?? {
+        added: 0, held: 0, full: 0, rejected: checked?.rejected ?? b.moves.length,
+        duplicates: checked?.duplicates ?? 0, otherNetwork: checked?.otherNetwork ?? 0,
+      };
+      const lines = importLines(local, moved, recovery);
+      if (checked?.records.length) lines.push(t('activity.importMovesWait'));
+      if (keptLine) lines.push(keptLine);
+      setImportMessage(lines.join('\n')); return;
     }
-    const r = current.activity.importText(text);
-    setImportMessage(importLines({ added: r.added, held: r.held, unreadable: r.rejected - r.otherNetwork, otherNetwork: r.otherNetwork, full: 0 }).join('\n'));
+    setImportMessage(importLines(current.activity.importText(text)).join('\n'));
   };
 
   return (

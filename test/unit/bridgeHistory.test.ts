@@ -38,7 +38,7 @@ test.each([
   ['route.evmDecimals', -1], ['route.evmDecimals', 31], ['route.spec', '394'], ['route.contract', 1], ['route.contract', 'bad'], ['route.collector', 'bad'], ['route.tokenFee', 1], ['route.tokenFee', '-1'],
   ['sender', 'bad'], ['recipient', 'bad'], ['evmTx', null], ['evmTx.from', eth.replace(/1/g, '3')], ['evmTx.to', 'bad'], ['evmTx.to', [eth]], ['evmTx.data', '0x4801'], ['evmTx.value', 1], ['evmTx.value', '0xz'],
 ] as const)('history rejects invalid %s = %s', (path, value) => {
-  expect(parseMoves(JSON.stringify(patch(row(), path, value)), TESTNET)).toEqual({ records: [], rejected: 1 });
+  expect(parseMoves(JSON.stringify(patch(row(), path, value)), TESTNET)).toEqual({ records: [], rejected: 1, duplicates: 0, otherNetwork: path === 'network' ? 1 : 0 });
 });
 test('outbound records cannot contain approvals or EVM transactions; input is bounded', () => {
   const r = { ...row(), form: { ...row().form, direction: 'out' }, sender: owner, recipient: eth, evmTx: null };
