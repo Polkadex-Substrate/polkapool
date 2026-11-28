@@ -404,6 +404,21 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     expect(await session.verify(r.txHash, r.sentBlock)).toMatchObject({ found: true, finalized: true, outcome: { ok: true }, swap: { amountIn: PDEX_UNIT, amountOut: out } });
   });
 
+  test('a wallet that returns a signed transaction: the recorded hash is the hash of the bytes sent, the swap ends Done and is found again by hash', async () => {
+    const before = node.account(wallet.publicKey); const [rP, rU] = node.reserves()!; const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
+    const own = await e2eWallet(FIX, { returnsSignedTransaction: true }); // the same key
+    let sent = '';
+    const r = await send(swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: out, amountOutMin: 1n }), walletMade((p) => {
+      const made = own.signPayload(p); sent = String(made.signedTransaction); return made;
+    }));
+    expect(r.txHash).toBe(blake2AsHex(hexToU8a(sent)));
+    expect(replay(r.events)).toMatchObject({ name: 'finalized' });
+    expect(readSwapExecuted(r.included.at(-1)!.events)).toMatchObject({ amountIn: PDEX_UNIT, amountOut: out });
+    expect(node.included.at(-1)).toMatchObject({ txHash: r.txHash, ok: true, who: wallet.publicKey });
+    expect(node.account(wallet.publicKey)).toMatchObject({ free: before.free - PDEX_UNIT - FEE, usdt: before.usdt + out });
+    expect(await session.verify(r.txHash, r.sentBlock)).toMatchObject({ found: true, finalized: true, outcome: { ok: true }, swap: { amountIn: PDEX_UNIT, amountOut: out } });
+  });
+
   // keep_alive = false (review M2), last because it empties the account. pallet_balances keeps the
   // existential deposit untouchable under Expendable while the account cannot drop its provider (the
   // pool share token is non-sufficient, so holding it is a consumer); without a consumer the account is

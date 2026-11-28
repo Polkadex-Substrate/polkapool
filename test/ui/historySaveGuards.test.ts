@@ -40,6 +40,7 @@ test('local retries notify save-status subscribers without replacing records or 
 
 test('missing storage keeps retries unsuccessful without losing current records', () => {
   const store = new ActivityStore(null, TESTNET.id); store.upsert(local); expect(store.retrySave()).toBe(false); expect(store.getSnapshot()).toEqual([local]);
+  expect(store.importText(JSON.stringify([local]))).toMatchObject({ added: 0, held: 1, saved: false });
   const f = moveSetup(), withoutStorage = new MoveController({ ...f.deps, storage: null });
   withoutStorage.importHistory(encodeMoves([savedMove()])); expect(withoutStorage.retrySaveHistory()).toBe(false); expect(withoutStorage.getSnapshot().history).toHaveLength(1); f.c.stop();
 });

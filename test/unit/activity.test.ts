@@ -144,6 +144,12 @@ describe('import and export (FR-H1, moving records between origins)', () => {
     expect(older.records[0]?.updatedMs).toBe(99);
     expect(mergeImport([], 'not json', 'polkadex-testnet')).toMatchObject({ added: 0, rejected: 1 });
   });
+  test('every record of a file is counted once: added, already held, unreadable or for another network (round 1)', () => {
+    const mine = [rec({ n: 1, updatedMs: 10 }), rec({ n: 2 })];
+    const text = JSON.stringify([rec({ n: 1, updatedMs: 20 }), rec({ n: 2 }), rec({ n: 3 }), rec({ n: 4, network: 'polkadex' }), { v: 1, id: 'broken' }]);
+    expect(mergeImport(mine, text, 'polkadex-testnet')).toMatchObject({ added: 1, held: 2, rejected: 2, otherNetwork: 1 });
+    expect(mergeImport(mine, exportActivity(mine), 'polkadex-testnet')).toMatchObject({ added: 0, held: 2, rejected: 0, otherNetwork: 0 });
+  });
 });
 
 describe('storage failures are values (Safari private mode, full quota)', () => {

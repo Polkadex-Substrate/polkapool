@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { MAINNET, NETWORKS, TESTNET, getNetwork, moveAssetId, parseNetworkId, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { isKeyedUrl, requiredNulls, validateConfig, validateNetwork } from '../../src/config/validate.ts';
 import { DEFAULT_LIMITS, impactLevel, isAllowedProtection } from '../../src/config/limits.ts';
@@ -57,6 +58,46 @@ describe('mainnet fails closed while values are null', () => {
   });
   test('only the Sepolia host is pinned; token routes are checked against chain registration', () => {
     expect(CONTRACTS).toEqual([{ name: 'Sepolia ISMP host', chainId: 11155111, address: TESTNET.bridge!.host }]);
+  });
+});
+
+// Test gap 7. Each mainnet value is null until it is filled in, and must then equal what the
+// mainnet capture read from the chain (scripts/spikes/mainnet-smoke.mjs --write). A value the
+// capture cannot know yet (a pool or a USDT asset created after it was taken) fails here, loudly,
+// until the capture is taken again. The status keys are no chain fact: they must come from the mainnet ceremony.
+describe('mainnet values pinned from the chain', () => {
+  const chain = JSON.parse(readFileSync(new URL('../fixtures/metadata-mainnet-394.json', import.meta.url), 'utf8')) as {
+    genesisHash: string; specVersion: number; pools: Array<{ pair: string[]; lpToken: string }>;
+    assets: Array<{ id: string; decimals: number | null; minBalance: string; isSufficient: boolean; status: string }>;
+  };
+  const retake = 'is not in the mainnet capture; take it again with scripts/spikes/mainnet-smoke.mjs --write';
+  const usdt = MAINNET.assets.USDT;
+  const onChain = usdt === null ? undefined : chain.assets.find((a) => a.id === usdt.assetsPalletId);
+  test('mainnet: genesis, minimum spec, USDT id, decimals, minimum and sufficient, share token, and a cross-check endpoint or a cap are pinned from chain', () => {
+    expect([null, chain.genesisHash]).toContain(MAINNET.genesisHash);
+    // At least 394, the first mainnet runtime with Ismp and HyperFungibleToken, and at most the one captured.
+    if (MAINNET.minSpecVersion !== null) expect(MAINNET.minSpecVersion >= 394 && MAINNET.minSpecVersion <= chain.specVersion, `minSpecVersion ${MAINNET.minSpecVersion}`).toBe(true);
+    if (usdt !== null) {
+      expect(onChain, `USDT asset ${String(usdt.assetsPalletId)} ${retake}`).toBeDefined();
+      expect(usdt.kind).toEqual({ WithId: usdt.assetsPalletId });
+      expect({ decimals: usdt.decimals, minBalance: String(usdt.minBalance), status: 'Live' }).toEqual({ decimals: onChain!.decimals, minBalance: onChain!.minBalance, status: onChain!.status });
+    }
+    if (MAINNET.pool.lpTokenId !== null) {
+      const pool = chain.pools.find((p) => p.pair[0] === 'Native' && p.pair[1] === usdt?.assetsPalletId);
+      expect(pool, `the PDEX and USDT pool ${retake}`).toBeDefined();
+      expect(MAINNET.pool.lpTokenId).toBe(pool!.lpToken);
+    }
+    expect(MAINNET.rpc.crossCheck.length > 0 || MAINNET.limits.singleSourceSwapCapUsdt !== null || requiredNulls(MAINNET).includes('rpc.crossCheck or limits.singleSourceSwapCapUsdt')).toBe(true);
+    for (const url of MAINNET.rpc.crossCheck) expect(MAINNET.rpc.endpoints, `${url} must be another server`).not.toContain(url);
+    if (MAINNET.limits.singleSourceSwapCapUsdt !== null) expect(MAINNET.limits.singleSourceSwapCapUsdt > 0n).toBe(true);
+    // The status keys come from the mainnet ceremony: three distinct keys, none of them a testnet key.
+    const keys = MAINNET.status.publicKeys, testnetKeys: readonly string[] = TESTNET.status.publicKeys ?? [];
+    if (keys !== null) expect(new Set(keys).size === 3 && !keys.some((k) => testnetKeys.includes(k)), 'mainnet status keys').toBe(true);
+  });
+  test('mainnet USDT must be sufficient', () => {
+    if (usdt === null) { expect(requiredNulls(MAINNET)).toContain('assets.USDT'); return; }
+    expect(usdt.mustBeSufficient).toBe(true);
+    expect(onChain?.isSufficient, `USDT asset ${String(usdt.assetsPalletId)} must be sufficient on chain`).toBe(true);
   });
 });
 

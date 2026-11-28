@@ -58,7 +58,7 @@ test('a pending read announces progress and imports all record types only when i
   const f = setup(), read = deferredFile(); choose(read.file);
   expect(status().textContent).toBe('Reading activity file...'); expect(cancel()).toBeTruthy(); expectEmpty(f);
   await finish(read);
-  expect(status().textContent).toBe('Added 2. Skipped 0.'); expect(screen.queryByRole('button', { name: 'Cancel import' })).toBeNull();
+  expect(status().textContent).toBe('Added 3. Skipped 0.1 newly saved for recovery.'); expect(screen.queryByRole('button', { name: 'Cancel import' })).toBeNull();
   expect(f.activity.getSnapshot().map((r) => r.id)).toEqual(['aaaa1111']); expect(f.c.getSnapshot().history.map((r) => r.id)).toEqual(['move-aaaa1111']);
   expect(f.storage.getItem(unreadableKey(TESTNET.id))).toContain('aaaa1111');
   expect(f.chain.send).not.toHaveBeenCalled(); expect(f.evm.send).not.toHaveBeenCalled();
@@ -70,7 +70,7 @@ test.each(['resolve', 'reject'] as const)('a superseded file cannot overwrite th
   expect(f.activity.getSnapshot().map((r) => r.id)).toEqual(['bbbb2222']);
   expect(f.c.getSnapshot().history.map((r) => r.id)).toEqual(['move-bbbb2222']);
   expect(f.storage.getItem(unreadableKey(TESTNET.id))).not.toContain('aaaa1111');
-  expect(screen.getByText('Added 2. Skipped 0.')).toBeTruthy();
+  expect(screen.getByText('Added 3. Skipped 0.')).toBeTruthy();
 });
 
 test.each(['resolve', 'reject'] as const)('cancelling a file read discards its eventual %s without writing or replacing the cancellation notice', async (outcome) => {
@@ -95,7 +95,7 @@ test.each(['network', 'activity', 'storage'] as const)('replacing the %s cancels
 test('a move controller that finishes loading during the read receives the imported moves immediately', async () => {
   const f = setup(true), read = deferredFile(); choose(read.file); f.replace({ ...f.svc, move: f.c }); await finish(read);
   expect(f.c.getSnapshot().history.map((r) => r.id)).toEqual(['move-aaaa1111']);
-  expect(screen.queryByText(t('activity.importMovesWait'))).toBeNull(); expect(status().textContent).toBe('Added 2. Skipped 0.');
+  expect(screen.queryByText(t('activity.importMovesWait'))).toBeNull(); expect(status().textContent).toBe('Added 3. Skipped 0.1 newly saved for recovery.');
 });
 
 test('a replacement move controller receives the import instead of the abandoned controller', async () => {
@@ -130,7 +130,7 @@ test('dismissing the file picker does not cancel a pending read, and the same fi
   choose(read.file);
   fireEvent.change(screen.getByLabelText(t('activity.import')), { target: { files: [] } });
   expect(status().textContent).toBe('Reading activity file...');
-  await finish(read); expect(f.activity.getSnapshot()).toHaveLength(1); expect(status().textContent).toBe('Added 2. Skipped 0.');
+  await finish(read); expect(f.activity.getSnapshot()).toHaveLength(1); expect(status().textContent).toBe('Added 3. Skipped 0.1 newly saved for recovery.');
   expect((screen.getByLabelText(t('activity.import')) as HTMLInputElement).value).toBe('');
 });
 
@@ -144,13 +144,13 @@ test('a service refresh within the same scope merges into the latest history wit
   f.replace({ ...f.svc, session: f.f.session, conn: 'offline' });
   act(() => { f.activity.upsert(record('bbbb2222')); });
   await finish(read); expect(f.activity.getSnapshot().map((r) => r.id).sort()).toEqual(['aaaa1111', 'bbbb2222']);
-  expect(status().textContent).toBe('Added 2. Skipped 0.');
+  expect(status().textContent).toBe('Added 3. Skipped 0.1 newly saved for recovery.');
 });
 
 test('an unavailable move controller retains the existing import-again guidance', async () => {
   const f = setup(true), read = deferredFile(); choose(read.file); await finish(read);
   expect(f.activity.getSnapshot()).toHaveLength(1); expect(f.c.getSnapshot().history).toEqual([]);
-  expect(status().textContent).toBe(`Added 1. Skipped 0.${t('activity.importMovesWait')}`);
+  expect(status().textContent).toBe(`Added 2. Skipped 0.1 newly saved for recovery.${t('activity.importMovesWait')}`);
 });
 
 test.each(['resolve', 'reject'] as const)('export feedback stays separate while an import is reading and after its %s', async (outcome) => {
@@ -160,7 +160,7 @@ test.each(['resolve', 'reject'] as const)('export feedback stays separate while 
   expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy(); expect(status().textContent).toBe('Reading activity file...');
   await finish(read, outcome === 'reject');
   expect(screen.getByText(t('activity.exportFailed'))).toBeTruthy();
-  expect(status().textContent).toBe(outcome === 'reject' ? t('activity.import.unreadable') : 'Added 2. Skipped 0.');
+  expect(status().textContent).toBe(outcome === 'reject' ? t('activity.import.unreadable') : 'Added 3. Skipped 0.1 newly saved for recovery.');
 });
 
 test('a synchronous file read error ends progress and retains rejection feedback', () => {
@@ -178,7 +178,7 @@ test.each(['switch', 'disconnect'] as const)('wallet %s during a read preserves 
   const read = deferredFile(); choose(read.file);
   act(() => { if (action === 'switch') wallet.select(BOB, 'polkadot-js'); else wallet.disconnect(); });
   await finish(read);
-  expect(status().textContent).toBe('Added 2. Skipped 0.'); expect(m.services().activity.getSnapshot()).toHaveLength(1);
+  expect(status().textContent).toBe('Added 3. Skipped 0.1 newly saved for recovery.'); expect(m.services().activity.getSnapshot()).toHaveLength(1);
   // Another account sees the old account's move only as a count; with none connected every saved move is listed (audit UI-4).
   expect(JSON.parse(m.storage.getItem(movesKey(TESTNET.id))!)).toHaveLength(1); expect(screen.queryAllByRole('listitem')).toHaveLength(action === 'switch' ? 0 : 1);
   if (action === 'switch') expect(screen.getByText(t('activity.otherMoves', { n: '1' }))).toBeTruthy();
