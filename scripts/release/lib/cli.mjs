@@ -148,9 +148,14 @@ export function askConfirm(prompt, word) {
   if (!process.stdin.isTTY) die(`not an interactive terminal; re-run in Terminal, or pass --yes after reading the summary`);
   return new Promise((done) => {
     process.stderr.write(prompt);
-    process.stdin.setEncoding('utf8');
-    process.stdin.once('data', (d) => {
-      process.stdin.pause();
+    const stdin = process.stdin;
+    stdin.setEncoding('utf8');
+    // askHidden leaves stdin explicitly paused, and a paused stream stays paused when a data
+    // listener is added: resume it, or nothing keeps the event loop alive and Node exits with
+    // the top-level await unsettled. Pause again once answered so the process can exit.
+    stdin.resume();
+    stdin.once('data', (d) => {
+      stdin.pause();
       done(String(d).trim() === word);
     });
   });
