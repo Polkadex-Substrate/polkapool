@@ -38,6 +38,9 @@ function backup(account: string, id: string) {
     otherUnreadable: [{ key: 'future', raw: JSON.stringify({ future: id }), reason: 'invalid', firstSeen: 1 }] });
 }
 const status = (page: Page) => page.getByRole('status', { name: COPY['activity.importStatus'] });
+const expectImportedBackup = (page: Page) => expect(status(page).getByRole('paragraph')).toHaveText([
+  'Added 3. Skipped 0.', '1 newly saved for recovery.',
+]);
 const navigate = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true }).click();
 const upload = (page: Page, text: string, name: string) => page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 const release = (page: Page, name: string) => page.evaluate((name) => window.releaseActivityFile(name), name);
@@ -64,10 +67,10 @@ test('a file import can be cancelled by keyboard and superseded at 320 px withou
   await release(page, 'held-cancel.json'); expect(await stored(page)).toEqual({ local: [], moves: [], unreadable: null });
   await expect(status(page)).toHaveText(COPY['activity.importCancelled']);
   await upload(page, old, 'held-old.json'); await upload(page, latest, 'latest.json');
-  await expect(status(page)).toHaveText('Added 2. Skipped 0.'); await release(page, 'held-old.json');
+  await expectImportedBackup(page); await release(page, 'held-old.json');
   const saved = await stored(page); expect(saved.local).toEqual(['bbbb2222']); expect(saved.moves).toEqual(['move-bbbb2222']);
   expect(saved.unreadable).toContain('bbbb2222'); expect(saved.unreadable).not.toContain('aaaa1111');
-  await expect(status(page)).toHaveText('Added 2. Skipped 0.'); await expect(cancel).toHaveCount(0);
+  await expectImportedBackup(page); await expect(cancel).toHaveCount(0);
   await page.reload(); await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveCount(2); expect(await stored(page)).toEqual(saved);
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
@@ -82,7 +85,7 @@ test('leaving Activity discards a delayed file and returning permits a fresh imp
   await navigate(page, COPY['nav.swap']); await release(page, 'held-navigation.json');
   expect(await stored(page)).toEqual({ local: [], moves: [], unreadable: null });
   await navigate(page, COPY['nav.activity']); await expect(status(page)).toBeEmpty();
-  await upload(page, backup(wallet.address, 'bbbb2222'), 'fresh.json'); await expect(status(page)).toHaveText('Added 2. Skipped 0.');
+  await upload(page, backup(wallet.address, 'bbbb2222'), 'fresh.json'); await expectImportedBackup(page);
   await page.reload(); await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
   const saved = await stored(page); expect(saved.local).toEqual(['bbbb2222']); expect(saved.moves).toEqual(['move-bbbb2222']);
   expect(saved.unreadable).not.toContain('aaaa1111'); await expect(page.getByRole('listitem')).toHaveCount(2);

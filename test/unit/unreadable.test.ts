@@ -101,40 +101,40 @@ describe('keepImported: rows from a file are capped, rows from this browser neve
   const rowsOf = (n: number, raw = 'x') => Array.from({ length: n }, (_, i) => ({ key: 'file:movesUnreadable', raw: `${raw}${i}`, reason: 'invalid' }));
   test('within the caps it keeps everything and refuses nothing', () => {
     const s = store();
-    expect(keepImported(s, 'polkadex-testnet', rowsOf(3), 1)).toEqual({ held: 3, refused: 0 });
-    expect(keepImported(s, 'polkadex-testnet', rowsOf(3), 2)).toEqual({ held: 3, refused: 0 }); // the same rows again are not added twice and not refused
+    expect(keepImported(s, 'polkadex-testnet', rowsOf(3), 1)).toEqual({ held: 3, added: 3, refused: 0 });
+    expect(keepImported(s, 'polkadex-testnet', rowsOf(3), 2)).toEqual({ held: 3, added: 0, refused: 0 }); // the same rows again are not added twice and not refused
   });
   test('past the row cap the oldest rows stay, the newest file rows are refused and counted', () => {
     const s = store();
-    expect(keepImported(s, 'polkadex-testnet', rowsOf(IMPORT_MAX_ROWS + 7), 1)).toEqual({ held: IMPORT_MAX_ROWS, refused: 7 });
+    expect(keepImported(s, 'polkadex-testnet', rowsOf(IMPORT_MAX_ROWS + 7), 1)).toEqual({ held: IMPORT_MAX_ROWS, added: IMPORT_MAX_ROWS, refused: 7 });
     const held = readUnreadable(s, 'polkadex-testnet', 1);
     expect(held[0]!.raw).toBe('x0'); expect(held[IMPORT_MAX_ROWS - 1]!.raw).toBe(`x${IMPORT_MAX_ROWS - 1}`);
-    expect(keepImported(s, 'polkadex-testnet', rowsOf(2, 'y'), 2)).toEqual({ held: IMPORT_MAX_ROWS, refused: 2 });
+    expect(keepImported(s, 'polkadex-testnet', rowsOf(2, 'y'), 2)).toEqual({ held: IMPORT_MAX_ROWS, added: 0, refused: 2 });
   });
   test('past the text cap a row that does not fit is refused, a smaller one after it still fits', () => {
     const s = store();
     const big = 'b'.repeat(IMPORT_MAX_CHARS - 150);
     const r = keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: big, reason: 'invalid' }, { key: 'k', raw: 'c'.repeat(151), reason: 'invalid' }, { key: 'k', raw: 'small', reason: 'invalid' }], 1);
-    expect(r).toEqual({ held: 2, refused: 1 });
+    expect(r).toEqual({ held: 2, added: 2, refused: 1 });
   });
   test('the text cap counts the serialized size actually stored: quotes escape to two characters, and the stored text never passes the cap', () => {
     const s = store();
     const quoted = '"'.repeat(300_000);
     const r = keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: quoted, reason: 'invalid' }, { key: 'k2', raw: quoted + '1', reason: 'invalid' }], 1);
-    expect(r).toEqual({ held: 1, refused: 1 });
+    expect(r).toEqual({ held: 1, added: 1, refused: 1 });
     expect(s.getItem(unreadableKey('polkadex-testnet'))!.length).toBeLessThanOrEqual(IMPORT_MAX_CHARS);
   });
   test('a row whose serialized form lands exactly on the cap fits, one character more is refused', () => {
     const fit = (n: number) => { const s = store(); const one = JSON.stringify([{ key: 'k', raw: '', reason: 'invalid', firstSeen: 1 }]).length; return { s, r: keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: 'b'.repeat(IMPORT_MAX_CHARS - one + n), reason: 'invalid' }], 1) }; };
-    const ok = fit(0); expect(ok.r).toEqual({ held: 1, refused: 0 }); expect(ok.s.getItem(unreadableKey('polkadex-testnet'))!.length).toBe(IMPORT_MAX_CHARS);
-    expect(fit(1).r).toEqual({ held: 0, refused: 1 });
+    const ok = fit(0); expect(ok.r).toEqual({ held: 1, added: 1, refused: 0 }); expect(ok.s.getItem(unreadableKey('polkadex-testnet'))!.length).toBe(IMPORT_MAX_CHARS);
+    expect(fit(1).r).toEqual({ held: 0, added: 0, refused: 1 });
   });
   test('rows this browser set aside on its own are never refused, whatever the size of what is held', () => {
     const s = store();
     keepUnreadable(s, 'polkadex-testnet', rowsOf(IMPORT_MAX_ROWS + 5, 'own'), 1);
     expect(readUnreadable(s, 'polkadex-testnet', 1)).toHaveLength(IMPORT_MAX_ROWS + 5);
     expect(keepUnreadable(s, 'polkadex-testnet', [{ key: 'k', raw: 'local', reason: 'invalid' }], 2)).toBe(IMPORT_MAX_ROWS + 6);
-    expect(keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: 'file', reason: 'invalid' }], 3)).toEqual({ held: IMPORT_MAX_ROWS + 6, refused: 1 });
+    expect(keepImported(s, 'polkadex-testnet', [{ key: 'k', raw: 'file', reason: 'invalid' }], 3)).toEqual({ held: IMPORT_MAX_ROWS + 6, added: 0, refused: 1 });
   });
   test('a storage that cannot be written throws, as keepUnreadable does', () => {
     const s = store(); s.setItem = () => { throw new Error('QuotaExceededError'); };

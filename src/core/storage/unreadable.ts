@@ -126,7 +126,7 @@ export const IMPORT_MAX_CHARS = 1_000_000;
  * dropped); a file row that does not fit is refused, not added, and counted.
  * A row already held is neither added nor refused. Throws like keepUnreadable.
  */
-export function keepImported(storage: UnreadableStorage, netId: string, rows: readonly NewUnreadableRow[], now: number): { held: number; refused: number } {
+export function keepImported(storage: UnreadableStorage, netId: string, rows: readonly NewUnreadableRow[], now: number): { held: number; added: number; refused: number } {
   const list = readUnreadable(storage, netId, now);
   let chars = JSON.stringify(list).length, added = 0, refused = 0; // the size of the text as stored, JSON overhead included
   for (const r of rows) {
@@ -138,5 +138,5 @@ export function keepImported(storage: UnreadableStorage, netId: string, rows: re
     chars = grown; added++;
   }
   if (added) storage.setItem(unreadableKey(netId), JSON.stringify(list));
-  return { held: list.length, refused };
+  return { held: list.length, added, refused };
 }
