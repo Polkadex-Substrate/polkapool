@@ -8,10 +8,7 @@ test('a wallet-built swap with a changed tip is refused before any submission RP
   // Change the wallet's copy of the request. Use its normal signer and extension bridge
   // so the browser has to receive the signed transaction to identify the changed tip.
   const signPayload = wallet.signPayload.bind(wallet);
-  wallet.signPayload = (requested) => {
-    const { id, signature } = signPayload({ ...requested, tip: '0x01' });
-    return { id, signature };
-  };
+  wallet.signPayload = (requested) => signPayload({ ...requested, tip: '0x01' });
 
   await open(page, '/', COPY['nav.swap']);
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
