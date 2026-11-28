@@ -4,14 +4,19 @@
 //
 // - withSignedTransaction: true lets wallets that compute the metadata hash
 //   (Nova) return a signed transaction; allowCallDataAlteration: false makes
-//   the library refuse one whose call differs from what we built.
-// - An explicit mortal era makes "dropped" decidable.
+//   the library refuse one whose call differs from what we built, and
+//   checkedSigner refuses one with another account, era, tip, nonce or fee asset too.
+// - An explicit mortal era makes "dropped" decidable, counted from the first
+//   block of the era the library signed with, not from the app's own read.
 // - Natives (timers, head subscriptions) are injected and called unbound.
 
 import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
-import { classifyPoolRejection, isTransportFailure, isWalletRejection } from '../core/errors/polkadexErrors.ts';
+import { classifyPoolRejection, isTransportFailure, isWalletRejection, WALLET_CHANGED } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
+import type { TypeRegistry } from '@polkadot/types';
+import type { SignerPayloadRaw, SignerResult } from '@polkadot/types/types';
+import { u8aToHex } from '@polkadot/util';
 import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
 import { unsignableExtensions } from './txExtensions.ts';
 import { METADATA_HASH_CODE } from './metadataHash.ts';
@@ -46,6 +51,96 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHa
   return opts;
 }
 
+/** What the wallet was asked to sign: the library's SignerPayloadJSON (hex fields; assetId null for PDEX). */
+export interface AskedPayload { version: number; address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; method: string }
+
+interface OptionLike { isSome: boolean; toHex(): string }
+
+/** The fields of a decoded signed transaction that must equal the payload, and its hash. */
+export interface SignedFields {
+  signer: { toString(): string };
+  era: { toHex(): string };
+  tip: { toString(): string };
+  nonce: { toString(): string };
+  assetId?: OptionLike; // absent on a runtime without ChargeAssetTxPayment
+  method: { toHex(): string };
+  hash: { toHex(): string };
+}
+
+type Decoder = { createType(type: string, value: unknown): unknown };
+
+/** Where a wallet's own signed transaction differs from the payload it was asked to sign (DECISIONS 260); empty when it differs nowhere. */
+export function walletChanges(registry: Decoder, asked: AskedPayload, tx: SignedFields): string[] {
+  // The payload carries the fee asset as the library writes it, an Option<TAssetConversion>, so the transaction's is put the same way.
+  // No fee asset field (a runtime without ChargeAssetTxPayment) is the native fee, as the library reads it.
+  const fee = tx.assetId?.isSome ? (registry.createType('Option<TAssetConversion>', tx.assetId.toHex()) as OptionLike).toHex() : null;
+  // The account by its bytes, so the same account under another SS58 prefix is the same.
+  const account = (a: string) => (registry.createType('AccountId', a) as { toHex(): string }).toHex();
+  const same: Array<[string, boolean]> = [
+    ['account', account(tx.signer.toString()) === account(asked.address)],
+    ['era', tx.era.toHex() === asked.era],
+    ['tip', BigInt(tx.tip.toString()) === BigInt(asked.tip)],
+    ['nonce', BigInt(tx.nonce.toString()) === BigInt(asked.nonce)],
+    ['fee asset', fee === asked.assetId],
+    ['call', tx.method.toHex() === asked.method],
+  ];
+  return same.filter(([, kept]) => !kept).map(([field]) => field);
+}
+
+/** The first block of the era a signing payload carries (its signing header); null without a payload or for an immortal era. */
+export function eraStart(registry: Decoder, p: AskedPayload | undefined): number | null {
+  if (!p?.era) return null;
+  const era = registry.createType('ExtrinsicEra', p.era) as { isMortalEra: boolean; asMortalEra: { birth(n: bigint): number } };
+  return era.isMortalEra ? era.asMortalEra.birth(BigInt(p.blockNumber)) : null;
+}
+
+interface WalletSigner {
+  signPayload?(p: AskedPayload): Promise<{ signedTransaction?: string | Uint8Array }>;
+  signRaw?(p: SignerPayloadRaw): Promise<SignerResult>;
+  update?(id: number, status: unknown): void;
+}
+
+/**
+ * The wallet's signer with one rule added (DECISIONS 260): a signed transaction
+ * it hands back must keep the era, tip, nonce, fee asset and call it was asked
+ * for, or signing throws, so the library sends nothing, and `onChanged` gets the
+ * fields. One that keeps them gives `onKept` the hash of the bytes the library sends.
+ * Before the wallet is asked, `onEraStart` gets the first block of the era it signs.
+ */
+export function checkedSigner(
+  signer: unknown, registry: unknown, onKept: (hash: string) => void, onChanged: (fields: string[]) => void, onEraStart: (block: number) => void = () => {},
+): unknown {
+  const s = signer as WalletSigner | null;
+  if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) return signer;
+  return {
+    async signPayload(asked: AskedPayload) {
+      const reviewed = { ...asked }; // copied first: the wallet is handed the object itself and may edit it
+      const start = eraStart(registry as Decoder, reviewed);
+      if (start !== null) onEraStart(start);
+      if (typeof s.signPayload !== 'function') {
+        // Match SignerPayload.toRaw(): encode the method without a length prefix.
+        const payload = (registry as TypeRegistry).createType('ExtrinsicPayload', asked, { version: asked.version });
+        const data = u8aToHex(payload.toU8a({ method: true }));
+        const { id, signature } = await s.signRaw!({ address: asked.address, data, type: 'payload' });
+        return { id, signature };
+      }
+      const r = await s.signPayload(asked);
+      if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
+      let changed: string[], hash = '';
+      try {
+        const tx = (registry as Decoder).createType('Extrinsic', r.signedTransaction) as SignedFields;
+        changed = walletChanges(registry as Decoder, reviewed, tx);
+        hash = tx.hash.toHex();
+      } catch { changed = ['transaction']; } // bytes that do not decode are not the reviewed transaction
+      if (changed.length) { onChanged(changed); throw new Error(`the wallet changed the transaction: ${changed.join(', ')}`); }
+      onKept(hash);
+      return r;
+    },
+    ...(s.signRaw ? { signRaw: s.signRaw.bind(s) } : {}),
+    ...(s.update ? { update: s.update.bind(s) } : {}),
+  };
+}
+
 /** True once a transaction sent at `sentBlock` can no longer be included. */
 export function eraExpired(head: number, sentBlock: number, mortalityBlocks: number): boolean {
   return head > sentBlock + mortalityBlocks;
@@ -64,7 +159,10 @@ export interface SubmitDeps {
   /** Calls back with each new best head number; returns an unsubscribe. */
   subscribeHeads?(cb: (n: number) => void): Promise<() => void>;
   currentHead?(): Promise<number>;
-  /** The head number read just before sending (for the record's re-check window). */
+  /**
+   * Where the record's re-check window starts: the head read just before sending, then the first
+   * block of the era the library signed with, read from its payload before the wallet is asked.
+   */
   onSentBlock?(n: number): void;
   /** The transaction hash, as soon as the network reports one. */
   onTxHash?(hash: string): void;
@@ -129,6 +227,11 @@ export function submit(
   let finished = false;
   let sentBlock: number | null = null;
   let included = false;
+  // DECISIONS 260: the hash of a wallet's own signed transaction, or the fields it changed.
+  const own: { hash: string | null; changed: string[] | null } = { hash: null, changed: null };
+  // The era is counted from its first block, which the library reads apart from currentHead (DECISIONS 260).
+  const signer = checkedSigner(account.signer, registry, (h) => { own.hash = h; }, (f) => { own.changed = f; },
+    (start) => { sentBlock = start; onSentBlock?.(start); });
 
   const stop = (): void => {
     finished = true;
@@ -170,10 +273,10 @@ export function submit(
       }
       deps.beforeWallet?.();
       deps.onWalletRequest?.();
-      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(account.signer, o, metadataHash), (r) => {
+      unsubTx = await tx.signAndSend(account.address, signAndSendOptions(signer, o, metadataHash), (r) => {
         if (finished) return;
         if (!hashReported && r.txHash && onTxHash) {
-          try { onTxHash(r.txHash.toHex()); hashReported = true; } catch { /* ignore */ }
+          try { onTxHash(own.hash ?? r.txHash.toHex()); hashReported = true; } catch { /* ignore */ }
         }
         for (const e of eventsForResult(r, registry)) {
           if (e.type === 'inBlock' || e.type === 'finalized') {
@@ -202,7 +305,11 @@ export function submit(
         if (finished && unsubHeads) { const u: () => void = unsubHeads; unsubHeads = null; try { u(); } catch { /* ignore */ } }
       }
     } catch (err) {
-      if (!finished) {
+      if (!finished && own.changed) {
+        console.error(`[polkapool] not sending: the wallet handed back a transaction with another ${own.changed.join(', ')} than the one reviewed`);
+        emit({ type: 'thrown', failure: { code: WALLET_CHANGED.code } });
+        stop();
+      } else if (!finished) {
         const signed = tx.isSigned === true;
         const event = eventForThrow(err, signed);
         // The hash the library would have reported, so Activity and the
@@ -210,7 +317,7 @@ export function submit(
         // refusal after the approval keeps it too: the sending window then
         // decides it (audit MON-9).
         if (signed && !hashReported && onTxHash && tx.hash) {
-          try { onTxHash(tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
+          try { onTxHash(own.hash ?? tx.hash.toHex()); hashReported = true; } catch { /* ignore */ }
         }
         emit(event);
         stop();

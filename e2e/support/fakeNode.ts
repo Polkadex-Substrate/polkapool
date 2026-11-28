@@ -11,7 +11,7 @@
 // metadata, runtime version and chain properties):
 //   chain_getHeader / getBlock / getBlockHash / getFinalizedHead,
 //   chain_subscribeNewHeads / FinalizedHeads / AllHeads,
-//   state_getStorage / queryStorageAt / subscribeStorage (any block),
+//   state_getStorage / queryStorageAt / subscribeStorage / getKeysPaged (any block),
 //   state_call AssetConversionApi_* and TransactionPaymentApi_query_info,
 //   system_accountNextIndex, author_submitExtrinsic, author_submitAndWatchExtrinsic
 //   (ready, inBlock, finalized). A method it does not know is answered with a
@@ -107,7 +107,7 @@ interface Block {
   storage: Map<string, string>;
 }
 
-interface Pending { hex: string; txHash: string; who: string; ext: GenericExtrinsic; watcher: { conn: Connection; sub: string } | null }
+interface Pending { hex: string; txHash: string; who: string; ext: GenericExtrinsic; watcher: { conn: Connection; sub: string } | null; death: number | null }
 
 interface Connection {
   send(message: string): void;
@@ -123,7 +123,7 @@ const RPC_METHODS = [
   'chain_subscribeNewHead', 'chain_unsubscribeNewHead', 'chain_subscribeNewHeads', 'chain_unsubscribeNewHeads',
   'chain_subscribeFinalizedHeads', 'chain_unsubscribeFinalizedHeads', 'chain_subscribeAllHeads', 'chain_unsubscribeAllHeads',
   'state_getMetadata', 'state_getRuntimeVersion', 'state_subscribeRuntimeVersion', 'state_unsubscribeRuntimeVersion',
-  'state_call', 'state_getStorage', 'state_queryStorageAt', 'state_subscribeStorage', 'state_unsubscribeStorage',
+  'state_call', 'state_getStorage', 'state_getKeysPaged', 'state_queryStorageAt', 'state_subscribeStorage', 'state_unsubscribeStorage',
   'author_submitExtrinsic', 'author_submitAndWatchExtrinsic', 'author_unwatchExtrinsic',
 ];
 
@@ -163,6 +163,7 @@ export class FakeNode {
   private auto: unknown = null;
   private inclusion: unknown = null;
   private stopped = false;
+  private holding = false;
   private frontRun: { from: Asset; amount: bigint; kind: 'exactIn' | 'exactOut' } | null = null;
 
   constructor(fx: ChainFixture, o: NodeOptions) {
@@ -231,6 +232,9 @@ export class FakeNode {
   /** Produces (and finalizes) one empty block now. */
   tick(): Block { const b = this.produceBlock([]); this.finalize(b.number); return b; }
 
+  /** While on, accepted transactions wait in the pool, one queued before the hold too, and blocks (tick) leave them out, as a node that holds them. */
+  hold(on: boolean): void { this.holding = on; if (!on && this.pending.length > 0) this.scheduleInclusion(); }
+
   stop(): void {
     this.stopped = true;
     if (this.auto !== null) this.timers.clearTimeout(this.auto);
@@ -292,6 +296,11 @@ export class FakeNode {
       case 'state_unsubscribeStorage': case 'author_unwatchExtrinsic':
         reply(conn.subs.delete(String(p[0])) || true); return;
       case 'state_getStorage': { const b = at(p[1]); reply(b ? b.storage.get(String(p[0]).toLowerCase()) ?? null : null); return; }
+      case 'state_getKeysPaged': {
+        const b = at(p[3]), prefix = String(p[0]).toLowerCase(), after = p[2] ? String(p[2]).toLowerCase() : '';
+        reply(b ? [...b.storage.keys()].filter((k) => k.startsWith(prefix) && k > after).sort().slice(0, Number(p[1])) : []);
+        return;
+      }
       case 'state_queryStorageAt': {
         const b = at(p[1]) ?? this.best();
         const keys = (p[0] ?? []) as string[];
@@ -557,9 +566,10 @@ export class FakeNode {
     const who = u8aToHex(decodeAddress(ext.signer.toString())).toLowerCase();
     const best = this.best().number;
     let checkpoint = this.blocks[0]!.hash;
+    let death: number | null = null;
     if (ext.era.isMortalEra) {
       const birth = ext.era.asMortalEra.birth(best);
-      const death = ext.era.asMortalEra.death(best);
+      death = ext.era.asMortalEra.death(best);
       if (best >= death) return invalid('Transaction is outdated');
       const b = this.blocks[birth];
       if (!b) return invalid('Transaction has an ancient birth block');
@@ -572,7 +582,7 @@ export class FakeNode {
     if (nonce < expected) return invalid('Transaction is outdated');
     if (nonce > expected) return invalid('Transaction will be valid in the future');
     if (acct.free - acct.frozen < FEE || acct.free - FEE < ED) return invalid('Inability to pay some fees (e.g. account balance too low)');
-    const pending: Pending = { hex, txHash: blake2AsHex(hexToU8a(hex)), who, ext, watcher: null };
+    const pending: Pending = { hex, txHash: blake2AsHex(hexToU8a(hex)), who, ext, watcher: null, death };
     this.pending.push(pending);
     this.scheduleInclusion();
     return { pending };
@@ -611,14 +621,17 @@ export class FakeNode {
   }
 
   private scheduleInclusion(): void {
-    if (this.inclusion !== null || this.stopped) return;
+    if (this.inclusion !== null || this.stopped || this.holding) return;
     this.inclusion = this.timers.setTimeout(() => { this.inclusion = null; this.includePending(); }, this.opts.inclusionDelayMs);
   }
 
   private includePending(): void {
-    if (this.stopped || this.pending.length === 0) return;
-    const batch = this.pending;
+    if (this.stopped || this.holding || this.pending.length === 0) return; // a hold set after the timer holds too
+    // One whose era has ended is left out, as a node drops an outdated transaction from its pool.
+    const inclusionBlock = this.best().number + 1;
+    const batch = this.pending.filter((p) => p.death === null || inclusionBlock < p.death);
     this.pending = [];
+    if (batch.length === 0) return;
     const applied: Array<{ hex: string; events: Array<{ section: string; method: string; data: Record<string, unknown> }> }> = [];
     const records: Array<Omit<Included, 'block' | 'blockHash'>> = [];
     if (this.frontRun) {

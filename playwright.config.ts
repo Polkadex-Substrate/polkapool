@@ -7,8 +7,9 @@
 // committed spec 393 metadata, so no test needs a live chain or the internet.
 import { defineConfig } from '@playwright/test';
 import { E2E_PORT } from './e2e/support/constants.ts';
+import type { FlowOptions } from './e2e/support/flowFixtures.ts';
 
-export default defineConfig({
+export default defineConfig<Pick<FlowOptions, 'returnsSignedTransaction'>>({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
   globalSetup: './e2e/support/globalSetup.ts',
@@ -24,5 +25,9 @@ export default defineConfig({
     serviceWorkers: 'block',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    // Test gap 2: the swap and pool flows again, with a wallet that hands back its own signed transaction.
+    { name: 'chromium, wallet-made transactions', testMatch: 'flows.spec.ts', use: { browserName: 'chromium', returnsSignedTransaction: true } },
+  ],
 });

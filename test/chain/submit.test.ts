@@ -1,10 +1,19 @@
 // submit.ts and events.ts with a fake SubmittableExtrinsic. The lifecycle
 // events it emits are fed through the core reducer, end to end.
 
-import { describe, expect, test, vi } from 'vitest';
-import { eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expandMetadata, GenericExtrinsic, Metadata, TypeRegistry } from '@polkadot/types';
+import type { SignerPayloadJSON } from '@polkadot/types/types';
+import { Keyring } from '@polkadot/keyring';
+import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
+import { checkedSigner, eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
+import { installPolkadotFixes } from '../../src/chain/txExtensions.ts';
 import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
+import { loadFixture } from '../../e2e/support/fakeChain.ts';
+import { e2eWallet, type E2eWallet } from '../../e2e/support/wallet.ts';
 
 // A runtime with no transaction extensions: nothing for the FR-W5 check to refuse.
 const registry = {
@@ -338,5 +347,197 @@ describe('a head subscription that arrives after cancellation', () => {
         subscribeHeads: () => new Promise<() => void>((resolve) => { release = resolve; }) });
     await Promise.resolve(); await Promise.resolve(); release(cleanup); await h.done;
     expect(cleanup).not.toHaveBeenCalled(); h.cancelWatch(); expect(cleanup).toHaveBeenCalledOnce();
+  });
+});
+
+// Test gap 1 (review of 25 Nov 2026). The library hands the wallet's signer one payload and sends
+// what comes back; when the signer throws it sends nothing (proved with the real api in
+// test/e2eSupport/fakeNode.test.ts). This double does the same with a real payload and real bytes.
+describe('a wallet that hands back its own signed transaction', () => {
+  const FIX = loadFixture(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
+  let wallet: E2eWallet; let chain: TypeRegistry; let asked: SignerPayloadJSON; let askedUsdtFee: SignerPayloadJSON; let remark: `0x${string}`;
+  beforeAll(async () => {
+    wallet = await e2eWallet(FIX);
+    installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
+    chain = new TypeRegistry();
+    const metadata = new Metadata(chain, (FIX.metadataAtVersion['16'] ?? FIX.metadata) as `0x${string}`);
+    chain.setMetadata(metadata);
+    const calls: any = expandMetadata(chain, metadata).tx;
+    remark = calls.system.remark('0x00').toHex();
+    const payload = (fee: unknown): SignerPayloadJSON => chain.createType('SignerPayload', {
+      address: wallet.address, blockHash: `0x${'42'.repeat(32)}`, blockNumber: 100, era: chain.createType('ExtrinsicEra', { current: 100, period: 64 }),
+      genesisHash: FIX.genesisHash, method: calls.assetConversion.swapExactTokensForTokens(['Native', { WithId: 777001 }], 10n ** 13n, 1n, wallet.address, true),
+      nonce: 5, runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 }, signedExtensions: chain.signedExtensions, tip: 0, version: 4,
+      withSignedTransaction: true, assetId: fee,
+    }).toPayload();
+    asked = payload(null);
+    askedUsdtFee = payload({ WithId: 777001 });
+  });
+
+  /** One submit through a double of the library's signer step; `sign` is the wallet's signPayload. */
+  async function sendWith(sign: (p: SignerPayloadJSON) => unknown, payload = asked) {
+    const sent: unknown[] = [], hashes: string[] = [], events: TxEvent[] = [];
+    const library = {
+      async signAndSend(_address: string, options: Record<string, unknown>, cb: (r: ResultLike) => void) {
+        // A new object each call, as the library's toPayload() makes one.
+        sent.push(await (options.signer as { signPayload(p: SignerPayloadJSON): Promise<unknown> }).signPayload({ ...payload }));
+        queueMicrotask(() => cb({ status: status('Ready'), events: [] }));
+        return () => {};
+      },
+    };
+    await submit(library, { address: wallet.address, signer: { signPayload: async (p: SignerPayloadJSON) => sign(p) } }, chain,
+      { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), { onTxHash: (h) => hashes.push(h) }).done;
+    await new Promise((r) => setTimeout(r, 0));
+    return { sent, hashes, state: replay(events) };
+  }
+
+  test('a signed transaction from the wallet with another era, tip, nonce or fee asset is refused before it is sent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const changes: Record<string, Partial<SignerPayloadJSON>> = {
+        'an era of 4096 blocks': { era: chain.createType('ExtrinsicEra', { current: 100, period: 4096 }).toHex() },
+        'no expiry': { era: '0x00', blockHash: FIX.genesisHash as `0x${string}` },
+        'a 5 PDEX tip': { tip: chain.createType('Balance', 5n * 10n ** 12n).toHex() },
+        'the next nonce': { nonce: chain.createType('Index', 6).toHex() },
+        'the fee in tUSDT': { assetId: chain.createType('Option<TAssetConversion>', { WithId: 777001 }).toHex() as never },
+        'another call': { method: remark },
+      };
+      const refused = async (what: string, sign: (p: SignerPayloadJSON) => unknown, payload = asked) => {
+        const r = await sendWith(sign, payload);
+        expect(r.sent, what).toEqual([]);
+        expect(r.hashes, what).toEqual([]);
+        expect(r.state, what).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+      };
+      for (const [what, change] of Object.entries(changes)) await refused(what, (p) => wallet.signTransaction(p, change));
+      await refused('bytes that are no transaction', () => ({ id: 1, signature: '0x00', signedTransaction: '0x1234' }));
+      await refused('the fee in PDEX where tUSDT was asked', (p) => wallet.signTransaction(p, { assetId: null as never }), askedUsdtFee);
+      expect(error).toHaveBeenCalledTimes(8);
+      // The same wallet, faithful, with the fee in PDEX and in tUSDT: sent as it is.
+      for (const payload of [asked, askedUsdtFee]) {
+        const kept = await sendWith((p) => wallet.signTransaction(p), payload);
+        expect(kept.sent).toHaveLength(1);
+        expect(kept.state.name).toBe('broadcast');
+      }
+    } finally { error.mockRestore(); }
+  });
+
+  // Review of #86, P1: the wallet is handed the payload object itself, so an edit in place must not change what it is held to.
+  test('a wallet that edits the payload it was handed and signs the edit is refused before it is sent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await sendWith((p) => wallet.signTransaction(Object.assign(p, { era: '0x00', blockHash: FIX.genesisHash as `0x${string}` })));
+      expect(r.sent).toEqual([]);
+      expect(r.hashes).toEqual([]);
+      expect(r.state).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally { error.mockRestore(); }
+  });
+
+  // Review of #86, P2: a runtime without ChargeAssetTxPayment has no fee asset field at all, which is the native fee.
+  test('on a runtime without ChargeAssetTxPayment, a faithful wallet-built transaction is sent as it is', async () => {
+    const layout = chain.signedExtensions.map((x) => (x === 'ChargeAssetTxPayment' ? 'ChargeTransactionPayment' : x));
+    const plain = new TypeRegistry();
+    plain.setMetadata(new Metadata(plain, (FIX.metadataAtVersion['16'] ?? FIX.metadata) as `0x${string}`), layout);
+    const kept: string[] = [], changed: string[][] = [];
+    const signer = checkedSigner({ signPayload: async (q: SignerPayloadJSON) => wallet.signTransaction(q) }, plain, (h) => kept.push(h), (f) => changed.push(f)) as { signPayload(q: SignerPayloadJSON): Promise<{ signedTransaction: string }> };
+    const r = await signer.signPayload({ ...asked, signedExtensions: layout });
+    const tx = plain.createType('Extrinsic', r.signedTransaction);
+    expect(tx.assetId).toBeUndefined();
+    expect(changed).toEqual([]);
+    expect(kept).toEqual([tx.hash.toHex()]);
+  });
+
+  // Review of #86, third round: a wallet that switches accounts during the approval signs with the other account. With
+  // the same nonce every other field matches, so the account is compared by its bytes, whatever its SS58 prefix.
+  test('a signed transaction from another account with the same nonce is refused before it is sent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const other = new Keyring({ type: 'sr25519', ss58Format: 88 }).addFromUri('//polkapool-other-account');
+      const r = await sendWith((p) => {
+        const { signature } = chain.createType('ExtrinsicPayload', p, { version: p.version }).sign(other);
+        const tx = chain.createType('Extrinsic', chain.createType('Call', p.method), { version: p.version });
+        tx.addSignature(other.address, signature, p as never);
+        return { id: 1, signature, signedTransaction: tx.toHex() };
+      });
+      expect(r.sent).toEqual([]);
+      expect(r.hashes).toEqual([]);
+      expect(r.state).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally { error.mockRestore(); }
+  });
+
+  test('the same account under another SS58 prefix is sent as it is', async () => {
+    const elsewhere = encodeAddress(decodeAddress(wallet.address), 0);
+    const r = await sendWith((p) => wallet.signTransaction({ ...p, address: wallet.address }), { ...asked, address: elsewhere });
+    expect(r.sent).toHaveLength(1);
+    expect(r.state.name).toBe('broadcast');
+  });
+
+  // Review of #86, third round: the app reads the head, then the library reads its own signing header. Blocks produced
+  // between the two reads start the transaction's era later, so the watch and the record count from the era it carries.
+  test('blocks produced between the app reading the head and the library reading its signing header: the watch and the record count from the era the transaction carries', async () => {
+    const at = (n: number): SignerPayloadJSON => ({ ...asked, blockNumber: chain.createType('BlockNumber', n).toHex(), era: chain.createType('ExtrinsicEra', { current: n, period: 64 }).toHex() });
+    const watch = async (payload: SignerPayloadJSON) => {
+      let head: ((n: number) => void) | null = null;
+      const events: TxEvent[] = [], sent: number[] = [];
+      const library = {
+        async signAndSend(_a: string, options: Record<string, unknown>, cb: (r: ResultLike) => void) {
+          await (options.signer as { signPayload(p: SignerPayloadJSON): Promise<unknown> }).signPayload({ ...payload });
+          queueMicrotask(() => cb({ status: status('Ready'), events: [] }));
+          return () => {};
+        },
+      };
+      await submit(library, { address: wallet.address, signer: { signPayload: async (p: SignerPayloadJSON) => wallet.signPayload(p) } }, chain,
+        { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e),
+        { currentHead: async () => 100, onSentBlock: (n) => sent.push(n), subscribeHeads: async (cb) => { head = cb; return () => { head = null; }; } }).done;
+      await new Promise((r) => setTimeout(r, 0));
+      return { sent, state: () => replay(events), head: (n: number) => (head as unknown as (n: number) => void)(n) };
+    };
+    const later = await watch(at(110));
+    expect(later.sent).toEqual([100, 110]);
+    later.head(165); // past the app's own read plus 64 blocks, inside the era
+    expect(later.state().name).toBe('broadcast');
+    later.head(175);
+    expect(later.state()).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
+    // An immortal payload (a chain at its first block) has no era to count from: the app's own read stays.
+    expect((await watch({ ...asked, era: '0x00' })).sent).toEqual([100]);
+  });
+
+  test('a wallet that answers with an empty signed transaction is a signature-only wallet, as the library reads it', async () => {
+    for (const empty of [null, '']) {
+      const r = await sendWith((p) => ({ ...wallet.signPayload(p), signedTransaction: empty }));
+      expect(r.sent, String(empty)).toHaveLength(1);
+      expect(r.state.name).toBe('broadcast');
+    }
+  });
+
+  test('a raw-only signer receives the same bytes as the SDK and supplies only a signature', async () => {
+    const payload = chain.createType('SignerPayload', {
+      ...askedUsdtFee, runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 },
+      metadataHash: FIX.genesisHash, mode: 1,
+    });
+    const start = vi.fn();
+    const wallet = {
+      id: 42,
+      async signRaw(raw: unknown) {
+        expect(start).toHaveBeenCalledWith(100);
+        expect(raw).toEqual(payload.toRaw());
+        return { id: this.id, signature: '0x00', signedTransaction: 'unused on raw signers' };
+      },
+    };
+    const wrapped = checkedSigner(wallet, chain, vi.fn(), vi.fn(), start) as { signPayload(p: SignerPayloadJSON): Promise<unknown> };
+    expect(await wrapped.signPayload(payload.toPayload())).toEqual({ id: 42, signature: '0x00' });
+  });
+
+  test('the checked signer keeps the wallet\'s signRaw and update, called on the wallet itself', async () => {
+    const seen: unknown[] = [];
+    const extension = { tag: 'ext', async signPayload() { return { id: 1, signature: '0x00' }; }, async signRaw(this: { tag: string }, p: unknown) { seen.push([this.tag, p]); return { id: 2 }; }, update(this: { tag: string }, id: number) { seen.push([this.tag, id]); } };
+    const wrapped = checkedSigner(extension, chain, () => {}, () => {}) as typeof extension;
+    expect(await wrapped.signPayload()).toEqual({ id: 1, signature: '0x00' });
+    expect(await wrapped.signRaw('raw')).toEqual({ id: 2 });
+    wrapped.update(7);
+    expect(seen).toEqual([['ext', 'raw'], ['ext', 7]]);
+    expect(Object.keys(checkedSigner({ signPayload: extension.signPayload }, chain, () => {}, () => {}) as object)).toEqual(['signPayload']);
+    expect(checkedSigner(null, chain, () => {}, () => {})).toBeNull();
   });
 });

@@ -52,18 +52,21 @@ export class ActivityStore {
    * list is read again and merged with this tab's changes before writing, and
    * any row in it this build cannot read is set aside first (else nothing is written).
    */
-  private write(): boolean {
-    if (!this.readable || !this.unreadableKept) return false;
+  private readForWrite(): ActivityRecord[] | null {
+    if (!this.readable || !this.unreadableKept) return null;
     const storage = this.storage!, key = activityKey(this.network);
-    let stored: ActivityRecord[];
     try {
       const text = storage.getItem(key), parsed = parseActivity(text);
       if (parsed.rejected) keepUnreadable(storage, this.network, unreadableActivity(text!).map((u) => ({ key, ...u })), this.now());
-      stored = parsed.records;
-    } catch { return false; }
+      return parsed.records;
+    } catch { return null; }
+  }
+
+  private write(stored = this.readForWrite()): boolean {
+    if (!stored) return false;
     const merged = this.merge(stored);
     if (merged.length !== this.records.length || merged.some((r, i) => r !== this.records[i])) this.records = merged;
-    const ok = writeStored(storage, this.network, this.records);
+    const ok = writeStored(this.storage, this.network, this.records);
     if (ok) { this.dirty.clear(); this.removed.clear(); }
     return ok;
   }
@@ -121,13 +124,16 @@ export class ActivityStore {
 
   exportText(): string { return exportActivity(this.records); }
 
-  importText(text: string): { added: number; rejected: number; saved: boolean } {
-    const m = mergeImport(this.records, text, this.network), before = new Set(this.records);
+  importText(text: string): { added: number; held: number; rejected: number; otherNetwork: number; full: number; saved: boolean } {
+    // Count against the same history the write will use, including changes from other tabs.
+    const stored = this.readForWrite();
+    const current = stored ? this.merge(stored) : this.records;
+    const m = mergeImport(current, text, this.network), before = new Set(current);
     for (const r of m.records) if (!before.has(r)) { this.dirty.add(r.id); this.removed.delete(r.id); }
     this.records = m.records;
-    this.lastWriteOk = this.write();
+    this.lastWriteOk = this.write(stored);
     this.changed();
-    return { added: m.added, rejected: m.rejected, saved: this.lastWriteOk };
+    return { added: m.added, held: m.held, rejected: m.rejected, otherNetwork: m.otherNetwork, full: m.full, saved: this.lastWriteOk };
   }
 }
 

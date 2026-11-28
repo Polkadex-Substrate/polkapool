@@ -82,9 +82,9 @@ export function trimMoves<T extends Pick<MoveRecord, 'id' | 'state' | 'created'>
 
 /** Imported history is tracking input only. Every transaction with a hash
  * returns to source verification, even if the file claimed it was delivered. */
-export function parseMoves(text: string, net: Readonly<PolkadexNetworkConfig>): { records: MoveRecord[]; rejected: number } {
-  const { records, rejected } = parseMovesKeeping(text, net);
-  return { records, rejected };
+export function parseMoves(text: string, net: Readonly<PolkadexNetworkConfig>) {
+  const { records, rejected, duplicates, unreadable } = parseMovesKeeping(text, net);
+  return { records, rejected, duplicates, otherNetwork: unreadable.filter((r) => r.reason === 'otherChain').length };
 }
 
 const MAX_TEXT = 2_000_000;
@@ -100,10 +100,10 @@ const MAX_TEXT = 2_000_000;
  * old block. Rows in progress without a delivery reference still start again
  * from the sending network, and imported files always do.
  */
-export function parseMovesKeeping(text: string, net: Readonly<PolkadexNetworkConfig>, own = false): { records: MoveRecord[]; rejected: number; unreadable: Array<{ raw: string; reason: UnreadableReason }> } {
+export function parseMovesKeeping(text: string, net: Readonly<PolkadexNetworkConfig>, own = false): { records: MoveRecord[]; rejected: number; duplicates: number; unreadable: Array<{ raw: string; reason: UnreadableReason }> } {
   let input: unknown;
   try { if (text.length > MAX_TEXT) throw new Error('size'); input = JSON.parse(text); }
-  catch { return { records: [], rejected: 1, unreadable: [{ raw: text, reason: reasonOf(text, net.genesisHash, MAX_TEXT) }] }; }
+  catch { return { records: [], rejected: 1, duplicates: 0, unreadable: [{ raw: text, reason: reasonOf(text, net.genesisHash, MAX_TEXT) }] }; }
   const rows = Array.isArray(input) ? input : [input];
   // The text of each row as stored: the array's items, or the whole text for the older single record.
   const raws = Array.isArray(input) ? jsonItems(text)! : [text];
@@ -114,7 +114,7 @@ export function parseMovesKeeping(text: string, net: Readonly<PolkadexNetworkCon
     const clean = cleanMove(r, own);
     if (!records.some((v) => v.id === clean.id)) records.push(clean);
   }
-  return { records, rejected, unreadable };
+  return { records, rejected, duplicates: rows.length - rejected - records.length, unreadable };
 }
 
 /** Field by field: true when this build can track the row. */

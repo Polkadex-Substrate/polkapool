@@ -1,6 +1,7 @@
 // On-chain check of one swap or pool change by its transaction hash (PRD FR-H2, LLD 3.9
-// reload rule). With no history indexer configured, the blocks from the one
-// read just before sending up to sentBlock + mortality are scanned once (at
+// reload rule). With no history indexer configured, the blocks from the first
+// one of the transaction's era (the record's sentBlock, read from the signing
+// payload) up to sentBlock + mortality are scanned once (at
 // most mortality + 2 block reads): the extrinsic is found by hash, its events are read
 // by ApplyExtrinsic(index) only (never "any SwapExecuted in the block"), and
 // the outcome is decided by the same rules as live tracking.

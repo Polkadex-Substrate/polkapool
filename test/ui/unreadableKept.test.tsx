@@ -227,7 +227,7 @@ test('Import says so when the rows a file carries cannot be kept, and the file i
   await userEvent.setup().upload(screen.getByLabelText(t('activity.import')), new File([file], 'a.json', { type: 'application/json' }));
   await act(async () => { await flush(); });
   expect(screen.getByText(t('activity.importUnreadableFailed'))).toBeTruthy();
-  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
+  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '1' }))).toBeTruthy();
   expect(storage.getItem(UNREADABLE)).toBeNull();
 });
 
@@ -240,6 +240,6 @@ test('Import over the cap says how many of the file\'s set-aside rows were not k
   await userEvent.setup().upload(screen.getByLabelText(t('activity.import')), new File([file], 'a.json', { type: 'application/json' }));
   await act(async () => { await flush(); });
   expect(screen.getByText(t('activity.importUnreadableCapped', { n: '2' }))).toBeTruthy();
-  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '0' }))).toBeTruthy();
+  expect(screen.getByText(t('activity.imported', { added: '1', skipped: '2' }))).toBeTruthy();
   expect(JSON.parse(storage.getItem(UNREADABLE)!)).toEqual(held);
 });
