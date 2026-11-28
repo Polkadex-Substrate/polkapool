@@ -2,11 +2,12 @@
 // FR-S4 in the screens: the Advanced toggle is off by default, warns plainly
 // when on, applies to the reviewed call, and cannot stay on out of sight.
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { SwapPage } from '../../src/features/swap/SwapPage.tsx';
 import { t } from '../../src/copy/en.ts';
+import { flush, P } from '../helpers/fakeSession.ts';
 import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
 import { nb, plain } from '../helpers/nb.ts';
 
@@ -36,4 +37,15 @@ test('typing an exact receive amount switches mode, hides the toggle and puts ke
   cleanup(); render(<MemoryRouter><SwapPage /></MemoryRouter>);
   await userEvent.setup().click(screen.getByRole('button', { name: t('swap.settings') }));
   expect(screen.queryByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: nb('1 PDEX') }) })).toBeNull();
+});
+
+test('typing the whole balance explains the minimum when it already covers the freeze', async () => {
+  const { f, timers } = await setupM6();
+  f.setBalances({ native: { free: 20n * P, reserved: 0n, frozen: P / 2n }, usdt: { balance: 0n, status: 'none' } });
+  f.emitHead(11);
+  await flush();
+  render(<MemoryRouter><SwapPage /></MemoryRouter>);
+  fireEvent.change(screen.getByRole('textbox', { name: 'You pay PDEX' }), { target: { value: '20' } });
+  await act(async () => { timers.runAll(); await flush(); });
+  expect(screen.getByText(/Use at most/).textContent).toBe(nb('1 PDEX stays in your wallet and the network fee comes from the same balance. Use at most 18.97671 PDEX.'));
 });

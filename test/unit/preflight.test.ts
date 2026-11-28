@@ -350,6 +350,17 @@ describe('more than the balance allows: the second line names the real cause', (
   test('keep minimum off and nothing locked: the fee only', () => {
     expect(all(undefined, false)).toMatchObject({ code: 'notEnough', secondKey: 'preflight.useAtMost', vars: { max: { amount: 1000n * P - FEE_BUF, asset: 'PDEX', round: 'down' } } });
   });
+  test.each([
+    { frozen: 2n * P, reserved: 3n * P / 2n, consumers: 0, keepAlive: true, floor: P, second: 'err.notEnough.feeAndMinimum' },
+    { frozen: P, reserved: 0n, consumers: 0, keepAlive: true, floor: P, second: 'err.notEnough.feeAndMinimum' },
+    { frozen: P / 2n, reserved: 0n, consumers: 1, keepAlive: false, floor: P, second: 'err.notEnough.feeAndMinimum' },
+    { frozen: P / 2n, reserved: 0n, consumers: 0, keepAlive: false, floor: P / 2n, second: 'err.notEnough.second' },
+  ])('explains the effective spending floor with frozen=$frozen, reserved=$reserved, consumers=$consumers, keepAlive=$keepAlive', ({ frozen, reserved, consumers, keepAlive, floor, second }) => {
+    const balances = { native: { free: 1000n * P, frozen, reserved, consumers }, usdt: { balance: 0n, status: 'none' as const } };
+    expect(all(balances, keepAlive)).toMatchObject({
+      code: 'notEnough', secondKey: second, vars: { max: { amount: 1000n * P - floor - FEE_BUF } },
+    });
+  });
   test('PDEX locked or staked: still names the locked PDEX', () => {
     const locked = { native: { free: 1000n * P, reserved: 0n, frozen: 100n * P }, usdt: { balance: 0n, status: 'none' as const } };
     expect(all(locked)).toMatchObject({ code: 'notEnough', secondKey: 'err.notEnough.second', vars: { max: { amount: 900n * P - FEE_BUF, asset: 'PDEX', round: 'down' } } });

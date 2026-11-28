@@ -238,8 +238,9 @@ export function preflightSwap(c: PreflightContext): PreflightResult {
         if (!c.keepAlive) return result(block('keepMin', 'err.cannotEmpty.main', 'err.cannotEmpty.second', { max: amt(max, 'PDEX', 'down') }));
         return result(block('keepMin', 'err.keepMin.main', 'err.keepMin.second', { max: amt(max, 'PDEX', 'down'), asset: { text: 'PDEX' }, min: amt(ed, 'PDEX', 'up') }));
       }
-      // The second line names the real cause: locked or staked PDEX only when some is locked (round 1).
-      const second = native.frozen > native.reserved ? 'err.notEnough.second' : keep ? 'err.notEnough.feeAndMinimum' : 'preflight.useAtMost';
+      // A freeze already covered by the wallet minimum does not reduce the maximum sale.
+      const lockLimitsSpend = native.frozen - native.reserved > (keep ? ed : 0n);
+      const second = lockLimitsSpend ? 'err.notEnough.second' : keep ? 'err.notEnough.feeAndMinimum' : 'preflight.useAtMost';
       return result(block('notEnough', 'err.notEnough.main', second, { asset: { text: 'PDEX' }, max: amt(max, 'PDEX', 'down'), min: amt(ed, 'PDEX', 'up') }));
     }
     if (feeBuf > feeSpendable) {

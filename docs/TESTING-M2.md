@@ -120,8 +120,10 @@ Open http://localhost:5173 in the browser with the extension.
 2. [ ] The box fills with your balance minus 1 PDEX minus 1.2 times the fee
    (for 1,000 PDEX: 998.9767104). Review opens normally.
 3. Close the review (Back or Escape). Type your full balance.
-4. [ ] Before any review: "Sell at most M PDEX." and "1 PDEX must stay in your
-   wallet." where M is the Max figure. The "Review swap" button is off.
+4. [ ] For an account with no lock above the wallet minimum, the form says
+   "Not enough PDEX for this amount plus fees." The next line explains that
+   1 PDEX stays in the wallet and gives the maximum after the network fee.
+   Compare it with the Max figure rounded down to six decimal places. Review is disabled.
 5. Optional, with an account that has between 0.5 and 1 PDEX and some tUSDT:
    direction tUSDT to PDEX, any amount. [ ] "Add at least N PDEX to pay the
    network fee of about F PDEX; 1 PDEX must stay in your wallet." (never
