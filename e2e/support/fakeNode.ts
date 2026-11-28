@@ -11,7 +11,7 @@
 // metadata, runtime version and chain properties):
 //   chain_getHeader / getBlock / getBlockHash / getFinalizedHead,
 //   chain_subscribeNewHeads / FinalizedHeads / AllHeads,
-//   state_getStorage / queryStorageAt / subscribeStorage (any block),
+//   state_getStorage / queryStorageAt / subscribeStorage / getKeysPaged (any block),
 //   state_call AssetConversionApi_* and TransactionPaymentApi_query_info,
 //   system_accountNextIndex, author_submitExtrinsic, author_submitAndWatchExtrinsic
 //   (ready, inBlock, finalized). A method it does not know is answered with a
@@ -123,7 +123,7 @@ const RPC_METHODS = [
   'chain_subscribeNewHead', 'chain_unsubscribeNewHead', 'chain_subscribeNewHeads', 'chain_unsubscribeNewHeads',
   'chain_subscribeFinalizedHeads', 'chain_unsubscribeFinalizedHeads', 'chain_subscribeAllHeads', 'chain_unsubscribeAllHeads',
   'state_getMetadata', 'state_getRuntimeVersion', 'state_subscribeRuntimeVersion', 'state_unsubscribeRuntimeVersion',
-  'state_call', 'state_getStorage', 'state_queryStorageAt', 'state_subscribeStorage', 'state_unsubscribeStorage',
+  'state_call', 'state_getStorage', 'state_getKeysPaged', 'state_queryStorageAt', 'state_subscribeStorage', 'state_unsubscribeStorage',
   'author_submitExtrinsic', 'author_submitAndWatchExtrinsic', 'author_unwatchExtrinsic',
 ];
 
@@ -296,6 +296,11 @@ export class FakeNode {
       case 'state_unsubscribeStorage': case 'author_unwatchExtrinsic':
         reply(conn.subs.delete(String(p[0])) || true); return;
       case 'state_getStorage': { const b = at(p[1]); reply(b ? b.storage.get(String(p[0]).toLowerCase()) ?? null : null); return; }
+      case 'state_getKeysPaged': {
+        const b = at(p[3]), prefix = String(p[0]).toLowerCase(), after = p[2] ? String(p[2]).toLowerCase() : '';
+        reply(b ? [...b.storage.keys()].filter((k) => k.startsWith(prefix) && k > after).sort().slice(0, Number(p[1])) : []);
+        return;
+      }
       case 'state_queryStorageAt': {
         const b = at(p[1]) ?? this.best();
         const keys = (p[0] ?? []) as string[];
