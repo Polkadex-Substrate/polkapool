@@ -29,10 +29,21 @@ export interface E2eWallet {
   publicKey: string;
   /** Every payload signed, in order. */
   readonly signed: SignerPayloadJSON[];
+  /** The extension's signPayload: the signature, and the signed transaction too with returnsSignedTransaction. */
   signPayload(payload: SignerPayloadJSON): SignerResult;
+  /**
+   * Signs the payload with `change` applied and also hands back the signed
+   * transaction, as a wallet that builds its own does; no change is a faithful wallet.
+   */
+  signTransaction(payload: SignerPayloadJSON, change?: Partial<SignerPayloadJSON>): SignerResult;
 }
 
-export async function e2eWallet(fx: ChainFixture): Promise<E2eWallet> {
+export interface WalletOptions {
+  /** Every signPayload also hands back the signed transaction, as wallets that build it themselves do (test gap 2). */
+  returnsSignedTransaction?: boolean;
+}
+
+export async function e2eWallet(fx: ChainFixture, o: WalletOptions = {}): Promise<E2eWallet> {
   await cryptoWaitReady();
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
   const pair: KeyringPair = new Keyring({ type: 'sr25519', ss58Format: 88 }).addFromUri(E2E_WALLET_URI);
@@ -40,18 +51,27 @@ export async function e2eWallet(fx: ChainFixture): Promise<E2eWallet> {
   registry.setMetadata(new Metadata(registry, (fx.metadataAtVersion['16'] ?? fx.metadataAtVersion['15'] ?? fx.metadata) as `0x${string}`));
   const signed: SignerPayloadJSON[] = [];
   let id = 0;
+  const sign = (payload: SignerPayloadJSON): SignerResult => {
+    if (payload.address !== pair.address) throw new Error(`e2e wallet holds ${pair.address}, was asked to sign for ${payload.address}`);
+    signed.push(payload);
+    registry.setSignedExtensions(payload.signedExtensions);
+    const { signature } = registry.createType('ExtrinsicPayload', payload, { version: payload.version }).sign(pair);
+    id += 1;
+    return { id, signature };
+  };
+  const signTransaction = (payload: SignerPayloadJSON, change: Partial<SignerPayloadJSON> = {}): SignerResult => {
+    const asked = { ...payload, ...change };
+    const result = sign(asked);
+    const tx = registry.createType('Extrinsic', registry.createType('Call', asked.method), { version: asked.version });
+    tx.addSignature(asked.address, result.signature, asked as never);
+    return { ...result, signedTransaction: tx.toHex() };
+  };
   return {
     address: pair.address,
     publicKey: u8aToHex(pair.publicKey),
     signed,
-    signPayload(payload) {
-      if (payload.address !== pair.address) throw new Error(`e2e wallet holds ${pair.address}, was asked to sign for ${payload.address}`);
-      signed.push(payload);
-      registry.setSignedExtensions(payload.signedExtensions);
-      const { signature } = registry.createType('ExtrinsicPayload', payload, { version: payload.version }).sign(pair);
-      id += 1;
-      return { id, signature };
-    },
+    signPayload: (payload) => (o.returnsSignedTransaction ? signTransaction(payload) : sign(payload)),
+    signTransaction,
   };
 }
 

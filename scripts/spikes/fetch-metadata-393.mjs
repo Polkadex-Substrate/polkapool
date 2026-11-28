@@ -2,9 +2,9 @@
 // Spike M0 S2 (LLD section 11): read the testnet 393 metadata, save the
 // fixture the unit tests use, and answer the questions it can answer.
 //
-//   node scripts/spikes/fetch-metadata-393.mjs [--rpc <wss url>] [--out <dir>] [--blocks <n>]
+//   node scripts/spikes/fetch-metadata-393.mjs [--rpc <wss url>] [--out <dir>] [--blocks <n>] [--at-block <height>]
 //
-// Writes test/fixtures/metadata-393.json in the same format as the explorer's
+// Writes test/fixtures/metadata-<spec>.json in the same format as the explorer's
 // scripts/fetch-metadata.mjs (state_getMetadata v14, v15 and v16 where
 // offered, and real extrinsic samples from recent blocks of the same runtime),
 // then prints:
@@ -18,7 +18,7 @@
 //
 // Read-only: JSON-RPC reads only, no keys, nothing is submitted.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Metadata, TypeRegistry } from '@polkadot/types';
@@ -59,35 +59,94 @@ function classify(hex) {
     return { version: byte & 0x3f, kind: flags === 0x80 ? 'signed' : flags === 0x40 ? 'general' : 'bare' };
 }
 
+/** @typedef {ReturnType<typeof rpcClient>['call']} RpcCall */
+
+/** @param {RpcCall} call @param {string} hash */
+async function heightAt(call, hash) {
+    const header = /** @type {{ number?: string } | null} */ (await call('chain_getHeader', [hash]));
+    const height = Number(header?.number);
+    if (!Number.isSafeInteger(height) || height < 0) throw new Error(`missing or invalid block height at ${hash}`);
+    return height;
+}
+
+/** @param {RpcCall} call */
+async function captureBlock(call) {
+    const latest = /** @type {string} */ (await call('chain_getFinalizedHead'));
+    const finalized = await heightAt(call, latest);
+    const index = args.indexOf('--at-block');
+    if (index < 0) return { blockHash: latest, blockNumber: finalized };
+    const raw = args[index + 1] ?? '';
+    const height = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(height) || height > finalized) {
+        throw new Error(`invalid block height "${raw}": choose a finalized height from 0 to ${finalized}`);
+    }
+    const hash = /** @type {string | null} */ (await call('chain_getBlockHash', [height]));
+    if (!hash || await heightAt(call, hash) !== height) throw new Error(`cannot resolve finalized block height ${height}`);
+    return { blockHash: hash, blockNumber: height };
+}
+
+/** @param {RpcCall} call @param {string} blockHash @param {number} baseVersion */
+async function metadataVersions(call, blockHash, baseVersion) {
+    let reply;
+    try {
+        reply = await call('state_call', ['Metadata_metadata_versions', '0x', blockHash]);
+    } catch (err) {
+        // Older runtimes lack this export. A failed read from a newer runtime must be retried.
+        if (err instanceof Error && /(?:method not found|Metadata_metadata_versions.*(?:not found|does not exist|not implemented))/i.test(err.message)) return [baseVersion];
+        throw err;
+    }
+    const bytes = hexToBytes(/** @type {string} */ (reply));
+    const [offset, count] = readCompact(bytes);
+    if (bytes.length !== offset + 4 * count) throw new Error('invalid metadata version list length');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Array.from({ length: count }, (_, i) => view.getUint32(offset + i * 4, true));
+}
+
+/** @param {string} encoded @param {number} version */
+function unwrapMetadata(encoded, version) {
+    const bytes = hexToBytes(encoded);
+    if (bytes[0] !== 1) throw new Error(`metadata v${version} was advertised but not returned`);
+    const [offset, length] = readCompact(bytes, 1);
+    if (bytes.length !== 1 + offset + length) throw new Error(`metadata v${version} has an invalid SCALE length`);
+    const metadata = bytes.subarray(1 + offset);
+    if (bytesToHex(metadata.subarray(0, 4)) !== '0x6d657461' || metadata[4] !== version) {
+        throw new Error(`metadata v${version} has a mismatched header`);
+    }
+    const hex = bytesToHex(metadata);
+    // The SCALE decoder can pad short inputs. Verify the complete representation
+    // for the runtime API metadata versions this client understands.
+    if (version === 15 || version === 16) {
+        try {
+            const decoded = new Metadata(new TypeRegistry(), /** @type {`0x${string}`} */ (hex));
+            if (decoded.toHex() !== hex) throw new Error('metadata did not round-trip');
+        } catch (cause) { throw new Error(`invalid metadata v${version} body`, { cause }); }
+    }
+    return hex;
+}
+
 async function main() {
     console.log(`[S2] ${URL_}`);
     const { call, close } = rpcClient(URL_);
     try {
         const genesisHash = /** @type {string} */ (await call('chain_getBlockHash', [0]));
-        const blockHash = /** @type {string} */ (await call('chain_getFinalizedHead'));
-        const header = /** @type {{ number: string }} */ (await call('chain_getHeader', [blockHash]));
-        const blockNumber = parseInt(header.number, 16);
+        if (genesisHash !== TESTNET_GENESIS) throw new Error(`unexpected genesis ${genesisHash}; expected ${TESTNET_GENESIS}`);
+        const { blockHash, blockNumber } = await captureBlock(call);
         const rv = /** @type {RuntimeVersion} */ (await call('state_getRuntimeVersion', [blockHash]));
         console.log(`  finalized #${blockNumber} ${blockHash}`);
         console.log(`  ${rv.specName} spec ${rv.specVersion} impl ${rv.implVersion} tx ${rv.transactionVersion}`);
-        console.log(`  genesis ${genesisHash} ${genesisHash === TESTNET_GENESIS ? 'MATCHES the app config' : 'DIFFERS from the app config ' + TESTNET_GENESIS}`);
+        console.log(`  genesis ${genesisHash} MATCHES the app config`);
         if (rv.specVersion !== TESTNET_SPEC) console.log(`  NOTE: the app is configured for spec ${TESTNET_SPEC}; the chain runs ${rv.specVersion}.`);
 
         const metadata = /** @type {string} */ (await call('state_getMetadata', [blockHash]));
-        let versions = [14];
-        try {
-            const u8a = hexToBytes(/** @type {string} */ (await call('state_call', ['Metadata_metadata_versions', '0x', blockHash])));
-            const [off, len] = readCompact(u8a);
-            versions = [];
-            for (let i = 0; i < len; i++) { const p = off + i * 4; versions.push(byteAt(u8a, p) | (byteAt(u8a, p + 1) << 8) | (byteAt(u8a, p + 2) << 16) | (byteAt(u8a, p + 3) << 24)); }
-        } catch { /* v14 only */ }
+        const registry = new TypeRegistry();
+        const md = new Metadata(registry, /** @type {`0x${string}`} */ (metadata));
+        registry.setMetadata(md);
+        const versions = await metadataVersions(call, blockHash, md.version);
         /** @type {Record<number, string>} */
         const atVersion = {};
-        for (const v of versions.filter((x) => x >= 15)) {
-            const u8a = hexToBytes(/** @type {string} */ (await call('state_call', ['Metadata_metadata_at_version', u32le(v), blockHash])));
-            if (u8a[0] !== 1) continue;
-            const [off, len] = readCompact(u8a, 1);
-            atVersion[v] = bytesToHex(u8a.subarray(1 + off, 1 + off + len));
+        for (const version of versions.filter((v) => v >= 15)) {
+            const response = /** @type {string} */ (await call('state_call', ['Metadata_metadata_at_version', u32le(version), blockHash]));
+            atVersion[version] = unwrapMetadata(response, version);
         }
         console.log(`  metadata versions offered: ${versions.join(', ')}`);
 
@@ -123,12 +182,14 @@ async function main() {
         };
         mkdirSync(OUT, { recursive: true });
         const file = join(OUT, `metadata-${rv.specVersion}.json`);
-        writeFileSync(file, JSON.stringify(out, null, 1) + '\n');
+        const pending = mkdtempSync(join(OUT, '.metadata-'));
+        try {
+            const candidate = join(pending, 'fixture.json');
+            writeFileSync(candidate, JSON.stringify(out, null, 1) + '\n');
+            renameSync(candidate, file);
+        } finally { rmSync(pending, { recursive: true, force: true }); }
         console.log(`  wrote ${file}`);
 
-        const registry = new TypeRegistry();
-        const md = new Metadata(registry, /** @type {`0x${string}`} */ (metadata));
-        registry.setMetadata(md);
         const pallets = md.asLatest.pallets;
         console.log('\n[U1] pallets of interest (name: index, or ABSENT):');
         for (const name of PALLETS_OF_INTEREST) {

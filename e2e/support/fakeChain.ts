@@ -8,6 +8,7 @@
 // ApiPromise against this same handler, so the fake is proved sufficient for
 // the connection even on a machine with no browser.
 import { readFileSync } from 'node:fs';
+import { validateRuntimeCapture, type RuntimeCapture } from './runtimeCapture.ts';
 import { bytesToHex, concatBytes, encodeCompact, hexToBytes } from '../../src/core/encoding/scale.ts';
 
 export interface ChainFixture {
@@ -17,8 +18,13 @@ export interface ChainFixture {
   specVersion: number;
 }
 
-export function loadFixture(root: string, spec: 393 | 394 = 393): ChainFixture {
-  const raw = JSON.parse(readFileSync(`${root}/test/fixtures/metadata-${spec}.json`, 'utf8')) as ChainFixture;
+export function loadFixture(root: string, spec: 393 | 394 = 393, capturePath?: string): ChainFixture {
+  const reference = JSON.parse(readFileSync(`${root}/test/fixtures/metadata-${spec}.json`, 'utf8')) as RuntimeCapture;
+  let raw = reference;
+  if (capturePath !== undefined) {
+    raw = JSON.parse(readFileSync(capturePath, 'utf8')) as RuntimeCapture;
+    validateRuntimeCapture(raw, reference);
+  }
   // The legacy state_getMetadata payload also carries its version byte,
   // even when the captured fixture has no versioned runtime API responses.
   const version = parseInt(raw.metadata.slice(10, 12), 16);
