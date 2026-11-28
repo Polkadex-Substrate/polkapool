@@ -3019,8 +3019,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     The library reads its own signing header after the app reads the head, so the era can start
     later than that read. Before the wallet is asked, the first block of the era in the payload
     becomes the record's `sentBlock` (`onSentBlock` is called again), and the live era check and
-    the by-hash check, also after a reload, count from it. A signRaw-only wallet, and an immortal
-    payload (a chain at its first block), keep the app's own read (third review of #86).
+    the by-hash check, also after a reload, count from it. For a raw-only wallet, the app reads
+    this same payload and passes the SDK's bare signing bytes to `signRaw`. An immortal payload
+    (a chain at its first block) keeps the app's own read. The fake node checks mortality at
+    the height of the block it will produce. The last valid block is one before the era's death.
     Why: test gap review of 25 Nov 2026, row 1 and note A. The library checks the call only. On
     the fake chain a wallet-made transaction with no expiry was sent as it was, and after 64 blocks
     with the node holding it the app said "The network dropped this. Nothing happened and no fee
@@ -3031,8 +3033,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     inside its transaction (sr25519 signs differently each time) made the app record a hash that
     is never on chain. Now the live tracker reads no events for it and says it is checking, and
     the by-hash check settles it with the hash of the bytes sent.
-    Not compared: the signer, and the CheckMetadataHash mode and hash (mode 1 for listed wallets is
-    decision 258). The hash on record still finds such a transaction. Which real wallets return a
+    The CheckMetadataHash mode and hash are outside this comparison (decision 258). The hash on record still finds such a transaction. Which real wallets return a
     signed transaction, and with what era or tip, is not known yet (gap row 22). The Move screen
     shows its general failure text for this code.
     Rejected: asking for a signature only (`withSignedTransaction: false`), because wallets that

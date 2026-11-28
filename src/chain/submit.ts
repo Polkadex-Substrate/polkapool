@@ -14,6 +14,9 @@ import type { TxEvent, TxOutcome } from '../core/lifecycle/txMachine.ts';
 import { classifyPoolRejection, isTransportFailure, isWalletRejection, WALLET_CHANGED } from '../core/errors/polkadexErrors.ts';
 import type { AssetKindJson } from '../core/encoding/assetKind.ts';
 import { outcomeFromEvents, type EventRecordLike } from './events.ts';
+import type { TypeRegistry } from '@polkadot/types';
+import type { SignerPayloadRaw, SignerResult } from '@polkadot/types/types';
+import { u8aToHex } from '@polkadot/util';
 import { allExtensions } from '@polkadot/types/extrinsic/signedExtensions';
 import { unsignableExtensions } from './txExtensions.ts';
 import { METADATA_HASH_CODE } from './metadataHash.ts';
@@ -49,7 +52,7 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHa
 }
 
 /** What the wallet was asked to sign: the library's SignerPayloadJSON (hex fields; assetId null for PDEX). */
-export interface AskedPayload { address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; method: string }
+export interface AskedPayload { version: number; address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; method: string }
 
 interface OptionLike { isSome: boolean; toHex(): string }
 
@@ -93,7 +96,7 @@ export function eraStart(registry: Decoder, p: AskedPayload | undefined): number
 
 interface WalletSigner {
   signPayload?(p: AskedPayload): Promise<{ signedTransaction?: string | Uint8Array }>;
-  signRaw?(p: unknown): Promise<unknown>;
+  signRaw?(p: SignerPayloadRaw): Promise<SignerResult>;
   update?(id: number, status: unknown): void;
 }
 
@@ -108,14 +111,20 @@ export function checkedSigner(
   signer: unknown, registry: unknown, onKept: (hash: string) => void, onChanged: (fields: string[]) => void, onEraStart: (block: number) => void = () => {},
 ): unknown {
   const s = signer as WalletSigner | null;
-  if (!s || typeof s.signPayload !== 'function') return signer;
-  const sign = s.signPayload.bind(s);
+  if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) return signer;
   return {
     async signPayload(asked: AskedPayload) {
       const reviewed = { ...asked }; // copied first: the wallet is handed the object itself and may edit it
       const start = eraStart(registry as Decoder, reviewed);
       if (start !== null) onEraStart(start);
-      const r = await sign(asked);
+      if (typeof s.signPayload !== 'function') {
+        // Match SignerPayload.toRaw(): encode the method without a length prefix.
+        const payload = (registry as TypeRegistry).createType('ExtrinsicPayload', asked, { version: asked.version });
+        const data = u8aToHex(payload.toU8a({ method: true }));
+        const { id, signature } = await s.signRaw!({ address: asked.address, data, type: 'payload' });
+        return { id, signature };
+      }
+      const r = await s.signPayload(asked);
       if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
       let changed: string[], hash = '';
       try {
