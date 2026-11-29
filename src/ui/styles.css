@@ -722,3 +722,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 
 .status-error { margin: 0; }
 .status-row details.tech { margin-top: 4px; }
+
+.faucet-form { display: grid; gap: 0.65rem; margin-block: 1.25rem; }
+.faucet-form .input { width: 100%; min-width: 0; }
+.faucet-receipt { overflow-wrap: anywhere; }

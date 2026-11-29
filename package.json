@@ -11,7 +11,6 @@
   },
   "scripts": {
     "dev": "vite",
-    "faucet:start": "node --experimental-strip-types scripts/faucet/start.ts",
     "diagnose": "node --experimental-strip-types scripts/spikes/check-connection.mjs",
     "diagnose:bridge": "node --experimental-strip-types scripts/spikes/check-bridge.mjs",
     "build": "vite build && node --no-warnings --experimental-strip-types scripts/release/postbuild.mjs",

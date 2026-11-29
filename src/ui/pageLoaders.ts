@@ -7,6 +7,7 @@ export type PageModule = { default: ComponentType<PageProps> };
 // Secondary screens are fetched only when opened. Keeping these imports here
 // makes failed and delayed downloads testable without replacing the router.
 export const pageLoaders = {
+  faucet: async (): Promise<PageModule> => ({ default: (await import('../features/faucet/FaucetPage.tsx')).FaucetPage }),
   pool: async (): Promise<PageModule> => ({ default: (await import('../features/pool/PoolPage.tsx')).PoolPage }),
   activity: async (): Promise<PageModule> => ({ default: (await import('../features/activity/ActivityPage.tsx')).ActivityPage }),
   status: async (): Promise<PageModule> => ({ default: (await import('../features/status/StatusPage.tsx')).StatusPage }),
