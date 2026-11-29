@@ -3,7 +3,7 @@ import { connectionName } from './ui/connectionName.ts';
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, type RouteObject } from 'react-router-dom';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusRouteHeading, routeFocus } from './ui/routeFocus.ts';
-import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
+import { POLKADEX_EXPLORER_URL, TESTNET_FAUCET_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
 import { SwapPage } from './features/swap/SwapPage.tsx';
@@ -116,6 +116,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
         <Outlet />
       </main>
       <footer className="footer">
+        {net.isTestnet && <a className="footer-explorer" href={TESTNET_FAUCET_URL}>{t('shell.faucet')}</a>}
         <a className="footer-explorer" href={POLKADEX_EXPLORER_URL} target="_blank" rel="noopener noreferrer">
           <span>{t('shell.explorer')} <span className="sr-only">{t('shell.newTab')}</span></span>
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">

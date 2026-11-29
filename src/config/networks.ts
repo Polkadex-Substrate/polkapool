@@ -21,6 +21,8 @@ export type { NetworkId };
 export type Hex = `0x${string}`;
 export type AssetKey = 'PDEX' | 'USDT';
 
+export const TESTNET_FAUCET_URL = 'https://faucet-testnet.polkadex.ee/';
+
 // The public explorer serves mainnet. This is a general resource link, not
 // an explorer template for testnet transactions or accounts.
 export const POLKADEX_EXPLORER_URL = 'https://explorer.polkadex.ee/';

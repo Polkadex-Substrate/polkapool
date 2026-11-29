@@ -357,6 +357,7 @@ export const COPY = Object.freeze({
   'page.title': '{page} - {app}',
   'page.notFoundTitle': 'Page not found',
   'page.loadFailed': 'We could not load {page}. Check your connection and try again. If the site was updated, reload the page.',
+  'shell.faucet': 'Get test tokens',
   'shell.explorer': 'Polkadex explorer (mainnet)',
   'shell.newTab': '(opens in a new tab)',
   'shell.framed': 'This app cannot run inside another site. Open it directly at its own address.',

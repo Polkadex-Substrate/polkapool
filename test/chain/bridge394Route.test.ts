@@ -9,6 +9,7 @@ import { ApiPromise } from '@polkadot/api';
 import { blake2AsHex, xxhashAsHex } from '@polkadot/util-crypto';
 import { createBridgeChain, type MovePlan } from '../../src/bridge/polkadex.ts';
 import type { PolkadexClient } from '../../src/chain/client.ts';
+import { grantCall } from '../../scripts/faucet/chain.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 
@@ -162,4 +163,19 @@ describe('the move capability gate', () => {
     expect(old.chain.ready()).toBe(false);
     await expect(old.chain.route('USDT')).rejects.toThrow('move.releaseRequired');
   });
+});
+
+test('runtime 394 encodes the faucet batch with both transfers to the same recipient', async () => {
+  const { api } = await connect(fx394);
+  const tx = grantCall(api, COLLECTOR);
+  expect(tx.method.section).toBe('utility');
+  expect(tx.method.method).toBe('batchAll');
+  const calls = Array.from(tx.method.args[0] as unknown as Iterable<typeof tx.method>);
+  expect(calls.map(call => [call.section, call.method])).toEqual([
+    ['balances', 'transferKeepAlive'], ['assets', 'transferKeepAlive'],
+  ]);
+  expect(calls[0]!.args[0]!.toHex()).toBe(calls[1]!.args[1]!.toHex());
+  expect(calls[0]!.args[1]!.toString()).toBe('10000000000000');
+  expect(calls[1]!.args[0]!.toString()).toBe('777001');
+  expect(calls[1]!.args[2]!.toString()).toBe('10000000');
 });

@@ -71,7 +71,7 @@ app refuses any recipient that is not exactly 20 bytes (0x and 40 hex
 characters) before a review, and again at the call it encodes. Sends use
 timeout 0 (no deadline, see below). Some chain swap fixes come later, so very
 large amounts and pool creation may change a little; the app's limits stay as
-they are (DECISIONS 190). A tUSDT faucet is coming.
+they are (DECISIONS 190). The [Polkadex testnet faucet](TESTNET-FAUCET.md) funds PDEX and pool tUSDT once the operator brings it online.
 
 ## Live testnet run sheet (runtime 394)
 
