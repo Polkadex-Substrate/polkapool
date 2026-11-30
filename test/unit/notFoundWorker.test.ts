@@ -51,9 +51,10 @@ describe('worker/index.ts: every request that matches no file', () => {
     expect(body).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(/);
     const entry = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
     expect(entry.match(/^import\s.*$/gm)).toEqual(["import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';"]);
-    // One export, the handler; the only binding it reads is the STATUS KV namespace (test/unit/statusWorker.test.ts).
+    // One public entry. Only the faucet calls upstream; fallback and status reads stay local.
     expect(entry.match(/^export\s.*$/gm)).toEqual(['export default {']);
-    expect(entry).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(|\.put\(|\.delete\(/);
+    expect(entry).not.toMatch(/env\.ASSETS|caches\.|\.put\(|\.delete\(/);
+    expect(entry.match(/await fetch\(([^,]+)/g)).toEqual(["await fetch(FAUCET_API + '/status'", "await fetch(FAUCET_API + '/drip'"]);
     expect(Object.keys(worker)).toEqual(['fetch']);
   });
 });

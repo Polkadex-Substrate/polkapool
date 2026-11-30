@@ -28,6 +28,13 @@ function at(path: string, p = props): string {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/'/g, '&#x27;').replace(/"/g, '&quot;');
 
 describe('UI shell', () => {
+  test('the faucet is reachable from the testnet swap and absent from mainnet', () => {
+    const link = 'href="/faucet"';
+    expect(at('/')).toContain(link);
+    expect(at('/faucet')).toContain('Testnet faucet');
+    expect(at('/faucet', {...props, net: MAINNET})).toContain(esc(COPY['shell.notFound']));
+    expect(at('/', {...props, net: MAINNET})).not.toContain(link);
+  });
   test('testnet frame: banner, badge, navigation, version', () => {
     const html = at('/');
     expect(html).toContain(COPY['network.testnet.banner']);

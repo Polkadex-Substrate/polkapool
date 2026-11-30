@@ -35,7 +35,7 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
   );
 }
 
-const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help' };
+const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet' };
 
 /**
  * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state), and an
@@ -45,7 +45,7 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   const { pathname } = useLocation();
   const first = useRef(true);
   useLayoutEffect(() => {
-    const key = PAGE_NAMES[pathname];
+    const key = pathname === '/faucet' && !net.isTestnet ? undefined : PAGE_NAMES[pathname];
     const app = net.isTestnet ? t('app.titleTestnet', { app: t('app.name') }) : t('app.name');
     document.title = t('page.title', { page: key ? t(key) : t('page.notFoundTitle'), app });
     if (first.current) { first.current = false; routeFocus.pending = false; return; }
@@ -116,6 +116,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
         <Outlet />
       </main>
       <footer className="footer">
+        {net.isTestnet && <Link className="footer-explorer" to="/faucet">{t('shell.faucet')}</Link>}
         <a className="footer-explorer" href={POLKADEX_EXPLORER_URL} target="_blank" rel="noopener noreferrer">
           <span>{t('shell.explorer')} <span className="sr-only">{t('shell.newTab')}</span></span>
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
@@ -150,6 +151,7 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
         { path: 'activity', element: <DeferredPage key="activity" page="activity" net={rest.net} build={rest.build} /> },
         { path: 'status', element: <DeferredPage key="status" page="status" net={rest.net} build={rest.build} /> },
         { path: 'help', element: <DeferredPage key="help" page="help" net={rest.net} build={rest.build} /> },
+        ...(rest.net.isTestnet ? [{ path: 'faucet', element: <DeferredPage key="faucet" page="faucet" net={rest.net} build={rest.build} /> }] : []),
         { path: '*', element: <NotFound /> },
       ],
     },

@@ -59,7 +59,7 @@ test.each(pages)('a direct /%s link loads only that page and keeps the shell ava
   await act(async () => { await flush(); });
   expect(screen.getByText(loading(page))).toBeTruthy();
   expect(screen.getByRole('banner')).toBeTruthy();
-  expect(within(screen.getByRole('contentinfo')).getByRole('link').getAttribute('href')).toBe('https://explorer.polkadex.ee/');
+  expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: name => name.startsWith(t('shell.explorer')) }).getAttribute('href')).toBe('https://explorer.polkadex.ee/');
   loads.forEach((load, i) => expect(load).toHaveBeenCalledTimes(pages[i] === page ? 1 : 0));
   await act(async () => { d.resolve({ default: ({ net, build }) => <h1>{`${net.label}: ${build.version}`}</h1> }); });
   expect(screen.getByRole('heading', { name: 'Polkadex testnet: m15' })).toBeTruthy();

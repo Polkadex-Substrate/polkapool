@@ -68,6 +68,11 @@ test('on a main network the title carries the app name only', async () => {
   expect(document.title).toBe(t('page.title', { page: t('nav.swap'), app: t('app.name') }));
 });
 
+test('a direct faucet URL on the main network has the not-found title', async () => {
+  const m = mountApp({ path: '/faucet', net: { ...TESTNET, isTestnet: false } }); await settled(m);
+  expect(document.title).toBe(t('page.title', { page: t('page.notFoundTitle'), app: t('app.name') }));
+});
+
 test('the Swap mode buttons are not routes: no title change and the pressed button keeps focus', async () => {
   const m = mountApp(); await settled(m); const user = userEvent.setup();
   const across = screen.getByRole('button', { name: t('move.across') }); await user.click(across); await settled(m);
