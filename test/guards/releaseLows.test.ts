@@ -3,7 +3,7 @@
 // the failure message asserted, before it is trusted.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -275,6 +275,37 @@ describe('no-secrets scans the source tree (REL-20)', () => {
   test('the source scan does not run when NO_SECRETS_DIR names the deploy folder', () => {
     const root = tree({ ...okDist, 'src/a.ts': 'const k = "-----BEGIN PRIVATE KEY-----";\n', '.deploy/site/index.html': '<html>' });
     expect(run('no-secrets', root, { NO_SECRETS_DIR: '.deploy/site' }).code).toBe(0);
+  });
+  test('checks clean files in batches and reports a finding in the final partial batch', () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 150; i++) files[`many/file ${i.toString().padStart(3, '0')}.ts`] = 'export const n = 1;\n';
+    const value = 'ghp_' + 'a'.repeat(36);
+    files['many/z last: file.ts'] = `// marked ${value} secret-scan: test-fixture\n// ${value}\n`;
+    const root = tree(files);
+    // Count scanner processes instead of making the regression depend on host speed.
+    const bin = tree({ grep: [
+      '#!/bin/sh',
+      'for arg do',
+      '  case "$arg" in */many/*) echo scan >> "$SCAN_COUNT"; break ;; esac',
+      'done',
+      'exec /usr/bin/grep "$@"',
+    ].join('\n') });
+    chmodSync(join(bin, 'grep'), 0o755);
+    const count = join(bin, 'count');
+    const r = run('no-secrets', root, { PATH: bin + ':' + process.env.PATH, SCAN_COUNT: count, NO_SECRETS_SOURCE_ONLY: '1' });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('many/z last: file.ts:2 (known token format;');
+    expect(r.out).not.toContain(value);
+    expect(r.out).not.toContain('file.ts:1 (');
+    expect(readFileSync(count, 'utf8').trim().split('\n').length).toBeLessThan(20);
+  });
+  test('a source file read error fails the guard', () => {
+    const root = tree({ 'src/read-error.ts': 'const n = 1;' });
+    const bin = tree({ grep: '#!/bin/sh\nfor arg do case "$arg" in */src/read-error.ts) exit 2 ;; esac; done\nexec /usr/bin/grep "$@"\n' });
+    chmodSync(join(bin, 'grep'), 0o755);
+    const r = run('no-secrets', root, { PATH: bin + ':' + process.env.PATH, NO_SECRETS_SOURCE_ONLY: '1' });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('could not scan source files');
   });
   test('the real source tree is clean', () => {
     // The real repo's own files, scanned alone (no dist is needed for the source scan).
