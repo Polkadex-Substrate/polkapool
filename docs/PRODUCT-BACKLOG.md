@@ -125,3 +125,9 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
   On Node 22.23.4, all 405 focused tests across 14 files passed.
   [Release CI](https://github.com/Polkadex-Substrate/polkapool/actions/runs/46502172700)
   includes the Chromium runs and the full coverage and build checks.
+
+- 2026-12-01: PB-001 dependency qualification. The release audit flagged
+  GHSA-37g9-w4hg-h9qr in the production dependency tree and npm also flagged
+  Miniflare and Wrangler through ws. Pinning ws to 8.23.1 gives the Polkadot
+  client and Worker tooling the same patched version. A clean locked install
+  with Node 22.23.4 and npm 10.9.9 passed both audits with zero findings.
