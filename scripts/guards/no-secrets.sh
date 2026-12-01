@@ -39,23 +39,47 @@ secret_class() {
 }
 ASSIGN="$SECRET_ASSIGN"
 SRC_PATTERNS="$SECRET_SRC_PATTERNS"
+# grep returns 1 for a successful scan with no matches. Keep actual read errors fatal.
+source_grep() {
+  grep "$@" || [ "$?" -eq 1 ]
+}
+scan_source_batch() {
+  local candidates file f hits hit n
+  # The first pass uses the same expressions with case folding. Only candidate
+  # files need the exact case rules, line numbers and fixture-marker checks.
+  candidates=$(source_grep -ilE -e "$SRC_PATTERNS" -e "$ASSIGN" -e "^$SECRET_ENV_ASSIGN" "$@") || return 1
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    f=${file#"$ROOT"/}
+    hits=$(source_grep -noE -e "$SRC_PATTERNS" "$file" &&
+      source_grep -noiE -e "$ASSIGN" "$file" &&
+      source_grep -noiE -e "^$SECRET_ENV_ASSIGN" "$file") || return 1
+    while IFS= read -r hit; do
+      [ -n "$hit" ] || continue
+      n="${hit%%:*}"
+      if sed -n "${n}p" "$file" | grep -qE 'secret-scan: (test-fixture|format-header)'; then continue; fi
+      printf 'FAIL %s: %s:%s (%s; looks like a secret in the source tree, the value is not printed; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$n" "$(secret_class "${hit#*:}")"
+    done <<< "$hits"
+  done <<< "$candidates"
+}
 scan_source() {
-  _sl="$(list_files scripts/guards test/guards)"
-  # A tree with no source files is fine here (the dist scan still reads files);
-  # source-only mode, which reads nothing else, insists on some below.
-  if [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then require_files "$_sl" "source tree"; fi
-  printf '%s\n' "$_sl" | while IFS= read -r f; do
+  local files f
+  local -a batch=()
+  files="$(list_files scripts/guards test/guards)" || return 1
+  if [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then require_files "$files" "source tree"; fi
+  while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in *.png|*.jpg|*.ico|*.woff|*.woff2|*.car|*.lock|package-lock.json) continue ;; esac
-    { grep -noE -e "$SRC_PATTERNS" "$ROOT/$f" 2>/dev/null; grep -noiE -e "$ASSIGN" "$ROOT/$f" 2>/dev/null; grep -noiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$f" 2>/dev/null; } | while IFS= read -r hit; do
-      n="${hit%%:*}"
-      if sed -n "${n}p" "$ROOT/$f" | grep -qE 'secret-scan: (test-fixture|format-header)'; then continue; fi
-      printf 'FAIL %s: %s:%s (%s; looks like a secret in the source tree, the value is not printed; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$n" "$(secret_class "${hit#*:}")"
-    done
-  done
+    batch+=("$ROOT/$f")
+    if [ "${#batch[@]}" -eq 64 ]; then
+      scan_source_batch "${batch[@]}" || return 1
+      batch=()
+    fi
+  done <<< "$files"
+  if [ "${#batch[@]}" -gt 0 ]; then scan_source_batch "${batch[@]}"; fi
 }
 if [ "$DIR" = "dist" ] || [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then
-  scan_source > "$TMP_OUT"
+  scan_source > "$TMP_OUT" || fail "could not scan source files"
   if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$((FAILS + $(grep -c . "$TMP_OUT"))); : > "$TMP_OUT"; fi
 fi
 if [ "${NO_SECRETS_SOURCE_ONLY:-}" = "1" ]; then

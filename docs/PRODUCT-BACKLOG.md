@@ -131,3 +131,10 @@ remains tracked under PB-001. Merge status below is user-reported, not independe
   Miniflare and Wrangler through ws. Pinning ws to 8.23.1 gives the Polkadot
   client and Worker tooling the same patched version. A clean locked install
   with Node 22.23.4 and npm 10.9.9 passed both audits with zero findings.
+
+- 2026-12-01: PB-001 release step 4 could time out in the real-tree secret
+  scan on the deployment Mac. The guard now scans source files in batches
+  before locating and classifying exact matches. Its regression checks the
+  final partial batch, file and line reporting, redaction, and a failed read.
+  The real-tree source scan took 2.20 s locally, down from 6.04 s on the same
+  checkout. All 45 tests in releaseLows passed with the existing timeout.
