@@ -16,6 +16,8 @@ test('browser CI uses a digest-pinned Playwright image matching every installed 
   for (const name of ['@playwright/test', 'playwright', 'playwright-core']) expect(lock.packages[`node_modules/${name}`].version).toBe(version);
   const image = e2e.match(/^\s+image: (\S+)$/m)?.[1];
   expect(image).toMatch(new RegExp(`^mcr\\.microsoft\\.com/playwright:v${version.replaceAll('.', '\\.')}\\-noble@sha256:[a-f0-9]{64}$`));
+  const captureImage = read('.github/workflows/status-screens.yml').match(/^\s+image: (\S+)$/m)?.[1];
+  expect(captureImage).toBe(image);
   expect(e2e).not.toMatch(/\b(?:apt-get|apt|playwright install)\b/);
 });
 

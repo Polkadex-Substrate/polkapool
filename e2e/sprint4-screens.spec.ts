@@ -1,5 +1,5 @@
 // Fidelity screens for the Sprint 4 UX review (cto-team/plans/2026-11-17-polkapool-sprint4-ux.md, section 13).
-// Not a regression test: it saves full-page PNGs for the designer and never runs in CI. Run it on a machine with
+// Not a regression test: it saves full-page PNGs for the designer when explicitly enabled. Run it on a machine with
 // Chromium:  SPRINT4_SCREENS=1 SCREENS_DIR=<dir> npx playwright test e2e/sprint4-screens.spec.ts
 // Each screen is saved at 1280 px (<n>-<route>-<state>.png) and 390 px (<n>-<route>-<state>-phone.png), dark theme.
 // States that need a live move route (fee settings, Ethereum reads) cannot be driven on the fake chain and are
@@ -17,9 +17,9 @@ import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 
-const ENABLED = process.env.SPRINT4_SCREENS === '1' && !process.env.CI;
+const ENABLED = process.env.SPRINT4_SCREENS === '1';
 const DIR = process.env.SCREENS_DIR ?? '';
-test.skip(!ENABLED, 'Sprint 4 screens are saved only on request: SPRINT4_SCREENS=1 SCREENS_DIR=<dir>, never in CI');
+test.skip(!ENABLED, 'Sprint 4 screens are saved only on request: SPRINT4_SCREENS=1 SCREENS_DIR=<dir>');
 // A runtime with the move declarations, so Across networks opens (synthetic, as in the picker spec).
 const withMoves = recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url))));
 
@@ -227,8 +227,12 @@ test.describe('help states', () => {
   });
 });
 
-test('23 status: a status file with an unknown message key', async () => {
-  test.fixme(true, 'the status host has no scenario that signs an unknown message key; add one to e2e/support/status.ts, or capture with a hand-signed file');
+test('23 status: a status file with an unknown message key', async ({ page, statusHost }) => {
+  statusHost.scenario = 'unknownMessage';
+  await open(page, '/status', COPY['nav.status']);
+  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.schema']);
+  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  await shoot(page, 23, 'status', 'unknown-message');
 });
 
 test('24 swap: paused by the status file', async ({ page, statusHost }) => {

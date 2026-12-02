@@ -8,6 +8,13 @@ on:
       - 'e2e/sprint4-screens.spec.ts'
       - 'e2e/sprint5-screens.spec.ts'
       - 'e2e/support/status.ts'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/status-screens.yml'
+      - 'e2e/sprint4-screens.spec.ts'
+      - 'e2e/sprint5-screens.spec.ts'
+      - 'e2e/support/status.ts'
 
 permissions:
   contents: read
