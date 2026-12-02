@@ -1,0 +1,62 @@
+name: Status release screens
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/status-screens.yml'
+      - 'e2e/sprint4-screens.spec.ts'
+      - 'e2e/sprint5-screens.spec.ts'
+      - 'e2e/support/status.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  status-screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      options: --init --ipc=host
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Capture signed status refusal and expiry
+        env:
+          SPRINT4_SCREENS: '1'
+          SPRINT5_SCREENS: '1'
+          SCREENS_DIR: status-screens
+        run: |
+          npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium --grep ' (12|13|23) status:' --reporter=list
+
+      # A skipped capture still gives Playwright a successful exit code.
+      - name: Require every desktop and phone capture
+        shell: bash
+        run: |
+          for file in 23-status-unknown-message{,-phone} {12-status-unknown-message,13-status-before-expiry,13-status-after-expiry}-{1280,320}{,-full}; do
+            if [[ ! -s "status-screens/$file.png" ]]; then
+              echo "::error::Missing status-screens/$file.png"
+              exit 1
+            fi
+          done
+
+      - name: Save status screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: status-screens-${{ github.sha }}
+          path: status-screens/*.png
+          if-no-files-found: error
+          retention-days: 90
