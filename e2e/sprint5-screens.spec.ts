@@ -1,5 +1,5 @@
 // Fidelity screens for the Sprint 5b UX review (cto-team/plans/2026-11-18-polkapool-sprint5-ux.md, section 14).
-// Not a regression test: it saves PNGs for the designer and never runs in CI. Run it on a machine with Chromium:
+// Not a regression test: it saves PNGs for the designer when explicitly enabled. Run it on a machine with Chromium:
 //   SPRINT5_SCREENS=1 SCREENS_DIR=<dir> npx playwright test e2e/sprint5-screens.spec.ts
 // Dark theme, two widths (1280 and 320). Keyboard only: every control is reached with locator.focus() and acted on
 // with page.keyboard.press(), never .click(), so :focus-visible is on and the focus ring is in the picture.
@@ -22,9 +22,9 @@ import { showWalletMinimum } from './support/walletMinimum.ts';
 import { showWalletTypeahead } from './support/walletTypeahead.ts';
 import { showKeptActivity } from './support/activityKept.ts';
 
-const ENABLED = process.env.SPRINT5_SCREENS === '1' && !process.env.CI;
+const ENABLED = process.env.SPRINT5_SCREENS === '1';
 const DIR = process.env.SCREENS_DIR ?? '';
-test.skip(!ENABLED, 'Sprint 5b screens are saved only on request: SPRINT5_SCREENS=1 SCREENS_DIR=<dir>, never in CI');
+test.skip(!ENABLED, 'Sprint 5b screens are saved only on request: SPRINT5_SCREENS=1 SCREENS_DIR=<dir>');
 const withMoves = recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url))));
 const WIDTHS = [1280, 320] as const;
 

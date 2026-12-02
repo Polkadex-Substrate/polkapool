@@ -700,11 +700,17 @@ proves the fakes in the normal suite. See [QUALITY.md](QUALITY.md).
 ### 8.9 Screenshot specs
 
 `e2e/sprint4-screens.spec.ts` and `e2e/sprint5-screens.spec.ts` save PNGs at
-1280 and 320 px for design review, only on request and never in CI:
+1280 and 390 px (Sprint 4) or 1280 and 320 px (Sprint 5). The standard browser suite skips these captures. To run a full set locally:
 
 ```
 SPRINT5_SCREENS=1 SCREENS_DIR=/tmp/screens npx playwright test e2e/sprint5-screens.spec.ts
 ```
+
+For the signed-status review, run `gh workflow run status-screens.yml --ref main`.
+The same workflow runs when the capture specs, signed-status fixture or workflow
+change in a PR or on main. Its artifact contains 14 PNGs for Sprint 4 screen 23
+and Sprint 5 screens 12 and 13. Record the run URL and commit in the release issue
+after reviewing the desktop and phone layouts.
 
 States the fake chain cannot serve are `test.fixme` with the reason; do not
 delete a `fixme`, replace it with a fixture.
