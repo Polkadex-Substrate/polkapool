@@ -11,7 +11,7 @@ require_dist
 BYPASS_MARKER='POLKAPOOL_DEV_STATUS_BYPASS'
 GATE_ID='status-gate-v1'
 
-HITS="$(cd "$ROOT" && grep -rnoE "$BYPASS_MARKER" dist 2>/dev/null | cut -c1-200)"
+HITS="$(cd "$ROOT" && grep -rnoaE "$BYPASS_MARKER" dist 2>/dev/null | cut -c1-200)"
 if [ -n "$HITS" ]; then
   printf '%s\n' "$HITS" | while IFS= read -r hit; do
     printf 'FAIL %s: %s (the dev status bypass is compiled into this build; it must exist only when import.meta.env.DEV is true)\n' "$GUARD_NAME" "$hit"

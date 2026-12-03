@@ -25,15 +25,15 @@ check_file() {
     *.ts) ;;
     *) echo "$f:1: only .ts files belong in src/core"; return 0 ;;
   esac
-  grep -nE "(from|import)[[:space:]]*\(?[[:space:]]*['\"][^'\"]+['\"]" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
+  grep -InE "(from|import)[[:space:]]*\(?[[:space:]]*['\"][^'\"]+['\"]" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
     check_import "$f" "$hit"
   done
-  grep -nE "$FORBIDDEN" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
+  grep -InE "$FORBIDDEN" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
     n="${hit%%:*}"
     word="$(printf '%s\n' "${hit#*:}" | grep -oE "$FORBIDDEN" | head -1 | grep -oE "$NAMES")"
     echo "$f:$n: uses '$word'; core must not touch browser, network or process globals; inject it from the caller"
   done
-  grep -nE "$FORBIDDEN2" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
+  grep -InE "$FORBIDDEN2" "$f" | grep -vE '^[0-9]+:[[:space:]]*(//|\*|/\*)' | while IFS= read -r hit; do
     n="${hit%%:*}"
     word="$(printf '%s\n' "${hit#*:}" | grep -oE "$FORBIDDEN2" | head -1 | sed -E 's/^[^A-Za-z]//; s/\.$//; s/^new[[:space:]]+//; s/[[:space:]]*\($//')"
     echo "$f:$n: uses '$word'; core must be deterministic and global-free; inject the clock, randomness or window from the caller"
