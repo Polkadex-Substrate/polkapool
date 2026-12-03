@@ -215,3 +215,24 @@ test('each read schedules the next one exactly 30 s later, whatever it found', a
   expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } });
   expect(f.timers.delays).toEqual([30_000, 30_000, 30_000]);
 });
+
+// Second review of #143 (thread on statusClient.ts:90): two tabs share one storage. Tab A's read is still on the way
+// when tab B stores a newer halt. A's late answer, the older open file, must not lower that halt in storage or open
+// swaps in A, and after a reload the stored halt is still the floor.
+test('a late answer in one tab never lowers a halt another tab stored meanwhile, and a reload keeps the halt', async () => {
+  const halt = file({ seq: 6, mode: 'halt' });
+  const a = setup(); a.storage.setItem(key, JSON.stringify(file()));
+  let answer!: (v: unknown) => void;
+  a.load.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  a.c.start(); await flush(); expect(a.load).toHaveBeenCalledTimes(1);
+  const tab = (served: StatusFile) => { const c = new StatusClient({ ...a.deps, load: async () => served }); clients.push(c); c.start(); return c; };
+  const b = tab(halt); await b.refresh();
+  expect(b.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } });
+  answer(file()); await a.c.refresh();
+  expect(JSON.parse(a.storage.getItem(key)!)).toEqual(halt);
+  expect(a.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(a.c.allows('swap')).toBe(false);
+  const reloadOld = tab(file()); await reloadOld.refresh();
+  expect(reloadOld.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(reloadOld.allows('swap')).toBe(false);
+  const reloadHalt = tab(halt); await reloadHalt.refresh();
+  expect(reloadHalt.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } }); expect(reloadHalt.allows('swap')).toBe(false);
+});
