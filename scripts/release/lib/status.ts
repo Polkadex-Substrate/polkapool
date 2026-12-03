@@ -3,8 +3,9 @@
 // in scripts/release/status-*.mjs are thin wrappers around this module.
 //
 // The body format, the 2-of-3 rule and rollback come from the SAME
-// module the app uses (src/core/status/statusFile.ts), so a file these tools
-// accept is a file the app accepts. Signatures are ed25519 over
+// module the app uses (src/core/status/statusFile.ts), and the message keys
+// from the same set (STATUS_MESSAGE_KEYS in src/copy/en.ts), so a file these
+// tools accept is a file the app accepts. Signatures are ed25519 over
 // "polkapool-status/v1\n" + body; the app verifies them with
 // @polkadot/util-crypto signatureVerify (test/unit/releaseStatus.test.ts
 // proves the two agree).
@@ -24,7 +25,7 @@ import {
   FEATURES, parseStatusBody, statusMessageBytes, verifyStatus,
   type Feature, type NetworkId, type SigVerifier, type StatusBody, type StatusFile,
 } from '../../../src/core/status/statusFile.ts';
-import { COPY } from '../../../src/copy/en.ts';
+import { COPY, STATUS_MESSAGE_KEYS } from '../../../src/copy/en.ts';
 
 /** First line of every throwaway test key file; guard no-test-signer fails if it reaches src/ or dist/. */
 export const TEST_KEY_MARKER = 'POLKAPOOL_TEST_SIGNER';
@@ -47,7 +48,7 @@ export interface StatusIntent {
 }
 
 export function messageSuffixes(): string[] {
-  return Object.keys(COPY).filter((k) => k.startsWith(MESSAGE_PREFIX)).map((k) => k.slice(MESSAGE_PREFIX.length)).sort();
+  return [...STATUS_MESSAGE_KEYS].map((k) => k.slice(MESSAGE_PREFIX.length)).sort();
 }
 
 function toUnixSeconds(v: unknown): number | null {
@@ -320,7 +321,7 @@ export function combine(sigFiles: readonly SigFile[], o: CheckOptions): Result<{
   if (sigs.length < o.threshold) return fail(`only ${sigs.length} signature(s); ${o.threshold} different holders must sign`);
   sigs.sort((a, b) => (a.key < b.key ? -1 : 1));
   const file: StatusFile = { body, sigs };
-  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify });
+  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
   if (!r.ok) return fail(`the combined file would be refused by the app: ${REASONS[r.reason]}`);
   return { ok: true, value: { file, signers: sigs.map((s) => s.key) } };
 }
@@ -339,7 +340,7 @@ export interface PublishCheck extends CheckOptions {
  * published file (the same bytes again are not a new file). No expiry (DECISIONS 262).
  */
 export function checkForPublish(file: unknown, o: PublishCheck): Result<StatusBody> {
-  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify });
+  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
   if (!r.ok) return fail(`the app would refuse this status file: ${REASONS[r.reason]}`);
   if (o.previous !== null) {
     const prev = o.previous as Partial<StatusFile>;

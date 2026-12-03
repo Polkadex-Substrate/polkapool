@@ -10,7 +10,7 @@ import {
   type StatusBody, type StatusFile, type SigVerifier,
 } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
-import { COPY } from '../../src/copy/en.ts';
+import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
 import { legacyBody } from '../helpers/legacyStatus.ts';
 
 const NOW = 1_800_000_000;
@@ -39,7 +39,7 @@ function signed(b: StatusBody | string, signers: number[], extra: Array<{ key: s
 }
 
 const params = (o: Partial<Parameters<typeof verifyStatus>[1]> = {}) => ({
-  keys: keys.map((k) => k.pub), threshold: 2, network: 'polkadex-testnet' as const, nowS: NOW, lastSeq: -1, verify, ...o,
+  keys: keys.map((k) => k.pub), threshold: 2, network: 'polkadex-testnet' as const, nowS: NOW, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS, ...o,
 });
 
 describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
@@ -92,9 +92,8 @@ describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
     expect(verifyStatus({ body: JSON.stringify(body()), sigs: new Array(9).fill({ key: keys[0]!.pub, sig: '0x' + '00'.repeat(64) }) }, params())).toEqual({ ok: false, reason: 'schema' });
     expect(verifyStatus({ body: JSON.stringify(body()), sigs: [null] }, params())).toEqual({ ok: false, reason: 'schema' });
     const unknownKey = signed(body({ messageKey: 'status.message.nope' }), [0, 1]);
-    const known = new Set(Object.keys(COPY).filter((k) => k.startsWith('status.message.')));
-    expect(verifyStatus(unknownKey, params({ knownMessageKeys: known }))).toEqual({ ok: false, reason: 'schema' });
-    expect(verifyStatus(signed(body({ messageKey: 'status.message.maintenance' }), [0, 1]), params({ knownMessageKeys: known })).ok).toBe(true);
+    expect(verifyStatus(unknownKey, params())).toEqual({ ok: false, reason: 'schema' });
+    expect(verifyStatus(signed(body({ messageKey: 'status.message.maintenance' }), [0, 1]), params()).ok).toBe(true);
   });
   test('a verifier that throws counts as an invalid signature', () => {
     expect(verifyStatus(signed(body(), [0, 1]), params({ verify: () => { throw new Error('boom'); } }))).toEqual({ ok: false, reason: 'sig' });

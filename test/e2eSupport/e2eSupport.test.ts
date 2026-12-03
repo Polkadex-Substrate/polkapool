@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TESTNET } from '../../src/config/networks.ts';
+import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
 import { validateNetwork } from '../../src/config/validate.ts';
 import { mayStart, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
@@ -123,7 +124,7 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     if (res.kind !== 'file') return res;
     const verify = await statusVerifier();
     const file = JSON.parse(res.text) as StatusFile;
-    return { res, result: verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: -1, verify }) };
+    return { res, result: verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS }) };
   }
   test('valid is accepted, normal, and opens swaps; halt is accepted and opens nothing', async () => {
     const v = await check('valid');
@@ -145,8 +146,8 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     if (res.kind !== 'file') throw new Error('expected signed fixture');
     const file = JSON.parse(res.text) as StatusFile;
     const params = { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS, lastSeq: -1, verify: await statusVerifier() };
-    expect(verifyStatus(file, params)).toMatchObject({ ok: true, body: { messageKey: 'status.message.e2eUnknown' } });
-    expect(verifyStatus(file, { ...params, knownMessageKeys: new Set(['status.message.maintenance', 'status.message.investigating']) })).toEqual({ ok: false, reason: 'schema' });
+    expect(verifyStatus(file, { ...params, knownMessageKeys: new Set(['status.message.e2eUnknown']) })).toMatchObject({ ok: true, body: { messageKey: 'status.message.e2eUnknown' } });
+    expect(verifyStatus(file, { ...params, knownMessageKeys: STATUS_MESSAGE_KEYS })).toEqual({ ok: false, reason: 'schema' });
   });
   // DECISIONS 262: the files signed before the change carry expiresAt. Past that time the app still accepts one.
   test('legacyExpired carries an expiresAt that has passed, and the app accepts it and opens every operation', async () => {
@@ -163,7 +164,7 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     expect(statusResponse('valid', pems, 'polkadex-testnet', nowS)).toEqual(res);
     const file = JSON.parse(res.text) as StatusFile;
     expect(JSON.parse(file.body)).not.toHaveProperty('expiresAt');
-    const later = verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS: nowS + 365 * 86_400, lastSeq: -1, verify: await statusVerifier() });
+    const later = verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet' as const, nowS: nowS + 365 * 86_400, lastSeq: -1, verify: await statusVerifier(), knownMessageKeys: STATUS_MESSAGE_KEYS });
     if (!later.ok) throw new Error('expected valid fixture');
     for (const feature of ['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell'] as const) expect(mayStart(feature, { kind: 'verified', body: later.body })).toBe(true);
   });

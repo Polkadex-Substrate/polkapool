@@ -14,6 +14,7 @@ import { mayStart, parseStatusBody, verifyStatus, type StatusFile } from '../../
 import { legacyBody, legacySigFile, legacyStatusFile } from '../helpers/legacyStatus.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
 import { manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 
 const NOW = 1_800_000_000;
@@ -40,12 +41,12 @@ describe('a file made by these tools is accepted by the app', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const file = JSON.parse(statusFileText(r.value.file)) as StatusFile;
-    const v = verifyStatus(file, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: 4, verify });
+    const v = verifyStatus(file, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: 4, verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
     expect(v.ok).toBe(true);
     if (!v.ok) return;
     expect(mayStart('swap', { kind: 'verified', body: v.body })).toBe(true);
     expect(mayStart('moveIn', { kind: 'verified', body: v.body })).toBe(false);
-    expect(verifyStatus({ body, sigs: file.sigs.slice(0, 1) }, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: -1, verify })).toEqual({ ok: false, reason: 'sig' });
+    expect(verifyStatus({ body, sigs: file.sigs.slice(0, 1) }, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS })).toEqual({ ok: false, reason: 'sig' });
     expect(verify(new TextEncoder().encode(body), file.sigs[0]!.sig, file.sigs[0]!.key)).toBe(false); // domain prefix is part of the signed bytes
   });
 });
@@ -386,7 +387,7 @@ describe('files signed before the change still carry expiresAt', () => {
     expect(sigs.map((s) => s.ok)).toEqual([true, true]);
     const r = combine(sigs.flatMap((s) => (s.ok ? [s.value] : [])), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', verify, nowS });
     expect(r.ok && r.value.file).toEqual(file(legacy(2)));
-    const v = verifyStatus(file(legacy(2)), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: 1, verify });
+    const v = verifyStatus(file(legacy(2)), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: 1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
     expect(v.ok && mayStart('swap', { kind: 'verified', body: v.body })).toBe(true);
     expect(v.ok && mayStart('moveIn', { kind: 'verified', body: v.body })).toBe(false);
     expect(describeBody(legacy(2)).join('\n')).toMatch(/^mode: +maintenance$/m);

@@ -1,12 +1,11 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
-import { COPY } from '../copy/en.ts';
+import { STATUS_MESSAGE_KEYS } from '../copy/en.ts';
 import { parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState, type VerifyParams } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
 export const STATUS_REFRESH_MS = 30_000;
 const MAX_FILE_CHARS = 32_768;
-const messageKeys = new Set(Object.keys(COPY).filter((k) => k.startsWith('status.message.')));
 
 export async function fetchStatusFile(url: string, signal: AbortSignal): Promise<unknown> {
   const r = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
@@ -77,7 +76,7 @@ export class StatusClient {
       try {
         const verify = await this.d.verifier();
         if (!active()) return;
-        const params = { keys: this.d.net.status.publicKeys, threshold: this.d.net.status.threshold, network: this.d.net.id, verify, knownMessageKeys: messageKeys };
+        const params = { keys: this.d.net.status.publicKeys, threshold: this.d.net.status.threshold, network: this.d.net.id, verify, knownMessageKeys: STATUS_MESSAGE_KEYS };
         this.raiseFloor(params);
         const file = await this.d.load(this.d.net.status.url, request.signal);
         if (!active()) return;

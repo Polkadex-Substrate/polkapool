@@ -1007,3 +1007,10 @@ export function tKey(key: string, vars: Readonly<Record<string, string>> = {}, f
 export function hasCopy(key: string): key is CopyKey {
   return Object.prototype.hasOwnProperty.call(COPY, key);
 }
+
+/**
+ * The message keys a status file may name: the copy keys under status.message. The app checks a file against this
+ * set (src/chain/statusClient.ts), and so do the release tools (scripts/release/lib/status.ts), so the tools never
+ * accept a file whose message key the app refuses.
+ */
+export const STATUS_MESSAGE_KEYS: ReadonlySet<string> = new Set(Object.keys(COPY).filter((k) => k.startsWith('status.message.')));

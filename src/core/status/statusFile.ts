@@ -77,10 +77,10 @@ export interface VerifyParams {
   nowS: number;
   lastSeq: number; // highest seq seen before on this network; -1 if none
   verify: SigVerifier;
-  knownMessageKeys?: ReadonlySet<string>; // when given, messageKey must be one of them
+  knownMessageKeys: ReadonlySet<string>; // the keys the app has copy for (STATUS_MESSAGE_KEYS in src/copy/en.ts): any other messageKey is refused
 }
 
-/** 2-of-3 (threshold of distinct built-in keys), right network, not dated ahead, seq not lower than seen. No expiry (DECISIONS 262). */
+/** 2-of-3 (threshold of distinct built-in keys), a message key the app knows, right network, not dated ahead, seq not lower than seen. No expiry (DECISIONS 262). */
 export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (!p.keys || p.keys.length === 0) return { ok: false, reason: 'noKeys' };
   if (!Number.isSafeInteger(p.threshold) || p.threshold < 1 || p.threshold > new Set(p.keys).size
@@ -90,7 +90,7 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (typeof f.body !== 'string' || !Array.isArray(f.sigs) || f.sigs.length > 8) return { ok: false, reason: 'schema' };
   const body = parseStatusBody(f.body);
   if (!body) return { ok: false, reason: 'schema' };
-  if (p.knownMessageKeys && body.messageKey !== null && !p.knownMessageKeys.has(body.messageKey)) return { ok: false, reason: 'schema' };
+  if (body.messageKey !== null && !p.knownMessageKeys.has(body.messageKey)) return { ok: false, reason: 'schema' };
   const msg = statusMessageBytes(f.body);
   const allowed = new Set(p.keys.map((k) => k.toLowerCase()));
   const valid = new Set<string>();
