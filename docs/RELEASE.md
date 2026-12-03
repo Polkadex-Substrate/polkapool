@@ -607,9 +607,10 @@ leaves swaps open until 4 Dec 2026 08:08:05 UTC. Otherwise such a build keeps
 new swaps off until it is replaced again.
 
 When new swaps must stay closed through a rollback, publish a signed halt
-first (section 7). Check that the site serves it, with
-`bash scripts/release/verify-live.sh testnet`, and that the app's Status page
-shows the halt. Only then roll back.
+first (section 7) and wait for the publish run's own line
+`OK   status-publish: https://<host>/status.json serves it`, the proof that
+the site serves the halt. Check that the app's Status page shows the halt
+too. Only then roll back.
 
 Preferred: check out the previous release and deploy it (in a window as in
 section 5; this works for any release made with this pipeline that already

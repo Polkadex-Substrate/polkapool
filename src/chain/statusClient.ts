@@ -80,9 +80,11 @@ export class StatusClient {
         this.raiseFloor(params);
         const file = await this.d.load(this.d.net.status.url, request.signal);
         if (!active()) return;
-        // A halt any tab can see is never lowered. The HTML spec gives localStorage no lock across processes, so the
-        // read of the stored floor, the compare and the write below sit in one task, with no await between them. An
-        // answer older than the stored file fails as rollback, writes nothing, and the next refresh reads the live file.
+        // A halt this tab's storage shows is never lowered: the read of the stored floor, the compare and the write
+        // below sit in one task, with no await between them. The HTML spec gives localStorage no lock across processes,
+        // and a write from a tab in another process can reach this tab's storage late, so this narrows the race to that
+        // delay. An answer older than the stored file fails as rollback and writes nothing, and the next verified read
+        // of the live file restores the floor.
         this.raiseFloor(params);
         const result = verifyStatus(file, { ...params, nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq });
         if (!result.ok) { this.update({ kind: 'unverified', reason: result.reason }); return; }
