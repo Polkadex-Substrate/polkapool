@@ -1,6 +1,6 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { COPY } from '../copy/en.ts';
-import { parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
+import { parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState, type VerifyParams } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
@@ -54,6 +54,17 @@ export class StatusClient {
     return statusGate(feature, this.state, this.d.net);
   }
   async ensure(feature: Feature): Promise<boolean> { await this.refresh(); return this.allows(feature); }
+  /** Raises the rollback floor to a verified file in storage, where another tab may have put a newer one. Never lowers it. */
+  private raiseFloor(p: Omit<VerifyParams, 'nowS' | 'lastSeq'>): void {
+    try {
+      const raw = this.d.storage?.getItem(this.key());
+      if (!raw || raw.length > MAX_FILE_CHARS) return;
+      const file = JSON.parse(raw) as StatusFile, body = parseStatusBody(file.body);
+      if (body && body.seq > this.lastSeq && verifyStatus(file, { ...p, nowS: body.issuedAt, lastSeq: this.lastSeq }).ok) {
+        this.lastSeq = body.seq; this.lastBody = file.body;
+      }
+    } catch { /* unreadable cache cannot establish an authorization */ }
+  }
   refresh(): Promise<void> {
     if (this.stopped) return Promise.resolve();
     if (this.pending) return this.pending;
@@ -66,20 +77,14 @@ export class StatusClient {
       try {
         const verify = await this.d.verifier();
         if (!active()) return;
-        const params = { keys: this.d.net.status.publicKeys, threshold: this.d.net.status.threshold, network: this.d.net.id,
-          nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq, verify, knownMessageKeys: messageKeys };
-        // Re-read on every fetch to observe a newer status seen in another tab.
-        try {
-          const raw = this.d.storage?.getItem(this.key());
-          if (raw && raw.length <= MAX_FILE_CHARS) {
-            const file = JSON.parse(raw) as StatusFile, body = parseStatusBody(file.body);
-            if (body && verifyStatus(file, { ...params, nowS: body.issuedAt }).ok && body.seq > this.lastSeq) {
-              this.lastSeq = body.seq; this.lastBody = file.body;
-            }
-          }
-        } catch { /* unreadable cache cannot establish an authorization */ }
+        const params = { keys: this.d.net.status.publicKeys, threshold: this.d.net.status.threshold, network: this.d.net.id, verify, knownMessageKeys: messageKeys };
+        this.raiseFloor(params);
         const file = await this.d.load(this.d.net.status.url, request.signal);
         if (!active()) return;
+        // A halt any tab can see is never lowered. The HTML spec gives localStorage no lock across processes, so the
+        // read of the stored floor, the compare and the write below sit in one task, with no await between them. An
+        // answer older than the stored file fails as rollback, writes nothing, and the next refresh reads the live file.
+        this.raiseFloor(params);
         const result = verifyStatus(file, { ...params, nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq });
         if (!result.ok) { this.update({ kind: 'unverified', reason: result.reason }); return; }
         const signed = file as StatusFile, body = result.body;
