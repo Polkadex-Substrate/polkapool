@@ -117,6 +117,33 @@ describe('status key ceremony and signing, end to end with test keys', () => {
     expect(back.err).toMatch(/its sequence 1 is not higher than the last published 2/);
   });
 
+  // Second review of #143 (thread on lib/status.ts:342): combine and verify refuse a message key this checkout has no
+  // copy for, as the app does. Such a file, made the way an older checkout signs, can still be the live one: read as
+  // the previous file it gives the sequence floor only, so it never blocks the file that replaces it (status-publish.sh).
+  test('a message key this checkout does not know: combine and verify refuse the file, and as the live file it still gives the floor', () => {
+    const keys = pubs.join(','), now = Math.floor(Date.now() / 1000);
+    const pems = ['a', 'b'].map((n) => readFileSync(join(TMP, `${n}.pem`), 'utf8'));
+    const write = (name: string, seq: number, messageKey: string | null) => {
+      const body = JSON.stringify({ v: 1, network: 'polkadex-testnet', seq, issuedAt: now - 60, mode: 'maintenance', off: ['poolAdd'], messageKey });
+      const sigs = pems.map((pem) => legacySigFile(body, pem));
+      sigs.forEach((s, i) => writeFileSync(join(TMP, `${name}-sig${i}.json`), JSON.stringify(s)));
+      writeFileSync(join(TMP, `${name}.json`), JSON.stringify({ body, sigs: sigs.map(({ key, sig }) => ({ key, sig })) }));
+      return join(TMP, `${name}.json`);
+    };
+    const retired = write('retired7', 7, 'status.message.retired'), next = write('next8', 8, null), other = write('other7', 7, null);
+    const combined = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'retired7-sig0.json'), join(TMP, 'retired7-sig1.json')]);
+    expect(combined.code).toBe(1);
+    expect(combined.err).toMatch(/the combined file would be refused by the app: the file or its body is malformed/);
+    const alone = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, retired]);
+    expect(alone.code).toBe(1);
+    expect(alone.err).toMatch(/the app would refuse this status file: the file or its body is malformed/);
+    const replaced = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', retired, '--strict-previous', next]);
+    expect(replaced.code, replaced.err).toBe(0);
+    const same = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', retired, '--strict-previous', other]);
+    expect(same.code).toBe(1);
+    expect(same.err).toMatch(/its sequence 7 is not higher than the last published 7/);
+  });
+
   test('a key that is not configured cannot sign, and a bad intent is explained', () => {
     const others = [pubs[1], pubs[2], `0x${'1'.repeat(64)}`].join(',');
     expect(node('status-sign.mjs', ['--intent', join(TMP, 'intent.json'), '--key', join(TMP, 'a.pem'), '--keys', others, '--yes']).err).toMatch(/is not one of the configured status keys/);

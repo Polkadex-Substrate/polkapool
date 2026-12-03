@@ -12,6 +12,9 @@ import {
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { mayStart, parseStatusBody, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
 import { legacyBody, legacySigFile, legacyStatusFile } from '../helpers/legacyStatus.ts';
+import { StatusClient } from '../../src/chain/statusClient.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 
 const NOW = 1_800_000_000;
 const intent = (over: Partial<StatusIntent> = {}): StatusIntent => ({
@@ -396,5 +399,32 @@ describe('files signed before the change still carry expiresAt', () => {
     expect(checkForPublish(fresh(3), opts(file(legacy(2)))).ok).toBe(true);
     expect(checkForPublish(file(legacy(1)), opts(file(legacy(2))))).toEqual({ ok: false, error: 'its sequence 1 is not higher than the last published 2' });
     expect(checkForPublish(fresh(2), opts(file(legacy(2))))).toEqual({ ok: false, error: 'its sequence 2 is not higher than the last published 2' });
+  });
+});
+
+// Second review of #143 (thread on lib/status.ts:342): the app refuses a message key it has no copy for, and a file
+// made with an older checkout can name a key this one retired. The app, combine and the publish check refuse it for the
+// same reason (schema, which the tools word as malformed), and a key the app knows passes all three.
+describe('a message key the app does not know is refused alike by the app, combine and the publish check', () => {
+  async function threeWays(messageKey: string) {
+    const body = JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 7, issuedAt: NOW - 60, mode: 'maintenance', off: ['poolAdd'], messageKey });
+    const sigFiles = [signBody(body, A.key), signBody(body, B.key)], file: StatusFile = { body, sigs: sigFiles.map(({ key, sig }) => ({ key, sig })) };
+    const opts = { keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: await statusVerifier(), nowS: NOW };
+    const app = new StatusClient({ net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: [A.publicKey, B.publicKey, C.publicKey] as const } }, storage: memoryStorage(),
+      load: async () => file, verifier: statusVerifier, now: () => NOW * 1000, ...manualTimers() });
+    app.start(); await app.refresh(); const state = app.getSnapshot(); app.stop();
+    return { state, combined: combine(sigFiles, opts), published: checkForPublish(file, { ...opts, previous: null }) };
+  }
+  test('a retired key: the app finds the file not in the expected form, and combine and the publish check refuse it as malformed', async () => {
+    expect(await threeWays('status.message.retired')).toEqual({
+      state: { kind: 'unverified', reason: 'schema' },
+      combined: { ok: false, error: 'the combined file would be refused by the app: the file or its body is malformed' },
+      published: { ok: false, error: 'the app would refuse this status file: the file or its body is malformed' },
+    });
+  });
+  test('a key the app knows passes all three', async () => {
+    const r = await threeWays('status.message.maintenance');
+    expect(r.state).toMatchObject({ kind: 'verified', body: { seq: 7, messageKey: 'status.message.maintenance' } });
+    expect([r.combined.ok, r.published.ok]).toEqual([true, true]);
   });
 });
