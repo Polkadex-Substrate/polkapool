@@ -20,7 +20,6 @@ import { dirname, join } from 'node:path';
 import { childEnv } from './childEnv.ts';
 import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
 import { fileURLToPath } from 'node:url';
-import { minCommitMet } from '../../src/core/status/statusFile.ts';
 import { statusFileText } from '../../scripts/release/lib/status.ts';
 import { legacyBody, legacyStatusFile } from '../helpers/legacyStatus.ts';
 
@@ -446,29 +445,30 @@ describe('status-publish.sh: review S3 lows', () => {
     const none = publish(files.s7!, { kv: files.s6! });
     expect(none.out).toMatch(/WARN status-publish: could not read https:\/\/swap-testnet\.polkadex\.ee\/version\.json/);
   });
-  test('REL-18: a minCommit the live build does not match is refused (it would turn the app off for everyone) unless MIN_COMMIT_MISMATCH_OK=1; a matching or absent minCommit passes', () => {
+  // DECISIONS 263: the app ignores minCommit, so a mismatch no longer stops a publish. Only a build from before that
+  // decision still enforces it, so the script warns (REL-18) and publishes.
+  test('REL-18: a minCommit the live build does not match is published with a warning, as only a build from before DECISIONS 263 enforces it, and a matching one passes without it', () => {
     const bad = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999' });
-    expect(bad.code, bad.out).toBe(1);
-    expect(bad.out).toContain('FAIL status-publish: the file sets minCommit abcdef012345 but the site runs commit 999999999999; the app would show "update required" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point');
-    const ok = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999', env: { MIN_COMMIT_MISMATCH_OK: '1' } });
-    expect(ok.code, ok.out).toBe(0);
+    expect(bad.code, bad.out).toBe(0);
+    expect(bad.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the site runs commit 999999999999. This app ignores minCommit (DECISIONS 263), but a build from before that decision would show "update required" to everyone.');
+    expect(bad.kv).toBe(body(files.min7!));
     const match = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
     expect(match.code, match.out).toBe(0);
+    expect(match.out).not.toContain('WARN status-publish: the file sets minCommit');
     const unread = publish(files.min7!, { kv: files.s6! });
-    expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the live commit could not be read');
+    expect(unread.code, unread.out).toBe(0);
+    expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the site runs commit unknown.');
   });
-  test('review S5 M2: publish passes a minCommit exactly when the app would run under it (the app\'s own rule), a full SHA and a suffix included', () => {
+  test('review S5 M2: the warning keeps the rule of the builds before DECISIONS 263 (the live commit starts with minCommit), a full SHA and a suffix included, and every file is published', () => {
     expect(MIN_CASES.find(([n]) => n === 'minFull')![1]).toHaveLength(40);
+    const warned: string[] = [];
     for (const [name, min] of MIN_CASES) {
       const r = publish(files[name]!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
+      expect(r.code, `${name}\n${r.out}`).toBe(0);
       expect(r.out).toContain(`minCommit: ${min}`);
-      if (minCommitMet(LIVE_12, min)) expect(r.code, `${name}\n${r.out}`).toBe(0);
-      else {
-        expect(r.code, `${name}\n${r.out}`).toBe(1);
-        expect(r.out).toContain(`FAIL status-publish: the file sets minCommit ${min} but the site runs commit ${LIVE_12}; the app would show "update required" to everyone.`);
-      }
+      if (r.out.includes(`WARN status-publish: the file sets minCommit ${min} and the site runs commit ${LIVE_12}.`)) warned.push(name);
     }
-    expect(MIN_CASES.filter(([, min]) => minCommitMet(LIVE_12, min)).map(([n]) => n)).toEqual(['minExact', 'minShort']);
+    expect(warned).toEqual(['minFull', 'minSuffix', 'minOther']);
   });
   test('review S5 M2: a file with no minCommit says so, so a skipped check is never silent', () => {
     const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });

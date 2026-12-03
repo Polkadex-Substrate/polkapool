@@ -16,7 +16,7 @@ export interface StatusBody {
   mode: StatusMode;
   off: Feature[];
   messageKey: string | null;
-  minCommit?: string;
+  minCommit?: string; // read and kept for the tools, never enforced (DECISIONS 263)
 }
 
 export interface StatusFile { body: string; sigs: Array<{ key: string; sig: string }> }
@@ -45,6 +45,7 @@ function isInt(n: unknown): n is number {
  * A body signed before DECISIONS 262 also carries expiresAt (unix seconds): it
  * is accepted, never compared with the clock and left out of the result. The
  * signatures still cover it: verifyStatus checks them over the text itself.
+ * minCommit is read and kept, and the app never enforces it (DECISIONS 263).
  */
 export function parseStatusBody(text: string): StatusBody | null {
   let o: unknown;
@@ -68,12 +69,6 @@ export function parseStatusBody(text: string): StatusBody | null {
   if (typeof r.minCommit === 'string') body.minCommit = r.minCommit;
   return body;
 }
-
-/**
- * The app runs under a status file's minCommit only when its own commit starts with it (audit REL-18).
- * status-publish.sh applies the same rule before it publishes; its test checks both agree (review S5 M2).
- */
-export const minCommitMet = (appCommit: string, minCommit: string | undefined): boolean => !minCommit || appCommit.startsWith(minCommit);
 
 export interface VerifyParams {
   keys: readonly string[] | null; // built-in public keys; null until issued (M7)
@@ -118,7 +113,7 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
 /** What the app knows about the status right now. */
 export type StatusState =
   | { kind: 'verified'; body: StatusBody }
-  | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' | 'updateRequired' };
+  | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' };
 
 /**
  * Fail closed for NEW operations (FR-K2). True only with a verified

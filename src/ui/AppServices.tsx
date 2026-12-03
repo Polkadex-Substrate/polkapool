@@ -88,11 +88,11 @@ export function AppServicesProvider(props: {
   const { net, configOk, approvalsAllowed, appCommit, factories } = props;
   const activity = useMemo(() => new ActivityStore(factories.storage, net.id, factories.now), [factories, net.id]);
   const status = useMemo(() => new StatusClient({
-    net, appCommit, storage: factories.storage, now: factories.now,
+    net, storage: factories.storage, now: factories.now,
     load: factories.loadStatus ?? fetchStatusFile,
     verifier: factories.statusVerifier ?? (async () => (await import('../chain/statusVerify.ts')).statusVerifier()),
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
-  }), [net, appCommit, factories]);
+  }), [net, factories]);
   const statusState = useSyncExternalStore(status.subscribe, status.getSnapshot, status.getSnapshot);
   useEffect(() => { status.start(); return () => status.stop(); }, [status]);
   const [session, setSession] = useState<ChainSession | null>(null);

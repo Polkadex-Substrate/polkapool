@@ -1,6 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { StatusClient, STATUS_REFRESH_MS, fetchStatusFile, type StatusClientDeps } from '../../src/chain/statusClient.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts';
 import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
 import { legacyBody } from '../helpers/legacyStatus.ts';
@@ -18,7 +22,7 @@ function setup() {
   const timers = manualTimers(), storage = memoryStorage(); let now = NOW * 1000;
   const load = vi.fn<StatusClientDeps['load']>(async () => file());
   const verifier = vi.fn(async () => (_m: Uint8Array, sig: string) => sig === SIG);
-  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } }, appCommit: 'abc1234deadbeef',
+  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } },
     load, verifier, storage, now: () => now, ...timers };
   const c = new StatusClient(deps); clients.push(c);
   return { c, deps, load, verifier, storage, timers, clock: (v: number) => { now = v; } };
@@ -50,14 +54,17 @@ test('maintenance disables only listed operations; an unknown message is rejecte
 });
 test.each([
   ['future', { issuedAt: NOW + 10 }],
-  ['network', { network: 'polkadex' }], ['updateRequired', { minCommit: 'bbbbbbb' }],
+  ['network', { network: 'polkadex' }],
 ] as const)('%s status refuses a new operation', async (reason, body) => {
   const f = setup(); f.load.mockResolvedValue(file(body)); f.c.start(); await f.c.refresh();
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason }); expect(f.c.allows('moveOut')).toBe(false);
 });
-test('a matching commit constraint permits the app', async () => {
-  const f = setup(); f.load.mockResolvedValue(file({ minCommit: 'abc1234' })); f.c.start(); await f.c.refresh();
-  expect(f.c.allows('swap')).toBe(true);
+// DECISIONS 263: minCommit is read and never enforced, so a deploy never needs a new file.
+test('a minCommit is never enforced: a file opens what it says whatever build it names', async () => {
+  for (const minCommit of ['abc1234', 'bbbbbbb', 'b3b63d000821']) {
+    const f = setup(); f.load.mockResolvedValue(file({ minCommit })); f.c.start(); await f.c.refresh();
+    expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { minCommit } }); expect(f.c.allows('swap')).toBe(true);
+  }
 });
 test('a signed cache from long ago still sets the rollback floor; lower and conflicting same-sequence files are refused', async () => {
   const f = setup(); f.storage.setItem(key, JSON.stringify(file({ seq: 10, issuedAt: NOW - 400 * 86_400 })));
@@ -180,4 +187,18 @@ test('a browser that kept a file signed before the change keeps its floor', asyn
   f.load.mockResolvedValue(file({ seq: 1 })); f.c.start(); await f.c.refresh();
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   expect(f.c.allows('swap')).toBe(false);
+});
+
+// DECISIONS 262 and 263: the testnet's live file, sequence 1, exactly as served, carries expiresAt (4 Dec 2026 08:08 UTC)
+// and minCommit b3b63d000821. With the real testnet keys and signature check it opens swaps, moves off as it says,
+// before that time and after it, and the client has no build to compare minCommit with.
+test('the testnet sequence 1 file, exactly as served, verifies with the real keys and opens swaps before and after its expiresAt', async () => {
+  const served = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8')) as StatusFile;
+  const { expiresAt } = JSON.parse(served.body) as { expiresAt: number };
+  for (const nowS of [expiresAt - 3600, expiresAt + 3600, expiresAt + 365 * 86_400]) {
+    const deps = { net: TESTNET, storage: memoryStorage(), load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
+    const c = new StatusClient(deps); clients.push(c); c.start(); await c.refresh();
+    expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', minCommit: 'b3b63d000821' } });
+    expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
+  }
 });

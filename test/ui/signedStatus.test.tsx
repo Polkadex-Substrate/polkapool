@@ -49,12 +49,13 @@ test('production status fetch enables configured operations, then a signed halt 
   expect(m.services().swap).toBe(swap); expect(swap.getSnapshot().form.text).toBe('1');
 });
 
-// DECISIONS 262: the testnet's live status file, sequence 1, exactly as served (test/fixtures/status-testnet-seq1.json),
+// DECISIONS 262 and 263: the testnet's live status file, sequence 1, exactly as served (test/fixtures/status-testnet-seq1.json),
 // carries expiresAt (4 Dec 2026 08:08 UTC) and minCommit b3b63d000821. Checked with the real testnet keys and the
-// real signature check, past that time: swaps on, moves off as it says, and the Status page says when it was issued.
+// real signature check, past that time, on the build it names and on later ones (a7e32ec is live now, 166a0a9 is
+// main): swaps on, moves off as it says, and the Status page says when it was issued.
 const SEQ1 = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8');
 test.each([
-  ['b3b63d000821', 1], ['b3b63d000821', 365],
+  ['b3b63d000821', 1], ['b3b63d000821', 365], ['a7e32ec3a1d7', 1], ['166a0a992446', 365],
 ] as const)('the testnet sequence 1 file, exactly as served, opens swaps on build %s %i day(s) after its expiresAt', async (commit, days) => {
   const { issuedAt, expiresAt } = JSON.parse((JSON.parse(SEQ1) as { body: string }).body) as { issuedAt: number; expiresAt: number };
   const m = mount({ net: TESTNET, verifier: statusVerifier, commit, nowS: expiresAt + days * 86_400, load: async () => JSON.parse(SEQ1) });

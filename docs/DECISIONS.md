@@ -3111,3 +3111,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/unit/releaseStatus.test.ts`, `test/guards/releaseScripts.test.ts`,
     `test/guards/statusPublish.test.ts` and `test/guards/verifyLive.test.ts`, and
     `e2e/chaos.spec.ts` (new swaps stay on).
+
+263. **The app ignores a status file's minCommit: a deploy never needs a new signed file (CEO decision 2026-12-03).**
+    Decision: `StatusClient` no longer compares `minCommit` with the build's commit, so the
+    "update required" state, its copy and `minCommitMet` are gone. `parseStatusBody` still reads
+    `minCommit` (7 to 40 lowercase hex characters) and the signatures still cover it, but nothing in
+    the app enforces it. An intent may still carry it: it only reaches builds from before this
+    decision, which show "update required" to everyone unless their commit starts with it. So
+    `status-publish.sh` warns when the file's `minCommit` does not match the live build and publishes
+    anyway (`MIN_COMMIT_MISMATCH_OK` is gone). This replaces DECISIONS 236 and 248 for the app.
+    Why: the testnet's live file (sequence 1, 28 Nov) pins `b3b63d000821`, so the deploy of
+    `a7e32ec` paused new swaps for everyone (#142). With an exact pin every deploy needs a new signed
+    file, the routine signing DECISIONS 262 ended. On 3 Dec 2026 the CEO chose to reopen the testnet
+    on that file, as signed, once this release is live.
+    Tests: `test/chain/statusClient.test.ts` 'a minCommit is never enforced' and 'the testnet sequence
+    1 file, exactly as served, verifies with the real keys and opens swaps before and after its
+    expiresAt', `test/ui/signedStatus.test.tsx` (that file on b3b63d0, a7e32ec and 166a0a9 builds),
+    and `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes).

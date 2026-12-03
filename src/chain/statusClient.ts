@@ -1,6 +1,6 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { COPY } from '../copy/en.ts';
-import { minCommitMet, parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
+import { parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
@@ -17,13 +17,14 @@ export async function fetchStatusFile(url: string, signal: AbortSignal): Promise
 }
 
 export interface StatusClientDeps {
-  net: Readonly<PolkadexNetworkConfig>; appCommit: string; storage: StorageLike | null;
+  net: Readonly<PolkadexNetworkConfig>; storage: StorageLike | null;
   load(url: string, signal: AbortSignal): Promise<unknown>; verifier(): Promise<SigVerifier>; now(): number;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
 }
 
 /** Network failures close new operations. Cached signatures only establish
- * the rollback floor; they never authorize a fresh visit without a fetch. */
+ * the rollback floor; they never authorize a fresh visit without a fetch.
+ * A file's minCommit is never compared with the build (DECISIONS 263). */
 export class StatusClient {
   private readonly d: StatusClientDeps;
   private state: StatusState;
@@ -87,9 +88,6 @@ export class StatusClient {
         }
         this.lastSeq = body.seq; this.lastBody = signed.body;
         try { this.d.storage?.setItem(this.key(), JSON.stringify(signed)); } catch { /* memory still preserves the rollback floor */ }
-        if (!minCommitMet(this.d.appCommit, body.minCommit)) {
-          this.update({ kind: 'unverified', reason: 'updateRequired' }); return;
-        }
         this.lastRead = this.d.now(); this.update({ kind: 'verified', body });
       } catch { if (active()) this.update({ kind: 'unverified', reason: 'unreachable' }); }
       finally {

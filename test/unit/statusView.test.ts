@@ -39,7 +39,7 @@ describe('fileView: mode, sequence, when it was signed, what is switched off', (
     });
   });
   test('unverified carries a copy key for every reason', () => {
-    for (const reason of ['schema', 'sig', 'future', 'rollback', 'network', 'noKeys', 'unreachable', 'notYetRead', 'updateRequired'] as const) {
+    for (const reason of ['schema', 'sig', 'future', 'rollback', 'network', 'noKeys', 'unreachable', 'notYetRead'] as const) {
       const v = fileView({ kind: 'unverified', reason });
       expect(v).toEqual({ kind: 'unverified', reasonKey: `status.file.unverified.${reason}` });
       expect(hasCopy((v as { reasonKey: string }).reasonKey)).toBe(true);

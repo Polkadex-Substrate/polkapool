@@ -919,7 +919,6 @@ export const COPY = Object.freeze({
   'status.file.unverified.noKeys': 'No status file is set up for this network yet.',
   'status.file.unverified.unreachable': 'The status file could not be reached.',
   'status.file.unverified.notYetRead': 'The status file has not been read yet.',
-  'status.file.unverified.updateRequired': 'This version of the app is older than the status file asks for. Reload the page.',
   'status.row.notes': 'Release notes',
   'status.notes.none': 'Not published yet.',
   'status.notes.link': 'Open the release notes',
