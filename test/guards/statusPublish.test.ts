@@ -21,6 +21,8 @@ import { childEnv } from './childEnv.ts';
 import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
 import { fileURLToPath } from 'node:url';
 import { minCommitMet } from '../../src/core/status/statusFile.ts';
+import { statusFileText } from '../../scripts/release/lib/status.ts';
+import { legacyBody, legacyStatusFile } from '../helpers/legacyStatus.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
@@ -477,5 +479,33 @@ describe('status-publish.sh: review S3 lows', () => {
     const r = publish(files.s7!, { kv: files.s6!, wranglerText: (t) => t.replace('      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]', `      // "kv_namespaces": [{ "binding": "STATUS", "id": "${other}" }],\n      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]`) });
     expect(r.out).toMatch(/STATUS KV namespace: 0123456789abcdef0123456789abcdef/);
     expect(r.out).not.toContain(other);
+  });
+});
+
+// DECISIONS 262: the files signed before the change carry expiresAt, the one in the testnet's KV among them.
+// status-publish.sh takes them long after that time, and reads the sequence floor from one in KV.
+describe('status-publish.sh across the change: files signed before it still carry expiresAt', () => {
+  const legacy: string[] = [];
+  beforeAll(() => {
+    const now = Math.floor(Date.now() / 1000), pems = ['a', 'b'].map((k) => readFileSync(join(TMP, `${k}.pem`), 'utf8'));
+    for (const seq of [1, 2]) {
+      legacy[seq] = join(TMP, `legacy${seq}.json`);
+      writeFileSync(legacy[seq]!, statusFileText(legacyStatusFile(legacyBody({ seq, issuedAt: now - 8 * 86_400, expiresAt: now - 86_400 }), pems)));
+    }
+  });
+  test('KV holds a file signed before the change: one signed before it with a higher sequence is published, and so is a new one', () => {
+    const r = publish(legacy[2]!, { kv: legacy[1]! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/sequence 1 in KV, publishing 2/);
+    expect(r.kv).toBe(body(legacy[2]!));
+    const s = publish(files.s5!, { kv: legacy[2]! });
+    expect(s.code, s.out).toBe(0);
+    expect(s.kv).toBe(body(files.s5!));
+  });
+  test('the floor is read from a file signed before the change: a lower sequence is refused and KV is not written', () => {
+    const r = publish(legacy[1]!, { kv: legacy[2]! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/is not higher than the last published 2/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
 });

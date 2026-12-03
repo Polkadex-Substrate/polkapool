@@ -1,36 +1,65 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { AppServicesProvider, useAppServices, type AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { StatusPage } from '../../src/features/status/StatusPage.tsx';
-import { TESTNET } from '../../src/config/networks.ts';
+import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
+import { statusVerifier } from '../../src/chain/statusVerify.ts';
+import type { SigVerifier } from '../../src/core/status/statusFile.ts';
+import { formatUtc } from '../../src/core/status/view.ts';
 import { t } from '../../src/copy/en.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
-test('production status fetch enables configured operations, then a signed halt closes them without replacing live controllers', async () => {
+const key = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
+const keys = [key(1), key(2), key(3)] as const;
+const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
+
+interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string }
+/** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes. */
+function mount(o: Mount) {
   vi.stubEnv('DEV', false);
-  const key = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
-  const keys = [key(1), key(2), key(3)] as const;
-  const net = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
-  let seq = 1, mode = 'normal'; const now = 1_800_000_000;
-  const loadStatus = vi.fn(async () => ({ body: JSON.stringify({ v: 1, network: net.id, seq, mode,
-    issuedAt: now - 1, off: [], messageKey: null }), sigs: keys.slice(0, 2).map((key) => ({ key, sig: `0x${'ab'.repeat(64)}` })) }));
+  const net = o.net ?? KEYED, commit = o.commit ?? 'abc1234', loadStatus = vi.fn(o.load);
   const f = fakeSession(), timers = manualTimers();
   const factories = { connect: async () => f.session, loadHash: async () => (b: Uint8Array) => blake2AsU8a(b, 512),
-    win: null, storage: memoryStorage(), ...timers, now: () => now * 1000, random: () => 0.5, randomId: () => 'unused',
-    loadStatus, statusVerifier: async () => () => true };
-  let services!: AppServicesValue;
-  function Probe() { services = useAppServices()!; return <StatusPage net={net} build={{ version: 'test', commit: 'abc1234', network: net.id }} />; }
-  render(<AppServicesProvider net={net} configOk approvalsAllowed appCommit="abc1234" factories={factories}><Probe /></AppServicesProvider>);
+    win: null, storage: memoryStorage(), ...timers, now: () => o.nowS * 1000, random: () => 0.5, randomId: () => 'unused',
+    loadStatus, statusVerifier: o.verifier ?? (async () => () => true) };
+  let services: AppServicesValue | null = null;
+  function Probe() { services = useAppServices(); return <StatusPage net={net} build={{ version: 'test', commit, network: net.id }} />; }
+  render(<AppServicesProvider net={net} configOk approvalsAllowed appCommit={commit} factories={factories}><Probe /></AppServicesProvider>);
+  return { loadStatus, timers, services: () => services! };
+}
+
+test('production status fetch enables configured operations, then a signed halt closes them without replacing live controllers', async () => {
+  let seq = 1, mode = 'normal'; const now = 1_800_000_000;
+  const m = mount({ nowS: now, load: async () => ({ body: JSON.stringify({ v: 1, network: KEYED.id, seq, mode, issuedAt: now - 1, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: `0x${'ab'.repeat(64)}` })) }) });
   expect(screen.getByText(t('status.newOps.off'))).toBeTruthy();
   await act(async () => { await flush(); });
-  expect(loadStatus).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(t('status.newOps.on'))).toBeTruthy(); expect(services.statusAllows()).toBe(true);
-  const swap = services.swap!; act(() => swap.setText('1'));
+  expect(m.loadStatus).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(t('status.newOps.on'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(true);
+  const swap = m.services().swap!; act(() => swap.setText('1'));
   mode = 'halt'; seq = 2;
-  await act(async () => { timers.runAll(); await flush(); });
-  expect(screen.getByText(t('status.newOps.off'))).toBeTruthy(); expect(services.statusAllows()).toBe(false);
-  expect(services.swap).toBe(swap); expect(swap.getSnapshot().form.text).toBe('1');
+  await act(async () => { m.timers.runAll(); await flush(); });
+  expect(screen.getByText(t('status.newOps.off'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(false);
+  expect(m.services().swap).toBe(swap); expect(swap.getSnapshot().form.text).toBe('1');
+});
+
+// DECISIONS 262: the testnet's live status file, sequence 1, exactly as served (test/fixtures/status-testnet-seq1.json),
+// carries expiresAt (4 Dec 2026 08:08 UTC) and minCommit b3b63d000821. Checked with the real testnet keys and the
+// real signature check, past that time: swaps on, moves off as it says, and the Status page says when it was issued.
+const SEQ1 = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8');
+test.each([
+  ['b3b63d000821', 1], ['b3b63d000821', 365],
+] as const)('the testnet sequence 1 file, exactly as served, opens swaps on build %s %i day(s) after its expiresAt', async (commit, days) => {
+  const { issuedAt, expiresAt } = JSON.parse((JSON.parse(SEQ1) as { body: string }).body) as { issuedAt: number; expiresAt: number };
+  const m = mount({ net: TESTNET, verifier: statusVerifier, commit, nowS: expiresAt + days * 86_400, load: async () => JSON.parse(SEQ1) });
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('status.newOps.on'))).toBeTruthy();
+  expect(m.services().statusAllows()).toBe(true); expect(m.services().status!.allows('moveIn')).toBe(false);
+  expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.summary', { mode: t('status.mode.maintenance'), seq: '1', when: formatUtc(issuedAt) }));
 });

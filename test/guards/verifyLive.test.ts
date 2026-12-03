@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { legacyBody } from '../helpers/legacyStatus.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-vl-'));
@@ -336,6 +337,13 @@ describe('verify-live.sh: the status file comes from KV through the site (audit 
   });
   test('published and served identical: OK, and it says the file comes from KV', () => {
     const r = run({ resolvers: DIG_OK, deployedStatus: STATUS });
+    expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served from KV, identical to the file this Mac last published/);
+  });
+  // DECISIONS 262: verify-live compares the bytes and never reads the body, so a file signed before the change, its
+  // body with expiresAt, is checked like any other (this pins it, and it passed before the change too).
+  test('a file signed before the change (its body has expiresAt), published and served identical: OK', () => {
+    const legacy = `${JSON.stringify({ body: legacyBody({ seq: 2 }), sigs: [{ key: `0x${'11'.repeat(32)}`, sig: `0x${'22'.repeat(64)}` }] }, null, 2)}\n`;
+    const r = run({ resolvers: DIG_OK, deployedStatus: legacy, statusBody: legacy });
     expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served from KV, identical to the file this Mac last published/);
   });
   test('served but different from what this Mac published: FAIL that says someone may have published since', () => {

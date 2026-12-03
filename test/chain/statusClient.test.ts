@@ -3,6 +3,7 @@ import { StatusClient, STATUS_REFRESH_MS, fetchStatusFile, type StatusClientDeps
 import { TESTNET } from '../../src/config/networks.ts';
 import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts';
 import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
+import { legacyBody } from '../helpers/legacyStatus.ts';
 
 const NOW = 1_800_000_000, SIG = `0x${'ab'.repeat(64)}`;
 const keyHex = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
@@ -155,4 +156,28 @@ test('first visit after a halt: an older open file put back by a token holder is
   const first = setup(); first.load.mockResolvedValue(older); first.c.start(); await first.c.refresh();
   expect(first.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5, mode: 'normal' } });
   expect(first.c.allows('swap')).toBe(true);
+});
+
+// DECISIONS 262: the files signed before the change carry expiresAt, the testnet's among them. Long after that time
+// the app reads them, keeps their exact text, and the floor they set still refuses an older file.
+const legacy = (seq: number): StatusFile => ({ body: legacyBody({ network: TESTNET.id, seq, issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400 }),
+  sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: SIG })) });
+test('a file signed before the change opens swaps after its expiresAt, and the floor it sets refuses an older file and other bytes at its sequence', async () => {
+  const f = setup(); f.load.mockResolvedValue(legacy(2)); f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'verified', body: { v: 1, network: TESTNET.id, seq: 2, issuedAt: NOW - 8 * 86_400, mode: 'normal', off: [], messageKey: null } });
+  expect(f.c.allows('swap')).toBe(true);
+  expect(f.storage.getItem(key)).toBe(JSON.stringify(legacy(2)));
+  for (const older of [legacy(1), file({ seq: 1 }), file({ seq: 2 })]) {
+    f.load.mockResolvedValue(older); await f.c.refresh();
+    expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  }
+  f.load.mockResolvedValue(file({ seq: 3, mode: 'halt' })); await f.c.refresh();
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 3, mode: 'halt' } });
+  expect(f.c.allows('swap')).toBe(false);
+});
+test('a browser that kept a file signed before the change keeps its floor', async () => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(legacy(2)));
+  f.load.mockResolvedValue(file({ seq: 1 })); f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  expect(f.c.allows('swap')).toBe(false);
 });

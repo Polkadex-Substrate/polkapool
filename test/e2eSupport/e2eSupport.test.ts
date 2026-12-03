@@ -148,6 +148,14 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     expect(verifyStatus(file, params)).toMatchObject({ ok: true, body: { messageKey: 'status.message.e2eUnknown' } });
     expect(verifyStatus(file, { ...params, knownMessageKeys: new Set(['status.message.maintenance', 'status.message.investigating']) })).toEqual({ ok: false, reason: 'schema' });
   });
+  // DECISIONS 262: the files signed before the change carry expiresAt. Past that time the app still accepts one.
+  test('legacyExpired carries an expiresAt that has passed, and the app accepts it and opens every operation', async () => {
+    const v = await check('legacyExpired');
+    if (!('result' in v) || v.res.kind !== 'file') throw new Error('expected signed fixture');
+    expect(JSON.parse((JSON.parse(v.res.text) as StatusFile).body).expiresAt).toBeLessThan(nowS);
+    if (!v.result.ok) throw new Error(`refused: ${v.result.reason}`);
+    for (const feature of ['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell'] as const) expect(mayStart(feature, { kind: 'verified', body: v.result.body })).toBe(true);
+  });
   // CEO decision 2026-11-26 (DECISIONS 262): the fixture has no expiry, and a year later it still opens everything.
   test('the valid fixture stays identical and has no expiry: a year later it still opens every operation', async () => {
     const res = statusResponse('valid', pems, 'polkadex-testnet', nowS);

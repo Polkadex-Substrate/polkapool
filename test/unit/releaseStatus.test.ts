@@ -11,6 +11,7 @@ import {
 } from '../../scripts/release/lib/status.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { mayStart, parseStatusBody, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
+import { legacyBody, legacySigFile, legacyStatusFile } from '../helpers/legacyStatus.ts';
 
 const NOW = 1_800_000_000;
 const intent = (over: Partial<StatusIntent> = {}): StatusIntent => ({
@@ -360,5 +361,32 @@ describe('an intent has no expiry', () => {
   });
   test('an intent that still has expiresAt is refused with its own line', () => {
     expect(parseIntent(intentText({ expiresAt: NOW + 3600 }))).toEqual({ ok: false, error: expect.stringMatching(/^expiresAt is gone/) });
+  });
+});
+
+// DECISIONS 262: the files signed before the change carry expiresAt. Their signature files still parse and combine,
+// the combined file keeps the exact body that was signed, and the publish check takes it and reads the floor from it.
+describe('files signed before the change still carry expiresAt', () => {
+  const legacy = (seq: number) => legacyBody({ seq, issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400, mode: 'maintenance', off: ['moveIn', 'moveOut', 'routeBuy', 'routeSell'] });
+  const file = (body: string) => legacyStatusFile(body, [A.pem, B.pem]);
+  test('their signature files parse and combine into a file with the exact signed body, which the app accepts a year after its expiresAt', async () => {
+    const verify = await statusVerifier(), nowS = NOW + 365 * 86_400;
+    const sigs = [A, B].map((h) => parseSigFile(JSON.stringify(legacySigFile(legacy(2), h.pem))));
+    expect(sigs.map((s) => s.ok)).toEqual([true, true]);
+    const r = combine(sigs.flatMap((s) => (s.ok ? [s.value] : [])), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', verify, nowS });
+    expect(r.ok && r.value.file).toEqual(file(legacy(2)));
+    const v = verifyStatus(file(legacy(2)), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: 1, verify });
+    expect(v.ok && mayStart('swap', { kind: 'verified', body: v.body })).toBe(true);
+    expect(v.ok && mayStart('moveIn', { kind: 'verified', body: v.body })).toBe(false);
+    expect(describeBody(legacy(2)).join('\n')).toMatch(/^mode: +maintenance$/m);
+  });
+  test('the publish check takes one, a new file goes over one, and the sequence floor is read from one', () => {
+    const opts = (previous: unknown) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, previous });
+    expect(checkForPublish(file(legacy(2)), opts(file(legacy(1))))).toMatchObject({ ok: true, value: { seq: 2 } });
+    const fresh = (seq: number) => { const body = bodyFromIntent(intent({ sequence: seq })); return { body, sigs: [signBody(body, A.key), signBody(body, B.key)].map(({ key, sig }) => ({ key, sig })) }; };
+    expect(JSON.parse(fresh(3).body)).not.toHaveProperty('expiresAt');
+    expect(checkForPublish(fresh(3), opts(file(legacy(2)))).ok).toBe(true);
+    expect(checkForPublish(file(legacy(1)), opts(file(legacy(2))))).toEqual({ ok: false, error: 'its sequence 1 is not higher than the last published 2' });
+    expect(checkForPublish(fresh(2), opts(file(legacy(2))))).toEqual({ ok: false, error: 'its sequence 2 is not higher than the last published 2' });
   });
 });

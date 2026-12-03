@@ -11,6 +11,7 @@ import {
 } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { COPY } from '../../src/copy/en.ts';
+import { legacyBody } from '../helpers/legacyStatus.ts';
 
 const NOW = 1_800_000_000;
 const body = (o: Partial<StatusBody> = {}): StatusBody => ({
@@ -150,14 +151,45 @@ describe('minCommitMet', () => {
 });
 
 // CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry. Only the signed on/off switch stays.
+const plain = (o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o });
 describe('a status file has no expiry', () => {
-  const plain = (o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o });
-  test('the body has no expiresAt, and a body that still carries one is refused', () => {
+  test('the body has no expiresAt', () => {
     expect(parseStatusBody(plain())).toEqual(JSON.parse(plain()));
-    expect(parseStatusBody(plain({ expiresAt: NOW + 3600 }))).toBeNull();
   });
   test('an open file signed long ago still verifies', () => {
     const old = plain({ issuedAt: NOW - 400 * 86_400 });
     expect(verifyStatus(signed(old, [0, 1]), params())).toEqual({ ok: true, body: JSON.parse(old) });
+  });
+});
+
+// The files signed before DECISIONS 262 carry expiresAt, the testnet's among them. The app reads the field for its
+// form only and never compares it with the clock, and the signatures cover the exact text that was signed.
+describe('a file signed before the change still carries expiresAt', () => {
+  const legacy = (o: Record<string, unknown> = {}) => legacyBody({ seq: 5, issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400, ...o });
+  const withoutExpiry = (text: string) => { const b = JSON.parse(text) as Record<string, unknown>; delete b.expiresAt; return b; };
+  test('it is read without its expiresAt, passed or not, and a malformed expiresAt is refused', () => {
+    expect(parseStatusBody(legacy())).toEqual(withoutExpiry(legacy()));
+    expect(parseStatusBody(legacy({ expiresAt: NOW + 86_400 }))).toEqual(withoutExpiry(legacy()));
+    expect(parseStatusBody(legacy())).not.toHaveProperty('expiresAt');
+    for (const expiresAt of ['1800000000', -1, 1.5, null, true]) expect(parseStatusBody(legacy({ expiresAt }))).toBeNull();
+  });
+  test('its expiresAt has passed: it verifies over the exact text that was signed and opens what it says, a year later too', () => {
+    const text = legacy({ mode: 'maintenance', off: ['moveIn', 'moveOut', 'routeBuy', 'routeSell'] });
+    const r = verifyStatus(signed(text, [0, 2]), params());
+    expect(r).toEqual({ ok: true, body: withoutExpiry(text) });
+    if (!r.ok) return;
+    expect(mayStart('swap', { kind: 'verified', body: r.body })).toBe(true);
+    expect(mayStart('moveIn', { kind: 'verified', body: r.body })).toBe(false);
+    expect(verifyStatus(signed(text, [0, 2]), params({ nowS: NOW + 365 * 86_400 }))).toEqual(r);
+  });
+  test('the signatures cover expiresAt: moved onto the body without it, or with another one, they do not verify', () => {
+    const { sigs } = signed(legacy(), [0, 1]);
+    expect(verifyStatus({ body: JSON.stringify(withoutExpiry(legacy())), sigs }, params())).toEqual({ ok: false, reason: 'sig' });
+    expect(verifyStatus({ body: legacy({ expiresAt: NOW + 86_400 }), sigs }, params())).toEqual({ ok: false, reason: 'sig' });
+  });
+  test('rollback protection holds across the change: a lower sequence is refused, signed before it or after it', () => {
+    expect(verifyStatus(signed(legacy({ seq: 4 }), [0, 1]), params({ lastSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(plain({ seq: 4 }), [0, 1]), params({ lastSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(plain({ seq: 6 }), [0, 1]), params({ lastSeq: 5 })).ok).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { legacyBody, legacySigFile } from '../helpers/legacyStatus.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-status-'));
@@ -94,6 +95,26 @@ describe('status key ceremony and signing, end to end with test keys', () => {
       expect(r.code).toBe(1);
       expect(r.err).toMatch(/configured|valid signatures/);
     }
+  });
+
+  // DECISIONS 262: the files signed before the change carry expiresAt. The scripts take their signature files and
+  // the combined file long after that time, and read the sequence floor from one, as status-publish.sh does.
+  test('files signed before the change, their expiresAt passed: combine and verify take them, and the floor is read from one', () => {
+    const keys = pubs.join(','), now = Math.floor(Date.now() / 1000);
+    const pems = ['a', 'b'].map((n) => readFileSync(join(TMP, `${n}.pem`), 'utf8'));
+    for (const seq of [1, 2]) {
+      const body = legacyBody({ seq, issuedAt: now - 8 * 86_400, expiresAt: now - 86_400 });
+      pems.forEach((pem, i) => writeFileSync(join(TMP, `legacy${seq}-sig${i}.json`), JSON.stringify(legacySigFile(body, pem))));
+      const r = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--out', join(TMP, `legacy${seq}.json`), join(TMP, `legacy${seq}-sig0.json`), join(TMP, `legacy${seq}-sig1.json`)]);
+      expect(r.code, r.err).toBe(0);
+      expect(JSON.parse(readFileSync(join(TMP, `legacy${seq}.json`), 'utf8')).body).toBe(body);
+    }
+    const ok = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', join(TMP, 'legacy1.json'), '--strict-previous', join(TMP, 'legacy2.json')]);
+    expect(ok.code, ok.err).toBe(0);
+    expect(ok.out).toMatch(/^OK   .*the app accepts this status file for polkadex-testnet/);
+    const back = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', join(TMP, 'legacy2.json'), '--strict-previous', join(TMP, 'legacy1.json')]);
+    expect(back.code).toBe(1);
+    expect(back.err).toMatch(/its sequence 1 is not higher than the last published 2/);
   });
 
   test('a key that is not configured cannot sign, and a bad intent is explained', () => {

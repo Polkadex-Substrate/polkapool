@@ -6,7 +6,8 @@ import { bodyFromIntent, loadPrivateKey, signBody, statusFileText, type StatusIn
 import type { NetworkId, StatusFile } from '../../src/core/status/statusFile.ts';
 
 export type StatusScenario =
-  | 'valid' | 'halt' | 'unknownMessage' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable';
+  | 'valid' | 'halt' | 'unknownMessage' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable'
+  | 'legacyExpired';
 
 export type StatusResponse =
   | { kind: 'file'; text: string }
@@ -28,6 +29,16 @@ function intentFor(scenario: StatusScenario, network: NetworkId, nowS: number): 
   }
 }
 
+const DAY = 86_400;
+
+/**
+ * A body as the tools wrote it before DECISIONS 262, expiresAt and all (the testnet's files of that time have it).
+ * This one's expiresAt passed a day ago: the app reads the field and never enforces it.
+ */
+function legacyBody(network: NetworkId, nowS: number): string {
+  return JSON.stringify({ v: 1, network, seq: 1, issuedAt: nowS - 8 * DAY, expiresAt: nowS - DAY, mode: 'normal', off: [], messageKey: null });
+}
+
 /** The text the status host would serve for a scenario, or how it would fail. pems: the three throwaway test keys. */
 export function statusResponse(scenario: StatusScenario, pems: readonly string[], network: NetworkId, nowS: number): StatusResponse {
   if (scenario === 'missing') return { kind: 'http', status: 404 };
@@ -37,7 +48,7 @@ export function statusResponse(scenario: StatusScenario, pems: readonly string[]
     if (!k.ok) throw new Error(`test key unreadable: ${k.error}`);
     return k.value;
   });
-  const body = bodyFromIntent(intentFor(scenario, network, nowS));
+  const body = scenario === 'legacyExpired' ? legacyBody(network, nowS) : bodyFromIntent(intentFor(scenario, network, nowS));
   const signers = scenario === 'oneSignature' ? keys.slice(0, 1) : keys.slice(0, 2);
   const sigs = signers.map((k) => signBody(body, k)).map((s) => ({ key: s.key, sig: s.sig }));
   if (scenario === 'badSignature') {
