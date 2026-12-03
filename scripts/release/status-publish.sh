@@ -99,7 +99,7 @@ if curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$LIVE_VERSION" "http
   if [ -n "$LIVE_COMMIT" ] && [ "$LIVE_COMMIT" = "$HERE" ]; then
     echo "OK   status-publish: the site runs this checkout's commit $HERE"
   else
-    echo "WARN status-publish: the site runs commit ${LIVE_COMMIT:-unknown}, this checkout is $HERE. The file was checked with this checkout's rules (file format, message keys, minCommit), and a message key the live build does not know would turn new operations off for everyone. A live build from before DECISIONS 262 cannot read a file without expiresAt, and one from before DECISIONS 263 also turns new operations off unless its commit starts with the file's minCommit. To check with the live rules, run this from a checkout of ${LIVE_COMMIT:-the live commit}."
+    echo "WARN status-publish: the site runs commit ${LIVE_COMMIT:-unknown}, this checkout is $HERE. The file was checked with this checkout's rules (file format, message keys, minCommit), and a message key the live build does not know would turn new operations off for everyone. A live build from before DECISIONS 262 cannot read a file without expiresAt, and one from before DECISIONS 263 also turns new operations off unless its commit starts with the file's minCommit, when the file has one. To check with the live rules, run this from a checkout of ${LIVE_COMMIT:-the live commit}."
   fi
 else
   echo "WARN status-publish: could not read https://$HOST/version.json, so the file was checked with this checkout's rules ($HERE), which may not be the live build's."

@@ -596,12 +596,20 @@ A rollback changes the code only. It does not change the status: the Worker
 reads the status file from KV, which no deploy or rollback touches. To change
 the switch, publish (section 7).
 
-A build from before DECISIONS 262 still enforces expiry. It reads the
-testnet's sequence 1 file as expired after 4 Dec 2026 08:08 UTC, and a file
-without `expiresAt` as malformed (a schema error). A build from before
-DECISIONS 263 also turns itself off unless its commit starts with the file's
-`minCommit`. So rolling back to such a build keeps new swaps off until it is
-replaced again.
+A build from before DECISIONS 262 enforces expiry: it reads a file without
+`expiresAt` as malformed (a schema error), and a file past its `expiresAt` as
+expired. A build from before DECISIONS 263 also turns new operations off
+unless its commit starts with the file's `minCommit`, when the file has one.
+Rolling back to such a build while the live file still carries an unexpired
+`expiresAt`, and its `minCommit`, if any, matches the build, keeps that file's
+switches: with the testnet's sequence 1 file, a rollback to b3b63d000821
+leaves swaps open until 4 Dec 2026 08:08:05 UTC. Otherwise such a build keeps
+new swaps off until it is replaced again.
+
+When new swaps must stay closed through a rollback, publish a signed halt
+first (section 7). Check that the site serves it, with
+`bash scripts/release/verify-live.sh testnet`, and that the app's Status page
+shows the halt. Only then roll back.
 
 Preferred: check out the previous release and deploy it (in a window as in
 section 5; this works for any release made with this pipeline that already
