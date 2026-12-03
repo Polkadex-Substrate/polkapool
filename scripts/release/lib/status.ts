@@ -44,7 +44,6 @@ export interface StatusIntent {
   poolOpen: boolean;
   moveOpen: boolean;
   message: string | null; // suffix of a status.message.* copy key, e.g. "maintenance"
-  minCommit?: string;
 }
 
 export function messageSuffixes(): string[] {
@@ -58,7 +57,7 @@ function toUnixSeconds(v: unknown): number | null {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-const INTENT_FIELDS = new Set(['network', 'sequence', 'issuedAt', 'swapsOpen', 'poolOpen', 'moveOpen', 'message', 'minCommit']);
+const INTENT_FIELDS = new Set(['network', 'sequence', 'issuedAt', 'swapsOpen', 'poolOpen', 'moveOpen', 'message']);
 
 /** Strict parse of an intent file. Times are unix seconds or "YYYY-MM-DDTHH:MM[:SS]Z". */
 export function parseIntent(text: string): Result<StatusIntent> {
@@ -67,6 +66,7 @@ export function parseIntent(text: string): Result<StatusIntent> {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return fail('the intent file must be a JSON object');
   const r = o as Record<string, unknown>;
   if ('expiresAt' in r) return fail('expiresAt is gone: a status file no longer expires (DECISIONS 262). Remove that line from the intent file.');
+  if ('minCommit' in r) return fail('minCommit is gone: the app no longer pins a build (DECISIONS 263). Remove that line from the intent file.');
   const unknown = Object.keys(r).filter((k) => !INTENT_FIELDS.has(k));
   if (unknown.length) return fail(`unknown field(s): ${unknown.join(', ')}`);
   if (r.network !== 'polkadex' && r.network !== 'polkadex-testnet') return fail('network must be "polkadex-testnet" or "polkadex"');
@@ -79,15 +79,11 @@ export function parseIntent(text: string): Result<StatusIntent> {
   if (r.message !== null && (typeof r.message !== 'string' || !messageSuffixes().includes(r.message))) {
     return fail(`message must be null or one of: ${messageSuffixes().join(', ')}`);
   }
-  if (r.minCommit !== undefined && (typeof r.minCommit !== 'string' || !/^[0-9a-f]{7,40}$/.test(r.minCommit))) {
-    return fail('minCommit must be 7 to 40 lowercase hex characters');
-  }
   const intent: StatusIntent = {
     network: r.network, sequence: r.sequence, issuedAt,
     swapsOpen: r.swapsOpen as boolean, poolOpen: r.poolOpen as boolean, moveOpen: r.moveOpen as boolean,
     message: r.message as string | null,
   };
-  if (typeof r.minCommit === 'string') intent.minCommit = r.minCommit;
   return { ok: true, value: intent };
 }
 
@@ -111,7 +107,6 @@ export function bodyFromIntent(i: StatusIntent): string {
     v: 1, network: i.network, seq: i.sequence, issuedAt: i.issuedAt,
     mode, off, messageKey: i.message === null ? null : MESSAGE_PREFIX + i.message,
   };
-  if (i.minCommit) body.minCommit = i.minCommit;
   return JSON.stringify(body);
 }
 

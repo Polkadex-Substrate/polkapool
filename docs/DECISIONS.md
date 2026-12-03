@@ -3116,8 +3116,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     Decision: `StatusClient` no longer compares `minCommit` with the build's commit, so the
     "update required" state, its copy and `minCommitMet` are gone. `parseStatusBody` still reads
     `minCommit` (7 to 40 lowercase hex characters) and the signatures still cover it, but nothing in
-    the app enforces it. An intent may still carry it: it only reaches builds from before this
-    decision, which show "update required" to everyone unless their commit starts with it. So
+    the app enforces it. An intent with `minCommit` is refused by name, like `expiresAt`, so a new
+    file never carries it. A file signed before may: only builds from before this decision enforce
+    it, and they show "update required" to everyone unless their commit starts with it. So
     `status-publish.sh` warns when the file's `minCommit` does not match the live build and publishes
     anyway (`MIN_COMMIT_MISMATCH_OK` is gone). This replaces DECISIONS 236 and 248 for the app.
     Why: the testnet's live file (sequence 1, 28 Nov) pins `b3b63d000821`, so the deploy of
@@ -3127,4 +3128,5 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: `test/chain/statusClient.test.ts` 'a minCommit is never enforced' and 'the testnet sequence
     1 file, exactly as served, verifies with the real keys and opens swaps before and after its
     expiresAt', `test/ui/signedStatus.test.tsx` (that file on b3b63d0, a7e32ec and 166a0a9 builds),
-    and `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes).
+    `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes),
+    and `test/unit/releaseStatus.test.ts` 'an intent that still has minCommit is refused with its own line'.

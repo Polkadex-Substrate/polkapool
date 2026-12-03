@@ -20,7 +20,7 @@ import { dirname, join } from 'node:path';
 import { childEnv } from './childEnv.ts';
 import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
 import { fileURLToPath } from 'node:url';
-import { statusFileText } from '../../scripts/release/lib/status.ts';
+import { bodyFromIntent, statusFileText, type StatusIntent } from '../../scripts/release/lib/status.ts';
 import { legacyBody, legacyStatusFile } from '../helpers/legacyStatus.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -44,11 +44,19 @@ const files: Record<string, string> = {};
 beforeAll(() => {
   for (const k of ['a', 'b', 'c']) pubs.push(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${k}.pem`), '--test-key']).trim());
   const now = Math.floor(Date.now() / 1000);
+  // A minCommit comes only from a file signed before DECISIONS 263 (a new intent with it is refused): such a file
+  // is signed here the way the tools of that time signed it.
   const make = (name: string, seq: number, minCommit?: string, issuedAt = now - 60) => {
-    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null, ...(minCommit ? { minCommit } : {}) }));
-    for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
-    node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
+    const intent: StatusIntent = { network: 'polkadex-testnet', sequence: seq, issuedAt, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null };
     files[name] = join(TMP, `${name}.json`);
+    if (minCommit) {
+      const pems = ['a', 'b'].map((k) => readFileSync(join(TMP, `${k}.pem`), 'utf8'));
+      writeFileSync(files[name]!, statusFileText(legacyStatusFile(JSON.stringify({ ...JSON.parse(bodyFromIntent(intent)), minCommit }), pems)));
+      return;
+    }
+    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify(intent));
+    for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
+    node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', files[name]!, join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
   };
   make('s5', 5); make('s6', 6); make('s7', 7); make('s8', 8); make('old8', 8, undefined, now - 400 * 86_400); make('min7', 7, 'abcdef012345');
   for (const [name, min] of MIN_CASES) make(name, 7, min);

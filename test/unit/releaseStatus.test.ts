@@ -48,9 +48,9 @@ describe('a file made by these tools is accepted by the app', () => {
 });
 
 describe('intent', () => {
-  test('parses unix seconds and UTC strings, with an optional minCommit', () => {
-    const r = parseIntent(intentText({ issuedAt: '2027-01-15T09:00:00Z', minCommit: 'abc1234', message: 'investigating' }));
-    expect(r).toEqual({ ok: true, value: { ...intent(), issuedAt: 1_800_003_600, minCommit: 'abc1234', message: 'investigating' } });
+  test('parses unix seconds and UTC strings', () => {
+    const r = parseIntent(intentText({ issuedAt: '2027-01-15T09:00:00Z', message: 'investigating' }));
+    expect(r).toEqual({ ok: true, value: { ...intent(), issuedAt: 1_800_003_600, message: 'investigating' } });
     expect(parseIntent(intentText())).toEqual({ ok: true, value: intent() });
   });
   test.each([
@@ -69,8 +69,6 @@ describe('intent', () => {
     [intentText({ poolOpen: 'yes' }), 'poolOpen must be true or false'],
     [intentText({ message: 'hello' }), 'message must be null or one of: investigating, maintenance'],
     [intentText({ message: 3 }), 'message must be'],
-    [intentText({ minCommit: 'ABC1234' }), 'minCommit'],
-    [intentText({ minCommit: 7 }), 'minCommit'],
   ])('refuses %s', (text, msg) => {
     const r = parseIntent(text);
     expect(r.ok).toBe(false);
@@ -92,14 +90,15 @@ describe('body', () => {
     const normal = bodyFromIntent(intent());
     expect(normal).toBe(`{"v":1,"network":"polkadex-testnet","seq":5,"issuedAt":${NOW - 60},"mode":"normal","off":[],"messageKey":null}`);
     expect(bodyFromIntent(intent())).toBe(normal);
-    const maint = parseStatusBody(bodyFromIntent(intent({ poolOpen: false, message: 'maintenance', minCommit: 'abcdef0' })))!;
-    expect(maint).toMatchObject({ mode: 'maintenance', off: ['poolAdd'], messageKey: 'status.message.maintenance', minCommit: 'abcdef0' });
+    const maint = parseStatusBody(bodyFromIntent(intent({ poolOpen: false, message: 'maintenance' })))!;
+    expect(maint).toMatchObject({ mode: 'maintenance', off: ['poolAdd'], messageKey: 'status.message.maintenance' });
     const halt = parseStatusBody(bodyFromIntent(intent({ swapsOpen: false, poolOpen: false, moveOpen: false })))!;
     expect(halt.mode).toBe('halt');
     expect(halt.off).toEqual(['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell']);
   });
   test('describeBody reads it back in words, including halt, message and minCommit', () => {
-    const lines = describeBody(bodyFromIntent(intent({ moveOpen: false, message: 'maintenance', minCommit: 'abcdef0' })));
+    // A file signed before DECISIONS 263 may carry minCommit, so the summary still shows it.
+    const lines = describeBody(JSON.stringify({ ...JSON.parse(bodyFromIntent(intent({ moveOpen: false, message: 'maintenance' }))), minCommit: 'abcdef0' }));
     expect(lines).toContain('swaps:      OPEN');
     expect(lines).toContain('moves:      CLOSED');
     expect(lines).toContain('message:    Scheduled maintenance is in progress. [status.message.maintenance]');
@@ -361,6 +360,15 @@ describe('an intent has no expiry', () => {
   });
   test('an intent that still has expiresAt is refused with its own line', () => {
     expect(parseIntent(intentText({ expiresAt: NOW + 3600 }))).toEqual({ ok: false, error: expect.stringMatching(/^expiresAt is gone/) });
+  });
+});
+
+// DECISIONS 263: the app ignores minCommit, so an intent that still has it is refused by name, like expiresAt.
+describe('an intent has no minCommit', () => {
+  test('an intent that still has minCommit is refused with its own line', () => {
+    for (const minCommit of ['abc1234', 'ABC1234', 7]) {
+      expect(parseIntent(intentText({ minCommit }))).toEqual({ ok: false, error: expect.stringMatching(/^minCommit is gone/) });
+    }
   });
 });
 
