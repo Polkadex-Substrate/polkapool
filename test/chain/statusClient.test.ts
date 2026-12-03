@@ -202,3 +202,16 @@ test('the testnet sequence 1 file, exactly as served, verifies with the real key
     expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
   }
 });
+
+// Review of #143: with no expiry the refresh is the only timer the client sets. Each read, verified or not, schedules
+// the next one exactly 30 s later, so a broken delay (NaN fires at once, read after read) fails here.
+test('each read schedules the next one exactly 30 s later, whatever it found', async () => {
+  expect(STATUS_REFRESH_MS).toBe(30_000);
+  const f = setup(); f.c.start(); await f.c.refresh();
+  expect(f.timers.delays).toEqual([30_000]);
+  f.load.mockRejectedValue(new Error('down')); f.timers.runAll(); await flush();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
+  f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); f.timers.runAll(); await flush();
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } });
+  expect(f.timers.delays).toEqual([30_000, 30_000, 30_000]);
+});

@@ -141,15 +141,17 @@ export async function flush(times = 6): Promise<void> {
   for (let i = 0; i < times; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-/** Timers that run only when told: debounce is deterministic. */
+/** Timers that run only when told: debounce is deterministic. `delays` keeps each requested delay, in order. */
 export function manualTimers() {
   const pending = new Map<number, () => void>();
+  const delays: Array<number | undefined> = [];
   let id = 0;
   return {
-    setTimeout: (fn: () => void) => { pending.set(++id, fn); return id; },
+    setTimeout: (fn: () => void, ms?: number) => { pending.set(++id, fn); delays.push(ms); return id; },
     clearTimeout: (h: unknown) => { pending.delete(h as number); },
     runAll: () => { const fns = [...pending.values()]; pending.clear(); fns.forEach((f) => f()); },
     size: () => pending.size,
+    delays,
   };
 }
 
