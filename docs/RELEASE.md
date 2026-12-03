@@ -297,7 +297,9 @@ EOF
 own fixed sentence for each). All three switches false means halt. Send
 `polkapool-intent.json` to two holders.
 
-On each of the two signing holders' machines:
+On each of the two signing holders' machines, pull this release first (`git pull`). A checkout from
+before DECISIONS 262 still asks for `expiresAt`, so it cannot sign this intent, and a halt would
+wait for the update:
 
 ```
 cd ~/Projects/Polkadex/polkapool

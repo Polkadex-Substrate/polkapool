@@ -52,8 +52,9 @@ serious or critical findings; no horizontal scroll at 320 px on every route;
 and the chaos drills: RPC unreachable (Offline, never an endless Connecting,
 recovers by itself), an RPC that never answers, an RPC answering for another
 chain (Wrong network), the status file valid / halt / missing / unreachable /
-expired / bad signature / only one signature / wrong network (new swaps stay
-off, Pool, Activity and Status stay reachable), and an RPC drop in the middle of
+bad signature / only one signature / wrong network (new swaps stay
+off, Pool, Activity and Status stay reachable), a file signed before DECISIONS
+262 past its expiresAt (new swaps stay on), and an RPC drop in the middle of
 a session (Reconnecting, then Connected without a reload).
 
 What it does not cover: real wallet extensions, a live chain, an Ethereum
