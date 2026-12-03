@@ -3082,11 +3082,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     through the same parser and `verify-live.sh` compares bytes, so all of them take both forms. New
     files are signed without it (an intent with `expiresAt` is refused, above). Refusing the field
     instead would have closed new swaps for every visitor on the first read after the deploy.
-    Why: the CEO, on 26 Nov 2026: "that's also not practical. if we forget to sign the whole swap
-    as a product fails. i recommend to disable it and only keep the on/off switch. its too much
-    dependency on us." A file that expires turns new swaps off for everyone when nobody re-signs
-    in time, so the product depended on the holders' rhythm. The same decision overrides a monthly
-    or quarterly expiry that was offered.
+    Why: the CEO on 26 Nov 2026, paraphrased: an expiring file is not practical. If I forget to
+    sign, the whole swap as a product fails. I recommend to disable it and keep only the on/off
+    switch, as it is too much dependency on me. A file that expires turns new swaps off for
+    everyone when nobody re-signs in time, so the product depended on the holders' rhythm. The
+    same decision overrides a monthly or quarterly expiry that was offered.
     Accepted risk: the floor lives in each browser. A browser that saw a halt refuses an older open
     file, but a first visit, a private window or cleared storage has no floor. A token holder who
     puts an older open file back in KV directly, past `status-publish.sh`, reopens new swaps for
