@@ -270,7 +270,9 @@ error.
 
 The status file is the switch. It says, for one network, whether new swaps,
 new pool additions and new moves are open. It has no expiry: it stays live
-until a newer signed file replaces it (DECISIONS 262).
+until a newer signed file replaces it (DECISIONS 262). A file signed before
+that decision still carries `expiresAt`: the app and the status scripts
+accept it and ignore that field.
 Two of the three holders sign the exact same intent file. Tracking, refunds
 and pool withdrawals never depend on it.
 

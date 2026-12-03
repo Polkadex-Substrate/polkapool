@@ -40,17 +40,22 @@ function isInt(n: unknown): n is number {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 }
 
-/** Strict schema parse of the signed body text. Unknown fields are rejected. */
+/**
+ * Strict schema parse of the signed body text. Unknown fields are rejected.
+ * A body signed before DECISIONS 262 also carries expiresAt (unix seconds): it
+ * is accepted, never compared with the clock and left out of the result. The
+ * signatures still cover it: verifyStatus checks them over the text itself.
+ */
 export function parseStatusBody(text: string): StatusBody | null {
   let o: unknown;
   try { o = JSON.parse(text); } catch { return null; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   const r = o as Record<string, unknown>;
-  const allowed = new Set(['v', 'network', 'seq', 'issuedAt', 'mode', 'off', 'messageKey', 'minCommit']);
+  const allowed = new Set(['v', 'network', 'seq', 'issuedAt', 'expiresAt', 'mode', 'off', 'messageKey', 'minCommit']);
   if (Object.keys(r).some((k) => !allowed.has(k))) return null;
   if (r.v !== 1) return null;
   if (r.network !== 'polkadex' && r.network !== 'polkadex-testnet') return null;
-  if (!isInt(r.seq) || !isInt(r.issuedAt)) return null;
+  if (!isInt(r.seq) || !isInt(r.issuedAt) || (r.expiresAt !== undefined && !isInt(r.expiresAt))) return null;
   if (r.mode !== 'normal' && r.mode !== 'maintenance' && r.mode !== 'halt') return null;
   if (!Array.isArray(r.off) || !r.off.every((f) => (FEATURES as readonly unknown[]).includes(f))) return null;
   if (new Set(r.off).size !== r.off.length) return null;

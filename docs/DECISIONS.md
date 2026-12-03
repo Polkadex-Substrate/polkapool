@@ -3065,7 +3065,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     terminal (test/unit/cliPrompts.test.ts, test/guards/signPty.test.ts).
 
 262. **A signed status file has no expiry: the 2-of-3 signed switch stays, for halting and reopening only (test gap 8, CEO decision 2026-11-26).**
-    Decision: the status body has no `expiresAt` (a body that still carries one is refused),
+    Decision: the status body has no `expiresAt` (a body signed before still carries one, below),
     `verifyStatus` and `mayStart` have no expiry check, and the networks' `status.maxValiditySeconds`
     is gone. The app takes the newest signed file by sequence, and a browser keeps its stored floor
     (the highest sequence it has verified), as before. An intent with `expiresAt` is refused by
@@ -3074,6 +3074,14 @@ the same date. Each entry says what differs, why, and what follows from it.
     on the site, and the very same file again writes nothing. `docs/RELEASE.md` has no routine
     re-signing: the holders sign only to halt or to reopen. The Status page says when the file was
     issued instead of when it expires.
+    Files signed before this decision carry `expiresAt`, the testnet's live file among them.
+    `parseStatusBody` still accepts the field (unix seconds), never compares it with the clock and
+    leaves it out of the parsed body, so such a file keeps working after that time. The signatures
+    still cover it: they are checked over the exact text that was signed, never over a body rebuilt
+    from its fields. `status-verify.mjs`, `status-combine.mjs` and `status-publish.sh` read files
+    through the same parser and `verify-live.sh` compares bytes, so all of them take both forms. New
+    files are signed without it (an intent with `expiresAt` is refused, above). Refusing the field
+    instead would have closed new swaps for every visitor on the first read after the deploy.
     Why: the CEO, on 26 Nov 2026: "that's also not practical. if we forget to sign the whole swap
     as a product fails. i recommend to disable it and only keep the on/off switch. its too much
     dependency on us." A file that expires turns new swaps off for everyone when nobody re-signs
@@ -3094,4 +3102,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/unit/statusView.test.ts` 'fileView says when the file was signed, and no expiry',
     `test/guards/statusPublish.test.ts` (a file signed long ago is published, an older open file put
     back after swaps were switched off is refused, a different file with the same sequence is
-    refused), and `e2e/statusExpiry.spec.ts` (an open status page stays open a day later).
+    refused), `e2e/statusExpiry.spec.ts` (an open status page stays open a day later), and for the
+    files signed before: `test/unit/status.test.ts` 'a file signed before the change still carries
+    expiresAt', `test/chain/statusClient.test.ts` (it opens swaps after its time and its floor holds,
+    also from a browser's stored copy), `test/ui/signedStatus.test.tsx` (the testnet's sequence 1
+    file exactly as served, with the real keys, past its time), the 'files signed before the
+    change' tests in
+    `test/unit/releaseStatus.test.ts`, `test/guards/releaseScripts.test.ts`,
+    `test/guards/statusPublish.test.ts` and `test/guards/verifyLive.test.ts`, and
+    `e2e/chaos.spec.ts` (new swaps stay on).
