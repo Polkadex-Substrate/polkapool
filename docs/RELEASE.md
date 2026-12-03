@@ -594,6 +594,13 @@ A rollback changes the code only. It does not change the status: the Worker
 reads the status file from KV, which no deploy or rollback touches. To change
 the switch, publish (section 7).
 
+A build from before DECISIONS 262 still enforces expiry. It reads the
+testnet's sequence 1 file as expired after 4 Dec 2026 08:08 UTC, and a file
+without `expiresAt` as malformed (a schema error). A build from before
+DECISIONS 263 also turns itself off unless its commit starts with the file's
+`minCommit`. So rolling back to such a build keeps new swaps off until it is
+replaced again.
+
 Preferred: check out the previous release and deploy it (in a window as in
 section 5; this works for any release made with this pipeline that already
 has the KV Worker). Use the real previous tag or commit in place of `v0.1.0-testnet` (release tags end in `-testnet` or `-mainnet`).
