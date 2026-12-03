@@ -445,7 +445,9 @@ describe('status-publish.sh: review S3 lows', () => {
   test('L6: the live build is another commit than this checkout: a WARN that the file was checked with this checkout\'s rules, naming both', () => {
     const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/WARN status-publish: the site runs commit abcdef012345, this checkout is [0-9a-f]{12}\. The file was checked with this checkout's rules \(message keys, minCommit\)/);
+    expect(r.out).toMatch(/WARN status-publish: the site runs commit abcdef012345, this checkout is [0-9a-f]{12}\. The file was checked with this checkout's rules \(file format, message keys, minCommit\)/);
+    // Review of #143: a live build from before DECISIONS 262 cannot read a file without expiresAt, so the WARN says so.
+    expect(r.out).toContain('A live build from before DECISIONS 262 cannot read a file without expiresAt, and one from before DECISIONS 263 also turns new operations off unless its commit starts with the file\'s minCommit.');
     const same = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'HEAD' });
     expect(same.code, same.out).toBe(0);
     expect(same.out).not.toMatch(/WARN status-publish: the site runs/);
