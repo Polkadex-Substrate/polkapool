@@ -236,3 +236,16 @@ test('a late answer in one tab never lowers a halt another tab stored meanwhile,
   const reloadHalt = tab(halt); await reloadHalt.refresh();
   expect(reloadHalt.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } }); expect(reloadHalt.allows('swap')).toBe(false);
 });
+
+// Review of #143: the read of the stored floor after the answer, the compare and the write run in one task. A
+// microtask queued at that read has not run when the file is written, so an await put between them fails here.
+test('the read of the stored floor after the answer and the write run in one task, with no await between them', async () => {
+  const f = setup(); let loaded = false, queued = false, ran = false; const atWrite: boolean[] = [];
+  const storage = { ...f.storage,
+    getItem: (k: string) => { if (loaded && !queued) { queued = true; queueMicrotask(() => { ran = true; }); } return f.storage.getItem(k); },
+    setItem: (k: string, v: string) => { atWrite.push(ran); f.storage.setItem(k, v); } };
+  const c = new StatusClient({ ...f.deps, storage, load: async () => { loaded = true; return file(); } }); clients.push(c);
+  c.start(); await c.refresh();
+  expect([queued, atWrite, ran]).toEqual([true, [false], true]);
+  expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5 } });
+});
