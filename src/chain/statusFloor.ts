@@ -10,15 +10,11 @@ export interface FloorStore {
    * Reads the network's record and passes it to `decide` inside one read-write transaction. `decide` runs at once,
    * with no await, and its `write`, when not null, replaces the record in that transaction, so no other tab or
    * process reads or writes the record in between. Resolves with what `decide` returned once the transaction has
-   * committed. Rejects, with nothing written, when it aborts, fails or runs out of time, and with FloorUnavailable
-   * when there is no IndexedDB to open.
+   * committed. Rejects, with nothing written, when the browser has no IndexedDB, when the open, the read or the
+   * commit fails, or when the open or the transaction runs out of time.
    */
   update<T extends Decision>(network: string, decide: (stored: string | null) => T): Promise<T>;
 }
-
-/** The browser has no IndexedDB, or it refused to open the database. The read that met this keeps the floor in the
- * tab's memory and the localStorage copy, and the next read tries IndexedDB again. */
-export class FloorUnavailable extends Error {}
 
 /** How long the open, and then the transaction, may take before the read fails closed (review of #143). */
 export const FLOOR_LIMIT_MS = 5_000;
@@ -31,27 +27,27 @@ function request(idb: () => IDBFactory | undefined): IDBOpenDBRequest | null {
 
 /** A new connection. A new database gets its one store. A format change takes a new database name, never a new
  * version, so an open connection never blocks another tab's open. An open that answers after its time is closed. */
-function connect(idb: () => IDBFactory | undefined, limitMs: number): Promise<IDBDatabase> {
+function connect(idb: () => IDBFactory | undefined): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const open = request(idb);
-    if (!open) { reject(new FloorUnavailable('no IndexedDB')); return; }
+    if (!open) { reject(new Error('this browser has no IndexedDB to open')); return; }
     const timer = setTimeout(() => {
       reject(new Error('the status floor did not open in time'));
       open.onsuccess = () => { open.result.close(); };
-    }, limitMs);
+    }, FLOOR_LIMIT_MS);
     open.onupgradeneeded = () => { open.result.createObjectStore(STORE); };
     open.onsuccess = () => { clearTimeout(timer); resolve(open.result); };
-    open.onerror = () => { clearTimeout(timer); reject(new FloorUnavailable(String(open.error))); };
+    open.onerror = () => { clearTimeout(timer); reject(new Error(`the status floor could not be opened: ${String(open.error)}`)); };
   });
 }
 
 /** One read-write transaction. One that has not committed in time is aborted, so it never decides or writes late,
  * and one already committing when its time runs out ends as it would have, with the read already failed. */
-function commit<T extends Decision>(db: IDBDatabase, network: string, decide: (stored: string | null) => T, limitMs: number): Promise<T> {
+function commit<T extends Decision>(db: IDBDatabase, network: string, decide: (stored: string | null) => T): Promise<T> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE), read = store.get(network);
     const stop = () => { try { tx.abort(); } catch { /* already committing */ } };
-    const timer = setTimeout(() => { reject(new Error('the status floor transaction ran out of time')); stop(); }, limitMs);
+    const timer = setTimeout(() => { reject(new Error('the status floor transaction ran out of time')); stop(); }, FLOOR_LIMIT_MS);
     let out: T;
     read.onsuccess = () => {
       try {
@@ -67,14 +63,13 @@ function commit<T extends Decision>(db: IDBDatabase, network: string, decide: (s
 /**
  * The browser's floor store. Each update opens its own connection and closes it after the transaction, so a
  * connection the browser dropped, in a tab long in the background, is never used again, and the read after a failed
- * open tries again. The open and the transaction each get `limitMs`: one that has not settled by then fails the read
- * closed, and the next read tries again.
+ * open tries again. The open and the transaction each get FLOOR_LIMIT_MS.
  */
-export function indexedDbFloor(idb: () => IDBFactory | undefined, limitMs = FLOOR_LIMIT_MS): FloorStore {
+export function indexedDbFloor(idb: () => IDBFactory | undefined): FloorStore {
   return {
     async update<T extends Decision>(network: string, decide: (stored: string | null) => T): Promise<T> {
-      const db = await connect(idb, limitMs);
-      try { return await commit(db, network, decide, limitMs); } finally { db.close(); }
+      const db = await connect(idb);
+      try { return await commit(db, network, decide); } finally { db.close(); }
     },
   };
 }

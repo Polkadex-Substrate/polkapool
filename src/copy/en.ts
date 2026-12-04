@@ -918,7 +918,7 @@ export const COPY = Object.freeze({
   'status.file.unverified.network': 'The status file is for another network.',
   'status.file.unverified.noKeys': 'No status file is set up for this network yet.',
   'status.file.unverified.unreachable': 'The status file could not be reached.',
-  'status.file.unverified.storage': 'The status file could not be saved in this browser.',
+  'status.file.unverified.storage': 'This browser could not read or save its copy of the status file, so new swaps and pool changes stay off. Reload the page, or try another browser.',
   'status.file.unverified.notYetRead': 'The status file has not been read yet.',
   'status.row.notes': 'Release notes',
   'status.notes.none': 'Not published yet.',

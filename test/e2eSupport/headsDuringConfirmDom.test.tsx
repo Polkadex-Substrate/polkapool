@@ -27,6 +27,7 @@ import * as ref from '../../e2e/support/amm.ts';
 import { atLeast } from '../../e2e/support/protection.ts';
 import { defaultSeed, ED, FakeNode, PDEX_UNIT, type Included } from '../../e2e/support/fakeNode.ts';
 import { statusResponse } from '../../e2e/support/status.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
 import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from '../../e2e/support/wallet.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -130,7 +131,7 @@ test('heads landing on every read during confirm: the reviewed swap and deposit 
   const signedAtS = Math.floor(Date.now() / 1000);
   const routes = appRoutes({
     net: NET, build: { version: 'e2e', commit: 'stress', network: NET.id }, pathGateway: false, configOk: true,
-    factories: { ...f, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAtS) as { text: string }).text) },
+    factories: { ...f, statusFloor: sharedFloor().store, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAtS) as { text: string }).text) },
   });
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
   const nav = () => screen.getByRole('navigation', { name: COPY['nav.main'] });

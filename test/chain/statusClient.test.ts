@@ -9,7 +9,7 @@ import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts
 import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
 import { legacyBody } from '../helpers/legacyStatus.ts';
 import { sharedFloor } from '../helpers/floorStore.ts';
-import { indexedDbFloor } from '../../src/chain/statusFloor.ts';
+import { FLOOR_LIMIT_MS, indexedDbFloor } from '../../src/chain/statusFloor.ts';
 import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
 const NOW = 1_800_000_000, SIG = `0x${'ab'.repeat(64)}`;
@@ -20,7 +20,7 @@ const file = (p: Partial<StatusBody> = {}): StatusFile => ({ body: JSON.stringif
   seq: 5, issuedAt: NOW - 1, mode: 'normal', off: [], messageKey: null, ...p }),
   sigs: keys.slice(0, 2).map((key) => ({ key, sig: SIG })) });
 const clients: StatusClient[] = [];
-afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 function setup(floor = sharedFloor()) {
   const timers = manualTimers(), storage = memoryStorage(); let now = NOW * 1000;
   const load = vi.fn<StatusClientDeps['load']>(async () => file());
@@ -320,15 +320,6 @@ test('the floor an older build kept in localStorage still counts, moves into Ind
   expect([f.floor.records.get(TESTNET.id), f.storage.getItem(key)]).toEqual([JSON.stringify(file({ seq: 7 })), JSON.stringify(file({ seq: 7 }))]);
 });
 
-// DECISIONS 266: a read that finds no IndexedDB keeps the floor in the tab's memory and the localStorage copy. That is
-// the race between tabs the localStorage copy narrows (second review of #143): at worst the tab acts as a new browser.
-test('a read that finds no IndexedDB keeps the floor in memory and the localStorage copy', async () => {
-  const f = setup(); f.floor.unavailable(3); f.c.start(); await f.c.refresh();
-  expect(f.c.allows('swap')).toBe(true); expect(f.storage.getItem(key)).toBe(JSON.stringify(file()));
-  f.load.mockResolvedValue(file({ seq: 4 })); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
-  const reload = new StatusClient(f.deps); clients.push(reload); reload.start(); await reload.refresh();
-  expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.floor.records.size).toBe(0);
-});
 
 // Fourth review of #143 (thread on statusClient.ts:126): freshness counts from the request, not from the commit. An
 // answer whose commit is held past STATUS_REFRESH_MS authorizes nothing, and a swap needs a new fetch.
@@ -340,21 +331,18 @@ test('an answer whose commit is held past the freshness window allows nothing un
   expect(await f.c.ensure('swap')).toBe(true); expect(f.load).toHaveBeenCalledTimes(2);
 });
 
-// Fourth review of #143 (thread on statusClient.ts:115): an IndexedDB that fails to open leaves that read with the
-// floor in memory, and the next read tries IndexedDB again, where it finds the halt another tab committed meanwhile.
-test('an IndexedDB that fails to open is tried again on the next read, which finds the halt another tab committed', async () => {
-  const f = setup(); f.floor.unavailable();
-  f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true); expect(f.floor.records.size).toBe(0);
-  f.floor.records.set(TESTNET.id, JSON.stringify(file({ seq: 6, mode: 'halt' })));
-  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
-});
-// Reviewer on #143: an open or a transaction that never settles fails that read closed in FLOOR_LIMIT_MS, with the
-// storage reason. The read ends, the next one is scheduled as always, and it tries IndexedDB again.
-test('an IndexedDB that never answers fails the read closed in time, schedules the next read, and the next read tries again', async () => {
-  let idb = { open: () => ({}) } as unknown as IDBFactory;
-  const f = setup(), c = new StatusClient({ ...f.deps, floorStore: indexedDbFloor(() => idb, 20) }); clients.push(c);
-  c.start(); expect(await c.ensure('swap')).toBe(false);
-  expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' }); expect(f.timers.delays).toEqual([STATUS_REFRESH_MS]);
+// Fourth and fifth reviews of #143: with the browser's own store, a missing IndexedDB fails the read closed at once
+// and one that never answers fails it at FLOOR_LIMIT_MS (fake timers), with the storage reason. Each read ends,
+// schedules the next one as always, and the next read tries IndexedDB again.
+test('a browser whose IndexedDB is missing or never answers fails each read closed, schedules the next one, and the next read tries again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let idb: IDBFactory | undefined;
+  const f = setup(), c = new StatusClient({ ...f.deps, floorStore: indexedDbFloor(() => idb) }); clients.push(c);
+  c.start(); expect(await c.ensure('swap')).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  idb = { open: () => ({}) } as unknown as IDBFactory;
+  const approval = c.ensure('swap'); await vi.advanceTimersByTimeAsync(FLOOR_LIMIT_MS);
+  expect(await approval).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  expect(f.timers.delays).toEqual([STATUS_REFRESH_MS, STATUS_REFRESH_MS]);
   idb = new FakeIDBFactory() as unknown as IDBFactory;
   expect(await c.ensure('swap')).toBe(true);
 });

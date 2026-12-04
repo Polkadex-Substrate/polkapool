@@ -2,7 +2,7 @@ import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { STATUS_MESSAGE_KEYS } from '../copy/en.ts';
 import { verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState, type VerifyParams } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
-import { FloorUnavailable, type FloorStore } from './statusFloor.ts';
+import type { FloorStore } from './statusFloor.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
 export const STATUS_REFRESH_MS = 30_000;
@@ -18,7 +18,7 @@ export async function fetchStatusFile(url: string, signal: AbortSignal): Promise
 
 export interface StatusClientDeps {
   net: Readonly<PolkadexNetworkConfig>; storage: StorageLike | null;
-  /** The floor every tab and process shares, in IndexedDB (DECISIONS 266). */
+  /** The floor every tab and process shares, in IndexedDB (DECISIONS 266). A read that cannot use it authorizes nothing. */
   floorStore: FloorStore;
   load(url: string, signal: AbortSignal): Promise<unknown>; verifier(): Promise<SigVerifier>; now(): number;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
@@ -29,12 +29,6 @@ interface Floor { seq: number; file: StatusFile }
 /** What one read decided: the state to publish and the floor to keep once its transaction commits, and the floor to
  * write when it is higher than the record. */
 interface Decided { next: StatusState; floor: Floor | null; write: string | null }
-
-/** A read that finds no IndexedDB decides with no record: the floor is the tab's memory and the localStorage copy.
- * That leaves the race between tabs which reading the localStorage copy before each write narrows (second review of
- * #143). At worst the tab acts as a new browser would, but this is not the first-visit risk DECISIONS 262 accepts. The
- * next read tries IndexedDB again. */
-const MEMORY_FLOOR: FloorStore = { update: async (_network, decide) => decide(null) };
 
 /** The floor a signed file sets, stored or just fetched. The schema, network and signatures are checked, the message
  * key and the date are not: a halt keeps its floor after an upgrade retires its key, and an answer refused for its key
@@ -50,8 +44,9 @@ function restore(raw: string | null, sigs: Sigs): Floor | null {
 /** Network failures close new operations. Cached signatures only establish
  * the rollback floor; they never authorize a fresh visit without a fetch.
  * Every tab and process shares the floor through one IndexedDB transaction
- * per read (DECISIONS 266). A file's minCommit is never compared with the
- * build (DECISIONS 263). */
+ * per read (DECISIONS 266), and a read that cannot reach it closes new
+ * operations. A file's minCommit is never compared with the build
+ * (DECISIONS 263). */
 export class StatusClient {
   private readonly d: StatusClientDeps;
   private state: StatusState;
@@ -121,11 +116,10 @@ export class StatusClient {
         if (!active()) return;
         // DECISIONS 266: the stored floor is read, the answer is checked against it and a higher floor is written in one
         // read-write transaction, which IndexedDB runs one at a time across tabs and processes. The answer and the floor
-        // it raises count only once that transaction has committed. One that aborts, fails or runs out of time closes
-        // new operations until a read commits.
-        const decide = (stored: string | null) => this.decide(file, stored, sigs);
-        const d = await this.d.floorStore.update(this.d.net.id, decide)
-          .catch((e: unknown) => (e instanceof FloorUnavailable ? MEMORY_FLOOR.update(this.d.net.id, decide) : null));
+        // it raises count only once that transaction has committed. A read that cannot open the store, read the record or
+        // commit, or that runs out of time, authorizes nothing, whatever memory and the localStorage copy hold: a floor
+        // that cannot be read is no evidence that no higher sequence exists (review of #143). The next read tries again.
+        const d = await this.d.floorStore.update(this.d.net.id, (stored) => this.decide(file, stored, sigs)).catch(() => null);
         if (!active()) return;
         if (d) { this.floor = d.floor; this.mirror(sigs); if (d.next.kind === 'verified') this.lastRead = asked; }
         this.update(d?.next ?? { kind: 'unverified', reason: 'storage' });

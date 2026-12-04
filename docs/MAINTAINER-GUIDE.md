@@ -331,7 +331,9 @@ The status floor is not in localStorage: it is in IndexedDB, database
 file's text (`src/chain/statusFloor.ts`, DECISIONS 266). `signedStatus` is
 its copy for builds from before that decision. A format change of the floor
 takes a new database name, never a new version. The open and the transaction
-each get 5 s (`FLOOR_LIMIT_MS`), and a read that runs out of time fails closed.
+each get 5 s (`FLOOR_LIMIT_MS`). A read that cannot open, read or commit the
+floor, or runs out of time, fails closed: a browser that cannot read IndexedDB
+cannot swap, and the Status page says why.
 
 ### 4.8 Worker and the status file in KV
 
@@ -382,7 +384,8 @@ deterministic by `scripts/release/lib/sbom.ts`) and `release-manifest.json`
    verifies 2 of 3 signatures over `STATUS_DOMAIN` + body with
    `statusVerify.ts`, checks network and sequence (never lower than the
    floor every tab shares in IndexedDB, read, compared and written in one
-   transaction, and an answer counts only once that commits: DECISIONS 266).
+   transaction, and an answer counts only once that commits. A read that
+   cannot reach that floor authorizes nothing: DECISIONS 266).
    A file's `minCommit` is not enforced (DECISIONS 263). Until it says yes,
    `statusGate` keeps new operations off.
 

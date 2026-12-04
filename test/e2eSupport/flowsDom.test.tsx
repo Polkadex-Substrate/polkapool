@@ -25,6 +25,7 @@ import * as ref from '../../e2e/support/amm.ts';
 import { atLeast, atMost } from '../../e2e/support/protection.ts';
 import { defaultSeed, ED, FakeNode, FEE, PDEX_UNIT, type Included } from '../../e2e/support/fakeNode.ts';
 import { statusResponse } from '../../e2e/support/status.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
 import { fieldText, units } from '../../e2e/support/text.ts';
 import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from '../../e2e/support/wallet.ts';
 import { plain } from '../helpers/nb.ts';
@@ -101,7 +102,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   const signedAtS = Math.floor(Date.now() / 1000); // one signed file for the run, as the e2e status host serves it
   const routes = appRoutes({
     net: NET, build: { version: 'e2e', commit: 'rehearsal', network: NET.id }, pathGateway: false, configOk: true,
-    factories: { ...f, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAtS) as { text: string }).text) },
+    factories: { ...f, statusFloor: sharedFloor().store, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAtS) as { text: string }).text) },
   });
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/'] })} />);
   const nav = () => screen.getByRole('navigation', { name: COPY['nav.main'] });

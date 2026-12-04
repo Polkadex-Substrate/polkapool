@@ -20,6 +20,7 @@ import { defaultSeed, FakeNode } from '../../e2e/support/fakeNode.ts';
 import { statusResponse } from '../../e2e/support/status.ts';
 import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE } from '../../e2e/support/wallet.ts';
 import { memoryStorage } from '../helpers/fakeSession.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
 
 let node: FakeNode;
 afterEach(() => { cleanup(); node?.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -52,7 +53,7 @@ test.each(['swap', 'activity'] as const)('%s recovery saves a late hash through 
   const set = storage.setItem.bind(storage), write = vi.spyOn(storage, 'setItem').mockImplementation((key, value) => { if (key === KEY) throw new Error('quota'); set(key, value); });
   const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
   const net = { ...TESTNET, status: { ...TESTNET.status, publicKeys: pairs.map((p) => p.publicKey) as unknown as readonly [`0x${string}`, `0x${string}`, `0x${string}`] } };
-  const factories = { ...browserFactories(), storage, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), net.id, Math.floor(Date.now() / 1000)) as { text: string }).text) };
+  const factories = { ...browserFactories(), storage, statusFloor: sharedFloor().store, loadStatus: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), net.id, Math.floor(Date.now() / 1000)) as { text: string }).text) };
   const mount = () => render(<RouterProvider router={createMemoryRouter(appRoutes({ net, build: { version: 'e2e', commit: 'rehearsal', network: net.id }, pathGateway: false, configOk: true, factories }), { initialEntries: ['/'] })} />);
   mount();
   const across = () => screen.getByRole('button', { name: COPY['move.across'] }) as HTMLButtonElement;
