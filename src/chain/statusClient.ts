@@ -53,13 +53,15 @@ export class StatusClient {
     return statusGate(feature, this.state, this.d.net);
   }
   async ensure(feature: Feature): Promise<boolean> { await this.refresh(); return this.allows(feature); }
-  /** Raises the rollback floor to a verified file in storage, where another tab may have put a newer one. Never lowers it. */
-  private raiseFloor(p: Omit<VerifyParams, 'nowS' | 'lastSeq'>): void {
+  /** Raises the rollback floor to a verified file in storage, where another tab may have put a newer one. Never lowers it.
+   * The schema, network and signatures are checked, the message key is not: a halt keeps its floor after an upgrade
+   * retires its key (review of #143). */
+  private raiseFloor(p: Omit<VerifyParams, 'nowS' | 'lastSeq' | 'knownMessageKeys'>): void {
     try {
       const raw = this.d.storage?.getItem(this.key());
       if (!raw || raw.length > MAX_FILE_CHARS) return;
       const file = JSON.parse(raw) as StatusFile, body = parseStatusBody(file.body);
-      if (body && body.seq > this.lastSeq && verifyStatus(file, { ...p, nowS: body.issuedAt, lastSeq: this.lastSeq }).ok) {
+      if (body && body.seq > this.lastSeq && verifyStatus(file, { ...p, knownMessageKeys: 'any', nowS: body.issuedAt, lastSeq: this.lastSeq }).ok) {
         this.lastSeq = body.seq; this.lastBody = file.body;
       }
     } catch { /* unreadable cache cannot establish an authorization */ }
@@ -76,7 +78,7 @@ export class StatusClient {
       try {
         const verify = await this.d.verifier();
         if (!active()) return;
-        const params = { keys: this.d.net.status.publicKeys, threshold: this.d.net.status.threshold, network: this.d.net.id, verify, knownMessageKeys: STATUS_MESSAGE_KEYS };
+        const params = { keys: this.d.net.status.publicKeys, threshold: this.d.net.status.threshold, network: this.d.net.id, verify };
         this.raiseFloor(params);
         const file = await this.d.load(this.d.net.status.url, request.signal);
         if (!active()) return;
@@ -86,7 +88,7 @@ export class StatusClient {
         // delay. An answer older than the stored file fails as rollback and writes nothing, and the next verified read
         // of the live file restores the floor.
         this.raiseFloor(params);
-        const result = verifyStatus(file, { ...params, nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq });
+        const result = verifyStatus(file, { ...params, knownMessageKeys: STATUS_MESSAGE_KEYS, nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq });
         if (!result.ok) { this.update({ kind: 'unverified', reason: result.reason }); return; }
         const signed = file as StatusFile, body = result.body;
         if (body.seq === this.lastSeq && this.lastBody !== null && signed.body !== this.lastBody) {

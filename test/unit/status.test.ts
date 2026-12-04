@@ -93,6 +93,9 @@ describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
     expect(verifyStatus({ body: JSON.stringify(body()), sigs: [null] }, params())).toEqual({ ok: false, reason: 'schema' });
     const unknownKey = signed(body({ messageKey: 'status.message.nope' }), [0, 1]);
     expect(verifyStatus(unknownKey, params())).toEqual({ ok: false, reason: 'schema' });
+    expect(verifyStatus(unknownKey, params({ knownMessageKeys: 'any' }))).toMatchObject({ ok: true, body: { messageKey: 'status.message.nope' } });
+    expect(verifyStatus({ ...unknownKey, sigs: unknownKey.sigs.slice(0, 1) }, params({ knownMessageKeys: 'any' }))).toEqual({ ok: false, reason: 'sig' });
+    expect(verifyStatus(unknownKey, params({ knownMessageKeys: 'any', network: 'polkadex' }))).toEqual({ ok: false, reason: 'network' });
     expect(verifyStatus(signed(body({ messageKey: 'status.message.maintenance' }), [0, 1]), params()).ok).toBe(true);
   });
   test('a verifier that throws counts as an invalid signature', () => {
