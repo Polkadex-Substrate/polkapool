@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -197,7 +197,7 @@ test('the testnet sequence 1 file, exactly as served, verifies with the real key
   const served = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8')) as StatusFile;
   const { expiresAt } = JSON.parse(served.body) as { expiresAt: number };
   for (const nowS of [expiresAt - 3600, expiresAt + 3600, expiresAt + 365 * 86_400]) {
-    const deps = { net: TESTNET, storage: memoryStorage(), load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
+    const deps = { net: TESTNET, storage: memoryStorage(), floorStore: sharedFloor().open, load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
     const c = new StatusClient(deps); clients.push(c); c.start(); await c.refresh();
     expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', minCommit: 'b3b63d000821' } });
     expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
@@ -238,37 +238,29 @@ test('a late answer in one tab never lowers a halt another tab stored meanwhile,
   expect(reloadHalt.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } }); expect(reloadHalt.allows('swap')).toBe(false);
 });
 
-// Review of #143: the read of the stored floor after the answer, the compare and the write run in one task. A
-// microtask queued at that read has not run when the file is written, so an await put between them fails here.
-test('the read of the stored floor after the answer and the write run in one task, with no await between them', async () => {
-  const f = setup(); let loaded = false, queued = false, ran = false; const atWrite: boolean[] = [];
-  const storage = { ...f.storage,
-    getItem: (k: string) => { if (loaded && !queued) { queued = true; queueMicrotask(() => { ran = true; }); } return f.storage.getItem(k); },
-    setItem: (k: string, v: string) => { atWrite.push(ran); f.storage.setItem(k, v); } };
-  const c = new StatusClient({ ...f.deps, storage, load: async () => { loaded = true; return file(); } }); clients.push(c);
-  c.start(); await c.refresh();
-  expect([queued, atWrite, ran]).toEqual([true, [false], true]);
-  expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5 } });
-});
-
 // Third review of #143 (statusClient.ts:62): an upgrade can retire a message key. A halt an older build stored keeps its
 // sequence as the floor, because restoring a floor checks the schema, the network and the signatures but not the message
 // key, so an older open answer is still refused. The answer itself is still refused when the app has no copy for its key.
 const retired = file({ seq: 6, mode: 'halt', messageKey: 'status.message.retired' });
-test('a stored halt whose message key this build retired keeps its floor: an older open answer is refused', async () => {
-  const f = setup(); f.storage.setItem(key, JSON.stringify(retired));
-  f.c.start(); await f.c.refresh();
-  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.c.allows('swap')).toBe(false);
-  f.load.mockResolvedValue(retired); await f.c.refresh();
-  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'schema' }); expect(f.c.allows('swap')).toBe(false);
-  f.load.mockResolvedValue(file({ seq: 7 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
-});
-test.each([
-  ['is for another network', { ...retired, body: retired.body.replace('"polkadex-testnet"', '"polkadex"') }],
-  ['carries one signature', { ...retired, sigs: retired.sigs.slice(0, 1) }],
-])('a stored halt with a retired message key that %s sets no floor', async (_why, stored) => {
-  const f = setup(); f.storage.setItem(key, JSON.stringify(stored));
-  f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+const stash = (f: ReturnType<typeof setup>, place: string, stored: StatusFile) => {
+  if (place === 'IndexedDB') f.floor.records.set(TESTNET.id, JSON.stringify(stored)); else f.storage.setItem(key, JSON.stringify(stored));
+};
+describe.each(['IndexedDB', 'localStorage'])('a halt stored in %s', (place) => {
+  test('whose message key this build retired keeps its floor: an older open answer is refused', async () => {
+    const f = setup(); stash(f, place, retired);
+    f.c.start(); await f.c.refresh();
+    expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.c.allows('swap')).toBe(false);
+    f.load.mockResolvedValue(retired); await f.c.refresh();
+    expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'schema' }); expect(f.c.allows('swap')).toBe(false);
+    f.load.mockResolvedValue(file({ seq: 7 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  });
+  test.each([
+    ['is for another network', { ...retired, body: retired.body.replace('"polkadex-testnet"', '"polkadex"') }],
+    ['carries one signature', { ...retired, sigs: retired.sigs.slice(0, 1) }],
+  ])('with a retired message key that %s sets no floor', async (_why, stored) => {
+    const f = setup(); stash(f, place, stored);
+    f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  });
 });
 
 // Third review of #143 (thread on statusClient.ts:90, DECISIONS 266): two browser processes, each with its own copy of

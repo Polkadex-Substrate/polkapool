@@ -115,7 +115,7 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
 /** What the app knows about the status right now. */
 export type StatusState =
   | { kind: 'verified'; body: StatusBody }
-  | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' };
+  | { kind: 'unverified'; reason: StatusFailure | 'unreachable' | 'notYetRead' | 'storage' };
 
 /**
  * Fail closed for NEW operations (FR-K2). True only with a verified

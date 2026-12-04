@@ -3151,3 +3151,45 @@ the same date. Each entry says what differs, why, and what follows from it.
     on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Decisions 262 and
     263 cover signed status files. Decision 264 is reserved on another branch, so the
     gap-free check in `test/guards/qualityDocs.test.ts` allows that gap until it lands.
+
+266. **The status floor lives in IndexedDB: one read-write transaction per read reads it, checks the answer and writes a higher floor, for every tab and process of a browser (third review of #143).**
+    Decision: I moved the rollback floor, the highest signed status file a browser has verified,
+    from localStorage to IndexedDB: database `polkapool-status`, store `floor`, one record per
+    network holding the signed file's text (`src/chain/statusFloor.ts`). Each read of the status
+    file runs one read-write transaction. It reads the record, restores its floor, takes the
+    highest of that, the tab's memory and the localStorage copy, checks the answer against it with
+    the message keys the app has copy for, and writes the floor only when it is higher than the
+    record. All of that runs inside the transaction with no await, and the answer counts, so
+    `allows()` can say yes, only after the transaction's complete event. A transaction that aborts
+    or fails writes nothing and closes new operations ("The status file could not be saved in this
+    browser.") until a read commits.
+    Why: IndexedDB runs the read-write transactions on one store one at a time, across tabs and
+    browser processes. localStorage has no lock across processes, so two processes could both read
+    the older sequence before either wrote, and a stale tab could put an older open file back over
+    a halt another tab had stored (review of #143). Now the later transaction reads the halt the
+    earlier one committed, refuses the older answer as a rollback and writes nothing.
+    A stored file restores its floor when its schema, network and 2 of 3 signatures check out,
+    whatever its message key, so an upgrade that retires a key keeps a halt's sequence and an older
+    open answer is still refused. Authorizing still refuses a message key the app has no copy for.
+    `verifyStatus` takes `knownMessageKeys: 'any'` for the first and the key set for the second,
+    and each call names its choice.
+    Migration and rollback: the localStorage key `polkapool:v1:<net>:signedStatus` still counts as
+    a floor on every read, so the floor an older build kept moves into IndexedDB on the first read.
+    After each commit the floor is copied back there when that copy is lower, as a best effort, so
+    a rollback to a build from before this decision still has a floor.
+    Without IndexedDB, when the browser has none or cannot open it, the floor lives in the tab's
+    memory and that localStorage copy, as with no storage before: the first-visit risk DECISIONS
+    262 accepts. A format change of the floor takes a new database name, never a new version, so
+    an open tab never blocks another's open.
+    Tests: `test/chain/statusFloor.test.ts` (the IndexedDB store through fake-indexeddb 6.2.8, an
+    exact devDependency: one record per network, a write seen only after the commit, a decide that
+    throws aborts and writes nothing, two connections lose no write, and no store without
+    IndexedDB or when it cannot be opened), `test/chain/statusClient.test.ts` 'two processes: the
+    other one reads the committed halt in its transaction, refuses its older answer and writes
+    nothing', 'an answer counts only after its transaction commits', 'a transaction that does not
+    commit fails closed and writes nothing', 'the floor an older build kept in localStorage still
+    counts', 'a floor store that rejects' (and 'throws') 'leaves the floor in memory and the
+    localStorage copy' and 'a halt stored in IndexedDB' (and localStorage) 'whose message key this
+    build retired keeps its floor', `test/unit/status.test.ts` 'schema problems' (`'any'` still
+    checks the signatures and the network), and `test/ui/signedStatus.test.tsx` 'a reload keeps the
+    halt the shared floor holds, with nothing in localStorage'.

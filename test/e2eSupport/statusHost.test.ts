@@ -11,6 +11,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
 import { generateKeyPair } from '../../scripts/release/lib/status.ts';
 import { statusResponse } from '../../e2e/support/status.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
@@ -18,7 +19,7 @@ const NET = { ...TESTNET, status: { ...TESTNET.status, publicKeys: pairs.map((p)
 
 function client(signedAt: () => number, nowMs: () => number) {
   return new StatusClient({
-    net: NET, storage: null, now: nowMs,
+    net: NET, storage: null, floorStore: sharedFloor().open, now: nowMs,
     load: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAt()) as { text: string }).text),
     verifier: async () => (await import('../../src/chain/statusVerify.ts')).statusVerifier(),
     setTimeout: () => 0, clearTimeout: () => {},

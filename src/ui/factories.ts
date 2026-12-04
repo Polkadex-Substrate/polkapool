@@ -19,6 +19,8 @@ import type { WalletEventTarget } from '../wallets/walletController.ts';
 export interface AppServiceFactories {
   loadStatus?: StatusClientDeps['load'];
   statusVerifier?: StatusClientDeps['verifier'];
+  /** The status floor store. Absent, the app opens the browser's IndexedDB (DECISIONS 266). */
+  statusFloor?: StatusClientDeps['floorStore'];
   /** Reads ./release-manifest.json for the Status page; absent in tests means "not available". */
   loadRelease?: ReleaseLoader;
   connect(net: Readonly<PolkadexNetworkConfig>): Promise<ChainSession>;

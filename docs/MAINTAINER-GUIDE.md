@@ -326,6 +326,11 @@ Browser storage keys (per network): `polkapool:v2:<net>:moves`,
 Activity key from `activityKey()` in `src/core/activity/activity.ts`. A
 format change needs a migration (`src/core/storage/migrateKeys.ts`) and must
 keep unreadable rows (invariant I7).
+The status floor is not in localStorage: it is in IndexedDB, database
+`polkapool-status`, store `floor`, one record per network holding the signed
+file's text (`src/chain/statusFloor.ts`, DECISIONS 266). `signedStatus` is
+its copy for builds from before that decision. A format change of the floor
+takes a new database name, never a new version.
 
 ### 4.8 Worker and the status file in KV
 
@@ -374,10 +379,11 @@ deterministic by `scripts/release/lib/sbom.ts`) and `release-manifest.json`
    (DECISIONS 69). It repeats on every runtime upgrade.
 4. `StatusClient` (`src/chain/statusClient.ts`) fetches `status.url`,
    verifies 2 of 3 signatures over `STATUS_DOMAIN` + body with
-   `statusVerify.ts`, checks network and sequence (never lower than one
-   already seen, stored under `signedStatus`). A file's `minCommit` is not
-   enforced (DECISIONS 263). Until it says yes, `statusGate` keeps new
-   operations off.
+   `statusVerify.ts`, checks network and sequence (never lower than the
+   floor every tab shares in IndexedDB, read, compared and written in one
+   transaction, and an answer counts only once that commits: DECISIONS 266).
+   A file's `minCommit` is not enforced (DECISIONS 263). Until it says yes,
+   `statusGate` keeps new operations off.
 
 ### 5.2 A swap
 
