@@ -21,15 +21,16 @@ const key = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
 const keys = [key(1), key(2), key(3)] as const;
 const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
 
-interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: FloorStore }
-/** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes. */
+interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: FloorStore | null }
+/** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes.
+ * `statusFloor`: a store of its own by default, null for the app's own, IndexedDB, which this test browser lacks. */
 function mount(o: Mount) {
   vi.stubEnv('DEV', false);
   const net = o.net ?? KEYED, commit = o.commit ?? 'abc1234', loadStatus = vi.fn(o.load);
   const f = fakeSession(), timers = manualTimers();
   const factories = { connect: async () => f.session, loadHash: async () => (b: Uint8Array) => blake2AsU8a(b, 512),
     win: null, storage: memoryStorage(), ...timers, now: () => o.nowS * 1000, random: () => 0.5, randomId: () => 'unused',
-    loadStatus, statusVerifier: o.verifier ?? (async () => () => true), ...(o.statusFloor ? { statusFloor: o.statusFloor } : {}) };
+    loadStatus, statusVerifier: o.verifier ?? (async () => () => true), ...(o.statusFloor === null ? {} : { statusFloor: o.statusFloor ?? sharedFloor().store }) };
   let services: AppServicesValue | null = null;
   function Probe() { services = useAppServices(); return <StatusPage net={net} build={{ version: 'test', commit, network: net.id }} />; }
   render(<AppServicesProvider net={net} configOk approvalsAllowed appCommit={commit} factories={factories}><Probe /></AppServicesProvider>);
@@ -80,4 +81,15 @@ test('a reload keeps the halt the shared floor holds, with nothing in localStora
   const reload = mount({ nowS: now, statusFloor: floor.store, load: async () => signed(1, 'normal') });
   await act(async () => { await flush(); });
   expect(screen.getByText(t('status.file.unverified.rollback'))).toBeTruthy(); expect(reload.services().statusAllows()).toBe(false);
+});
+
+// Second reviewer on #143: a browser that cannot read IndexedDB cannot swap. With the app's own store and no IndexedDB
+// in this test browser, a signed open file authorizes nothing, and the Status page says why.
+test('a browser with no IndexedDB keeps new operations off, and the Status page says why', async () => {
+  const now = 1_800_000_000;
+  const m = mount({ nowS: now, statusFloor: null, load: async () => ({ body: JSON.stringify({ v: 1, network: KEYED.id, seq: 1, mode: 'normal', issuedAt: now - 1, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: `0x${'ab'.repeat(64)}` })) }) });
+  await act(async () => { await flush(); });
+  expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.unverified.storage'));
+  expect(screen.getByText(t('status.newOps.off'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(false);
 });

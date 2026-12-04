@@ -389,3 +389,16 @@ test.each([
   expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(raised));
   f.load.mockResolvedValue(file()); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
 });
+
+// Second reviewer on #143 (thread on statusClient.ts:128): a shared floor that cannot be read is no evidence that no
+// higher sequence exists. Tab B commits a halt, then tab A's next open fails once, while A remembers the open file and
+// keeps a stale localStorage copy or none. That read authorizes nothing, and the next one finds the halt.
+test.each(['a stale localStorage copy', 'no localStorage copy'])('a read that cannot reach the shared floor fails closed after another tab committed a halt, with %s, and the next read finds the halt', async (copy) => {
+  const floor = sharedFloor(), a = setup(floor), b = setup(floor), halt = file({ seq: 6, mode: 'halt' });
+  a.c.start(); await a.c.refresh(); expect(a.c.allows('swap')).toBe(true);
+  b.load.mockResolvedValue(halt); b.c.start(); await b.c.refresh(); expect(floor.records.get(TESTNET.id)).toBe(JSON.stringify(halt));
+  if (copy === 'no localStorage copy') a.storage.removeItem(key);
+  floor.unavailable();
+  expect(await a.c.ensure('swap')).toBe(false); expect(a.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  expect(await a.c.ensure('swap')).toBe(false); expect(a.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});

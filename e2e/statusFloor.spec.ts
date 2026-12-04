@@ -45,3 +45,12 @@ test('a late answer in one page is refused against the halt another page committ
   await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]);
 });
+
+// Second reviewer on #143: a browser that cannot read IndexedDB cannot swap, and the Status page says why.
+test('a browser without IndexedDB keeps new operations off, and the Status page says why', async ({ page, watch }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get: () => undefined, configurable: true }); });
+  await open(page, '/status', COPY['nav.status']);
+  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.storage']);
+  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]);
+});
