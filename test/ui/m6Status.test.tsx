@@ -16,7 +16,7 @@ import { plain } from '../helpers/nb.ts';
 
 afterEach(() => { cleanup(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
-const body = (over: Partial<StatusBody> = {}): StatusBody => ({ v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1_700_000_000, expiresAt: 1_700_086_400, mode: 'normal', off: [], messageKey: null, ...over });
+const body = (over: Partial<StatusBody> = {}): StatusBody => ({ v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1_700_000_000, mode: 'normal', off: [], messageKey: null, ...over });
 const verified = (over: Partial<StatusBody> = {}): StatusState => ({ kind: 'verified', body: body(over) });
 function statusFake(state: StatusState, allowed: (f: string) => boolean = () => state.kind === 'verified' && state.body.mode === 'normal' && state.body.off.length === 0) {
   return { getSnapshot: () => state, allows: allowed, subscribe: () => () => {} } as never;
@@ -79,10 +79,10 @@ test('a switched-off feature flag is not available', async () => {
   await page({ net: { ...TESTNET, features: { ...TESTNET.features, moveOut: false } } });
   expect(dir('out').dataset.state).toBe('unavailable'); expect(dir('out').textContent).toContain(t('status.dir.why.off')); expect(dir('in').dataset.state).toBe('open');
 });
-test('status file: mode, number, expiry, what is off and the notice', async () => {
+test('status file: mode, number, when it was signed, what is off and the notice', async () => {
   await page({ status: verified({ mode: 'maintenance', off: ['swap', 'poolAdd'], messageKey: 'status.message.maintenance' }), allowed: () => false });
   const text = row('file').textContent!;
-  expect(text).toContain(t('status.file.summary', { mode: t('status.mode.maintenance'), seq: '12', when: formatUtc(1_700_086_400) }));
+  expect(text).toContain(t('status.file.summary', { mode: t('status.mode.maintenance'), seq: '12', when: formatUtc(1_700_000_000) }));
   expect(text).toContain(t('status.file.off', { list: `${t('status.feature.swap')}, ${t('status.feature.poolAdd')}` }));
   expect(text).toContain(t('status.message.maintenance'));
 });
@@ -90,9 +90,10 @@ test('status file normal with nothing off says nothing is off', async () => {
   await page();
   expect(row('file').textContent).toContain(t('status.file.none')); expect(row('file').textContent).not.toContain('Switched off');
 });
-test('status file that could not be verified says why, and shows no number', async () => {
-  await page({ status: { kind: 'unverified', reason: 'expired' }, allowed: () => false });
-  expect(row('file').textContent).toContain(t('status.file.unverified.expired')); expect(row('file').textContent).not.toMatch(/number/i);
+// Every reason the client can give, the storage reason of DECISIONS 266 among them, shows its own line.
+test.each(['schema', 'sig', 'future', 'rollback', 'network', 'noKeys', 'unreachable', 'notYetRead', 'storage'] as const)('status file that could not be verified (%s) says why, and shows no number', async (reason) => {
+  await page({ status: { kind: 'unverified', reason }, allowed: () => false });
+  expect(row('file').textContent).toContain(t(`status.file.unverified.${reason}`)); expect(row('file').textContent).not.toMatch(/number/i);
 });
 test('the release notes link comes from config; a null placeholder reads as not published', async () => {
   await page();

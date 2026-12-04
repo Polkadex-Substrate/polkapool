@@ -71,7 +71,9 @@ function testPems(): string[] {
   return JSON.parse(raw) as string[];
 }
 
-async function wire(page: Page, chain: ChainControl, statusHost: StatusControl, watch: Watch): Promise<void> {
+/** Routes a page through the fake chain and the status host, and records what breaks into `watch`. A test that
+ * opens a second page wires it with this. */
+export async function wire(page: Page, chain: ChainControl, statusHost: StatusControl, watch: Watch): Promise<void> {
   await page.addInitScript(() => {
     (window as unknown as { __csp: string[] }).__csp = [];
     document.addEventListener('securitypolicyviolation', (e) => {

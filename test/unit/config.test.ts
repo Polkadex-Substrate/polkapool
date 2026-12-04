@@ -259,3 +259,8 @@ describe('connectProblems (csp-present: connect-src against the config)', () => 
     ]);
   });
 });
+
+// CEO decision 2026-11-26 (DECISIONS 262): status files have no validity window on either network.
+test('status files have no validity window on either network', () => {
+  for (const net of [MAINNET, TESTNET]) expect(net.status, net.id).not.toHaveProperty('maxValiditySeconds');
+});

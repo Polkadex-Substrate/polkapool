@@ -59,12 +59,17 @@ test.describe('signed status file', () => {
     await open(page, '/status', COPY['nav.status']);
     await expect(page.getByText(COPY['status.newOps.on']).first()).toBeVisible();
   });
+  // DECISIONS 262: a file signed before the change carries expiresAt. Past that time, new swaps stay on.
+  test('a file signed before the change, its expiresAt passed, still switches new swaps on', async ({ page, statusHost }) => {
+    statusHost.scenario = 'legacyExpired';
+    await open(page, '/status', COPY['nav.status']);
+    await expect(page.getByText(COPY['status.newOps.on']).first()).toBeVisible();
+  });
 
   const OFF: Array<[StatusScenario, string]> = [
     ['halt', 'a validly signed halt'],
     ['missing', 'the file is missing (404)'],
     ['unreachable', 'the status host cannot be reached'],
-    ['expired', 'the file has expired'],
     ['badSignature', 'the signatures do not verify'],
     ['oneSignature', 'only one of the three keys signed'],
     ['wrongNetwork', 'the file is for the other network'],

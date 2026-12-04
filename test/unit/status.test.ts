@@ -1,4 +1,4 @@
-// Status file: 2-of-3 signatures, expiry, rollback, schema, and the gate.
+// Status file: 2-of-3 signatures, rollback, schema, and the gate. No expiry (DECISIONS 262).
 // Signs with throwaway sr25519/ed25519 keys made here (test only).
 
 import { beforeAll, describe, expect, test } from 'vitest';
@@ -6,15 +6,16 @@ import { Keyring } from '@polkadot/keyring';
 import { cryptoWaitReady } from '@polkadot/util-crypto';
 import { u8aToHex } from '@polkadot/util';
 import {
-  FEATURES, MAX_VALIDITY_SECONDS, STATUS_DOMAIN, mayStart, minCommitMet, parseStatusBody, statusMessageBytes, verifyStatus,
+  FEATURES, STATUS_DOMAIN, mayStart, parseStatusBody, statusMessageBytes, verifyStatus,
   type StatusBody, type StatusFile, type SigVerifier,
 } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
-import { COPY } from '../../src/copy/en.ts';
+import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
+import { legacyBody } from '../helpers/legacyStatus.ts';
 
 const NOW = 1_800_000_000;
 const body = (o: Partial<StatusBody> = {}): StatusBody => ({
-  v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, expiresAt: NOW + 3600, mode: 'normal', off: [], messageKey: null, ...o,
+  v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o,
 });
 
 let keys: Array<{ pub: string; sign: (m: Uint8Array) => string }>;
@@ -38,7 +39,7 @@ function signed(b: StatusBody | string, signers: number[], extra: Array<{ key: s
 }
 
 const params = (o: Partial<Parameters<typeof verifyStatus>[1]> = {}) => ({
-  keys: keys.map((k) => k.pub), threshold: 2, network: 'polkadex-testnet' as const, nowS: NOW, lastSeq: -1, verify, ...o,
+  keys: keys.map((k) => k.pub), threshold: 2, network: 'polkadex-testnet' as const, nowS: NOW, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS, ...o,
 });
 
 describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
@@ -74,8 +75,7 @@ describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
     f.body = JSON.stringify(body({ mode: 'halt' }));
     expect(verifyStatus(f, params())).toEqual({ ok: false, reason: 'sig' });
   });
-  test('expired, wrong network, rollback', () => {
-    expect(verifyStatus(signed(body(), [0, 1]), params({ nowS: NOW + 3600 }))).toEqual({ ok: false, reason: 'expired' });
+  test('wrong network, rollback', () => {
     expect(verifyStatus(signed(body({ network: 'polkadex' }), [0, 1]), params())).toEqual({ ok: false, reason: 'network' });
     expect(verifyStatus(signed(body({ seq: 4 }), [0, 1]), params({ lastSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
     expect(verifyStatus(signed(body({ seq: 5 }), [0, 1]), params({ lastSeq: 5 })).ok).toBe(true);
@@ -92,9 +92,11 @@ describe('verifyStatus (LLD 3.14, PRD FR-K1)', () => {
     expect(verifyStatus({ body: JSON.stringify(body()), sigs: new Array(9).fill({ key: keys[0]!.pub, sig: '0x' + '00'.repeat(64) }) }, params())).toEqual({ ok: false, reason: 'schema' });
     expect(verifyStatus({ body: JSON.stringify(body()), sigs: [null] }, params())).toEqual({ ok: false, reason: 'schema' });
     const unknownKey = signed(body({ messageKey: 'status.message.nope' }), [0, 1]);
-    const known = new Set(Object.keys(COPY).filter((k) => k.startsWith('status.message.')));
-    expect(verifyStatus(unknownKey, params({ knownMessageKeys: known }))).toEqual({ ok: false, reason: 'schema' });
-    expect(verifyStatus(signed(body({ messageKey: 'status.message.maintenance' }), [0, 1]), params({ knownMessageKeys: known })).ok).toBe(true);
+    expect(verifyStatus(unknownKey, params())).toEqual({ ok: false, reason: 'schema' });
+    expect(verifyStatus(unknownKey, params({ knownMessageKeys: 'any' }))).toMatchObject({ ok: true, body: { messageKey: 'status.message.nope' } });
+    expect(verifyStatus({ ...unknownKey, sigs: unknownKey.sigs.slice(0, 1) }, params({ knownMessageKeys: 'any' }))).toEqual({ ok: false, reason: 'sig' });
+    expect(verifyStatus(unknownKey, params({ knownMessageKeys: 'any', network: 'polkadex' }))).toEqual({ ok: false, reason: 'network' });
+    expect(verifyStatus(signed(body({ messageKey: 'status.message.maintenance' }), [0, 1]), params()).ok).toBe(true);
   });
   test('a verifier that throws counts as an invalid signature', () => {
     expect(verifyStatus(signed(body(), [0, 1]), params({ verify: () => { throw new Error('boom'); } }))).toEqual({ ok: false, reason: 'sig' });
@@ -108,8 +110,6 @@ describe('parseStatusBody is strict', () => {
     ['bad network', { ...body(), network: 'kusama' }],
     ['float seq', { ...body(), seq: 1.5 }],
     ['negative seq', { ...body(), seq: -1 }],
-    ['expiry before issue', { ...body(), expiresAt: NOW - 200 }],
-    ['validity over 7 days', { ...body(), issuedAt: NOW, expiresAt: NOW + MAX_VALIDITY_SECONDS + 1 }],
     ['bad mode', { ...body(), mode: 'off' }],
     ['unknown feature', { ...body(), off: ['everything'] }],
     ['duplicate feature', { ...body(), off: ['swap', 'swap'] }],
@@ -128,27 +128,59 @@ describe('parseStatusBody is strict', () => {
 
 describe('mayStart: fail closed for new operations (FR-K2)', () => {
   test('normal allows features not switched off; maintenance allows only those not off; halt allows none', () => {
-    expect(mayStart('swap', { kind: 'verified', body: body() }, NOW)).toBe(true);
-    expect(mayStart('swap', { kind: 'verified', body: body({ off: ['swap'] }) }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) }, NOW)).toBe(true);
-    expect(mayStart('moveIn', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) }, NOW)).toBe(false);
-    for (const f of FEATURES) expect(mayStart(f, { kind: 'verified', body: body({ mode: 'halt' }) }, NOW)).toBe(false);
+    expect(mayStart('swap', { kind: 'verified', body: body() })).toBe(true);
+    expect(mayStart('swap', { kind: 'verified', body: body({ off: ['swap'] }) })).toBe(false);
+    expect(mayStart('swap', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) })).toBe(true);
+    expect(mayStart('moveIn', { kind: 'verified', body: body({ mode: 'maintenance', off: ['moveIn'] }) })).toBe(false);
+    for (const f of FEATURES) expect(mayStart(f, { kind: 'verified', body: body({ mode: 'halt' }) })).toBe(false);
   });
-  test('unverified, unreachable, not yet read, or expired: nothing new starts', () => {
-    expect(mayStart('swap', { kind: 'unverified', reason: 'unreachable' }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'unverified', reason: 'notYetRead' }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'unverified', reason: 'noKeys' }, NOW)).toBe(false);
-    expect(mayStart('swap', { kind: 'verified', body: body() }, NOW + 3600)).toBe(false);
+  test('unverified, unreachable or not yet read: nothing new starts', () => {
+    expect(mayStart('swap', { kind: 'unverified', reason: 'unreachable' })).toBe(false);
+    expect(mayStart('swap', { kind: 'unverified', reason: 'notYetRead' })).toBe(false);
+    expect(mayStart('swap', { kind: 'unverified', reason: 'noKeys' })).toBe(false);
   });
 });
 
-// Review S5 M2: the one minCommit rule, shared by the app and status-publish.sh's test.
-describe('minCommitMet', () => {
-  test('the app commit must start with minCommit; none set means met', () => {
-    expect(minCommitMet('abcdef012345', undefined)).toBe(true);
-    expect(minCommitMet('abcdef012345', 'abcdef0')).toBe(true);
-    expect(minCommitMet('abcdef012345', 'abcdef012345')).toBe(true);
-    expect(minCommitMet('abcdef012345', 'abcdef0123456789abcdef0123456789abcdef01')).toBe(false);
-    expect(minCommitMet('abcdef012345', 'ef012345')).toBe(false);
+// CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry. Only the signed on/off switch stays.
+const plain = (o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o });
+describe('a status file has no expiry', () => {
+  test('the body has no expiresAt', () => {
+    expect(parseStatusBody(plain())).toEqual(JSON.parse(plain()));
+  });
+  test('an open file signed long ago still verifies', () => {
+    const old = plain({ issuedAt: NOW - 400 * 86_400 });
+    expect(verifyStatus(signed(old, [0, 1]), params())).toEqual({ ok: true, body: JSON.parse(old) });
+  });
+});
+
+// The files signed before DECISIONS 262 carry expiresAt, the testnet's among them. The app reads the field for its
+// form only and never compares it with the clock, and the signatures cover the exact text that was signed.
+describe('a file signed before the change still carries expiresAt', () => {
+  const legacy = (o: Record<string, unknown> = {}) => legacyBody({ seq: 5, issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400, ...o });
+  const withoutExpiry = (text: string) => { const b = JSON.parse(text) as Record<string, unknown>; delete b.expiresAt; return b; };
+  test('it is read without its expiresAt, passed or not, and a malformed expiresAt is refused', () => {
+    expect(parseStatusBody(legacy())).toEqual(withoutExpiry(legacy()));
+    expect(parseStatusBody(legacy({ expiresAt: NOW + 86_400 }))).toEqual(withoutExpiry(legacy()));
+    expect(parseStatusBody(legacy())).not.toHaveProperty('expiresAt');
+    for (const expiresAt of ['1800000000', -1, 1.5, null, true]) expect(parseStatusBody(legacy({ expiresAt }))).toBeNull();
+  });
+  test('its expiresAt has passed: it verifies over the exact text that was signed and opens what it says, a year later too', () => {
+    const text = legacy({ mode: 'maintenance', off: ['moveIn', 'moveOut', 'routeBuy', 'routeSell'] });
+    const r = verifyStatus(signed(text, [0, 2]), params());
+    expect(r).toEqual({ ok: true, body: withoutExpiry(text) });
+    if (!r.ok) return;
+    expect(mayStart('swap', { kind: 'verified', body: r.body })).toBe(true);
+    expect(mayStart('moveIn', { kind: 'verified', body: r.body })).toBe(false);
+    expect(verifyStatus(signed(text, [0, 2]), params({ nowS: NOW + 365 * 86_400 }))).toEqual(r);
+  });
+  test('the signatures cover expiresAt: moved onto the body without it, or with another one, they do not verify', () => {
+    const { sigs } = signed(legacy(), [0, 1]);
+    expect(verifyStatus({ body: JSON.stringify(withoutExpiry(legacy())), sigs }, params())).toEqual({ ok: false, reason: 'sig' });
+    expect(verifyStatus({ body: legacy({ expiresAt: NOW + 86_400 }), sigs }, params())).toEqual({ ok: false, reason: 'sig' });
+  });
+  test('rollback protection holds across the change: a lower sequence is refused, signed before it or after it', () => {
+    expect(verifyStatus(signed(legacy({ seq: 4 }), [0, 1]), params({ lastSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(plain({ seq: 4 }), [0, 1]), params({ lastSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(plain({ seq: 6 }), [0, 1]), params({ lastSeq: 5 })).ok).toBe(true);
   });
 });

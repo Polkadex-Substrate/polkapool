@@ -2,9 +2,10 @@
 // PRD FR-K1 to FR-K3). Pure logic over node:crypto; the command line scripts
 // in scripts/release/status-*.mjs are thin wrappers around this module.
 //
-// The body format, the 2-of-3 rule, expiry and rollback come from the SAME
-// module the app uses (src/core/status/statusFile.ts), so a file these tools
-// accept is a file the app accepts. Signatures are ed25519 over
+// The body format, the 2-of-3 rule and rollback come from the SAME
+// module the app uses (src/core/status/statusFile.ts), and the message keys
+// from the same set (STATUS_MESSAGE_KEYS in src/copy/en.ts), so a file these
+// tools accept is a file the app accepts. Signatures are ed25519 over
 // "polkapool-status/v1\n" + body; the app verifies them with
 // @polkadot/util-crypto signatureVerify (test/unit/releaseStatus.test.ts
 // proves the two agree).
@@ -21,10 +22,10 @@ import {
   sign as edSign, type KeyObject,
 } from 'node:crypto';
 import {
-  FEATURES, MAX_VALIDITY_SECONDS, parseStatusBody, statusMessageBytes, verifyStatus,
+  FEATURES, parseStatusBody, statusMessageBytes, verifyStatus,
   type Feature, type NetworkId, type SigVerifier, type StatusBody, type StatusFile,
 } from '../../../src/core/status/statusFile.ts';
-import { COPY } from '../../../src/copy/en.ts';
+import { COPY, STATUS_MESSAGE_KEYS } from '../../../src/copy/en.ts';
 
 /** First line of every throwaway test key file; guard no-test-signer fails if it reaches src/ or dist/. */
 export const TEST_KEY_MARKER = 'POLKAPOOL_TEST_SIGNER';
@@ -40,16 +41,14 @@ export interface StatusIntent {
   network: NetworkId;
   sequence: number;
   issuedAt: number; // unix seconds
-  expiresAt: number; // unix seconds
   swapsOpen: boolean;
   poolOpen: boolean;
   moveOpen: boolean;
   message: string | null; // suffix of a status.message.* copy key, e.g. "maintenance"
-  minCommit?: string;
 }
 
 export function messageSuffixes(): string[] {
-  return Object.keys(COPY).filter((k) => k.startsWith(MESSAGE_PREFIX)).map((k) => k.slice(MESSAGE_PREFIX.length)).sort();
+  return [...STATUS_MESSAGE_KEYS].map((k) => k.slice(MESSAGE_PREFIX.length)).sort();
 }
 
 function toUnixSeconds(v: unknown): number | null {
@@ -59,7 +58,7 @@ function toUnixSeconds(v: unknown): number | null {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-const INTENT_FIELDS = new Set(['network', 'sequence', 'issuedAt', 'expiresAt', 'swapsOpen', 'poolOpen', 'moveOpen', 'message', 'minCommit']);
+const INTENT_FIELDS = new Set(['network', 'sequence', 'issuedAt', 'swapsOpen', 'poolOpen', 'moveOpen', 'message']);
 
 /** Strict parse of an intent file. Times are unix seconds or "YYYY-MM-DDTHH:MM[:SS]Z". */
 export function parseIntent(text: string): Result<StatusIntent> {
@@ -67,30 +66,25 @@ export function parseIntent(text: string): Result<StatusIntent> {
   try { o = JSON.parse(text); } catch { return fail('the intent file is not valid JSON'); }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return fail('the intent file must be a JSON object');
   const r = o as Record<string, unknown>;
+  if ('expiresAt' in r) return fail('expiresAt is gone: a status file no longer expires (DECISIONS 262). Remove that line from the intent file.');
+  if ('minCommit' in r) return fail('minCommit is gone: the app no longer pins a build (DECISIONS 263). Remove that line from the intent file.');
   const unknown = Object.keys(r).filter((k) => !INTENT_FIELDS.has(k));
   if (unknown.length) return fail(`unknown field(s): ${unknown.join(', ')}`);
   if (r.network !== 'polkadex' && r.network !== 'polkadex-testnet') return fail('network must be "polkadex-testnet" or "polkadex"');
   if (typeof r.sequence !== 'number' || !Number.isSafeInteger(r.sequence) || r.sequence < 0) return fail('sequence must be a whole number, 0 or more');
-  const issuedAt = toUnixSeconds(r.issuedAt), expiresAt = toUnixSeconds(r.expiresAt);
+  const issuedAt = toUnixSeconds(r.issuedAt);
   if (issuedAt === null) return fail('issuedAt must be unix seconds or a UTC time like "2026-11-04T09:00:00Z"');
-  if (expiresAt === null) return fail('expiresAt must be unix seconds or a UTC time like "2026-11-10T09:00:00Z"');
-  if (expiresAt <= issuedAt) return fail('expiresAt must be after issuedAt');
-  if (expiresAt - issuedAt > MAX_VALIDITY_SECONDS) return fail('expiresAt is more than 7 days after issuedAt (the app refuses longer)');
   for (const f of ['swapsOpen', 'poolOpen', 'moveOpen'] as const) {
     if (typeof r[f] !== 'boolean') return fail(`${f} must be true or false`);
   }
   if (r.message !== null && (typeof r.message !== 'string' || !messageSuffixes().includes(r.message))) {
     return fail(`message must be null or one of: ${messageSuffixes().join(', ')}`);
   }
-  if (r.minCommit !== undefined && (typeof r.minCommit !== 'string' || !/^[0-9a-f]{7,40}$/.test(r.minCommit))) {
-    return fail('minCommit must be 7 to 40 lowercase hex characters');
-  }
   const intent: StatusIntent = {
-    network: r.network, sequence: r.sequence, issuedAt, expiresAt,
+    network: r.network, sequence: r.sequence, issuedAt,
     swapsOpen: r.swapsOpen as boolean, poolOpen: r.poolOpen as boolean, moveOpen: r.moveOpen as boolean,
     message: r.message as string | null,
   };
-  if (typeof r.minCommit === 'string') intent.minCommit = r.minCommit;
   return { ok: true, value: intent };
 }
 
@@ -111,10 +105,9 @@ export function bodyFromIntent(i: StatusIntent): string {
   const off = closedFeatures(i);
   const mode = off.length === 0 ? 'normal' : (!i.swapsOpen && !i.poolOpen && !i.moveOpen ? 'halt' : 'maintenance');
   const body: StatusBody = {
-    v: 1, network: i.network, seq: i.sequence, issuedAt: i.issuedAt, expiresAt: i.expiresAt,
+    v: 1, network: i.network, seq: i.sequence, issuedAt: i.issuedAt,
     mode, off, messageKey: i.message === null ? null : MESSAGE_PREFIX + i.message,
   };
-  if (i.minCommit) body.minCommit = i.minCommit;
   return JSON.stringify(body);
 }
 
@@ -129,7 +122,6 @@ export function describeBody(text: string): string[] {
     `network:    ${b.network}`,
     `sequence:   ${b.seq}`,
     `valid from: ${iso(b.issuedAt)}`,
-    `expires:    ${iso(b.expiresAt)}`,
     `mode:       ${b.mode}`,
     `swaps:      ${open(['swap'])}`,
     `pool adds:  ${open(['poolAdd'])}`,
@@ -302,7 +294,6 @@ export interface CheckOptions {
 const REASONS: Record<string, string> = {
   schema: 'the file or its body is malformed',
   sig: 'fewer than the required number of valid signatures from the configured keys',
-  expired: 'it has expired',
   future: 'its issuedAt is in the future',
   rollback: 'its sequence is lower than one already published',
   network: 'it is for a different network',
@@ -330,7 +321,7 @@ export function combine(sigFiles: readonly SigFile[], o: CheckOptions): Result<{
   if (sigs.length < o.threshold) return fail(`only ${sigs.length} signature(s); ${o.threshold} different holders must sign`);
   sigs.sort((a, b) => (a.key < b.key ? -1 : 1));
   const file: StatusFile = { body, sigs };
-  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify });
+  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
   if (!r.ok) return fail(`the combined file would be refused by the app: ${REASONS[r.reason]}`);
   return { ok: true, value: { file, signers: sigs.map((s) => s.key) } };
 }
@@ -340,20 +331,17 @@ export function statusFileText(f: StatusFile): string {
 }
 
 export interface PublishCheck extends CheckOptions {
-  minRemainingS: number; // refuse a file that expires sooner than this
   previous: unknown | null; // the last published file, when known
 }
 
 /**
  * Would the app accept this file now, and is it safe to publish? Fails when
- * the app would refuse it, when it expires within minRemainingS, or when its
- * sequence is not higher than the previous published file (same bytes are fine).
+ * the app would refuse it, or when its sequence is not higher than the previous
+ * published file (the same bytes again are not a new file). No expiry (DECISIONS 262).
  */
 export function checkForPublish(file: unknown, o: PublishCheck): Result<StatusBody> {
-  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify });
+  const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
   if (!r.ok) return fail(`the app would refuse this status file: ${REASONS[r.reason]}`);
-  const remaining = r.body.expiresAt - o.nowS;
-  if (remaining < o.minRemainingS) return fail(`it expires in ${Math.floor(remaining / 3600)} h, sooner than the ${Math.floor(o.minRemainingS / 3600)} h minimum; sign a new one`);
   if (o.previous !== null) {
     const prev = o.previous as Partial<StatusFile>;
     const prevBody = typeof prev.body === 'string' ? parseStatusBody(prev.body) : null;

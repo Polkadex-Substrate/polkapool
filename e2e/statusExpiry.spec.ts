@@ -11,8 +11,9 @@ test('an unknown signed message closes new operations without rendering the key'
   await expect(page.getByText('status.message.e2eUnknown', { exact: true })).toHaveCount(0);
 });
 
-test('an open status page closes operations on expiry without moving focus', async ({ page, statusHost }) => {
-  statusHost.scenario = 'expiring';
+// CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry, so an open page stays open.
+test('an open status page stays open a day later and keeps focus: a status file has no expiry', async ({ page, statusHost }) => {
+  statusHost.scenario = 'valid';
   const time = new Date(statusHost.signedAtS * 1000);
   // Start earlier so pauseAt cannot race the advancing installed clock.
   await page.clock.install({ time: new Date(time.getTime() - 3_600_000) });
@@ -21,9 +22,8 @@ test('an open status page closes operations on expiry without moving focus', asy
   await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
   const help = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.help'], exact: true });
   await help.focus();
-  await page.clock.fastForward(61_000);
-  await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.expired']);
-  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  await page.clock.fastForward(86_400_000);
+  await expect(page.getByText(COPY['status.newOps.on'], { exact: true })).toBeVisible();
   await expect(help).toBeFocused();
   await expect(page).toHaveURL(/#\/status$/);
 });

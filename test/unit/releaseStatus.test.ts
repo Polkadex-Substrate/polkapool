@@ -11,10 +11,16 @@ import {
 } from '../../scripts/release/lib/status.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { mayStart, parseStatusBody, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
+import { legacyBody, legacySigFile, legacyStatusFile } from '../helpers/legacyStatus.ts';
+import { StatusClient } from '../../src/chain/statusClient.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
+import { manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
 
 const NOW = 1_800_000_000;
 const intent = (over: Partial<StatusIntent> = {}): StatusIntent => ({
-  network: 'polkadex-testnet', sequence: 5, issuedAt: NOW - 60, expiresAt: NOW + 3 * 86400,
+  network: 'polkadex-testnet', sequence: 5, issuedAt: NOW - 60,
   swapsOpen: true, poolOpen: true, moveOpen: true, message: null, ...over,
 });
 const intentText = (over: Record<string, unknown> = {}) => JSON.stringify({ ...intent(), ...over });
@@ -36,20 +42,20 @@ describe('a file made by these tools is accepted by the app', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const file = JSON.parse(statusFileText(r.value.file)) as StatusFile;
-    const v = verifyStatus(file, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: 4, verify });
+    const v = verifyStatus(file, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: 4, verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
     expect(v.ok).toBe(true);
     if (!v.ok) return;
-    expect(mayStart('swap', { kind: 'verified', body: v.body }, NOW)).toBe(true);
-    expect(mayStart('moveIn', { kind: 'verified', body: v.body }, NOW)).toBe(false);
-    expect(verifyStatus({ body, sigs: file.sigs.slice(0, 1) }, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: -1, verify })).toEqual({ ok: false, reason: 'sig' });
+    expect(mayStart('swap', { kind: 'verified', body: v.body })).toBe(true);
+    expect(mayStart('moveIn', { kind: 'verified', body: v.body })).toBe(false);
+    expect(verifyStatus({ body, sigs: file.sigs.slice(0, 1) }, { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS: NOW, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS })).toEqual({ ok: false, reason: 'sig' });
     expect(verify(new TextEncoder().encode(body), file.sigs[0]!.sig, file.sigs[0]!.key)).toBe(false); // domain prefix is part of the signed bytes
   });
 });
 
 describe('intent', () => {
-  test('parses unix seconds and UTC strings, with an optional minCommit', () => {
-    const r = parseIntent(intentText({ issuedAt: '2027-01-15T09:00:00Z', expiresAt: '2027-01-20T09:00Z', minCommit: 'abc1234', message: 'investigating' }));
-    expect(r).toEqual({ ok: true, value: { ...intent(), issuedAt: 1_800_003_600, expiresAt: 1_800_435_600, minCommit: 'abc1234', message: 'investigating' } });
+  test('parses unix seconds and UTC strings', () => {
+    const r = parseIntent(intentText({ issuedAt: '2027-01-15T09:00:00Z', message: 'investigating' }));
+    expect(r).toEqual({ ok: true, value: { ...intent(), issuedAt: 1_800_003_600, message: 'investigating' } });
     expect(parseIntent(intentText())).toEqual({ ok: true, value: intent() });
   });
   test.each([
@@ -64,14 +70,10 @@ describe('intent', () => {
     [intentText({ issuedAt: 'yesterday' }), 'issuedAt'],
     [intentText({ issuedAt: -5 }), 'issuedAt'],
     [intentText({ issuedAt: true }), 'issuedAt'],
-    [intentText({ expiresAt: '2027-13-45T00:00Z' }), 'expiresAt must be unix'],
-    [intentText({ expiresAt: NOW - 60 }), 'after issuedAt'],
-    [intentText({ expiresAt: NOW - 60 + 7 * 86400 + 1 }), 'more than 7 days'],
+    [intentText({ issuedAt: '2027-13-45T00:00Z' }), 'issuedAt'],
     [intentText({ poolOpen: 'yes' }), 'poolOpen must be true or false'],
     [intentText({ message: 'hello' }), 'message must be null or one of: investigating, maintenance'],
     [intentText({ message: 3 }), 'message must be'],
-    [intentText({ minCommit: 'ABC1234' }), 'minCommit'],
-    [intentText({ minCommit: 7 }), 'minCommit'],
   ])('refuses %s', (text, msg) => {
     const r = parseIntent(text);
     expect(r.ok).toBe(false);
@@ -91,16 +93,17 @@ describe('body', () => {
   });
   test('normal, maintenance and halt bodies are exact, deterministic and accepted by the app parser', () => {
     const normal = bodyFromIntent(intent());
-    expect(normal).toBe(`{"v":1,"network":"polkadex-testnet","seq":5,"issuedAt":${NOW - 60},"expiresAt":${NOW + 259200},"mode":"normal","off":[],"messageKey":null}`);
+    expect(normal).toBe(`{"v":1,"network":"polkadex-testnet","seq":5,"issuedAt":${NOW - 60},"mode":"normal","off":[],"messageKey":null}`);
     expect(bodyFromIntent(intent())).toBe(normal);
-    const maint = parseStatusBody(bodyFromIntent(intent({ poolOpen: false, message: 'maintenance', minCommit: 'abcdef0' })))!;
-    expect(maint).toMatchObject({ mode: 'maintenance', off: ['poolAdd'], messageKey: 'status.message.maintenance', minCommit: 'abcdef0' });
+    const maint = parseStatusBody(bodyFromIntent(intent({ poolOpen: false, message: 'maintenance' })))!;
+    expect(maint).toMatchObject({ mode: 'maintenance', off: ['poolAdd'], messageKey: 'status.message.maintenance' });
     const halt = parseStatusBody(bodyFromIntent(intent({ swapsOpen: false, poolOpen: false, moveOpen: false })))!;
     expect(halt.mode).toBe('halt');
     expect(halt.off).toEqual(['swap', 'poolAdd', 'moveIn', 'moveOut', 'routeBuy', 'routeSell']);
   });
   test('describeBody reads it back in words, including halt, message and minCommit', () => {
-    const lines = describeBody(bodyFromIntent(intent({ moveOpen: false, message: 'maintenance', minCommit: 'abcdef0' })));
+    // A file signed before DECISIONS 263 may carry minCommit, so the summary still shows it.
+    const lines = describeBody(JSON.stringify({ ...JSON.parse(bodyFromIntent(intent({ moveOpen: false, message: 'maintenance' }))), minCommit: 'abcdef0' }));
     expect(lines).toContain('swaps:      OPEN');
     expect(lines).toContain('moves:      CLOSED');
     expect(lines).toContain('message:    Scheduled maintenance is in progress. [status.message.maintenance]');
@@ -179,7 +182,10 @@ describe('combine', () => {
     expect(err(combine([sa, sb], opts({ verify: () => false })))).toContain('does not verify');
     expect(err(combine([sa, sb], opts({ verify: () => { throw new Error('x'); } })))).toContain('does not verify');
     expect(err(combine([sa], opts()))).toBe('only 1 signature(s); 2 different holders must sign');
-    expect(err(combine([sa, sb], opts({ nowS: NOW + 4 * 86400 })))).toBe('the combined file would be refused by the app: it has expired');
+    expect(err(combine([sa, sb], opts({ nowS: NOW - 3600 })))).toBe('the combined file would be refused by the app: its issuedAt is in the future');
+  });
+  test('a file combined long after it was signed is still one the app accepts: no expiry (DECISIONS 262)', () => {
+    expect(combine([sa, sb], opts({ nowS: NOW + 400 * 86_400 })).ok).toBe(true);
   });
   test('sorts signatures by key so the output is the same whoever runs it', () => {
     const r1 = combine([sa, sb], opts()), r2 = combine([sb, sa], opts());
@@ -193,7 +199,7 @@ describe('checkForPublish', () => {
     const body = bodyFromIntent(intent({ sequence: seq, network }));
     return { body, sigs: [signBody(body, A.key), signBody(body, B.key)].map(({ key, sig }) => ({ key, sig })) };
   };
-  const opts = (over = {}) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, minRemainingS: 24 * 3600, previous: null, ...over });
+  const opts = (over = {}) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, previous: null, ...over });
   const err = (r: ReturnType<typeof checkForPublish>) => (r.ok ? '' : r.error);
   test('accepts a fresh file and a redeploy of the same bytes', () => {
     expect(checkForPublish(file(5), opts()).ok).toBe(true);
@@ -203,13 +209,12 @@ describe('checkForPublish', () => {
     expect(checkForPublish(file(5), opts({ previous: { body: '{}' } })).ok).toBe(true);
     expect(checkForPublish(file(5), opts({ previous: file(9, 'polkadex') })).ok).toBe(true);
   });
-  test('refuses what the app refuses, a file about to expire, and a sequence that does not go up', () => {
+  test('refuses what the app refuses and a sequence that does not go up', () => {
     expect(err(checkForPublish(file(5), opts({ verify: () => false })))).toContain('fewer than the required number of valid signatures');
     expect(err(checkForPublish({}, opts()))).toContain('malformed');
     expect(err(checkForPublish(file(5), opts({ network: 'polkadex' })))).toContain('different network');
     expect(err(checkForPublish(file(5), opts({ nowS: NOW - 3600 })))).toContain('in the future');
     expect(err(checkForPublish(file(5), opts({ keys: [] })))).toContain('no status public keys');
-    expect(err(checkForPublish(file(5), opts({ minRemainingS: 4 * 86400 })))).toBe('it expires in 72 h, sooner than the 96 h minimum; sign a new one');
     expect(err(checkForPublish(file(5), opts({ previous: file(6) })))).toBe('its sequence 5 is not higher than the last published 6');
     const same = file(5);
     expect(err(checkForPublish(file(5), opts({ previous: { ...same, body: same.body.replace('"normal"', '"normal" ') } })))).toContain('not higher');
@@ -347,5 +352,81 @@ describe('REL-5: status key files are encrypted with scrypt and AES-256-GCM in a
       expect(rewrapKey(plain, null, NEW_PASS)).toEqual({ ok: false, error: 'this is a test key or an unencrypted key; there is nothing to re-wrap' });
       expect(rewrapKey('hello', PASS, NEW_PASS)).toEqual({ ok: false, error: 'this file does not hold a private key' });
     });
+  });
+});
+
+// CEO decision 2026-11-26 (DECISIONS 262): an intent has no expiresAt, and one that still has it is refused by name.
+describe('an intent has no expiry', () => {
+  const plainIntent = (over: Record<string, unknown> = {}) => { const o: Record<string, unknown> = { ...intent(), ...over }; delete o.expiresAt; return JSON.stringify(o); };
+  test('an intent without expiresAt gives a body without it', () => {
+    const r = parseIntent(plainIntent());
+    expect(r.ok).toBe(true);
+    expect(JSON.parse(bodyFromIntent((r as { value: StatusIntent }).value))).not.toHaveProperty('expiresAt');
+  });
+  test('an intent that still has expiresAt is refused with its own line', () => {
+    expect(parseIntent(intentText({ expiresAt: NOW + 3600 }))).toEqual({ ok: false, error: expect.stringMatching(/^expiresAt is gone/) });
+  });
+});
+
+// DECISIONS 263: the app ignores minCommit, so an intent that still has it is refused by name, like expiresAt.
+describe('an intent has no minCommit', () => {
+  test('an intent that still has minCommit is refused with its own line', () => {
+    for (const minCommit of ['abc1234', 'ABC1234', 7]) {
+      expect(parseIntent(intentText({ minCommit }))).toEqual({ ok: false, error: expect.stringMatching(/^minCommit is gone/) });
+    }
+  });
+});
+
+// DECISIONS 262: the files signed before the change carry expiresAt. Their signature files still parse and combine,
+// the combined file keeps the exact body that was signed, and the publish check takes it and reads the floor from it.
+describe('files signed before the change still carry expiresAt', () => {
+  const legacy = (seq: number) => legacyBody({ seq, issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400, mode: 'maintenance', off: ['moveIn', 'moveOut', 'routeBuy', 'routeSell'] });
+  const file = (body: string) => legacyStatusFile(body, [A.pem, B.pem]);
+  test('their signature files parse and combine into a file with the exact signed body, which the app accepts a year after its expiresAt', async () => {
+    const verify = await statusVerifier(), nowS = NOW + 365 * 86_400;
+    const sigs = [A, B].map((h) => parseSigFile(JSON.stringify(legacySigFile(legacy(2), h.pem))));
+    expect(sigs.map((s) => s.ok)).toEqual([true, true]);
+    const r = combine(sigs.flatMap((s) => (s.ok ? [s.value] : [])), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', verify, nowS });
+    expect(r.ok && r.value.file).toEqual(file(legacy(2)));
+    const v = verifyStatus(file(legacy(2)), { keys: KEYS, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: 1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
+    expect(v.ok && mayStart('swap', { kind: 'verified', body: v.body })).toBe(true);
+    expect(v.ok && mayStart('moveIn', { kind: 'verified', body: v.body })).toBe(false);
+    expect(describeBody(legacy(2)).join('\n')).toMatch(/^mode: +maintenance$/m);
+  });
+  test('the publish check takes one, a new file goes over one, and the sequence floor is read from one', () => {
+    const opts = (previous: unknown) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, previous });
+    expect(checkForPublish(file(legacy(2)), opts(file(legacy(1))))).toMatchObject({ ok: true, value: { seq: 2 } });
+    const fresh = (seq: number) => { const body = bodyFromIntent(intent({ sequence: seq })); return { body, sigs: [signBody(body, A.key), signBody(body, B.key)].map(({ key, sig }) => ({ key, sig })) }; };
+    expect(JSON.parse(fresh(3).body)).not.toHaveProperty('expiresAt');
+    expect(checkForPublish(fresh(3), opts(file(legacy(2)))).ok).toBe(true);
+    expect(checkForPublish(file(legacy(1)), opts(file(legacy(2))))).toEqual({ ok: false, error: 'its sequence 1 is not higher than the last published 2' });
+    expect(checkForPublish(fresh(2), opts(file(legacy(2))))).toEqual({ ok: false, error: 'its sequence 2 is not higher than the last published 2' });
+  });
+});
+
+// Second review of #143 (thread on lib/status.ts:342): the app refuses a message key it has no copy for, and a file
+// made with an older checkout can name a key this one retired. The app, combine and the publish check refuse it for the
+// same reason (schema, which the tools word as malformed), and a key the app knows passes all three.
+describe('a message key the app does not know is refused alike by the app, combine and the publish check', () => {
+  async function threeWays(messageKey: string) {
+    const body = JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 7, issuedAt: NOW - 60, mode: 'maintenance', off: ['poolAdd'], messageKey });
+    const sigFiles = [signBody(body, A.key), signBody(body, B.key)], file: StatusFile = { body, sigs: sigFiles.map(({ key, sig }) => ({ key, sig })) };
+    const opts = { keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: await statusVerifier(), nowS: NOW };
+    const app = new StatusClient({ net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: [A.publicKey, B.publicKey, C.publicKey] as const } }, storage: memoryStorage(),
+      floorStore: sharedFloor().store, load: async () => file, verifier: statusVerifier, now: () => NOW * 1000, ...manualTimers() });
+    app.start(); await app.refresh(); const state = app.getSnapshot(); app.stop();
+    return { state, combined: combine(sigFiles, opts), published: checkForPublish(file, { ...opts, previous: null }) };
+  }
+  test('a retired key: the app finds the file not in the expected form, and combine and the publish check refuse it as malformed', async () => {
+    expect(await threeWays('status.message.retired')).toEqual({
+      state: { kind: 'unverified', reason: 'schema' },
+      combined: { ok: false, error: 'the combined file would be refused by the app: the file or its body is malformed' },
+      published: { ok: false, error: 'the app would refuse this status file: the file or its body is malformed' },
+    });
+  });
+  test('a key the app knows passes all three', async () => {
+    const r = await threeWays('status.message.maintenance');
+    expect(r.state).toMatchObject({ kind: 'verified', body: { seq: 7, messageKey: 'status.message.maintenance' } });
+    expect([r.combined.ok, r.published.ok]).toEqual([true, true]);
   });
 });

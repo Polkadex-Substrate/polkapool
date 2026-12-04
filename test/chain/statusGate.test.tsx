@@ -13,13 +13,13 @@ import { COPY } from '../../src/copy/en.ts';
 
 const NOW = 1_800_000_000;
 const body = (o: Partial<StatusBody> = {}): StatusBody => ({
-  v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, expiresAt: NOW + 3600, mode: 'normal', off: [], messageKey: null, ...o,
+  v: 1, network: 'polkadex-testnet', seq: 5, issuedAt: NOW - 100, mode: 'normal', off: [], messageKey: null, ...o,
 });
 const noKeys: StatusState = { kind: 'unverified', reason: 'noKeys' };
 const others: StatusState[] = [
-  { kind: 'unverified', reason: 'sig' }, { kind: 'unverified', reason: 'expired' }, { kind: 'unverified', reason: 'rollback' },
+  { kind: 'unverified', reason: 'sig' }, { kind: 'unverified', reason: 'future' }, { kind: 'unverified', reason: 'rollback' },
   { kind: 'unverified', reason: 'network' }, { kind: 'unverified', reason: 'schema' },
-  { kind: 'unverified', reason: 'unreachable' }, { kind: 'unverified', reason: 'notYetRead' },
+  { kind: 'unverified', reason: 'unreachable' }, { kind: 'unverified', reason: 'notYetRead' }, { kind: 'unverified', reason: 'storage' },
 ];
 const build = { version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' };
 
@@ -38,41 +38,40 @@ describe('statusGate in a development build', () => {
   test('testnet with no status keys may start, and says so once', () => {
     vi.stubEnv('DEV', true);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(statusGate('swap', noKeys, NOW, TESTNET)).toBe(true);
-    expect(statusGate('poolAdd', noKeys, NOW, TESTNET)).toBe(true);
+    expect(statusGate('swap', noKeys, TESTNET)).toBe(true);
+    expect(statusGate('poolAdd', noKeys, TESTNET)).toBe(true);
     expect(warn.mock.calls.length).toBeLessThanOrEqual(1);
     if (warn.mock.calls.length) expect(String(warn.mock.calls[0]![0])).toContain(DEV_BYPASS_MARKER);
   });
   test('every other unverified reason and mainnet stay closed, even in development', () => {
     vi.stubEnv('DEV', true);
     for (const f of FEATURES) {
-      for (const st of others) expect(statusGate(f, st, NOW, TESTNET)).toBe(false);
-      expect(statusGate(f, noKeys, NOW, MAINNET)).toBe(false);
-      expect(statusGate(f, { kind: 'verified', body: body({ mode: 'halt' }) }, NOW, TESTNET)).toBe(false);
-      expect(statusGate(f, { kind: 'verified', body: body() }, NOW + 7200, TESTNET)).toBe(false);
+      for (const st of others) expect(statusGate(f, st, TESTNET)).toBe(false);
+      expect(statusGate(f, noKeys, MAINNET)).toBe(false);
+      expect(statusGate(f, { kind: 'verified', body: body({ mode: 'halt' }) }, TESTNET)).toBe(false);
     }
   });
   test('a verified normal status still allows, and a feature switched off stays off', () => {
     vi.stubEnv('DEV', true);
-    expect(statusGate('swap', { kind: 'verified', body: body() }, NOW, TESTNET)).toBe(true);
-    expect(statusGate('swap', { kind: 'verified', body: body({ off: ['swap'] }) }, NOW, TESTNET)).toBe(false);
+    expect(statusGate('swap', { kind: 'verified', body: body() }, TESTNET)).toBe(true);
+    expect(statusGate('swap', { kind: 'verified', body: body({ off: ['swap'] }) }, TESTNET)).toBe(false);
   });
 });
 
 describe('statusGate in a production build (DEV false)', () => {
   test('no bypass: testnet with no status keys stays closed', () => {
     vi.stubEnv('DEV', false);
-    for (const f of FEATURES) expect(statusGate(f, noKeys, NOW, TESTNET)).toBe(false);
+    for (const f of FEATURES) expect(statusGate(f, noKeys, TESTNET)).toBe(false);
   });
   test('no bypass warning is ever logged', () => {
     vi.stubEnv('DEV', false);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    statusGate('swap', noKeys, NOW, TESTNET);
+    statusGate('swap', noKeys, TESTNET);
     expect(warn).not.toHaveBeenCalled();
   });
   test('a verified status still allows', () => {
     vi.stubEnv('DEV', false);
-    expect(statusGate('swap', { kind: 'verified', body: body() }, NOW, TESTNET)).toBe(true);
+    expect(statusGate('swap', { kind: 'verified', body: body() }, TESTNET)).toBe(true);
   });
 });
 

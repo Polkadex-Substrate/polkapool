@@ -45,13 +45,13 @@ export function helpMoveOutKey(v: DirectionView): string {
 }
 
 export type FileView =
-  | { kind: 'verified'; mode: StatusMode; seq: number; expires: string; off: Feature[]; messageKey: string | null }
+  | { kind: 'verified'; mode: StatusMode; seq: number; signed: string; off: Feature[]; messageKey: string | null }
   | { kind: 'unverified'; reasonKey: string };
 
 export function fileView(st: StatusState): FileView {
   if (st.kind === 'unverified') return { kind: 'unverified', reasonKey: `status.file.unverified.${st.reason}` };
   const b = st.body;
-  return { kind: 'verified', mode: b.mode, seq: b.seq, expires: formatUtc(b.expiresAt), off: b.off, messageKey: b.messageKey };
+  return { kind: 'verified', mode: b.mode, seq: b.seq, signed: formatUtc(b.issuedAt), off: b.off, messageKey: b.messageKey };
 }
 
 /** "2026-11-04 09:30 UTC" from unix seconds. */

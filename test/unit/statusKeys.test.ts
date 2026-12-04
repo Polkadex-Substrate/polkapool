@@ -20,7 +20,7 @@ describe('status key slots', () => {
     expect(statusKeysProblem('polkadex-testnet')).toBeNull();
     const initial = currentStatusState(TESTNET);
     expect(initial).toEqual({ kind: 'unverified', reason: 'notYetRead' });
-    for (const feature of FEATURES) expect(statusGate(feature, initial, 0, TESTNET)).toBe(false);
+    for (const feature of FEATURES) expect(statusGate(feature, initial, TESTNET)).toBe(false);
     expect(STATUS_KEY_SLOTS.polkadex).toEqual(['', '', '']);
     expect(MAINNET.status.publicKeys).toBeNull();
     expect(statusKeysProblem('polkadex')).toContain(FILL_AFTER_CEREMONY);

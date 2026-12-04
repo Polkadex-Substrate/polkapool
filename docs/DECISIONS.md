@@ -3064,6 +3064,73 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests drive the prompts with a fake terminal and the real keygen and sign scripts on a pseudo
     terminal (test/unit/cliPrompts.test.ts, test/guards/signPty.test.ts).
 
+262. **A signed status file has no expiry: the 2-of-3 signed switch stays, for halting and reopening only (test gap 8, CEO decision 2026-11-26).**
+    Decision: the status body has no `expiresAt` (a body signed before still carries one, below),
+    `verifyStatus` and `mayStart` have no expiry check, and the networks' `status.maxValiditySeconds`
+    is gone. The app takes the newest signed file by sequence, and a browser keeps its stored floor
+    (the highest sequence it has verified), as before. An intent with `expiresAt` is refused by
+    name, `status-verify.mjs` has no `--min-hours`, and `status-publish.sh` no longer asks for time
+    left. Its sequence floor stays: it refuses a file whose sequence is not above the one in KV or
+    on the site, and the very same file again writes nothing. `docs/RELEASE.md` has no routine
+    re-signing: the holders sign only to halt or to reopen. The Status page says when the file was
+    issued instead of when it expires.
+    Files signed before this decision carry `expiresAt`, the testnet's live file among them.
+    `parseStatusBody` still accepts the field (unix seconds), never compares it with the clock and
+    leaves it out of the parsed body, so such a file keeps working after that time. The signatures
+    still cover it: they are checked over the exact text that was signed, never over a body rebuilt
+    from its fields. `status-verify.mjs`, `status-combine.mjs` and `status-publish.sh` read files
+    through the same parser and `verify-live.sh` compares bytes, so all of them take both forms. New
+    files are signed without it (an intent with `expiresAt` is refused, above). Refusing the field
+    instead would have closed new swaps for every visitor on the first read after the deploy.
+    Why: the CEO on 26 Nov 2026, paraphrased: an expiring file is not practical. If I forget to
+    sign, the whole swap as a product fails. I recommend to disable it and keep only the on/off
+    switch, as it is too much dependency on me. A file that expires turns new swaps off for
+    everyone when nobody re-signs in time, so the product depended on the holders' rhythm. The
+    same decision overrides a monthly or quarterly expiry that was offered.
+    Accepted risk: the floor lives in each browser. A browser that saw a halt refuses an older open
+    file, but a first visit, a private window or cleared storage has no floor. A token holder who
+    puts an older open file back in KV directly, past `status-publish.sh`, reopens new swaps for
+    new visitors until a newer file replaces it, and with no expiry that window has no end.
+    Accepted on 26 Nov 2026, and written down by `test/chain/statusClient.test.ts` 'first visit
+    after a halt: an older open file put back by a token holder is accepted'.
+    Rejected: a 72 hour file re-signed every 48 hours, a twice weekly re-sign, a monthly or
+    quarterly expiry, and keeping 7 days.
+    Tests: `test/unit/status.test.ts` 'a status file has no expiry', `test/chain/statusClient.test.ts`
+    'an open file signed long ago keeps swaps open, refresh after refresh, until a newer file closes
+    them' and the accepted risk above, `test/unit/releaseStatus.test.ts` 'an intent has no expiry',
+    `test/unit/config.test.ts` 'status files have no validity window on either network',
+    `test/unit/statusView.test.ts` 'fileView says when the file was signed, and no expiry',
+    `test/guards/statusPublish.test.ts` (a file signed long ago is published, an older open file put
+    back after swaps were switched off is refused, a different file with the same sequence is
+    refused), `e2e/statusExpiry.spec.ts` (an open status page stays open a day later), and for the
+    files signed before: `test/unit/status.test.ts` 'a file signed before the change still carries
+    expiresAt', `test/chain/statusClient.test.ts` (it opens swaps after its time and its floor holds,
+    also from a browser's stored copy), `test/ui/signedStatus.test.tsx` (the testnet's sequence 1
+    file exactly as served, with the real keys, past its time), the 'files signed before the
+    change' tests in
+    `test/unit/releaseStatus.test.ts`, `test/guards/releaseScripts.test.ts`,
+    `test/guards/statusPublish.test.ts` and `test/guards/verifyLive.test.ts`, and
+    `e2e/chaos.spec.ts` (new swaps stay on).
+
+263. **The app ignores a status file's minCommit: a deploy never needs a new signed file (CEO decision 2026-12-03).**
+    Decision: `StatusClient` no longer compares `minCommit` with the build's commit, so the
+    "update required" state, its copy and `minCommitMet` are gone. `parseStatusBody` still reads
+    `minCommit` (7 to 40 lowercase hex characters) and the signatures still cover it, but nothing in
+    the app enforces it. An intent with `minCommit` is refused by name, like `expiresAt`, so a new
+    file never carries it. A file signed before may: only builds from before this decision enforce
+    it, and they show "update required" to everyone unless their commit starts with it. So
+    `status-publish.sh` warns when the file's `minCommit` does not match the live build and publishes
+    anyway (`MIN_COMMIT_MISMATCH_OK` is gone). This replaces DECISIONS 236 and 248 for the app.
+    Why: the testnet's live file (sequence 1, 28 Nov) pins `b3b63d000821`, so the deploy of
+    `a7e32ec` paused new swaps for everyone (#142). With an exact pin every deploy needs a new signed
+    file, the routine signing DECISIONS 262 ended. On 3 Dec 2026 the CEO chose to reopen the testnet
+    on that file, as signed, once this release is live.
+    Tests: `test/chain/statusClient.test.ts` 'a minCommit is never enforced' and 'the testnet sequence
+    1 file, exactly as served, verifies with the real keys and opens swaps before and after its
+    expiresAt', `test/ui/signedStatus.test.tsx` (that file on b3b63d0, a7e32ec and 166a0a9 builds),
+    `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes),
+    and `test/unit/releaseStatus.test.ts` 'an intent that still has minCommit is refused with its own line'.
+
 265. **Guards that read file contents must not depend on grep's binary-file message; text files are read as text, binaries are skipped by the content guards and read as text by the secret scans.**
     On a Mac (BSD grep) `scripts/release/deploy-cloudflare.sh testnet` failed at the unit tests:
     the `dashes` guard printed "Binary file docs/release-evidence/138/12-status-unknown-message-320-full.png matches"
@@ -3081,7 +3148,89 @@ the same date. Each entry says what differs, why, and what follows from it.
     prints "Binary files differ" for a binary instead of its bytes, so it never sees binary
     content and has no binary-file message to misread; a secret committed only inside a binary
     stays outside that scan, as before. Tests put a stub `grep` that behaves like BSD grep first
-    on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Numbers 262 and
-    263 are taken by another open change and 264 by an unpushed branch, hence 265; the
-    gap-free check in `test/guards/qualityDocs.test.ts` holds those three numbers until they
-    land.
+    on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Decisions 262 and
+    263 cover signed status files. Decision 264 is reserved on another branch, so the
+    gap-free check in `test/guards/qualityDocs.test.ts` allows that gap until it lands.
+
+266. **The status floor lives in IndexedDB: one read-write transaction per read reads it, checks the answer and writes a higher floor, for every tab and process of a browser, and a read that cannot reach it authorizes nothing (third, fourth and fifth reviews of #143).**
+    Decision: I moved the rollback floor, the highest signed status file a browser has verified,
+    from localStorage to IndexedDB: database `polkapool-status`, store `floor`, one record per
+    network holding the signed file's text (`src/chain/statusFloor.ts`). Each read of the status
+    file runs one read-write transaction. It reads the record and takes as the floor the highest
+    of that, the floor in the tab's memory, the localStorage copy and the answer itself when its
+    schema, network and 2 of 3 signatures check out. It checks the answer against that floor with
+    the message keys the app has copy for and the device's clock, refuses it as a rollback when a
+    signed file it holds carries other bytes at the answer's sequence, and writes a higher
+    sequence or new evidence of a dispute. A disputed record keeps both signed files. Each is
+    authenticated again on reload, and the sequence stays closed until a higher signed file
+    arrives. All of that runs inside the transaction with no await and
+    changes nothing. The answer counts for `allows()` only after the transaction's complete event,
+    and memory takes the floor then.
+    A browser that cannot read the shared floor cannot swap. When the browser has no IndexedDB,
+    when the open, the read or the commit fails, or when the open or the transaction runs out of
+    its time, the read authorizes nothing and closes new operations, whatever the tab's memory and
+    the localStorage copy hold. A floor that cannot be read is no evidence that no higher sequence
+    exists: another tab may have committed a halt the tab never saw (second reviewer on #143). An
+    authenticated answer still raises the floor in memory and the localStorage copy, so neither the
+    tab nor a reload forgets a halt it fetched, and that raise authorizes nothing (review of #143).
+    The Status page says why ("This browser could not read or save its
+    copy of the status file, so new swaps and pool changes stay off. Reload the page, or try another
+    browser."), and the next read tries again. This is stricter than the first-visit risk
+    DECISIONS 262 accepts, and a browser that blocks storage for the app cannot swap at all.
+    Freshness counts from the moment the request starts, not from the commit, so an answer whose
+    commit takes `STATUS_REFRESH_MS` (30 s) or longer authorizes nothing, and the next swap fetches
+    again. A verified read schedules its next poll at the original request's 30 s deadline.
+    An unverified read waits 30 s before retrying.
+    The open and the transaction each get `FLOOR_LIMIT_MS` (5 s). An open that answers later is
+    closed at once, and a transaction still waiting is aborted, so neither decides or writes late.
+    A transaction already committing when its time runs out can still write its floor, which is
+    never lower than the record.
+    Each read opens its own connection and closes it after the transaction, so a connection the
+    browser dropped is never used again.
+    Why: IndexedDB runs the read-write transactions on one store one at a time, across tabs and
+    browser processes. localStorage has no lock across processes, so two processes could both read
+    the older sequence before either wrote, and a stale tab could put an older open file back over
+    a halt another tab had stored (review of #143). Now the later transaction reads the halt the
+    earlier one committed, refuses the older answer as a rollback and writes nothing. An answer
+    counts only after a commit, so an aborted write authorizes nothing, and two signed files with
+    other bytes at one sequence close the gate until a higher sequence (fourth review of #143). A
+    floor raised in memory after a failed read is checked against the record like any other, so a
+    record with other bytes at that sequence still closes the gate.
+    A stored file or an answer raises the floor when its schema, network and signatures check
+    out, whatever its message key or date, so an upgrade that retires a key keeps a halt's
+    sequence, and an answer refused for its key or for a date ahead of the device still refuses
+    older files afterwards. Authorizing still refuses a message key the app has no copy for and a
+    date ahead of the device. `verifyStatus` takes `knownMessageKeys: 'any'` for the first and the
+    key set for the second, and each call names its choice.
+    Migration and rollback: the localStorage key `polkapool:v1:<net>:signedStatus` still counts as
+    a floor inside the transaction, so the floor an older build kept moves into IndexedDB on the
+    first read. The client also mirrors a higher sequence or a newly observed dispute there.
+    The primary signed file keeps its original shape for older builds. Current builds also
+    authenticate the optional second signed file in the `conflict` field. That copy
+    never authorizes a read on its own. A format change of the floor takes a new database name,
+    never a new version, so an open tab never blocks another's open.
+    Tests: `test/chain/statusFloor.test.ts` (the IndexedDB store through fake-indexeddb 6.2.8, an
+    exact devDependency: one record per network, a write seen only after the commit, a decide that
+    throws aborts and writes nothing, two connections lose no write, no IndexedDB or one that
+    cannot be opened fails the update, and an open or a transaction that never settles fails at
+    `FLOOR_LIMIT_MS` and not before, on fake timers, with nothing decided or written late),
+    `test/chain/statusClient.test.ts` 'two processes: the other one reads the committed halt in its
+    transaction, refuses its older answer and writes nothing', 'an answer counts only after its
+    transaction commits', 'a transaction that does not commit fails closed and writes nothing',
+    'the floor an older build kept in localStorage still counts', 'a read that cannot reach the
+    shared floor fails closed after another tab committed a halt' (with a stale localStorage copy
+    and with none), 'a browser whose IndexedDB is missing or never answers fails each read closed',
+    'an answer whose commit is held past the freshness window allows nothing until a new fetch',
+    'an aborted write authorizes nothing', the tests that 'a halt this tab fetched but could not
+    commit' still refuses the older open file, with no localStorage and after a reload, 'what a
+    failed floor read keeps never authorizes', 'signed files with other bytes at one sequence, in
+    the record and the localStorage copy, close the gate until a higher one', 'an authenticated
+    answer refused for' a retired key or a future date 'authorizes nothing and raises the floor'
+    and 'a halt stored in IndexedDB' (and localStorage) 'whose message key this build retired keeps
+    its floor', `test/unit/status.test.ts` 'schema problems' (`'any'` still checks the signatures
+    and the network), `test/ui/signedStatus.test.tsx` 'a reload keeps the halt the shared floor
+    holds, with nothing in localStorage' and 'a browser with no IndexedDB keeps new operations off,
+    and the Status page says why', `test/ui/m6Status.test.tsx` (the line for every reason), and
+    `e2e/statusFloor.spec.ts` (two pages in Chromium: a late answer in one page is refused against
+    the halt the other committed, and a reload keeps the halt, with localStorage cleared before
+    each read, and a browser without IndexedDB keeps new operations off and says why).

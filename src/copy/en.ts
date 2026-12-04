@@ -902,7 +902,7 @@ export const COPY = Object.freeze({
   'status.mode.normal': 'Normal',
   'status.mode.maintenance': 'Maintenance',
   'status.mode.halt': 'Halted',
-  'status.file.summary': '{mode}, number {seq}, expires {when}.',
+  'status.file.summary': '{mode}, number {seq}, issued {when}.',
   'status.file.off': 'Switched off: {list}.',
   'status.file.none': 'Nothing is switched off.',
   'status.feature.swap': 'swaps',
@@ -913,14 +913,13 @@ export const COPY = Object.freeze({
   'status.feature.routeSell': 'swap and move out of Polkadex',
   'status.file.unverified.schema': 'The status file is not in the expected form.',
   'status.file.unverified.sig': 'The status file does not carry enough valid approvals.',
-  'status.file.unverified.expired': 'The status file has expired.',
   'status.file.unverified.future': 'The status file is dated in the future. Check your device clock.',
   'status.file.unverified.rollback': 'The status file is older than one already seen.',
   'status.file.unverified.network': 'The status file is for another network.',
   'status.file.unverified.noKeys': 'No status file is set up for this network yet.',
   'status.file.unverified.unreachable': 'The status file could not be reached.',
+  'status.file.unverified.storage': 'This browser could not read or save its copy of the status file, so new swaps and pool changes stay off. Reload the page, or try another browser.',
   'status.file.unverified.notYetRead': 'The status file has not been read yet.',
-  'status.file.unverified.updateRequired': 'This version of the app is older than the status file asks for. Reload the page.',
   'status.row.notes': 'Release notes',
   'status.notes.none': 'Not published yet.',
   'status.notes.link': 'Open the release notes',
@@ -1009,3 +1008,10 @@ export function tKey(key: string, vars: Readonly<Record<string, string>> = {}, f
 export function hasCopy(key: string): key is CopyKey {
   return Object.prototype.hasOwnProperty.call(COPY, key);
 }
+
+/**
+ * The message keys a status file may name: the copy keys under status.message. The app checks a file against this
+ * set (src/chain/statusClient.ts), and so do the release tools (scripts/release/lib/status.ts), so the tools never
+ * accept a file whose message key the app refuses.
+ */
+export const STATUS_MESSAGE_KEYS: ReadonlySet<string> = new Set(Object.keys(COPY).filter((k) => k.startsWith('status.message.')));
