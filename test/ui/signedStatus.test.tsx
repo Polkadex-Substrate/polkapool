@@ -13,13 +13,15 @@ import type { SigVerifier } from '../../src/core/status/statusFile.ts';
 import { formatUtc } from '../../src/core/status/view.ts';
 import { t } from '../../src/copy/en.ts';
 import { fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
+import type { FloorStore } from '../../src/chain/statusFloor.ts';
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 const key = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
 const keys = [key(1), key(2), key(3)] as const;
 const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
 
-interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string }
+interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: () => Promise<FloorStore> }
 /** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes. */
 function mount(o: Mount) {
   vi.stubEnv('DEV', false);
@@ -27,7 +29,7 @@ function mount(o: Mount) {
   const f = fakeSession(), timers = manualTimers();
   const factories = { connect: async () => f.session, loadHash: async () => (b: Uint8Array) => blake2AsU8a(b, 512),
     win: null, storage: memoryStorage(), ...timers, now: () => o.nowS * 1000, random: () => 0.5, randomId: () => 'unused',
-    loadStatus, statusVerifier: o.verifier ?? (async () => () => true) };
+    loadStatus, statusVerifier: o.verifier ?? (async () => () => true), ...(o.statusFloor ? { statusFloor: o.statusFloor } : {}) };
   let services: AppServicesValue | null = null;
   function Probe() { services = useAppServices(); return <StatusPage net={net} build={{ version: 'test', commit, network: net.id }} />; }
   render(<AppServicesProvider net={net} configOk approvalsAllowed appCommit={commit} factories={factories}><Probe /></AppServicesProvider>);
@@ -63,4 +65,19 @@ test.each([
   expect(screen.getByText(t('status.newOps.on'))).toBeTruthy();
   expect(m.services().statusAllows()).toBe(true); expect(m.services().status!.allows('moveIn')).toBe(false);
   expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.summary', { mode: t('status.mode.maintenance'), seq: '1', when: formatUtc(issuedAt) }));
+});
+
+// DECISIONS 266: the app keeps its floor in the store it is given, which every tab and every reload share. After a
+// reload with nothing in localStorage the halt read before is still the floor, so the older open answer is refused.
+test('a reload keeps the halt the shared floor holds, with nothing in localStorage', async () => {
+  const floor = sharedFloor(), now = 1_800_000_000;
+  const signed = (seq: number, mode: string) => ({ body: JSON.stringify({ v: 1, network: KEYED.id, seq, mode, issuedAt: now - 1, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: `0x${'ab'.repeat(64)}` })) });
+  const first = mount({ nowS: now, statusFloor: floor.open, load: async () => signed(2, 'halt') });
+  await act(async () => { await flush(); });
+  expect(first.services().statusAllows()).toBe(false); expect(floor.records.size).toBe(1);
+  cleanup();
+  const reload = mount({ nowS: now, statusFloor: floor.open, load: async () => signed(1, 'normal') });
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('status.file.unverified.rollback'))).toBeTruthy(); expect(reload.services().statusAllows()).toBe(false);
 });

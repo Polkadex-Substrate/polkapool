@@ -8,6 +8,7 @@ import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts';
 import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
 import { legacyBody } from '../helpers/legacyStatus.ts';
+import { sharedFloor } from '../helpers/floorStore.ts';
 
 const NOW = 1_800_000_000, SIG = `0x${'ab'.repeat(64)}`;
 const keyHex = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
@@ -18,14 +19,14 @@ const file = (p: Partial<StatusBody> = {}): StatusFile => ({ body: JSON.stringif
   sigs: keys.slice(0, 2).map((key) => ({ key, sig: SIG })) });
 const clients: StatusClient[] = [];
 afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-function setup() {
+function setup(floor = sharedFloor()) {
   const timers = manualTimers(), storage = memoryStorage(); let now = NOW * 1000;
   const load = vi.fn<StatusClientDeps['load']>(async () => file());
   const verifier = vi.fn(async () => (_m: Uint8Array, sig: string) => sig === SIG);
   const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } },
-    load, verifier, storage, now: () => now, ...timers };
+    load, verifier, storage, floorStore: floor.open, now: () => now, ...timers };
   const c = new StatusClient(deps); clients.push(c);
-  return { c, deps, load, verifier, storage, timers, clock: (v: number) => { now = v; } };
+  return { c, deps, load, verifier, storage, floor, timers, clock: (v: number) => { now = v; } };
 }
 test('starts closed, verifies the fetched file, publishes status and caches only authenticated data', async () => {
   const f = setup(), listener = vi.fn(), off = f.c.subscribe(listener);
@@ -268,4 +269,72 @@ test.each([
 ])('a stored halt with a retired message key that %s sets no floor', async (_why, stored) => {
   const f = setup(); f.storage.setItem(key, JSON.stringify(stored));
   f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
+
+// Third review of #143 (thread on statusClient.ts:90, DECISIONS 266): two browser processes, each with its own copy of
+// localStorage, both read sequence 5. B's answer, a halt, commits first, and A's answer, the older open file, comes
+// later. A's transaction reads the halt B committed, refuses the answer as a rollback, writes nothing and authorizes
+// nothing, and a reload keeps the halt. A's own localStorage copy, kept for an older build, gets the halt too.
+test('two processes: the other one reads the committed halt in its transaction, refuses its older answer and writes nothing', async () => {
+  const floor = sharedFloor(), halt = file({ seq: 6, mode: 'halt' }), a = setup(floor), b = setup(floor);
+  a.c.start(); b.c.start(); await a.c.refresh(); await b.c.refresh();
+  expect([a.c.allows('swap'), b.c.allows('swap')]).toEqual([true, true]);
+  let answer!: (v: unknown) => void;
+  a.load.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  const late = a.c.ensure('swap'); await flush();
+  b.load.mockResolvedValue(halt); expect(await b.c.ensure('swap')).toBe(false);
+  expect(floor.records.get(TESTNET.id)).toBe(JSON.stringify(halt));
+  answer(file()); expect(await late).toBe(false);
+  expect(a.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  expect([floor.records.get(TESTNET.id), a.storage.getItem(key)]).toEqual([JSON.stringify(halt), JSON.stringify(halt)]);
+  const reload = setup(floor); reload.c.start(); await reload.c.refresh();
+  expect(reload.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(reload.c.allows('swap')).toBe(false);
+});
+
+// DECISIONS 266: an answer counts only once its transaction has committed. Until then the state stays as it was and
+// nothing is allowed. A client stopped while its commit is pending leaves its state alone.
+test('an answer counts only after its transaction commits: nothing is allowed while the commit is pending', async () => {
+  const f = setup(), release = f.floor.hold();
+  f.c.start(); const approval = f.c.ensure('swap'); await flush();
+  expect(f.floor.decided()).toBe(1); expect(f.floor.records.size).toBe(0);
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'notYetRead' }); expect(f.c.allows('swap')).toBe(false);
+  release(); expect(await approval).toBe(true); expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(file()));
+  const held = f.floor.hold(), halt = file({ seq: 6, mode: 'halt' }); f.load.mockResolvedValue(halt);
+  const read = f.c.refresh(); await flush(); f.c.stop(); held(); await read;
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5 } }); expect(f.c.allows('swap')).toBe(false);
+  expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(halt));
+});
+
+// DECISIONS 266: a transaction that aborts or fails writes nothing and closes new operations until a read commits.
+test('a transaction that does not commit fails closed and writes nothing, and the next read that commits opens again', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  f.floor.fail(); f.load.mockResolvedValue(file({ seq: 6 })); expect(await f.c.ensure('swap')).toBe(false);
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(file()));
+  expect(await f.c.ensure('swap')).toBe(true); expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(file({ seq: 6 })));
+});
+
+// DECISIONS 266: a browser that kept its floor in localStorage under an older build keeps it. That copy counts on every
+// read and the transaction writes it into IndexedDB. After each commit the floor is copied back to localStorage when
+// that copy is lower, so a rollback to an older build still has a floor.
+test('the floor an older build kept in localStorage still counts, moves into IndexedDB, and each commit copies the floor back', async () => {
+  const halt = file({ seq: 6, mode: 'halt' }), f = setup(); f.storage.setItem(key, JSON.stringify(halt));
+  f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(halt));
+  f.storage.setItem(key, JSON.stringify(file({ seq: 2 }))); await f.c.refresh(); expect(f.storage.getItem(key)).toBe(JSON.stringify(halt));
+  f.load.mockResolvedValue(file({ seq: 7 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  expect([f.floor.records.get(TESTNET.id), f.storage.getItem(key)]).toEqual([JSON.stringify(file({ seq: 7 })), JSON.stringify(file({ seq: 7 }))]);
+});
+
+// DECISIONS 266: with no IndexedDB, or one that cannot be opened, the floor lives in the tab's memory and the
+// localStorage copy, as with no storage before: the first-visit risk DECISIONS 262 accepts.
+test.each([
+  ['rejects', async () => { throw new Error('no IndexedDB'); }],
+  ['throws', () => { throw new Error('denied'); }],
+] as const)('a floor store that %s leaves the floor in memory and the localStorage copy', async (_how, floorStore) => {
+  const f = setup(), tab = () => { const c = new StatusClient({ ...f.deps, floorStore }); clients.push(c); c.start(); return c; };
+  const c = tab(); await c.refresh(); expect(c.allows('swap')).toBe(true); expect(f.storage.getItem(key)).toBe(JSON.stringify(file()));
+  f.load.mockResolvedValue(file({ seq: 4 })); await c.refresh(); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  const reload = tab(); await reload.refresh(); expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  expect(f.floor.records.size).toBe(0);
 });
