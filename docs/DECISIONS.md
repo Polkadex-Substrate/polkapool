@@ -3213,6 +3213,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     until a higher one', 'an authenticated answer refused for' a retired key or a future date
     'authorizes nothing and raises the floor' and 'a halt stored in IndexedDB' (and localStorage)
     'whose message key this build retired keeps its floor', `test/unit/status.test.ts` 'schema
-    problems' (`'any'` still checks the signatures and the network), and
+    problems' (`'any'` still checks the signatures and the network),
     `test/ui/signedStatus.test.tsx` 'a reload keeps the halt the shared floor holds, with nothing
-    in localStorage'.
+    in localStorage', and `e2e/statusFloor.spec.ts` (two pages in Chromium: a late answer in one
+    page is refused against the halt the other committed, and a reload keeps the halt, with
+    localStorage cleared before each read).

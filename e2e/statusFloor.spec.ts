@@ -1,0 +1,47 @@
+// DECISIONS 266 in Chromium: two pages of one browser share the status floor in IndexedDB. Page A's read is still on
+// the way when page B commits a signed halt. A's late answer, the older open file, is refused as a rollback, and a
+// reload of A keeps the halt. localStorage is cleared before each of A's reads, so only IndexedDB carries the floor.
+import { COPY } from '../src/copy/en.ts';
+import { TESTNET } from '../src/config/networks.ts';
+import { bodyFromIntent, loadPrivateKey, signBody, statusFileText } from '../scripts/release/lib/status.ts';
+import { PEMS_ENV } from './support/constants.ts';
+import { expect, open, test, wire } from './support/fixtures.ts';
+
+const STATUS_URL = new URL(TESTNET.status.url).href;
+
+/** A status file signed with two of the three test keys: everything open, or a halt. */
+function signed(sequence: number, opened: boolean): string {
+  const body = bodyFromIntent({ network: TESTNET.id, sequence, issuedAt: Math.floor(Date.now() / 1000) - 60,
+    swapsOpen: opened, poolOpen: opened, moveOpen: opened, message: opened ? null : 'investigating' });
+  const keys = (JSON.parse(process.env[PEMS_ENV] ?? '[]') as string[]).slice(0, 2).map((pem) => {
+    const k = loadPrivateKey(pem, null);
+    if (!k.ok) throw new Error(`test key unreadable: ${k.error}`);
+    return k.value;
+  });
+  return statusFileText({ body, sigs: keys.map((k) => signBody(body, k)).map((s) => ({ key: s.key, sig: s.sig })) });
+}
+const serve = (text: string) => ({ status: 200, body: text,
+  headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'content-type': 'application/json' } });
+
+test('a late answer in one page is refused against the halt another page committed, and a reload keeps the halt', async ({ page, chain, statusHost, watch }) => {
+  let arrived!: () => void, release!: () => void;
+  const asked = new Promise<void>((r) => { arrived = r; }), held = new Promise<void>((r) => { release = r; });
+  await page.route(STATUS_URL, async (route) => { arrived(); await held; await route.fulfill(serve(signed(1, true))); });
+  await open(page, '/status', COPY['nav.status']);
+  await asked;
+  const other = await page.context().newPage();
+  await wire(other, chain, statusHost, watch);
+  await other.route(STATUS_URL, (route) => route.fulfill(serve(signed(2, false))));
+  await open(other, '/status', COPY['nav.status']);
+  await expect(other.locator('[data-row="file"]')).toContainText(COPY['status.mode.halt']);
+  await page.evaluate(() => { localStorage.clear(); });
+  release();
+  const file = page.locator('[data-row="file"]');
+  await expect(file).toContainText(COPY['status.file.unverified.rollback']);
+  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.reload();
+  await expect(file).toContainText(COPY['status.file.unverified.rollback']);
+  await expect(page.getByText(COPY['status.newOps.off'], { exact: true })).toBeVisible();
+  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]);
+});
