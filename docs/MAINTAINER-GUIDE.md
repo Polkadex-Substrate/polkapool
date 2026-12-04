@@ -640,6 +640,9 @@ planted defect, with its message checked, in `test/guards/` before it runs on
 the real tree. Rules for guards: list files by exclusion, never by
 allowlist; render the failure message, not only the exit code; under `set
 -e` capture status as `check=0; cmd || check=$?`.
+Guards must not depend on grep's binary-file message (BSD grep on macOS prints
+it on stdout, GNU grep on stderr): pass `-I` to skip binaries, or `-a` to read
+them as text (secret scans), never neither (DECISIONS 265).
 
 | Guard | Protects against |
 |---|---|

@@ -13,7 +13,7 @@ FILES="$(list_files | grep -E '^scripts/' | grep -vE '^scripts/guards/no-ts-dire
 require_files "$FILES" "scripts/ (nothing was checked)"
 REPORT="$(printf '%s\n' "$FILES" | while IFS= read -r f; do
   [ -z "$f" ] && continue
-  grep -nE "$PATTERN" "$ROOT/$f" 2>/dev/null | cut -d: -f1 | while IFS= read -r n; do
+  grep -InE "$PATTERN" "$ROOT/$f" 2>/dev/null | cut -d: -f1 | while IFS= read -r n; do
     echo "$f:$n: carries a type-check escape directive; fix the type instead (DECISIONS 251)"
   done
 done)"

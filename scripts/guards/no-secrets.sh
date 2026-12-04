@@ -41,7 +41,7 @@ ASSIGN="$SECRET_ASSIGN"
 SRC_PATTERNS="$SECRET_SRC_PATTERNS"
 # grep returns 1 for a successful scan with no matches. Keep actual read errors fatal.
 source_grep() {
-  grep "$@" || [ "$?" -eq 1 ]
+  LC_ALL=C grep -a "$@" || [ "$?" -eq 1 ]
 }
 scan_source_batch() {
   local candidates file f hits hit n
@@ -96,10 +96,10 @@ PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|POLKAPOOL_TEST_SIGNER|CLOUDFLARE_AP
 
 (cd "$ROOT/$DIR" && find . -type f | LC_ALL=C sort) | while IFS= read -r f; do
   rel="$DIR/${f#./}"
-  grep -noE -e "$PATTERNS" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
+  LC_ALL=C grep -anoE -e "$PATTERNS" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
     printf 'FAIL %s: %s:%s (%s; looks like a secret, the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}" "$(secret_class "${hit#*:}")"
   done
-  { grep -noiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null; grep -noiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$rel" 2>/dev/null; } | while IFS= read -r hit; do
+  { LC_ALL=C grep -anoiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null; LC_ALL=C grep -anoiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$rel" 2>/dev/null; } | while IFS= read -r hit; do
     printf 'FAIL %s: %s:%s (secret-named assignment; the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}"
   done
 done > "$TMP_OUT"

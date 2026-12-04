@@ -23,7 +23,7 @@ scan_file() {
   case "$_f" in
     *.png|*.jpg|*.ico|*.woff|*.woff2|*.car) return 0 ;;
   esac
-  grep -noE "$URL_RE" "$ROOT/$_f" 2>/dev/null | while IFS= read -r hit; do
+  grep -InoE "$URL_RE" "$ROOT/$_f" 2>/dev/null | while IFS= read -r hit; do
     _line="${hit%%:*}"
     _url="${hit#*:}"
     # The SBOM lists npm tarball URLs; package names can be 32+ characters,
@@ -40,7 +40,7 @@ scan_file() {
       echo "$_f:$_line: $_url (looks like a key in the URL; keyed URLs go only in the untracked deploy env file)"
     fi
   done
-  grep -niE "$DEAD" "$ROOT/$_f" 2>/dev/null | while IFS= read -r hit; do
+  grep -IniE "$DEAD" "$ROOT/$_f" 2>/dev/null | while IFS= read -r hit; do
     echo "$_f:${hit%%:*}: dead RPC vendor named (OnFinality and RadiumBlock are gone; remove the entry)"
   done
 }

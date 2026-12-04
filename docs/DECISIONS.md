@@ -3130,3 +3130,24 @@ the same date. Each entry says what differs, why, and what follows from it.
     expiresAt', `test/ui/signedStatus.test.tsx` (that file on b3b63d0, a7e32ec and 166a0a9 builds),
     `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes),
     and `test/unit/releaseStatus.test.ts` 'an intent that still has minCommit is refused with its own line'.
+
+265. **Guards that read file contents must not depend on grep's binary-file message; text files are read as text, binaries are skipped by the content guards and read as text by the secret scans.**
+    On a Mac (BSD grep) `scripts/release/deploy-cloudflare.sh testnet` failed at the unit tests:
+    the `dashes` guard printed "Binary file docs/release-evidence/138/12-status-unknown-message-320-full.png matches"
+    on STDOUT, which it reads as a finding, because that screenshot holds the bytes of a dash by
+    chance. GNU grep 3.5 and later send that message to stderr, so Linux and CI passed. Rule: a
+    guard never relies on what grep says about a binary file. Content guards (`dashes`,
+    `keyed-url`, `config-literals`, `core-purity`, `ignore-hints`, `no-ts-directives`,
+    `sdk-confinement`) pass `-I`, which both greps support, so a binary is skipped and every text
+    file is still read. The secret scans (`no-secrets` on the source tree and on the built site,
+    `no-dev-bypass`, `no-test-signer`) pass `-a` with `LC_ALL=C` instead: they read a binary as
+    text, so a token hidden behind a NUL byte is still found, and it is reported as a normal
+    `file:line` finding on every grep. A random image matching a token pattern is negligible
+    (the real tree and a real build pass). `internal-names` already used `-a` and is unchanged.
+    `history-secret-scan` is unchanged: it reads `git log -p` output with `grep -a`, and git
+    prints "Binary files differ" for a binary instead of its bytes, so it never sees binary
+    content and has no binary-file message to misread; a secret committed only inside a binary
+    stays outside that scan, as before. Tests put a stub `grep` that behaves like BSD grep first
+    on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Decisions 262 and
+    263 cover signed status files. Decision 264 is reserved on another branch, so the
+    gap-free check in `test/guards/qualityDocs.test.ts` allows that gap until it lands.
