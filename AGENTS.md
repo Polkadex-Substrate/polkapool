@@ -25,3 +25,9 @@ The user requires strict test-driven development.
 
 See [the latest review](docs/TDD-REVIEW.md) and
 [testnet acceptance checks](docs/TESTING-BRIDGE.md).
+## CTO coordination (read first each working day)
+
+Priorities, standing instructions, decisions and status for this repository live in `docs/cto/`. Read `docs/cto/README.md` once, then each day read `docs/cto/FROM-CTO.md`, `docs/cto/DECISIONS.md`, and new comments on issue #145 ("CTO notes").
+The backlog is the GitHub Project https://github.com/orgs/Polkadex-Substrate/projects/50: file every item there with a priority. `docs/PRODUCT-BACKLOG.md` (rule 7) keeps sprint evidence.
+At the end of each working block update `docs/cto/STATUS.md` in the same pull request as the work.
+Nothing is merged, deployed, signed or published without the CEO. No credentials anywhere.
