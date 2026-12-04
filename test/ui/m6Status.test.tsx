@@ -90,9 +90,10 @@ test('status file normal with nothing off says nothing is off', async () => {
   await page();
   expect(row('file').textContent).toContain(t('status.file.none')); expect(row('file').textContent).not.toContain('Switched off');
 });
-test('status file that could not be verified says why, and shows no number', async () => {
-  await page({ status: { kind: 'unverified', reason: 'rollback' }, allowed: () => false });
-  expect(row('file').textContent).toContain(t('status.file.unverified.rollback')); expect(row('file').textContent).not.toMatch(/number/i);
+// Every reason the client can give, the storage reason of DECISIONS 266 among them, shows its own line.
+test.each(['schema', 'sig', 'future', 'rollback', 'network', 'noKeys', 'unreachable', 'notYetRead', 'storage'] as const)('status file that could not be verified (%s) says why, and shows no number', async (reason) => {
+  await page({ status: { kind: 'unverified', reason }, allowed: () => false });
+  expect(row('file').textContent).toContain(t(`status.file.unverified.${reason}`)); expect(row('file').textContent).not.toMatch(/number/i);
 });
 test('the release notes link comes from config; a null placeholder reads as not published', async () => {
   await page();

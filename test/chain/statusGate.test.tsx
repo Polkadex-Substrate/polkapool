@@ -19,7 +19,7 @@ const noKeys: StatusState = { kind: 'unverified', reason: 'noKeys' };
 const others: StatusState[] = [
   { kind: 'unverified', reason: 'sig' }, { kind: 'unverified', reason: 'future' }, { kind: 'unverified', reason: 'rollback' },
   { kind: 'unverified', reason: 'network' }, { kind: 'unverified', reason: 'schema' },
-  { kind: 'unverified', reason: 'unreachable' }, { kind: 'unverified', reason: 'notYetRead' },
+  { kind: 'unverified', reason: 'unreachable' }, { kind: 'unverified', reason: 'notYetRead' }, { kind: 'unverified', reason: 'storage' },
 ];
 const build = { version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' };
 
