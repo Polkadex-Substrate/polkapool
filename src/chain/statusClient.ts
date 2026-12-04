@@ -90,8 +90,8 @@ export class StatusClient {
       : { kind: 'verified', body: result.body };
     return { next, floor, write: floor && floor.seq > (kept?.seq ?? -1) ? JSON.stringify(floor.file) : null };
   }
-  /** After a commit, best effort: copies the floor to localStorage, for a build from before DECISIONS 266, when the
-   * copy there is lower. */
+  /** After each read, best effort: copies the floor in memory to localStorage, for a reload and for a build from before
+   * DECISIONS 266, when the copy there is lower. */
   private mirror(sigs: Sigs): void {
     const floor = this.floor;
     if (!floor || (restore(this.legacy(), sigs)?.seq ?? -1) >= floor.seq) return;
@@ -115,13 +115,17 @@ export class StatusClient {
         const file = await this.d.load(this.d.net.status.url, request.signal);
         if (!active()) return;
         // DECISIONS 266: the stored floor is read, the answer is checked against it and a higher floor is written in one
-        // read-write transaction, which IndexedDB runs one at a time across tabs and processes. The answer and the floor
-        // it raises count only once that transaction has committed. A read that cannot open the store, read the record or
-        // commit, or that runs out of time, authorizes nothing, whatever memory and the localStorage copy hold: a floor
-        // that cannot be read is no evidence that no higher sequence exists (review of #143). The next read tries again.
+        // read-write transaction, which IndexedDB runs one at a time across tabs and processes. The answer counts only once
+        // that transaction has committed. A read that cannot open the store, read the record or commit, or that runs out of
+        // time, authorizes nothing, whatever memory and the localStorage copy hold: a floor that cannot be read is no
+        // evidence that no higher sequence exists (review of #143). An authenticated answer still raises the floor in
+        // memory and the localStorage copy, so neither this tab nor a reload forgets a halt it fetched (review of #143).
+        // The next read tries again.
         const d = await this.d.floorStore.update(this.d.net.id, (stored) => this.decide(file, stored, sigs)).catch(() => null);
         if (!active()) return;
-        if (d) { this.floor = d.floor; this.mirror(sigs); if (d.next.kind === 'verified') this.lastRead = asked; }
+        if (d) { this.floor = d.floor; if (d.next.kind === 'verified') this.lastRead = asked; }
+        else { const seen = authenticated(file, sigs); if (seen && seen.seq > (this.floor?.seq ?? -1)) this.floor = seen; }
+        this.mirror(sigs);
         this.update(d?.next ?? { kind: 'unverified', reason: 'storage' });
       } catch { if (active()) this.update({ kind: 'unverified', reason: 'unreachable' }); }
       finally {

@@ -10,8 +10,9 @@ export interface FloorStore {
    * Reads the network's record and passes it to `decide` inside one read-write transaction. `decide` runs at once,
    * with no await, and its `write`, when not null, replaces the record in that transaction, so no other tab or
    * process reads or writes the record in between. Resolves with what `decide` returned once the transaction has
-   * committed. Rejects, with nothing written, when the browser has no IndexedDB, when the open, the read or the
-   * commit fails, or when the open or the transaction runs out of time.
+   * committed. Rejects when the browser has no IndexedDB, when the open, the read or the commit fails, or when the
+   * open or the transaction runs out of time. Nothing is written then, except by a transaction that was already
+   * committing when its time ran out.
    */
   update<T extends Decision>(network: string, decide: (stored: string | null) => T): Promise<T>;
 }

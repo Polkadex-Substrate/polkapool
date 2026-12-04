@@ -347,10 +347,10 @@ test('a browser whose IndexedDB is missing or never answers fails each read clos
   expect(await c.ensure('swap')).toBe(true);
 });
 
-// Fourth review of #143 (thread on statusClient.ts:95): an answer joins the floor in memory only once its transaction
-// commits. After an aborted write of an open file, another tab commits a signed halt at the same sequence, and the open
-// file is refused against that record: signed files with other bytes at one sequence close the gate.
-test('an aborted write leaves memory as it was, and other bytes at the same sequence in the record close the gate', async () => {
+// Fourth review of #143 (thread on statusClient.ts:95): an answer counts only once its transaction commits. After an
+// aborted write of an open file, another tab commits a signed halt at the same sequence, and the open file is refused
+// against that record: signed files with other bytes at one sequence close the gate.
+test('an aborted write authorizes nothing, and other bytes at the same sequence in the record close the gate', async () => {
   const f = setup(); f.c.start(); await f.c.refresh();
   f.floor.fail(); f.load.mockResolvedValue(file({ seq: 6 })); expect(await f.c.ensure('swap')).toBe(false);
   f.floor.records.set(TESTNET.id, JSON.stringify(file({ seq: 6, mode: 'halt' })));

@@ -3162,14 +3162,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     the message keys the app has copy for and the device's clock, refuses it as a rollback when a
     signed file it holds carries other bytes at the answer's sequence, and writes the floor only
     when it is higher than the record. All of that runs inside the transaction with no await and
-    changes nothing. The answer and the floor it raises count, in memory and for `allows()`, only
-    after the transaction's complete event.
+    changes nothing. The answer counts for `allows()` only after the transaction's complete event,
+    and memory takes the floor then.
     A browser that cannot read the shared floor cannot swap. When the browser has no IndexedDB,
     when the open, the read or the commit fails, or when the open or the transaction runs out of
-    its time, the read authorizes nothing, leaves memory as it was and closes new operations,
-    whatever the tab's memory and the localStorage copy hold. A floor that cannot be read is no evidence
-    that no higher sequence exists: another tab may have committed a halt the tab never saw
-    (second reviewer on #143). The Status page says why ("This browser could not read or save its
+    its time, the read authorizes nothing and closes new operations, whatever the tab's memory and
+    the localStorage copy hold. A floor that cannot be read is no evidence that no higher sequence
+    exists: another tab may have committed a halt the tab never saw (second reviewer on #143). An
+    authenticated answer still raises the floor in memory and the localStorage copy, so neither the
+    tab nor a reload forgets a halt it fetched, and that raise authorizes nothing (review of #143).
+    The Status page says why ("This browser could not read or save its
     copy of the status file, so new swaps and pool changes stay off. Reload the page, or try another
     browser."), and the next read tries again. This is stricter than the first-visit risk
     DECISIONS 262 accepts, and a browser that blocks storage for the app cannot swap at all.
@@ -3178,16 +3180,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     again.
     The open and the transaction each get `FLOOR_LIMIT_MS` (5 s). An open that answers later is
     closed at once, and a transaction still waiting is aborted, so neither decides or writes late.
+    A transaction already committing when its time runs out can still write its floor, which is
+    never lower than the record.
     Each read opens its own connection and closes it after the transaction, so a connection the
     browser dropped is never used again.
     Why: IndexedDB runs the read-write transactions on one store one at a time, across tabs and
     browser processes. localStorage has no lock across processes, so two processes could both read
     the older sequence before either wrote, and a stale tab could put an older open file back over
     a halt another tab had stored (review of #143). Now the later transaction reads the halt the
-    earlier one committed, refuses the older answer as a rollback and writes nothing. Memory
-    changes only after a commit, so an aborted write leaves no floor in memory that no record
-    holds, and two signed files with other bytes at one sequence close the gate until a higher
-    sequence (fourth review of #143).
+    earlier one committed, refuses the older answer as a rollback and writes nothing. An answer
+    counts only after a commit, so an aborted write authorizes nothing, and two signed files with
+    other bytes at one sequence close the gate until a higher sequence (fourth review of #143). A
+    floor raised in memory after a failed read is checked against the record like any other, so a
+    record with other bytes at that sequence still closes the gate.
     A stored file or an answer raises the floor when its schema, network and signatures check
     out, whatever its message key or date, so an upgrade that retires a key keeps a halt's
     sequence, and an answer refused for its key or for a date ahead of the device still refuses
@@ -3212,7 +3217,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     shared floor fails closed after another tab committed a halt' (with a stale localStorage copy
     and with none), 'a browser whose IndexedDB is missing or never answers fails each read closed',
     'an answer whose commit is held past the freshness window allows nothing until a new fetch',
-    'an aborted write leaves memory as it was', 'signed files with other bytes at one sequence, in
+    'an aborted write authorizes nothing', the tests that 'a halt this tab fetched but could not
+    commit' still refuses the older open file, with no localStorage and after a reload, 'what a
+    failed floor read keeps never authorizes', 'signed files with other bytes at one sequence, in
     the record and the localStorage copy, close the gate until a higher one', 'an authenticated
     answer refused for' a retired key or a future date 'authorizes nothing and raises the floor'
     and 'a halt stored in IndexedDB' (and localStorage) 'whose message key this build retired keeps
