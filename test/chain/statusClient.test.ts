@@ -249,3 +249,23 @@ test('the read of the stored floor after the answer and the write run in one tas
   expect([queued, atWrite, ran]).toEqual([true, [false], true]);
   expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5 } });
 });
+
+// Third review of #143 (statusClient.ts:62): an upgrade can retire a message key. A halt an older build stored keeps its
+// sequence as the floor, because restoring a floor checks the schema, the network and the signatures but not the message
+// key, so an older open answer is still refused. The answer itself is still refused when the app has no copy for its key.
+const retired = file({ seq: 6, mode: 'halt', messageKey: 'status.message.retired' });
+test('a stored halt whose message key this build retired keeps its floor: an older open answer is refused', async () => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(retired));
+  f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.c.allows('swap')).toBe(false);
+  f.load.mockResolvedValue(retired); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'schema' }); expect(f.c.allows('swap')).toBe(false);
+  f.load.mockResolvedValue(file({ seq: 7 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
+test.each([
+  ['is for another network', { ...retired, body: retired.body.replace('"polkadex-testnet"', '"polkadex"') }],
+  ['carries one signature', { ...retired, sigs: retired.sigs.slice(0, 1) }],
+])('a stored halt with a retired message key that %s sets no floor', async (_why, stored) => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(stored));
+  f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
