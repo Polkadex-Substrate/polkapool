@@ -30,7 +30,7 @@ scan_file() {
     *) return 0 ;;
   esac
   # Line numbers first, then drop comment lines (//, /*, *, #).
-  grep -nE "$ASSET_KEY|$ASSET_TERNARY|$ASSET_KNOWN|$CHAIN_KEY|$CHAIN_KNOWN|$ADDRESS|$DECIMALS_KEY|$DECIMALS_ARG" "$ROOT/$_f" 2>/dev/null \
+  grep -InE "$ASSET_KEY|$ASSET_TERNARY|$ASSET_KNOWN|$CHAIN_KEY|$CHAIN_KNOWN|$ADDRESS|$DECIMALS_KEY|$DECIMALS_ARG" "$ROOT/$_f" 2>/dev/null \
     | grep -vE '^[0-9]+:[[:space:]]*(//|/\*|\*|#)' | while IFS= read -r hit; do
     _line="${hit%%:*}"
     _text="${hit#*:}"

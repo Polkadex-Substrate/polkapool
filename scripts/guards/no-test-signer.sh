@@ -12,7 +12,7 @@ require_dist
 MARKERS='POLKAPOOL_TEST_SIGNER|//Alice|//Bob|//Charlie|bottom drive obey lake curtain smoke basket hold race lonely fit walk|0xe5be9a5092b81bca64be81d212e7f2f9eba183bb7a90954f7b76361f6edb5c0a'
 for d in src dist; do
   [ -d "$ROOT/$d" ] || continue
-  (cd "$ROOT" && grep -rnoE "$MARKERS" "$d" 2>/dev/null) | while IFS= read -r hit; do
+  (cd "$ROOT" && grep -rnoaE "$MARKERS" "$d" 2>/dev/null) | while IFS= read -r hit; do
     printf 'FAIL %s: %s (test signer or dev key; it must stay under test/)\n' "$GUARD_NAME" "$(printf '%s\n' "$hit" | cut -c1-200)"
   done
 done > "$TMP_OUT"

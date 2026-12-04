@@ -3063,3 +3063,25 @@ the same date. Each entry says what differs, why, and what follows from it.
     listening and pauses again once answered. No flag, prompt text or documented step changed.
     Tests drive the prompts with a fake terminal and the real keygen and sign scripts on a pseudo
     terminal (test/unit/cliPrompts.test.ts, test/guards/signPty.test.ts).
+
+265. **Guards that read file contents must not depend on grep's binary-file message; text files are read as text, binaries are skipped by the content guards and read as text by the secret scans.**
+    On a Mac (BSD grep) `scripts/release/deploy-cloudflare.sh testnet` failed at the unit tests:
+    the `dashes` guard printed "Binary file docs/release-evidence/138/12-status-unknown-message-320-full.png matches"
+    on STDOUT, which it reads as a finding, because that screenshot holds the bytes of a dash by
+    chance. GNU grep 3.5 and later send that message to stderr, so Linux and CI passed. Rule: a
+    guard never relies on what grep says about a binary file. Content guards (`dashes`,
+    `keyed-url`, `config-literals`, `core-purity`, `ignore-hints`, `no-ts-directives`,
+    `sdk-confinement`) pass `-I`, which both greps support, so a binary is skipped and every text
+    file is still read. The secret scans (`no-secrets` on the source tree and on the built site,
+    `no-dev-bypass`, `no-test-signer`) pass `-a` with `LC_ALL=C` instead: they read a binary as
+    text, so a token hidden behind a NUL byte is still found, and it is reported as a normal
+    `file:line` finding on every grep. A random image matching a token pattern is negligible
+    (the real tree and a real build pass). `internal-names` already used `-a` and is unchanged.
+    `history-secret-scan` is unchanged: it reads `git log -p` output with `grep -a`, and git
+    prints "Binary files differ" for a binary instead of its bytes, so it never sees binary
+    content and has no binary-file message to misread; a secret committed only inside a binary
+    stays outside that scan, as before. Tests put a stub `grep` that behaves like BSD grep first
+    on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Numbers 262 and
+    263 are taken by another open change and 264 by an unpushed branch, hence 265; the
+    gap-free check in `test/guards/qualityDocs.test.ts` holds those three numbers until they
+    land.

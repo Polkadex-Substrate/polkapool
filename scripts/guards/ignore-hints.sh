@@ -19,7 +19,7 @@ require_files "$FILES" "src, worker, scripts/release/lib"
 FOUND=0
 TMP_SEEN=""
 for f in $FILES; do
-  hits="$(grep -nE '(v8|istanbul|c8)[[:space:]]+ignore' "$ROOT/$f" 2>/dev/null | cut -d: -f1)"
+  hits="$(grep -InE '(v8|istanbul|c8)[[:space:]]+ignore' "$ROOT/$f" 2>/dev/null | cut -d: -f1)"
   [ -z "$hits" ] && continue
   for n in $hits; do
     line="$(sed -n "${n}p" "$ROOT/$f")"
