@@ -25,6 +25,7 @@ The user requires strict test-driven development.
 
 See [the latest review](docs/TDD-REVIEW.md) and
 [testnet acceptance checks](docs/TESTING-BRIDGE.md).
+
 ## CTO coordination (read first each working day)
 
 Priorities, standing instructions, decisions and status for this repository live in `docs/cto/`. Read `docs/cto/README.md` once, then each day read `docs/cto/FROM-CTO.md`, `docs/cto/DECISIONS.md`, and new comments on issue #145 ("CTO notes").
