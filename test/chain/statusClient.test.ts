@@ -390,3 +390,46 @@ test.each(['a stale localStorage copy', 'no localStorage copy'])('a read that ca
   expect(await a.c.ensure('swap')).toBe(false); expect(a.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
   expect(await a.c.ensure('swap')).toBe(false); expect(a.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
 });
+
+// Sixth review of #143: a halt this tab fetched and authenticated, whose floor read then failed, raises the floor in
+// memory and the localStorage copy. The older open file is refused for the life of the tab and after a reload, the
+// halt is written once a read commits, and the raise itself authorizes nothing.
+type Setup = ReturnType<typeof setup>;
+const breakOnce: Array<[string, (f: Setup) => void]> = [
+  ['an aborted write', (f) => { f.floor.fail(); }],
+  ['a store that could not be opened once', (f) => { f.floor.unavailable(); }],
+];
+test.each(breakOnce)('a halt this tab fetched but could not commit (%s) still refuses the older open file, and the next commit writes the halt', async (_how, fail) => {
+  const f = setup(), halt = file({ seq: 6, mode: 'halt' }); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  fail(f); f.load.mockResolvedValue(halt);
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  f.load.mockResolvedValue(file());
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(halt));
+});
+test('a halt whose floor read failed still refuses the older open file in a tab with no localStorage at all', async () => {
+  const f = setup(), c = new StatusClient({ ...f.deps, storage: null }); clients.push(c);
+  c.start(); await c.refresh(); expect(c.allows('swap')).toBe(true);
+  f.floor.fail(); f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' }));
+  expect(await c.ensure('swap')).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  f.load.mockResolvedValue(file());
+  expect(await c.ensure('swap')).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+test.each(breakOnce)('after a halt whose floor read failed (%s), a reload still refuses the older open file', async (_how, fail) => {
+  const f = setup(); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  fail(f); f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' }));
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  f.c.stop(); const reload = new StatusClient(f.deps); clients.push(reload);
+  f.load.mockResolvedValue(file()); reload.start(); await reload.refresh();
+  expect(reload.allows('swap')).toBe(false); expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+test('what a failed floor read keeps never authorizes: the halt shows once it commits, a higher signed open file opens swaps after a reload, and an unsigned answer keeps nothing', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh();
+  f.floor.fail(); f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' }));
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } });
+  f.c.stop(); const reload = new StatusClient(f.deps); clients.push(reload);
+  f.load.mockResolvedValue(file({ seq: 7 })); reload.start(); await reload.refresh(); expect(reload.allows('swap')).toBe(true);
+  f.floor.fail(); f.load.mockResolvedValue({ ...file({ seq: 9, mode: 'halt' }), sigs: [] }); expect(await reload.ensure('swap')).toBe(false);
+  f.load.mockResolvedValue(file({ seq: 7 })); expect(await reload.ensure('swap')).toBe(true);
+});
