@@ -3160,8 +3160,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     of that, the floor in the tab's memory, the localStorage copy and the answer itself when its
     schema, network and 2 of 3 signatures check out. It checks the answer against that floor with
     the message keys the app has copy for and the device's clock, refuses it as a rollback when a
-    signed file it holds carries other bytes at the answer's sequence, and writes the floor only
-    when it is higher than the record. All of that runs inside the transaction with no await and
+    signed file it holds carries other bytes at the answer's sequence, and writes a higher
+    sequence or new evidence of a dispute. A disputed record keeps both signed files. Each is
+    authenticated again on reload, and the sequence stays closed until a higher signed file
+    arrives. All of that runs inside the transaction with no await and
     changes nothing. The answer counts for `allows()` only after the transaction's complete event,
     and memory takes the floor then.
     A browser that cannot read the shared floor cannot swap. When the browser has no IndexedDB,
@@ -3177,7 +3179,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     DECISIONS 262 accepts, and a browser that blocks storage for the app cannot swap at all.
     Freshness counts from the moment the request starts, not from the commit, so an answer whose
     commit takes `STATUS_REFRESH_MS` (30 s) or longer authorizes nothing, and the next swap fetches
-    again.
+    again. A verified read schedules its next poll at the original request's 30 s deadline.
+    An unverified read waits 30 s before retrying.
     The open and the transaction each get `FLOOR_LIMIT_MS` (5 s). An open that answers later is
     closed at once, and a transaction still waiting is aborted, so neither decides or writes late.
     A transaction already committing when its time runs out can still write its floor, which is
@@ -3201,8 +3204,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     key set for the second, and each call names its choice.
     Migration and rollback: the localStorage key `polkapool:v1:<net>:signedStatus` still counts as
     a floor inside the transaction, so the floor an older build kept moves into IndexedDB on the
-    first read. After each commit the floor is copied back there when that copy is lower, as a
-    best effort, so a rollback to a build from before this decision still has a floor. That copy
+    first read. The client also mirrors a higher sequence or a newly observed dispute there.
+    The primary signed file keeps its original shape for older builds. Current builds also
+    authenticate the optional second signed file in the `conflict` field. That copy
     never authorizes a read on its own. A format change of the floor takes a new database name,
     never a new version, so an open tab never blocks another's open.
     Tests: `test/chain/statusFloor.test.ts` (the IndexedDB store through fake-indexeddb 6.2.8, an

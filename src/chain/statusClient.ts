@@ -7,6 +7,7 @@ import { currentStatusState, statusGate } from './statusGate.ts';
 
 export const STATUS_REFRESH_MS = 30_000;
 const MAX_FILE_CHARS = 32_768;
+const MAX_FLOOR_CHARS = 2 * MAX_FILE_CHARS + ',"conflict":'.length;
 
 export async function fetchStatusFile(url: string, signal: AbortSignal): Promise<unknown> {
   const r = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
@@ -25,9 +26,8 @@ export interface StatusClientDeps {
 }
 
 type Sigs = Omit<VerifyParams, 'nowS' | 'lastSeq' | 'knownMessageKeys'>;
-interface Floor { seq: number; file: StatusFile }
-/** What one read decided: the state to publish and the floor to keep once its transaction commits, and the floor to
- * write when it is higher than the record. */
+interface Floor { seq: number; file: StatusFile; conflict?: StatusFile }
+/** The status a commit can publish, the signed evidence seen and any changed record to write. */
 interface Decided { next: StatusState; floor: Floor | null; write: string | null }
 
 /** The floor a signed file sets, stored or just fetched. The schema, network and signatures are checked, the message
@@ -35,10 +35,36 @@ interface Decided { next: StatusState; floor: Floor | null; write: string | null
  * or its date still raises the floor (reviews of #143). Anything else sets none. */
 function authenticated(file: unknown, sigs: Sigs): Floor | null {
   const r = verifyStatus(file, { ...sigs, knownMessageKeys: 'any', nowS: Number.MAX_SAFE_INTEGER, lastSeq: -1 });
-  return r.ok ? { seq: r.body.seq, file: file as StatusFile } : null;
+  if (!r.ok) return null;
+  const { body, sigs: signatures } = file as StatusFile;
+  return { seq: r.body.seq, file: { body, sigs: signatures } };
 }
+
+/** Keep two authenticated bodies as evidence when the highest sequence is disputed.
+ * Returning the original floor means its stored record needs no write. */
+function mergeFloor(kept: Floor | null, other: Floor | null): Floor | null {
+  if (!other) return kept;
+  if (!kept || other.seq > kept.seq) return other;
+  if (other.seq < kept.seq || kept.conflict) return kept;
+  if (kept.file.body !== other.file.body) return { ...kept, conflict: other.file };
+  return other.conflict ? other : kept;
+}
+
+function encode(floor: Floor): string {
+  return JSON.stringify(floor.conflict ? { ...floor.file, conflict: floor.conflict } : floor.file);
+}
+
 function restore(raw: string | null, sigs: Sigs): Floor | null {
-  try { return raw && raw.length <= MAX_FILE_CHARS ? authenticated(JSON.parse(raw), sigs) : null; } catch { return null; }
+  if (!raw || raw.length > MAX_FLOOR_CHARS) return null;
+  try {
+    const record = JSON.parse(raw);
+    const first = authenticated(record, sigs);
+    if (!first) return null;
+    if (!record.conflict) return raw.length <= MAX_FILE_CHARS ? first : null;
+    if (JSON.stringify(first.file).length > MAX_FILE_CHARS) return null;
+    const second = JSON.stringify(record.conflict).length <= MAX_FILE_CHARS ? authenticated(record.conflict, sigs) : null;
+    return second?.seq === first.seq ? mergeFloor(first, second) : first;
+  } catch { return null; }
 }
 
 /** Network failures close new operations. Cached signatures only establish
@@ -82,20 +108,19 @@ export class StatusClient {
    * message keys the app has copy for, and a signed file with other bytes at the answer's sequence refuses it. */
   private decide(file: unknown, stored: string | null, sigs: Sigs): Decided {
     const kept = restore(stored, sigs);
-    const seen = [kept, this.floor, restore(this.legacy(), sigs), authenticated(file, sigs)].filter((f): f is Floor => f !== null);
-    const floor = seen.reduce<Floor | null>((top, f) => (top && top.seq >= f.seq ? top : f), null);
+    const floor = [this.floor, restore(this.legacy(), sigs), authenticated(file, sigs)].reduce(mergeFloor, kept);
     const result = verifyStatus(file, { ...sigs, knownMessageKeys: STATUS_MESSAGE_KEYS, nowS: Math.floor(this.d.now() / 1000), lastSeq: floor?.seq ?? -1 });
     const next: StatusState = !result.ok ? { kind: 'unverified', reason: result.reason }
-      : seen.some((f) => f.seq === result.body.seq && f.file.body !== (file as StatusFile).body) ? { kind: 'unverified', reason: 'rollback' }
+      : floor?.conflict ? { kind: 'unverified', reason: 'rollback' }
       : { kind: 'verified', body: result.body };
-    return { next, floor, write: floor && floor.seq > (kept?.seq ?? -1) ? JSON.stringify(floor.file) : null };
+    return { next, floor, write: floor && floor !== kept ? encode(floor) : null };
   }
-  /** After each read, best effort: copies the floor in memory to localStorage, for a reload and for a build from before
-   * DECISIONS 266, when the copy there is lower. */
+  /** Mirror a higher sequence or new dispute evidence for reloads. Older builds can still read the primary signed file. */
   private mirror(sigs: Sigs): void {
-    const floor = this.floor;
-    if (!floor || (restore(this.legacy(), sigs)?.seq ?? -1) >= floor.seq) return;
-    try { this.d.storage?.setItem(this.key(), JSON.stringify(floor.file)); } catch { /* the shared floor is in IndexedDB */ }
+    const previous = restore(this.legacy(), sigs);
+    const floor = mergeFloor(previous, this.floor);
+    if (!floor || floor === previous) return;
+    try { this.d.storage?.setItem(this.key(), encode(floor)); } catch { /* the shared floor is in IndexedDB */ }
   }
   refresh(): Promise<void> {
     if (this.stopped) return Promise.resolve();
@@ -121,17 +146,24 @@ export class StatusClient {
         // evidence that no higher sequence exists (review of #143). An authenticated answer still raises the floor in
         // memory and the localStorage copy, so neither this tab nor a reload forgets a halt it fetched (review of #143).
         // The next read tries again.
-        const d = await this.d.floorStore.update(this.d.net.id, (stored) => this.decide(file, stored, sigs)).catch(() => null);
+        let observed: Decided | undefined;
+        const d = await this.d.floorStore.update(this.d.net.id, (stored) => {
+          observed = this.decide(file, stored, sigs);
+          return observed;
+        }).catch(() => null);
         if (!active()) return;
-        if (d) { this.floor = d.floor; if (d.next.kind === 'verified') this.lastRead = asked; }
-        else { const seen = authenticated(file, sigs); if (seen && seen.seq > (this.floor?.seq ?? -1)) this.floor = seen; }
+        // An aborted read can preserve signed evidence, but only a committed read can authorize.
+        this.floor = (d ?? observed ?? this.decide(file, null, sigs)).floor;
+        if (d?.next.kind === 'verified') this.lastRead = asked;
         this.mirror(sigs);
         this.update(d?.next ?? { kind: 'unverified', reason: 'storage' });
       } catch { if (active()) this.update({ kind: 'unverified', reason: 'unreachable' }); }
       finally {
         if (active()) {
           this.pending = null;
-          this.timer = this.d.setTimeout(() => { void this.refresh(); }, STATUS_REFRESH_MS);
+          const age = this.state.kind === 'verified' ? Math.max(0, this.d.now() - this.lastRead) : 0;
+          const delay = Math.max(0, STATUS_REFRESH_MS - age);
+          this.timer = this.d.setTimeout(() => { void this.refresh(); }, delay);
         }
       }
     })();

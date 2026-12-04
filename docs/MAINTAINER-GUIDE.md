@@ -328,8 +328,10 @@ format change needs a migration (`src/core/storage/migrateKeys.ts`) and must
 keep unreadable rows (invariant I7).
 The status floor is not in localStorage: it is in IndexedDB, database
 `polkapool-status`, store `floor`, one record per network holding the signed
-file's text (`src/chain/statusFloor.ts`, DECISIONS 266). `signedStatus` is
-its copy for builds from before that decision. A format change of the floor
+file's text (`src/chain/statusFloor.ts`, DECISIONS 266). If two valid signed
+files disagree at the same sequence, the record retains both and the gate stays
+closed across reloads. Publish a higher signed sequence to clear the dispute.
+`signedStatus` mirrors the record for reloads and older builds. A format change of the floor
 takes a new database name, never a new version. The open and the transaction
 each get 5 s (`FLOOR_LIMIT_MS`). A read that cannot open, read or commit the
 floor, or runs out of time, fails closed: a browser that cannot read IndexedDB

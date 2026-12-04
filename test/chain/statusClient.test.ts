@@ -89,6 +89,23 @@ test('another tab cannot replace a signed halt with different content at the sam
 test.each(['broken json', '{}', 'null', 'x'.repeat(32769), JSON.stringify({ ...file({ seq: 100 }), sigs: [] })])('untrusted cache cannot authorize or impose an unsigned sequence floor', async (raw) => {
   const f = setup(); f.storage.setItem(key, raw); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
 });
+test('the single-file size limit also applies when restoring an oversized signed cache', async () => {
+  const f = setup();
+  f.storage.setItem(key, JSON.stringify(file({ seq: 100 })).padEnd(32_769));
+  f.c.start(); expect(await f.c.ensure('swap')).toBe(true);
+});
+test('each signed file in a stored dispute has its own size limit', async () => {
+  const f = setup();
+  const oversized = file({ seq: 50 });
+  oversized.body = oversized.body.padEnd(32_769);
+  for (const record of [
+    { ...oversized, conflict: file({ seq: 50, mode: 'halt' }) },
+    { ...file(), conflict: oversized },
+  ]) {
+    f.storage.setItem(key, JSON.stringify(record));
+    f.c.start(); expect(await f.c.ensure('swap')).toBe(true);
+  }
+});
 test('storage failures keep the rollback floor in memory', async () => {
   const f = setup(); vi.spyOn(f.storage, 'getItem').mockImplementation(() => { throw new Error('private mode'); });
   vi.spyOn(f.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
@@ -206,9 +223,8 @@ test('the testnet sequence 1 file, exactly as served, verifies with the real key
   }
 });
 
-// Review of #143: with no expiry the refresh is the only timer the client sets. Each read, verified or not, schedules
-// the next one exactly 30 s later, so a broken delay (NaN fires at once, read after read) fails here.
-test('each read schedules the next one exactly 30 s later, whatever it found', async () => {
+// With instantaneous reads the successful polling period and the failure retry delay are both 30 s.
+test('immediate reads and a failed read each schedule the next poll in 30 s', async () => {
   expect(STATUS_REFRESH_MS).toBe(30_000);
   const f = setup(); f.c.start(); await f.c.refresh();
   expect(f.timers.delays).toEqual([30_000]);
@@ -363,6 +379,57 @@ test('signed files with other bytes at one sequence, in the record and the local
     f.load.mockResolvedValue(answer); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   }
   f.load.mockResolvedValue(file({ seq: 7 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
+
+test.each(['commit', 'abort', 'unavailable'])('remembers a disputed sequence across refresh and reload after %s', async (outcome) => {
+  const f = setup(), open = file(), halt = file({ mode: 'halt' });
+  f.c.start(); await f.c.refresh();
+  if (outcome === 'abort') f.floor.fail();
+  if (outcome === 'unavailable') f.floor.unavailable();
+  f.load.mockResolvedValue(halt);
+  expect(await f.c.ensure('swap')).toBe(false);
+
+  f.load.mockResolvedValue(open);
+  expect(await f.c.ensure('swap')).toBe(false);
+  f.c.stop(); f.storage.removeItem(key);
+  const reload = new StatusClient(f.deps); clients.push(reload); reload.start();
+  for (const answer of [open, halt]) {
+    f.load.mockResolvedValue(answer);
+    expect(await reload.ensure('swap')).toBe(false);
+    expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  }
+  f.load.mockResolvedValue(file({ seq: 6 }));
+  expect(await reload.ensure('swap')).toBe(true);
+});
+
+test('a successful poll schedules its successor at the request deadline and a failed poll backs off', async () => {
+  const f = setup();
+  f.load.mockImplementationOnce(async () => { f.clock(NOW * 1000 + 5000); return file(); });
+  f.c.start(); await f.c.refresh();
+  expect(f.timers.delays.at(-1)).toBe(STATUS_REFRESH_MS - 5000);
+  f.load.mockRejectedValue(new Error('offline')); f.timers.runAll(); await f.c.refresh();
+  expect(f.timers.delays.at(-1)).toBe(STATUS_REFRESH_MS);
+});
+
+test.each([
+  ['missing signatures', { ...file({ mode: 'halt' }), sigs: [] }],
+  ['a higher sequence', file({ seq: 7, mode: 'halt' })],
+  ['another network', file({ network: 'polkadex', mode: 'halt' })],
+  ['identical signed bytes', file()],
+])('stored conflict evidence with %s leaves the original signed status usable', async (_why, conflict) => {
+  const f = setup();
+  f.floor.records.set(TESTNET.id, JSON.stringify({ ...file(), conflict }));
+  f.c.start(); expect(await f.c.ensure('swap')).toBe(true);
+});
+
+test('a reload can restore a dispute from the local copy after a failed commit', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh();
+  f.floor.fail(); f.load.mockResolvedValue(file({ mode: 'halt' }));
+  expect(await f.c.ensure('swap')).toBe(false);
+  f.c.stop(); f.load.mockResolvedValue(file());
+  const reload = new StatusClient(f.deps); clients.push(reload); reload.start();
+  expect(await reload.ensure('swap')).toBe(false);
+  expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
 });
 
 // Fourth review of #143: an answer that is authenticated, its schema, network and signatures good, but refused for its

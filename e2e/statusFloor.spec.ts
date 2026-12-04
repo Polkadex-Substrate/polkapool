@@ -46,6 +46,29 @@ test('a late answer in one page is refused against the halt another page committ
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]);
 });
 
+test('a signed dispute stays closed after reload until a higher sequence arrives', async ({ page }) => {
+  const initial = signed(3, true);
+  let served = initial;
+  await page.route(STATUS_URL, (route) => route.fulfill(serve(served)));
+  await open(page, '/status', COPY['nav.status']);
+  const gate = page.locator('[data-status-gate]');
+  await expect(gate).toContainText(COPY['status.newOps.on']);
+
+  served = signed(3, false);
+  await page.reload();
+  const file = page.locator('[data-row="file"]');
+  await expect(file).toContainText(COPY['status.file.unverified.rollback']);
+  served = initial;
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(file).toContainText(COPY['status.file.unverified.rollback']);
+  await expect(gate).toContainText(COPY['status.newOps.off']);
+
+  served = signed(4, true);
+  await page.reload();
+  await expect(gate).toContainText(COPY['status.newOps.on']);
+});
+
 // Second reviewer on #143: a browser that cannot read IndexedDB cannot swap, and the Status page says why.
 test('a browser without IndexedDB keeps new operations off, and the Status page says why', async ({ page, watch }) => {
   await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get: () => undefined, configurable: true }); });
