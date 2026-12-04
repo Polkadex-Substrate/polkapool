@@ -3152,44 +3152,67 @@ the same date. Each entry says what differs, why, and what follows from it.
     263 cover signed status files. Decision 264 is reserved on another branch, so the
     gap-free check in `test/guards/qualityDocs.test.ts` allows that gap until it lands.
 
-266. **The status floor lives in IndexedDB: one read-write transaction per read reads it, checks the answer and writes a higher floor, for every tab and process of a browser (third review of #143).**
+266. **The status floor lives in IndexedDB: one read-write transaction per read reads it, checks the answer and writes a higher floor, for every tab and process of a browser (third and fourth reviews of #143).**
     Decision: I moved the rollback floor, the highest signed status file a browser has verified,
     from localStorage to IndexedDB: database `polkapool-status`, store `floor`, one record per
     network holding the signed file's text (`src/chain/statusFloor.ts`). Each read of the status
-    file runs one read-write transaction. It reads the record, restores its floor, takes the
-    highest of that, the tab's memory and the localStorage copy, checks the answer against it with
-    the message keys the app has copy for, and writes the floor only when it is higher than the
-    record. All of that runs inside the transaction with no await, and the answer counts, so
-    `allows()` can say yes, only after the transaction's complete event. A transaction that aborts
-    or fails writes nothing and closes new operations ("The status file could not be saved in this
-    browser.") until a read commits.
+    file runs one read-write transaction. It reads the record and takes as the floor the highest
+    of that, the floor in the tab's memory, the localStorage copy and the answer itself when its
+    schema, network and 2 of 3 signatures check out. It checks the answer against that floor with
+    the message keys the app has copy for and the device's clock, refuses it as a rollback when a
+    signed file it holds carries other bytes at the answer's sequence, and writes the floor only
+    when it is higher than the record. All of that runs inside the transaction with no await and
+    changes nothing. The answer and the floor it raises count, in memory and for `allows()`, only
+    after the transaction's complete event. A transaction that aborts, fails or runs out of time
+    writes nothing, leaves memory as it was and closes new operations ("The status file could not
+    be saved in this browser.") until a read commits.
+    Freshness counts from the moment the request starts, not from the commit, so an answer whose
+    commit takes `STATUS_REFRESH_MS` (30 s) or longer authorizes nothing, and the next swap fetches
+    again.
+    The open and the transaction each get `FLOOR_LIMIT_MS` (5 s). An open that answers later is
+    closed at once, and a transaction still waiting is aborted, so neither decides or writes late.
+    The read fails closed with the storage reason, the next read is scheduled as always, and it
+    tries again.
     Why: IndexedDB runs the read-write transactions on one store one at a time, across tabs and
     browser processes. localStorage has no lock across processes, so two processes could both read
     the older sequence before either wrote, and a stale tab could put an older open file back over
     a halt another tab had stored (review of #143). Now the later transaction reads the halt the
-    earlier one committed, refuses the older answer as a rollback and writes nothing.
-    A stored file restores its floor when its schema, network and 2 of 3 signatures check out,
-    whatever its message key, so an upgrade that retires a key keeps a halt's sequence and an older
-    open answer is still refused. Authorizing still refuses a message key the app has no copy for.
-    `verifyStatus` takes `knownMessageKeys: 'any'` for the first and the key set for the second,
-    and each call names its choice.
+    earlier one committed, refuses the older answer as a rollback and writes nothing. Memory
+    changes only after a commit, so an aborted write leaves no floor in memory that no record
+    holds, and two signed files with other bytes at one sequence close the gate until a higher
+    sequence (fourth review of #143).
+    A stored file or an answer raises the floor when its schema, network and signatures check
+    out, whatever its message key or date, so an upgrade that retires a key keeps a halt's
+    sequence, and an answer refused for its key or for a date ahead of the device still refuses
+    older files afterwards. Authorizing still refuses a message key the app has no copy for and a
+    date ahead of the device. `verifyStatus` takes `knownMessageKeys: 'any'` for the first and the
+    key set for the second, and each call names its choice.
     Migration and rollback: the localStorage key `polkapool:v1:<net>:signedStatus` still counts as
     a floor on every read, so the floor an older build kept moves into IndexedDB on the first read.
     After each commit the floor is copied back there when that copy is lower, as a best effort, so
     a rollback to a build from before this decision still has a floor.
-    Without IndexedDB, when the browser has none or cannot open it, the floor lives in the tab's
-    memory and that localStorage copy, as with no storage before: the first-visit risk DECISIONS
-    262 accepts. A format change of the floor takes a new database name, never a new version, so
-    an open tab never blocks another's open.
+    Without IndexedDB, when the browser has none or refuses to open the database, that read keeps
+    the floor in the tab's memory and the localStorage copy. That leaves the race between tabs
+    which reading the localStorage copy before each write narrows (second review of #143). Its
+    worst case equals a new browser, but it is not the first-visit risk DECISIONS 262 accepts. The
+    next read tries IndexedDB again. A format change of the floor takes a new database name, never
+    a new version, so an open tab never blocks another's open.
     Tests: `test/chain/statusFloor.test.ts` (the IndexedDB store through fake-indexeddb 6.2.8, an
     exact devDependency: one record per network, a write seen only after the commit, a decide that
-    throws aborts and writes nothing, two connections lose no write, and no store without
-    IndexedDB or when it cannot be opened), `test/chain/statusClient.test.ts` 'two processes: the
+    throws aborts and writes nothing, two connections lose no write, no IndexedDB or one that
+    cannot be opened is unavailable, and an open or a transaction that never settles fails in time
+    with nothing decided or written late), `test/chain/statusClient.test.ts` 'two processes: the
     other one reads the committed halt in its transaction, refuses its older answer and writes
     nothing', 'an answer counts only after its transaction commits', 'a transaction that does not
     commit fails closed and writes nothing', 'the floor an older build kept in localStorage still
-    counts', 'a floor store that rejects' (and 'throws') 'leaves the floor in memory and the
-    localStorage copy' and 'a halt stored in IndexedDB' (and localStorage) 'whose message key this
-    build retired keeps its floor', `test/unit/status.test.ts` 'schema problems' (`'any'` still
-    checks the signatures and the network), and `test/ui/signedStatus.test.tsx` 'a reload keeps the
-    halt the shared floor holds, with nothing in localStorage'.
+    counts', 'a read that finds no IndexedDB keeps the floor in memory and the localStorage copy',
+    'an IndexedDB that fails to open is tried again on the next read', 'an IndexedDB that never
+    answers fails the read closed in time', 'an answer whose commit is held past the freshness
+    window allows nothing until a new fetch', 'an aborted write leaves memory as it was', 'signed
+    files with other bytes at one sequence, in the record and the localStorage copy, close the gate
+    until a higher one', 'an authenticated answer refused for' a retired key or a future date
+    'authorizes nothing and raises the floor' and 'a halt stored in IndexedDB' (and localStorage)
+    'whose message key this build retired keeps its floor', `test/unit/status.test.ts` 'schema
+    problems' (`'any'` still checks the signatures and the network), and
+    `test/ui/signedStatus.test.tsx` 'a reload keeps the halt the shared floor holds, with nothing
+    in localStorage'.

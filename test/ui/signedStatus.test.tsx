@@ -21,7 +21,7 @@ const key = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
 const keys = [key(1), key(2), key(3)] as const;
 const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
 
-interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: () => Promise<FloorStore> }
+interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: FloorStore }
 /** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes. */
 function mount(o: Mount) {
   vi.stubEnv('DEV', false);
@@ -73,11 +73,11 @@ test('a reload keeps the halt the shared floor holds, with nothing in localStora
   const floor = sharedFloor(), now = 1_800_000_000;
   const signed = (seq: number, mode: string) => ({ body: JSON.stringify({ v: 1, network: KEYED.id, seq, mode, issuedAt: now - 1, off: [], messageKey: null }),
     sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: `0x${'ab'.repeat(64)}` })) });
-  const first = mount({ nowS: now, statusFloor: floor.open, load: async () => signed(2, 'halt') });
+  const first = mount({ nowS: now, statusFloor: floor.store, load: async () => signed(2, 'halt') });
   await act(async () => { await flush(); });
   expect(first.services().statusAllows()).toBe(false); expect(floor.records.size).toBe(1);
   cleanup();
-  const reload = mount({ nowS: now, statusFloor: floor.open, load: async () => signed(1, 'normal') });
+  const reload = mount({ nowS: now, statusFloor: floor.store, load: async () => signed(1, 'normal') });
   await act(async () => { await flush(); });
   expect(screen.getByText(t('status.file.unverified.rollback'))).toBeTruthy(); expect(reload.services().statusAllows()).toBe(false);
 });

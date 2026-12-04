@@ -11,7 +11,7 @@ import type { ConnState } from '../chain/client.ts';
 import type { ChainSession } from '../chain/swapSession.ts';
 import { SessionLoadError } from '../chain/sessionLoadError.ts';
 import { StatusClient, fetchStatusFile } from '../chain/statusClient.ts';
-import { openFloorStore } from '../chain/statusFloor.ts';
+import { indexedDbFloor } from '../chain/statusFloor.ts';
 import { backoffMs } from '../chain/failover.ts';
 import { ActivityStore } from '../features/activity/store.ts';
 import { WalletController } from '../wallets/walletController.ts';
@@ -92,7 +92,7 @@ export function AppServicesProvider(props: {
     net, storage: factories.storage, now: factories.now,
     load: factories.loadStatus ?? fetchStatusFile,
     verifier: factories.statusVerifier ?? (async () => (await import('../chain/statusVerify.ts')).statusVerifier()),
-    floorStore: factories.statusFloor ?? (() => openFloorStore(globalThis.indexedDB)),
+    floorStore: factories.statusFloor ?? indexedDbFloor(() => globalThis.indexedDB),
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
   }), [net, factories]);
   const statusState = useSyncExternalStore(status.subscribe, status.getSnapshot, status.getSnapshot);

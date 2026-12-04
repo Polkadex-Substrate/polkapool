@@ -9,6 +9,8 @@ import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts
 import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
 import { legacyBody } from '../helpers/legacyStatus.ts';
 import { sharedFloor } from '../helpers/floorStore.ts';
+import { indexedDbFloor } from '../../src/chain/statusFloor.ts';
+import { IDBFactory as FakeIDBFactory } from 'fake-indexeddb';
 
 const NOW = 1_800_000_000, SIG = `0x${'ab'.repeat(64)}`;
 const keyHex = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
@@ -24,7 +26,7 @@ function setup(floor = sharedFloor()) {
   const load = vi.fn<StatusClientDeps['load']>(async () => file());
   const verifier = vi.fn(async () => (_m: Uint8Array, sig: string) => sig === SIG);
   const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } },
-    load, verifier, storage, floorStore: floor.open, now: () => now, ...timers };
+    load, verifier, storage, floorStore: floor.store, now: () => now, ...timers };
   const c = new StatusClient(deps); clients.push(c);
   return { c, deps, load, verifier, storage, floor, timers, clock: (v: number) => { now = v; } };
 }
@@ -84,7 +86,7 @@ test('another tab cannot replace a signed halt with different content at the sam
   f.storage.setItem(key, JSON.stringify(file())); f.load.mockResolvedValue(file()); await f.c.refresh();
   expect(f.c.allows('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
 });
-test.each(['broken json', '{}', 'x'.repeat(32769), JSON.stringify({ ...file({ seq: 100 }), sigs: [] })])('untrusted cache cannot authorize or impose an unsigned sequence floor', async (raw) => {
+test.each(['broken json', '{}', 'null', 'x'.repeat(32769), JSON.stringify({ ...file({ seq: 100 }), sigs: [] })])('untrusted cache cannot authorize or impose an unsigned sequence floor', async (raw) => {
   const f = setup(); f.storage.setItem(key, raw); f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
 });
 test('storage failures keep the rollback floor in memory', async () => {
@@ -197,7 +199,7 @@ test('the testnet sequence 1 file, exactly as served, verifies with the real key
   const served = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8')) as StatusFile;
   const { expiresAt } = JSON.parse(served.body) as { expiresAt: number };
   for (const nowS of [expiresAt - 3600, expiresAt + 3600, expiresAt + 365 * 86_400]) {
-    const deps = { net: TESTNET, storage: memoryStorage(), floorStore: sharedFloor().open, load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
+    const deps = { net: TESTNET, storage: memoryStorage(), floorStore: sharedFloor().store, load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
     const c = new StatusClient(deps); clients.push(c); c.start(); await c.refresh();
     expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', minCommit: 'b3b63d000821' } });
     expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
@@ -318,17 +320,14 @@ test('the floor an older build kept in localStorage still counts, moves into Ind
   expect([f.floor.records.get(TESTNET.id), f.storage.getItem(key)]).toEqual([JSON.stringify(file({ seq: 7 })), JSON.stringify(file({ seq: 7 }))]);
 });
 
-// DECISIONS 266: with no IndexedDB, or one that cannot be opened, the floor lives in the tab's memory and the
-// localStorage copy, as with no storage before: the first-visit risk DECISIONS 262 accepts.
-test.each([
-  ['rejects', async () => { throw new Error('no IndexedDB'); }],
-  ['throws', () => { throw new Error('denied'); }],
-] as const)('a floor store that %s leaves the floor in memory and the localStorage copy', async (_how, floorStore) => {
-  const f = setup(), tab = () => { const c = new StatusClient({ ...f.deps, floorStore }); clients.push(c); c.start(); return c; };
-  const c = tab(); await c.refresh(); expect(c.allows('swap')).toBe(true); expect(f.storage.getItem(key)).toBe(JSON.stringify(file()));
-  f.load.mockResolvedValue(file({ seq: 4 })); await c.refresh(); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
-  const reload = tab(); await reload.refresh(); expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
-  expect(f.floor.records.size).toBe(0);
+// DECISIONS 266: a read that finds no IndexedDB keeps the floor in the tab's memory and the localStorage copy. That is
+// the race between tabs the localStorage copy narrows (second review of #143): at worst the tab acts as a new browser.
+test('a read that finds no IndexedDB keeps the floor in memory and the localStorage copy', async () => {
+  const f = setup(); f.floor.unavailable(3); f.c.start(); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true); expect(f.storage.getItem(key)).toBe(JSON.stringify(file()));
+  f.load.mockResolvedValue(file({ seq: 4 })); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  const reload = new StatusClient(f.deps); clients.push(reload); reload.start(); await reload.refresh();
+  expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.floor.records.size).toBe(0);
 });
 
 // Fourth review of #143 (thread on statusClient.ts:126): freshness counts from the request, not from the commit. An
@@ -344,11 +343,20 @@ test('an answer whose commit is held past the freshness window allows nothing un
 // Fourth review of #143 (thread on statusClient.ts:115): an IndexedDB that fails to open leaves that read with the
 // floor in memory, and the next read tries IndexedDB again, where it finds the halt another tab committed meanwhile.
 test('an IndexedDB that fails to open is tried again on the next read, which finds the halt another tab committed', async () => {
-  const floor = sharedFloor(); let opens = 0;
-  const f = setup(floor), c = new StatusClient({ ...f.deps, floorStore: () => (++opens === 1 ? Promise.reject(new Error('open failed')) : floor.open()) }); clients.push(c);
-  c.start(); await c.refresh(); expect(c.allows('swap')).toBe(true); expect(floor.records.size).toBe(0);
-  floor.records.set(TESTNET.id, JSON.stringify(file({ seq: 6, mode: 'halt' })));
-  expect(await c.ensure('swap')).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  const f = setup(); f.floor.unavailable();
+  f.c.start(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true); expect(f.floor.records.size).toBe(0);
+  f.floor.records.set(TESTNET.id, JSON.stringify(file({ seq: 6, mode: 'halt' })));
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+// Reviewer on #143: an open or a transaction that never settles fails that read closed in FLOOR_LIMIT_MS, with the
+// storage reason. The read ends, the next one is scheduled as always, and it tries IndexedDB again.
+test('an IndexedDB that never answers fails the read closed in time, schedules the next read, and the next read tries again', async () => {
+  let idb = { open: () => ({}) } as unknown as IDBFactory;
+  const f = setup(), c = new StatusClient({ ...f.deps, floorStore: indexedDbFloor(() => idb, 20) }); clients.push(c);
+  c.start(); expect(await c.ensure('swap')).toBe(false);
+  expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' }); expect(f.timers.delays).toEqual([STATUS_REFRESH_MS]);
+  idb = new FakeIDBFactory() as unknown as IDBFactory;
+  expect(await c.ensure('swap')).toBe(true);
 });
 
 // Fourth review of #143 (thread on statusClient.ts:95): an answer joins the floor in memory only once its transaction

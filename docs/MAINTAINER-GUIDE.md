@@ -330,7 +330,8 @@ The status floor is not in localStorage: it is in IndexedDB, database
 `polkapool-status`, store `floor`, one record per network holding the signed
 file's text (`src/chain/statusFloor.ts`, DECISIONS 266). `signedStatus` is
 its copy for builds from before that decision. A format change of the floor
-takes a new database name, never a new version.
+takes a new database name, never a new version. The open and the transaction
+each get 5 s (`FLOOR_LIMIT_MS`), and a read that runs out of time fails closed.
 
 ### 4.8 Worker and the status file in KV
 

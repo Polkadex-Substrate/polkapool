@@ -413,7 +413,7 @@ describe('a message key the app does not know is refused alike by the app, combi
     const sigFiles = [signBody(body, A.key), signBody(body, B.key)], file: StatusFile = { body, sigs: sigFiles.map(({ key, sig }) => ({ key, sig })) };
     const opts = { keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: await statusVerifier(), nowS: NOW };
     const app = new StatusClient({ net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: [A.publicKey, B.publicKey, C.publicKey] as const } }, storage: memoryStorage(),
-      floorStore: sharedFloor().open, load: async () => file, verifier: statusVerifier, now: () => NOW * 1000, ...manualTimers() });
+      floorStore: sharedFloor().store, load: async () => file, verifier: statusVerifier, now: () => NOW * 1000, ...manualTimers() });
     app.start(); await app.refresh(); const state = app.getSnapshot(); app.stop();
     return { state, combined: combine(sigFiles, opts), published: checkForPublish(file, { ...opts, previous: null }) };
   }

@@ -1,14 +1,15 @@
 // One IndexedDB database as several tabs or browser processes share it (DECISIONS 266). A read-write transaction
 // starts only after the one before it has committed, `decide` reads the record and returns its write at once, and the
-// write is seen only once the transaction commits. `hold()` keeps the next commit back until released, and `fail()`
-// makes the next transaction abort with nothing written.
-import type { FloorStore } from '../../src/chain/statusFloor.ts';
+// write is seen only once the transaction commits. `hold()` keeps the next commit back until released, `fail()` makes
+// the next transaction abort with nothing written, and `unavailable()` makes the next update find no IndexedDB.
+import { FloorUnavailable, type FloorStore } from '../../src/chain/statusFloor.ts';
 
 export function sharedFloor() {
   const records = new Map<string, string>(), gates: Array<() => Promise<void>> = [];
-  let queue: Promise<unknown> = Promise.resolve(), decided = 0;
+  let queue: Promise<unknown> = Promise.resolve(), decided = 0, missing = 0;
   const store: FloorStore = {
     update(network, decide) {
+      if (missing > 0) { missing -= 1; return Promise.reject(new FloorUnavailable('no IndexedDB')); }
       const run = queue.then(async () => {
         const out = decide(records.get(network) ?? null); decided += 1;
         await (gates.shift() ?? (async () => {}))();
@@ -20,8 +21,9 @@ export function sharedFloor() {
     },
   };
   return {
-    open: async () => store, records, decided: () => decided,
+    store, records, decided: () => decided,
     hold(): () => void { let release!: () => void; const held = new Promise<void>((r) => { release = r; }); gates.push(() => held); return release; },
     fail(): void { gates.push(async () => { throw new Error('aborted'); }); },
+    unavailable(times = 1): void { missing += times; },
   };
 }
