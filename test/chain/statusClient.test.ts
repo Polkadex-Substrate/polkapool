@@ -330,3 +330,54 @@ test.each([
   const reload = tab(); await reload.refresh(); expect(reload.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   expect(f.floor.records.size).toBe(0);
 });
+
+// Fourth review of #143 (thread on statusClient.ts:126): freshness counts from the request, not from the commit. An
+// answer whose commit is held past STATUS_REFRESH_MS authorizes nothing, and a swap needs a new fetch.
+test('an answer whose commit is held past the freshness window allows nothing until a new fetch', async () => {
+  const f = setup(), release = f.floor.hold();
+  f.c.start(); const approval = f.c.ensure('swap'); await flush();
+  f.clock(NOW * 1000 + STATUS_REFRESH_MS); release();
+  expect(await approval).toBe(false); expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5 } });
+  expect(await f.c.ensure('swap')).toBe(true); expect(f.load).toHaveBeenCalledTimes(2);
+});
+
+// Fourth review of #143 (thread on statusClient.ts:115): an IndexedDB that fails to open leaves that read with the
+// floor in memory, and the next read tries IndexedDB again, where it finds the halt another tab committed meanwhile.
+test('an IndexedDB that fails to open is tried again on the next read, which finds the halt another tab committed', async () => {
+  const floor = sharedFloor(); let opens = 0;
+  const f = setup(floor), c = new StatusClient({ ...f.deps, floorStore: () => (++opens === 1 ? Promise.reject(new Error('open failed')) : floor.open()) }); clients.push(c);
+  c.start(); await c.refresh(); expect(c.allows('swap')).toBe(true); expect(floor.records.size).toBe(0);
+  floor.records.set(TESTNET.id, JSON.stringify(file({ seq: 6, mode: 'halt' })));
+  expect(await c.ensure('swap')).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+
+// Fourth review of #143 (thread on statusClient.ts:95): an answer joins the floor in memory only once its transaction
+// commits. After an aborted write of an open file, another tab commits a signed halt at the same sequence, and the open
+// file is refused against that record: signed files with other bytes at one sequence close the gate.
+test('an aborted write leaves memory as it was, and other bytes at the same sequence in the record close the gate', async () => {
+  const f = setup(); f.c.start(); await f.c.refresh();
+  f.floor.fail(); f.load.mockResolvedValue(file({ seq: 6 })); expect(await f.c.ensure('swap')).toBe(false);
+  f.floor.records.set(TESTNET.id, JSON.stringify(file({ seq: 6, mode: 'halt' })));
+  expect(await f.c.ensure('swap')).toBe(false); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
+test('signed files with other bytes at one sequence, in the record and the localStorage copy, close the gate until a higher one', async () => {
+  const halt = file({ seq: 6, mode: 'halt' }), open = file({ seq: 6 }), f = setup();
+  f.floor.records.set(TESTNET.id, JSON.stringify(halt)); f.storage.setItem(key, JSON.stringify(open)); f.c.start();
+  for (const answer of [open, halt]) {
+    f.load.mockResolvedValue(answer); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  }
+  f.load.mockResolvedValue(file({ seq: 7 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+});
+
+// Fourth review of #143: an answer that is authenticated, its schema, network and signatures good, but refused for its
+// message key or a future date, authorizes nothing and still raises the floor, the rule a stored file follows.
+test.each([
+  ['a message key this build has no copy for', { messageKey: 'status.message.retired' }, 'schema'],
+  ['a date ahead of this device', { issuedAt: NOW + 3600 }, 'future'],
+] as const)('an authenticated answer refused for %s authorizes nothing and raises the floor', async (_why, p, reason) => {
+  const raised = file({ seq: 6, ...p }), f = setup(); f.c.start(); await f.c.refresh();
+  f.load.mockResolvedValue(raised); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason }); expect(f.c.allows('swap')).toBe(false);
+  expect(f.floor.records.get(TESTNET.id)).toBe(JSON.stringify(raised));
+  f.load.mockResolvedValue(file()); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+});
