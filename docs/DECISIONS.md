@@ -3248,3 +3248,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     written (repro-check only builds, the guards are shell scripts).
     Tests: `test/guards/deployTokens.test.ts` 'the unit-test log is not written inside .deploy while
     the tests run (REL-22 race)'.
+
+268. **Every failure of the faucet Worker writes one structured log line with a fixed reason code, and testnet turns Workers Logs on (faucet unavailable on testnet).**
+    Context: on swap-testnet.polkadex.ee the page showed "amounts and limits are unavailable"
+    and every request failed, and all causes gave the same 503, so nobody could tell a
+    refused request, a challenge page or a missing secret apart. Chosen: `faucetLog` in
+    `worker/index.ts` writes `faucet {"reason":...}` with `console.warn` for each failure
+    path (codes in docs/TESTNET-FAUCET.md), the upstream content type and, for a non-JSON
+    body, its first 80 characters with whitespace collapsed. The key, the header, the visitor
+    IP and the full address are never logged (at most 6 address characters) and are scrubbed
+    from upstream text. Browser responses are unchanged. `wrangler.jsonc` sets
+    `env.testnet.observability.enabled: true` (it was off); mainnet is untouched. That file
+    is part of the Worker fingerprint, so this needs a new testnet release.
+    Rejected: reading the status from the browser now (needs the upstream CORS answer, which
+    could not be checked; the exact change is written in docs/TESTNET-FAUCET.md).
+    Tests: `test/unit/faucetDiagnostics.test.ts`.

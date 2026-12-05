@@ -48,6 +48,9 @@
       "ratelimits": [{ "name": "FAUCET_LIMIT", "namespace_id": "9701", "simple": { "limit": 3, "period": 60 } }],
       "workers_dev": false,
       "preview_urls": false,
+      // Workers Logs: the faucet writes one line per failure with a reason code
+      // (docs/TESTNET-FAUCET.md). Part of the Worker fingerprint (this file).
+      "observability": { "enabled": true },
       "routes": [{ "pattern": "swap-testnet.polkadex.ee", "custom_domain": true }],
       "kv_namespaces": [{ "binding": "STATUS", "id": "f710d9f7a7de44e08ea1713fa1251617" }]
     },
