@@ -202,3 +202,70 @@ test('no log line ever holds the key, the header value, the visitor IP or the fu
   expect(entries().length).toBeGreaterThanOrEqual(12);
   for (const line of lines) for (const secret of [key, ip, address, 'X-API-Key']) expect(line).not.toContain(secret);
 });
+
+// A secret that straddles the 80-character cut must not leave a prefix, and a
+// case-changed echo must be scrubbed too: scrub the whole text, then cut.
+const leaks = (prefixes: string[]) => raw().filter(line => prefixes.some(prefix => line.toLowerCase().includes(prefix.toLowerCase())));
+const bodies = (build: (secret: string) => string, secret: string, prefix: string) => {
+  const text = build(secret);
+  expect(text.indexOf(secret)).toBeLessThan(80);
+  expect(text.indexOf(secret) + secret.length).toBeGreaterThan(80);
+  expect(text.slice(0, 80)).toContain(prefix);
+  return text;
+};
+
+test('scrub before cut: a key straddling the 80-character boundary leaves no prefix, on status and drip', async () => {
+  const text = bodies(secret => '<html>' + 'x'.repeat(60) + secret + ' tail</html>', key, key.slice(0, 10));
+  answer(html(text, 403));
+  await worker.fetch(get(), env());
+  answer(html(text, 500));
+  await worker.fetch(post(), env());
+  answer(html(text));
+  await worker.fetch(post(), env());
+  expect(entries()).toHaveLength(3);
+  expect(leaks([key.slice(0, 10), 'sk-live'])).toEqual([]);
+});
+
+test('scrub before cut: the IP and the address straddling the boundary leave no prefix', async () => {
+  const withIp = bodies(secret => '<html>' + 'x'.repeat(68) + secret + '</html>', ip, ip.slice(0, 6));
+  const withAddress = bodies(secret => '<html>' + 'x'.repeat(60) + secret + '</html>', address, address.slice(0, 10));
+  for (const text of [withIp, withAddress]) {
+    answer(html(text, 403));
+    await worker.fetch(get({'CF-Connecting-IP': ip, 'X-Faucet-Address': address}), env());
+    answer(html(text, 502));
+    await worker.fetch(post(), env());
+  }
+  expect(entries()).toHaveLength(4);
+  expect(leaks([ip.slice(0, 6), address.slice(0, 10)]).filter(line => !line.includes('"address":"eskp2V"'))).toEqual([]);
+  for (const line of raw()) { expect(line).not.toContain(ip.slice(0, 6)); expect(line).not.toContain(address.slice(0, 10)); }
+});
+
+test('scrub before cut: a key echoed in a different case is scrubbed, whole and in part', async () => {
+  const text = '<html>' + 'x'.repeat(10) + key.toUpperCase() + ' ' + key.toLowerCase() + ' ' + 'X-API-KEY' + '</html>';
+  answer(html(text, 403));
+  await worker.fetch(get(), env());
+  answer(html(text, 401));
+  await worker.fetch(post(), env());
+  answer(html(text));
+  await worker.fetch(post(), env());
+  expect(entries()).toHaveLength(3);
+  for (const line of raw()) for (const secret of [key, 'X-API-Key']) expect(line.toLowerCase()).not.toContain(secret.toLowerCase());
+});
+
+// A body stream that fails mid-read must never change the browser answer.
+const brokenBody = (status: number, headers: Record<string, string> = {}) => {
+  const stream = new ReadableStream({pull(controller) { controller.error(new TypeError('body stream failed')); }});
+  return new Response(stream, {status, headers});
+};
+
+test('drip: a body that cannot be read leaves the answer exactly as the upstream status maps it', async () => {
+  for (const [status, expected, retry] of [[429, 429, '45'], [401, 503, null], [403, 503, null], [400, 400, null], [500, 502, null], [200, 502, null]] as const) {
+    warn.mockClear(); log.mockClear();
+    answer(brokenBody(status, retry ? {'retry-after': retry} : {}));
+    const reply = await worker.fetch(post(), env());
+    expect(reply.status).toBe(expected);
+    expect(reply.headers.get('retry-after')).toBe(retry);
+    expect(await reply.json()).toBeNull();
+    if (status !== 200) expect(only()).toMatchObject({reason: 'drip_upstream_' + status});
+  }
+});
