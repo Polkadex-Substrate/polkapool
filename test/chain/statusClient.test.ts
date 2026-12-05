@@ -1,15 +1,20 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { StatusClient, STATUS_REFRESH_MS, fetchStatusFile, type StatusClientDeps } from '../../src/chain/statusClient.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import type { StatusBody, StatusFile } from '../../src/core/status/statusFile.ts';
 import { manualTimers, memoryStorage, flush } from '../helpers/fakeSession.ts';
+import { legacyBody } from '../helpers/legacyStatus.ts';
 
 const NOW = 1_800_000_000, SIG = `0x${'ab'.repeat(64)}`;
 const keyHex = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
 const keys = [keyHex(1), keyHex(2), keyHex(3)] as const;
 const key = 'polkapool:v1:polkadex-testnet:signedStatus';
 const file = (p: Partial<StatusBody> = {}): StatusFile => ({ body: JSON.stringify({ v: 1, network: TESTNET.id,
-  seq: 5, issuedAt: NOW - 1, expiresAt: NOW + 3600, mode: 'normal', off: [], messageKey: null, ...p }),
+  seq: 5, issuedAt: NOW - 1, mode: 'normal', off: [], messageKey: null, ...p }),
   sigs: keys.slice(0, 2).map((key) => ({ key, sig: SIG })) });
 const clients: StatusClient[] = [];
 afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -17,7 +22,7 @@ function setup() {
   const timers = manualTimers(), storage = memoryStorage(); let now = NOW * 1000;
   const load = vi.fn<StatusClientDeps['load']>(async () => file());
   const verifier = vi.fn(async () => (_m: Uint8Array, sig: string) => sig === SIG);
-  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } }, appCommit: 'abc1234deadbeef',
+  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } },
     load, verifier, storage, now: () => now, ...timers };
   const c = new StatusClient(deps); clients.push(c);
   return { c, deps, load, verifier, storage, timers, clock: (v: number) => { now = v; } };
@@ -48,20 +53,21 @@ test('maintenance disables only listed operations; an unknown message is rejecte
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'schema' });
 });
 test.each([
-  ['expired', { expiresAt: NOW }], ['future', { issuedAt: NOW + 10 }],
-  ['network', { network: 'polkadex' }], ['updateRequired', { minCommit: 'bbbbbbb' }],
+  ['future', { issuedAt: NOW + 10 }],
+  ['network', { network: 'polkadex' }],
 ] as const)('%s status refuses a new operation', async (reason, body) => {
   const f = setup(); f.load.mockResolvedValue(file(body)); f.c.start(); await f.c.refresh();
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason }); expect(f.c.allows('moveOut')).toBe(false);
 });
-test('a matching commit constraint permits the app and an overlong network validity does not', async () => {
-  const f = setup(); f.load.mockResolvedValue(file({ minCommit: 'abc1234' })); f.c.start(); await f.c.refresh();
-  expect(f.c.allows('swap')).toBe(true);
-  const c = new StatusClient({ ...f.deps, net: { ...f.deps.net, status: { ...f.deps.net.status, maxValiditySeconds: 100 } } });
-  clients.push(c); c.start(); await c.refresh(); expect(c.allows('swap')).toBe(false);
+// DECISIONS 263: minCommit is read and never enforced, so a deploy never needs a new file.
+test('a minCommit is never enforced: a file opens what it says whatever build it names', async () => {
+  for (const minCommit of ['abc1234', 'bbbbbbb', 'b3b63d000821']) {
+    const f = setup(); f.load.mockResolvedValue(file({ minCommit })); f.c.start(); await f.c.refresh();
+    expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { minCommit } }); expect(f.c.allows('swap')).toBe(true);
+  }
 });
-test('an expired signed cache still sets the rollback floor; lower and conflicting same-sequence files are refused', async () => {
-  const f = setup(); f.storage.setItem(key, JSON.stringify(file({ seq: 10, issuedAt: NOW - 100, expiresAt: NOW - 1 })));
+test('a signed cache from long ago still sets the rollback floor; lower and conflicting same-sequence files are refused', async () => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(file({ seq: 10, issuedAt: NOW - 400 * 86_400 })));
   f.c.start(); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   f.load.mockResolvedValue(file({ seq: 10 })); await f.c.refresh(); expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
   f.load.mockResolvedValue(file({ seq: 11 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
@@ -93,14 +99,11 @@ test('null storage is supported; a bad signature, fetch failure or unavailable c
   f.load.mockRejectedValue(new Error('offline')); await c.refresh(); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
   f.verifier.mockRejectedValue(new Error('crypto')); await c.refresh(); expect(c.allows('swap')).toBe(false);
 });
-test('stale reads, expiry and a backwards clock stop authorization; the timer refreshes', async () => {
+test('stale reads and a backwards clock stop authorization; the timer refreshes', async () => {
   const f = setup(); f.c.start(); await f.c.refresh();
   f.clock(NOW * 1000 - 1); expect(f.c.allows('swap')).toBe(false);
   f.clock(NOW * 1000 + STATUS_REFRESH_MS); expect(f.c.allows('swap')).toBe(false);
   f.timers.runAll(); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
-  f.load.mockResolvedValue(file({ seq: 6, expiresAt: NOW + 31 })); await f.c.refresh();
-  f.clock((NOW + 31) * 1000); expect(f.c.allows('swap')).toBe(false); f.timers.runAll(); await f.c.refresh();
-  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'expired' });
 });
 test('concurrent refreshes share a request; stop aborts it and a late response cannot overwrite a restarted client', async () => {
   const f = setup(); let release!: (v: unknown) => void;
@@ -132,4 +135,83 @@ test('the HTTP adapter requires success, bounded JSON, no credentials, no redire
   fetcher.mockResolvedValue(new Response('', { status: 503 })); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow();
   fetcher.mockResolvedValue(new Response('x'.repeat(32769))); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow('too large');
   fetcher.mockResolvedValue(new Response('not JSON')); await expect(fetchStatusFile(TESTNET.status.url, signal)).rejects.toThrow();
+});
+
+// CEO decision 2026-11-26 (DECISIONS 262): a status file has no expiry. An open file signed long ago keeps swaps
+// open, refresh after refresh, until a newer signed file closes them.
+test('an open file signed long ago keeps swaps open, refresh after refresh, until a newer file closes them', async () => {
+  const f = setup();
+  const signedAt = (seq: number, mode: string, issuedAt: number): StatusFile => ({ body: JSON.stringify({ v: 1, network: TESTNET.id, seq, issuedAt, mode, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: SIG })) });
+  f.load.mockResolvedValue(signedAt(9, 'normal', NOW - 400 * 86_400)); f.c.start(); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true);
+  f.clock((NOW + 400 * 86_400) * 1000); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true);
+  f.load.mockResolvedValue(signedAt(10, 'halt', NOW + 400 * 86_400)); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(false);
+});
+
+// The accepted risk (CEO decision 2026-11-26, DECISIONS 262): the floor lives in each browser. A browser that saw the
+// halt refuses an older open file put back, but a first visit, a private window or cleared storage has no floor and
+// takes it, so a token holder who puts an old open file back reopens swaps for new visitors until a newer file.
+test('first visit after a halt: an older open file put back by a token holder is accepted', async () => {
+  const older = file({ seq: 5 });
+  const seen = setup(); seen.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); seen.c.start(); await seen.c.refresh();
+  expect(seen.c.allows('swap')).toBe(false);
+  seen.load.mockResolvedValue(older); await seen.c.refresh();
+  expect(seen.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  const first = setup(); first.load.mockResolvedValue(older); first.c.start(); await first.c.refresh();
+  expect(first.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 5, mode: 'normal' } });
+  expect(first.c.allows('swap')).toBe(true);
+});
+
+// DECISIONS 262: the files signed before the change carry expiresAt, the testnet's among them. Long after that time
+// the app reads them, keeps their exact text, and the floor they set still refuses an older file.
+const legacy = (seq: number): StatusFile => ({ body: legacyBody({ network: TESTNET.id, seq, issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400 }),
+  sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: SIG })) });
+test('a file signed before the change opens swaps after its expiresAt, and the floor it sets refuses an older file and other bytes at its sequence', async () => {
+  const f = setup(); f.load.mockResolvedValue(legacy(2)); f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'verified', body: { v: 1, network: TESTNET.id, seq: 2, issuedAt: NOW - 8 * 86_400, mode: 'normal', off: [], messageKey: null } });
+  expect(f.c.allows('swap')).toBe(true);
+  expect(f.storage.getItem(key)).toBe(JSON.stringify(legacy(2)));
+  for (const older of [legacy(1), file({ seq: 1 }), file({ seq: 2 })]) {
+    f.load.mockResolvedValue(older); await f.c.refresh();
+    expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  }
+  f.load.mockResolvedValue(file({ seq: 3, mode: 'halt' })); await f.c.refresh();
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 3, mode: 'halt' } });
+  expect(f.c.allows('swap')).toBe(false);
+});
+test('a browser that kept a file signed before the change keeps its floor', async () => {
+  const f = setup(); f.storage.setItem(key, JSON.stringify(legacy(2)));
+  f.load.mockResolvedValue(file({ seq: 1 })); f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  expect(f.c.allows('swap')).toBe(false);
+});
+
+// DECISIONS 262 and 263: the testnet's live file, sequence 1, exactly as served, carries expiresAt (4 Dec 2026 08:08 UTC)
+// and minCommit b3b63d000821. With the real testnet keys and signature check it opens swaps, moves off as it says,
+// before that time and after it, and the client has no build to compare minCommit with.
+test('the testnet sequence 1 file, exactly as served, verifies with the real keys and opens swaps before and after its expiresAt', async () => {
+  const served = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8')) as StatusFile;
+  const { expiresAt } = JSON.parse(served.body) as { expiresAt: number };
+  for (const nowS of [expiresAt - 3600, expiresAt + 3600, expiresAt + 365 * 86_400]) {
+    const deps = { net: TESTNET, storage: memoryStorage(), load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
+    const c = new StatusClient(deps); clients.push(c); c.start(); await c.refresh();
+    expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', minCommit: 'b3b63d000821' } });
+    expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
+  }
+});
+
+// Review of #143: with no expiry the refresh is the only timer the client sets. Each read, verified or not, schedules
+// the next one exactly 30 s later, so a broken delay (NaN fires at once, read after read) fails here.
+test('each read schedules the next one exactly 30 s later, whatever it found', async () => {
+  expect(STATUS_REFRESH_MS).toBe(30_000);
+  const f = setup(); f.c.start(); await f.c.refresh();
+  expect(f.timers.delays).toEqual([30_000]);
+  f.load.mockRejectedValue(new Error('down')); f.timers.runAll(); await flush();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
+  f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); f.timers.runAll(); await flush();
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } });
+  expect(f.timers.delays).toEqual([30_000, 30_000, 30_000]);
 });

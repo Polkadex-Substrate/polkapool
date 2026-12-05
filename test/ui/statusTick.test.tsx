@@ -12,7 +12,7 @@ import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); m6Stops.splice(0).forEach((s) => s()); vi.restoreAllMocks(); });
 const build = { version: '0.1.0', commit: 'abc1234', network: TESTNET.id };
-const body = { v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1, expiresAt: 100, mode: 'normal', off: [], messageKey: null } as never;
+const body = { v: 1, network: 'polkadex-testnet', seq: 12, issuedAt: 1, mode: 'normal', off: [], messageKey: null } as never;
 
 async function open(own = true) {
   const m = await setupM6(TESTNET);
@@ -25,18 +25,19 @@ async function open(own = true) {
   else { delete (f as Partial<typeof f>).setTimeout; delete (f as Partial<typeof f>).clearTimeout; }
   m.svc.status = { getSnapshot: () => state, allows: () => state.kind === 'verified' && nowMs < 100_000, subscribe: () => () => {} } as never;
   const view = render(<MemoryRouter><StatusPage net={TESTNET} build={build} loadRelease={async () => null} /></MemoryRouter>);
-  return { view, expire: () => { nowMs = 200_000; state = { kind: 'unverified', reason: 'expired' }; } };
+  // A status that stops being readable (no expiry any more, DECISIONS 262) is the time-based change left.
+  return { view, expire: () => { nowMs = 200_000; state = { kind: 'unverified', reason: 'unreachable' }; } };
 }
 const swaps = () => document.querySelector('[data-status-gate]')!.textContent;
 const file = () => document.querySelector('[data-row="file"] dd')!.textContent;
 
-test('a status file that expires while the page is open flips the rows within a minute, with no other change', async () => {
+test('a status that stops being readable while the page is open flips the rows within a minute, with no other change', async () => {
   const h = await open();
   expect(swaps()).toBe(t('status.newOps.on'));
   h.expire();
   act(() => { vi.advanceTimersByTime(59_000); }); expect(swaps()).toBe(t('status.newOps.on'));
   act(() => { vi.advanceTimersByTime(1_000); });
-  expect(swaps()).toBe(t('status.newOps.off')); expect(file()).toBe(t('status.file.unverified.expired'));
+  expect(swaps()).toBe(t('status.newOps.off')); expect(file()).toBe(t('status.file.unverified.unreachable'));
 });
 test('the tab becoming visible again re-reads at once', async () => {
   const h = await open(); h.expire();

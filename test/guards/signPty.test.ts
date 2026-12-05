@@ -85,7 +85,7 @@ describe.skipIf(!hasPython)('signing at a real terminal', () => {
   let pub = '';
   const intent = join(TMP, 'intent.json');
   const now = Math.floor(Date.now() / 1000);
-  writeFileSync(intent, JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, expiresAt: now + 6 * 86400, swapsOpen: true, poolOpen: true, moveOpen: false, message: null }));
+  writeFileSync(intent, JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, swapsOpen: true, poolOpen: true, moveOpen: false, message: null }));
 
   beforeAll(() => {
     const made = onPty('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', key], [['Passphrase: ', `${PASS}\r`], ['again: ', `${PASS}\r`]]);

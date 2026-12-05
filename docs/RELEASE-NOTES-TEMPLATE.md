@@ -23,7 +23,7 @@ message.
 | SBOM sha256 (`dist/sbom.cdx.json`, CycloneDX 1.5, npm {{SBOM_NPM_LINE}}) | `{{SBOM_SHA256}}` |
 | Cloudflare version id | `{{CLOUDFLARE_VERSION_ID}}` |
 | IPFS CID (when published) | `{{IPFS_CID}}` |
-| Signed status file sequence | {{STATUS_SEQUENCE}} (expires {{STATUS_EXPIRES}}) |
+| Signed status file sequence | {{STATUS_SEQUENCE}} |
 
 ## Check it yourself
 

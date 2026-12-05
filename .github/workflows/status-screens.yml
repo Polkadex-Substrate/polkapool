@@ -41,7 +41,7 @@ jobs:
       - name: Install (exact lockfile, no install scripts)
         run: npm ci --ignore-scripts
 
-      - name: Capture signed status refusal and expiry
+      - name: Capture signed status refusal and the open page a day later
         env:
           SPRINT4_SCREENS: '1'
           SPRINT5_SCREENS: '1'
@@ -53,7 +53,7 @@ jobs:
       - name: Require every desktop and phone capture
         shell: bash
         run: |
-          for file in 23-status-unknown-message{,-phone} {12-status-unknown-message,13-status-before-expiry,13-status-after-expiry}-{1280,320}{,-full}; do
+          for file in 23-status-unknown-message{,-phone} {12-status-unknown-message,13-status-open,13-status-a-day-later}-{1280,320}{,-full}; do
             if [[ ! -s "status-screens/$file.png" ]]; then
               echo "::error::Missing status-screens/$file.png"
               exit 1

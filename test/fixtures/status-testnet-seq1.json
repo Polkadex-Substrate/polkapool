@@ -1,0 +1,13 @@
+{
+  "body": "{\"v\":1,\"network\":\"polkadex-testnet\",\"seq\":1,\"issuedAt\":1795853284,\"expiresAt\":1796371685,\"mode\":\"maintenance\",\"off\":[\"moveIn\",\"moveOut\",\"routeBuy\",\"routeSell\"],\"messageKey\":null,\"minCommit\":\"b3b63d000821\"}",
+  "sigs": [
+    {
+      "key": "0x8df6ae5e591d002f7452949de763c2f401d5bb9c1b84b12ede5d337925ffd726",
+      "sig": "0x96f51dc8584854a58e64439bd1146fae2f5818d0f68f64f9b079659e810f4ce162780874424962e6cd1926117cdfb9b82eab1e1841ee1a3e798ac368bf775809"
+    },
+    {
+      "key": "0xa35a43fdd07c7eff908f3f8d87270f7f6f9a063c543195021b685cad099fe6fd",
+      "sig": "0x522c086a331eabbe6781d980e8673a273e9da87de33f2a0df46a7df468b0c65379e760660fe547932a5d0de2c8839c28ac489e3fe04862011c81c058d38cfa03"
+    }
+  ]
+}

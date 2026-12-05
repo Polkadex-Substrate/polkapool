@@ -25,8 +25,8 @@
 #                          refused when KV already holds a file
 #   STATUS_PUBLISH_RETRY_SLEEP  seconds between the site checks (default 10)
 #
-# Refuses unless: the app would accept the file for this network with at
-# least 24 h left; its sequence is above the one in KV (read with the token;
+# Refuses unless: the app would accept the file for this network (a status
+# file has no expiry); its sequence is above the one in KV (read with the token;
 # an unreadable value stops it, never skips the floor) and above the one the
 # site serves (or this Mac last published); you type PUBLISH. Then it writes
 # the value, reads it back, checks what the site serves, and reads KV once
@@ -87,9 +87,9 @@ kv_get() {
 
 step "2/5 the file, with the app's rules"
 check=0
-release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-hours 24 "$FILE" || check=$?
+release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "$FILE" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
-# The rules above are this checkout's (status keys, message keys, minCommit).
+# The rules above are this checkout's (status keys, file format, message keys).
 # The live build may be another commit with other rules (review S3 L6): say so.
 LIVE_VERSION="$WORK/$ENV_NAME-live-version.json"
 rm -f "$LIVE_VERSION"
@@ -99,24 +99,23 @@ if curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$LIVE_VERSION" "http
   if [ -n "$LIVE_COMMIT" ] && [ "$LIVE_COMMIT" = "$HERE" ]; then
     echo "OK   status-publish: the site runs this checkout's commit $HERE"
   else
-    echo "WARN status-publish: the site runs commit ${LIVE_COMMIT:-unknown}, this checkout is $HERE. The file was checked with this checkout's rules (message keys, minCommit); a message key or minCommit the live build does not know would turn new operations off for everyone. To check with the live rules, run this from a checkout of ${LIVE_COMMIT:-the live commit}."
+    echo "WARN status-publish: the site runs commit ${LIVE_COMMIT:-unknown}, this checkout is $HERE. The file was checked with this checkout's rules (file format, message keys, minCommit), and a message key the live build does not know would turn new operations off for everyone. A live build from before DECISIONS 262 cannot read a file without expiresAt, and one from before DECISIONS 263 also turns new operations off unless its commit starts with the file's minCommit. To check with the live rules, run this from a checkout of ${LIVE_COMMIT:-the live commit}."
   fi
 else
   echo "WARN status-publish: could not read https://$HOST/version.json, so the file was checked with this checkout's rules ($HERE), which may not be the live build's."
 fi
 
-# A minCommit that is not the live build turns the app off for everyone
-# ("update required"; audit REL-18). One rule, the app's (minCommitMet in
-# src/core/status/statusFile.ts; review S5 M2): the live commit starts with
-# minCommit. A full 40 character SHA or a suffix of the live commit fails it.
+# minCommit (DECISIONS 263): the app reads it and never enforces it, so a
+# deploy never needs a new file. A build from before that decision still shows
+# "update required" to everyone unless its commit starts with the file's
+# minCommit (audit REL-18, and a full 40 character SHA or a suffix fails that), so
+# a mismatch is a warning, never a stop.
 MIN_COMMIT="$(release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-commit "$FILE")" || die "could not read minCommit from $FILE"
 echo "minCommit: ${MIN_COMMIT:-none}"
 if [ -n "$MIN_COMMIT" ]; then
   case "${LIVE_COMMIT:-}" in
-    "") echo "WARN status-publish: the file sets minCommit $MIN_COMMIT and the live commit could not be read; if the live build is not $MIN_COMMIT the app shows \"update required\" to everyone." ;;
     "$MIN_COMMIT"*) ;;
-    *)
-      [ "${MIN_COMMIT_MISMATCH_OK:-}" = "1" ] || die "the file sets minCommit $MIN_COMMIT but the site runs commit $LIVE_COMMIT; the app would show \"update required\" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point" ;;
+    *) echo "WARN status-publish: the file sets minCommit $MIN_COMMIT and the site runs commit ${LIVE_COMMIT:-unknown}. This app ignores minCommit (DECISIONS 263), but a build from before that decision would show \"update required\" to everyone." ;;
   esac
 fi
 

@@ -18,7 +18,7 @@ const NET = { ...TESTNET, status: { ...TESTNET.status, publicKeys: pairs.map((p)
 
 function client(signedAt: () => number, nowMs: () => number) {
   return new StatusClient({
-    net: NET, appCommit: 'e2e', storage: null, now: nowMs,
+    net: NET, storage: null, now: nowMs,
     load: async () => JSON.parse((statusResponse('valid', pairs.map((p) => p.pem), NET.id, signedAt()) as { text: string }).text),
     verifier: async () => (await import('../../src/chain/statusVerify.ts')).statusVerifier(),
     setTimeout: () => 0, clearTimeout: () => {},

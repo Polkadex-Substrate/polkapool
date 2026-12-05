@@ -1,7 +1,7 @@
 // scripts/release/status-publish.sh: the status switch, published on its own
 // (audit REL-7, CEO decision 2026-11-17). It checks the file with the app's
-// own rules (signatures of the configured keys, network, at least 24 h left)
-// and that its sequence is above the one in the STATUS KV namespace and the
+// own rules (signatures of the configured keys and network, as a status file
+// has no expiry) and that its sequence is above the one in the STATUS KV namespace and the
 // one the site serves, asks for PUBLISH, and writes ONLY the KV value with
 // `wrangler kv key put`. It never deploys, lists or rolls back code. The
 // publisher token (KV write only) is never taken from the environment (review
@@ -20,7 +20,8 @@ import { dirname, join } from 'node:path';
 import { childEnv } from './childEnv.ts';
 import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
 import { fileURLToPath } from 'node:url';
-import { minCommitMet } from '../../src/core/status/statusFile.ts';
+import { bodyFromIntent, statusFileText, type StatusIntent } from '../../scripts/release/lib/status.ts';
+import { legacyBody, legacyStatusFile } from '../helpers/legacyStatus.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-publish-'));
@@ -43,14 +44,22 @@ const files: Record<string, string> = {};
 beforeAll(() => {
   for (const k of ['a', 'b', 'c']) pubs.push(node('status-keygen.mjs', ['--network', 'polkadex-testnet', '--out', join(TMP, `${k}.pem`), '--test-key']).trim());
   const now = Math.floor(Date.now() / 1000);
-  const make = (name: string, seq: number, hours: number, minCommit?: string) => {
-    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify({ network: 'polkadex-testnet', sequence: seq, issuedAt: now - 60, expiresAt: now + hours * 3600, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null, ...(minCommit ? { minCommit } : {}) }));
-    for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
-    node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', join(TMP, `${name}.json`), join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
+  // A minCommit comes only from a file signed before DECISIONS 263 (a new intent with it is refused): such a file
+  // is signed here the way the tools of that time signed it.
+  const make = (name: string, seq: number, minCommit?: string, issuedAt = now - 60) => {
+    const intent: StatusIntent = { network: 'polkadex-testnet', sequence: seq, issuedAt, swapsOpen: seq % 2 === 0, poolOpen: true, moveOpen: true, message: null };
     files[name] = join(TMP, `${name}.json`);
+    if (minCommit) {
+      const pems = ['a', 'b'].map((k) => readFileSync(join(TMP, `${k}.pem`), 'utf8'));
+      writeFileSync(files[name]!, statusFileText(legacyStatusFile(JSON.stringify({ ...JSON.parse(bodyFromIntent(intent)), minCommit }), pems)));
+      return;
+    }
+    writeFileSync(join(TMP, `${name}.intent.json`), JSON.stringify(intent));
+    for (const k of ['a', 'b']) node('status-sign.mjs', ['--intent', join(TMP, `${name}.intent.json`), '--key', join(TMP, `${k}.pem`), '--keys', pubs.join(','), '--yes', '--out', join(TMP, `${name}.sig-${k}.json`)]);
+    node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', pubs.join(','), '--out', files[name]!, join(TMP, `${name}.sig-a.json`), join(TMP, `${name}.sig-b.json`)]);
   };
-  make('s5', 5, 100); make('s6', 6, 100); make('s7', 7, 100); make('s8', 8, 100); make('short8', 8, 2); make('min7', 7, 100, 'abcdef012345');
-  for (const [name, min] of MIN_CASES) make(name, 7, 100, min);
+  make('s5', 5); make('s6', 6); make('s7', 7); make('s8', 8); make('old8', 8, undefined, now - 400 * 86_400); make('min7', 7, 'abcdef012345');
+  for (const [name, min] of MIN_CASES) make(name, 7, min);
 }, 120_000);
 
 // The error lines are what wrangler 4.153 prints for a failed KV read
@@ -190,10 +199,23 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     expect(r.out).toMatch(/is not higher than the last published 7/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
-  test('a file the app would refuse (less than 24 h left) is refused', () => {
-    const r = publish(files.short8!, { kv: files.s7! });
+  // No expiry (DECISIONS 262): a file signed long ago is still a file the app accepts, so nothing asks for time left.
+  test('a file signed long ago is published: there is no time left to check', () => {
+    const r = publish(files.old8!, { kv: files.s7! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.kv).toBe(body(files.old8!));
+  });
+  // The guard the switch rests on now that nothing expires: the sequence only goes up (DECISIONS 262).
+  test('an older open file put back after swaps were switched off is refused: the file in KV is the floor', () => {
+    const r = publish(files.s6!, { kv: files.s7! });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/sooner than the 24 h minimum/);
+    expect(r.out).toMatch(/its sequence 6 is not higher than the last published 7/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+  test('a different file with the same sequence as the one in KV is refused', () => {
+    const r = publish(files.min7!, { kv: files.s7! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/its sequence 7 is not higher than the last published 7/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
   test('an answer other than PUBLISH writes nothing', () => {
@@ -423,7 +445,9 @@ describe('status-publish.sh: review S3 lows', () => {
   test('L6: the live build is another commit than this checkout: a WARN that the file was checked with this checkout\'s rules, naming both', () => {
     const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/WARN status-publish: the site runs commit abcdef012345, this checkout is [0-9a-f]{12}\. The file was checked with this checkout's rules \(message keys, minCommit\)/);
+    expect(r.out).toMatch(/WARN status-publish: the site runs commit abcdef012345, this checkout is [0-9a-f]{12}\. The file was checked with this checkout's rules \(file format, message keys, minCommit\)/);
+    // Review of #143: a live build from before DECISIONS 262 cannot read a file without expiresAt, so the WARN says so.
+    expect(r.out).toContain('A live build from before DECISIONS 262 cannot read a file without expiresAt, and one from before DECISIONS 263 also turns new operations off unless its commit starts with the file\'s minCommit.');
     const same = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: 'HEAD' });
     expect(same.code, same.out).toBe(0);
     expect(same.out).not.toMatch(/WARN status-publish: the site runs/);
@@ -431,29 +455,30 @@ describe('status-publish.sh: review S3 lows', () => {
     const none = publish(files.s7!, { kv: files.s6! });
     expect(none.out).toMatch(/WARN status-publish: could not read https:\/\/swap-testnet\.polkadex\.ee\/version\.json/);
   });
-  test('REL-18: a minCommit the live build does not match is refused (it would turn the app off for everyone) unless MIN_COMMIT_MISMATCH_OK=1; a matching or absent minCommit passes', () => {
+  // DECISIONS 263: the app ignores minCommit, so a mismatch no longer stops a publish. Only a build from before that
+  // decision still enforces it, so the script warns (REL-18) and publishes.
+  test('REL-18: a minCommit the live build does not match is published with a warning, as only a build from before DECISIONS 263 enforces it, and a matching one passes without it', () => {
     const bad = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999' });
-    expect(bad.code, bad.out).toBe(1);
-    expect(bad.out).toContain('FAIL status-publish: the file sets minCommit abcdef012345 but the site runs commit 999999999999; the app would show "update required" to everyone. Publish this after the build with that commit is live, or set MIN_COMMIT_MISMATCH_OK=1 if turning the old build off is the point');
-    const ok = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: '999999999999', env: { MIN_COMMIT_MISMATCH_OK: '1' } });
-    expect(ok.code, ok.out).toBe(0);
+    expect(bad.code, bad.out).toBe(0);
+    expect(bad.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the site runs commit 999999999999. This app ignores minCommit (DECISIONS 263), but a build from before that decision would show "update required" to everyone.');
+    expect(bad.kv).toBe(body(files.min7!));
     const match = publish(files.min7!, { kv: files.s6!, git: true, liveCommit: 'abcdef012345' });
     expect(match.code, match.out).toBe(0);
+    expect(match.out).not.toContain('WARN status-publish: the file sets minCommit');
     const unread = publish(files.min7!, { kv: files.s6! });
-    expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the live commit could not be read');
+    expect(unread.code, unread.out).toBe(0);
+    expect(unread.out).toContain('WARN status-publish: the file sets minCommit abcdef012345 and the site runs commit unknown.');
   });
-  test('review S5 M2: publish passes a minCommit exactly when the app would run under it (the app\'s own rule), a full SHA and a suffix included', () => {
+  test('review S5 M2: the warning keeps the rule of the builds before DECISIONS 263 (the live commit starts with minCommit), a full SHA and a suffix included, and every file is published', () => {
     expect(MIN_CASES.find(([n]) => n === 'minFull')![1]).toHaveLength(40);
+    const warned: string[] = [];
     for (const [name, min] of MIN_CASES) {
       const r = publish(files[name]!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
+      expect(r.code, `${name}\n${r.out}`).toBe(0);
       expect(r.out).toContain(`minCommit: ${min}`);
-      if (minCommitMet(LIVE_12, min)) expect(r.code, `${name}\n${r.out}`).toBe(0);
-      else {
-        expect(r.code, `${name}\n${r.out}`).toBe(1);
-        expect(r.out).toContain(`FAIL status-publish: the file sets minCommit ${min} but the site runs commit ${LIVE_12}; the app would show "update required" to everyone.`);
-      }
+      if (r.out.includes(`WARN status-publish: the file sets minCommit ${min} and the site runs commit ${LIVE_12}.`)) warned.push(name);
     }
-    expect(MIN_CASES.filter(([, min]) => minCommitMet(LIVE_12, min)).map(([n]) => n)).toEqual(['minExact', 'minShort']);
+    expect(warned).toEqual(['minFull', 'minSuffix', 'minOther']);
   });
   test('review S5 M2: a file with no minCommit says so, so a skipped check is never silent', () => {
     const r = publish(files.s7!, { kv: files.s6!, git: true, liveCommit: LIVE_12 });
@@ -464,5 +489,33 @@ describe('status-publish.sh: review S3 lows', () => {
     const r = publish(files.s7!, { kv: files.s6!, wranglerText: (t) => t.replace('      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]', `      // "kv_namespaces": [{ "binding": "STATUS", "id": "${other}" }],\n      "kv_namespaces": [{ "binding": "STATUS", "id": "0123456789abcdef0123456789abcdef" }]`) });
     expect(r.out).toMatch(/STATUS KV namespace: 0123456789abcdef0123456789abcdef/);
     expect(r.out).not.toContain(other);
+  });
+});
+
+// DECISIONS 262: the files signed before the change carry expiresAt, the one in the testnet's KV among them.
+// status-publish.sh takes them long after that time, and reads the sequence floor from one in KV.
+describe('status-publish.sh across the change: files signed before it still carry expiresAt', () => {
+  const legacy: string[] = [];
+  beforeAll(() => {
+    const now = Math.floor(Date.now() / 1000), pems = ['a', 'b'].map((k) => readFileSync(join(TMP, `${k}.pem`), 'utf8'));
+    for (const seq of [1, 2]) {
+      legacy[seq] = join(TMP, `legacy${seq}.json`);
+      writeFileSync(legacy[seq]!, statusFileText(legacyStatusFile(legacyBody({ seq, issuedAt: now - 8 * 86_400, expiresAt: now - 86_400 }), pems)));
+    }
+  });
+  test('KV holds a file signed before the change: one signed before it with a higher sequence is published, and so is a new one', () => {
+    const r = publish(legacy[2]!, { kv: legacy[1]! });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/sequence 1 in KV, publishing 2/);
+    expect(r.kv).toBe(body(legacy[2]!));
+    const s = publish(files.s5!, { kv: legacy[2]! });
+    expect(s.code, s.out).toBe(0);
+    expect(s.kv).toBe(body(files.s5!));
+  });
+  test('the floor is read from a file signed before the change: a lower sequence is refused and KV is not written', () => {
+    const r = publish(legacy[1]!, { kv: legacy[2]! });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/is not higher than the last published 2/);
+    expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
   });
 });

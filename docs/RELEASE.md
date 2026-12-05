@@ -18,8 +18,8 @@ Order for the first testnet release:
    of the code to swap-testnet.polkadex.ee (section 5).
 6. Check the live site.
 
-Then, every week: re-sign the status file and publish it (section 7; no
-deploy). Rollback is section 8. Mainnet is section 11 and stays blocked until
+There is no routine re-signing: a status file has no expiry, and the holders
+sign only to halt or to reopen (section 7, no deploy). Rollback is section 8. Mainnet is section 11 and stays blocked until
 its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
@@ -77,9 +77,9 @@ For every token:
   is no per-namespace choice. A status token cannot deploy code and cannot
   sign: the app accepts only files signed by two of the three key holders, so
   the worst a stolen status token can do is delete the file (the app then
-  turns new operations off) or put back an older signed file that has not
-  expired (the publish script refuses that; the API would not). Keep it as
-  carefully as a deploy token.
+  turns new operations off) or put back an older signed file (the publish
+  script refuses that, the API would not). Keep it as carefully as a deploy
+  token.
 - Client IP Address Filtering: your current IP, if it is stable.
 - TTL: an end date (for example 90 days); make a new token when it ends.
 
@@ -269,12 +269,15 @@ error.
 ## 4. Signed status file
 
 The status file is the switch. It says, for one network, whether new swaps,
-new pool additions and new moves are open, and it expires (at most 7 days).
+new pool additions and new moves are open. It has no expiry: it stays live
+until a newer signed file replaces it (DECISIONS 262). A file signed before
+that decision still carries `expiresAt`: the app and the status scripts
+accept it and ignore that field.
 Two of the three holders sign the exact same intent file. Tracking, refunds
 and pool withdrawals never depend on it.
 
-On the release person's Mac, write the intent (change the times to now and
-up to 7 days from now, in UTC; sequence goes up by at least 1 every time):
+On the release person's Mac, write the intent (`issuedAt` is now, in UTC, and the
+sequence goes up by at least 1 every time):
 
 ```
 cat > ~/polkapool-intent.json <<'EOF'
@@ -282,7 +285,6 @@ cat > ~/polkapool-intent.json <<'EOF'
   "network": "polkadex-testnet",
   "sequence": 1,
   "issuedAt": "2026-11-04T09:00:00Z",
-  "expiresAt": "2026-11-10T09:00:00Z",
   "swapsOpen": true,
   "poolOpen": true,
   "moveOpen": true,
@@ -295,7 +297,9 @@ EOF
 own fixed sentence for each). All three switches false means halt. Send
 `polkapool-intent.json` to two holders.
 
-On each of the two signing holders' machines:
+On each of the two signing holders' machines, pull this release first (`git pull`). A checkout from
+before DECISIONS 262 still asks for `expiresAt`, so it cannot sign this intent, and a halt would
+wait for the update:
 
 ```
 cd ~/Projects/Polkadex/polkapool
@@ -312,7 +316,7 @@ On the release person's Mac (needs `npm ci` done once):
 ```
 cd ~/Projects/Polkadex/polkapool
 node --experimental-strip-types scripts/release/status-combine.mjs --network polkadex-testnet --out ~/polkapool-status.json ~/polkapool-sig-alice.json ~/polkapool-sig-bob.json
-node --experimental-strip-types scripts/release/status-verify.mjs --network polkadex-testnet --min-hours 24 ~/polkapool-status.json
+node --experimental-strip-types scripts/release/status-verify.mjs --network polkadex-testnet ~/polkapool-status.json
 ```
 
 Use the real file names of the two signature files. The verify line must end
@@ -525,11 +529,11 @@ Then fill `docs/RELEASE-NOTES-TEMPLATE.md` for the release (copy it, fill every
 Status page shows under "Release fingerprint" and what a second person's build
 must reproduce (section 10).
 
-## 7. Weekly re-sign, and switching new swaps off
+## 7. Switching new swaps off and on
 
-The status file expires. Before it does (at least 24 h before; the publish
-script refuses less), repeat section 4 with `sequence` one higher and new
-times, then publish it to KV. This is a status-only step: no build, no tests,
+A status file has no expiry (DECISIONS 262), so there is no routine
+re-signing: the holders sign only to halt or to reopen. Each time, repeat
+section 4 with `sequence` one higher and `issuedAt` now, then publish it to KV. This is a status-only step: no build, no tests,
 no deploy, no clean tree needed, and the code that is live does not change.
 On your Mac. The line carries no token: once the file has passed the app's
 rules, the script asks for the status publisher token of that network (paste
@@ -548,7 +552,7 @@ wrangler would read beyond its command line (section 5), before every
 wrangler call.
 
 The script checks the file with the app's own rules (signatures of the
-configured keys, network, at least 24 h left), reads the value in KV and
+configured keys, network, not dated in the future), reads the value in KV and
 refuses a sequence that is not higher than it (an unreadable value stops it;
 it is never skipped), also refuses one not higher than the file the site
 serves (or, if that cannot be read, the one this Mac last published), shows
@@ -580,14 +584,24 @@ sequence; then the publish above. To turn everything off, set all three to
 false. To switch back on, the same with `true`. Two holders are always
 needed. A broken build or a failing test does not block this.
 
-If nobody re-signs in time, the file expires and the app turns new
-operations off by itself. That is the intended direction.
+Nothing expires: when nobody signs anything, the last published file stays
+live. A token holder who puts an older open file back in KV directly, past
+this script, reopens new swaps for browsers that never saw the newer file
+until a newer one replaces it. That risk was accepted on 26 Nov 2026
+(DECISIONS 262).
 
 ## 8. Rollback
 
 A rollback changes the code only. It does not change the status: the Worker
 reads the status file from KV, which no deploy or rollback touches. To change
 the switch, publish (section 7).
+
+A build from before DECISIONS 262 still enforces expiry. It reads the
+testnet's sequence 1 file as expired after 4 Dec 2026 08:08 UTC, and a file
+without `expiresAt` as malformed (a schema error). A build from before
+DECISIONS 263 also turns itself off unless its commit starts with the file's
+`minCommit`. So rolling back to such a build keeps new swaps off until it is
+replaced again.
 
 Preferred: check out the previous release and deploy it (in a window as in
 section 5; this works for any release made with this pipeline that already
@@ -641,7 +655,7 @@ app from the STATUS KV namespace of that network (section 1b), never cached
 (`no-store`), readable from other origins. Nothing in KV is a 404 and a KV
 error is a 503; the app treats both as "off". A copy of the
 app at a backup address (IPFS) reads the same address. If that address cannot
-be reached, or the file is missing, expired, wrongly signed, for the wrong
+be reached, or the file is missing, wrongly signed, for the wrong
 network or older than one already seen, the app turns new operations off and
 says so; tracking, refunds and pool withdrawals keep working. There is no
 second status host: a second one would mean a new release with a second

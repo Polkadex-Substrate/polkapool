@@ -1,6 +1,6 @@
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { COPY } from '../copy/en.ts';
-import { minCommitMet, parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
+import { parseStatusBody, verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
@@ -17,13 +17,14 @@ export async function fetchStatusFile(url: string, signal: AbortSignal): Promise
 }
 
 export interface StatusClientDeps {
-  net: Readonly<PolkadexNetworkConfig>; appCommit: string; storage: StorageLike | null;
+  net: Readonly<PolkadexNetworkConfig>; storage: StorageLike | null;
   load(url: string, signal: AbortSignal): Promise<unknown>; verifier(): Promise<SigVerifier>; now(): number;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
 }
 
 /** Network failures close new operations. Cached signatures only establish
- * the rollback floor; they never authorize a fresh visit without a fetch. */
+ * the rollback floor; they never authorize a fresh visit without a fetch.
+ * A file's minCommit is never compared with the build (DECISIONS 263). */
 export class StatusClient {
   private readonly d: StatusClientDeps;
   private state: StatusState;
@@ -50,7 +51,7 @@ export class StatusClient {
     if (this.stopped) return false;
     const now = this.d.now();
     if (this.state.kind === 'verified' && (now < this.lastRead || now - this.lastRead >= STATUS_REFRESH_MS)) return false;
-    return statusGate(feature, this.state, Math.floor(now / 1000), this.d.net);
+    return statusGate(feature, this.state, this.d.net);
   }
   async ensure(feature: Feature): Promise<boolean> { await this.refresh(); return this.allows(feature); }
   refresh(): Promise<void> {
@@ -82,22 +83,17 @@ export class StatusClient {
         const result = verifyStatus(file, { ...params, nowS: Math.floor(this.d.now() / 1000), lastSeq: this.lastSeq });
         if (!result.ok) { this.update({ kind: 'unverified', reason: result.reason }); return; }
         const signed = file as StatusFile, body = result.body;
-        if ((body.seq === this.lastSeq && this.lastBody !== null && signed.body !== this.lastBody)
-          || body.expiresAt - body.issuedAt > this.d.net.status.maxValiditySeconds) {
+        if (body.seq === this.lastSeq && this.lastBody !== null && signed.body !== this.lastBody) {
           this.update({ kind: 'unverified', reason: 'rollback' }); return;
         }
         this.lastSeq = body.seq; this.lastBody = signed.body;
         try { this.d.storage?.setItem(this.key(), JSON.stringify(signed)); } catch { /* memory still preserves the rollback floor */ }
-        if (!minCommitMet(this.d.appCommit, body.minCommit)) {
-          this.update({ kind: 'unverified', reason: 'updateRequired' }); return;
-        }
         this.lastRead = this.d.now(); this.update({ kind: 'verified', body });
       } catch { if (active()) this.update({ kind: 'unverified', reason: 'unreachable' }); }
       finally {
         if (active()) {
           this.pending = null;
-          const expiry = this.state.kind === 'verified' ? this.state.body.expiresAt * 1000 - this.d.now() : STATUS_REFRESH_MS;
-          this.timer = this.d.setTimeout(() => { void this.refresh(); }, Math.max(1, Math.min(expiry, STATUS_REFRESH_MS)));
+          this.timer = this.d.setTimeout(() => { void this.refresh(); }, STATUS_REFRESH_MS);
         }
       }
     })();

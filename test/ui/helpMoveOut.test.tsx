@@ -11,7 +11,7 @@ import type { StatusState } from '../../src/core/status/statusFile.ts';
 import { t } from '../../src/copy/en.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-const verified = (off: string[] = []): StatusState => ({ kind: 'verified', body: { v: 1, network: 'polkadex-testnet', seq: 1, issuedAt: 1, expiresAt: 2, mode: off.length ? 'maintenance' : 'normal', off, messageKey: null } as never });
+const verified = (off: string[] = []): StatusState => ({ kind: 'verified', body: { v: 1, network: 'polkadex-testnet', seq: 1, issuedAt: 1, mode: off.length ? 'maintenance' : 'normal', off, messageKey: null } as never });
 function help(o: { net?: Readonly<PolkadexNetworkConfig>; capable?: boolean | null; allowed?: boolean; status?: StatusState }) {
   const net = o.net ?? TESTNET, capable = o.capable === undefined ? true : o.capable;
   vi.spyOn(services, 'useAppServices').mockReturnValue({ net, session: capable === null ? null : { bridge: { ready: () => capable } },
