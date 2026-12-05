@@ -3234,3 +3234,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     `e2e/statusFloor.spec.ts` (two pages in Chromium: a late answer in one page is refused against
     the halt the other committed, and a reload keeps the halt, with localStorage cleared before
     each read, and a browser without IndexedDB keeps new operations off and says why).
+
+267. **The deploy writes the unit-test output to a temporary file and moves it to `.deploy/logs/test.log` when the tests end (REL-22 race).**
+    `test/guards/releaseScripts.test.ts` 'REL-22' snapshots every file under the real checkout's
+    `.deploy` with its mtime before and after two refused deploys. During a real
+    `deploy-cloudflare.sh testnet` the outer run kept appending to `.deploy/logs/test.log` while that
+    test ran, so the mtime differed and the test failed on the CEO's Mac. Chosen: the script makes
+    the file with `make_tmp` (outside `.deploy`, TMPDIR rules of `lib/tmp.sh`), runs `npm test`
+    into it and moves it to `.deploy/logs/test.log` afterwards, pass or fail (the tail and the log
+    path shown on failure are unchanged). The test stays strict, so REL-22 holds during a deploy.
+    Rejected: excluding `test.log` in the test (it would hide a real write to that file by a
+    refused deploy). `repro.log` and `guards.log` need no change: no unit test runs while they are
+    written (repro-check only builds, the guards are shell scripts).
+    Tests: `test/guards/deployTokens.test.ts` 'the unit-test log is not written inside .deploy while
+    the tests run (REL-22 race)'.
