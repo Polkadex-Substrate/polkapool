@@ -42,32 +42,66 @@ function faucetReply(status: number, value: unknown = null, retry: string | null
 
 const FAUCET_API = 'https://polkadex-testnet.polkadex.ee/faucet/v1';
 
-async function faucetStatus() {
+// One structured line per failure for Workers Logs (docs/TESTNET-FAUCET.md).
+// The reason is a fixed code. Nothing secret is ever written: the key, the
+// header value and the visitor IP are never passed in, and every value that
+// came from outside is scrubbed of them and of the full address first.
+function faucetLog(reason: string, fields: Record<string, unknown> = {}, secrets: Array<string | undefined> = []) {
+  let line = JSON.stringify({reason, ...fields});
+  for (const secret of secrets) if (secret) line = line.split(secret).join('[redacted]');
+  console.warn('faucet ' + line);
+}
+
+const errorName = (error: unknown) => error instanceof Error ? error.name : 'unknown';
+const isTimeout = (error: unknown) => error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+// Content type, and for a body that is not JSON (a challenge or error page)
+// its first 80 characters with whitespace collapsed.
+function upstreamFacts(response: Response, text: string) {
+  const contentType = response.headers.get('content-type') ?? 'none';
+  return /json/i.test(contentType) ? {contentType} : {contentType, body: text.replace(/\s+/g, ' ').trim().slice(0, 80)};
+}
+
+async function faucetStatus(secrets: Array<string | undefined>) {
   try {
     const response = await fetch(FAUCET_API + '/status', {redirect: 'error', signal: AbortSignal.timeout(8000)});
-    if (!response.ok) return faucetReply(503);
-    const { drip, limits, tusdt_asset } = await response.json();
-    const summary = {pdex: drip.pdex, tusdt: drip.tusdt, assetId: tusdt_asset,
-      perAddress: limits.per_address_24h, perIp: limits.per_ip_24h, total: limits.per_day};
-    if (!Object.values(summary).every(value => Number.isFinite(value) && value > 0)) return faucetReply(503);
-    return faucetReply(200, summary);
-  } catch { return faucetReply(503); }
+    const text = await response.text();
+    const facts = upstreamFacts(response, text);
+    if (!response.ok) { faucetLog('status_http_' + response.status, facts, secrets); return faucetReply(503); }
+    let data;
+    try { data = JSON.parse(text); } catch { faucetLog('status_not_json', facts, secrets); return faucetReply(503); }
+    try {
+      const { drip, limits, tusdt_asset } = data;
+      const summary = {pdex: drip.pdex, tusdt: drip.tusdt, assetId: tusdt_asset,
+        perAddress: limits.per_address_24h, perIp: limits.per_ip_24h, total: limits.per_day};
+      if (!Object.values(summary).every(value => Number.isFinite(value) && value > 0)) throw new Error('shape');
+      return faucetReply(200, summary);
+    } catch { faucetLog('status_bad_shape', {contentType: facts.contentType}); return faucetReply(503); }
+  } catch (error) {
+    faucetLog(isTimeout(error) ? 'status_timeout' : 'status_fetch_error', isTimeout(error) ? {} : {error: errorName(error)});
+    return faucetReply(503);
+  }
 }
 
 async function faucet(request: Request, env: Env, url: URL) {
   if (url.origin !== 'https://swap-testnet.polkadex.ee') return notFound(request);
-  if (request.method === 'GET') return faucetStatus();
-  if (request.method !== 'POST') return faucetReply(405);
-  if (request.headers.get('origin') !== url.origin) return faucetReply(403);
   const address = request.headers.get('X-Faucet-Address') ?? '';
-  if (!/^es[1-9A-HJ-NP-Za-km-z]{47}$/.test(address)) return faucetReply(400);
   const ip = request.headers.get('CF-Connecting-IP');
   const header = env.FAUCET_AUTH_HEADER;
-  if (!ip || !env.FAUCET_LIMIT || !env.FAUCET_API_KEY || !header || !/^(authorization|x-(api|faucet)-key)$/i.test(header)) return faucetReply(503);
+  const secrets = [env.FAUCET_API_KEY, header, ip ?? undefined, address];
+  if (request.method === 'GET') return faucetStatus(secrets);
+  if (request.method !== 'POST') { faucetLog('faucet_method_not_allowed'); return faucetReply(405); }
+  if (request.headers.get('origin') !== url.origin) { faucetLog('drip_bad_origin'); return faucetReply(403); }
+  const who = {address: address.slice(0, 6)};
+  if (!/^es[1-9A-HJ-NP-Za-km-z]{47}$/.test(address)) { faucetLog('drip_bad_address', who); return faucetReply(400); }
+  if (!ip) { faucetLog('drip_no_client_ip', who); return faucetReply(503); }
+  const missing = (['FAUCET_LIMIT', 'FAUCET_API_KEY', 'FAUCET_AUTH_HEADER'] as const).filter(name => !env[name]);
+  const invalid = header && !/^(authorization|x-(api|faucet)-key)$/i.test(header) ? ['FAUCET_AUTH_HEADER'] : [];
+  if (missing.length || invalid.length || !header || !env.FAUCET_LIMIT || !env.FAUCET_API_KEY) { faucetLog('drip_not_configured', {missing, invalid}); return faucetReply(503); }
   try {
     const limit = await env.FAUCET_LIMIT.limit({key: ip});
-    if (!limit.success) return faucetReply(429, null, '60');
-  } catch { return faucetReply(503); }
+    if (!limit.success) { faucetLog('drip_rate_limited', who); return faucetReply(429, null, '60'); }
+  } catch (error) { faucetLog('drip_limiter_error', {error: errorName(error)}); return faucetReply(503); }
 
   try {
     const upstream = await fetch(FAUCET_API + '/drip', {
@@ -75,17 +109,28 @@ async function faucet(request: Request, env: Env, url: URL) {
       headers: { 'Content-Type': 'application/json', [header]: env.FAUCET_API_KEY, 'X-Forwarded-For': ip, 'X-Real-IP': ip },
       body: JSON.stringify({address}),
     });
-    if (upstream.status === 429) return faucetReply(429, null, upstream.headers.get('retry-after'));
-    if (upstream.status === 401 || upstream.status === 403) return faucetReply(503);
-    if (upstream.status === 400) return faucetReply(400);
-    if (!upstream.ok) return faucetReply(502);
-    const data = await upstream.json();
-    if (data.error || data.ok === false || data.success === false) return faucetReply(502);
-    const hash = data.tx_hash ?? data.txHash ?? data.tx;
+    const text = await upstream.text();
+    const facts = {...who, ...upstreamFacts(upstream, text)};
+    if (!upstream.ok) {
+      faucetLog('drip_upstream_' + upstream.status, facts, secrets);
+      if (upstream.status === 429) return faucetReply(429, null, upstream.headers.get('retry-after'));
+      if (upstream.status === 401 || upstream.status === 403) return faucetReply(503);
+      if (upstream.status === 400) return faucetReply(400);
+      return faucetReply(502);
+    }
+    let data;
+    try { data = JSON.parse(text); } catch { data = null; }
+    const hash = data?.tx_hash ?? data?.txHash ?? data?.tx;
     const validHash = typeof hash === 'string' && /^0x[0-9a-f]{64}$/i.test(hash);
-    if (!validHash && data.ok !== true && data.success !== true) return faucetReply(502);
+    if (!data || data.error || data.ok === false || data.success === false || (!validHash && data.ok !== true && data.success !== true)) {
+      faucetLog('drip_bad_body', facts, secrets);
+      return faucetReply(502);
+    }
     return faucetReply(200, {hash: validHash ? hash : null});
-  } catch { return faucetReply(502); }
+  } catch (error) {
+    faucetLog(isTimeout(error) ? 'drip_timeout' : 'drip_fetch_error', isTimeout(error) ? who : {...who, error: errorName(error)}, secrets);
+    return faucetReply(502);
+  }
 }
 
 export default {

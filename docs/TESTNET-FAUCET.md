@@ -37,3 +37,51 @@ After deployment, open **Get test tokens**, check the displayed amounts and
 limits against the public status, and submit one claim to your own disposable
 testnet wallet. Confirm both balance increases on Polkadex and verify that
 a second request for that address receives the upstream quota response.
+
+## When the page says the faucet is unavailable
+
+The browser always receives the same short answer (HTTP 503 or 502), so the
+reason is written to the Worker's logs instead. The testnet Worker has
+Workers Logs on (`observability.enabled` in `wrangler.jsonc`, testnet only).
+
+To read it: Cloudflare dashboard, Workers and Pages, **polkapool-testnet**,
+**Logs**. Search for `faucet` and open the newest line. Each line looks like
+`faucet {"reason":"status_http_403","contentType":"text/html","body":"..."}`.
+`contentType` is the upstream content type (`none` if absent). For an answer
+that is not JSON, `body` holds the first 80 characters with whitespace
+collapsed (a challenge page shows here). `address` is at most the first 6
+characters. The key, the header value, the visitor IP and the full address are
+never logged, and are scrubbed from any upstream text.
+
+| Reason | Meaning | Who fixes it |
+| --- | --- | --- |
+| `status_http_<code>` | The status request got an HTTP error. A 403 with an HTML body is usually bot protection on the faucet host. | Faucet operator: allow the Worker (skip the challenge for `/faucet/v1`). |
+| `status_not_json` | Status answered 200 but not JSON (a challenge or login page). | Faucet operator. |
+| `status_bad_shape` | JSON, but amounts or limits are missing or not positive numbers. | Faucet operator, or a code change if the API changed. |
+| `status_timeout` | No answer within 8 seconds. | Faucet operator (host down or slow). |
+| `status_fetch_error` | Network failure, or a redirect (redirects are refused on purpose). `error` names the type. | Faucet operator (a redirect means the URL moved: then a code change). |
+| `drip_not_configured` | `missing` lists binding names that are not set (`FAUCET_LIMIT`, `FAUCET_API_KEY`, `FAUCET_AUTH_HEADER`); `invalid` names a header setting that is not allowed. | CEO or release Mac: set the secrets on polkapool-testnet. |
+| `drip_no_client_ip` | Cloudflare gave no client IP. | Cloudflare configuration. |
+| `drip_rate_limited` | The 3 per minute per IP limit (`FAUCET_LIMIT`) was hit. | Nobody: expected. |
+| `drip_limiter_error` | The rate limiter binding failed. | Cloudflare status, then retry. |
+| `drip_upstream_<code>` | The drip call got an HTTP error. 401 or 403 means a wrong key or header, or bot protection; 429 is the upstream quota; 400 a rejected address; 5xx the service. | Wrong key or bot protection: faucet operator and release Mac. Quota or 5xx: faucet operator. |
+| `drip_bad_body` | A 200 that is not JSON, reports a failure or holds no receipt. | Faucet operator. |
+| `drip_timeout`, `drip_fetch_error` | No answer within 30 seconds, or a network failure or redirect. The payout is never retried. | Faucet operator. |
+| `drip_bad_origin`, `drip_bad_address`, `faucet_method_not_allowed` | The request was not from the page, held a bad address, or used another method. | Nobody (probe or bug). |
+
+## Reading the status from the browser (not implemented)
+
+If the Worker cannot read the status because the faucet host refuses Cloudflare
+Worker traffic, the page could read the public status itself. Do this only
+after checking, from a normal browser or `curl -i -H 'Origin:
+https://swap-testnet.polkadex.ee'`, that the response to
+`https://polkadex-testnet.polkadex.ee/faucet/v1/status` carries
+`Access-Control-Allow-Origin` with `*` or `https://swap-testnet.polkadex.ee`.
+If it does not, do nothing: a browser would block it.
+
+If it does, the whole change is: add exactly `https://polkadex-testnet.polkadex.ee`
+to `connect-src` in the testnet build's Content-Security-Policy only (never
+mainnet), and in the faucet client call `fetch` on that status URL when
+`/api/faucet` answers 503, applying the same checks the Worker applies (all six
+numbers finite and above zero). The drip stays on the Worker. This needs its own
+tests, a DECISIONS entry and a new testnet release.
