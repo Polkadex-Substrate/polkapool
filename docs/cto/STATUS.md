@@ -2,6 +2,9 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
+## 2026-12-05 (Polkapool)
+fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
+
 ## 2026-12-04 (Polkapool) migrated into the repository
 Summary of the entries below. Shipped: nothing new since the 2026-12-03 entry. In progress: PR 143, fix/guards-skip-binary, fix/status-min-seq (all waiting for the CEO to push and merge). Blocked on the CEO: merge and deploy of PR 143 (reopens testnet swaps); decisions listed under "Decisions waiting". Deadlines in the next 14 days: none hard. Open question to settle: which commit is live on testnet. The entries below give three (b3b63d0 on 28 Nov, 289eafb, a7e32ec on 3 Dec); the 3 Dec entry is the newest, so read the others as older.
 Full review of PR 143 by an independent reviewer on 4 Dec: MERGE (no high findings; repro OK). Before the reopening deploy: a pre-signed halt, holders confirm no other signed testnet file exists (the void 26 Nov seq-1 file with moves open does), and the guards fix.

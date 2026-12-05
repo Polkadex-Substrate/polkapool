@@ -45,6 +45,7 @@ case "$ENV_NAME" in
 esac
 die() { echo "FAIL deploy: $1"; exit 1; }
 . scripts/release/lib/wrangler.sh
+. scripts/release/lib/tmp.sh
 step() { echo; echo "== $1"; }
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 [ ! -L .deploy ] && [ ! -L .deploy/site ] || die ".deploy must be a real directory, not a symlink (deploy removes .deploy/site and would follow it)"
@@ -98,7 +99,12 @@ grep -E '^(OK|FAIL)' .deploy/logs/repro.log
 
 step "4/8 unit tests"
 check=0
-release_child npm test > .deploy/logs/test.log 2>&1 || check=$?
+# The output goes to a temporary file outside .deploy and is moved to
+# .deploy/logs/test.log when the tests end: the REL-22 test snapshots .deploy,
+# and a log growing inside it while the tests run made that test flaky.
+make_tmp TEST_LOG deploy file polkapool-test-log || exit 1
+release_child npm test > "$TEST_LOG" 2>&1 || check=$?
+mv -f "$TEST_LOG" .deploy/logs/test.log
 [ "$check" -eq 0 ] || { tail -20 .deploy/logs/test.log; die "unit tests failed (full log: .deploy/logs/test.log)"; }
 echo "tests passed"
 

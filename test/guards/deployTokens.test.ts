@@ -50,7 +50,7 @@ function wranglerConfig(test: string, main: string) {
   return text.replace('f710d9f7a7de44e08ea1713fa1251617', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
 }
 
-interface Run { verifyLiveFails?: boolean; tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; token?: string; answer?: string; plant?: string[]; plantDuringTests?: string[]; keychain?: Record<string, string> }
+interface Run { verifyLiveFails?: boolean; tag?: 'signed' | 'none' | 'lightweight' | 'unsigned' | 'unpushed'; env?: Record<string, string>; plantStatus?: boolean; kvTest?: string; input?: string; token?: string; answer?: string; plant?: string[]; plantDuringTests?: string[]; probeDuringTests?: boolean; testsFail?: boolean; keychain?: Record<string, string> }
 let n = 0;
 function deploy(target: 'testnet' | 'mainnet', o: Run = {}) {
   const dir = join(TMP, `d${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), log = join(dir, 'calls.log');
@@ -78,7 +78,7 @@ ${o.plantStatus ? "echo '{\"sigs\":[]}' > dist/status.json" : ''}
 echo "OK   repro-check: stub"; exit 0`));
   // A package that runs in the tests can write files (review S3 H1): plantDuringTests does that from `npm test`.
   const plantCmds = (o.plantDuringTests ?? []).map((f) => `mkdir -p "$(dirname '${f}')"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > '${f}'`).join('; ');
-  put(join(bin, 'npm'), recorder('npm', log, `case "$*" in *guards*) echo "ALL GUARDS OK";; test*) ${plantCmds || ':'};; esac; exit 0`));
+  put(join(bin, 'npm'), recorder('npm', log, `case "$*" in *guards*) echo "ALL GUARDS OK";; test*) ${plantCmds || ':'}; ${o.probeDuringTests ? `{ [ -e .deploy/logs/test.log ] && echo present || echo absent; } > "${join(dir, 'probe')}"; echo "stub unit test output"; ${o.testsFail ? 'echo "stub unit test failure"; exit 1' : ':'}` : ':'};; esac; exit 0`));
   // The fake wrangler (npx) also writes its full argument list and environment, one variable per line.
   // The macOS Keychain: `security find-generic-password -s NAME -w` prints the stored token.
   const kc = Object.entries(o.keychain ?? {}).map(([k, v]) => `  ${k}) echo '${v}'; exit 0 ;;`).join('\n');
@@ -118,7 +118,8 @@ echo "Current Version ID: 11111111-2222-3333-4444-555555555555"; exit 0`));
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
   const wf = join(dir, 'wrangler-env');
   const wrangler = existsSync(wf) ? readFileSync(wf, 'utf8').split('\n') : null;
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, repo, wrangler };
+  const probe = existsSync(join(dir, 'probe')) ? readFileSync(join(dir, 'probe'), 'utf8').trim() : null;
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, repo, wrangler, probe };
 }
 // Variables bash itself adds to the environment of the script it runs (the fake wrangler is a bash script).
 const BASH_OWN = ['PWD', 'SHLVL', '_', 'OLDPWD'];
@@ -126,6 +127,26 @@ const envNames = (lines: string[]) => lines.slice(2).filter((l) => /^[A-Za-z_][A
 const envValue = (lines: string[], k: string) => lines.find((l) => l.startsWith(`${k}=`))?.slice(k.length + 1);
 
 const noToken = (r: { calls: string[] }) => { for (const line of r.calls) { const [name, args, env] = line.split('|'); if (name !== 'npx') expect(env!.trim(), `${name} ${args} must not see any token`).toBe(''); } };
+describe('deploy: the unit-test log is not written inside .deploy while the tests run (REL-22 race)', () => {
+  // The REL-22 test in releaseScripts.test.ts snapshots the real .deploy folder
+  // while this very deploy may be running its tests (npm test), so the growing
+  // log must not sit in .deploy until the tests are over.
+  test('.deploy/logs/test.log does not exist while npm test runs, and holds the full output afterwards', () => {
+    const r = deploy('testnet', { probeDuringTests: true });
+    expect(r.code, r.out).toBe(0);
+    expect(r.probe).toBe('absent');
+    expect(readFileSync(join(r.repo, '.deploy/logs/test.log'), 'utf8')).toContain('stub unit test output');
+  });
+  test('a failing run still leaves the log in .deploy/logs/test.log and shows its tail', () => {
+    const r = deploy('testnet', { probeDuringTests: true, testsFail: true });
+    expect(r.code).toBe(1);
+    expect(r.probe).toBe('absent');
+    expect(r.out).toContain('stub unit test failure');
+    expect(r.out).toContain('unit tests failed (full log: .deploy/logs/test.log)');
+    expect(readFileSync(join(r.repo, '.deploy/logs/test.log'), 'utf8')).toContain('stub unit test failure');
+  });
+});
+
 describe('deploy leaves no upload copy behind (audit REL-19)', () => {
   test.each([false, true])('.deploy/site is removed after the live check (verify-live fails: %s), the logs and history stay, and the exit code is the live check\'s', (fails) => {
     const r = deploy('testnet', { verifyLiveFails: fails });
