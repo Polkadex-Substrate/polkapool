@@ -48,25 +48,32 @@ const FAUCET_API = 'https://polkadex-testnet.polkadex.ee/faucet/v1';
 // came from outside is scrubbed of them and of the full address first.
 function faucetLog(reason: string, fields: Record<string, unknown> = {}, secrets: Array<string | undefined> = []) {
   let line = JSON.stringify({reason, ...fields});
-  for (const secret of secrets) if (secret) line = line.split(secret).join('[redacted]');
+  line = scrub(line, secrets);
   console.warn('faucet ' + line);
+}
+
+// Case-insensitive removal of every secret from a text.
+function scrub(text: string, secrets: Array<string | undefined>) {
+  for (const secret of secrets) if (secret) text = text.replace(new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '[redacted]');
+  return text;
 }
 
 const errorName = (error: unknown) => error instanceof Error ? error.name : 'unknown';
 const isTimeout = (error: unknown) => error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 
 // Content type, and for a body that is not JSON (a challenge or error page)
-// its first 80 characters with whitespace collapsed.
-function upstreamFacts(response: Response, text: string) {
+// its first 80 characters. The whole text is scrubbed of the secrets first
+// (so none can straddle the cut), then whitespace is collapsed, then it is cut.
+function upstreamFacts(response: Response, text: string, secrets: Array<string | undefined>) {
   const contentType = response.headers.get('content-type') ?? 'none';
-  return /json/i.test(contentType) ? {contentType} : {contentType, body: text.replace(/\s+/g, ' ').trim().slice(0, 80)};
+  return /json/i.test(contentType) ? {contentType} : {contentType, body: scrub(text, secrets).replace(/\s+/g, ' ').trim().slice(0, 80)};
 }
 
 async function faucetStatus(secrets: Array<string | undefined>) {
   try {
     const response = await fetch(FAUCET_API + '/status', {redirect: 'error', signal: AbortSignal.timeout(8000)});
     const text = await response.text();
-    const facts = upstreamFacts(response, text);
+    const facts = upstreamFacts(response, text, secrets);
     if (!response.ok) { faucetLog('status_http_' + response.status, facts, secrets); return faucetReply(503); }
     let data;
     try { data = JSON.parse(text); } catch { faucetLog('status_not_json', facts, secrets); return faucetReply(503); }
@@ -109,8 +116,10 @@ async function faucet(request: Request, env: Env, url: URL) {
       headers: { 'Content-Type': 'application/json', [header]: env.FAUCET_API_KEY, 'X-Forwarded-For': ip, 'X-Real-IP': ip },
       body: JSON.stringify({address}),
     });
-    const text = await upstream.text();
-    const facts = {...who, ...upstreamFacts(upstream, text)};
+    // The body is read for the log only: a failed read never changes the answer.
+    let text = '', readError: unknown;
+    try { text = await upstream.text(); } catch (error) { readError = error; }
+    const facts = {...who, ...upstreamFacts(upstream, text, secrets)};
     if (!upstream.ok) {
       faucetLog('drip_upstream_' + upstream.status, facts, secrets);
       if (upstream.status === 429) return faucetReply(429, null, upstream.headers.get('retry-after'));
@@ -118,6 +127,7 @@ async function faucet(request: Request, env: Env, url: URL) {
       if (upstream.status === 400) return faucetReply(400);
       return faucetReply(502);
     }
+    if (readError) throw readError;
     let data;
     try { data = JSON.parse(text); } catch { data = null; }
     const hash = data?.tx_hash ?? data?.txHash ?? data?.tx;
