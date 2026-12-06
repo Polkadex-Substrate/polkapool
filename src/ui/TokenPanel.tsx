@@ -3,6 +3,7 @@ import { t } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { symbolOf } from '../features/swap/format.ts';
 import { TokenIcon } from './icons.tsx';
+import { wholeTokens } from './wholeTokens.tsx';
 
 /**
  * The one amount panel for Swap and Pool (UI-19): label, optional tag, the amount input (always named),
@@ -45,7 +46,7 @@ export function TokenPanel(p: {
         </span>
       </div>
       <div className="panel-bottom">
-        <span id={balanceId} className="panel-balance">{p.balance}</span>
+        <span id={balanceId} className="panel-balance">{wholeTokens(p.balance)}</span>
         {p.max && <button type="button" className="pill-button" onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>}
       </div>
     </div>
