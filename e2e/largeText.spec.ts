@@ -1,12 +1,16 @@
 // Larger text on a phone (round 1 of 25 Nov 2026, and the #82 review's point). The app sizes its text in
 // px, so a phone's text setting is emulated two ways in the served style sheets: the nav labels alone at
 // 150% and 200% (the way swapLayoutGeometry.spec.ts does 125%), and every px font size at 150% and 200%.
-// At 320 and 390 px nothing may run off the screen or be cut, the nav may wrap but never overlap, and a
-// balance or a figure in a details row keeps its token name whole.
+// At 320 and 390 px nothing may run off the screen or be cut, the nav may wrap but never overlap, a choice's
+// label stays inside its pill, and a balance or a figure keeps its token name whole: on Swap and Pool, in the
+// price protection settings and in both review dialogs. At the default size the look stays as it was.
 import type { Page } from '@playwright/test';
-import { COPY } from '../src/copy/en.ts';
-import { connectWallet, expect, test } from './support/flowFixtures.ts';
+import { COPY, t } from '../src/copy/en.ts';
+import { balanceLine, connectWallet, expect, pdex, test } from './support/flowFixtures.ts';
 import { open } from './support/fixtures.ts';
+
+// No block arrives unless a test makes one, so a new head never disables a review button mid-click.
+test.use({ blockTimeMs: 0 });
 
 async function enlarge(page: Page, k: number, navOnly: boolean): Promise<void> {
   await page.route('**/*.css', async (route) => {
@@ -17,15 +21,15 @@ async function enlarge(page: Page, k: number, navOnly: boolean): Promise<void> {
   });
 }
 
-/** What does not fit at this size: text off screen or cut, nav links on top of each other, a split token name. */
+/** What does not fit at this size: text off screen, cut or out of its pill, nav links on top of each other, a split token name. */
 const misfits = (page: Page) => page.evaluate(() => {
   const vw = document.documentElement.clientWidth, out: string[] = [];
   if (document.documentElement.scrollWidth > vw + 1) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} px on ${vw}`);
   const text = (e: Element) => (e as HTMLElement).innerText?.trim().replace(/\s+/g, ' ').slice(0, 40) ?? '';
   for (const e of Array.from(document.querySelectorAll('main *, header *'))) {
     const b = e.getBoundingClientRect(), style = getComputedStyle(e);
-    // Leaf text only; a 1 px box is text kept for screen readers alone (.sr-only), never meant to show.
-    if (b.width <= 1 || b.height <= 1 || style.visibility === 'hidden' || !text(e) || e.querySelector('*:not(br):not(svg):not(path)')) continue;
+    // Leaf text only, where a token name span counts as text; a 1 px box is text kept for screen readers alone (.sr-only), never meant to show.
+    if (b.width <= 1 || b.height <= 1 || style.visibility === 'hidden' || !text(e) || e.querySelector('*:not(br):not(svg):not(path):not(.token-symbol)')) continue;
     if (b.right > vw + 1 || b.left < -1) out.push(`"${text(e)}" runs off screen (${Math.round(b.left)} to ${Math.round(b.right)})`);
     else if (style.overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1) out.push(`"${text(e)}" is cut`);
   }
@@ -37,27 +41,60 @@ const misfits = (page: Page) => page.evaluate(() => {
   }
   const links = Array.from(document.querySelectorAll('.tabs a')).map((a) => a.getBoundingClientRect());
   links.forEach((l, n) => { const p = links[n - 1]; if (p && Math.abs(l.top - p.top) < 1 && l.left < p.right - 1) out.push(`nav link ${n + 1} overlaps link ${n}`); });
-  // A balance, and a figure in a details row, never split a token name across two lines.
-  for (const e of Array.from(document.querySelectorAll('.panel-balance, .kv dd'))) {
-    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+  // A choice's label and its pill stay inside the choice's own cell: the pool tabs, the shares to withdraw and the
+  // price protection choices.
+  for (const seg of Array.from(document.querySelectorAll('.seg'))) {
+    const cell = seg.getBoundingClientRect(), pill = seg.querySelector(':scope > span');
+    if (!pill || cell.width === 0) continue;
+    const p = pill.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(pill);
+    const l = r.getBoundingClientRect(), left = Math.min(l.left, p.left), right = Math.max(l.right, p.right);
+    if (left < cell.left - 1 || right > cell.right + 1) out.push(`"${text(pill)}" spills out of its pill (${Math.round(left)} to ${Math.round(right)} in ${Math.round(cell.left)} to ${Math.round(cell.right)})`);
+  }
+  // A balance, a figure in a details row and a review's amount never split a token name across two lines. innerText
+  // is empty for a figure inside a closed details section, so here a figure is named by its text content.
+  for (const e of Array.from(document.querySelectorAll('.panel-balance, .kv dd, .hero-amount'))) {
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), name = (e.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       for (const m of (node.textContent ?? '').matchAll(/t?USDT|PDEX/g)) {
         const at = m.index ?? 0, r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + m[0].length);
-        if (new Set(Array.from(r.getClientRects()).map((x) => Math.round(x.top))).size > 1) out.push(`"${text(e)}" splits its token name`);
+        if (new Set(Array.from(r.getClientRects()).map((x) => Math.round(x.top))).size > 1) out.push(`"${name}" splits its token name`);
       }
     }
   }
   return out;
 });
 
-// Swap carries the two route buttons; the Across networks form is closed on this fake chain.
-const screens: Array<[string, (page: Page) => Promise<void>]> = [
-  [COPY['nav.swap'], async () => {}],
-  [COPY['nav.pool'], async (page) => { await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.pool'], exact: true }).click(); await page.waitForTimeout(1500); }],
+const nav = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true }).click();
+
+async function openDialog(page: Page, button: string, title: string): Promise<void> {
+  await page.getByRole('button', { name: button, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+}
+
+// The states checked in turn; Escape closes the settings and each review before the next step.
+const states: Array<[string, (page: Page) => Promise<void>]> = [
+  ['Swap', async () => {}],
+  ['Swap price protection', async (page) => {
+    await page.getByRole('button', { name: COPY['swap.settings'] }).click();
+    await expect(page.getByRole('group', { name: COPY['swap.settingsTitle'] })).toBeVisible();
+  }],
+  ['Swap review', async (page) => { await page.keyboard.press('Escape'); await openDialog(page, COPY['swap.review'], COPY['swap.reviewTitle']); }],
+  ['Pool', async (page) => { await page.keyboard.press('Escape'); await nav(page, COPY['nav.pool']); await page.waitForTimeout(1500); }],
+  ['Pool deposit review', async (page) => {
+    await page.getByRole('textbox', { name: `${COPY['pool.add.label']} PDEX` }).fill('20');
+    await expect(page.getByRole('textbox', { name: `${COPY['pool.add.label']} tUSDT` })).not.toHaveValue('');
+    await openDialog(page, COPY['pool.cta.reviewAdd'], COPY['pool.review.addTitle']);
+  }],
+  ['Pool withdraw', async (page) => {
+    await page.keyboard.press('Escape');
+    await page.getByRole('radio', { name: COPY['pool.tab.remove'] }).check();
+    await page.getByRole('radio', { name: t('pool.remove.percentOf', { x: '100' }) }).check();
+  }],
+  ['Pool withdrawal review', (page) => openDialog(page, COPY['pool.cta.reviewRemove'], COPY['pool.review.removeTitle'])],
 ];
 
 for (const width of [320, 390]) for (const k of [1.5, 2]) for (const navOnly of [true, false]) {
-  test(`${width}px with ${navOnly ? 'the nav labels' : 'all text'} at ${k * 100}%: nothing runs off screen or is cut, and no token name splits`, async ({ page, wallet }) => {
+  test(`${width}px with ${navOnly ? 'the nav labels' : 'all text'} at ${k * 100}%: nothing runs off screen, is cut or spills out of its pill, and no token name splits`, async ({ page, wallet }) => {
     await enlarge(page, k, navOnly);
     await page.setViewportSize({ width, height: 900 });
     await open(page, '/', COPY['nav.swap']);
@@ -65,7 +102,7 @@ for (const width of [320, 390]) for (const k of [1.5, 2]) for (const navOnly of 
     await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('1');
     await page.waitForTimeout(2000);
     const found: string[] = [];
-    for (const [name, go] of navOnly ? screens.slice(0, 1) : screens) { await go(page); found.push(...(await misfits(page)).map((m) => `${name}: ${m}`)); }
+    for (const [name, go] of navOnly ? states.slice(0, 1) : states) { await go(page); found.push(...(await misfits(page)).map((m) => `${name}: ${m}`)); }
     expect(found).toEqual([]);
   });
 }
@@ -82,8 +119,31 @@ for (const width of [320, 390]) {
     })).size));
     expect(await rows('.tabs a')).toBe(1);
     expect(await centers('.panel-main')).toEqual([1, 1]);
-    await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.pool'], exact: true }).click();
+    await nav(page, COPY['nav.pool']);
     await page.waitForTimeout(1500);
     expect(await rows('.pool-tabs .seg')).toBe(1);
+  });
+}
+
+// At the default size a balance with decimals keeps Max beside it: a balance too long for the room beside Max wraps
+// inside its own box, as on main, and never pushes Max to a row of its own. Each balance is just too long at its width.
+for (const [width, free, label] of [[320, 11_884_478_000_000n, '11.884478 PDEX'], [360, 2_345_678_901_000_000n, '2,345.678901 PDEX']] as const) {
+  test.describe(`a balance of ${label}`, () => {
+    test.use({ funds: { free } });
+    test(`${width}px at the default text size: a balance of ${label} keeps Max beside it on Swap and Pool`, async ({ page, wallet }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, '/', COPY['nav.swap']);
+      await connectWallet(page, wallet);
+      const besideMax = async () => {
+        await expect(balanceLine(page, pdex(free))).toBeVisible();
+        return page.locator('.panel-bottom').evaluateAll((rows) => rows.filter((r) => r.querySelector('button')).map((r) => {
+          const b = r.querySelector('.panel-balance')!.getBoundingClientRect(), m = r.querySelector('button')!.getBoundingClientRect();
+          return m.left >= b.right - 1 && m.top < b.bottom;
+        }));
+      };
+      expect(await besideMax()).toEqual([true]);
+      await nav(page, COPY['nav.pool']);
+      expect(await besideMax()).toEqual([true, true]);
+    });
   });
 }

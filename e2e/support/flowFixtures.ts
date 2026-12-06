@@ -20,6 +20,8 @@ export const BLOCK_MS = 1500;
 export interface FlowOptions {
   chainFixture: ChainFixture;
   poolShares: boolean;
+  /** The test account's PDEX (free) and tUSDT, when a test needs other amounts than the seed's. */
+  funds: { free?: bigint; usdt?: bigint };
   blockTimeMs: number;
   returnsSignedTransaction: boolean;
 }
@@ -27,6 +29,7 @@ export interface FlowOptions {
 export const test = base.extend<{ wallet: E2eWallet; node: FakeNode } & FlowOptions>({
   chainFixture: [FIXTURE, { option: true }],
   poolShares: [true, { option: true }],
+  funds: [{}, { option: true }],
   blockTimeMs: [BLOCK_MS, { option: true }],
   // Test gap 2: playwright.config.ts runs flows.spec.ts a second time with this on.
   returnsSignedTransaction: [false, { option: true }],
@@ -36,8 +39,8 @@ export const test = base.extend<{ wallet: E2eWallet; node: FakeNode } & FlowOpti
     await page.addInitScript(injectWallet, { address: wallet.address, name: E2E_ACCOUNT_NAME, bridge: SIGN_BRIDGE, key: EXTENSION_KEY });
     await use(wallet);
   }, { auto: true }],
-  node: [async ({ chain, wallet, chainFixture, poolShares, blockTimeMs }, use) => {
-    const node = new FakeNode(chainFixture, { seed: defaultSeed(wallet.publicKey, { poolShares }), blockTimeMs });
+  node: [async ({ chain, wallet, chainFixture, poolShares, funds, blockTimeMs }, use) => {
+    const node = new FakeNode(chainFixture, { seed: defaultSeed(wallet.publicKey, { poolShares, ...funds }), blockTimeMs });
     chain.attach = (send) => node.connect(send);
     await use(node);
     node.stop();
