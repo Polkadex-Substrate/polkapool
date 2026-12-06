@@ -3263,3 +3263,14 @@ the same date. Each entry says what differs, why, and what follows from it.
     Rejected: reading the status from the browser now (needs the upstream CORS answer, which
     could not be checked; the exact change is written in docs/TESTNET-FAUCET.md).
     Tests: `test/unit/faucetDiagnostics.test.ts`.
+
+269. **Production stores no Cloudflare invocation logs; only the Worker's own trimmed console lines are kept (CEO, 2026-12-06).**
+    Context: Workers Logs invocation logs record each visitor's full IP, location and request
+    headers, including the full wallet address. Chosen: `env.mainnet.observability` is
+    `{"enabled": true, "logs": {"enabled": true, "invocation_logs": false}}` (the schema of the
+    pinned wrangler 4.153.0 accepts `logs.invocation_logs`), so the console lines of
+    `faucetLog` (DECISIONS 268) are kept and invocation logs are not. There is no top-level
+    `observability`, which an environment would otherwise inherit. Testnet is unchanged
+    (the CEO asked for production only): it still keeps invocation logs. The file is part of
+    the Worker fingerprint, so this needs a new mainnet release.
+    Tests: `test/unit/faucetDiagnostics.test.ts`.
