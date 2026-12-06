@@ -11,6 +11,7 @@
 import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';
 
 interface Env {
+  FAUCET_API?: string;
   STATUS?: { get(key: string): Promise<string | null> };
   FAUCET_API_KEY?: string;
   FAUCET_AUTH_HEADER?: string;
@@ -40,7 +41,19 @@ function faucetReply(status: number, value: unknown = null, retry: string | null
   return Response.json(value, {status, headers});
 }
 
-const FAUCET_API = 'https://polkadex-testnet.polkadex.ee/faucet/v1';
+// The upstream base is the FAUCET_API var of the testnet Worker (wrangler.jsonc,
+// env.testnet.vars; mainnet has none). It is checked where it is used: https,
+// a host under .polkadex.ee, exactly /faucet/v1, no credentials, port, query
+// or fragment. Anything else is treated as not configured.
+function faucetApi(env: Env): string | null {
+  const value = env.FAUCET_API;
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const ok = url.protocol === 'https:' && url.hostname.endsWith('.polkadex.ee') && url.port === '' && value === url.origin + '/faucet/v1';
+    return ok ? value : null;
+  } catch { return null; }
+}
 
 // One structured line per failure for Workers Logs (docs/TESTNET-FAUCET.md).
 // The reason is a fixed code. Nothing secret is ever written: the key, the
@@ -69,9 +82,14 @@ function upstreamFacts(response: Response, text: string, secrets: Array<string |
   return /json/i.test(contentType) ? {contentType} : {contentType, body: scrub(text, secrets).replace(/\s+/g, ' ').trim().slice(0, 80)};
 }
 
-async function faucetStatus(secrets: Array<string | undefined>) {
+async function faucetStatus(env: Env, secrets: Array<string | undefined>) {
+  const api = faucetApi(env);
+  if (!api) {
+    faucetLog('status_not_configured', env.FAUCET_API ? {missing: [], invalid: ['FAUCET_API']} : {missing: ['FAUCET_API'], invalid: []});
+    return faucetReply(503);
+  }
   try {
-    const response = await fetch(FAUCET_API + '/status', {redirect: 'error', signal: AbortSignal.timeout(8000)});
+    const response = await fetch(api + '/status', {redirect: 'error', signal: AbortSignal.timeout(8000)});
     const text = await response.text();
     const facts = upstreamFacts(response, text, secrets);
     if (!response.ok) { faucetLog('status_http_' + response.status, facts, secrets); return faucetReply(503); }
@@ -96,22 +114,23 @@ async function faucet(request: Request, env: Env, url: URL) {
   const ip = request.headers.get('CF-Connecting-IP');
   const header = env.FAUCET_AUTH_HEADER;
   const secrets = [env.FAUCET_API_KEY, header, ip ?? undefined, address];
-  if (request.method === 'GET') return faucetStatus(secrets);
+  if (request.method === 'GET') return faucetStatus(env, secrets);
   if (request.method !== 'POST') { faucetLog('faucet_method_not_allowed'); return faucetReply(405); }
   if (request.headers.get('origin') !== url.origin) { faucetLog('drip_bad_origin'); return faucetReply(403); }
   const who = {address: address.slice(0, 6)};
   if (!/^es[1-9A-HJ-NP-Za-km-z]{47}$/.test(address)) { faucetLog('drip_bad_address', who); return faucetReply(400); }
   if (!ip) { faucetLog('drip_no_client_ip', who); return faucetReply(503); }
-  const missing = (['FAUCET_LIMIT', 'FAUCET_API_KEY', 'FAUCET_AUTH_HEADER'] as const).filter(name => !env[name]);
-  const invalid = header && !/^(authorization|x-(api|faucet)-key)$/i.test(header) ? ['FAUCET_AUTH_HEADER'] : [];
-  if (missing.length || invalid.length || !header || !env.FAUCET_LIMIT || !env.FAUCET_API_KEY) { faucetLog('drip_not_configured', {missing, invalid}); return faucetReply(503); }
+  const api = faucetApi(env);
+  const missing = (['FAUCET_LIMIT', 'FAUCET_API_KEY', 'FAUCET_AUTH_HEADER', 'FAUCET_API'] as const).filter(name => !env[name]);
+  const invalid = [...(header && !/^(authorization|x-(api|faucet)-key)$/i.test(header) ? ['FAUCET_AUTH_HEADER'] : []), ...(env.FAUCET_API && !api ? ['FAUCET_API'] : [])];
+  if (missing.length || invalid.length || !header || !env.FAUCET_LIMIT || !env.FAUCET_API_KEY || !api) { faucetLog('drip_not_configured', {missing, invalid}); return faucetReply(503); }
   try {
     const limit = await env.FAUCET_LIMIT.limit({key: ip});
     if (!limit.success) { faucetLog('drip_rate_limited', who); return faucetReply(429, null, '60'); }
   } catch (error) { faucetLog('drip_limiter_error', {error: errorName(error)}); return faucetReply(503); }
 
   try {
-    const upstream = await fetch(FAUCET_API + '/drip', {
+    const upstream = await fetch(api + '/drip', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
       headers: { 'Content-Type': 'application/json', [header]: env.FAUCET_API_KEY, 'X-Forwarded-For': ip, 'X-Real-IP': ip },
       body: JSON.stringify({address}),
