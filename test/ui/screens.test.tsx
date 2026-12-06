@@ -10,6 +10,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { appRoutes } from '../../src/App.tsx';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
+import { figure } from '../helpers/nb.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
@@ -93,10 +94,10 @@ describe('Swap screen', () => {
     await connectFromTopBar(user);
     await user.type(screen.getByLabelText(/You pay/), '100');
     await settle(m.timers);
-    expect(screen.getByText('17.014887 tUSDT')).toBeTruthy();
+    expect(screen.getByText(figure('17.014887 tUSDT'))).toBeTruthy();
     const release = m.f.holdQuotes();
     await act(async () => { m.f.emitHead(20); await flush(); });
-    expect(screen.queryByText('17.014887 tUSDT')).toBeNull();
+    expect(screen.queryByText(figure('17.014887 tUSDT'))).toBeNull();
     expect(screen.queryByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeNull();
     expect(screen.getAllByText(COPY['value.updating']).length).toBeGreaterThan(0);
     await act(async () => { release(); await flush(); });
@@ -130,8 +131,8 @@ describe('Swap screen', () => {
     const dialog = screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] });
     const d = within(dialog);
     expect(d.getByText(COPY['swap.minimumReceived'])).toBeTruthy();
-    expect(d.getByText('17.014887 tUSDT')).toBeTruthy();
-    expect(d.getByText('100 PDEX')).toBeTruthy();
+    expect(d.getByText(figure('17.014887 tUSDT'))).toBeTruthy();
+    expect(d.getByText(figure('100 PDEX'))).toBeTruthy();
     expect(d.getByText(t('swap.percent', { x: '4.29' }))).toBeTruthy(); // price change from your trade (E1)
     expect(d.getByText(t('swap.recipientSelf', { name: 'Alice', address: `${ALICE.slice(0, 6)}...${ALICE.slice(-4)}` }))).toBeTruthy();
     expect(d.getByText(/0x2e03/)).toBeTruthy(); // exact call data under Details
@@ -364,7 +365,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(d.getByText(COPY['swap.youReceive'])).toBeTruthy(); // exact
     expect(d.getByText(COPY['swap.youPayAbout'])).toBeTruthy();
     expect(d.getByText(COPY['swap.maximumSold'])).toBeTruthy();
-    expect(d.getByText('5 tUSDT')).toBeTruthy();
+    expect(d.getByText(figure('5 tUSDT'))).toBeTruthy();
     await user.keyboard('{Escape}');
     // Back to spend exactly by typing in "You pay".
     await user.clear(pay);
@@ -377,7 +378,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     const d2 = within(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] }));
     expect(d2.getByText(COPY['swap.youPay'])).toBeTruthy();
     expect(d2.getByText(COPY['swap.minimumReceived'])).toBeTruthy();
-    expect(d2.getByText('10 PDEX')).toBeTruthy();
+    expect(d2.getByText(figure('10 PDEX'))).toBeTruthy();
   });
 
   test('a price change at the confirm line: the button says so, and the review asks for the amount again', async () => {
@@ -406,8 +407,8 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await settle(m.timers);
     expect(screen.getByText(t('swap.rate', { from: 'PDEX', rate: '0.171003 tUSDT' }))).toBeTruthy();
     // Minimum received and network fee must be outside collapsed details.
-    expect(screen.getByText('17.014887 tUSDT').closest('details')).toBeNull();
-    expect(screen.getByText(t('swap.networkFee', { fee: '0.019408 PDEX' })).closest('details')).toBeNull();
+    expect(screen.getByText(figure('17.014887 tUSDT')).closest('details')).toBeNull();
+    expect(screen.getByText(figure(t('swap.networkFee', { fee: '0.019408 PDEX' }))).closest('details')).toBeNull();
     // Settings: reachable by keyboard, Escape closes and returns focus.
     const gear = screen.getByRole('button', { name: COPY['swap.settings'] });
     gear.focus();
@@ -419,7 +420,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('group', { name: COPY['swap.settingsTitle'] })).toBeNull();
     expect(document.activeElement).toBe(gear);
-    expect(screen.getByText('16.929385 tUSDT')).toBeTruthy(); // least received now at 1% (core/amm/protection)
+    expect(screen.getByText(figure('16.929385 tUSDT'))).toBeTruthy(); // least received now at 1% (core/amm/protection)
     expect(screen.getByRole('button', { name: t('swap.percent', { x: '1' }) })).toBeTruthy();
     // A custom value above the 5% cap is refused in words.
     await user.click(gear);

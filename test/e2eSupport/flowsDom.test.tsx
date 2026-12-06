@@ -28,7 +28,7 @@ import { statusResponse } from '../../e2e/support/status.ts';
 import { sharedFloor } from '../helpers/floorStore.ts';
 import { fieldText, units } from '../../e2e/support/text.ts';
 import { e2eWallet, E2E_ACCOUNT_NAME, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from '../../e2e/support/wallet.ts';
-import { plain } from '../helpers/nb.ts';
+import { figure, plain } from '../helpers/nb.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIX = loadFixture(REPO);
@@ -117,8 +117,8 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }, T));
   await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, T);
   let a = node.account(wallet.publicKey);
-  await screen.findByText(plain(t('swap.balance', { amount: pdex(a.free) })), {}, T);
-  await screen.findByText(plain(t('swap.balance', { amount: usdt(a.usdt) })), {}, T);
+  await screen.findByText(figure(t('swap.balance', { amount: pdex(a.free) })), {}, T);
+  await screen.findByText(figure(t('swap.balance', { amount: usdt(a.usdt) })), {}, T);
 
   // swap exact in
   let [rP, rU] = node.reserves()!;
@@ -126,7 +126,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.type(box(`${COPY['swap.pay']} PDEX`), '10');
   await valueOf(`${COPY['swap.receive']} tUSDT`, fieldText(out, 6, 'down'));
   let dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
-  within(dialog).getByText(usdt(atLeast(out, BPS)), { exact: true });
+  within(dialog).getByText(figure(usdt(atLeast(out, BPS))));
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   expect(last()).toMatchObject({ call: 'assetConversion.swapExactTokensForTokens', ok: true, args: { amountIn: 10n * PDEX_UNIT, amountOutMin: atLeast(out, BPS) } });
@@ -135,7 +135,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
   const afterIn = node.account(wallet.publicKey);
   expect(afterIn).toMatchObject({ free: a.free - 10n * PDEX_UNIT - FEE, usdt: a.usdt + out });
-  await screen.findByText(plain(t('swap.balance', { amount: pdex(afterIn.free) })), {}, T);
+  await screen.findByText(figure(t('swap.balance', { amount: pdex(afterIn.free) })), {}, T);
 
   // Activity lists it with the amounts from the event
   await user.click(within(nav()).getByRole('link', { name: COPY['nav.activity'] }));
@@ -156,7 +156,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.type(box(`${COPY['swap.receive']} PDEX`), '4');
   await valueOf(`${COPY['swap.pay']} tUSDT`, fieldText(inNeeded, 6, 'up'));
   dialog = await openReview(user, COPY['swap.review'], COPY['swap.reviewTitle']);
-  within(dialog).getByText(usdt(atMost(inNeeded, BPS), 'up'), { exact: true });
+  within(dialog).getByText(figure(usdt(atMost(inNeeded, BPS), 'up')));
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   expect(last()).toMatchObject({ call: 'assetConversion.swapTokensForExactTokens', ok: true, args: { path: ['USDT', 'PDEX'], amountOut: 4n * PDEX_UNIT, amountInMax: atMost(inNeeded, BPS) } });
@@ -177,7 +177,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   expect(last()).toMatchObject({ ok: false, error: 'assetConversion.ProvidedMinimumNotSufficientForSwap' });
   expect(node.account(wallet.publicKey)).toEqual({ ...a, free: a.free - FEE, nonce: a.nonce + 1 });
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
-  await screen.findByText(plain(t('swap.balance', { amount: pdex(a.free - FEE) })), {}, T);
+  await screen.findByText(figure(t('swap.balance', { amount: pdex(a.free - FEE) })), {}, T);
 
   // pool: a deposit whose price moves past the protection is refused by the chain on the app's minimum
   await user.click(within(nav()).getByRole('link', { name: COPY['nav.pool'] }));

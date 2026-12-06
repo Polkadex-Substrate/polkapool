@@ -7,6 +7,7 @@ import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { TESTNET } from '../../src/config/networks.ts';
 import { buildReview } from '../../src/core/swap/review.ts';
 import { t } from '../../src/copy/en.ts';
+import { figure } from '../helpers/nb.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const P = 10n ** 12n;
@@ -26,7 +27,7 @@ test('free 10, paying 9.4, fee 0.01, keep-minimum off: "0 PDEX", the row note an
   const r = row(v);
   expect(r.querySelector('dd')!.textContent).toContain('0\u00a0PDEX');
   expect(r.querySelector('span.dd-note')!.textContent).toBe(t('swap.leftAfterRemoved', { amount: '0.59\u00a0PDEX' }));
-  expect(r.querySelector('dd')!.firstChild!.textContent).toBe('0\u00a0PDEX');
+  expect(figure('0\u00a0PDEX')('', r.querySelector('dd'))).toBe(true);
   expect(warn()!.textContent).toBe(t('swap.review.removedWarn', { amount: '0.59\u00a0PDEX', walletMin: '1\u00a0PDEX' }));
   expect(screen.queryByText(t('swap.keepMinWarn', { walletMin: '1\u00a0PDEX' }))).toBeNull(); expect(warn()!.getAttribute('role')).toBeNull();
 });
