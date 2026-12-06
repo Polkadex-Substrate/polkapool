@@ -27,11 +27,33 @@ const entries = (): Array<Record<string, unknown>> => raw().filter(line => line.
 const only = () => { const all = entries(); expect(all).toHaveLength(1); return all[0]!; };
 const answer = (value: Response | Error | string) => vi.stubGlobal('fetch', vi.fn(async () => { if (typeof value === 'string') throw value; if (value instanceof Error) throw value; return value; }));
 
-test('testnet turns Workers observability logs on, and mainnet does not change', () => {
-  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+const wranglerConfig = () => JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+// What wrangler resolves for an environment: observability is inheritable, so an environment without its own key takes the top-level one.
+const resolvedLogs = (config: any, env: string) => {
+  const own = config.env[env].observability ?? config.observability ?? {};
+  return {invocation: own.enabled === true && own.logs?.invocation_logs !== false, console: own.logs?.enabled === true};
+};
+
+test('testnet turns Workers observability logs on (it still keeps invocation logs)', () => {
+  const config = wranglerConfig();
   expect(config.env.testnet.observability).toMatchObject({enabled: true});
-  expect(config.env.mainnet.observability).toBeUndefined();
+  expect(resolvedLogs(config, 'testnet').invocation).toBe(true);
   expect(config.observability).toBeUndefined();
+});
+
+test('mainnet keeps only the Worker console lines: invocation logs off, console logs on, and nothing can turn invocation logs on', () => {
+  const config = wranglerConfig();
+  expect(config.env.mainnet.observability).toEqual({enabled: true, logs: {enabled: true, invocation_logs: false}});
+  expect(resolvedLogs(config, 'mainnet')).toEqual({invocation: false, console: true});
+  // a top-level setting would be inherited by an environment that lacks its own, so there must be none
+  expect(config.observability).toBeUndefined();
+  // the resolver is not fooled: each of these would put invocation logs on for mainnet
+  for (const bad of [
+    {env: {mainnet: {}}, observability: {enabled: true}},
+    {env: {mainnet: {observability: {enabled: true}}}},
+    {env: {mainnet: {observability: {enabled: true, logs: {enabled: true}}}}},
+    {env: {mainnet: {observability: {enabled: true, logs: {enabled: true, invocation_logs: true}}}}},
+  ]) expect(resolvedLogs(bad, 'mainnet').invocation).toBe(true);
 });
 
 test('status: an HTTP error names the code, the content type and, for a non-JSON body, 80 collapsed characters', async () => {
