@@ -836,7 +836,7 @@ bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-
 - `wrangler.jsonc`: the two environments, their STATUS KV namespaces
   (section 1b) and the Worker (`main`: `worker/index.ts`, run on a miss and
   first for `/status.json`; section 6); wrangler is pinned in `package.json`
-  (4.153.0).
+  (4.171.0).
 - Deploy history on this Mac: `.deploy/history/` (not committed):
   `testnet.log` (one line per deploy), `testnet-status.json` and
   `testnet-status.log` (the last status file this Mac published, and one line

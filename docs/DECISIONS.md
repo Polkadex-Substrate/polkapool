@@ -3263,3 +3263,26 @@ the same date. Each entry says what differs, why, and what follows from it.
     Rejected: reading the status from the browser now (needs the upstream CORS answer, which
     could not be checked; the exact change is written in docs/TESTNET-FAUCET.md).
     Tests: `test/unit/faucetDiagnostics.test.ts`.
+
+269. **wrangler is pinned to 4.171.0 (was 4.153.0): `wrangler deploy` failed on testnet with "Unable to fetch bindings, routes, or services metadata from the dashboard".**
+    Context: since the last good deploy, the faucet secrets were added in the Cloudflare
+    dashboard and decision 268 turned `observability` on for testnet. `wrangler deploy`
+    now stops with "Unable to fetch bindings, routes, or services metadata from the
+    dashboard. Please try again later." and suggests 4.171.0. It fails the same way with a
+    token that holds every account permission, so it is not a permissions problem; the
+    4.153 deploy cannot read the Worker's dashboard-managed settings. Chosen: pin exactly
+    4.171.0 in `package.json` and regenerate `package-lock.json` (npm 10.9, `--ignore-scripts`);
+    only wrangler and its own tree changed (miniflare, workerd, undici 7.30.2, new
+    `@cloudflare/workers-utils` and `cloudflare` SDK trees, all MIT, Apache-2.0, BSD or
+    ISC). `@types/yargs-parser` is pinned in `overrides` (the lockfile guard rejects the
+    unpinned `*` that `@types/yargs` asks for), and the node-floor test's range reader
+    learned `N.x` (node-fetch 2.7.0 declares `4.x || >=6.0.0`; red then green). No release script changed: the flags the
+    release scripts use (`deploy --env`, `kv key get/put --binding --env --remote --path`,
+    `--config`) exist unchanged, `Current Version ID:` is still logged after a deploy, a
+    missing key still fails with "Failed to fetch <url> - 404: Not Found", and `kv key get`
+    without `--text` still writes the raw bytes to stdout. 4.171.0 was published
+    2026-12-03, under 14 days before this change; it is a dev-time deploy tool only.
+    Rejected: leaving 4.153.0 and setting the dashboard values by hand (the deploy would
+    still fail). Acceptance: a successful `scripts/release/deploy-cloudflare.sh testnet`;
+    this cannot be proven offline, so there is no red test (Lead ruling: a dependency pin
+    whose fix needs live Cloudflare needs none).

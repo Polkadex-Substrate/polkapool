@@ -27,8 +27,10 @@ function version(v: string): Version {
 }
 const cmp = (a: Version, b: Version): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
-/** One comparator of the forms the lockfile uses (>=v, <v, ^v); any other form throws, so it fails here first. */
+/** One comparator of the forms the lockfile uses (>=v, <v, ^v, N.x); any other form throws, so it fails here first. */
 function bound(part: string): Bound {
+  const x = /^(\d+)\.x$/.exec(part);
+  if (x) return { lo: [Number(x[1]), 0, 0], hi: [Number(x[1]) + 1, 0, 0] };
   const m = /^(>=|<|\^)(.+)$/.exec(part);
   if (!m) throw new Error(`unsupported range part "${part}"`);
   const v = version(m[2]!);
