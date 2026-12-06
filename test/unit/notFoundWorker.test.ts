@@ -54,7 +54,7 @@ describe('worker/index.ts: every request that matches no file', () => {
     // One public entry. Only the faucet calls upstream; fallback and status reads stay local.
     expect(entry.match(/^export\s.*$/gm)).toEqual(['export default {']);
     expect(entry).not.toMatch(/env\.ASSETS|caches\.|\.put\(|\.delete\(/);
-    expect(entry.match(/await fetch\(([^,]+)/g)).toEqual(["await fetch(FAUCET_API + '/status'", "await fetch(FAUCET_API + '/drip'"]);
+    expect(entry.match(/await fetch\(([^,]+)/g)).toEqual(["await fetch(api + '/status'", "await fetch(api + '/drip'"]);
     expect(Object.keys(worker)).toEqual(['fetch']);
   });
 });
