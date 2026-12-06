@@ -59,13 +59,17 @@ describe('the range reader knows the forms the lockfile uses', () => {
     ['0.13.0', '^0.12', false],
     ['22.99.0', '>=22.12.0 <23', true],
     ['23.0.0', '>=22.12.0 <23', false],
+    ['4.9.1', '4.x || >=6.0.0', true],
+    ['5.0.0', '4.x || >=6.0.0', false],
+    ['22.12.0', '4.x || >=6.0.0', true],
   ])('%s against %s: %s', (v, range, want) => {
     expect(satisfies(version(v), range)).toBe(want);
   });
   test('a form it does not know fails instead of passing quietly', () => {
-    for (const range of ['22.x', '~22.12.0', '*', '>22', '<=23', '22.12.0 - 23', '', 'v22']) expect(() => satisfies([22, 12, 0], range), range).toThrow(/unsupported/);
+    for (const range of ['22.x.x', '~22.12.0', '*', '>22', '<=23', '22.12.0 - 23', '', 'v22']) expect(() => satisfies([22, 12, 0], range), range).toThrow(/unsupported/);
   });
   test('the floor is the lowest version a range admits', () => {
+    expect(floor('4.x || >=6.0.0')).toEqual([4, 0, 0]);
     expect(floor('>=22.12.0 <23')).toEqual([22, 12, 0]);
     expect(floor('^20.9.0 || >=22')).toEqual([20, 9, 0]);
     expect(floor('<23')).toEqual([0, 0, 0]);
