@@ -3288,3 +3288,78 @@ the same date. Each entry says what differs, why, and what follows from it.
     (the CEO asked for production only): it still keeps invocation logs. The file is part of
     the Worker fingerprint, so this needs a new mainnet release.
     Tests: `test/unit/faucetDiagnostics.test.ts`.
+
+271. **Testnet is deployed from GitHub Actions by a manual button, after the CEO approves the run in the GitHub Environment "testnet"; the job that holds the token only uploads the release the verify job built, with wrangler installed alone (CEO decision 2026-12-06; second review of the same day).**
+    Numbered 271: 269 (faucet host) and 270 (mainnet logs) are earlier entries.
+    Chosen: `.github/workflows/deploy-testnet.yml`, `workflow_dispatch` only, no inputs, main only
+    (a first step fails any other ref; the Environment allows only main; the script checks
+    `GITHUB_REF`), `contents: read`, one run at a time and never cancelled, every action pinned
+    by commit SHA. Job `verify` (no secret, no environment): `npm ci --ignore-scripts`,
+    `npm run check`, `repro-check.sh` for testnet, then `release-artifact.sh stage`, which runs
+    the mainnet-nulls guard and the guards for testnet, checks network, commit, no `status.json`
+    and the `filesDigest` recomputed with stock tools, uploads `dist` and the Worker source as an
+    artifact (3 days) and publishes the `filesDigest` as the job output. Job `deploy` needs it,
+    runs in `environment: testnet` (the required reviewer approves before any step runs), first
+    checks that the run's workflow is this file of main at the run's commit
+    (`GITHUB_WORKFLOW_REF`, `GITHUB_WORKFLOW_SHA`), restores no cache, downloads the artifact,
+    and installs wrangler alone with `install-deploy-tools.sh`: `scripts/release/deploy-tools/`
+    holds a lock derived from `package-lock.json` (wrangler and what it needs, same versions,
+    tarballs and integrity; `scripts/release/lib/deployTools.ts`), `deploy-tools.mjs --check`
+    proves the committed lock is that derivation (also in CI), `npm ci --ignore-scripts` checks
+    every tarball, `node-modules-check.mjs` compares the installed tree. One step gets the
+    environment secret `CLOUDFLARE_API_TOKEN_TESTNET` and writes it with the `printf` builtin to
+    a 0600 file in `RUNNER_TEMP`; the next step runs
+    `deploy-cloudflare.sh testnet --upload-only DIR` with `DEPLOY_FROM_GITHUB=testnet`,
+    `DEPLOY_TOKEN_FILE`, `EXPECT_SHA` and `EXPECT_DIGEST` (the verify job's output). The script
+    accepts the GitHub path only with `GITHUB_ACTIONS=true`, the marker naming the network,
+    `GITHUB_REF=refs/heads/main`, `--upload-only`, a full `EXPECT_SHA`, a 64-hex `EXPECT_DIGEST`,
+    the installed deploy tools and a regular 0600 file of this user directly in an absolute
+    `RUNNER_TEMP`; it reads the file into the unexported variable the Mac path uses and deletes
+    it before any child starts. In place of the build, the tests and the guards it runs
+    `release-artifact.sh check` (exactly `dist` and the three Worker files, regular files only,
+    Worker files equal to the checkout, recomputed `filesDigest` equal to the manifest's and to
+    `EXPECT_DIGEST`), copies the release to `dist` for `verify-live.sh`, keeps every refusal of
+    the Mac path (token variables, env files, `.wrangler/deploy`, other `CLOUDFLARE_*`, `CF_*`
+    and `WRANGLER_*` variables, the KV id, a clean tree, no `status.json`, `no-secrets`), starts
+    `node <deploy tools>/wrangler.js` in an environment built from nothing, writes the history
+    and the job summary (commit, version id, `filesDigest`) and runs `verify-live.sh`. Locally
+    the GitHub variables and `--upload-only` are refused by name; in GitHub Actions the full
+    build path and mainnet are refused by name. The status file, mainnet, tags and rollback stay
+    manual.
+    What protects the token, stated plainly (review 2026-12-06 H1): GitHub sends every secret of
+    the job to the runner when the job starts, it stays in the runner's memory for the whole
+    job, and hosted runners allow passwordless `sudo`, so any code that runs in the deploy job
+    could read it. The file, the unexported variable and the clean child environments prevent
+    accidental exposure (logs, child environments, files, caches, artifacts); they do not
+    protect against code in the job. The protection is what runs there: GitHub's pinned actions,
+    the project's own scripts, and wrangler with its locked dependencies (esbuild bundles the
+    Worker). Of third-party packages only those run where the token is, and only the wrangler
+    process gets it in its environment; the test tools, the app's bundler and the rest of the
+    project's packages run only in `verify`, which has no secret.
+    What the token can do (review 2026-12-06 H2): Workers Scripts Edit is account wide, so this
+    "testnet" token can also deploy the mainnet Worker, and with Zone, Workers Routes, Edit it
+    could route any hostname of the zone. Mitigations (docs/RELEASE.md 5b): no Zone permission
+    (wrangler 4.153.0 sends a Custom-Domain-only deploy to account endpoints only; to be
+    confirmed by the first run), a 30-day end date, an Environment secret only, `main` protected
+    by a ruleset with Code Owners review for `.github/workflows/` and `scripts/release/`
+    (`.github/CODEOWNERS`, a team holding the CEO only). The real separation is the separate
+    Cloudflare account for mainnet (Sprint 10).
+    Rejected: the build, tests and guards in the deploy job as well (they run the whole
+    devDependency tree where the token is, and protect nothing the verify job does not);
+    `npx --yes wrangler@<version>` (it checks wrangler's own tarball but resolves its
+    dependencies fresh, unlocked); the secret in the deploy step's `env` (it would be in the
+    start environment of the script and readable by every child, DECISIONS 224); piping it on
+    stdin from a step whose environment holds it (the same, through the parent); a wrangler
+    action from the Marketplace (it would bypass every refusal and check of the script); a
+    `confirm` input (the Environment approval is the confirmation and an input could not be
+    bound to the reviewer); a check that the run's commit is still the tip of main (it needs a
+    GitHub token in the job; instead the approval page shows the commit, the artifact expires
+    after 3 days, and 5b says to reject runs that are not wanted).
+    Not checked from the sandbox: the SHA of `actions/download-artifact` v6.0.0 (no GitHub
+    access; docs/RELEASE.md 5b step 5 checks it on the Mac) and any Cloudflare permission.
+    Tests: `test/guards/deployTestnetWorkflow.test.ts` (the workflow parsed with
+    `test/helpers/workflowYaml.ts`, its guard, hand-over and token steps run under bash, no other
+    workflow names an environment or secret, CODEOWNERS), `test/guards/deployTokens.test.ts`
+    'deploy from GitHub Actions' (including the workflow's own steps run against the script),
+    `test/guards/releaseArtifact.test.ts`, `test/guards/deployTools.test.ts`,
+    `test/guards/hostileEnv.test.ts`.

@@ -88,6 +88,15 @@ describe('keyed-url', () => {
     expect(elsewhere.code).toBe(1);
     expect(elsewhere.out).toMatch(/FAIL keyed-url: dist\/assets\/a\.js:1: https:\/\/registry\.npmjs\.org/);
   });
+  test('the deploy tools lock (a subset of package-lock.json, DECISIONS 271) is skipped like package-lock.json; the same URL in another lock file is still reported', () => {
+    const registry = 'https://registry.npmjs.org/@img/sharp-libvips-linuxmusl-arm64/-/sharp-libvips-linuxmusl-arm64-1.3.4.tgz';
+    const lock = `{"packages": {"node_modules/x": {"resolved": "${registry}"}}}\n`;
+    const ok = run('keyed-url', tree({ 'src/a.ts': 'export const a = 1;\n', 'scripts/release/deploy-tools/package-lock.json': lock }));
+    expect(ok.code, ok.out).toBe(0);
+    const other = run('keyed-url', tree({ 'src/a.ts': 'export const a = 1;\n', 'scripts/release/other-tools/package-lock.json': lock }));
+    expect(other.code).toBe(1);
+    expect(other.out).toMatch(/FAIL keyed-url: scripts\/release\/other-tools\/package-lock\.json:1: https:\/\/registry\.npmjs\.org/);
+  });
   test('passes on a free endpoint, and on the real tree', () => {
     expect(run('keyed-url', tree({ 'src/a.ts': "export const u = 'wss://polkadex-testnet.polkadex.ee';\n" })).code).toBe(0);
     expect(run('keyed-url').code).toBe(0);

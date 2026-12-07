@@ -45,7 +45,9 @@ scan_file() {
   done
 }
 
-FILES="$(list_files scripts/guards test/guards package-lock.json)"
+# scripts/release/deploy-tools/package-lock.json is a subset of package-lock.json, entry for entry
+# (deploy-tools.mjs --check proves it in CI), so it is skipped for the same reason.
+FILES="$(list_files scripts/guards test/guards package-lock.json scripts/release/deploy-tools/package-lock.json)"
 if [ -d "$ROOT/dist" ]; then
   FILES="$FILES
 $(cd "$ROOT" && find dist -type f | LC_ALL=C sort)"
