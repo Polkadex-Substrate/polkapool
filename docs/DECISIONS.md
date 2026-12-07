@@ -3264,7 +3264,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     could not be checked; the exact change is written in docs/TESTNET-FAUCET.md).
     Tests: `test/unit/faucetDiagnostics.test.ts`.
 
-269. **Production stores no Cloudflare invocation logs; only the Worker's own trimmed console lines are kept (CEO, 2026-12-06).**
+269. **The faucet upstream base is the testnet Worker var `FAUCET_API`, on a proxied hostname, validated where it is used (faucet 502 inside Cloudflare).**
+    Context: the Worker's fetch to `https://polkadex-testnet.polkadex.ee/faucet/v1` (a code
+    constant) was refused inside Cloudflare in about 1 ms, so the browser got 502 and the
+    faucet operator saw nothing. That name is DNS-only in the same zone as the Worker's
+    custom domain. Chosen: a new proxied name `faucet-testnet.polkadex.ee` for the same
+    server, serving only `/faucet/v1/`, and the base moved out of the code into
+    `wrangler.jsonc` `env.testnet.vars.FAUCET_API` (a host, not a secret; mainnet has none and
+    its faucet route stays 404). The Worker accepts the value only if it is https, a host
+    under `.polkadex.ee`, no port, exactly `/faucet/v1`, no credentials, query or fragment;
+    otherwise `status_not_configured` or `drip_not_configured` (the var name only) and a 503.
+    DNS and nginx are done by a person (docs/TESTNET-FAUCET.md). Rejected: keeping the
+    constant (a host change would need a code change), and trusting any value of the var.
+    Numbering: 269 is also taken by two other open branches, so the one merged later must
+    be renumbered (the gap-free test will say which).
+    Tests: `test/unit/faucetUpstream.test.ts`.
+
+270. **Production stores no Cloudflare invocation logs; only the Worker's own trimmed console lines are kept (CEO, 2026-12-06).**
     Context: Workers Logs invocation logs record each visitor's full IP, location and request
     headers, including the full wallet address. Chosen: `env.mainnet.observability` is
     `{"enabled": true, "logs": {"enabled": true, "invocation_logs": false}}` (the schema of the

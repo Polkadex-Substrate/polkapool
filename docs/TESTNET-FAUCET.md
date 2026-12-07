@@ -6,6 +6,7 @@ testnet faucet for both PDEX and the pool's tUSDT. The page reads the current
 amounts and quotas from the faucet. No wallet connection or signature is needed.
 
 The testnet service at `https://polkadex-testnet.polkadex.ee/faucet/v1`
+(the Worker uses the proxied name below)
 exposes [public status](https://polkadex-testnet.polkadex.ee/faucet/v1/status)
 and an authenticated `POST /drip`. On November 28 its status reported 10 PDEX
 and 100 tUSDT (asset 777001) per grant, with daily limits of one per address,
@@ -38,6 +39,38 @@ limits against the public status, and submit one claim to your own disposable
 testnet wallet. Confirm both balance increases on Polkadex and verify that
 a second request for that address receives the upstream quota response.
 
+## The proxied faucet hostname
+
+The Worker cannot call `polkadex-testnet.polkadex.ee`: that name is DNS-only
+(grey cloud) in the same Cloudflare zone (`polkadex.ee`) as the Worker's custom
+domain, and a Worker fetch to a non-proxied name of its own zone is refused
+inside Cloudflare within about 1 ms (the browser sees 502 and the faucet
+operator sees no request). So the Worker calls a second name, proxied
+(orange cloud), that points at the same server and serves only `/faucet/v1/`.
+
+For the faucet operator and the CEO (these steps change DNS and a server, so a
+person does them, not an agent):
+1. DNS in the `polkadex.ee` zone: add `faucet-testnet` as an A record (AAAA if
+   the server has IPv6) with the same address as `polkadex-testnet`, proxied.
+2. On the faucet server, nginx: a server block for `faucet-testnet.polkadex.ee`
+   that proxies only `location /faucet/v1/` to the faucet service and answers
+   404 for everything else. It needs a certificate for that name that
+   Cloudflare accepts in Full (strict) mode: a Cloudflare Origin CA
+   certificate or a public one for `faucet-testnet.polkadex.ee`. The existing
+   `polkadex-testnet` block can stay as it is.
+3. Check from outside: `GET https://faucet-testnet.polkadex.ee/faucet/v1/status`
+   answers the same JSON as the old name, and `GET /` answers 404.
+
+The upstream base is not in the code. It is the non-secret var `FAUCET_API` in
+`wrangler.jsonc` under `env.testnet.vars` (`https://faucet-testnet.polkadex.ee/faucet/v1`).
+Mainnet has no such var and no faucet: `/api/faucet` there answers 404 as before.
+To switch to another host, edit that value and make a new testnet release (the
+file is part of the Worker fingerprint). The Worker checks the value each time it
+is used and accepts only https, a host under `.polkadex.ee`, no port, exactly the
+path `/faucet/v1`, and no credentials, query or fragment. Anything else is
+treated as not configured: the page shows the same 503 and the log names the
+var (`status_not_configured`, `drip_not_configured`).
+
 ## When the page says the faucet is unavailable
 
 The browser always receives the same short answer (HTTP 503 or 502), so the
@@ -60,12 +93,13 @@ never logged, and are scrubbed from any upstream text.
 
 | Reason | Meaning | Who fixes it |
 | --- | --- | --- |
+| `status_not_configured` | `FAUCET_API` is missing or fails the check above (`missing` or `invalid` names it; the value is never logged). | Release owner: fix `env.testnet.vars` in `wrangler.jsonc` and release. |
 | `status_http_<code>` | The status request got an HTTP error. A 403 with an HTML body is usually bot protection on the faucet host. | Faucet operator: allow the Worker (skip the challenge for `/faucet/v1`). |
 | `status_not_json` | Status answered 200 but not JSON (a challenge or login page). | Faucet operator. |
 | `status_bad_shape` | JSON, but amounts or limits are missing or not positive numbers. | Faucet operator, or a code change if the API changed. |
 | `status_timeout` | No answer within 8 seconds. | Faucet operator (host down or slow). |
 | `status_fetch_error` | Network failure, or a redirect (redirects are refused on purpose). `error` names the type. | Faucet operator (a redirect means the URL moved: then a code change). |
-| `drip_not_configured` | `missing` lists binding names that are not set (`FAUCET_LIMIT`, `FAUCET_API_KEY`, `FAUCET_AUTH_HEADER`); `invalid` names a header setting that is not allowed. | CEO or release Mac: set the secrets on polkapool-testnet. |
+| `drip_not_configured` | `missing` lists binding names that are not set (`FAUCET_LIMIT`, `FAUCET_API_KEY`, `FAUCET_AUTH_HEADER`, `FAUCET_API`); `invalid` names a header setting or `FAUCET_API` that is not allowed. | CEO or release Mac: set the secrets on polkapool-testnet. |
 | `drip_no_client_ip` | Cloudflare gave no client IP. | Cloudflare configuration. |
 | `drip_rate_limited` | The 3 per minute per IP limit (`FAUCET_LIMIT`) was hit. | Nobody: expected. |
 | `drip_limiter_error` | The rate limiter binding failed. | Cloudflare status, then retry. |
