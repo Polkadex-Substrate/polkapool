@@ -787,7 +787,10 @@ its own key ceremony (section 3 with `--network polkadex` and the
 `polkadex` slots), its own status file published with its own status token
 (section 7 with `mainnet` and the `polkapool-status-mainnet` token), its own
 deploy token, and the signed release tag of section 6a on the commit, made
-before the deploy. The deploy refuses a mainnet release without it
+before the deploy. Logs: `env.mainnet.observability` keeps only the Worker's own
+console lines and turns Cloudflare's invocation logs off (they hold each
+visitor's full IP, location and headers; docs/DECISIONS.md 270). Never turn
+them on for mainnet; testnet keeps them. The deploy refuses a mainnet release without it
 (`scripts/release/check-tag.sh mainnet`):
 
 ```
