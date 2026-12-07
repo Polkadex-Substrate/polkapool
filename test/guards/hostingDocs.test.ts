@@ -98,7 +98,7 @@ describe('docs/RELEASE.md: deploy testnet from GitHub (CEO decision 2026-12-06)'
     const wf = readFileSync(join(REPO, '.github/workflows/deploy-testnet.yml'), 'utf8');
     const sha = /actions\/download-artifact@([0-9a-f]{40}) # (v[0-9.]+)/.exec(wf);
     expect(sha).not.toBeNull();
-    expect(s5b()).toContain(`git ls-remote https://github.com/actions/download-artifact 'refs/tags/${sha![2]}^{}'`);
+    expect(s5b()).toContain(`git ls-remote https://github.com/actions/download-artifact 'refs/tags/${sha![2]}'`);
     expect(s5b()).toContain(sha![1]);
   });
 });
