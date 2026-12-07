@@ -1,0 +1,11 @@
+{
+  "name": "polkapool-deploy-tools",
+  "private": true,
+  "description": "The deploy tool of .github/workflows/deploy-testnet.yml and nothing else. Derived from the project package-lock.json by scripts/release/deploy-tools.mjs --write; do not edit (DECISIONS 271).",
+  "dependencies": {
+    "wrangler": "4.153.0"
+  },
+  "overrides": {
+    "ws": "8.23.1"
+  }
+}

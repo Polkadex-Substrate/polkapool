@@ -82,12 +82,25 @@ release_child() {
 # started with reaches wrangler. Run wrangler_refuse first. The token is never
 # on a command line (ps shows those to every user).
 wrangler_run() {
+  _wrangler_exec "" "$@"
+}
+
+# wrangler_run_tools JS TOKEN ARG...: the same, but starts `node JS` (the
+# wrangler.js of the deploy tools, scripts/release/deploy-tools, installed by
+# install-deploy-tools.sh) instead of npx. Used by the GitHub deploy job,
+# which installs no other package of the project (DECISIONS 271).
+wrangler_run_tools() {
+  _wrangler_exec "$@"
+}
+
+_wrangler_exec() {
   (
-    _wr_token="$1"; shift
+    _wr_js="$1"; _wr_token="$2"; shift 2
     _wr_path="$PATH"; _wr_home="$HOME"; _wr_account="${CLOUDFLARE_ACCOUNT_ID:-}"
     _wr_config="$(pwd -P)/wrangler.jsonc"
     for _wr_v in $(compgen -e); do unset "$_wr_v" 2>/dev/null; done
     export PATH="$_wr_path" HOME="$_wr_home" CLOUDFLARE_ACCOUNT_ID="$_wr_account" CLOUDFLARE_API_TOKEN="$_wr_token" CLOUDFLARE_API_BASE_URL="$WRANGLER_API_BASE_URL" WRANGLER_SEND_METRICS=false
+    [ -n "$_wr_js" ] && exec node "$_wr_js" "$@" --config "$_wr_config"
     exec npx --no-install wrangler "$@" --config "$_wr_config"
   )
 }

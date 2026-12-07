@@ -47,7 +47,9 @@ build, the tests and the guards run while no token exists anywhere (audit
 REL-4). Tokens are never written to a file, with one exception: in the
 GitHub testnet deploy (section 5b) the workflow writes the testnet deploy
 token to a private file in the runner's temporary folder, and the deploy
-script reads and deletes it before the build starts.
+script reads and deletes it before anything else starts. That job builds
+nothing and runs no tests; section 5b says what can still reach the token
+there.
 
 ---
 
@@ -401,20 +403,95 @@ fresh `npm ci --ignore-scripts`.
 Testnet can also be deployed from GitHub Actions (CEO decision 2026-12-06,
 DECISIONS 271): a manual button on `main`, and nothing is uploaded until the
 CEO approves the run in GitHub. The workflow is
-`.github/workflows/deploy-testnet.yml`. It runs the same
-`deploy-cloudflare.sh testnet` with every check of section 5, then
-`verify-live.sh testnet`. The section 5 deploy from the Mac still works.
+`.github/workflows/deploy-testnet.yml`. The section 5 deploy from the Mac
+still works and is unchanged.
+
+Two jobs:
+
+- `verify` has no secret and no environment. It runs `npm ci --ignore-scripts`,
+  `npm run check` (typecheck, tests with 100% coverage, build, guards), the
+  testnet release build twice (`repro-check.sh`, byte-identical), and
+  `release-artifact.sh stage`: the mainnet-nulls guard and every guard for
+  testnet, the build names testnet and the commit, no `status.json`, nothing
+  secret-looking, and its `filesDigest` recomputed. It hands the release
+  (`dist` and the Worker source: `worker/index.ts`, `worker/notFound.ts`,
+  `wrangler.jsonc`) to the next job as the artifact
+  `polkapool-testnet-release` (kept 3 days) and publishes the `filesDigest`
+  as a job output.
+- `deploy` runs in the Environment `testnet` and waits for the approval. It
+  installs no package of the project, builds nothing and runs no test or
+  guard. It downloads the release, installs wrangler alone
+  (`install-deploy-tools.sh`, below), writes the token file, and runs
+  `deploy-cloudflare.sh testnet --upload-only`: the same refusals as on the
+  Mac (token variables, env files, `.wrangler/deploy`, other `CLOUDFLARE_*`,
+  `CF_*` and `WRANGLER_*` variables, the KV id, a clean tree at the run's
+  commit), then `release-artifact.sh check`: the release holds exactly `dist`
+  and the three Worker files, regular files only, the Worker files equal the
+  checkout, and the `filesDigest` recomputed from the downloaded files equals
+  the manifest's and the verify job's output; any difference stops it before
+  wrangler starts. Then wrangler uploads, the history line and the job
+  summary are written, and `verify-live.sh testnet` checks the live site.
+
+How wrangler is installed: `scripts/release/deploy-tools/` holds a
+`package.json` and `package-lock.json` derived from the project's
+`package-lock.json` (wrangler and every package it needs, each with the same
+version, tarball address and integrity; nothing else). `install-deploy-tools.sh`
+checks that the committed files are still exactly that derivation
+(`deploy-tools.mjs --check`, plain Node and project code, no package), runs
+`npm ci --ignore-scripts` there (npm checks every tarball against its
+integrity; no install script runs), compares the installed tree with that lock
+(`node-modules-check.mjs`) and checks the wrangler version. CI runs the same
+`--check`, so a wrangler bump in `package-lock.json` fails until someone runs
+`node --experimental-strip-types scripts/release/deploy-tools.mjs --write`
+and commits the result. This was chosen over `npx wrangler@<version>`, which
+locks only wrangler's own tarball and resolves its dependencies fresh.
+
+What can reach the token, said plainly. GitHub sends every secret of the
+deploy job to the runner when the job starts (after the approval), and it
+stays in the memory of the runner process for the whole job. Hosted runners
+give the job passwordless `sudo`, so any program that runs in that job could
+read it there, whatever step names the secret. The private file, the
+unexported variable and the clean environment of each child keep the token
+out of logs, child environments, files left behind, caches and artifacts;
+they do not hide it from code running in the job. So the deploy job runs only:
+GitHub's own actions pinned by commit (checkout, setup-node, download-artifact,
+upload-artifact), the project's own bash scripts and plain Node scripts, and
+wrangler with its locked dependencies (for example esbuild, which wrangler
+starts to bundle the Worker). Of third-party packages, wrangler and its
+locked dependencies are the only code that runs where the token is, and
+wrangler is the only process that gets it in its environment. The test tools,
+the bundler of the app and the rest of the project's 396 packages never run
+there.
+
+What the token can do. Workers Scripts Edit is account wide: whoever holds
+`CLOUDFLARE_API_TOKEN_TESTNET` can upload any code to every Worker of the
+account, the mainnet Worker `polkapool-mainnet` (swap.polkadex.ee) included,
+and with Zone, Workers Routes, Edit it could also put a Worker in front of any
+hostname of `polkadex.ee`. The deploy script refuses mainnet; the token does
+not. Until mainnet moves to its own Cloudflare account, keep the token as
+small and short-lived as below. The real separation is that separate
+Cloudflare account for mainnet (planned for Sprint 10, ROADMAP S10-5); then
+this token belongs to an account that holds no mainnet Worker.
 
 One-time setup by the CEO, in the browser:
 
 1. Cloudflare: make one more deploy token, `polkapool-deploy-testnet-github`,
-   exactly like `polkapool-deploy-testnet` in section 1 (Account,
-   Workers Scripts, Edit; Zone, Workers Routes, Edit; the Polkadex account and the
-   `polkadex.ee` zone only; plus Workers KV Storage, Read if the testnet
-   deploy ever asked for it; an end date). Leave Client IP Address
-   Filtering off: GitHub's runners have no fixed address. A separate token
-   means the Mac token and the GitHub token can be revoked apart, and
-   Cloudflare's audit log tells them apart.
+   with Account, Workers Scripts, Edit, for the Polkadex account only, and
+   nothing else: no Zone permission, no User, no DNS. The deploy path needs
+   no Zone permission as far as the code shows: `wrangler.jsonc` names
+   `swap-testnet.polkadex.ee` only as a Custom Domain, and wrangler 4.153.0
+   sends a Custom-Domain-only deploy to account endpoints
+   (`/accounts/<id>/workers/...`, including the domains changeset) and to no
+   `/zones/` endpoint; the Custom Domain already exists from the first Mac
+   deploy. This was not tried against Cloudflare from the build sandbox: if
+   the first GitHub deploy stops with an authentication error at the Custom
+   Domain step, add Zone, Workers Routes, Edit for the `polkadex.ee` zone only
+   and write it down here; if it names Workers KV Storage, add Account,
+   Workers KV Storage, Read. If the token page lets you pick specific Workers,
+   pick `polkapool-testnet` only. End date: 30 days; make a new token when it
+   ends. Leave Client IP Address Filtering off: GitHub's runners have no fixed
+   address. A separate token means the Mac token and the GitHub token can be
+   revoked apart, and Cloudflare's audit log tells them apart.
 2. GitHub, the polkapool repository, Settings, Environments, New
    environment, name `testnet`, then in that environment:
    - Deployment protection rules: tick Required reviewers and add the CEO.
@@ -422,32 +499,65 @@ One-time setup by the CEO, in the browser:
      Leave "Allow administrators to bypass configured protection rules"
      unticked.
    - Deployment branches and tags: Selected branches and tags, add `main`
-     only.
+     only. This rule is the control that keeps any other branch, and so any
+     changed copy of the workflow, away from the secret: GitHub refuses the
+     job before the reviewer is asked.
    - Environment secrets, Add environment secret: name
      `CLOUDFLARE_API_TOKEN_TESTNET`, value the token from step 1. Add it to
-     this environment only, never as a repository secret.
+     this environment only, never as a repository or organisation secret.
    - Environment variables, Add environment variable: name
      `CLOUDFLARE_ACCOUNT_ID`, value the account id (section 1; not a
      secret).
+3. GitHub, Settings, Rules, Rulesets, New branch ruleset, target `main`,
+   Enforcement Active, no bypass list: Restrict deletions; Block force
+   pushes; Require a pull request before merging, with Require review from
+   Code Owners. `.github/CODEOWNERS` names the team
+   `@Polkadex-Substrate/polkapool-release` for `.github/workflows/`,
+   `scripts/release/` and the CODEOWNERS file itself: create that team with
+   the CEO as its only member and give it write access, so a change to a
+   workflow or a release script needs the CEO's approval. GitHub never counts
+   an approval by the author of the pull request, so a pull request the CEO
+   opens himself still merges only by his own decision; what the rule stops is
+   anyone else changing the release path without him.
+4. GitHub, Settings, Actions, General: fork pull requests need approval to
+   run; Workflow permissions: read repository contents only. Keep the list of
+   repository and organisation admins short: an admin can edit the
+   Environment (remove the reviewer, widen the branch rule), and no file in
+   the repository can prevent that.
+5. On the Mac, once: the download-artifact action was pinned in the build
+   sandbox, which cannot reach GitHub. Check it as DECISIONS 238 did for the
+   others:
+   `git ls-remote https://github.com/actions/download-artifact 'refs/tags/v6.0.0^{}'`
+   must print `018cc2cf5baa6db3ef3c5f8a56943fffe632ef53`; if it does not, run
+   `bash scripts/release/pin-actions.sh` after setting that line to the tag
+   and review the diff.
+
+The deploy job also stops unless the run's workflow is
+`.github/workflows/deploy-testnet.yml` of `main` at the run's own commit
+(`GITHUB_WORKFLOW_REF` and `GITHUB_WORKFLOW_SHA`). That is a consistency
+check; the branch rule of step 2 and the ruleset of step 3 are what protect
+the workflow file.
 
 To deploy: Actions, deploy-testnet, Run workflow, Use workflow from `main`,
-Run workflow. The verify job runs first (`npm ci --ignore-scripts`,
-`npm run check`, `repro-check.sh`; no secret). The deploy job then waits for
-you: open the run, Review deployments, tick `testnet`, Approve and deploy.
-Only then does it get the token. The run's summary shows the commit, the
-Cloudflare version id and the `filesDigest` (put both in the release notes,
-as in section 5); the logs of the deploy are kept as the artifact
-`deploy-testnet-logs`. To stop a run before it uploads, reject it at Review
-deployments, or cancel it.
+Run workflow. The verify job runs first. The deploy job then waits for you:
+open the run, check that the commit shown is the one you mean to deploy,
+Review deployments, tick `testnet`, Approve and deploy. Only then does it get
+the token. The run's summary shows the commit, the Cloudflare version id and
+the `filesDigest` (put both in the release notes, as in section 5); the logs
+of the deploy are kept as the artifact `deploy-testnet-logs`.
 
-How the token travels: one step writes the environment secret to a 0600 file
-in the runner's temporary folder; the deploy script reads it into an
-unexported shell variable, deletes the file before the build starts, and
-gives it to the `wrangler deploy` process only. It is never in the
-environment of the deploy script or of what it starts, and token variables
-are still refused. The script accepts this path only inside GitHub Actions
-with the workflow's marker, from `main`; on a Mac the same variables are
-refused by name.
+Approvals belong to one run. An approval deploys that run's commit, not the
+newest `main`; a run waits up to 30 days for it, and while it waits the next
+run queues behind it (one deploy at a time). So reject or cancel a waiting run
+you do not want, and never approve an old one to deploy something older:
+that is a rollback, section 8. After 3 days the verify job's release has
+expired and an approved run fails at the download without uploading anything;
+start a new run from `main`. Re-running the deploy job asks for approval
+again.
+
+If the job fails after wrangler uploaded (the live check, for example), the
+new version is live: read the log of the run and the artifact
+`deploy-testnet-logs`, then run the workflow again or follow section 8.
 
 What stays manual: the status file (signed by two holders, published with
 `status-publish.sh`, section 7; the workflow never publishes one), mainnet

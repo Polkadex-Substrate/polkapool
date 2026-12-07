@@ -2,18 +2,33 @@
 # section 5b; DECISIONS 271). Started by hand only: Actions, deploy-testnet,
 # Run workflow, on main. Nothing is uploaded until the CEO approves the run in
 # the GitHub Environment "testnet" (required reviewer; deployment branches:
-# main only). The verify job uses no secret and no environment.
+# main only).
+#
+# Two jobs. verify (no secret, no environment) installs the project, runs
+# npm run check and the reproducible release build, checks the release and
+# hands it to deploy as an artifact (dist and the Worker source), with its
+# filesDigest as a job output. deploy (environment testnet) installs no
+# package of the project, builds nothing and runs no test or guard: it
+# downloads the artifact, installs wrangler alone from
+# scripts/release/deploy-tools (derived from package-lock.json, integrity
+# checked, no install scripts), and runs deploy-cloudflare.sh testnet
+# --upload-only, which recomputes the filesDigest and refuses a mismatch
+# with the verify job's output, uploads with wrangler and checks the live
+# site.
+#
+# The token: GitHub sends the environment secret to the runner when the
+# deploy job starts, and any code running in that job could read it from the
+# runner's memory (hosted runners allow sudo). So the deploy job runs only
+# GitHub's pinned actions, the project's own scripts and wrangler with its
+# locked dependencies; of third-party packages, only those see the token.
+# The secret is given to one step, which writes it to a 0600 file that the
+# deploy script reads and deletes; it is in the environment of the wrangler
+# process only, never in a log, a cache or an artifact.
 #
 # Testnet only. Mainnet stays the manual release from the Mac with the signed
 # tag check, and deploy-cloudflare.sh refuses mainnet in GitHub Actions by
 # name. The workflow never publishes a status file (two signers, by hand,
 # docs/RELEASE.md section 7) and makes no tag.
-#
-# The token: the environment secret is given to one step only, which writes it
-# to a 0600 file in RUNNER_TEMP. The deploy script reads that file into an
-# unexported shell variable, deletes it before the build starts, and gives the
-# token to the wrangler process only, as on the Mac. It is never in the
-# environment of the deploy script or of anything it starts.
 name: deploy-testnet
 
 on:
@@ -30,6 +45,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      files_digest: ${{ steps.release.outputs.files_digest }}
     steps:
       - name: Only from main
         run: |
@@ -56,37 +73,70 @@ jobs:
       - name: Typecheck, tests with coverage, build, guards
         run: npm run check
 
-      - name: Reproducibility (two builds, byte-identical)
+      - name: Release build for testnet, twice, byte-identical (leaves dist)
+        env:
+          NETWORK: polkadex-testnet
         run: bash scripts/release/repro-check.sh
+
+      - name: Check the release and stage it for the deploy job
+        id: release
+        run: bash scripts/release/release-artifact.sh stage testnet "$RUNNER_TEMP/polkapool-release"
+
+      # Kept 3 days: a run approved later than that fails at the download and
+      # deploys nothing; start a new run from main (docs/RELEASE.md 5b).
+      - name: Hand the release to the deploy job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: polkapool-testnet-release
+          path: ${{ runner.temp }}/polkapool-release/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
 
   deploy:
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     # The CEO approves here (required reviewer of the Environment).
     environment: testnet
     steps:
-      - name: Only from main
+      # The Environment's branch rule (main only) is the control; this step
+      # also stops a run whose workflow file is not this file of main at the
+      # run's commit.
+      - name: Only from main, with this workflow file of main
         run: |
           if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
             echo "::error::deploy-testnet runs only from main, not '${GITHUB_REF:-}'. Choose main under Use workflow from."
             exit 1
           fi
-          echo "OK   ref: $GITHUB_REF"
+          want="${GITHUB_REPOSITORY:-}/.github/workflows/deploy-testnet.yml@refs/heads/main"
+          if [ -z "${GITHUB_REPOSITORY:-}" ] || [ "${GITHUB_WORKFLOW_REF:-}" != "$want" ] || [ "${GITHUB_WORKFLOW_SHA:-}" != "${GITHUB_SHA:-}" ]; then
+            echo "::error::the workflow of this run is '${GITHUB_WORKFLOW_REF:-}' at '${GITHUB_WORKFLOW_SHA:-}', not $want at the run's commit '${GITHUB_SHA:-}'. Nothing has run."
+            exit 1
+          fi
+          echo "OK   ref: $GITHUB_REF; workflow: $GITHUB_WORKFLOW_REF at $GITHUB_WORKFLOW_SHA"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # No cache: the job that has the token takes no input from other runs.
       - name: Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '>=22.12.0 <23'
-          cache: npm
 
-      - name: Install (exact lockfile, no install scripts)
-        run: npm ci --ignore-scripts
+      # The SHA of v6.0.0 could not be resolved from the build sandbox: check
+      # it on the Mac before the first run (docs/RELEASE.md 5b, step 5).
+      - name: The release the verify job built and checked
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: polkapool-testnet-release
+          path: ${{ runner.temp }}/polkapool-release
+
+      - name: Install wrangler alone (scripts/release/deploy-tools, integrity checked, no install scripts)
+        run: bash scripts/release/install-deploy-tools.sh
 
       # printf is a shell builtin: the token is on no command line.
       - name: Deploy token to a private file (the deploy reads and deletes it)
@@ -103,16 +153,14 @@ jobs:
           printf '%s' "$SECRET_DEPLOY_TOKEN" > "$f"
           chmod 600 "$f"
 
-      - name: Deploy (deploy-cloudflare.sh testnet)
+      - name: Upload the verified release and check the live site (deploy-cloudflare.sh testnet --upload-only)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           DEPLOY_FROM_GITHUB: testnet
           DEPLOY_TOKEN_FILE: ${{ runner.temp }}/polkapool-deploy-testnet-token
           EXPECT_SHA: ${{ github.sha }}
-        run: bash scripts/release/deploy-cloudflare.sh testnet
-
-      - name: Check the live site (verify-live.sh testnet)
-        run: bash scripts/release/verify-live.sh testnet
+          EXPECT_DIGEST: ${{ needs.verify.outputs.files_digest }}
+        run: bash scripts/release/deploy-cloudflare.sh testnet --upload-only "$RUNNER_TEMP/polkapool-release"
 
       - name: Remove the token file if the deploy stopped before reading it
         if: always()
