@@ -5,11 +5,12 @@ Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BA
 ## 2026-12-06 (Polkapool) testnet deploy from GitHub
 feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). The token can also deploy the mainnet Worker until mainnet has its own Cloudflare account (Sprint 10).
 
+## 2026-12-06 (Polkapool) faucet proxied host
+fix/faucet-proxied-host (DECISIONS 269, pending renumber: two open branches also use 269): the faucet base is the testnet var FAUCET_API (https://faucet-testnet.polkadex.ee/faucet/v1), validated in the Worker. Request to the Group CTO (infrastructure owner): a proxied DNS record faucet-testnet.polkadex.ee to the same box as polkadex-testnet.polkadex.ee (the testnet-nodes entry in the infrastructure list), confirmation that this box serves /faucet/v1, and the nginx server_name and origin certificate for it with the faucet operator (docs/TESTNET-FAUCET.md). Reason: the Worker cannot reach the DNS-only polkadex-testnet hostname in the same zone (refused within 1 ms, never reaches nginx). Then the CEO pushes, merges and releases testnet.
+
 ## 2026-12-05 (Polkapool) faucet diagnostics
 fix/faucet-diagnostics (DECISIONS 268): the faucet Worker logs a reason code for every failure and testnet Workers Logs are on, so the cause of "faucet unavailable" can be read in Cloudflare. Waits for the CEO to push, merge and deploy testnet; then read the Logs and tell the faucet operator. Browser fallback for the status not built: needs the upstream CORS answer (docs/TESTNET-FAUCET.md).
-
-## 2026-12-05 (Polkapool)
-fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
+Also 2026-12-05: fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
 
 ## 2026-12-04 (Polkapool) migrated into the repository
 Summary of the entries below. Shipped: nothing new since the 2026-12-03 entry. In progress: PR 143, fix/guards-skip-binary, fix/status-min-seq (all waiting for the CEO to push and merge). Blocked on the CEO: merge and deploy of PR 143 (reopens testnet swaps); decisions listed under "Decisions waiting". Deadlines in the next 14 days: none hard. Open question to settle: which commit is live on testnet. The entries below give three (b3b63d0 on 28 Nov, 289eafb, a7e32ec on 3 Dec); the 3 Dec entry is the newest, so read the others as older.

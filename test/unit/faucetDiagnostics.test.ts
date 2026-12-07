@@ -14,7 +14,8 @@ const post = (overrides: Record<string, string> = {}, method = 'POST', origin = 
   method, headers: {origin, 'CF-Connecting-IP': ip, 'X-Faucet-Address': address, ...overrides},
 });
 const get = (headers: Record<string, string> = {}) => new Request(host + '/api/faucet', {method: 'GET', headers});
-const env = () => ({ FAUCET_API_KEY: key, FAUCET_AUTH_HEADER: 'X-API-Key', FAUCET_LIMIT: { limit: vi.fn(async () => ({success: true})) } });
+const api = 'https://faucet-testnet.polkadex.ee/faucet/v1';
+const env = () => ({ FAUCET_API: api, FAUCET_API_KEY: key, FAUCET_AUTH_HEADER: 'X-API-Key', FAUCET_LIMIT: { limit: vi.fn(async () => ({success: true})) } });
 const html = (body: string, status = 200) => new Response(body, {status, headers: {'content-type': 'text/html; charset=utf-8'}});
 const json = (value: unknown, status = 200) => Response.json(value, {status});
 const goodStatus = {tusdt_asset: 777001, drip: {pdex: 10, tusdt: 100}, limits: {per_address_24h: 1, per_ip_24h: 20, per_day: 200}};
@@ -36,7 +37,7 @@ test('testnet turns Workers observability logs on, and mainnet does not change',
 
 test('status: an HTTP error names the code, the content type and, for a non-JSON body, 80 collapsed characters', async () => {
   answer(html('<html>\n  <head><title>Just a moment...</title></head>\n\n  <body>' + 'x'.repeat(200) + '</body></html>', 403));
-  expect((await worker.fetch(get(), {})).status).toBe(503);
+  expect((await worker.fetch(get(), {FAUCET_API: api})).status).toBe(503);
   const line = only();
   expect(line).toMatchObject({reason: 'status_http_403', contentType: 'text/html; charset=utf-8'});
   expect(line.body).toBe(('<html> <head><title>Just a moment...</title></head> <body>' + 'x'.repeat(200)).slice(0, 80));
@@ -45,19 +46,19 @@ test('status: an HTTP error names the code, the content type and, for a non-JSON
 
 test('status: an HTTP error with a JSON body logs no body, and a missing content type is named none', async () => {
   answer(json({detail: 'down'}, 500));
-  await worker.fetch(get(), {});
+  await worker.fetch(get(), {FAUCET_API: api});
   const line = only();
   expect(line).toMatchObject({reason: 'status_http_500', contentType: 'application/json'});
   expect(line.body).toBeUndefined();
   warn.mockClear(); log.mockClear();
   answer(new Response(null, {status: 502}));
-  await worker.fetch(get(), {});
+  await worker.fetch(get(), {FAUCET_API: api});
   expect(only()).toMatchObject({reason: 'status_http_502', contentType: 'none'});
 });
 
 test('status: a 200 that is not JSON (a challenge page) is status_not_json with the content type and start of the body', async () => {
   answer(html('  <!DOCTYPE html>\n<title>Attention Required</title>  '));
-  expect((await worker.fetch(get(), {})).status).toBe(503);
+  expect((await worker.fetch(get(), {FAUCET_API: api})).status).toBe(503);
   expect(only()).toMatchObject({reason: 'status_not_json', contentType: 'text/html; charset=utf-8', body: '<!DOCTYPE html> <title>Attention Required</title>'});
 });
 
@@ -65,28 +66,28 @@ test('status: JSON of the wrong shape or with unusable numbers is status_bad_sha
   for (const bad of [{}, {...goodStatus, tusdt_asset: 0}, {...goodStatus, drip: null}]) {
     warn.mockClear(); log.mockClear();
     answer(json(bad));
-    expect((await worker.fetch(get(), {})).status).toBe(503);
+    expect((await worker.fetch(get(), {FAUCET_API: api})).status).toBe(503);
     expect(only()).toMatchObject({reason: 'status_bad_shape', contentType: 'application/json'});
   }
 });
 
 test('status: a timeout, a refused redirect or network failure, and a non-Error rejection each have their own reason', async () => {
   answer(new DOMException('The operation timed out', 'TimeoutError'));
-  await worker.fetch(get(), {});
+  await worker.fetch(get(), {FAUCET_API: api});
   expect(only()).toMatchObject({reason: 'status_timeout'});
   warn.mockClear(); log.mockClear();
   answer(new TypeError('unexpected redirect'));
-  await worker.fetch(get(), {});
+  await worker.fetch(get(), {FAUCET_API: api});
   expect(only()).toMatchObject({reason: 'status_fetch_error', error: 'TypeError'});
   warn.mockClear(); log.mockClear();
   answer('boom');
-  await worker.fetch(get(), {});
+  await worker.fetch(get(), {FAUCET_API: api});
   expect(only()).toMatchObject({reason: 'status_fetch_error', error: 'unknown'});
 });
 
 test('status: success and the existing browser answers write no failure line', async () => {
   answer(json(goodStatus));
-  const r = await worker.fetch(get(), {});
+  const r = await worker.fetch(get(), {FAUCET_API: api});
   expect(r.status).toBe(200);
   expect(entries()).toEqual([]);
 });
@@ -95,7 +96,7 @@ test('drip: each missing or invalid binding is named, by name only', async () =>
   answer(json({ok: true}));
   const b = env();
   for (const [bindings, missing, invalid] of [
-    [{}, ['FAUCET_LIMIT', 'FAUCET_API_KEY', 'FAUCET_AUTH_HEADER'], []],
+    [{}, ['FAUCET_LIMIT', 'FAUCET_API_KEY', 'FAUCET_AUTH_HEADER', 'FAUCET_API'], []],
     [{...b, FAUCET_API_KEY: undefined}, ['FAUCET_API_KEY'], []],
     [{...b, FAUCET_LIMIT: undefined}, ['FAUCET_LIMIT'], []],
     [{...b, FAUCET_AUTH_HEADER: ''}, ['FAUCET_AUTH_HEADER'], []],

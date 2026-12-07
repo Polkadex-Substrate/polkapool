@@ -52,6 +52,11 @@
       // (docs/TESTNET-FAUCET.md). Part of the Worker fingerprint (this file).
       "observability": { "enabled": true },
       "routes": [{ "pattern": "swap-testnet.polkadex.ee", "custom_domain": true }],
+      // The faucet upstream base (not a secret). It is a proxied hostname: the
+      // Worker's fetch to the DNS-only polkadex-testnet host is refused inside
+      // Cloudflare (docs/TESTNET-FAUCET.md). The Worker accepts only https, a
+      // .polkadex.ee host and the path /faucet/v1. Mainnet has no faucet.
+      "vars": { "FAUCET_API": "https://faucet-testnet.polkadex.ee/faucet/v1" },
       "kv_namespaces": [{ "binding": "STATUS", "id": "f710d9f7a7de44e08ea1713fa1251617" }]
     },
     "mainnet": {
