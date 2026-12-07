@@ -1,0 +1,127 @@
+# Deploys testnet from GitHub (CEO decision 2026-12-06; docs/RELEASE.md
+# section 5b; DECISIONS 271). Started by hand only: Actions, deploy-testnet,
+# Run workflow, on main. Nothing is uploaded until the CEO approves the run in
+# the GitHub Environment "testnet" (required reviewer; deployment branches:
+# main only). The verify job uses no secret and no environment.
+#
+# Testnet only. Mainnet stays the manual release from the Mac with the signed
+# tag check, and deploy-cloudflare.sh refuses mainnet in GitHub Actions by
+# name. The workflow never publishes a status file (two signers, by hand,
+# docs/RELEASE.md section 7) and makes no tag.
+#
+# The token: the environment secret is given to one step only, which writes it
+# to a 0600 file in RUNNER_TEMP. The deploy script reads that file into an
+# unexported shell variable, deletes it before the build starts, and gives the
+# token to the wrangler process only, as on the Mac. It is never in the
+# environment of the deploy script or of anything it starts.
+name: deploy-testnet
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-testnet
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Only from main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::deploy-testnet runs only from main, not '${GITHUB_REF:-}'. Choose main under Use workflow from."
+            exit 1
+          fi
+          echo "OK   ref: $GITHUB_REF"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck, tests with coverage, build, guards
+        run: npm run check
+
+      - name: Reproducibility (two builds, byte-identical)
+        run: bash scripts/release/repro-check.sh
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # The CEO approves here (required reviewer of the Environment).
+    environment: testnet
+    steps:
+      - name: Only from main
+        run: |
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "::error::deploy-testnet runs only from main, not '${GITHUB_REF:-}'. Choose main under Use workflow from."
+            exit 1
+          fi
+          echo "OK   ref: $GITHUB_REF"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      # printf is a shell builtin: the token is on no command line.
+      - name: Deploy token to a private file (the deploy reads and deletes it)
+        env:
+          SECRET_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TESTNET }}
+        run: |
+          umask 077
+          f="$RUNNER_TEMP/polkapool-deploy-testnet-token"
+          rm -f "$f"
+          if [ -z "$SECRET_DEPLOY_TOKEN" ]; then
+            echo "::error::The secret CLOUDFLARE_API_TOKEN_TESTNET of the GitHub Environment testnet is missing or empty (docs/RELEASE.md section 5b)."
+            exit 1
+          fi
+          printf '%s' "$SECRET_DEPLOY_TOKEN" > "$f"
+          chmod 600 "$f"
+
+      - name: Deploy (deploy-cloudflare.sh testnet)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_FROM_GITHUB: testnet
+          DEPLOY_TOKEN_FILE: ${{ runner.temp }}/polkapool-deploy-testnet-token
+          EXPECT_SHA: ${{ github.sha }}
+        run: bash scripts/release/deploy-cloudflare.sh testnet
+
+      - name: Check the live site (verify-live.sh testnet)
+        run: bash scripts/release/verify-live.sh testnet
+
+      - name: Remove the token file if the deploy stopped before reading it
+        if: always()
+        run: rm -f "$RUNNER_TEMP/polkapool-deploy-testnet-token"
+
+      - name: Keep the deploy logs (no token in them)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-testnet-logs
+          path: .deploy/logs/
+          retention-days: 30

@@ -3263,3 +3263,38 @@ the same date. Each entry says what differs, why, and what follows from it.
     Rejected: reading the status from the browser now (needs the upstream CORS answer, which
     could not be checked; the exact change is written in docs/TESTNET-FAUCET.md).
     Tests: `test/unit/faucetDiagnostics.test.ts`.
+
+271. **Testnet is deployed from GitHub Actions by a manual button, after the CEO approves the run in the GitHub Environment "testnet"; the token reaches the deploy script as a 0600 file it reads and deletes before the build (CEO decision 2026-12-06).**
+    Numbered 271, not 269: 269 is used by three open branches that will be renumbered, and 270 is
+    held for that; `test/guards/qualityDocs.test.ts` holds both.
+    Chosen: `.github/workflows/deploy-testnet.yml`, `workflow_dispatch` only, no inputs, main only
+    (a first step fails any other ref; the Environment allows only main; the script checks
+    `GITHUB_REF`), `contents: read`, one run at a time and never cancelled, every action pinned
+    by commit SHA. Job `verify` (no secret, no environment): `npm ci --ignore-scripts`,
+    `npm run check`, `repro-check.sh`. Job `deploy` needs it and runs in `environment: testnet`,
+    where the required reviewer approves before any step runs. One step gets the environment
+    secret `CLOUDFLARE_API_TOKEN_TESTNET` and writes it with the `printf` builtin to a 0600 file
+    in `RUNNER_TEMP`; the next step runs `deploy-cloudflare.sh testnet` with
+    `DEPLOY_FROM_GITHUB=testnet` and `DEPLOY_TOKEN_FILE`. The script accepts that path only with
+    `GITHUB_ACTIONS=true`, the marker naming the network, `GITHUB_REF=refs/heads/main` and a
+    regular 0600 file of this user directly in an absolute `RUNNER_TEMP`; it reads the file into
+    the unexported variable the Mac path uses, deletes it, and only then starts anything; the
+    Environment approval replaces typing DEPLOY. Locally the two variables are refused by name;
+    in GitHub Actions mainnet is refused by name. Every DECISIONS 223 and 224 property holds:
+    token variables are still refused, `release_child` also removes the two new variables, and
+    only wrangler gets the token, in an environment built from nothing. The job summary gets
+    the commit, the Cloudflare version id and the `filesDigest`; `.deploy/logs` is kept as an
+    artifact (no token is printed). The status file, mainnet, tags and rollback stay manual.
+    The file is read at step 1, not after the summary where the Mac asks: on disk it could be
+    read by every program the build, the tests and the guards start, while an unexported shell
+    variable cannot be; so in GitHub Actions the token exists, in the script's memory only,
+    while they run (on the Mac it still exists only after DEPLOY).
+    Rejected: the secret in the deploy step's `env` (it would be in the start environment of
+    the script and readable by every child, DECISIONS 224); piping it on stdin from a step whose
+    environment holds it (the same, through the parent); a wrangler action from the Marketplace
+    (it would bypass every refusal and check of the script); a `confirm` input (the Environment
+    approval is the confirmation and an input could not be bound to the reviewer).
+    Tests: `test/guards/deployTestnetWorkflow.test.ts` (the workflow parsed with
+    `test/helpers/workflowYaml.ts`, its guard and token steps run under bash),
+    `test/guards/deployTokens.test.ts` 'deploy from GitHub Actions' (including the workflow's own
+    steps run against the script), `test/guards/hostileEnv.test.ts`.

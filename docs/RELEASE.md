@@ -44,7 +44,10 @@ the macOS Keychain) and give it to the `wrangler` process only. A token in the
 environment is refused: every program a script starts can read the
 environment it was started with, even after an `unset` (review S3 M2). The
 build, the tests and the guards run while no token exists anywhere (audit
-REL-4). Tokens are never written to a file.
+REL-4). Tokens are never written to a file, with one exception: in the
+GitHub testnet deploy (section 5b) the workflow writes the testnet deploy
+token to a private file in the runner's temporary folder, and the deploy
+script reads and deletes it before the build starts.
 
 ---
 
@@ -392,6 +395,65 @@ The check compares versions, tarball addresses and integrity strings and the
 installed `package.json` of each package. It cannot see an edit inside a
 package that keeps its version, so for the release itself always start from a
 fresh `npm ci --ignore-scripts`.
+
+## 5b. Deploy testnet from GitHub
+
+Testnet can also be deployed from GitHub Actions (CEO decision 2026-12-06,
+DECISIONS 271): a manual button on `main`, and nothing is uploaded until the
+CEO approves the run in GitHub. The workflow is
+`.github/workflows/deploy-testnet.yml`. It runs the same
+`deploy-cloudflare.sh testnet` with every check of section 5, then
+`verify-live.sh testnet`. The section 5 deploy from the Mac still works.
+
+One-time setup by the CEO, in the browser:
+
+1. Cloudflare: make one more deploy token, `polkapool-deploy-testnet-github`,
+   exactly like `polkapool-deploy-testnet` in section 1 (Account,
+   Workers Scripts, Edit; Zone, Workers Routes, Edit; the Polkadex account and the
+   `polkadex.ee` zone only; plus Workers KV Storage, Read if the testnet
+   deploy ever asked for it; an end date). Leave Client IP Address
+   Filtering off: GitHub's runners have no fixed address. A separate token
+   means the Mac token and the GitHub token can be revoked apart, and
+   Cloudflare's audit log tells them apart.
+2. GitHub, the polkapool repository, Settings, Environments, New
+   environment, name `testnet`, then in that environment:
+   - Deployment protection rules: tick Required reviewers and add the CEO.
+     Leave Prevent self-review off (the CEO starts and approves the run).
+     Leave "Allow administrators to bypass configured protection rules"
+     unticked.
+   - Deployment branches and tags: Selected branches and tags, add `main`
+     only.
+   - Environment secrets, Add environment secret: name
+     `CLOUDFLARE_API_TOKEN_TESTNET`, value the token from step 1. Add it to
+     this environment only, never as a repository secret.
+   - Environment variables, Add environment variable: name
+     `CLOUDFLARE_ACCOUNT_ID`, value the account id (section 1; not a
+     secret).
+
+To deploy: Actions, deploy-testnet, Run workflow, Use workflow from `main`,
+Run workflow. The verify job runs first (`npm ci --ignore-scripts`,
+`npm run check`, `repro-check.sh`; no secret). The deploy job then waits for
+you: open the run, Review deployments, tick `testnet`, Approve and deploy.
+Only then does it get the token. The run's summary shows the commit, the
+Cloudflare version id and the `filesDigest` (put both in the release notes,
+as in section 5); the logs of the deploy are kept as the artifact
+`deploy-testnet-logs`. To stop a run before it uploads, reject it at Review
+deployments, or cancel it.
+
+How the token travels: one step writes the environment secret to a 0600 file
+in the runner's temporary folder; the deploy script reads it into an
+unexported shell variable, deletes the file before the build starts, and
+gives it to the `wrangler deploy` process only. It is never in the
+environment of the deploy script or of what it starts, and token variables
+are still refused. The script accepts this path only inside GitHub Actions
+with the workflow's marker, from `main`; on a Mac the same variables are
+refused by name.
+
+What stays manual: the status file (signed by two holders, published with
+`status-publish.sh`, section 7; the workflow never publishes one), mainnet
+(section 5 on the Mac after the signed tag of section 6a, `tag-release.sh`;
+the script refuses mainnet in GitHub Actions by name), tags, and rollback
+(section 8).
 
 ## 6. Check the live site
 

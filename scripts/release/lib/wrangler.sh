@@ -55,16 +55,18 @@ wrangler_refuse() {
   return "$found"
 }
 
-# release_child CMD ARG...: runs CMD with TOKEN_FROM_KEYCHAIN and every
+# release_child CMD ARG...: runs CMD with TOKEN_FROM_KEYCHAIN, the GitHub
+# deploy variables (DEPLOY_FROM_GITHUB, DEPLOY_TOKEN_FILE) and every
 # CLOUDFLARE_*, CF_* and WRANGLER_* variable removed from ITS environment (the
 # script's own is unchanged). The build, the tests, the guards and the live
 # check are started this way, so what a release run was started with (direnv,
-# TOKEN_FROM_KEYCHAIN=1, an account id) can never change what they see.
+# TOKEN_FROM_KEYCHAIN=1, an account id, the GitHub workflow) can never change
+# what they see.
 release_child() {
   local _rc_u="" _rc_v
   for _rc_v in $(compgen -e); do
     case "$_rc_v" in
-      TOKEN_FROM_KEYCHAIN|CLOUDFLARE_*|CF_*|WRANGLER_*) _rc_u="$_rc_u $_rc_v" ;;
+      TOKEN_FROM_KEYCHAIN|DEPLOY_FROM_GITHUB|DEPLOY_TOKEN_FILE|CLOUDFLARE_*|CF_*|WRANGLER_*) _rc_u="$_rc_u $_rc_v" ;;
     esac
   done
   (
