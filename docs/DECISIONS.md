@@ -3276,13 +3276,21 @@ the same date. Each entry says what differs, why, and what follows from it.
     otherwise `status_not_configured` or `drip_not_configured` (the var name only) and a 503.
     DNS and nginx are done by a person (docs/TESTNET-FAUCET.md). Rejected: keeping the
     constant (a host change would need a code change), and trusting any value of the var.
-    Numbering: 269 is also taken by two other open branches, so the one merged later must
-    be renumbered (the gap-free test will say which).
     Tests: `test/unit/faucetUpstream.test.ts`.
 
+270. **Production stores no Cloudflare invocation logs; only the Worker's own trimmed console lines are kept (CEO, 2026-12-06).**
+    Context: Workers Logs invocation logs record each visitor's full IP, location and request
+    headers, including the full wallet address. Chosen: `env.mainnet.observability` is
+    `{"enabled": true, "logs": {"enabled": true, "invocation_logs": false}}` (the schema of the
+    pinned wrangler 4.153.0 accepts `logs.invocation_logs`), so the console lines of
+    `faucetLog` (DECISIONS 268) are kept and invocation logs are not. There is no top-level
+    `observability`, which an environment would otherwise inherit. Testnet is unchanged
+    (the CEO asked for production only): it still keeps invocation logs. The file is part of
+    the Worker fingerprint, so this needs a new mainnet release.
+    Tests: `test/unit/faucetDiagnostics.test.ts`.
+
 271. **Testnet is deployed from GitHub Actions by a manual button, after the CEO approves the run in the GitHub Environment "testnet"; the job that holds the token only uploads the release the verify job built, with wrangler installed alone (CEO decision 2026-12-06; second review of the same day).**
-    Numbered 271, not 269: 269 is used by three open branches that will be renumbered, and 270 is
-    held for that; `test/guards/qualityDocs.test.ts` holds both.
+    Numbered 271: 269 (faucet host) and 270 (mainnet logs) are earlier entries.
     Chosen: `.github/workflows/deploy-testnet.yml`, `workflow_dispatch` only, no inputs, main only
     (a first step fails any other ref; the Environment allows only main; the script checks
     `GITHUB_REF`), `contents: read`, one run at a time and never cancelled, every action pinned

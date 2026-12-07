@@ -75,7 +75,12 @@ var (`status_not_configured`, `drip_not_configured`).
 
 The browser always receives the same short answer (HTTP 503 or 502), so the
 reason is written to the Worker's logs instead. The testnet Worker has
-Workers Logs on (`observability.enabled` in `wrangler.jsonc`, testnet only).
+Workers Logs on (`observability.enabled` in `wrangler.jsonc`), and it still
+keeps Cloudflare's per-request invocation logs. The mainnet Worker keeps only
+the Worker's own console lines (`logs.enabled: true`, `invocation_logs: false`):
+the invocation logs record each visitor's full IP, location and request headers
+(including the full wallet address), so production never stores them
+(docs/DECISIONS.md 269).
 
 To read it: Cloudflare dashboard, Workers and Pages, **polkapool-testnet**,
 **Logs**. Search for `faucet` and open the newest line. Each line looks like
