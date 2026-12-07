@@ -45,7 +45,7 @@ test('childEnv\'s temp HOME is removed by removeChildHome (registered as afterAl
   removeChildHome();
 });
 
-test('the deploy and publish tests (whole files) pass with TOKEN_FROM_KEYCHAIN=1, CLOUDFLARE_ACCOUNT_ID, WRANGLER_LOG and a HOME holding .wrangler', () => {
+test('the deploy and publish tests (whole files) pass with TOKEN_FROM_KEYCHAIN=1, CLOUDFLARE_ACCOUNT_ID, WRANGLER_LOG, a HOME holding .wrangler and the GitHub deploy variables', () => {
   const fake = mkdtempSync(join(tmpdir(), 'polkapool-hostile-'));
   try {
     mkdirSync(join(fake, '.wrangler', 'config'), { recursive: true });
@@ -56,7 +56,9 @@ test('the deploy and publish tests (whole files) pass with TOKEN_FROM_KEYCHAIN=1
       'test/guards/deployTokens.test.ts', 'test/guards/statusPublish.test.ts',
     ], {
       cwd: REPO, encoding: 'utf8', timeout: 240_000,
-      env: { ...process.env, HOME: fake, TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'x', CF_ACCOUNT_ID: 'x', WRANGLER_LOG: 'debug', WRANGLER_HOME: join(fake, '.wrangler'), NO_COLOR: '1' },
+      // A deploy from GitHub Actions starts npm test with these set too (.github/workflows/deploy-testnet.yml).
+      env: { ...process.env, HOME: fake, TOKEN_FROM_KEYCHAIN: '1', CLOUDFLARE_ACCOUNT_ID: 'x', CF_ACCOUNT_ID: 'x', WRANGLER_LOG: 'debug', WRANGLER_HOME: join(fake, '.wrangler'), NO_COLOR: '1',
+        GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main', RUNNER_TEMP: fake, DEPLOY_FROM_GITHUB: 'testnet', DEPLOY_TOKEN_FILE: join(fake, 'token'), GITHUB_STEP_SUMMARY: join(fake, 'summary.md') },
     });
     const out = `${r.stdout}${r.stderr}`.replace(/\x1b\[[0-9;]*m/g, '');
     expect(out).toMatch(/Tests\s+\d+ passed/);

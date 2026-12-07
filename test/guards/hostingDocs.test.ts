@@ -55,6 +55,17 @@ describe('docs/RELEASE.md: the status file in KV (audit REL-7)', () => {
   });
 });
 
+describe('docs/RELEASE.md: deploy testnet from GitHub (CEO decision 2026-12-06)', () => {
+  test('section 5b gives the one-time setup, how to run and approve, and what stays manual', () => {
+    const s = section('## 5b. Deploy testnet from GitHub', '## 6.');
+    for (const needle of ['Settings, Environments', '`testnet`', 'Required reviewers', 'Deployment branches', '`main`', 'CLOUDFLARE_API_TOKEN_TESTNET', 'CLOUDFLARE_ACCOUNT_ID',
+      'Workers Scripts, Edit', 'Run workflow', 'Review deployments', 'Approve and deploy', '.github/workflows/deploy-testnet.yml', 'status-publish.sh', 'mainnet', 'tag-release.sh']) expect(s, needle).toContain(needle);
+  });
+  test('the opening no longer says tokens are never written to a file without naming the GitHub exception', () => {
+    expect(doc).not.toMatch(/Tokens are never written to a file\.\n/);
+  });
+});
+
 describe('docs/RELEASE.md: command blocks are safe to paste into zsh', () => {
   test('no line in a fenced block is a # comment', () => {
     const blocks = doc.split('```').filter((_, i) => i % 2 === 1);
