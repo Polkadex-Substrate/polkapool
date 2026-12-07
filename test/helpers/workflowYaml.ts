@@ -147,7 +147,7 @@ export function parseYaml(src: string): Yaml {
 }
 
 export interface Step { name?: string; id?: string; if?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, Yaml> }
-export interface Job { 'runs-on'?: string; needs?: string | string[]; environment?: string | { name: string }; permissions?: Yaml; env?: Yaml; if?: string; steps: Step[] }
+export interface Job { 'runs-on'?: string; needs?: string | string[]; environment?: string | { name: string }; permissions?: Yaml; env?: Yaml; if?: string; outputs?: Record<string, string>; steps: Step[] }
 export interface Workflow { name?: string; on: Record<string, Yaml>; permissions?: Yaml; concurrency?: Record<string, Yaml>; env?: Yaml; jobs: Record<string, Job> }
 
 export const readWorkflow = (path: string): Workflow => parseYaml(readFileSync(path, 'utf8')) as unknown as Workflow;

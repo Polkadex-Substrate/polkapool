@@ -64,6 +64,43 @@ describe('docs/RELEASE.md: deploy testnet from GitHub (CEO decision 2026-12-06)'
   test('the opening no longer says tokens are never written to a file without naming the GitHub exception', () => {
     expect(doc).not.toMatch(/Tokens are never written to a file\.\n/);
   });
+  // Second review of 2026-12-06 (cto-team/swap/REVIEW-GH-DEPLOY-2026-12-06.md).
+  const s5b = () => section('## 5b. Deploy testnet from GitHub', '## 6.').replace(/\s+/g, ' ');
+  const d271 = () => {
+    const d = readFileSync(join(REPO, 'docs/DECISIONS.md'), 'utf8');
+    const a = d.indexOf('\n271. **');
+    expect(a).toBeGreaterThan(0);
+    return d.slice(a, d.indexOf('\n\n', a + 1) < 0 ? undefined : d.indexOf('\n\n', a + 1)).replace(/\s+/g, ' ');
+  };
+  test('H1: neither 5b nor DECISIONS 271 claims the file handling protects the token from code in the job; both say what runs where the token is', () => {
+    for (const [name, t] of [['5b', s5b()], ['271', d271()]] as const) {
+      expect(t, name).not.toMatch(/only wrangler gets the token|in the script's memory only|never in the environment of the deploy script or of what it starts/);
+      for (const needle of ['sudo', 'memory', '--upload-only', 'install-deploy-tools.sh', 'verify']) expect(t, `${name}: ${needle}`).toContain(needle);
+    }
+    expect(s5b()).toMatch(/Of third-party packages, wrangler and its locked dependencies are the only code that runs where the token is/);
+    expect(s5b()).toContain('builds nothing and runs no test or guard');
+  });
+  test('H2: the GitHub token can also deploy the mainnet Worker; the minimal permission set, the 30-day end, Zone only if the first run asks, and the separate mainnet account (Sprint 10)', () => {
+    for (const t of [s5b(), d271()]) {
+      expect(t).toMatch(/can also deploy the mainnet Worker|the mainnet Worker `polkapool-mainnet` \(swap\.polkadex\.ee\) included/);
+      expect(t).toMatch(/30-day|30 days/);
+      for (const needle of ['Sprint 10', 'separate']) expect(t, needle).toContain(needle);
+    }
+    expect(s5b()).toMatch(/with Account, Workers Scripts, Edit, for the Polkadex account only, and nothing else: no Zone permission/);
+    expect(s5b()).toMatch(/add Zone, Workers Routes, Edit for the `polkadex\.ee` zone only/);
+    expect(s5b()).toContain('End date: 30 days');
+  });
+  test('M2 and L2: main is protected by a ruleset with Code Owners, the deploy job checks its own workflow file, and an approval deploys only that run\'s commit', () => {
+    const t = s5b();
+    for (const needle of ['Rulesets', 'Restrict deletions', 'Block force pushes', 'Require a pull request before merging', 'Require review from Code Owners', '.github/CODEOWNERS', '@Polkadex-Substrate/polkapool-release', 'organisation secret', 'GITHUB_WORKFLOW_REF', 'Approvals belong to one run', 'reject or cancel a waiting run', '3 days']) expect(t, needle).toContain(needle);
+  });
+  test('the download-artifact pin, made without GitHub access, is checked on the Mac before the first run', () => {
+    const wf = readFileSync(join(REPO, '.github/workflows/deploy-testnet.yml'), 'utf8');
+    const sha = /actions\/download-artifact@([0-9a-f]{40}) # (v[0-9.]+)/.exec(wf);
+    expect(sha).not.toBeNull();
+    expect(s5b()).toContain(`git ls-remote https://github.com/actions/download-artifact 'refs/tags/${sha![2]}^{}'`);
+    expect(s5b()).toContain(sha![1]);
+  });
 });
 
 describe('docs/RELEASE.md: command blocks are safe to paste into zsh', () => {
