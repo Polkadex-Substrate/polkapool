@@ -3276,8 +3276,6 @@ the same date. Each entry says what differs, why, and what follows from it.
     otherwise `status_not_configured` or `drip_not_configured` (the var name only) and a 503.
     DNS and nginx are done by a person (docs/TESTNET-FAUCET.md). Rejected: keeping the
     constant (a host change would need a code change), and trusting any value of the var.
-    Numbering: 269 is also taken by two other open branches, so the one merged later must
-    be renumbered (the gap-free test will say which).
     Tests: `test/unit/faucetUpstream.test.ts`.
 
 270. **Production stores no Cloudflare invocation logs; only the Worker's own trimmed console lines are kept (CEO, 2026-12-06).**
