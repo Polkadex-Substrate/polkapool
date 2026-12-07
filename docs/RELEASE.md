@@ -513,12 +513,17 @@ One-time setup by the CEO, in the browser:
    pushes; Require a pull request before merging, with Require review from
    Code Owners. `.github/CODEOWNERS` names the team
    `@Polkadex-Substrate/polkapool-release` for `.github/workflows/`,
-   `scripts/release/` and the CODEOWNERS file itself: create that team with
-   the CEO as its only member and give it write access, so a change to a
-   workflow or a release script needs the CEO's approval. GitHub never counts
-   an approval by the author of the pull request, so a pull request the CEO
-   opens himself still merges only by his own decision; what the rule stops is
-   anyone else changing the release path without him.
+   `scripts/release/`, `scripts/guards/`, `wrangler.jsonc`, `worker/`,
+   `package.json`, `package-lock.json` and the CODEOWNERS file itself, so a
+   change to any of them needs a code owner's approval. Create that team with
+   the CEO and at least one second maintainer, both with write access to the
+   repository. GitHub never counts an approval by the author of the pull
+   request, so with the CEO as the only member a pull request the CEO opens on
+   an owned path could not be merged at all; with a second maintainer in the
+   team, either can approve the other's pull request.
+   The CEO decides who the second maintainer is.
+   What the rule stops is anyone outside the team changing the release path
+   without a code owner's review.
 4. GitHub, Settings, Actions, General: fork pull requests need approval to
    run; Workflow permissions: read repository contents only. Keep the list of
    repository and organisation admins short: an admin can edit the
@@ -527,7 +532,7 @@ One-time setup by the CEO, in the browser:
 5. On the Mac, once: the download-artifact action was pinned in the build
    sandbox, which cannot reach GitHub. Check it as DECISIONS 238 did for the
    others:
-   `git ls-remote https://github.com/actions/download-artifact 'refs/tags/v6.0.0^{}'`
+   `git ls-remote https://github.com/actions/download-artifact 'refs/tags/v6.0.0'`
    must print `018cc2cf5baa6db3ef3c5f8a56943fffe632ef53`; if it does not, run
    `bash scripts/release/pin-actions.sh` after setting that line to the tag
    and review the diff.

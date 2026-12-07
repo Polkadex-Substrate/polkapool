@@ -1,8 +1,15 @@
 # Changes to the release path need the review of the release owner
 # (docs/RELEASE.md section 5b, DECISIONS 271): the GitHub workflows (one of
-# them deploys testnet with a Cloudflare token), the release scripts, and
-# this file. The main branch ruleset requires a code owner's review. The
-# team holds the CEO only; a team, not a personal handle, is named here.
+# them deploys testnet with a Cloudflare token), the release scripts, the
+# guards the deploy job runs, wrangler.jsonc (a build command there would run
+# with the token), the Worker source, the package files, and this file.
+# The main branch ruleset requires a code owner's review. The team holds the
+# CEO and a second maintainer; a team, not a personal handle, is named here.
 /.github/workflows/ @Polkadex-Substrate/polkapool-release
 /scripts/release/ @Polkadex-Substrate/polkapool-release
 /.github/CODEOWNERS @Polkadex-Substrate/polkapool-release
+/scripts/guards/ @Polkadex-Substrate/polkapool-release
+/wrangler.jsonc @Polkadex-Substrate/polkapool-release
+/worker/ @Polkadex-Substrate/polkapool-release
+/package.json @Polkadex-Substrate/polkapool-release
+/package-lock.json @Polkadex-Substrate/polkapool-release
