@@ -128,6 +128,32 @@ for (const width of [320, 390]) {
   });
 }
 
+// The buttons at the foot of each review keep their labels on one line at the default size, as on main, where
+// Confirm withdrawal is the longest. A line is a run of text boxes at one height, within 2 px.
+test('320px at the default text size: the buttons at the foot of each review keep their labels on one line', async ({ page, wallet }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await open(page, '/', COPY['nav.swap']);
+  await connectWallet(page, wallet);
+  await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('1');
+  await page.waitForTimeout(2000);
+  const labels: string[] = [];
+  for (const [name, go] of states) {
+    await go(page);
+    if (!name.endsWith('review')) continue;
+    labels.push(...await page.getByRole('dialog').locator('.sheet-actions .btn').evaluateAll((els) => els.map((e) => {
+      const tops: number[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const r = document.createRange(); r.selectNodeContents(node);
+        for (const x of Array.from(r.getClientRects())) if (x.width > 0) tops.push(x.top);
+      }
+      const lines = tops.sort((a, b) => a - b).filter((top, i, all) => i === 0 || top - all[i - 1]! > 2).length;
+      return `${(e.textContent ?? '').trim()} on ${lines} line${lines === 1 ? '' : 's'}`;
+    })));
+  }
+  for (const key of ['swap.confirm', 'pool.confirmAdd', 'pool.confirmRemove'] as const) expect(labels).toContain(`${COPY[key]} on 1 line`);
+  expect(labels.filter((label) => !label.endsWith(' on 1 line'))).toEqual([]);
+});
+
 // At the default size a balance with decimals keeps Max beside it: a balance too long for the room beside Max wraps
 // inside its own box, as on main, and never pushes Max to a row of its own. Each balance is just too long at its width.
 for (const [width, free, label] of [[320, 11_884_478_000_000n, '11.884478 PDEX'], [360, 2_345_678_901_000_000n, '2,345.678901 PDEX']] as const) {
