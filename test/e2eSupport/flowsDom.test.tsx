@@ -130,8 +130,8 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   expect(last()).toMatchObject({ call: 'assetConversion.swapExactTokensForTokens', ok: true, args: { amountIn: 10n * PDEX_UNIT, amountOutMin: atLeast(out, BPS) } });
-  screen.getByText(t('swap.result.received', { amount: usdt(out) }), { exact: true });
-  screen.getByText(t('swap.result.paid', { amount: pdex(10n * PDEX_UNIT, 'up') }), { exact: true });
+  screen.getByText(figure(t('swap.result.received', { amount: usdt(out) })));
+  screen.getByText(figure(t('swap.result.paid', { amount: pdex(10n * PDEX_UNIT, 'up') })));
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
   const afterIn = node.account(wallet.publicKey);
   expect(afterIn).toMatchObject({ free: a.free - 10n * PDEX_UNIT - FEE, usdt: a.usdt + out });
@@ -160,7 +160,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['tx.done'], { exact: true }, T);
   expect(last()).toMatchObject({ call: 'assetConversion.swapTokensForExactTokens', ok: true, args: { path: ['USDT', 'PDEX'], amountOut: 4n * PDEX_UNIT, amountInMax: atMost(inNeeded, BPS) } });
-  screen.getByText(t('swap.result.paid', { amount: usdt(inNeeded, 'up') }), { exact: true });
+  screen.getByText(figure(t('swap.result.paid', { amount: usdt(inNeeded, 'up') })));
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
   expect(node.account(wallet.publicKey)).toMatchObject({ free: a.free + 4n * PDEX_UNIT - FEE, usdt: a.usdt - inNeeded });
 

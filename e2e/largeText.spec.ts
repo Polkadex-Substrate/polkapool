@@ -3,11 +3,14 @@
 // 150% and 200% (the way swapLayoutGeometry.spec.ts does 125%), and every px font size at 150% and 200%.
 // At 320 and 390 px nothing may run off the screen or be cut, the nav may wrap but never overlap, a choice's
 // label stays inside its pill, and a balance or a figure keeps its token name whole: on Swap and Pool, in the
-// price protection settings and in both review dialogs. At the default size the look stays as it was.
+// price protection settings, in both review dialogs and in the progress and result of a swap, a deposit and a
+// withdrawal. At the default size the look stays as it was.
 import type { Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
-import { balanceLine, connectWallet, expect, pdex, test } from './support/flowFixtures.ts';
+import { balanceLine, BLOCK_MS, connectWallet, expect, pdex, test } from './support/flowFixtures.ts';
 import { open } from './support/fixtures.ts';
+import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
+import type { E2eWallet } from './support/wallet.ts';
 
 // No block arrives unless a test makes one, so a new head never disables a review button mid-click.
 test.use({ blockTimeMs: 0 });
@@ -50,9 +53,9 @@ const misfits = (page: Page) => page.evaluate(() => {
     const l = r.getBoundingClientRect(), left = Math.min(l.left, p.left), right = Math.max(l.right, p.right);
     if (left < cell.left - 1 || right > cell.right + 1) out.push(`"${text(pill)}" spills out of its pill (${Math.round(left)} to ${Math.round(right)} in ${Math.round(cell.left)} to ${Math.round(cell.right)})`);
   }
-  // A balance, a figure in a details row and a review's amount never split a token name across two lines. innerText
-  // is empty for a figure inside a closed details section, so here a figure is named by its text content.
-  for (const e of Array.from(document.querySelectorAll('.panel-balance, .kv dd, .hero-amount'))) {
+  // A balance, a figure in a details row, a review's amount and a result line never split a token name across two
+  // lines. innerText is empty for a figure inside a closed details section, so here a figure is named by its text content.
+  for (const e of Array.from(document.querySelectorAll('.panel-balance, .kv dd, .hero-amount, .result p'))) {
     const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), name = (e.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       for (const m of (node.textContent ?? '').matchAll(/t?USDT|PDEX/g)) {
@@ -147,3 +150,37 @@ for (const [width, free, label] of [[320, 11_884_478_000_000n, '11.884478 PDEX']
     });
   });
 }
+
+// The progress and the result of a swap, a deposit and a withdrawal (the tracker), at 320 px and then at 390 px.
+// Blocks arrive here, so each transaction reaches Done.
+test.describe('the tracker', () => {
+  test.use({ blockTimeMs: BLOCK_MS });
+  for (const sc of KEYBOARD_TRANSACTIONS) {
+    const done = async (page: Page, wallet: E2eWallet) => {
+      await page.setViewportSize({ width: 320, height: 900 });
+      await open(page, sc.route, sc.pageTitle);
+      await connectWallet(page, wallet);
+      await confirmByKeyboard(page, sc.kind);
+      await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+    };
+    for (const k of [1.5, 2]) {
+      test(`${sc.kind} with all text at ${k * 100}%: at 320 and 390 px the progress and the result stay on the screen and no token name splits`, async ({ page, wallet }) => {
+        await enlarge(page, k, false);
+        await done(page, wallet);
+        const found: string[] = [];
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          found.push(...(await misfits(page)).map((m) => `${width}px: ${m}`));
+        }
+        expect(found).toEqual([]);
+      });
+    }
+    test(`${sc.kind} at the default text size: at 320 and 390 px the four steps keep one row`, async ({ page, wallet }) => {
+      await done(page, wallet);
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.locator('.steps .step').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size)).toBe(1);
+      }
+    });
+  }
+});

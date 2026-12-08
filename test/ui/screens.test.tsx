@@ -158,7 +158,7 @@ describe('Swap screen', () => {
       h.emit({ type: 'inBlock', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } });
     });
     expect(screen.getByText(COPY['tx.confirmed'])).toBeTruthy();
-    expect(screen.getByText(t('swap.result.received', { amount: '17.10039 tUSDT' }))).toBeTruthy();
+    expect(screen.getByText(figure(t('swap.result.received', { amount: '17.10039 tUSDT' })))).toBeTruthy();
     expect(screen.getByText(t('activity.supportCode', { code: TX_HASH.slice(0, 10) }))).toBeTruthy();
     await act(async () => { h.emit({ type: 'finalized', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } }); });
     expect(screen.getByText(COPY['tx.done'])).toBeTruthy();
