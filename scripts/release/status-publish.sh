@@ -26,7 +26,8 @@
 #   STATUS_PUBLISH_RETRY_SLEEP  seconds between the site checks (default 10)
 #
 # Refuses unless: the app would accept the file for this network (a status
-# file has no expiry); its sequence is above the one in KV (read with the token;
+# file has no expiry, and a sequence below this checkout's status.minSeq is
+# refused by name, DECISIONS 264); its sequence is above the one in KV (read with the token;
 # an unreadable value stops it, never skips the floor) and above the one the
 # site serves (or this Mac last published); you type PUBLISH. Then it writes
 # the value, reads it back, checks what the site serves, and reads KV once
