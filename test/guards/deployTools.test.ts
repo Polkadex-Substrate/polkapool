@@ -9,7 +9,7 @@
 // stand-in npm.
 import { afterAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -174,7 +174,8 @@ describe('install-deploy-tools.sh: wrangler alone, checked before and after npm 
   test('checks the lock, runs npm ci --ignore-scripts in scripts/release/deploy-tools only, checks the installed tree and the wrangler version', () => {
     const r = install();
     expect(r.code, r.out).toBe(0);
-    expect(r.npm).toEqual([`npm ci --ignore-scripts --no-audit --no-fund in ${join(r.root, DEPLOY_TOOLS_DIR)}`]);
+    // the stand-in npm records `pwd -P`, the physical path; TMPDIR may be a symlink (macOS: /var -> /private/var)
+    expect(r.npm).toEqual([`npm ci --ignore-scripts --no-audit --no-fund in ${join(realpathSync(r.root), DEPLOY_TOOLS_DIR)}`]);
     expect(r.out).toContain('OK   deploy-tools: scripts/release/deploy-tools is wrangler');
     expect(r.out).toContain('OK   node-modules: the installed tree matches package-lock.json');
     expect(r.out).toMatch(/OK {3}deploy-tools: wrangler \S+ and only what it needs, installed in scripts\/release\/deploy-tools\/node_modules/);
