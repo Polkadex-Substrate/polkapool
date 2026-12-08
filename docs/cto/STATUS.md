@@ -3,19 +3,19 @@
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
 ## 2026-12-06 (Polkapool) testnet deploy from GitHub
-feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). The token can also deploy the mainnet Worker until mainnet has its own Cloudflare account (Sprint 10).
+feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). Token scope and its limits: docs/RELEASE.md section 5b. Also 2026-12-08: docs/public-readiness (docs only): the repository is being made public; docs/cto reworded to neutral form. Waits for the CEO to push and merge.
 
 ## 2026-12-06 (Polkapool) mainnet logs
 chore/mainnet-no-invocation-logs (DECISIONS 270): mainnet keeps only the Worker's console lines and no Cloudflare invocation logs (full IP, location, headers); testnet still keeps them. Waits for the CEO to push and merge; part of the Worker fingerprint, so it ships with the next mainnet release.
 
 ## 2026-12-06 (Polkapool) faucet proxied host
-fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUCET_API (https://faucet-testnet.polkadex.ee/faucet/v1), validated in the Worker. Request to the Group CTO (infrastructure owner): a proxied DNS record faucet-testnet.polkadex.ee to the same box as polkadex-testnet.polkadex.ee (the testnet-nodes entry in the infrastructure list), confirmation that this box serves /faucet/v1, and the nginx server_name and origin certificate for it with the faucet operator (docs/TESTNET-FAUCET.md). Reason: the Worker cannot reach the DNS-only polkadex-testnet hostname in the same zone (refused within 1 ms, never reaches nginx). Then the CEO pushes, merges and releases testnet.
+fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUCET_API (https://faucet-testnet.polkadex.ee/faucet/v1), validated in the Worker. Request to the Group CTO (infrastructure owner): the proxied faucet hostname and its server setup, described in docs/TESTNET-FAUCET.md, section "The proxied faucet hostname". Reason: the Worker cannot reach the current faucet hostname. Then the CEO pushes, merges and releases testnet.
 
 ## 2026-12-05 (Polkapool) faucet diagnostics
 fix/faucet-diagnostics (DECISIONS 268): the faucet Worker logs a reason code for every failure and testnet Workers Logs are on, so the cause of "faucet unavailable" can be read in Cloudflare. Waits for the CEO to push, merge and deploy testnet; then read the Logs and tell the faucet operator. Browser fallback for the status not built: needs the upstream CORS answer (docs/TESTNET-FAUCET.md).
 Also 2026-12-05: fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
 Also 2026-12-04 (migrated into the repository): summary of the entries below. Shipped: nothing new since the 2026-12-03 entry. In progress: PR 143, fix/guards-skip-binary, fix/status-min-seq (all waiting for the CEO to push and merge). Blocked on the CEO: merge and deploy of PR 143 (reopens testnet swaps); decisions listed under "Decisions waiting". Deadlines in the next 14 days: none hard. Open question to settle: which commit is live on testnet. The entries below give three (b3b63d0 on 28 Nov, 289eafb, a7e32ec on 3 Dec); the 3 Dec entry is the newest, so read the others as older.
-Full review of PR 143 by an independent reviewer on 4 Dec: MERGE (no high findings; repro OK). Before the reopening deploy: a pre-signed halt, holders confirm no other signed testnet file exists (the void 26 Nov seq-1 file with moves open does), and the guards fix.
+Full review of PR 143 by an independent reviewer on 4 Dec: MERGE (no high findings; repro OK). Before the reopening deploy: a pre-signed halt file and the guards fix. The status floor will be raised with the minimum-sequence change.
 
 ## 2026-12-03 (Polkapool)
 DEPLOYS FROM THE MAC ARE BLOCKED. The dashes guard fails on a PR 141 screenshot (a PNG whose bytes contain a dash sequence; BSD grep prints "Binary file matches" to stdout), so every deploy from main fails its unit tests.
@@ -33,7 +33,7 @@ Blocked, and on whom:
 - Sprint 8, fee in tUSDT: funded throwaway account (CEO).
 - Mainnet (chain check 2026-11-25): runtime 394 is live. The Ismp, IsmpGrandpa, HyperFungibleToken and IsmpParams pallets are present, but their storage is empty (nothing bridged or configured). There is no bridged USDT and no PDEX/USDT pool; the existing USDT asset has 12 decimals. Needed: asset and route registration, then pool seeding (chain team, Council). Testnet config matches the chain.
 Decisions waiting on the CEO:
-- MON-19: price source and swap cap (mainnet gate); five PRD amendments; mainnet bridge timeout; PDEX bridge moves on or off; who leads development from Sprint 7.
+- MON-19: price source and swap cap (mainnet gate); five PRD amendments; mainnet bridge timeout; PDEX bridge moves on or off; the development plan from Sprint 7 (#135).
 Deadlines, next 14 days: none hard.
 For other workstreams:
 - Polkapool signs CheckMetadataHash mode 0; Nova over WalletConnect reportedly needs mode 1.

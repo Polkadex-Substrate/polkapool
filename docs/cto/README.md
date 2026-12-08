@@ -2,6 +2,9 @@
 
 This folder is how the Group CTO and the Polkapool workstream stay in step. It is written for an agent or person of any vendor who has only this repository and GitHub.
 
+## Public repository
+This repository is public. Operational details, server addresses, unfixed weaknesses and partner communications live only in the private CTO files, never here.
+
 ## Who is who
 - The Group CTO is a coordinating role for the CEO across the group's projects. It sets priorities, reviews work and records decisions. It does not build in this repository.
 - The CEO decides. Only the CEO approves a merge, a release, a deploy, a signature, or anything posted or sent outside the team.
