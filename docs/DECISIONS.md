@@ -3383,7 +3383,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     Ethereum library was added: keccak and secp256k1 from the pinned `@polkadot/util-crypto` are
     enough.
 
-273. **The CEO's round trip is a dry run unless --send, which needs every check, a live cap, an open status file, a running relayer and a typed confirmation; the cap and the status rule are not decided yet (issues #104 and #168).**
+273. **The CEO's round trip is a dry run unless --send, which needs every check, a live cap, an open status file, a running relayer and a typed confirmation; the script obeys the signed status file exactly as the app does, and only the live cap is still to be decided (issues #104 and #168).**
     Decision: `scripts/spikes/bridge-live-roundtrip.mjs`, replayed from `feat/s7-live-roundtrip`
     onto main as `feat/s7-live-roundtrip-2` (272 and its review fixes M1 and L1 to L7 kept),
     is a dry run by default. Before any leg it checks the configured genesis, the chain name

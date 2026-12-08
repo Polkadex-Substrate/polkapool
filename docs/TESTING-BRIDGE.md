@@ -202,9 +202,8 @@ Before any leg, the script reads and prints, sending nothing:
 - the signed status file at the testnet site, verified as the app verifies
   it (2 of 3 signatures). A move the app would not start (`moveOut` or
   `moveIn` switched off, or a file that cannot be verified) refuses a live
-  run in that direction. The testnet's file today (sequence 1) has both
-  switched off, so a live run is refused until a newer signed file turns
-  them on, or the open question in DECISIONS 273 is settled another way;
+  run in that direction. The script never overrides the status file: a move
+  the app would refuse, the script refuses too (DECISIONS 273);
 - the Relayer check (issue #168), below;
 - for each leg: the balances of the two throwaway accounts on both sides, the
   move fee (`BridgeFees` out, the Sepolia contract's `feeOf` in), the network
