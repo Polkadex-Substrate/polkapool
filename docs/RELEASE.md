@@ -67,6 +67,12 @@ Create Custom Token, once for each row:
 | `polkapool-status-testnet` | `status-publish.sh testnet` | Account, Workers KV Storage, Edit |
 | `polkapool-status-mainnet` | `status-publish.sh mainnet` | Account, Workers KV Storage, Edit |
 
+Make the two status tokens as personal tokens (My Profile, API Tokens), not
+as account API tokens: an account API token with Workers KV Storage Edit got
+no Workers KV access in this account (its verify call answered active, every
+KV call answered 10000 Authentication error), while a deploy token works as
+an account token.
+
 For every token:
 
 - Account Resources: Include, the Polkadex account only.
@@ -738,10 +744,29 @@ changed since the first read, it stops and writes nothing), writes only that
 KV value with `wrangler kv key put`, reads it back, checks the site for about
 a minute (KV is cached at the edge for up to about 60 s), and reads KV once
 more, no sooner than a minute after the write (it waits if the site answered
-sooner). If the site still does not serve the file, the run ends with a `FAIL`
+sooner). The read back can lag the write for the same reason: while KV still
+answers the value from before the write (or "not found" on a first publish),
+it reads again every 10 s, 8 reads in all; any other value is another
+publisher and a `FAIL` at once, as is "not found" when KV held a file before
+the write, and a read error (401, 403, network). Only a
+read back that equals the file records it in `.deploy/history/` (decision
+272). If it still lags after the 8 reads, the run ends with a `FAIL` that says
+the write may have landed: do not publish that sequence again. Run
+`bash scripts/release/verify-live.sh testnet`; once the site serves exactly
+your file (the sha256 the `FAIL` names), record it by hand:
+
+```
+cp ~/polkapool-status.json .deploy/history/testnet-status.json
+printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" SEQUENCE "$(shasum -a 256 ~/polkapool-status.json | cut -d' ' -f1)" >> .deploy/history/testnet-status.log
+```
+
+(SEQUENCE is the file's sequence number.) If the site still does not serve the file, the run ends with a `FAIL`
 (only the first publish to an empty namespace, section 1b, ends with a
 `WARN`): run `bash scripts/release/verify-live.sh testnet` a minute later and
-do not treat the switch as changed until it passes. The same file twice is
+do not treat the switch as changed until it passes. A run that succeeds ends
+with `OK   status-publish: sha256 <hash> verified in KV (sequence N)` and a
+command that prints the sha256 of the file the site serves; the two must
+match. The same file twice is
 not an error: it says KV already holds it and writes nothing. It never
 deploys, lists or rolls back code.
 

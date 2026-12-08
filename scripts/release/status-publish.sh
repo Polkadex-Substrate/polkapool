@@ -23,14 +23,16 @@
 #   CLOUDFLARE_ACCOUNT_ID  required; not a secret
 #   FIRST_PUBLISH=1        only for an empty namespace (the first publish);
 #                          refused when KV already holds a file
-#   STATUS_PUBLISH_RETRY_SLEEP  seconds between the site checks (default 10)
+#   STATUS_PUBLISH_RETRY_SLEEP  seconds between the read-back tries and between
+#                          the site checks (default 10)
 #
 # Refuses unless: the app would accept the file for this network (a status
 # file has no expiry); its sequence is above the one in KV (read with the token;
 # an unreadable value stops it, never skips the floor) and above the one the
 # site serves (or this Mac last published); you type PUBLISH. Then it writes
-# the value, reads it back, checks what the site serves, and reads KV once
-# more (a second publisher at the same time makes one run FAIL; review S3 M4).
+# the value, reads it back (retrying while KV still answers the value from
+# before the write), checks what the site serves, and reads KV once more (a
+# second publisher at the same time makes one run FAIL; review S3 M4).
 set -o pipefail
 cd "$(dirname "$0")/../.." || exit 1
 ENV_NAME="${1:-}"
@@ -184,9 +186,36 @@ if [ "$check" -ne 0 ]; then
   tail -5 "$WORK/kv-put.log"
   die "wrangler kv key put failed (above); the live status is unchanged unless the message says otherwise. Run again."
 fi
-check=0
-kv_get "$READBACK" "$WORK/kv-get.log" || check=$?
-[ "$check" -eq 0 ] && cmp -s "$READBACK" "$FILE" || die "the KV value read back is not the file just written: another publisher may have written at the same moment, or the write did not land. Stop, ask the other holders, check the namespace in the dashboard, and only then run again"
+# KV is eventually consistent and caches reads at the edge for up to about
+# 60 s, "not found" included (decision 272: the first testnet publish read 404
+# right after a write that had landed). So the read back retries, 8 reads in
+# all, about 70 s, while KV answers what it held before the write: the value
+# read at step 3, or "not found" when step 3 found it empty. A third value is
+# another publisher: FAIL at once, no retry. "Not found" when KV held a file
+# before is a third value too. A read error other than "not found" is never
+# "not yet": FAIL at once.
+RETRY_SLEEP="${STATUS_PUBLISH_RETRY_SLEEP:-10}"
+READ_TRIES=8
+tries=0
+while :; do
+  check=0
+  kv_get "$READBACK" "$WORK/kv-get.log" || check=$?
+  if [ "$check" -eq 0 ]; then
+    cmp -s "$READBACK" "$FILE" && break
+    [ -f "$CURRENT" ] && cmp -s "$READBACK" "$CURRENT" || die "the KV value read back is not the file just written: another publisher may have written at the same moment, or the write did not land. Stop, ask the other holders, check the namespace in the dashboard, and only then run again"
+  elif ! grep -Eq " - 404: " "$WORK/kv-get.log"; then
+    tail -5 "$WORK/kv-get.log"
+    die "could not read KV back after the write (wrangler's message above). The write may have landed: run bash scripts/release/verify-live.sh $ENV_NAME before anything else, and do not publish sequence $NEW_SEQ again until it says what is served"
+  elif [ -f "$CURRENT" ]; then
+    die "the KV value read back is not the file just written: KV answered \"not found\" although it held a status file before the write (deleted by someone else, or another namespace answers). Stop, ask the other holders, check the namespace in the dashboard, and only then run again"
+  fi
+  tries=$((tries + 1))
+  if [ "$tries" -ge "$READ_TRIES" ]; then
+    die "after the write, KV still answered the value from before it (or \"not found\") in $READ_TRIES reads $RETRY_SLEEP s apart. KV caches reads for up to about 60 s; this is longer than that, so check the namespace in the dashboard. The write may have landed and the site may serve it within minutes. Do not publish sequence $NEW_SEQ again. Run bash scripts/release/verify-live.sh $ENV_NAME; once https://$HOST/status.json serves exactly this file (sha256 $($SHA "$FILE" | cut -d' ' -f1)), record it as published: copy $FILE to .deploy/history/$ENV_NAME-status.json and append the log line (docs/RELEASE.md section 7)"
+  fi
+  echo "KV read back: still the value from before the write (KV caches reads for up to about 60 s); reading again in $RETRY_SLEEP s ($tries of $((READ_TRIES - 1)))"
+  sleep "$RETRY_SLEEP"
+done
 WRITTEN_AT="$(date +%s)"
 echo "OK   status-publish: KV now holds this file (sequence $NEW_SEQ)"
 cp "$FILE" ".deploy/history/$ENV_NAME-status.json"
@@ -201,7 +230,7 @@ while :; do
   curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$WORK/$ENV_NAME-site.json" "https://$HOST/status.json" 2>/dev/null && cmp -s "$WORK/$ENV_NAME-site.json" "$FILE" && { echo "OK   status-publish: https://$HOST/status.json serves it"; SERVED=1; break; }
   tries=$((tries + 1))
   [ "$tries" -ge 7 ] && break
-  sleep "${STATUS_PUBLISH_RETRY_SLEEP:-10}"
+  sleep "$RETRY_SLEEP"
 done
 # A last KV read, no sooner than a minute after the write (the site loop above
 # ends at once when the site already serves the file): a publisher that wrote
@@ -229,3 +258,7 @@ if [ -z "$SERVED" ]; then
   fi
 fi
 echo "Open the Status page of the app to see the new switch."
+# Last line: the sha256 of the value the final KV read returned (cmp above:
+# the same bytes as the file), so the operator can compare it with the file
+# the site serves (decision 272).
+echo "OK   status-publish: sha256 $($SHA "$FINAL" | cut -d' ' -f1) verified in KV (sequence $NEW_SEQ). Compare it with the live file: curl -fsS https://$HOST/status.json | shasum -a 256"

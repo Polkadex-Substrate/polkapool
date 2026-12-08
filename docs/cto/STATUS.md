@@ -2,7 +2,8 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
-## 2026-12-06 (Polkapool) testnet deploy from GitHub
+## 2026-12-08 (Polkapool) status publish read back; 2026-12-06 testnet deploy from GitHub
+fix/status-publish-readback-2 (issue #162, DECISIONS 272; replaces fix/status-publish-readback, whose 262 collided): status-publish.sh reads KV back up to 8 times, 10 s apart, while KV still answers the value from before the write (or not found on a first publish); a third value, a read error, or not found after a write over a file stops at once; a run that succeeds ends with the sha256 it verified. Waits for the CEO to push and merge; no deploy needed (it runs on the Mac).
 feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). The token can also deploy the mainnet Worker until mainnet has its own Cloudflare account (Sprint 10).
 
 ## 2026-12-06 (Polkapool) mainnet logs
@@ -21,7 +22,6 @@ Full review of PR 143 by an independent reviewer on 4 Dec: MERGE (no high findin
 DEPLOYS FROM THE MAC ARE BLOCKED. The dashes guard fails on a PR 141 screenshot (a PNG whose bytes contain a dash sequence; BSD grep prints "Binary file matches" to stdout), so every deploy from main fails its unit tests.
 - Fix fix/guards-skip-binary (red 7b7456a, green 88bb662, test-only 73f833f with a 180 s timeout for the slow Mac, DECISIONS 265): guards skip binaries; the secret scans read them as text. All checks pass and the repro is OK. Second review: merge yes. Waits for the CEO to push and merge.
 - fix/status-min-seq (red bcf77e1, green 0ba8d1d, on PR 143, DECISIONS 264): a minimum status sequence built into each release, plus a pre-signed halt file (seq 1000). Review says yes after fixes: raising minSeq breaks 8 tests that pin 0 (M1), plus lows.
-- Older: PRs 79 and 80 merged 2026-11-25. Faucet in app: status read blocked Worker to host; drip needs configuration from the faucet operator.
 - Swaps on testnet: OFF since the a7e32ec deploy, because the seq-1 file pins b3b63d0. PR 143 (fix/status-no-expiry, b33383b; CEO decisions 26 Nov and 3 Dec) removes expiry and minCommit enforcement, so merging and deploying it reopens swaps on the existing seq-1 file with no signing. This supersedes the monthly-batch design. Open: a pre-signed halt file; TDD gaps in 3 of its commits; decision 262 collides with the unpushed fix/status-publish-readback (442ecac), which needs renumbering.
 
 Also 2026-11-20: DEPLOYED testnet at commit 82c2999 (Workers dd07552a, digest a345bb92). Never roll back below dd07552a, because older versions predate the status in KV. The 404s right after upload were edge propagation. Mainnet needs its own hosting account (Sprint 10). Chain note: the quote API can offer an amount that leaves the pool 0.5 PDEX, and that swap fails.
