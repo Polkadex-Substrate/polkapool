@@ -14,6 +14,7 @@
 // that plays the site, and a node wrapper that records its environment.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -76,12 +77,26 @@ shift 2
 if [ -f "$FAKE/plant-after-first" ] && [ "$N" = 1 ]; then f="$(cat "$FAKE/plant-after-first")"; mkdir -p "$(dirname "$f")"; echo 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9' > "$f"; fi
 case "$1 $2 $3" in
   "kv key get")
+    # A read after this run's write that fails with 401 (review of the 2026-11-28 incident: a read error is never "not yet").
+    if [ -f "$FAKE/kv-get-fails-after-put" ] && [ -f "$FAKE/put-done" ]; then echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 401: Unauthorized" >&2; exit 1; fi
+    # The key is gone after this run's write (deleted by someone else): "not found" is not a stale read when KV held a file before.
+    if [ -f "$FAKE/kv-gone-after-put" ] && [ -f "$FAKE/put-done" ]; then echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 404: Not Found" >&2; exit 1; fi
+    # KV caches reads at the edge (up to about 60 s, "not found" included): the first $FAKE/kv-stale-reads reads after
+    # the write answer what KV held before it, or 404 when it held nothing (the 2026-11-28 first publish).
+    L=$(cat "$FAKE/stale-left" 2>/dev/null || echo 0)
+    if [ "$L" -gt 0 ]; then
+      echo $((L - 1)) > "$FAKE/stale-left"
+      [ -f "$FAKE/kv-before-put" ] && { cat "$FAKE/kv-before-put"; exit 0; }
+      echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 404: Not Found" >&2; exit 1
+    fi
     if [ -f "$FAKE/kv-get-fails" ]; then echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 403: Forbidden" >&2; exit 1; fi
     if [ -f "$FAKE/kv" ]; then cat "$FAKE/kv"; exit 0; fi
     echo "X [ERROR] Failed to fetch https://api.cloudflare.com/client/v4/accounts/acc123/storage/kv/namespaces/0123456789abcdef0123456789abcdef/values/status.json - 404: Not Found" >&2; exit 1 ;;
   "kv key put")
     P=""; while [ $# -gt 0 ]; do [ "$1" = "--path" ] && P="$2"; shift; done
     [ -f "$FAKE/kv-put-fails" ] && { echo "X [ERROR] put failed" >&2; exit 1; }
+    rm -f "$FAKE/kv-before-put"; [ -f "$FAKE/kv" ] && cp "$FAKE/kv" "$FAKE/kv-before-put"
+    touch "$FAKE/put-done"; [ -f "$FAKE/kv-stale-reads" ] && cp "$FAKE/kv-stale-reads" "$FAKE/stale-left"
     if [ -f "$FAKE/kv-put-corrupt" ]; then echo '{"sigs":"other"}' > "$FAKE/kv"; else cp "$P" "$FAKE/kv"; fi
     echo "Writing the contents of $P to the key \\"status.json\\""; exit 0 ;;
 esac
@@ -98,7 +113,7 @@ if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC=
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; staleReads?: number; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -126,6 +141,7 @@ function publish(file: string, o: Run = {}) {
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
+  if (o.staleReads !== undefined) writeFileSync(join(fake, 'kv-stale-reads'), String(o.staleReads));
   copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
   for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
   if (o.git) {
@@ -142,7 +158,7 @@ function publish(file: string, o: Run = {}) {
   const wenv: string[][] = [];
   for (let i = 1; existsSync(join(fake, `wrangler-env-${i}`)); i++) wenv.push(readFileSync(join(fake, `wrangler-env-${i}`), 'utf8').split('\n'));
   const hostile = existsSync(join(fake, 'hostile')) ? readFileSync(join(fake, 'hostile'), 'utf8').trim().split('\n') : [];
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls, hostile, kv, repo, wenv, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '').map((a) => a.replace(/ --config \S+$/, '')) };
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, calls, hostile, kv, repo, wenv, wrangler: calls.filter((l) => l.startsWith('npx|')).map((l) => l.split('|')[1] ?? '').map((a) => a.replace(/ --config \S+$/, '')) };
 }
 const body = (f: string) => readFileSync(f, 'utf8');
 
@@ -228,6 +244,8 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     const c = publish(files.s7!, { kv: files.s6!, fake: ['kv-put-corrupt'] });
     expect(c.code).toBe(1);
     expect(c.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written/);
+    expect(c.wrangler.filter((a) => a.includes('kv key get'))).toHaveLength(3);
+    expect(existsSync(join(c.repo, '.deploy/history/testnet-status.json'))).toBe(false);
     const f = publish(files.s7!, { kv: files.s6!, fake: ['kv-put-fails'] });
     expect(f.code).toBe(1);
     expect(f.out).toMatch(/FAIL status-publish: wrangler kv key put failed/);
@@ -424,6 +442,91 @@ describe('status-publish.sh: two publishers at once (review S3 M4)', () => {
     expect(r.code, r.out).toBe(0);
     expect(r.wrangler.map((a) => a.split(' ').slice(2, 5).join(' '))).toEqual(['kv key get', 'kv key get', 'kv key put', 'kv key get', 'kv key get']);
     expect(r.out).toMatch(/OK   status-publish: KV still holds this file after the site check/);
+  });
+});
+
+// Incident 2026-11-28, the first publish to the empty testnet namespace: the write landed (the site served the
+// file within minutes) but the read right after it did not see it yet, and the run stopped before recording it.
+// wrangler calls: 1 get (floor), 2 get (after PUBLISH), 3 put, 4.. read back, then the final get.
+describe('status-publish.sh: the read back waits out KV read caching, and still stops at once on another writer', () => {
+  const HIST = '.deploy/history/testnet-status.json';
+  const gets = (r: { wrangler: string[] }) => r.wrangler.filter((a) => a.includes('kv key get')).length;
+  const sleepsAfterPut = (r: { calls: string[] }) => r.calls.slice(r.calls.findIndex((l) => l.includes('kv key put'))).filter((l) => l.startsWith('sleep|'));
+  const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
+  test('first publish: "not found" for 3 reads after the write, then the file: it succeeds and records the file and the log line', () => {
+    const r = publish(files.s7!, { env: { FIRST_PUBLISH: '1' }, staleReads: 3 });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   status-publish: KV now holds this file \(sequence 7\)/);
+    expect(gets(r)).toBe(2 + 4 + 1);
+    expect(readFileSync(join(r.repo, HIST), 'utf8')).toBe(body(files.s7!));
+    const log = readFileSync(join(r.repo, '.deploy/history/testnet-status.log'), 'utf8').trim().split('\n');
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatch(new RegExp(`^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ 7 ${sha(files.s7!)}$`));
+  });
+  test('the value from before the write for 3 reads, then the file: it succeeds and records the file', () => {
+    const r = publish(files.s7!, { kv: files.s6!, staleReads: 3 });
+    expect(r.code, r.out).toBe(0);
+    expect(gets(r)).toBe(2 + 4 + 1);
+    expect(readFileSync(join(r.repo, HIST), 'utf8')).toBe(body(files.s7!));
+    expect(r.out).toMatch(/OK   status-publish: KV still holds this file after the site check/);
+  });
+  test('a third value (neither this file nor the one from before), even after stale reads: FAIL at once, nothing recorded', () => {
+    const r = publish(files.s8!, { kv: files.s6!, staleReads: 2, kvAtCall: { 6: files.s7! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written: another publisher may have written at the same moment/);
+    expect(gets(r)).toBe(2 + 3);
+    expect(sleepsAfterPut(r)).toHaveLength(2);
+    expect(existsSync(join(r.repo, HIST))).toBe(false);
+    expect(existsSync(join(r.repo, '.deploy/history/testnet-status.log'))).toBe(false);
+  });
+  test('a third value on the first read back (no stale read at all): FAIL at once, no retry, nothing recorded', () => {
+    const r = publish(files.s8!, { kv: files.s6!, kvAtCall: { 4: files.s7! } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written: another publisher may have written at the same moment/);
+    expect(gets(r)).toBe(2 + 1);
+    expect(sleepsAfterPut(r)).toHaveLength(0);
+    expect(r.out).not.toMatch(/reading again/);
+    expect(existsSync(join(r.repo, HIST))).toBe(false);
+  });
+  test('"not found" after the write when KV held a file before it is not a stale read: FAIL at once, no retry, nothing recorded', () => {
+    const r = publish(files.s7!, { kv: files.s6!, fake: ['kv-gone-after-put'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: the KV value read back is not the file just written: KV answered "not found" although it held a status file before the write/);
+    expect(gets(r)).toBe(2 + 1);
+    expect(sleepsAfterPut(r)).toHaveLength(0);
+    expect(existsSync(join(r.repo, HIST))).toBe(false);
+  });
+  test('never converges: retries for the whole window, then a FAIL that says the write may have landed and not to publish this sequence again; nothing recorded', () => {
+    const r = publish(files.s7!, { kv: files.s6!, staleReads: 99 });
+    expect(r.code).toBe(1);
+    expect(gets(r)).toBe(2 + 8);
+    expect(sleepsAfterPut(r)).toHaveLength(7);
+    expect(r.out).toMatch(/FAIL status-publish: after the write, KV still answered the value from before it \(or "not found"\)/);
+    expect(r.out).toMatch(/The write may have landed and the site may serve it within minutes/);
+    expect(r.out).toMatch(/Do not publish sequence 7 again/);
+    expect(r.out).toContain('bash scripts/release/verify-live.sh testnet');
+    expect(r.out).toContain(sha(files.s7!));
+    expect(r.out).not.toMatch(/another publisher/);
+    expect(existsSync(join(r.repo, HIST))).toBe(false);
+    expect(existsSync(join(r.repo, '.deploy/history/testnet-status.log'))).toBe(false);
+  });
+  test('a run that succeeds ends with the sha256 it verified in KV, and how to compare it with the live file', () => {
+    const last = (r: { stdout: string }) => r.stdout.trim().split('\n').at(-1);
+    const line = new RegExp(`^OK   status-publish: sha256 ${sha(files.s7!)} verified in KV \\(sequence 7\\)\\. Compare it with the live file: curl -fsS https://swap-testnet\\.polkadex\\.ee/status\\.json \\| shasum -a 256$`);
+    for (const o of [{ kv: files.s6! }, { kv: files.s6!, staleReads: 3 }, { env: { FIRST_PUBLISH: '1' }, staleReads: 2 }, { env: { FIRST_PUBLISH: '1' }, live: files.s5! }] as Run[]) {
+      const r = publish(files.s7!, o);
+      expect(r.code, r.out).toBe(0);
+      expect(last(r), r.out).toMatch(line);
+    }
+  });
+  test('the read back fails with 401: FAIL as a read failure at once, with wrangler\'s message; nothing recorded', () => {
+    const r = publish(files.s7!, { kv: files.s6!, fake: ['kv-get-fails-after-put'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/- 401: Unauthorized/);
+    expect(r.out).toMatch(/FAIL status-publish: could not read KV back after the write \(wrangler's message above\)/);
+    expect(gets(r)).toBe(2 + 1);
+    expect(sleepsAfterPut(r)).toHaveLength(0);
+    expect(existsSync(join(r.repo, HIST))).toBe(false);
   });
 });
 
