@@ -25,6 +25,10 @@
 #                          refused when KV already holds a file
 #   STATUS_PUBLISH_RETRY_SLEEP  seconds between the read-back tries and between
 #                          the site checks (default 10)
+#   STATUS_PUBLISH_FINAL_AFTER  seconds from the write to the last KV read
+#                          (default 60)
+#                          Both must be whole numbers; anything else is refused
+#                          before anything runs.
 #
 # Refuses unless: the app would accept the file for this network (a status
 # file has no expiry); its sequence is above the one in KV (read with the token;
@@ -51,6 +55,12 @@ step "1/5 environment"
 # read. A token variable in the environment is refused by wrangler_refuse.
 unset PUBLISH_TOKEN
 [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set (Cloudflare dashboard, Workers and Pages, right-hand column)."
+# The pauses are checked here, before anything runs: a bad value found after
+# the write would stop the run halfway (between the write and its read back).
+RETRY_SLEEP="${STATUS_PUBLISH_RETRY_SLEEP:-10}"
+case "$RETRY_SLEEP" in ''|*[!0-9]*) die "STATUS_PUBLISH_RETRY_SLEEP must be a whole number of seconds" ;; esac
+FINAL_AFTER="${STATUS_PUBLISH_FINAL_AFTER:-60}"
+case "$FINAL_AFTER" in ''|*[!0-9]*) die "STATUS_PUBLISH_FINAL_AFTER must be a whole number of seconds" ;; esac
 # Files and variables wrangler would read that the release does not control
 # (review S3 H1); checked again before every wrangler call (wrangler_kv).
 check=0
@@ -194,7 +204,7 @@ fi
 # another publisher: FAIL at once, no retry. "Not found" when KV held a file
 # before is a third value too. A read error other than "not found" is never
 # "not yet": FAIL at once.
-RETRY_SLEEP="${STATUS_PUBLISH_RETRY_SLEEP:-10}"
+# RETRY_SLEEP: checked at step 1.
 READ_TRIES=8
 tries=0
 while :; do
@@ -237,8 +247,7 @@ done
 # after this run's read back (two at once) is caught here if its write landed
 # within that minute. KV has no compare-and-set, so this narrows the race; it
 # does not close it. One person publishes at a time (docs/RELEASE.md section 7).
-FINAL_AFTER="${STATUS_PUBLISH_FINAL_AFTER:-60}"
-case "$FINAL_AFTER" in ''|*[!0-9]*) die "STATUS_PUBLISH_FINAL_AFTER must be a whole number of seconds" ;; esac
+# FINAL_AFTER: checked at step 1.
 WAIT=$((FINAL_AFTER - ($(date +%s) - WRITTEN_AT)))
 if [ "$WAIT" -gt 0 ]; then
   echo "waiting ${WAIT}s so the last KV read is $FINAL_AFTER s after the write"

@@ -3409,3 +3409,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: test/guards/statusPublish.test.ts, with the fake wrangler answering "not found" or the
     previous value for N reads after the write, a third value, a 401, and "not found" after a
     write over an existing file.
+    Review fix: `STATUS_PUBLISH_RETRY_SLEEP` and `STATUS_PUBLISH_FINAL_AFTER` must be whole numbers
+    of seconds, checked at step 1 before anything runs; any other value is a `FAIL` naming the
+    variable. Before, a bad pause was only found after the write (or not at all: `sleep` failed and
+    the read back did not wait).
