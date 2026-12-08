@@ -177,7 +177,7 @@ describe('verdict, lines and refusals', () => {
     expect(r.verdict(rep({ newest: done, lastDelivered: done }), NOW)).toBe('running');
     expect(r.verdict(rep({ newest: msg(590, false), lastDelivered: done }), NOW)).toBe('running');
     expect(r.verdict(rep({ newest: msg(500, false), lastDelivered: msg(400, true) }), NOW)).toBe('waiting');
-    expect(r.verdict(rep({ newest: msg(500, false), lastDelivered: msg(400, true) }), NOW, 120)).toBe('running');
+    expect(r.verdict(rep({ newest: msg(500, false), lastDelivered: msg(400, true) }), NOW, { stuckMinutes: 120 })).toBe('running');
     expect(r.verdict(rep({ newest: msg(500, false) }), NOW)).toBe('notObserved');
     expect(r.verdict(rep({ problem: 'x' }), NOW)).toBe('unreadable');
   });
@@ -188,7 +188,7 @@ describe('verdict, lines and refusals', () => {
       'out (Polkadex to Sepolia), last 72 h of chain data:',
       `  last delivered: sent in Polkadex block 500 at 2026-12-01T08:20:00.000Z (ref 500), commitment ${c(500)}`,
       '  arrived in Sepolia block 77 at 2026-12-01T08:51:12.000Z, 31.2 min after sending, relayer 0xrelayer',
-      '  RUNNING: the relayer delivered in this direction',
+      '  RUNNING: the relayer delivered in this direction within the last 24 h',
     ]);
     const inLines = r.reportLines(rep({ direction: 'in', newest: msg(500, false), lastDelivered: msg(400, true, { ...arrival, relayer: null }) }), NOW);
     expect(inLines[0]).toBe('in (Sepolia to Polkadex), last 72 h of chain data:');
@@ -221,6 +221,34 @@ describe('verdict, lines and refusals', () => {
     expect(r.relayerRefusals([running, waiting], ['out', 'in'], NOW)).toEqual(['the relayer check for in (Sepolia to Polkadex) is WAITING']);
     expect(r.relayerRefusals([running], ['in'], NOW)).toEqual(['the relayer check for in (Sepolia to Polkadex) is NOT OBSERVED']);
     expect(r.relayerRefusals([rep({ problem: 'x' })], ['out'], NOW)).toEqual(['the relayer check for out (Polkadex to Sepolia) is UNREADABLE']);
-    expect(r.RELAYER).toMatchObject({ hours: 72, maxHours: 720, stuckMinutes: 60 });
+    expect(r.RELAYER).toMatchObject({ hours: 72, maxHours: 720, stuckMinutes: 60, maxAgeHours: 24, maxMaxAgeHours: 720 });
+  });
+  test('RUNNING needs the last delivery within the maximum age (default 24 h); older is NOT OBSERVED, or WAITING when the newest message waits', () => {
+    const H = 3_600_000, LATER = T0 + 40 * H;
+    // Sent 30 h before LATER, arrived 2 h after sending: 28 h old by its arrival.
+    const old = msg(600, true, { block: 9, time: T0 + 12 * H, relayer: '0xr', ref: '0xt' });
+    expect(r.verdict(rep({ newest: old, lastDelivered: old }), LATER)).toBe('notObserved');
+    expect(r.stale(rep({ newest: old, lastDelivered: old }), LATER)).toBe(true);
+    expect(r.verdict(rep({ newest: old, lastDelivered: old }), LATER, { maxAgeHours: 28 })).toBe('running');
+    expect(r.verdict(rep({ newest: old, lastDelivered: old }), LATER, { maxAgeHours: 27 })).toBe('notObserved');
+    // The arrival time counts when it is known: 23 h old by arrival is within 24 h although it was sent 25 h ago.
+    const arrivedLate = msg(900, true, { block: 9, time: T0 + 17 * H, relayer: null, ref: null });
+    expect(r.verdict(rep({ newest: arrivedLate, lastDelivered: arrivedLate }), T0 + 40 * H)).toBe('running');
+    // No arrival found: the sending time counts, so an old message never passes for a recent delivery.
+    const noArrival = msg(600, true);
+    expect(r.verdict(rep({ newest: noArrival, lastDelivered: noArrival }), T0 + 10 * H + 24 * H + 1)).toBe('notObserved');
+    expect(r.verdict(rep({ newest: noArrival, lastDelivered: noArrival }), T0 + 10 * H + 24 * H)).toBe('running');
+    // A newer message waiting over the stuck limit is WAITING whatever the age.
+    expect(r.verdict(rep({ newest: msg(2000, false), lastDelivered: old }), LATER)).toBe('waiting');
+    // A newer message not yet waiting too long, with an old last delivery: NOT OBSERVED.
+    expect(r.verdict(rep({ newest: msg(2390, false), lastDelivered: old }), LATER)).toBe('notObserved');
+    expect(r.stale(rep({}), LATER)).toBe(false);
+    const lines = r.reportLines(rep({ newest: old, lastDelivered: old }), LATER);
+    expect(lines.at(-2)).toMatch(/^ {2}check by hand: /);
+    expect(lines.at(-1)).toBe('  NOT OBSERVED: the last delivery seen is older than 24 h (--relayer-max-age-hours); the relayer may be stopped');
+    expect(r.reportLines(rep({ newest: old, lastDelivered: old }), LATER, { maxAgeHours: 48 }).at(-1)).toBe('  RUNNING: the relayer delivered in this direction within the last 48 h');
+    expect(r.reportLines(rep({ newest: msg(2000, false), lastDelivered: old }), LATER, { stuckMinutes: 30 }).at(-1)).toBe('  WAITING: the newest message has waited over 30 min; the relayer may be stopped');
+    expect(r.relayerRefusals([rep({ newest: old, lastDelivered: old })], ['out'], LATER)).toEqual(['the relayer check for out (Polkadex to Sepolia) is NOT OBSERVED']);
+    expect(r.relayerRefusals([rep({ newest: old, lastDelivered: old })], ['out'], LATER, { maxAgeHours: 48 })).toEqual([]);
   });
 });

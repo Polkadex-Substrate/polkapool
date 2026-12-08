@@ -27,13 +27,13 @@ test('the module is import-free', () => {
 describe('parseArgs', () => {
   test('defaults: both directions, 2 tUSDT out, 1 tUSDT in, one run, dry run, the configured endpoints', () => {
     expect(core.parseArgs([], D)).toEqual({ directions: ['out', 'in'], send: false, runs: 1, amount: { out: '2', in: '1' }, rpc: D.rpc,
-      sepoliaRpc: D.sepoliaRpc, watchMinutes: 90, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, help: false, errors: [] });
+      sepoliaRpc: D.sepoliaRpc, watchMinutes: 90, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, relayerMaxAgeHours: 24, help: false, errors: [] });
   });
   test('every option', () => {
     const o = core.parseArgs(['--direction', 'in', '--amount', '3', '--amount-out', '4.5', '--runs', '10', '--watch-minutes', '30',
       '--rpc', 'ws://local', '--sepolia-rpc', 'https://free.example/rpc', '--send', '-h'], D);
     expect(o).toEqual({ directions: ['in'], send: true, runs: 10, amount: { out: '4.5', in: '3' }, rpc: 'ws://local',
-      sepoliaRpc: 'https://free.example/rpc', watchMinutes: 30, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, help: true, errors: [] });
+      sepoliaRpc: 'https://free.example/rpc', watchMinutes: 30, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, relayerMaxAgeHours: 24, help: true, errors: [] });
     expect(core.parseArgs(['--direction', 'out', '--amount-in', '.5', '--help'], D)).toMatchObject({ directions: ['out'], amount: { out: '2', in: '.5' }, help: true });
     expect(core.parseArgs(['--direction', 'both'], D).directions).toEqual(['out', 'in']);
   });
@@ -48,7 +48,12 @@ describe('parseArgs', () => {
     expect(bad(['--rpc', 'https://x'])).toEqual(['--rpc must be a ws:// or wss:// address']);
     expect(bad(['--sepolia-rpc', 'http://x'])).toEqual(['--sepolia-rpc must be an https:// address']);
     expect(bad(['--secret'])).toEqual(['unknown option --secret']);
-    expect(bad(['word word'])).toEqual(['unexpected argument word word; the secrets are never arguments, they are asked for']);
+    expect(bad(['word word'])).toEqual(['unexpected argument at position 1 (not shown); the secrets are never arguments, they are asked for']);
+    // A secret pasted as an argument never reaches the screen: only its position, and an option's name, are said.
+    const pasted = core.parseArgs(['--runs', '2', 'abandon ability able about', `0x${'5a'.repeat(32)}`, `--key=0x${'6b'.repeat(32)}`], D).errors;
+    expect(pasted).toEqual(['unexpected argument at position 3 (not shown); the secrets are never arguments, they are asked for',
+      'unexpected argument at position 4 (not shown); the secrets are never arguments, they are asked for', 'unknown option --key']);
+    expect(pasted.join('\n')).not.toMatch(/abandon|5a5a|6b6b/);
     expect(bad(['--runs'])).toEqual(['--runs needs a value']);
     const o = core.parseArgs(['--direction', '--send'], D);
     expect(o.errors).toEqual(['--direction needs a value']);
@@ -383,8 +388,22 @@ describe('ready for the CEO run (#104, #168)', () => {
     expect(bad(['--relayer-hours', '0'])).toEqual(['--relayer-hours must be a whole number from 1 to 720']);
     expect(bad(['--relayer-hours', '721'])).toHaveLength(1);
   });
-  test('secrets come from two named environment variables or the hidden prompt, never a file or an argument', () => {
+  test('the relayer must have delivered within --relayer-max-age-hours (default 24, 1 to 720)', () => {
+    expect(core.LIMITS.relayerMaxAgeHours).toBe(24);
+    expect(core.parseArgs([], D).relayerMaxAgeHours).toBe(24);
+    expect(core.parseArgs(['--relayer-max-age-hours', '1'], D)).toMatchObject({ relayerMaxAgeHours: 1, errors: [] });
+    expect(core.parseArgs(['--relayer-max-age-hours', '720'], D)).toMatchObject({ relayerMaxAgeHours: 720, errors: [] });
+    const bad = (argv: string[]) => core.parseArgs(argv, D).errors;
+    expect(bad(['--relayer-max-age-hours', '0'])).toEqual(['--relayer-max-age-hours must be a whole number from 1 to 720']);
+    expect(bad(['--relayer-max-age-hours', '721'])).toHaveLength(1);
+    expect(bad(['--relayer-max-age-hours', '1.5'])).toHaveLength(1);
+    expect(bad(['--relayer-max-age-hours'])).toEqual(['--relayer-max-age-hours needs a value']);
+    expect(core.USAGE).toContain('--relayer-max-age-hours <1-720>');
+  });
+  test('secrets come from the hidden prompt, with two named environment variables as the fallback, never a file or an argument', () => {
     expect(core.SECRET_ENV).toEqual({ polkadex: 'POLKAPOOL_RT_POLKADEX_SECRET', sepolia: 'POLKAPOOL_RT_SEPOLIA_KEY' });
+    expect(core.USAGE).toContain('secrets are asked for at a hidden prompt; as a fallback they may come from');
+    expect(core.USAGE.indexOf('hidden prompt')).toBeLessThan(core.USAGE.indexOf('POLKAPOOL_RT_POLKADEX_SECRET'));
     expect(core.USAGE).toContain('POLKAPOOL_RT_POLKADEX_SECRET');
     expect(core.USAGE).toContain('POLKAPOOL_RT_SEPOLIA_KEY');
     expect(core.USAGE).toContain('never a file');
@@ -410,7 +429,7 @@ describe('ready for the CEO run (#104, #168)', () => {
   test('no live cap is decided yet, so every live run is refused; a dry run is not', () => {
     expect(core.LIVE_CAP).toEqual({ perLeg: null });
     const o = core.parseArgs(['--send'], D);
-    expect(core.capRefusals(o, USDT)).toEqual(['no live cap is set for this script yet (DECISIONS 273): a live run is refused until one is chosen']);
+    expect(core.capRefusals(o, USDT)).toEqual(['no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen']);
     expect(core.capRefusals(core.parseArgs([], D), USDT)).toEqual([]);
   });
   test('with a cap, each leg over it is refused by name', () => {
@@ -459,13 +478,33 @@ describe('ready for the CEO run (#104, #168)', () => {
     expect(core.summaryLines(sent, null).some((l) => l.startsWith('A live run'))).toBe(false);
     expect(core.evidence(meta('dryRun'), [dryLeg()]).checks).toBeNull();
   });
+  test('a relayer report problem in the evidence keeps hosts only: an --rpc address may carry a key', () => {
+    const relayer = [{ direction: 'out', problem: 'connection to wss://user:pw@node.example/key/abc failed' }, { direction: 'in', problem: null }, { direction: 'x' }]; // keyed-url: fixture
+    const c = core.checks({ lines: [], problems: [], liveOnly: [], confirmation: 'SEND 3 tUSDT', relayer, keys: 'none' });
+    const e = core.evidence(meta('dryRun', c), [dryLeg()]);
+    expect(e.checks!.relayer).toEqual([{ direction: 'out', problem: 'connection to wss://node.example failed' }, { direction: 'in', problem: null }, { direction: 'x' }]);
+    expect(JSON.stringify(e)).not.toMatch(/user:pw|key\/abc/);
+    expect(relayer[0]!.problem).toContain('key/abc');
+  });
   test('the run sheet: branch, the dry run first with addresses, the relayer check, keys, the cap and the evidence file', () => {
     const t = readFileSync(join(REPO, 'docs/TESTING-BRIDGE.md'), 'utf8');
     const sheet = t.slice(t.indexOf('## Scripted round trip'));
     for (const needle of ['git checkout feat/s7-live-roundtrip-2', '--polkadex-address "$PDX" --sepolia-address "$SEP"', 'Relayer check', 'POLKAPOOL_RT_POLKADEX_SECRET',
-      'POLKAPOOL_RT_SEPOLIA_KEY', 'unset POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY', 'SEND 3 tUSDT', 'DECISIONS 273', 'Polkadex Soak Testnet 3', 'runtime 394', '--relayer-hours']) {
+      'POLKAPOOL_RT_SEPOLIA_KEY', 'SEND 3 tUSDT', 'DECISIONS 274', 'Polkadex Soak Testnet 3', 'runtime 394', '--relayer-hours', '--relayer-max-age-hours', 'read again just before']) {
       expect(sheet, needle).toContain(needle);
     }
+    expect(sheet).not.toContain('DECISIONS 273');
+    // The hidden prompt comes first; the variables are the fallback, set in a subshell so Ctrl-C cannot leave them set.
+    expect(sheet.indexOf('hidden prompt')).toBeLessThan(sheet.indexOf('POLKAPOOL_RT_POLKADEX_SECRET'));
+    const block = /```sh\n(\([^`]*\))\n```/.exec(sheet.slice(sheet.indexOf('POLKAPOOL_RT_POLKADEX_SECRET')));
+    expect(block, 'the variable block is one subshell').not.toBeNull();
+    const sub = block![1]!;
+    expect(sub.startsWith('(\n  read -rs ')).toBe(true);
+    for (const needle of ["read -rs 'POLKAPOOL_RT_POLKADEX_SECRET?", "read -rs 'POLKAPOOL_RT_SEPOLIA_KEY?", 'export POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY',
+      'node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs']) expect(sub, needle).toContain(needle);
+    expect(sub.indexOf('read -rs')).toBeLessThan(sub.indexOf('export'));
+    expect(sub.indexOf('export')).toBeLessThan(sub.indexOf('node '));
+    expect(sub.endsWith('\n)')).toBe(true);
     expect(sheet).not.toMatch(/[\u2013\u2014]/);
     expect(sheet).not.toContain('git checkout feat/s7-live-roundtrip\n');
   });

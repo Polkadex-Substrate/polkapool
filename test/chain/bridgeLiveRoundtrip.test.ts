@@ -14,8 +14,8 @@ import { describe, expect, test, vi } from 'vitest';
 import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
-  assertTestnetChain, atomicWrite, bounded, boundedReader, contractCheck, inboundLeg, localEvmWallet, outboundLeg, pairSigner, polkadexHistory, readHidden, readLine, readSecrets,
-  readStatus, relayerCheck, runLegs, sepoliaHistory, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+  assertTestnetChain, atomicWrite, bounded, boundedReader, contractCheck, inboundLeg, localEvmWallet, main, outboundLeg, pairSigner, polkadexHistory, readHidden, readLine, readSecrets,
+  readStatus, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
 } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { SENT_TOPIC } from '../../src/bridge/abi.ts';
@@ -754,13 +754,232 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
       requests: async () => [{ destEvm: SEPOLIA.chainId, nonce: 0n, commitment: C }], received: async () => false, relayerOf: async () => null,
     };
     const sep = { head: async () => ({ number: 100, time: 100_000 }), time: async (n: number) => n * 1000, sent: async () => [], delivered: async () => true, handled: async () => [], sender: async () => null };
-    const r = await relayerCheck(px, sep, { directions: ['out'], hours: 1, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
+    const r = await relayerCheck(px, sep, { directions: ['out'], hours: 1, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
     expect(r.reports.map((x) => x.direction)).toEqual(['out', 'in']);
     expect(r.lines[0]).toBe('Relayer check (#168), read only, from final chain data:');
-    expect(r.lines).toContain('  RUNNING: the relayer delivered in this direction');
+    expect(r.lines).toContain('  RUNNING: the relayer delivered in this direction within the last 24 h');
     expect(r.lines).toContain('  NOT OBSERVED: no delivery seen in the window; try --relayer-hours with a larger number');
     expect(r.refusals).toEqual([]);
-    const both = await relayerCheck(px, sep, { directions: ['out', 'in'], hours: 1, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
+    const both = await relayerCheck(px, sep, { directions: ['out', 'in'], hours: 1, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
     expect(both.refusals).toEqual(['the relayer check for in (Sepolia to Polkadex) is NOT OBSERVED']);
+    // The out delivery was sent at 5 s; 25 hours later it is too old for RUNNING with the default maximum age, not with 48 h.
+    const later = () => 25 * 3_600_000;
+    const stale = await relayerCheck(px, sep, { directions: ['out'], hours: 1, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: later });
+    expect(stale.refusals).toEqual(['the relayer check for out (Polkadex to Sepolia) is NOT OBSERVED']);
+    expect(stale.lines).toContain('  NOT OBSERVED: the last delivery seen is older than 24 h (--relayer-max-age-hours); the relayer may be stopped');
+    expect((await relayerCheck(px, sep, { directions: ['out'], hours: 1, maxAgeHours: 48, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: later })).refusals).toEqual([]);
+  });
+});
+
+// main() end to end against fakes of every network, the prompts and the clock:
+// each gate before a send is shown to stop the run (review of the round trip, High).
+describe('main(): every gate before a send, end to end', () => {
+  const C2 = `0x${'c2'.repeat(32)}`;
+  const POLKADEX_SECRET = '//Alice//roundtrip'; // secret-scan: test-fixture (the public development key Alice, derived)
+  const status = (o: { seq?: number; mode?: string; off?: string[] } = {}) => JSON.stringify({
+    body: JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: o.seq ?? 2, issuedAt: 1, mode: o.mode ?? 'normal', off: o.off ?? [], messageKey: null }),
+    sigs: TESTNET.status.publicKeys!.slice(0, 2).map((key) => ({ key, sig: `0x${'11'.repeat(64)}` })),
+  });
+  /** Both directions RUNNING, with deliveries a minute old; `outDelivered: false` leaves out NOT OBSERVED. */
+  const histories = (now: () => number, o: { outDelivered?: boolean } = {}) => {
+    const t0 = now();
+    const close = vi.fn();
+    const polkadex = {
+      finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }),
+      nonce: async (b: { number: number }) => (b.number >= 5 ? 1n : 0n), time: async (b: { number: number }) => t0 - (10 - b.number) * 12_000,
+      requests: async () => [{ destEvm: SEPOLIA.chainId, nonce: 0n, commitment: C }],
+      received: async (b: { number: number }, x: string) => x === C2 && b.number >= 7, relayerOf: async () => '0xrelay',
+    };
+    const sepolia = {
+      head: async () => ({ number: 100, time: t0 }), time: async (n: number) => t0 - (100 - n) * 12_000,
+      sent: async (from: number, to: number) => (90 >= from && 90 <= to ? [{ block: 90, tx: '0xs', commitment: C2 }] : []),
+      delivered: async () => o.outDelivered ?? true, handled: async () => [{ block: 95, tx: '0xd' }], sender: async () => '0xrelay',
+    };
+    return { polkadex, sepolia, close };
+  };
+  function setup(o: { cap?: string | null; statuses?: string[]; typed?: string; outDelivered?: boolean; spec?: number; env?: Record<string, string> } = {}) {
+    const w = world();
+    const evmRpc = w.evm.rpc;
+    const evm = Object.assign(w.evm, {
+      identity: vi.fn(async () => {}),
+      rpc: vi.fn(async (m: string, _p: unknown[]) => (m === 'eth_chainId' ? '0xaa36a7' : m === 'eth_getCode' ? '0x6080' : evmRpc(m))),
+    });
+    const session = Object.assign(w.session, { selfCheck: vi.fn(async () => []), close: vi.fn(async () => {}) });
+    const api = {
+      rpc: { system: { chain: async () => 'Polkadex Soak Testnet 3' } }, runtimeVersion: { specVersion: { toString: () => String(o.spec ?? 394) } },
+      genesisHash: { toHex: () => TESTNET.genesisHash }, registry: {},
+    };
+    const statuses = o.statuses ?? [status()];
+    const fetchStatus = vi.fn(async (url: string) => { expect(url).toBe(TESTNET.status.url); return statuses[Math.min(fetchStatus.mock.calls.length - 1, statuses.length - 1)]!; });
+    const hist = histories(w.ctx.now, o.outDelivered === undefined ? {} : { outDelivered: o.outDelivered });
+    const written: [string, string][] = [];
+    const printed: string[] = [], errors: string[] = [];
+    const deps = {
+      env: { ...o.env } as Record<string, string | undefined>, cwd: '/evidence',
+      print: (l: string) => { printed.push(l); }, printError: (l: string) => { errors.push(l); },
+      askHidden: vi.fn(async (q: string) => (q.startsWith('Polkadex') ? POLKADEX_SECRET : KEY)),
+      askLine: vi.fn(async () => o.typed ?? 'SEND 3 tUSDT'),
+      now: w.ctx.now, sleep: w.ctx.sleep,
+      liveCap: { perLeg: o.cap === undefined ? '5' : o.cap },
+      keys: vi.fn(realKeys),
+      readiness: vi.fn(async () => ({ ok: true, lines: ['READY at wss://user:pw@node.example/key'] })), // keyed-url: fixture
+      connect: vi.fn(async () => ({ api, session })),
+      sepolia: vi.fn(async () => ({ evm, rpc: evm.rpc })),
+      histories: vi.fn(async () => hist),
+      fetchStatus, statusVerifier: vi.fn(async () => () => true),
+      write: vi.fn((f: string, t: string) => { written.push([f, t]); }),
+      pollMs: 15_000, readMs: 60_000,
+    };
+    const run = async (argv: string[]) => {
+      const code = await main(argv, deps as never);
+      const last = written.at(-1);
+      return { code, out: printed.join('\n'), err: errors.join('\n'), evidence: last ? JSON.parse(last[1]) : null };
+    };
+    return { w, deps, run, hist, session, evm, written };
+  }
+  /** Nothing was signed or sent on either network. */
+  const nothingSent = (t: ReturnType<typeof setup>) => {
+    expect(t.w.chain.send).not.toHaveBeenCalled();
+    expect(t.evm.send).not.toHaveBeenCalled();
+  };
+
+  test('a live run with every check passing: secrets at the hidden prompt, typed confirmation, both legs sent and delivered, the status file read again before each send', async () => {
+    const t = setup();
+    const r = await t.run(['--send']);
+    expect(r.err).toBe('');
+    expect(r.code, r.out).toBe(0);
+    expect(t.deps.askHidden.mock.calls.map((c) => c[0])).toEqual(['Polkadex throwaway account secret (mnemonic or URI, hidden): ', 'Sepolia throwaway private key (hidden): ']);
+    expect(t.deps.askLine).toHaveBeenCalledWith('Type SEND 3 tUSDT to send, anything else to stop: ');
+    expect(t.w.chain.send).toHaveBeenCalledTimes(1);
+    expect(t.evm.send.mock.calls.map((c) => (c[1] as { data: string }).data)).toEqual(['0xapprove', '0xsend']);
+    // Once before the checks, then just before each send: the out leg, the in leg's permission and the in leg's send.
+    expect(t.deps.fetchStatus).toHaveBeenCalledTimes(4);
+    expect(r.evidence).toMatchObject({ mode: 'send', ok: true, checks: { problems: [], live: { allowed: true, refusals: [] }, keys: 'prompt' } });
+    expect(r.evidence.legs.map((l: core.LegRecord) => `${l.direction} ${l.outcome}`)).toEqual(['out delivered', 'in delivered']);
+    expect(r.out).toContain('READY at wss://node.example');
+    expect(r.out).not.toContain('user:pw');
+    for (const [file, text] of t.written) {
+      expect(file).toMatch(/^\/evidence\/bridge-roundtrip-.*\.json$/);
+      expect(core.containsSecret(text, [POLKADEX_SECRET, KEY])).toBe(false);
+    }
+    expect(t.hist.close).toHaveBeenCalledTimes(1);
+    expect(t.session.close).toHaveBeenCalledTimes(1);
+  });
+
+  test('a dry run with both addresses reads no secret, asks for no confirmation and reads the status file once', async () => {
+    const t = setup();
+    const keys = await realKeys();
+    const addresses = ['--polkadex-address', keys.polkadex(POLKADEX_SECRET, TESTNET.ss58Prefix).address, '--sepolia-address', keys.sepolia(KEY).address];
+    const r = await t.run([...addresses, '--direction', 'out']);
+    expect(r.code, r.out).toBe(0);
+    expect(t.deps.askHidden).not.toHaveBeenCalled();
+    expect(t.deps.askLine).not.toHaveBeenCalled();
+    expect(t.deps.fetchStatus).toHaveBeenCalledTimes(1);
+    nothingSent(t);
+    expect(r.evidence).toMatchObject({ mode: 'dryRun', ok: true, checks: { keys: 'none' } });
+    expect(r.out).toContain('A live run (--send) would send the legs above after you type: SEND 2 tUSDT');
+  });
+
+  test('gate 1, the live cap: none set (the shipped LIVE_CAP) or an amount over it stops --send before any secret, network or file', async () => {
+    for (const [cap, argv, why] of [[null, ['--send'], 'refused: no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen'],
+      ['1', ['--send', '--direction', 'out'], 'refused: the out amount 2 tUSDT is over the live cap of 1 tUSDT per leg']] as const) {
+      const t = setup({ cap });
+      const r = await t.run([...argv]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(why);
+      expect(r.err).toContain('Nothing was read, signed or sent.');
+      expect(t.deps.keys).not.toHaveBeenCalled();
+      expect(t.deps.askHidden).not.toHaveBeenCalled();
+      expect(t.deps.readiness).not.toHaveBeenCalled();
+      expect(t.deps.connect).not.toHaveBeenCalled();
+      expect(t.deps.write).not.toHaveBeenCalled();
+      nothingSent(t);
+    }
+    expect(core.LIVE_CAP.perLeg).toBeNull();
+  });
+
+  test('gate 2, the status file: a move it switches off is NOT SENT, with no confirmation asked and the refusal in the evidence', async () => {
+    const t = setup({ statuses: [status({ mode: 'maintenance', off: ['moveOut'] })], typed: 'SEND 2 tUSDT' });
+    const r = await t.run(['--send', '--direction', 'out']);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('NOT SENT: the signed status file (sequence 2, mode maintenance) has moveOut off, so the app would not start a move out');
+    expect(t.deps.askLine).not.toHaveBeenCalled();
+    nothingSent(t);
+    expect(r.evidence).toMatchObject({ mode: 'send', ok: false, legs: [], checks: { problems: [], live: { allowed: false } } });
+    expect(r.evidence.checks.live.refusals).toEqual(['the signed status file (sequence 2, mode maintenance) has moveOut off, so the app would not start a move out']);
+  });
+
+  test('gate 3, the relayer: not RUNNING for the direction being sent is NOT SENT, with no confirmation asked', async () => {
+    const t = setup({ outDelivered: false, typed: 'SEND 2 tUSDT' });
+    const r = await t.run(['--send', '--direction', 'out']);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('NOT SENT: the relayer check for out (Polkadex to Sepolia) is NOT OBSERVED');
+    expect(t.deps.askLine).not.toHaveBeenCalled();
+    nothingSent(t);
+    expect(r.evidence.checks).toMatchObject({ problems: ['the relayer check for out (Polkadex to Sepolia) is NOT OBSERVED'], live: { allowed: false } });
+  });
+
+  test('gate 4, every check: any check problem (here runtime 395) is NOT SENT, with no confirmation asked', async () => {
+    const t = setup({ spec: 395 });
+    const r = await t.run(['--send']);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('NOT SENT: the runtime is 395, not 394; the script was reviewed for runtime 394');
+    expect(t.deps.askLine).not.toHaveBeenCalled();
+    nothingSent(t);
+    expect(r.evidence).toMatchObject({ ok: false, legs: [], checks: { live: { allowed: false } } });
+  });
+
+  test('gate 5, the typed confirmation: anything but the exact words sends nothing', async () => {
+    for (const typed of ['SEND 2 tUSDT', 'send 3 tusdt', '']) {
+      const t = setup({ typed });
+      const r = await t.run(['--send']);
+      expect(r.code).toBe(1);
+      expect(t.deps.askLine).toHaveBeenCalledTimes(1);
+      expect(r.out).toContain('Not confirmed; nothing was sent.');
+      nothingSent(t);
+      expect(r.evidence).toMatchObject({ ok: false, legs: [], checks: { live: { allowed: true } } });
+    }
+  });
+
+  test('the status file read again just before a send: a file that now refuses the move stops the run before that leg, recorded in the evidence', async () => {
+    const off = status({ seq: 3, mode: 'maintenance', off: ['moveIn'] });
+    const t = setup({ statuses: [status(), status(), off] });
+    const r = await t.run(['--send']);
+    expect(r.code).toBe(1);
+    expect(t.w.chain.send).toHaveBeenCalledTimes(1);
+    expect(t.evm.send).not.toHaveBeenCalled();
+    expect(r.evidence.ok).toBe(false);
+    const [out, inLeg] = r.evidence.legs as core.LegRecord[];
+    expect(out!.outcome).toBe('delivered');
+    expect(inLeg).toMatchObject({ direction: 'in', outcome: 'refused', references: { approvals: [], send: null } });
+    expect(inLeg!.refused).toEqual(['the signed status file (sequence 3, mode maintenance) has moveIn off, so the app would not start a move in']);
+    expect(inLeg!.notes).toContain(STATUS_AGAIN);
+    expect(r.out).toContain('stopping: run 1 in is refused; nothing more is sent');
+    // Read again after the token permission, just before the send itself: the permission was sent, the move is not.
+    const late = setup({ statuses: [status(), status(), status(), off] });
+    const rl = await late.run(['--send']);
+    expect(rl.code).toBe(1);
+    expect(late.evm.send.mock.calls.map((c) => (c[1] as { data: string }).data)).toEqual(['0xapprove']);
+    expect(rl.evidence.legs[1]).toMatchObject({ outcome: 'refused', references: { approvals: [expect.stringMatching(/^0xa/)], send: null }, refused: [expect.stringContaining('has moveIn off')] });
+  });
+
+  test('the status file read again: unreachable, or a lower sequence than the first read (the app keeps its floor), refuses the move', async () => {
+    for (const [again, reason] of [['<html>', 'not verified (unreachable)'], [status({ seq: 1 }), 'not verified (rollback)']] as const) {
+      const t = setup({ statuses: [status(), again], typed: 'SEND 2 tUSDT' });
+      const r = await t.run(['--send', '--direction', 'out']);
+      expect(r.code).toBe(1);
+      nothingSent(t);
+      expect(r.evidence.legs).toHaveLength(1);
+      expect(r.evidence.legs[0]).toMatchObject({ outcome: 'refused', refused: [`the signed status file is ${reason}, so the app would not start a move out`] });
+    }
+  });
+
+  test('the secrets fall back to the two environment variables, which are removed from the environment at once', async () => {
+    const t = setup({ env: { POLKAPOOL_RT_POLKADEX_SECRET: POLKADEX_SECRET, POLKAPOOL_RT_SEPOLIA_KEY: KEY }, typed: 'SEND 1 tUSDT' });
+    const r = await t.run(['--send', '--direction', 'out', '--amount', '1']);
+    expect(r.code, r.out).toBe(0);
+    expect(t.deps.askHidden).not.toHaveBeenCalled();
+    expect(t.deps.env).toEqual({});
+    expect(r.evidence.checks.keys).toBe('environment');
   });
 });
