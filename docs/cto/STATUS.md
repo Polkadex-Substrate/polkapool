@@ -2,14 +2,13 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
+## 2026-12-08 (Polkapool) testnet open; gate decision
+Testnet is open: the first signed status file was published on 2026-11-28; on 2026-12-05 release e8b5314 (tag v0.3.0-testnet) was deployed, verify-live passed, and status sequence 2 opened swaps, pool adds and bridge moves; a signed halt file (sequence 1000) was combined and verified and is kept by the release operator. 2026-12-06: release 16b690d (faucet diagnostics) deployed. PB-002 is Done. Gate (CEO, 2026-12-08, DECISIONS): PB-001 to PB-007 and PB-026; phone wallets (PB-008) come after the first version, which launches with web wallets only; the 7 green days run in parallel with the mainnet votes. Open: a recorded halt and reopen rehearsal (PB-006); funded test accounts; the faucet hostname being set up by the infrastructure owner; relayer confirmation.
+
 ## 2026-12-06 (Polkapool) testnet deploy from GitHub
 feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). Token scope and its limits: docs/RELEASE.md section 5b. Also 2026-12-08: docs/public-readiness (docs only): the repository is being made public; docs/cto reworded to neutral form. Waits for the CEO to push and merge.
 
-## 2026-12-06 (Polkapool) mainnet logs
-chore/mainnet-no-invocation-logs (DECISIONS 270): mainnet keeps only the Worker's console lines and no Cloudflare invocation logs (full IP, location, headers); testnet still keeps them. Waits for the CEO to push and merge; part of the Worker fingerprint, so it ships with the next mainnet release.
-
-## 2026-12-06 (Polkapool) faucet proxied host
-fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUCET_API (https://faucet-testnet.polkadex.ee/faucet/v1), validated in the Worker. Request to the Group CTO (infrastructure owner): the proxied faucet hostname and its server setup, described in docs/TESTNET-FAUCET.md, section "The proxied faucet hostname". Reason: the Worker cannot reach the current faucet hostname. Then the CEO pushes, merges and releases testnet.
+Also 2026-12-06: chore/mainnet-no-invocation-logs (DECISIONS 270): mainnet keeps no Cloudflare invocation logs; part of the Worker fingerprint, ships with the next mainnet release. fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUCET_API; the proxied faucet hostname is described in docs/TESTNET-FAUCET.md. Both wait for the CEO to push and merge.
 
 ## 2026-12-05 (Polkapool) faucet diagnostics
 fix/faucet-diagnostics (DECISIONS 268): the faucet Worker logs a reason code for every failure and testnet Workers Logs are on, so the cause of "faucet unavailable" can be read in Cloudflare. Waits for the CEO to push, merge and deploy testnet; then read the Logs and tell the faucet operator. Browser fallback for the status not built: needs the upstream CORS answer (docs/TESTNET-FAUCET.md).
