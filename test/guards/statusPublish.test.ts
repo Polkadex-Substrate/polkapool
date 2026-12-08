@@ -346,6 +346,15 @@ describe('status-publish.sh: tokens and setup', () => {
     expect(main.out).toMatch(/FAIL status-publish: wrangler\.jsonc env\.mainnet has no STATUS KV namespace id \(32 hex characters; found 'FILL_MAINNET_STATUS_KV_ID'\)/);
     expect(main.calls).toEqual([]);
   });
+  test('a pause that is not a whole number of seconds (STATUS_PUBLISH_RETRY_SLEEP, STATUS_PUBLISH_FINAL_AFTER) is refused before anything runs, so a run never stops halfway after the write', () => {
+    for (const [name, value] of [['STATUS_PUBLISH_RETRY_SLEEP', 'abc'], ['STATUS_PUBLISH_RETRY_SLEEP', '1.5'], ['STATUS_PUBLISH_RETRY_SLEEP', '-1'], ['STATUS_PUBLISH_RETRY_SLEEP', '10s'], ['STATUS_PUBLISH_FINAL_AFTER', 'abc'], ['STATUS_PUBLISH_FINAL_AFTER', '-5']] as const) {
+      const r = publish(files.s7!, { kv: files.s6!, env: { [name]: value } });
+      expect(r.code, `${name}=${value}: ${r.out}`).toBe(1);
+      expect(r.out).toMatch(new RegExp(`FAIL status-publish: ${name} must be a whole number of seconds`));
+      expect(r.calls, `${name}=${value}`).toEqual([]);
+      expect(r.kv).toBe(body(files.s6!));
+    }
+  });
   test('a testnet file sent to mainnet is refused by the app rules (mainnet keys are not issued yet)', () => {
     const r = publish(files.s7!, { target: 'mainnet' });
     expect(r.code).toBe(1);
