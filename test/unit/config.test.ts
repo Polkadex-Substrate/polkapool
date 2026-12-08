@@ -264,3 +264,24 @@ describe('connectProblems (csp-present: connect-src against the config)', () => 
 test('status files have no validity window on either network', () => {
   for (const net of [MAINNET, TESTNET]) expect(net.status, net.id).not.toHaveProperty('maxValiditySeconds');
 });
+
+// DECISIONS 264: each release carries a minimum status sequence per network, next to the keys. A file below it is
+// refused like a rollback. Review M1: no test pins its value, so raising it after a halt (docs/RELEASE.md section 7a)
+// is a one-line change in src/config/networks.ts; the guard status-min-seq keeps it from going down.
+describe('status.minSeq', () => {
+  test('is a safe whole number, 0 or more, on testnet and mainnet', () => {
+    for (const net of [TESTNET, MAINNET]) {
+      expect(Number.isSafeInteger(net.status.minSeq), net.id).toBe(true);
+      expect(net.status.minSeq, net.id).toBeGreaterThanOrEqual(0);
+      expect(validateConfig(net).filter((e) => e.includes('minSeq')), net.id).toEqual([]);
+    }
+  });
+  test('a whole number, 0 or more, validates', () => {
+    for (const minSeq of [0, 1, 1000]) expect(validateConfig({ ...TESTNET, status: { ...TESTNET.status, minSeq } })).toEqual([]);
+  });
+  test.each([-1, 1.5, NaN, Infinity, '3', null, undefined])('%s is refused by name', (minSeq) => {
+    const bad = { ...TESTNET, status: { ...TESTNET.status, minSeq } } as unknown as PolkadexNetworkConfig;
+    expect(validateConfig(bad)).toContain('status.minSeq must be a whole number, 0 or more');
+    expect(validateNetwork(bad).ok).toBe(false);
+  });
+});

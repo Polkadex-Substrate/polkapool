@@ -8,6 +8,8 @@ import { PEMS_ENV } from './support/constants.ts';
 import { expect, open, test, wire } from './support/fixtures.ts';
 
 const STATUS_URL = new URL(TESTNET.status.url).href;
+// Sequences count up from the release's testnet minSeq (DECISIONS 264, review M1), so raising it needs no edit here.
+const BASE = TESTNET.status.minSeq;
 
 /** A status file signed with two of the three test keys: everything open, or a halt. */
 function signed(sequence: number, opened: boolean): string {
@@ -26,12 +28,12 @@ const serve = (text: string) => ({ status: 200, body: text,
 test('a late answer in one page is refused against the halt another page committed, and a reload keeps the halt', async ({ page, chain, statusHost, watch }) => {
   let arrived!: () => void, release!: () => void;
   const asked = new Promise<void>((r) => { arrived = r; }), held = new Promise<void>((r) => { release = r; });
-  await page.route(STATUS_URL, async (route) => { arrived(); await held; await route.fulfill(serve(signed(1, true))); });
+  await page.route(STATUS_URL, async (route) => { arrived(); await held; await route.fulfill(serve(signed(BASE + 1, true))); });
   await open(page, '/status', COPY['nav.status']);
   await asked;
   const other = await page.context().newPage();
   await wire(other, chain, statusHost, watch);
-  await other.route(STATUS_URL, (route) => route.fulfill(serve(signed(2, false))));
+  await other.route(STATUS_URL, (route) => route.fulfill(serve(signed(BASE + 2, false))));
   await open(other, '/status', COPY['nav.status']);
   await expect(other.locator('[data-row="file"]')).toContainText(COPY['status.mode.halt']);
   await page.evaluate(() => { localStorage.clear(); });
@@ -47,14 +49,14 @@ test('a late answer in one page is refused against the halt another page committ
 });
 
 test('a signed dispute stays closed after reload until a higher sequence arrives', async ({ page }) => {
-  const initial = signed(3, true);
+  const initial = signed(BASE + 3, true);
   let served = initial;
   await page.route(STATUS_URL, (route) => route.fulfill(serve(served)));
   await open(page, '/status', COPY['nav.status']);
   const gate = page.locator('[data-status-gate]');
   await expect(gate).toContainText(COPY['status.newOps.on']);
 
-  served = signed(3, false);
+  served = signed(BASE + 3, false);
   await page.reload();
   const file = page.locator('[data-row="file"]');
   await expect(file).toContainText(COPY['status.file.unverified.rollback']);
@@ -64,7 +66,7 @@ test('a signed dispute stays closed after reload until a higher sequence arrives
   await expect(file).toContainText(COPY['status.file.unverified.rollback']);
   await expect(gate).toContainText(COPY['status.newOps.off']);
 
-  served = signed(4, true);
+  served = signed(BASE + 4, true);
   await page.reload();
   await expect(gate).toContainText(COPY['status.newOps.on']);
 });
