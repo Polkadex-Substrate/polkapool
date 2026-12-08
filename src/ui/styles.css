@@ -720,6 +720,8 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
   .page-card { padding: 16px; }
   .amount-input { font-size: 28px; }
   .btn { white-space: normal; text-align: center; }
+  /* The buttons at the foot of a review keep their labels on one line from 320 px up, as before buttons could wrap. */
+  .sheet-actions .btn { padding-left: 12px; padding-right: 12px; }
   .status-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   /* The primary button stays reachable above the home indicator. */
   .swap-card .cta-bar {
