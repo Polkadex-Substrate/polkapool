@@ -580,7 +580,7 @@ pre.call {
 
 /* ---- Tracker ------------------------------------------------------------- */
 
-.tracker { display: grid; gap: 12px; }
+.tracker { display: grid; gap: 12px; container-type: inline-size; }
 .tracker-title { font-size: 16px; font-weight: 600; border-radius: var(--radius-sm); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 12px; color: var(--text-3); }
@@ -603,7 +603,17 @@ pre.call {
 .step-done .step-label { color: var(--text-2); }
 .step-active .step-label { color: var(--text); font-weight: 600; }
 .step-error .step-label { color: var(--danger); font-weight: 600; }
-.tracker-status { background: var(--panel); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; }
+/* With large text the steps take one row each, so no label runs into the next one or off the screen. The switch is
+   in em, so it follows the text size: with text at 150% the tracker on a 320 px phone is 10.6em wide. At the default
+   size it is 11em or narrower only on a screen of 242 px or less. */
+@container (max-width: 11em) {
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .step { flex-direction: row; text-align: start; }
+  .step::before { display: none; }
+  .step-dot { flex: none; }
+}
+/* A figure too wide for its line breaks inside the number; its token name sits in a span that never wraps. */
+.tracker-status { background: var(--panel); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .tracker-main { font-size: 17px; font-weight: 600; }
 .tone-success .tracker-main { color: var(--success); }
 .tone-error .tracker-main { color: var(--danger); }

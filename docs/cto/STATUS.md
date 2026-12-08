@@ -2,8 +2,8 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
-## 2026-12-06 (Polkapool) large text on a phone
-fix/large-text-layout (PB-027): with text at 150% and 200% on a 320 or 390 px phone nothing runs off the screen on Swap, Pool, the price protection settings or either review dialog, and no token name splits. At the default size the one change from 320 px up is that a figure too wide for its line breaks before its token name (one Swap figure at 320 px, the two withdrawal review amounts at 320 and 360 px), and from 312 px down the price protection choices take more rows. Waits for the CEO to push and merge.
+## 2026-12-08 (Polkapool) large text on a phone
+fix/large-text-layout (PB-027): with text at 150% and 200% on a 320 or 390 px phone nothing runs off the screen on Swap, Pool, the price protection settings, either review dialog or the tracker after a swap, a deposit or a withdrawal, and no token name splits. At the default size the one change from 320 px up is that a figure too wide for its line breaks before its token name (one Swap figure at 320 px, the two withdrawal review amounts at 320 and 360 px). From 312 px down the price protection choices take more rows, and at 242 px or less the tracker's steps take one row each. Waits for the CEO to push and merge.
 
 ## 2026-12-06 (Polkapool) testnet deploy from GitHub
 feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). The token can also deploy the mainnet Worker until mainnet has its own Cloudflare account (Sprint 10).

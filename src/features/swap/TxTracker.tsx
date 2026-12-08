@@ -2,6 +2,7 @@ import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { txSucceeded } from '../../core/swap/txView.ts';
 import { TxProgress } from '../../ui/TxProgress.tsx';
+import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { SwapSnapshot } from './controller.ts';
 import { amountText, symbolOf } from './format.ts';
 
@@ -29,8 +30,8 @@ export function TxTracker({ svc, snap, onAgain, titleLevel }: { svc: AppServices
     <>
       {succeeded && r?.kind === 'amounts' && (
         <div className="result">
-          <p>{t('swap.result.received', { amount: amountText(net, r.received, tx.to, 'down') })}</p>
-          <p>{t('swap.result.paid', { amount: amountText(net, r.paid, tx.from, 'up') })}</p>
+          <p>{wholeTokens(t('swap.result.received', { amount: amountText(net, r.received, tx.to, 'down') }))}</p>
+          <p>{wholeTokens(t('swap.result.paid', { amount: amountText(net, r.paid, tx.from, 'up') }))}</p>
         </div>
       )}
       {succeeded && r?.kind === 'unreadable' && <p>{t('swap.result.unreadable')}</p>}
