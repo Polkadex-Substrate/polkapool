@@ -7,11 +7,14 @@
 // evidence writer. The live run is the CEO's (docs/TESTING-BRIDGE.md, Scripted round trip).
 
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
-  inboundLeg, localEvmWallet, outboundLeg, pairSigner, readHidden, runLegs, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+  assertTestnetChain, atomicWrite, bounded, inboundLeg, localEvmWallet, outboundLeg, pairSigner, readHidden, runLegs, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
 } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
 import * as core from '../../scripts/spikes/lib/roundtrip.ts';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -257,7 +260,7 @@ function world(o: { placement?: 'onTop' | 'fromAmount'; feeIn?: bigint; allowanc
   };
   return { s, ctx, chain, session, evm, log };
 }
-const opts = (over: Partial<{ text: string; send: boolean; run: number; watchMs: number; pollMs: number }> = {}) => ({ text: '2', send: false, run: 1, watchMs: 60 * 60_000, pollMs: 15_000, ...over });
+const opts = (over: Partial<{ text: string; send: boolean; run: number; watchMs: number; pollMs: number; readMs: number; checkpoint: (r: core.LegRecord) => void }> = {}) => ({ text: '2', send: false, run: 1, watchMs: 60 * 60_000, pollMs: 15_000, ...over });
 
 describe('outboundLeg (Polkadex to Sepolia)', () => {
   test('dry run: the plan the app would review, the BridgeFees value, the minimums; nothing is signed', async () => {
@@ -385,7 +388,7 @@ describe('inboundLeg (Sepolia to Polkadex)', () => {
     const frozen = world({ sepToken: 5n * U });
     frozen.s.usdtStatus = 'Frozen';
     expect((await inboundLeg(frozen.ctx, opts({ text: '1' }))).refused).toEqual(["the receiving Polkadex account's tUSDT is Frozen"]);
-    const gas = world({ sepToken: 5n * U, eth: 70_000n * 10n ** 9n });
+    const gas = world({ sepToken: 5n * U, eth: 80_000n * 10n ** 9n });
     gas.evm.send.mockImplementationOnce(async () => { gas.s.allowance = 100n * U; gas.s.eth = 0n; return '0xa'; });
     const g = await inboundLeg(gas.ctx, opts({ text: '1', send: true }));
     expect(g.outcome).toBe('refused');
@@ -445,7 +448,7 @@ describe('runLegs and the evidence', () => {
     const legs = await runLegs({ log: vi.fn() } as any, { ...base, send: false }, { save, legs: { out: leg('out'), in: leg('in') } as any });
     expect(legs.map((l) => `${l.run}${l.direction}`)).toEqual(['1out', '1in', '2out', '2in', '3out', '3in']);
     expect(save).toHaveBeenCalledTimes(6);
-    expect(seen[1]).toEqual(['in', { text: '1', send: false, run: 1, watchMs: 300_000, pollMs: 15_000 }]);
+    expect(seen[1]).toEqual(['in', { text: '1', send: false, run: 1, watchMs: 300_000, pollMs: 15_000, readMs: 60_000, checkpoint: expect.any(Function) }]);
   });
   test('with --send the first leg that is not delivered stops everything after it', async () => {
     const log = vi.fn();
@@ -467,5 +470,116 @@ describe('runLegs and the evidence', () => {
     expect(out).toEqual({ source: { symbol: USDT.symbol, decimals: ROUTE.localDecimals }, dest: { symbol: `${USDT.symbol} on Sepolia`, decimals: ROUTE.evmDecimals },
       sourceGas: { symbol: 'PDEX', decimals: TESTNET.assets.PDEX.decimals }, destGas: { symbol: 'ETH', decimals: SEPOLIA.nativeCurrency.decimals } });
     expect(unitsFor(TESTNET, ROUTE as any, 'in')).toEqual({ source: out.dest, dest: out.source, sourceGas: out.destGas, destGas: out.sourceGas });
+  });
+});
+
+describe('S7 review fixes (script)', () => {
+  test('L5: bounded resolves, or rejects with a clear message and clears its timer', async () => {
+    await expect(bounded(Promise.resolve(7), 1000, 'a read')).resolves.toBe(7);
+    await expect(bounded(new Promise(() => {}), 5, 'the receipt read')).rejects.toThrow('the receipt read did not answer within 0.005 s');
+    await expect(bounded(Promise.reject(new Error('real')), 1000, 'a read')).rejects.toThrow('real');
+  });
+  test('L5: a hung receipt or balance read is logged and tried again until the deadline', async () => {
+    const c = clock(), log = vi.fn();
+    const hang = () => new Promise<never>(() => {});
+    const w = await watchDelivery({ ...c, log, deadline: c.now() + 30_000, pollMs: 15_000, readMs: 5, before: 0n, confirmed: hang, balance: hang });
+    expect(w).toEqual({ arrivedAt: null, confirmedAt: null });
+    expect(log.mock.calls.map((x) => x[0]).some((l) => /delivery receipt not readable yet \(.*did not answer within 0.005 s\)/.test(l))).toBe(true);
+    expect(log.mock.calls.map((x) => x[0]).some((l) => /receiving balance not readable \(.*did not answer/.test(l))).toBe(true);
+  });
+  test('L5: a hung Polkadex source read does not hold the outbound leg past its watch time', async () => {
+    const w = world();
+    w.chain.source.mockImplementation(() => new Promise(() => {}));
+    const r = await outboundLeg(w.ctx, opts({ send: true, watchMs: 45_000, readMs: 5 }));
+    expect(r.error).toBe('the send is pending on Polkadex');
+    expect(w.chain.source).toHaveBeenCalledTimes(3);
+    expect(w.log.mock.calls.map((x) => x[0]).some((l) => /did not answer within 0.005 s; trying again/.test(l))).toBe(true);
+    expect(r.references.send).toBe('0xph');
+  });
+  test('L5: a hung Sepolia receipt read counts as not mined yet', async () => {
+    const c = clock();
+    const evm = { rpc: vi.fn(() => new Promise<never>(() => {})) };
+    await expect(untilMined(evm, '0xa', { ...c, deadline: c.now() + 30_000, pollMs: 15_000, readMs: 5 })).rejects.toThrow('the token permission 0xa was not in a block within the watch time');
+  });
+  test('M1: submitAndWait hands the transaction hash out the moment it is known', async () => {
+    const onHash = vi.fn();
+    const chain = { send: vi.fn((_p: unknown, _c: string, _a: unknown, h: any) => { setTimeout(() => { h.onTxHash('0xh'); expect(onHash).toHaveBeenCalledWith('0xh'); h.emit({ type: 'finalized', outcome: { ok: true } }); }, 0); return { cancelWatch() {} }; }) };
+    const r = await submitAndWait(chain, {}, '0xc', { address: 'a', signer: {} }, { timeoutMs: 1000, now: () => 1, onHash });
+    expect(r.hash).toBe('0xh');
+    expect(onHash).toHaveBeenCalledTimes(1);
+  });
+  test('M1: outbound logs and checkpoints the Polkadex hash and the delivery reference before the watch', async () => {
+    const w = world(), seen: any[] = [];
+    const checkpoint = (rec: core.LegRecord) => seen.push({ send: rec.references.send, commitment: rec.references.commitment, outcome: rec.outcome,
+      sourceCalls: w.chain.source.mock.calls.length, receiptReads: w.evm.delivered.mock.calls.length });
+    const r = await outboundLeg(w.ctx, opts({ send: true, checkpoint }));
+    expect(r.outcome).toBe('delivered');
+    expect(seen[0]).toMatchObject({ send: '0xph', commitment: null, outcome: 'notObserved', sourceCalls: 0, receiptReads: 0 });
+    expect(seen.some((x) => x.commitment === C && x.receiptReads === 0)).toBe(true);
+    const lines = w.log.mock.calls.map((x) => x[0]);
+    expect(lines).toContain('run 1 out: Polkadex transaction 0xph');
+    expect(lines.indexOf('run 1 out: Polkadex transaction 0xph')).toBeLessThan(lines.findIndex((l) => l.includes('delivery reference')));
+  });
+  test('M1: a dry run checkpoints nothing', async () => {
+    const checkpoint = vi.fn();
+    await outboundLeg(world().ctx, opts({ checkpoint }));
+    await inboundLeg(world({ sepToken: 5n * U }).ctx, opts({ text: '1', checkpoint }));
+    expect(checkpoint).not.toHaveBeenCalled();
+  });
+  test('M1: inbound logs and checkpoints each Sepolia hash the moment it is returned', async () => {
+    const w = world({ sepToken: 5n * U, feeIn: U }), seen: any[] = [];
+    const checkpoint = (rec: core.LegRecord) => seen.push({ approvals: [...rec.references.approvals], send: rec.references.send,
+      quotes: w.evm.quote.mock.calls.length, sentReads: w.evm.sent.mock.calls.length });
+    const r = await inboundLeg(w.ctx, opts({ text: '1', send: true, checkpoint }));
+    expect(r.outcome).toBe('delivered');
+    expect(seen[0]).toEqual({ approvals: ['0xa0'], send: null, quotes: 1, sentReads: 0 });
+    expect(seen.some((x) => x.send === '0xes' && x.approvals[0] === '0xa0' && x.sentReads === 0)).toBe(true);
+    const lines = w.log.mock.calls.map((x) => x[0]);
+    expect(lines).toContain('run 1 in: token permission transaction 0xa0');
+    expect(lines).toContain('run 1 in: Sepolia transaction 0xes');
+  });
+  test('L7: the ETH check uses the cost the signer will demand, not a smaller estimate', async () => {
+    // gas fee 21000 gwei: x1.2 = 25200 gwei would pass 30000, the signer's 25% on gas and on price (32813 gwei) would not.
+    const tight = world({ sepToken: 5n * U, allowance: 100n * U, eth: 30_000n * 10n ** 9n });
+    const r = await inboundLeg(tight.ctx, opts({ text: '1', send: true }));
+    expect(r.outcome).toBe('refused');
+    expect(r.refused[0]).toMatch(/^not enough ETH for gas and the delivery fee: 0\.0000328125 ETH \(gas at the signer's 25% headroom\)/);
+    expect(tight.evm.send).not.toHaveBeenCalled();
+    const enough = world({ sepToken: 5n * U, allowance: 100n * U, eth: 33_000n * 10n ** 9n });
+    expect((await inboundLeg(enough.ctx, opts({ text: '1' }))).refused).toEqual([]);
+  });
+  test('L1: the connected chain must be the testnet genesis', () => {
+    const api = (g: string) => ({ genesisHash: { toHex: () => g } });
+    expect(() => assertTestnetChain(api(TESTNET.genesisHash!), TESTNET)).not.toThrow();
+    expect(() => assertTestnetChain(api('0x01'), TESTNET)).toThrow(/^connected to a chain with genesis 0x01 but the testnet genesis is /);
+    expect(() => assertTestnetChain(api(TESTNET.genesisHash!), { ...TESTNET, isTestnet: false })).toThrow('this script runs on the testnet only');
+  });
+  test('M1: atomicWrite writes a temp file then renames it; a failed write leaves the old file whole', () => {
+    const dir = mkdtempSync(join(tmpdir(), 's7a-')), f = join(dir, 'e.json');
+    try {
+      atomicWrite(f, 'one\n');
+      atomicWrite(f, 'two\n');
+      expect(readFileSync(f, 'utf8')).toBe('two\n');
+      expect(readdirSync(dir)).toEqual(['e.json']);
+      expect(statSync(f).mode & 0o777).toBe(0o600);
+      const fs = { writeFileSync: vi.fn(() => { throw new Error('disk full'); }), renameSync: vi.fn() };
+      expect(() => atomicWrite(f, 'three', fs)).toThrow('disk full');
+      expect(fs.renameSync).not.toHaveBeenCalled();
+      expect(readFileSync(f, 'utf8')).toBe('two\n');
+      writeEvidence(f, { kind: 'x' } as unknown as core.Evidence, []);
+      expect(JSON.parse(readFileSync(f, 'utf8'))).toEqual({ kind: 'x' });
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+  test('M1: a checkpoint from inside a leg is saved after the finished legs, and the finished leg replaces it', async () => {
+    const rec = (d: 'out' | 'in', outcome: string) => ({ direction: d, run: 1, outcome }) as unknown as core.LegRecord;
+    const partialOut = rec('out', 'notObserved'), partialIn = rec('in', 'notObserved');
+    const snaps: string[][] = [];
+    const save = (l: core.LegRecord[]) => { snaps.push(l.map((x) => `${x.direction}:${x.outcome}`)); };
+    const out = async (_c: unknown, o: any) => { o.checkpoint(partialOut); return rec('out', 'delivered'); };
+    const inn = async (_c: unknown, o: any) => { o.checkpoint(partialIn); return rec('in', 'delivered'); };
+    await runLegs({ log: vi.fn() } as any, { directions: ['out', 'in'], runs: 1, send: true, amount: { out: '2', in: '1' }, watchMinutes: 5 }, { save, legs: { out, in: inn } as any });
+    expect(snaps).toEqual([
+      ['out:notObserved'], ['out:delivered'], ['out:delivered', 'in:notObserved'], ['out:delivered', 'in:delivered'],
+    ]);
   });
 });

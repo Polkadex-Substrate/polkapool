@@ -5,6 +5,7 @@
 // Scripted round trip).
 
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { describe, expect, test } from 'vitest';
 import * as core from '../../scripts/spikes/lib/roundtrip.ts';
@@ -117,7 +118,7 @@ describe('refusals', () => {
     expect(core.inRefusals(inn({ receivingStatus: 'Frozen' }))).toEqual(["the receiving Polkadex account's tUSDT is Frozen"]);
     expect(core.inRefusals(inn({ receivingStatus: 'Blocked' }))).toHaveLength(1);
     expect(core.inRefusals(inn({ tokenBalance: 0n }))).toEqual(['not enough tUSDT on Sepolia on Sepolia: the amount and the Sepolia move fee need 2 tUSDT on Sepolia; the account holds 0 tUSDT on Sepolia']);
-    expect(core.inRefusals(inn({ ethBalance: 1n }))).toEqual(['not enough ETH for gas and the delivery fee: 0.001 ETH (gas with the 20% buffer); the account holds 0.000000000000000001 ETH']);
+    expect(core.inRefusals(inn({ ethBalance: 1n }))).toEqual(["not enough ETH for gas and the delivery fee: 0.001 ETH (gas at the signer's 25% headroom); the account holds 0.000000000000000001 ETH"]);
     expect(core.inRefusals(inn({ ready: false, cap: 'over' }))).toHaveLength(2);
   });
 });
@@ -127,8 +128,7 @@ describe('fee placement (S7-4)', () => {
   test('on top, out of the amount, none, and never a guess', () => {
     expect(p(3n * U, 2n * U)).toEqual({ placement: 'onTop', reason: 'the sender paid 3000000 and the recipient got 2000000: the fee was taken on top of the amount' });
     expect(p(2n * U, U)).toEqual({ placement: 'fromAmount', reason: 'the sender paid 2000000 and the recipient got 1000000: the fee was taken out of the amount' });
-    expect(p(2n * U, 2n * U)).toEqual({ placement: 'noFee', reason: 'the sender paid 2000000 and the recipient got 2000000: no fee was taken' });
-    expect(p(2n * U, 2n * U, 0n).placement).toBe('noFee');
+    expect(p(2n * U, 2n * U, 0n)).toEqual({ placement: 'noFee', reason: 'the sender paid 2000000 and the recipient got 2000000: no fee was expected and none was taken in this token' });
     expect(p(3n * U, 2n * U, 0n).placement).toBe('inconclusive');
     expect(p(2n * U, U, 0n).placement).toBe('inconclusive');
     expect(p(5n * U, 2n * U).reason).toBe('debit 5000000 and credit 2000000 match neither placement for amount 2000000 and fee 1000000 (other activity on either account?)');
@@ -278,8 +278,8 @@ describe('stats, evidence and summary', () => {
     expect(dry.at(-1)).toBe('out: 0/1 delivered; arrival none timed; receipt none timed; fee not settled by this run');
     const fromAmount = core.evidence(meta('send'), [core.legRecord(leg({ after: B(8n * U, U), times: { ...none, sentAt: T0, arrivedAt: T0 + 1000 } }))]);
     expect(core.summaryLines(fromAmount, null).at(-1)).toMatch(/fee taken out of the amount$/);
-    const noFee = core.evidence(meta('send'), [core.legRecord(leg({ after: B(8n * U, 2n * U) }))]);
-    expect(core.summaryLines(noFee, null).at(-1)).toMatch(/fee no fee taken$/);
+    const noFee = core.evidence(meta('send'), [core.legRecord(leg({ tokenFee: 0n, after: B(8n * U, 2n * U) }))]);
+    expect(core.summaryLines(noFee, null).at(-1)).toMatch(/fee no fee taken in this token$/);
   });
 });
 
@@ -322,5 +322,50 @@ describe('legacy EIP-155 transaction bytes', () => {
     expect(() => core.legacySignedTx(TX, { r: new Uint8Array(31), s: word(S), recovery: 0 })).toThrow('signature');
     expect(() => core.legacySignedTx(TX, { r: word(R), s: new Uint8Array(33), recovery: 0 })).toThrow('signature');
     expect(() => core.legacySignedTx(TX, { r: word(R), s: word(S), recovery: 2 })).toThrow('signature');
+  });
+});
+
+describe('S7 review fixes (core)', () => {
+  const REPO = join(new URL('.', import.meta.url).pathname, '..', '..');
+  test('L2: a fee that was expected but not seen in this token is never "no fee"', () => {
+    const r = core.feePlacement({ amount: 2n * U, fee: U, debit: 2n * U, credit: 2n * U });
+    expect(r.placement).toBe('inconclusive');
+    expect(r.reason).toBe('the sender paid 2000000 and the recipient got 2000000, but a fee of 1000000 was expected: it may have been taken in another asset (PDEX), so no placement is claimed');
+  });
+  test('L4: urls in any text keep only scheme and host', () => {
+    const t = 'could not connect to wss://user:pw@Node.Example/p?key=1, then https://a.example/x/y.'; // keyed-url: fixture (redactUrls drops the user part, path and query)
+    expect(core.redactUrls(t)).toBe('could not connect to wss://node.example, then https://a.example.');
+    expect(core.redactUrls('no url here')).toBe('no url here');
+    const noisy = core.legRecord(leg({ error: 'boom wss://u:k@h.example/p', notes: ['see https://r.example/key/abc'], refused: ['x wss://h2.example/q'] })); // keyed-url: fixture
+    expect(JSON.stringify(noisy)).not.toMatch(/key\/abc|u:k|\/q|\/p"/);
+    expect(noisy.error).toBe('boom wss://h.example');
+    const m = { createdAt: T0, mode: 'dryRun' as const, script: 's', network: { label: 'l', genesis: null, spec: null, polkadexRpc: 'wss://a.example', sepoliaRpc: 'https://b.example', sepoliaChainId: 1 },
+      accounts: { polkadex: 'a', sepolia: 'b' }, readiness: { ok: false, lines: ['could not connect to wss://x:y@h.example/secret'] }, options: { directions: ['out' as const], runs: 1, amount: { out: '2', in: '1' }, watchMinutes: 1 } }; // keyed-url: fixture
+    expect(core.evidence(m, []).readiness.lines).toEqual(['could not connect to wss://h.example']);
+  });
+  test('L4: the banner shows hosts only', () => {
+    const o = { ...core.parseArgs([], D), rpc: 'wss://user:pw@n.example/k', sepoliaRpc: 'https://s.example/v3/key' }; // keyed-url: fixture
+    expect(core.bannerLine(o, 'Sepolia')).toBe('Polkadex wss://n.example, Sepolia https://s.example; 1 run(s) of out then in; watch 90 min');
+  });
+  test('L7: the signer cost of a transaction is the estimate with 25% headroom on gas and on price', () => {
+    expect(core.SIGNER_HEADROOM).toBe(25);
+    expect(core.signerCost(1000n)).toBe(1563n);
+    expect(core.signerCost(0n)).toBe(0n);
+  });
+  test('L1: the genesis the node reports must be the configured one', () => {
+    expect(core.genesisProblem('0xAB', '0xab')).toBeNull();
+    expect(core.genesisProblem('0x01', '0x02')).toBe('connected to a chain with genesis 0x01 but the testnet genesis is 0x02');
+    expect(core.genesisProblem('0x01', null)).toBe('the testnet genesis is not configured');
+  });
+  test('L6: the evidence file name pattern is ignored by git', () => {
+    const ignore = readFileSync(join(REPO, '.gitignore'), 'utf8').split('\n');
+    expect(ignore).toContain('bridge-roundtrip-*.json');
+    expect(core.evidenceFileName(T0)).toMatch(/^bridge-roundtrip-.*\.json$/);
+  });
+  test('L3: the run sheet names the branch and the tUSDT needed for the runs', () => {
+    const t = readFileSync(join(REPO, 'docs/TESTING-BRIDGE.md'), 'utf8');
+    const sheet = t.slice(t.indexOf('## Scripted round trip'));
+    for (const needle of ['git checkout feat/s7-live-roundtrip', 'about 22 tUSDT', 'each run costs 2 tUSDT', 'bridge-roundtrip-*.json', 'transaction hash']) expect(sheet, needle).toContain(needle);
+    expect(sheet).not.toContain('about 21 tUSDT');
   });
 });
