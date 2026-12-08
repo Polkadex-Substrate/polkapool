@@ -27,13 +27,13 @@ test('the module is import-free', () => {
 describe('parseArgs', () => {
   test('defaults: both directions, 2 tUSDT out, 1 tUSDT in, one run, dry run, the configured endpoints', () => {
     expect(core.parseArgs([], D)).toEqual({ directions: ['out', 'in'], send: false, runs: 1, amount: { out: '2', in: '1' }, rpc: D.rpc,
-      sepoliaRpc: D.sepoliaRpc, watchMinutes: 90, help: false, errors: [] });
+      sepoliaRpc: D.sepoliaRpc, watchMinutes: 90, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, help: false, errors: [] });
   });
   test('every option', () => {
     const o = core.parseArgs(['--direction', 'in', '--amount', '3', '--amount-out', '4.5', '--runs', '10', '--watch-minutes', '30',
       '--rpc', 'ws://local', '--sepolia-rpc', 'https://free.example/rpc', '--send', '-h'], D);
     expect(o).toEqual({ directions: ['in'], send: true, runs: 10, amount: { out: '4.5', in: '3' }, rpc: 'ws://local',
-      sepoliaRpc: 'https://free.example/rpc', watchMinutes: 30, help: true, errors: [] });
+      sepoliaRpc: 'https://free.example/rpc', watchMinutes: 30, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, help: true, errors: [] });
     expect(core.parseArgs(['--direction', 'out', '--amount-in', '.5', '--help'], D)).toMatchObject({ directions: ['out'], amount: { out: '2', in: '.5' }, help: true });
     expect(core.parseArgs(['--direction', 'both'], D).directions).toEqual(['out', 'in']);
   });
@@ -53,7 +53,7 @@ describe('parseArgs', () => {
     const o = core.parseArgs(['--direction', '--send'], D);
     expect(o.errors).toEqual(['--direction needs a value']);
     expect(o.send).toBe(true);
-    for (const flag of ['--amount', '--watch-minutes', '--rpc', '--sepolia-rpc']) expect(bad([flag])).toEqual([`${flag} needs a value`]);
+    for (const flag of ['--amount', '--watch-minutes', '--rpc', '--sepolia-rpc', '--relayer-hours', '--polkadex-address', '--sepolia-address']) expect(bad([flag])).toEqual([`${flag} needs a value`]);
     expect(core.USAGE).toMatch(/--send/);
   });
 });
@@ -367,5 +367,106 @@ describe('S7 review fixes (core)', () => {
     const sheet = t.slice(t.indexOf('## Scripted round trip'));
     for (const needle of ['git checkout feat/s7-live-roundtrip', 'about 22 tUSDT', 'each run costs 2 tUSDT', 'bridge-roundtrip-*.json', 'transaction hash']) expect(sheet, needle).toContain(needle);
     expect(sheet).not.toContain('about 21 tUSDT');
+  });
+});
+
+describe('ready for the CEO run (#104, #168)', () => {
+  const REPO = join(new URL('.', import.meta.url).pathname, '..', '..');
+  const ADDR = 'esqzkJpnyCLyW6YsBuo4rZCxXyR3J8SAyK16kSJJp6zhPZfhg';
+  const SEP = `0x${'Ab'.repeat(20)}`;
+  test('a dry run can be given both addresses, so it reads no secret; the relayer window is bounded', () => {
+    const o = core.parseArgs(['--polkadex-address', ADDR, '--sepolia-address', SEP, '--relayer-hours', '168'], D);
+    expect(o).toMatchObject({ polkadexAddress: ADDR, sepoliaAddress: SEP.toLowerCase(), relayerHours: 168, errors: [] });
+    const bad = (argv: string[]) => core.parseArgs(argv, D).errors;
+    expect(bad(['--polkadex-address', '0x12'])).toEqual(['--polkadex-address must be an SS58 address']);
+    expect(bad(['--sepolia-address', '0x12'])).toEqual(['--sepolia-address must be 0x and 40 hex characters']);
+    expect(bad(['--relayer-hours', '0'])).toEqual(['--relayer-hours must be a whole number from 1 to 720']);
+    expect(bad(['--relayer-hours', '721'])).toHaveLength(1);
+  });
+  test('secrets come from two named environment variables or the hidden prompt, never a file or an argument', () => {
+    expect(core.SECRET_ENV).toEqual({ polkadex: 'POLKAPOOL_RT_POLKADEX_SECRET', sepolia: 'POLKAPOOL_RT_SEPOLIA_KEY' });
+    expect(core.USAGE).toContain('POLKAPOOL_RT_POLKADEX_SECRET');
+    expect(core.USAGE).toContain('POLKAPOOL_RT_SEPOLIA_KEY');
+    expect(core.USAGE).toContain('never a file');
+    expect(core.USAGE).toContain('--polkadex-address');
+    expect(core.USAGE).toContain('typed confirmation');
+  });
+  test('the chain must be Polkadex Soak Testnet 3 on runtime 394', () => {
+    expect(core.EXPECTED_CHAIN).toEqual({ name: 'Polkadex Soak Testnet 3', spec: 394 });
+    expect(core.chainProblems({ name: 'Polkadex Soak Testnet 3', spec: 394 })).toEqual([]);
+    expect(core.chainProblems({ name: 'Other', spec: 395 })).toEqual([
+      'the chain is "Other", not "Polkadex Soak Testnet 3"',
+      'the runtime is 395, not 394; the script was reviewed for runtime 394',
+    ]);
+  });
+  test('base units of a typed amount, exact or null', () => {
+    expect(core.baseUnits('2', 6)).toBe(2n * U);
+    expect(core.baseUnits('0.5', 6)).toBe(U / 2n);
+    expect(core.baseUnits('.25', 6)).toBe(U / 4n);
+    expect(core.baseUnits('3.', 6)).toBe(3n * U);
+    expect(core.baseUnits('1.0000001', 6)).toBeNull();
+    expect(core.baseUnits('1,5', 6)).toBeNull();
+  });
+  test('no live cap is decided yet, so every live run is refused; a dry run is not', () => {
+    expect(core.LIVE_CAP).toEqual({ perLeg: null });
+    const o = core.parseArgs(['--send'], D);
+    expect(core.capRefusals(o, USDT)).toEqual(['no live cap is set for this script yet (DECISIONS 273): a live run is refused until one is chosen']);
+    expect(core.capRefusals(core.parseArgs([], D), USDT)).toEqual([]);
+  });
+  test('with a cap, each leg over it is refused by name', () => {
+    const cap = { perLeg: '2' };
+    expect(core.capRefusals(core.parseArgs(['--send'], D), USDT, cap)).toEqual([]);
+    expect(core.capRefusals(core.parseArgs(['--send', '--amount', '2.000001'], D), USDT, cap)).toEqual([
+      'the out amount 2.000001 tUSDT is over the live cap of 2 tUSDT per leg',
+      'the in amount 2.000001 tUSDT is over the live cap of 2 tUSDT per leg',
+    ]);
+    expect(core.capRefusals(core.parseArgs(['--send', '--direction', 'in', '--amount-in', '0.0000001'], D), USDT, cap)).toEqual(['the in amount 0.0000001 tUSDT is over the live cap of 2 tUSDT per leg']);
+  });
+  test('the typed confirmation names the total the run sends', () => {
+    expect(core.confirmPhrase(core.parseArgs([], D), USDT)).toBe('SEND 3 tUSDT');
+    expect(core.confirmPhrase(core.parseArgs(['--runs', '10'], D), USDT)).toBe('SEND 30 tUSDT');
+    expect(core.confirmPhrase(core.parseArgs(['--direction', 'out', '--amount', '0.5'], D), USDT)).toBe('SEND 0.5 tUSDT');
+    expect(core.confirmPhrase({ directions: ['out'], amount: { out: '1.0000001', in: '1' }, runs: 1 }, USDT)).toBe('SEND 0 tUSDT');
+  });
+  const meta = (mode: 'dryRun' | 'send', checks?: core.Checks): core.EvidenceMeta => ({
+    createdAt: T0, mode, script: 's.mjs',
+    network: { label: 'Polkadex testnet', genesis: '0xg', spec: 394, polkadexRpc: 'wss://n.example', sepoliaRpc: 'https://s.example', sepoliaChainId: 1 },
+    accounts: { polkadex: 'es-a', sepolia: '0xb' }, readiness: { ok: true, lines: ['READY'] },
+    options: { directions: ['out', 'in'], runs: 1, amount: { out: '2', in: '1' }, watchMinutes: 90 }, ...(checks ? { checks } : {}),
+  });
+  const dryLeg = () => core.legRecord(leg({ mode: 'dryRun', times: { sentAt: null, sourceFinalAt: null, arrivedAt: null, confirmedAt: null }, notes: [] }));
+  test('the checks: a live run is allowed only with no problem and no live-only refusal', () => {
+    const ok = core.checks({ lines: ['l'], problems: [], liveOnly: [], confirmation: 'SEND 3 tUSDT', relayer: [{ direction: 'out' }], keys: 'none' });
+    expect(ok).toEqual({ lines: ['l'], problems: [], live: { allowed: true, refusals: [], confirmation: 'SEND 3 tUSDT' }, relayer: [{ direction: 'out' }], keys: 'none' });
+    const off = core.checks({ lines: [], problems: ['p'], liveOnly: ['status off'], confirmation: 'SEND 3 tUSDT', relayer: [], keys: 'environment' });
+    expect(off.live).toEqual({ allowed: false, refusals: ['p', 'status off'], confirmation: 'SEND 3 tUSDT' });
+  });
+  test('the evidence keeps the checks, hosts only; a dry run with a problem is not ok, a live-only refusal is said', () => {
+    const c = core.checks({ lines: ['see https://k.example/v3/key'], problems: [], liveOnly: ['status off at https://s.example/path'], confirmation: 'SEND 3 tUSDT', relayer: [], keys: 'none' }); // keyed-url: fixture
+    const e = core.evidence(meta('dryRun', c), [dryLeg()]);
+    expect(e.ok).toBe(true);
+    expect(e.checks).toMatchObject({ lines: ['see https://k.example'], live: { allowed: false, refusals: ['status off at https://s.example'] } });
+    expect(core.summaryLines(e, null).at(-1)).toBe('A live run (--send) would be refused now: status off at https://s.example');
+    const bad = core.checks({ lines: [], problems: ['the relayer check for out (Polkadex to Sepolia) is WAITING'], liveOnly: [], confirmation: 'SEND 3 tUSDT', relayer: [], keys: 'none' });
+    const eb = core.evidence(meta('dryRun', bad), [dryLeg()]);
+    expect(eb.ok).toBe(false);
+    expect(core.summaryLines(eb, null).slice(-2)).toEqual(['problem: the relayer check for out (Polkadex to Sepolia) is WAITING',
+      'A live run (--send) would be refused now: the relayer check for out (Polkadex to Sepolia) is WAITING']);
+    const good = core.checks({ lines: [], problems: [], liveOnly: [], confirmation: 'SEND 3 tUSDT', relayer: [], keys: 'none' });
+    expect(core.summaryLines(core.evidence(meta('dryRun', good), [dryLeg()]), null).at(-1)).toBe('A live run (--send) would send the legs above after you type: SEND 3 tUSDT');
+    const sent = core.evidence(meta('send', bad), [core.legRecord(leg())]);
+    expect(sent.ok).toBe(true);
+    expect(core.summaryLines(sent, null).some((l) => l.startsWith('A live run'))).toBe(false);
+    expect(core.evidence(meta('dryRun'), [dryLeg()]).checks).toBeNull();
+  });
+  test('the run sheet: branch, the dry run first with addresses, the relayer check, keys, the cap and the evidence file', () => {
+    const t = readFileSync(join(REPO, 'docs/TESTING-BRIDGE.md'), 'utf8');
+    const sheet = t.slice(t.indexOf('## Scripted round trip'));
+    for (const needle of ['git checkout feat/s7-live-roundtrip-2', '--polkadex-address "$PDX" --sepolia-address "$SEP"', 'Relayer check', 'POLKAPOOL_RT_POLKADEX_SECRET',
+      'POLKAPOOL_RT_SEPOLIA_KEY', 'unset POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY', 'SEND 3 tUSDT', 'DECISIONS 273', 'Polkadex Soak Testnet 3', 'runtime 394', '--relayer-hours']) {
+      expect(sheet, needle).toContain(needle);
+    }
+    expect(sheet).not.toMatch(/[\u2013\u2014]/);
+    expect(sheet).not.toContain('git checkout feat/s7-live-roundtrip\n');
   });
 });

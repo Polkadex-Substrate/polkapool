@@ -14,8 +14,11 @@ import { describe, expect, test, vi } from 'vitest';
 import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
-  assertTestnetChain, atomicWrite, bounded, inboundLeg, localEvmWallet, outboundLeg, pairSigner, readHidden, runLegs, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+  assertTestnetChain, atomicWrite, bounded, boundedReader, contractCheck, inboundLeg, localEvmWallet, outboundLeg, pairSigner, polkadexHistory, readHidden, readLine, readSecrets,
+  readStatus, relayerCheck, runLegs, sepoliaHistory, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
 } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
+import { statusVerifier } from '../../src/chain/statusVerify.ts';
+import { SENT_TOPIC } from '../../src/bridge/abi.ts';
 import * as core from '../../scripts/spikes/lib/roundtrip.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
@@ -36,7 +39,7 @@ const sink = () => { const written: string[] = []; return { written, write: (s: 
 
 describe('readHidden', () => {
   test('a terminal only; a pipe or file is refused', async () => {
-    await expect(readHidden('Q: ', { input: { isTTY: false }, output: sink() })).rejects.toThrow('run this in a terminal: the secrets are read from a hidden prompt only');
+    await expect(readHidden('Q: ', { input: { isTTY: false }, output: sink() })).rejects.toThrow('run this in a terminal, or set POLKAPOOL_RT_POLKADEX_SECRET and POLKAPOOL_RT_SEPOLIA_KEY: the secrets come from a hidden prompt or those variables only');
   });
   test('reads without echo, with backspace, and restores the terminal', async () => {
     const input = new FakeTty(), output = sink();
@@ -581,5 +584,183 @@ describe('S7 review fixes (script)', () => {
     expect(snaps).toEqual([
       ['out:notObserved'], ['out:delivered'], ['out:delivered', 'in:notObserved'], ['out:delivered', 'in:delivered'],
     ]);
+  });
+});
+
+describe('ready for the CEO run (#104, #168): input', () => {
+  class LineTty extends FakeTty {
+    resumed = 0;
+    paused = 0;
+    override resume() { this.resumed++; }
+    override pause() { this.paused++; }
+  }
+  test('the typed confirmation is one visible line from a terminal, read after the hidden prompt paused the input', async () => {
+    await expect(readLine('Q: ', { input: { isTTY: false }, output: sink() })).rejects.toThrow('run this in a terminal: a live run needs the typed confirmation');
+    const input = new LineTty(), output = sink();
+    const p = readLine('Type SEND 3 tUSDT: ', { input, output });
+    expect(input.resumed).toBe(1);
+    input.emit('data', ' SEND 3 ');
+    input.emit('data', Buffer.from('tUSDT\nrest'));
+    expect(await p).toBe('SEND 3 tUSDT');
+    expect(output.written).toEqual(['Type SEND 3 tUSDT: ']);
+    expect(input.paused).toBe(1);
+    expect(input.listenerCount('data')).toBe(0);
+    const d = new LineTty();
+    const pd = readLine('Q: ', { input: d, output: sink() });
+    d.emit('data', 'no\u0004');
+    expect(await pd).toBe('no');
+  });
+  test('secrets: from the two environment variables when set, removed from the environment at once; otherwise the hidden prompt', async () => {
+    const env: Record<string, string | undefined> = { POLKAPOOL_RT_POLKADEX_SECRET: ' word list here ', POLKAPOOL_RT_SEPOLIA_KEY: KEY, OTHER: 'x' };
+    const ask = vi.fn(async (_q: string) => 'asked');
+    expect(await readSecrets(env, ask)).toEqual({ polkadex: 'word list here', sepolia: KEY, keys: 'environment' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(env).toEqual({ OTHER: 'x' });
+    const none: Record<string, string | undefined> = { POLKAPOOL_RT_SEPOLIA_KEY: '   ' };
+    expect(await readSecrets(none, ask)).toEqual({ polkadex: 'asked', sepolia: 'asked', keys: 'prompt' });
+    expect(none).toEqual({});
+    expect(ask.mock.calls.map((c) => c[0])).toEqual(['Polkadex throwaway account secret (mnemonic or URI, hidden): ', 'Sepolia throwaway private key (hidden): ']);
+    expect((await readSecrets({ POLKAPOOL_RT_SEPOLIA_KEY: KEY }, async () => ' typed ')).keys).toBe('environment and prompt');
+  });
+});
+
+describe('ready for the CEO run (#104, #168): checks before any leg', () => {
+  test('the configured host and token contracts must have code on Sepolia', async () => {
+    const rpc = vi.fn(async (_m: string, p: unknown[]) => (p[0] === SEPOLIA.tokens.PDEX ? '0x' : '0x6080'));
+    const r = await contractCheck({ rpc }, SEPOLIA);
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['eth_getCode', 'eth_getCode', 'eth_getCode']);
+    expect(r.lines).toEqual([`Sepolia host ${SEPOLIA.host.toLowerCase()}: contract code present`, `Sepolia tUSDT token contract ${SEPOLIA.tokens.USDT}: contract code present`]);
+    expect(r.problems).toEqual([`no contract code at the configured Sepolia PDEX token contract ${SEPOLIA.tokens.PDEX}`]);
+  });
+  const FILE = readFileSync(new URL('../fixtures/status-testnet-seq1.json', import.meta.url), 'utf8');
+  test('the signed status file is read as the app reads it; the testnet file of today has moves off', async () => {
+    const verify = await statusVerifier();
+    const urls: string[] = [];
+    const state = await readStatus(TESTNET, { fetchText: async (u) => { urls.push(u); return FILE; }, verify, nowS: 1_796_000_000 });
+    expect(urls).toEqual([TESTNET.status.url]);
+    expect(state).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', off: ['moveIn', 'moveOut', 'routeBuy', 'routeSell'] } });
+    expect(statusView(state, ['out', 'in'])).toEqual({
+      line: 'status file: sequence 1, mode maintenance, switched off: moveIn, moveOut, routeBuy, routeSell',
+      refusals: ['the signed status file (sequence 1, mode maintenance) has moveOut off, so the app would not start a move out',
+        'the signed status file (sequence 1, mode maintenance) has moveIn off, so the app would not start a move in'],
+    });
+    const forged = JSON.parse(FILE);
+    forged.sigs = forged.sigs.map((x: { key: string; sig: string }) => ({ ...x, sig: `0x${'11'.repeat(64)}` }));
+    expect(await readStatus(TESTNET, { fetchText: async () => JSON.stringify(forged), verify, nowS: 1_796_000_000 })).toEqual({ kind: 'unverified', reason: 'sig' });
+    expect(await readStatus(TESTNET, { fetchText: async () => { throw new Error('offline'); }, verify, nowS: 1 })).toEqual({ kind: 'unverified', reason: 'unreachable' });
+    expect(await readStatus(TESTNET, { fetchText: async () => '<html>', verify, nowS: 1 })).toEqual({ kind: 'unverified', reason: 'unreachable' });
+  });
+  test('statusView: an open file refuses nothing; an unverified one refuses every move', () => {
+    const body = { v: 1, network: 'polkadex-testnet', seq: 4, issuedAt: 1, mode: 'normal', off: [], messageKey: null } as any;
+    expect(statusView({ kind: 'verified', body }, ['out', 'in'])).toEqual({ line: 'status file: sequence 4, mode normal, switched off: nothing', refusals: [] });
+    expect(statusView({ kind: 'verified', body: { ...body, mode: 'maintenance', off: ['moveOut'] } }, ['in']).refusals).toEqual([]);
+    expect(statusView({ kind: 'unverified', reason: 'unreachable' }, ['out'])).toEqual({
+      line: 'status file: not verified (unreachable); the app keeps new moves off',
+      refusals: ['the signed status file is not verified (unreachable), so the app would not start a move out'],
+    });
+  });
+  test('boundedReader: every read of a history has a time limit, answers pass through', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = boundedReader({ fast: async (x: number) => x + 1, never: () => new Promise(() => {}) }, 5000, 'Polkadex history');
+      expect(await r.fast(1)).toBe(2);
+      const p = r.never();
+      const seen = p.catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(5000);
+      const e = await seen;
+      expect(e).toMatchObject({ name: 'Timeout', message: 'the Polkadex history read (never) did not answer within 5 s' });
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('ready for the CEO run (#104, #168): the relayer check readers', () => {
+  const ev = (section: string, method: string, data: unknown[]) => ({ event: { section, method, data } });
+  const codec = (hex: string) => ({ toHex: () => hex });
+  const api = (records: unknown[]) => ({
+    query: { ismp: { nonce: { key: () => '0xnonce' } }, timestamp: { now: { key: () => '0xnow' } }, system: { events: { key: () => '0xevents' } } },
+    registry: { createType: vi.fn((type: string, raw: string) => { expect(type).toBe('Vec<FrameSystemEventRecord>'); expect(raw).toBe('0xev'); return records; }) },
+  });
+  test('Polkadex: final head, blocks, Ismp.Nonce, the time, Request events, the ISMP receipt and the relayer, over raw JSON-RPC at a block', async () => {
+    const C1 = `0x${'C1'.repeat(32)}`, C2 = `0x${'c2'.repeat(32)}`;
+    const records = [
+      ev('ismp', 'Request', [{ isEvm: true, asEvm: { toString: () => '11155111' } }, {}, { toString: () => '7' }, codec(C1)]),
+      ev('ismp', 'Request', [{ isEvm: false }, {}, { toString: () => '8' }, codec(C2)]),
+      ev('hyperFungibleToken', 'TokenReceived', []),
+      ev('ismp', 'PostRequestHandled', [{ commitment: codec(C1), relayer: codec('0xRELAY') }]),
+    ];
+    const calls: [string, unknown[]][] = [];
+    const rpc = vi.fn(async (m: string, p: unknown[] = []) => {
+      calls.push([m, p]);
+      if (m === 'chain_getFinalizedHead') return '0xfin';
+      if (m === 'chain_getHeader') return { number: '0x64' };
+      if (m === 'chain_getBlockHash') return p[0] === 5 ? null : `0xh${p[0]}`;
+      if (m === 'state_getStorage') return p[0] === '0xnonce' ? '0x0900000000000000' : p[0] === '0xnow' ? '0x10a5d4e8' + '00000000' : p[1] === '0xempty' ? null : '0xev';
+      if (m === 'childstate_getStorage') return p[2] === '0xyes' ? '0x01' : p[2] === '0xblank' ? '0x' : null;
+      throw new Error(m);
+    });
+    const px = polkadexHistory(rpc, api(records));
+    expect(await px.finalized()).toEqual({ number: 100, hash: '0xfin' });
+    expect(await px.block(4)).toEqual({ number: 4, hash: '0xh4' });
+    await expect(px.block(5)).rejects.toThrow('the Polkadex node has no block 5');
+    const b = { number: 4, hash: '0xh4' };
+    expect(await px.nonce(b)).toBe(9n);
+    expect(await px.time(b)).toBe(0xe8d4a510);
+    expect(await px.requests(b)).toEqual([{ destEvm: 11155111, nonce: 7n, commitment: C1.toLowerCase() }, { destEvm: null, nonce: 8n, commitment: C2 }]);
+    expect(await px.requests({ number: 1, hash: '0xempty' })).toEqual([]);
+    expect(await px.received({ number: 1, hash: '0xyes' }, C1)).toBe(true);
+    expect(await px.received({ number: 1, hash: '0xblank' }, C1)).toBe(false);
+    expect(await px.received({ number: 1, hash: '0xno' }, C1)).toBe(false);
+    expect(calls.find(([m]) => m === 'childstate_getStorage')![1]).toEqual(['0x3a6368696c645f73746f726167653a64656661756c743a49534d507632', `0x526571756573745265636569707473${C1.slice(2)}`, '0xyes']);
+    expect(await px.relayerOf(b, C1)).toBe('0xrelay');
+    expect(await px.relayerOf(b, C2)).toBeNull();
+    expect(calls.find(([m]) => m === 'state_getStorage')![1]).toEqual(['0xnonce', '0xh4']);
+  });
+  test('Sepolia: the head, block times, Sent logs to Polkadex only, the host receipt and logs, the sender', async () => {
+    const w = (v: bigint | number) => BigInt(v).toString(16).padStart(64, '0');
+    const str = (t: string) => w(t.length) + Buffer.from(t, 'ascii').toString('hex').padEnd(64, '0');
+    const data = (dest: string, cm: string) => `0x${w(0xab)}${w(160)}${w(192)}${w(5)}${cm.slice(2)}${w(0)}${str(dest)}`;
+    const calls: [string, unknown[]][] = [];
+    const evm = {
+      rpc: vi.fn(async (m: string, p: unknown[]) => {
+        calls.push([m, p]);
+        if (m === 'eth_getBlockByNumber') return p[0] === 'latest' ? { number: '0x10', timestamp: '0x5' } : { number: p[0], timestamp: '0x6' };
+        if (m === 'eth_getLogs') {
+          const f = p[0] as any;
+          if (f.address === SEPOLIA.host) return [{ blockNumber: '0x9', transactionHash: '0xd1' }];
+          return [{ blockNumber: '0x7', transactionHash: '0xs1', data: data(SEPOLIA.stateMachine, C) }, { blockNumber: '0x8', transactionHash: '0xs2', data: data('EVM-1', C) },
+            { blockNumber: '0x8', transactionHash: '0xs3', data: '0x12' }];
+        }
+        if (m === 'eth_getTransactionByHash') return p[0] === '0xd1' ? { from: '0xABCD' } : null;
+        throw new Error(m);
+      }),
+      delivered: vi.fn(async (x: string) => x === C),
+    };
+    const sep = sepoliaHistory(evm, SEPOLIA);
+    expect(await sep.head()).toEqual({ number: 16, time: 5000 });
+    expect(await sep.time(12)).toBe(6000);
+    expect(calls.at(-1)).toEqual(['eth_getBlockByNumber', ['0xc', false]]);
+    expect(await sep.sent(1, 20)).toEqual([{ block: 7, tx: '0xs1', commitment: C }]);
+    expect(calls.at(-1)![1]).toEqual([{ address: [SEPOLIA.tokens.USDT, SEPOLIA.tokens.PDEX], topics: [SENT_TOPIC], fromBlock: '0x1', toBlock: '0x14' }]);
+    expect(await sep.delivered(C)).toBe(true);
+    expect(await sep.handled(C.toUpperCase().replace('0X', '0x'), 2, 3)).toEqual([{ block: 9, tx: '0xd1' }]);
+    expect(calls.at(-1)![1]).toEqual([{ address: SEPOLIA.host, topics: [null, C], fromBlock: '0x2', toBlock: '0x3' }]);
+    expect(await sep.sender('0xd1')).toBe('0xabcd');
+    expect(await sep.sender('0xnone')).toBeNull();
+  });
+  test('relayerCheck: both directions always; only the directions being run can refuse', async () => {
+    const px = {
+      finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }),
+      nonce: async (b: { number: number }) => (b.number >= 5 ? 1n : 0n), time: async (b: { number: number }) => b.number * 1000,
+      requests: async () => [{ destEvm: SEPOLIA.chainId, nonce: 0n, commitment: C }], received: async () => false, relayerOf: async () => null,
+    };
+    const sep = { head: async () => ({ number: 100, time: 100_000 }), time: async (n: number) => n * 1000, sent: async () => [], delivered: async () => true, handled: async () => [], sender: async () => null };
+    const r = await relayerCheck(px, sep, { directions: ['out'], hours: 1, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
+    expect(r.reports.map((x) => x.direction)).toEqual(['out', 'in']);
+    expect(r.lines[0]).toBe('Relayer check (#168), read only, from final chain data:');
+    expect(r.lines).toContain('  RUNNING: the relayer delivered in this direction');
+    expect(r.lines).toContain('  NOT OBSERVED: no delivery seen in the window; try --relayer-hours with a larger number');
+    expect(r.refusals).toEqual([]);
+    const both = await relayerCheck(px, sep, { directions: ['out', 'in'], hours: 1, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000 });
+    expect(both.refusals).toEqual(['the relayer check for in (Sepolia to Polkadex) is NOT OBSERVED']);
   });
 });
