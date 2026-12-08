@@ -158,7 +158,7 @@ export function inRefusals(f: InFacts): string[] {
     r.push(`not enough ${f.units.token.symbol} on Sepolia: the amount and the Sepolia move fee need ${show(f.budget.token, f.units.token)}; the account holds ${show(f.tokenBalance, f.units.token)}`);
   }
   if (f.ethBalance < f.budget.native) {
-    r.push(`not enough ${f.units.eth.symbol} for gas and the delivery fee: ${show(f.budget.native, f.units.eth)} (gas with the 20% buffer); the account holds ${show(f.ethBalance, f.units.eth)}`);
+    r.push(`not enough ${f.units.eth.symbol} for gas and the delivery fee: ${show(f.budget.native, f.units.eth)} (gas at the signer's 25% headroom); the account holds ${show(f.ethBalance, f.units.eth)}`);
   }
   return r;
 }
@@ -175,7 +175,10 @@ export function feePlacement(x: { amount: bigint; fee: bigint; debit: bigint | n
   if (debit === null || credit === null) return { placement: 'inconclusive', reason: 'the sending debit or the receiving credit was not observed' };
   if (fee > 0n && debit === amount + fee && credit === amount) return { placement: 'onTop', reason: `the sender paid ${debit} and the recipient got ${credit}: the fee was taken on top of the amount` };
   if (fee > 0n && debit === amount && credit === amount - fee) return { placement: 'fromAmount', reason: `the sender paid ${debit} and the recipient got ${credit}: the fee was taken out of the amount` };
-  if (debit === amount && credit === amount) return { placement: 'noFee', reason: `the sender paid ${debit} and the recipient got ${credit}: no fee was taken` };
+  if (debit === amount && credit === amount) {
+    if (fee === 0n) return { placement: 'noFee', reason: `the sender paid ${debit} and the recipient got ${credit}: no fee was expected and none was taken in this token` };
+    return { placement: 'inconclusive', reason: `the sender paid ${debit} and the recipient got ${credit}, but a fee of ${fee} was expected: it may have been taken in another asset (PDEX), so no placement is claimed` };
+  }
   return { placement: 'inconclusive', reason: `debit ${debit} and credit ${credit} match neither placement for amount ${amount} and fee ${fee} (other activity on either account?)` };
 }
 
@@ -280,7 +283,7 @@ export function legRecord(i: LegInput): LegRecord {
     feePlacement: placement,
     times: { sentAt: iso(t.sentAt), sourceFinalAt: iso(t.sourceFinalAt), arrivedAt: iso(t.arrivedAt), confirmedAt: iso(t.confirmedAt),
       secondsToArrive: seconds(t.sentAt, t.arrivedAt), secondsToConfirm: seconds(t.sentAt, t.confirmedAt) },
-    refused: [...i.refused], error: i.error, notes: [...i.notes],
+    refused: i.refused.map(redactUrls), error: i.error === null ? null : redactUrls(i.error), notes: i.notes.map(redactUrls),
   };
 }
 
@@ -319,6 +322,19 @@ export function originOf(url: string): string {
   return m ? `${m[1]!.toLowerCase()}${m[2]!.toLowerCase()}` : 'unparsed';
 }
 
+/** Every url in `text` reduced to scheme and host: a key in a path or query never reaches the terminal output or the file. */
+export const redactUrls = (t: string): string => t.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>,;]*/gi, (u) => { const tail = /[.:)]*$/.exec(u)![0]; return originOf(u.slice(0, u.length - tail.length)) + tail; });
+
+/** The first line printed: endpoints as hosts only. */
+export const bannerLine = (o: Pick<Options, 'rpc' | 'sepoliaRpc' | 'runs' | 'directions' | 'watchMinutes'>, chainName: string): string =>
+  `Polkadex ${originOf(o.rpc)}, ${chainName} ${originOf(o.sepoliaRpc)}; ${o.runs} run(s) of ${o.directions.join(' then ')}; watch ${o.watchMinutes} min`;
+
+/** Why the connected chain is not the configured testnet (null when it is). */
+export function genesisProblem(actual: string, expected: string | null): string | null {
+  if (expected === null) return 'the testnet genesis is not configured';
+  return actual.toLowerCase() === expected.toLowerCase() ? null : `connected to a chain with genesis ${actual} but the testnet genesis is ${expected}`;
+}
+
 const summarize = (legs: readonly LegRecord[], d: Direction): DirectionSummary => {
   const mine = legs.filter((l) => l.direction === d);
   const reached = mine.filter((l) => l.outcome === 'delivered' || l.outcome === 'arrived');
@@ -342,6 +358,7 @@ export function evidence(meta: EvidenceMeta, legs: readonly LegRecord[]): Eviden
   return {
     kind: 'polkapool-bridge-roundtrip', version: 1, ...meta, createdAt: new Date(meta.createdAt).toISOString(),
     network: { ...meta.network, polkadexRpc: originOf(meta.network.polkadexRpc), sepoliaRpc: originOf(meta.network.sepoliaRpc) },
+    readiness: { ...meta.readiness, lines: meta.readiness.lines.map(redactUrls) },
     ok, legs: [...legs], summary: { out: summarize(legs, 'out'), in: summarize(legs, 'in') },
   };
 }
@@ -359,7 +376,7 @@ export function containsSecret(text: string, secrets: readonly string[]): boolea
 }
 
 const PLACEMENT_TEXT: Readonly<Record<Placement, string>> = Object.freeze({
-  onTop: 'taken on top of the amount', fromAmount: 'taken out of the amount', noFee: 'no fee taken', inconclusive: 'inconclusive',
+  onTop: 'taken on top of the amount', fromAmount: 'taken out of the amount', noFee: 'no fee taken in this token', inconclusive: 'inconclusive',
 });
 const statText = (s: Stats | null): string => (s ? `${s.count} timed, min ${s.min} s, median ${s.median} s, max ${s.max} s` : 'none timed');
 
@@ -438,3 +455,8 @@ export function legacySignedTx(t: LegacyTx, sig: { r: Uint8Array; s: Uint8Array;
 }
 /** `v` raised by `percent`, rounded up: gas limits and prices with headroom. */
 export const withHeadroom = (v: bigint, percent: number): bigint => (v * BigInt(100 + percent) + 99n) / 100n;
+
+/** The headroom the local Sepolia signer adds to the gas estimate and to the gas price, in percent. */
+export const SIGNER_HEADROOM = 25;
+/** The most a transaction can cost the signer for a gas fee of estimate x price: headroom on both. */
+export const signerCost = (gasFee: bigint): bigint => withHeadroom(withHeadroom(gasFee, SIGNER_HEADROOM), SIGNER_HEADROOM);

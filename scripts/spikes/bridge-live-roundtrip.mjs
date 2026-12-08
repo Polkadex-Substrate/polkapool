@@ -24,7 +24,7 @@
 // before it is written. The pure parts are scripts/spikes/lib/roundtrip.ts.
 // Exit 0 = dry run with nothing refused, or every leg delivered; 1 otherwise; 2 = bad arguments.
 
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -52,10 +52,30 @@ import * as core from './lib/roundtrip.ts';
  *   sepolia: { address: string }, ready: boolean, hash: (d: Uint8Array) => Uint8Array,
  *   now: () => number, sleep: (ms: number) => Promise<void>, log: (line: string) => void }} Ctx
  */
-/** @typedef {{ text: string, send: boolean, run: number, watchMs: number, pollMs: number }} LegOptions */
+/** @typedef {{ text: string, send: boolean, run: number, watchMs: number, pollMs: number, readMs?: number, checkpoint?: (partial: LegRecord) => void }} LegOptions */
 
 /** @param {unknown} e */
 export const message = (e) => (e instanceof Error ? e.message : String(e));
+/** The longest one network read may take before it counts as not answered (L5). */
+const READ_MS = 60_000;
+
+/**
+ * `promise`, or a rejection named Timeout after `ms`: no wait is unbounded.
+ * @template T
+ * @param {Promise<T>} promise @param {number} ms @param {string} what
+ * @returns {Promise<T>}
+ */
+export function bounded(promise, ms, what) {
+  /** @type {any} */
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`${what} did not answer within ${ms / 1000} s`), { name: 'Timeout' })), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+/** @param {unknown} e */
+const timedOut = (e) => e instanceof Error && e.name === 'Timeout';
+
 /** Errors that settle a move; anything else (a dropped connection, a timeout) is read again. */
 const FINAL_ERRORS = new Set(['move.failed', 'move.changed', 'move.unknown', 'move.invalid']);
 
@@ -119,7 +139,7 @@ export function pairSigner(pair, registry) {
 /**
  * A wallet for the app's EvmBridge.send: answers eth_chainId and
  * eth_accounts, and signs eth_sendTransaction locally as a legacy EIP-155
- * transaction (gas and gas price with 25% headroom), after checking that the
+ * transaction (gas and gas price with core.SIGNER_HEADROOM, 25%, each), after checking that the
  * account can pay the most it can cost. The private key stays inside `sign`.
  * @param {{ address: string, rpc: Rpc, chainId: number, sign: (payload: Uint8Array) => { r: Uint8Array, s: Uint8Array, recovery: number }, keccak: (data: Uint8Array) => Uint8Array }} o
  * @returns {Eip1193}
@@ -138,7 +158,7 @@ export function localEvmWallet({ address, rpc, chainId, sign, keccak }) {
         rpc('eth_getTransactionCount', [address, 'pending']), rpc('eth_gasPrice', []),
         rpc('eth_estimateGas', [{ from: tx.from, to: tx.to, data: tx.data, value: `0x${value.toString(16)}` }]), rpc('eth_getBalance', [address, 'latest']),
       ]);
-      const legacy = { nonce: BigInt(nonce), gasPrice: core.withHeadroom(BigInt(price), 25), gas: core.withHeadroom(BigInt(estimate), 25), to: tx.to, value, data: tx.data, chainId: BigInt(chainId) };
+      const legacy = { nonce: BigInt(nonce), gasPrice: core.withHeadroom(BigInt(price), core.SIGNER_HEADROOM), gas: core.withHeadroom(BigInt(estimate), core.SIGNER_HEADROOM), to: tx.to, value, data: tx.data, chainId: BigInt(chainId) };
       const most = legacy.gas * legacy.gasPrice + value;
       if (BigInt(balance) < most) throw new Error(`not enough Sepolia ETH: this transaction can cost up to ${most} wei and the account holds ${BigInt(balance)}`);
       const raw = core.legacySignedTx(legacy, sign(core.legacySigningPayload(legacy)));
@@ -174,22 +194,23 @@ export function unitsFor(net, route, direction) {
  * destination receipt has been read, or until `deadline`. A read that fails
  * for a passing reason is tried again at the next poll.
  * @param {{ now: () => number, sleep: (ms: number) => Promise<void>, log: (s: string) => void, deadline: number, pollMs: number,
- *   confirmed: () => Promise<boolean>, balance: () => Promise<bigint>, before: bigint }} w
+ *   confirmed: () => Promise<boolean>, balance: () => Promise<bigint>, before: bigint, readMs?: number }} w
  */
 export async function watchDelivery(w) {
   /** @type {number | null} */
   let arrivedAt = null;
   /** @type {number | null} */
   let confirmedAt = null;
+  const readMs = w.readMs ?? READ_MS;
   for (;;) {
     if (confirmedAt === null) {
-      try { if (await w.confirmed()) confirmedAt = w.now(); } catch (e) {
+      try { if (await bounded(w.confirmed(), readMs, 'the delivery receipt read')) confirmedAt = w.now(); } catch (e) {
         if (FINAL_ERRORS.has(message(e))) throw e;
         w.log(`delivery receipt not readable yet (${message(e)}); trying again`);
       }
     }
     if (arrivedAt === null) {
-      try { if (await w.balance() > w.before) arrivedAt = w.now(); } catch (e) { w.log(`receiving balance not readable (${message(e)}); trying again`); }
+      try { if (await bounded(w.balance(), readMs, 'the receiving balance read') > w.before) arrivedAt = w.now(); } catch (e) { w.log(`receiving balance not readable (${message(e)}); trying again`); }
     }
     if ((arrivedAt !== null && confirmedAt !== null) || w.now() >= w.deadline) return { arrivedAt, confirmedAt };
     await w.sleep(w.pollMs);
@@ -200,10 +221,10 @@ export async function watchDelivery(w) {
  * The app's submit path (BridgeChain.send) until the move is final on
  * Polkadex, refused or unknown, or until `timeoutMs`.
  * @param {any} chain @param {unknown} plan @param {string} callHex @param {{ address: string, signer: unknown }} account
- * @param {{ timeoutMs: number, now: () => number }} o
+ * @param {{ timeoutMs: number, now: () => number, onHash?: (hash: string) => void }} o
  * @returns {Promise<{ ok: boolean, reason: string, hash: string | null, firstBlock: number | null, events: readonly any[], at: number | null }>}
  */
-export function submitAndWait(chain, plan, callHex, account, { timeoutMs, now }) {
+export function submitAndWait(chain, plan, callHex, account, { timeoutMs, now, onHash }) {
   return new Promise((resolve) => {
     /** @type {string | null} */
     let hash = null;
@@ -235,7 +256,7 @@ export function submitAndWait(chain, plan, callHex, account, { timeoutMs, now })
           else if (e.type === 'sendUnknown') done(false, 'the connection failed after signing; the outcome is unknown, check the reference before sending again');
         },
         /** @param {string} h */
-        onTxHash(h) { hash = h; },
+        onTxHash(h) { hash = h; if (onHash) onHash(h); },
         /** @param {number} n */
         onSentBlock(n) { firstBlock = n; },
         /** @param {{ finalized: boolean, events: readonly any[] }} info */
@@ -295,10 +316,16 @@ export async function outboundLeg(ctx, o) {
     });
     if (leg.refused.length || !o.send) return core.legRecord(leg);
     leg.times.sentAt = ctx.now();
-    const deadline = leg.times.sentAt + o.watchMs;
+    const deadline = leg.times.sentAt + o.watchMs, readMs = o.readMs ?? READ_MS;
+    /** M1: the reference is shown and saved the moment it is known, before anything is waited for. */
+    const checkpoint = () => { if (o.checkpoint) o.checkpoint(core.legRecord(leg)); };
     try {
       ctx.log(`run ${o.run} out: sending ${core.show(amount, leg.units.source)} to ${recipient}`);
-      const sent = await submitAndWait(chain, plan, callHex, ctx.polkadex, { timeoutMs: o.watchMs, now: ctx.now });
+      const sent = await submitAndWait(chain, plan, callHex, ctx.polkadex, { timeoutMs: o.watchMs, now: ctx.now, onHash: (h) => {
+        leg.references.send = h;
+        ctx.log(`run ${o.run} out: Polkadex transaction ${h}`);
+        checkpoint();
+      } });
       leg.references.send = sent.hash;
       if (!sent.ok || sent.firstBlock === null || sent.hash === null) throw new Error(sent.reason);
       leg.times.sourceFinalAt = sent.at;
@@ -307,15 +334,19 @@ export async function outboundLeg(ctx, o) {
       /** @type {any} */
       let source = { state: 'pending' };
       while (source.state === 'pending' && ctx.now() < deadline) {
-        source = await chain.source(sent.hash, sent.firstBlock, callHex, owner);
+        try { source = await bounded(chain.source(sent.hash, sent.firstBlock, callHex, owner), readMs, 'the Polkadex read of the send'); } catch (e) {
+          if (!timedOut(e)) throw e;
+          ctx.log(`${message(e)}; trying again`);
+        }
         if (source.state === 'pending') await ctx.sleep(o.pollMs);
       }
       if (source.state !== 'sent') throw new Error(`the send is ${source.state} on Polkadex`);
       const commitment = String(source.commitment);
       leg.references.commitment = commitment;
+      checkpoint();
       if (facts.commitment !== null && facts.commitment !== commitment.toLowerCase()) leg.notes.push(`the TokenSent event names ${facts.commitment}, the block read names ${commitment}`);
       ctx.log(`run ${o.run} out: final on Polkadex, delivery reference ${commitment}; watching ${bridge.chainName}`);
-      const w = await watchDelivery({ now: ctx.now, sleep: ctx.sleep, log: ctx.log, deadline, pollMs: o.pollMs, before: before.b.destToken,
+      const w = await watchDelivery({ now: ctx.now, sleep: ctx.sleep, log: ctx.log, deadline, pollMs: o.pollMs, readMs, before: before.b.destToken,
         confirmed: () => evm.delivered(commitment), balance: () => tokenBalance(evm, token, recipient) });
       Object.assign(leg.times, w);
       if (w.arrivedAt === null || w.confirmedAt === null) leg.notes.push(`watching stopped after ${o.watchMs / 60000} minutes; the move has timeout 0 and may still arrive: do not send it again, check the references`);
@@ -328,11 +359,13 @@ export async function outboundLeg(ctx, o) {
 /**
  * Waits until a Sepolia transaction is in a block with status 1 (the token
  * permission; the app's quote reads the allowance at the latest block).
- * @param {any} evm @param {string} hash @param {{ now: () => number, sleep: (ms: number) => Promise<void>, deadline: number, pollMs: number }} w
+ * @param {any} evm @param {string} hash @param {{ now: () => number, sleep: (ms: number) => Promise<void>, deadline: number, pollMs: number, readMs?: number }} w
  */
 export async function untilMined(evm, hash, w) {
   for (;;) {
-    const r = await evm.rpc('eth_getTransactionReceipt', [hash]);
+    /** @type {any} */
+    let r = null;
+    try { r = await bounded(evm.rpc('eth_getTransactionReceipt', [hash]), w.readMs ?? READ_MS, 'the Sepolia receipt read'); } catch (e) { if (!timedOut(e)) throw e; }
     if (r) {
       if (BigInt(r.status) !== 1n) throw new Error(`the token permission ${hash} failed on Sepolia`);
       return;
@@ -363,10 +396,19 @@ export async function inboundLeg(ctx, o) {
     const decoded = checkSs58(recipient, ctx.hash);
     if (!decoded.ok) throw new Error('move.invalid');
     const to = `0x${Array.from(decoded.publicKey, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    /**
+     * The app's budget, with the gas the local signer will demand (L7).
+     * @param {bigint} amount @param {any} q
+     */
+    const inBudget = (amount, q) => {
+      const gasFee = q.approval ? q.approvalGasFee : q.gasFee, b = bridgeBudget(amount, q.tokenFee, q.value, gasFee, false);
+      const signer = q.value + core.signerCost(gasFee);
+      return signer > b.native ? { ...b, native: signer } : b;
+    };
     /** @param {any} q */
     const refusals = async (q) => core.inRefusals({
       ready: ctx.ready, isTestnet: net.isTestnet, timeout: bridge.timeoutSeconds, cap: capVerdict(received, bridge.advisoryCaps.in.USDT), amount,
-      budget: bridgeBudget(amount, q.tokenFee, q.value, q.approval ? q.approvalGasFee : q.gasFee, false),
+      budget: inBudget(amount, q),
       tokenBalance: q.balance, ethBalance: q.nativeBalance, receivingStatus: (await session.balances(recipient)).usdt.status,
       units: { token: leg.units.source, eth: leg.units.sourceGas },
     });
@@ -384,13 +426,17 @@ export async function inboundLeg(ctx, o) {
     if (q.approval) leg.notes.push(`a token permission is needed first (${q.approval.data}); with --send it is sent, waited for, and the move is quoted again`);
     leg.refused = await refusals(q);
     if (leg.refused.length || !o.send) return core.legRecord(leg);
-    const deadline = ctx.now() + o.watchMs;
+    const deadline = ctx.now() + o.watchMs, readMs = o.readMs ?? READ_MS;
+    /** M1: each reference is shown and saved the moment it is known. */
+    const checkpoint = () => { if (o.checkpoint) o.checkpoint(core.legRecord(leg)); };
     try {
       for (let i = 0; q.approval && i < 2; i++) {
         ctx.log(`run ${o.run} in: sending the token permission`);
         const h = await evm.send(ctx.wallet, q.approval);
         leg.references.approvals.push(h);
-        await untilMined(evm, h, { now: ctx.now, sleep: ctx.sleep, deadline, pollMs: o.pollMs });
+        ctx.log(`run ${o.run} in: token permission transaction ${h}`);
+        checkpoint();
+        await untilMined(evm, h, { now: ctx.now, sleep: ctx.sleep, deadline, pollMs: o.pollMs, readMs });
         q = await evm.quote(route, sender, to, amount);
         fees(q);
         leg.refused = await refusals(q);
@@ -403,15 +449,18 @@ export async function inboundLeg(ctx, o) {
       const sendTx = q.send;
       const hash = await evm.send(ctx.wallet, sendTx);
       leg.references.send = hash;
+      ctx.log(`run ${o.run} in: ${bridge.chainName} transaction ${hash}`);
+      checkpoint();
       /** @type {string | null} */
       let commitment = null;
-      const w = await watchDelivery({ now: ctx.now, sleep: ctx.sleep, log: ctx.log, deadline: leg.times.sentAt + o.watchMs, pollMs: o.pollMs, before: leg.before.destToken,
+      const w = await watchDelivery({ now: ctx.now, sleep: ctx.sleep, log: ctx.log, deadline: leg.times.sentAt + o.watchMs, pollMs: o.pollMs, readMs, before: leg.before.destToken,
         confirmed: async () => {
           if (commitment === null) {
             commitment = await evm.sent(hash, sendTx);
             if (commitment === null) return false;
             leg.references.commitment = commitment;
             leg.times.sourceFinalAt = ctx.now();
+            checkpoint();
             ctx.log(`run ${o.run} in: final on ${bridge.chainName}, delivery reference ${commitment}`);
           }
           return session.bridge.delivered(commitment);
@@ -431,15 +480,16 @@ export async function inboundLeg(ctx, o) {
  * more is sent while a move is unsettled.
  * @param {Ctx} ctx
  * @param {{ directions: ('out' | 'in')[], runs: number, send: boolean, amount: Record<'out' | 'in', string>, watchMinutes: number }} opts
- * @param {{ save: (legs: LegRecord[]) => void, legs?: { out: typeof outboundLeg, in: typeof inboundLeg }, pollMs?: number }} deps
+ * @param {{ save: (legs: LegRecord[]) => void, legs?: { out: typeof outboundLeg, in: typeof inboundLeg }, pollMs?: number, readMs?: number }} deps
  * @returns {Promise<LegRecord[]>}
  */
-export async function runLegs(ctx, opts, { save, legs: fns = { out: outboundLeg, in: inboundLeg }, pollMs = core.LIMITS.pollSeconds * 1000 }) {
+export async function runLegs(ctx, opts, { save, legs: fns = { out: outboundLeg, in: inboundLeg }, pollMs = core.LIMITS.pollSeconds * 1000, readMs = READ_MS }) {
   /** @type {LegRecord[]} */
   const legs = [];
   for (let run = 1; run <= opts.runs; run++) {
     for (const d of opts.directions) {
-      const rec = await fns[d](ctx, { text: opts.amount[d], send: opts.send, run, watchMs: opts.watchMinutes * 60_000, pollMs });
+      const checkpoint = (/** @type {LegRecord} */ partial) => save([...legs, partial]);
+      const rec = await fns[d](ctx, { text: opts.amount[d], send: opts.send, run, watchMs: opts.watchMinutes * 60_000, pollMs, readMs, checkpoint });
       legs.push(rec);
       save(legs);
       if (opts.send && rec.outcome !== 'delivered') {
@@ -452,14 +502,38 @@ export async function runLegs(ctx, opts, { save, legs: fns = { out: outboundLeg,
 }
 
 /**
+ * Writes `text` to a temporary file next to `file` (owner only), then renames
+ * it over `file`: a reader or an interrupted run never sees half a file.
+ * @param {string} file @param {string} text
+ * @param {{ writeFileSync: (f: string, t: string, o: { mode: number }) => void, renameSync: (a: string, b: string) => void }} [fs]
+ */
+export function atomicWrite(file, text, fs = { writeFileSync, renameSync }) {
+  const temp = `${file}.tmp`;
+  fs.writeFileSync(temp, text, { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
+/**
  * Writes the evidence, refusing when either secret would be in it.
  * @param {string} file @param {import('./lib/roundtrip.ts').Evidence} ev @param {readonly string[]} secrets
  * @param {(file: string, text: string) => void} [write]
  */
-export function writeEvidence(file, ev, secrets, write = (f, t) => writeFileSync(f, t, { mode: 0o600 })) {
+export function writeEvidence(file, ev, secrets, write = atomicWrite) {
   const text = `${JSON.stringify(ev, null, 2)}\n`;
   if (core.containsSecret(text, secrets)) throw new Error('refusing to write the evidence: it would contain a secret');
   write(file, text);
+}
+
+/**
+ * After connecting: the chain is the configured testnet (L1). The app's own
+ * genesis pin, chain id and contract pins stay the real guards; this makes
+ * the script's refusal true instead of vacuous.
+ * @param {{ genesisHash: { toHex(): string } }} api @param {Net} net
+ */
+export function assertTestnetChain(api, net) {
+  if (!net.isTestnet) throw new Error('this script runs on the testnet only');
+  const problem = core.genesisProblem(String(api.genesisHash.toHex()), net.genesisHash);
+  if (problem) throw new Error(problem);
 }
 
 async function main() {
@@ -472,7 +546,7 @@ async function main() {
   const net = Object.freeze({ ...net0, rpc: { ...net0.rpc, endpoints: [opts.rpc], userSelectable: [opts.rpc] }, bridge: Object.freeze({ ...net0.bridge, rpcUrl: opts.sepoliaRpc }) });
   const bridge = net.bridge;
   console.log(opts.send ? '--send given: every leg that passes its checks SENDS testnet funds.' : 'Dry run: nothing is signed or sent (add --send to send).');
-  console.log(`Polkadex ${opts.rpc}, ${bridge.chainName} ${core.originOf(opts.sepoliaRpc)}; ${opts.runs} run(s) of ${opts.directions.join(' then ')}; watch ${opts.watchMinutes} min`);
+  console.log(core.bannerLine(opts, bridge.chainName));
   const suri = (await readHidden('Polkadex throwaway account secret (mnemonic or URI, hidden): ')).trim();
   const keyText = await readHidden(`${bridge.chainName} throwaway private key (hidden): `);
   const key = core.evmKeyProblem(keyText);
@@ -496,12 +570,13 @@ async function main() {
   /** @type {{ ok: boolean, lines: string[] }} */
   let ready = { ok: false, lines: [] };
   const rc = rpcClient(opts.rpc);
-  try { const r = await readiness(rc.call, { endpoint: opts.rpc, net }); ready = { ok: r.ok, lines: [...r.lines, verdict(r.ok)] }; }
-  catch (e) { ready = { ok: false, lines: [`readiness check failed: ${message(e)}`] }; }
+  try { const r = await readiness(rc.call, { endpoint: opts.rpc, net }); ready = { ok: r.ok, lines: [...r.lines, verdict(r.ok)].map(core.redactUrls) }; }
+  catch (e) { ready = { ok: false, lines: [`readiness check failed: ${core.redactUrls(message(e))}`] }; }
   finally { rc.close(); }
   for (const l of ready.lines) console.log(l);
 
   const client = await connectPolkadex(net, browserDeps(() => {}));
+  assertTestnetChain(/** @type {any} */ (client.api()), net);
   const session = createChainSession(client, {
     socket: (/** @type {string} */ u) => new WebSocket(u), setTimeout: (/** @type {() => void} */ f, /** @type {number} */ ms) => setTimeout(f, ms),
     clearTimeout: (/** @type {any} */ h) => clearTimeout(h), now: () => Date.now(),
@@ -528,7 +603,7 @@ async function main() {
     /** @type {import('./lib/roundtrip.ts').EvidenceMeta} */
     const meta = {
       createdAt, mode: opts.send ? 'send' : 'dryRun', script: 'scripts/spikes/bridge-live-roundtrip.mjs',
-      network: { label: net.label, genesis: String(api.genesisHash.toHex()), spec: Number(api.runtimeVersion.specVersion.toString()), polkadexRpc: opts.rpc, sepoliaRpc: opts.sepoliaRpc, sepoliaChainId: bridge.chainId },
+      network: { label: net.label, genesis: String(api.genesisHash.toHex()), spec: Number(api.runtimeVersion.specVersion.toString()), polkadexRpc: core.originOf(opts.rpc), sepoliaRpc: core.originOf(opts.sepoliaRpc), sepoliaChainId: bridge.chainId },
       accounts: { polkadex: pair.address, sepolia: sepoliaAddress }, readiness: ready,
       options: { directions: opts.directions, runs: opts.runs, amount: opts.amount, watchMinutes: opts.watchMinutes },
     };
@@ -545,5 +620,5 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().then((c) => process.exit(c), (e) => { console.error(`FAILED: ${message(e)}`); process.exit(1); });
+  main().then((c) => process.exit(c), (e) => { console.error(`FAILED: ${core.redactUrls(message(e))}`); process.exit(1); });
 }

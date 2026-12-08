@@ -199,17 +199,26 @@ that leg inconclusive.
   faucet page when it is published) with the Polkadex address the script
   prints. One default round trip needs about 3 tUSDT (2 out plus the 1
   tUSDT move fee) and well under 1 PDEX of network fees above the 1 PDEX
-  minimum; ten runs need about 21 tUSDT.
+  minimum. With the default amounts each run costs 2 tUSDT net (the 1 tUSDT
+  move fee on each leg; the in leg returns 1 of the 2 that arrived), and the
+  last run still needs 3 at its start plus the 1 base unit the account keeps
+  alive: 2 x runs + 1, so ten runs need about 22 tUSDT (the faucet's 100
+  covers it). For other amounts, take the amount plus the move fee, per run,
+  times the runs, and add the fee of the last run's in leg.
 - Sepolia: ETH from any public Sepolia faucet, sent to the Sepolia address
   the script prints; 0.05 ETH covers the token permission and ten sends.
   The Sepolia account needs no tUSDT to start: the outbound leg delivers it.
 
 ### Commands
 
-On your Mac, from the polkapool checkout that has the script:
+On your Mac, from the polkapool checkout, on the branch that has the
+script. Until it is merged that is `feat/s7-live-roundtrip` (after the merge,
+`main`); the main checkout does not have the script before then:
 
 ```sh
+git checkout feat/s7-live-roundtrip
 git log -1 --oneline
+ls scripts/spikes/bridge-live-roundtrip.mjs
 npm ci --ignore-scripts
 node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
 node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out
@@ -240,6 +249,15 @@ and `--amount-in 1` set one each (the defaults), `--watch-minutes 120`,
 them). Exit code 0 means a dry run with nothing refused, or every leg
 delivered.
 
+The Polkadex transaction hash (out), each Sepolia transaction hash (the
+token permission and the send) and the delivery reference are printed and
+saved to the evidence file the moment each is known, before the script waits
+for delivery, and the file is rewritten whole (temporary file, then rename)
+after each step. If a run is interrupted, the file and the console still hold
+every reference: check those, and do not send the move again. The evidence
+file `bridge-roundtrip-*.json` is ignored by git; keep it out of commits.
+Endpoints appear as scheme and host only, never with a path or key.
+
 The secrets are read from a hidden prompt only, never from arguments,
 environment variables or files: a secret in an environment variable or on
 the command line stays in the shell history and is visible to every process
@@ -251,15 +269,17 @@ both before it is written.
 
 Before anything is signed, a leg is refused (and nothing is sent) when: the
 readiness check (the same as `bridge-394-check.mjs`) or the app's start-up
-self-check fails; the network is not the testnet or the configured timeout
-is not 0; the amount is over the advisory cap; out, the account's tUSDT
+self-check fails; the connected chain's genesis is not the configured testnet genesis
+(checked right after connecting) or the configured timeout is not 0; the amount is over the advisory cap; out, the account's tUSDT
 above its minimum does not cover the amount and the move fee, or its PDEX
 above the 1 PDEX existential deposit does not cover the network fee with
 the app's 20% buffer; in, the Sepolia tUSDT does not cover the amount and
-the Sepolia contract's fee, the Sepolia ETH does not cover the gas (20%
-buffer) and the delivery fee, or the receiving Polkadex tUSDT account is
-frozen or blocked. The local Sepolia signer also refuses a transaction the
-account cannot pay at its 25% gas headroom.
+the Sepolia contract's fee, the Sepolia ETH does not cover the gas at the signer's headroom
+(25% on the estimate and 25% on the price, about 1.56 times the estimate)
+and the delivery fee, or the receiving Polkadex tUSDT account is
+frozen or blocked. The local Sepolia signer applies the same check again at send time. Every
+network read has a time limit (a minute by default) and is tried again at the
+next poll; `--watch-minutes` bounds the whole watch.
 
 ### The evidence file
 
