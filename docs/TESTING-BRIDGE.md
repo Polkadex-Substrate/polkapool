@@ -203,13 +203,16 @@ Before any leg, the script reads and prints, sending nothing:
   it (2 of 3 signatures). A move the app would not start (`moveOut` or
   `moveIn` switched off, or a file that cannot be verified) refuses a live
   run in that direction. The script never overrides the status file: a move
-  the app would refuse, the script refuses too (DECISIONS 273);
+  the app would refuse, the script refuses too (DECISIONS 274). With
+  `--send` the file is read again just before each leg is signed: a file
+  that now refuses the move stops the run before that send, and the refused
+  leg is saved to the evidence file;
 - the Relayer check (issue #168), below;
 - for each leg: the balances of the two throwaway accounts on both sides, the
   move fee (`BridgeFees` out, the Sepolia contract's `feeOf` in), the network
   fee estimate with the app's buffer, the minimums, every refusal rule, and the
   exact call the app would send;
-- the live cap. No cap is decided yet (DECISIONS 273), so `--send` stops at
+- the live cap. No cap is decided yet (DECISIONS 274), so `--send` stops at
   once with "no live cap is set" and reads nothing.
 
 It ends with "A live run (--send) would send the legs above after you type:
@@ -235,8 +238,10 @@ the last 72 hours (`--relayer-hours` from 1 to 720 widens or narrows it):
 For each direction it prints the last delivered message (sent block and
 time, arrival block and time, minutes taken, relayer), the newest message if
 it is not delivered yet, and one verdict: RUNNING (a delivery was seen and
-nothing has waited over 60 minutes), WAITING (the newest message has waited
-over 60 minutes), NOT OBSERVED (no delivery in the window) or UNREADABLE (the
+nothing has waited over 60 minutes, and the last delivery is at most 24
+hours old; `--relayer-max-age-hours` from 1 to 720 changes that), WAITING
+(the newest message has waited over 60 minutes), NOT OBSERVED (no delivery in
+the window, or the last one is older than the maximum age) or UNREADABLE (the
 node did not have the data, for example a node that keeps no old state). A
 live leg needs RUNNING for its own direction. For anything else the script
 says how to check by hand (the Sepolia host contract's recent
@@ -291,7 +296,7 @@ printed summary and the evidence file to the CTO team. The first dry run of
 both directions on a new Sepolia account says "not enough tUSDT on Sepolia"
 for the in leg: that is expected until the outbound leg has delivered.
 
-A live run, only once the live cap is set (DECISIONS 273), the status file
+A live run, only once the live cap is set (DECISIONS 274), the status file
 allows moves and the dry run says a live run would be allowed. First out:
 
 ```sh
@@ -305,23 +310,28 @@ send, and asks you to type the confirmation, for example `SEND 2 tUSDT`.
 Anything else stops it with nothing sent. When the out leg has been
 delivered, the same command with `--direction in` sends tUSDT back.
 
-The secrets can come from two environment variables instead of the prompt,
-`POLKAPOOL_RT_POLKADEX_SECRET` and `POLKAPOOL_RT_SEPOLIA_KEY`. Set them with
-`read`, so they are never on the screen or in the shell history, and remove
-them when the run ends:
+Use the hidden prompt above. Only if it does not work in your terminal, the
+secrets can come from two environment variables instead,
+`POLKAPOOL_RT_POLKADEX_SECRET` and `POLKAPOOL_RT_SEPOLIA_KEY`. Paste the whole
+block below at once: the parentheses run it in a subshell, so the variables
+exist only for this one run and are gone when it ends, also when you stop it
+with Ctrl-C. `read -rs` keeps them off the screen and out of the shell
+history:
 
 ```sh
-read -rs 'POLKAPOOL_RT_POLKADEX_SECRET?Polkadex secret: '; echo
-read -rs 'POLKAPOOL_RT_SEPOLIA_KEY?Sepolia private key: '; echo
-export POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --polkadex-address "$PDX" --sepolia-address "$SEP" --send
-unset POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY
+(
+  read -rs 'POLKAPOOL_RT_POLKADEX_SECRET?Polkadex secret: '; echo
+  read -rs 'POLKAPOOL_RT_SEPOLIA_KEY?Sepolia private key: '; echo
+  export POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY
+  node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --polkadex-address "$PDX" --sepolia-address "$SEP" --send
+)
 ```
 
 Never put a secret in a file in the repository, on the command line or in a
 command you paste. The script never reads a key file, removes both variables
-from its own environment as soon as it has read them, never prints a secret,
-and refuses to write an evidence file that would contain one.
+from its own environment as soon as it has read them, never prints a secret
+(an unexpected argument is named by its position only), and refuses to write
+an evidence file that would contain one.
 
 For the delivery times (S7-9), once one round trip has worked:
 
@@ -355,7 +365,8 @@ Endpoints appear as scheme and host only, never with a path or key.
 A live run sends nothing when: no live cap is set or an amount is over it;
 any check above has a problem; the status file does not allow the move; the
 Relayer check is not RUNNING for that direction; or the typed confirmation
-does not match. Then, before anything is signed, a leg is refused (and
+does not match. Each leg is also stopped before it is signed when the status
+file, read again just then, no longer allows the move. Then, before anything is signed, a leg is refused (and
 nothing is sent) when: the readiness check (the same as
 `bridge-394-check.mjs`) or the app's start-up self-check fails; the
 connected chain's genesis is not the configured testnet genesis (checked

@@ -63,6 +63,8 @@ export const RELAYER = Object.freeze({
   messages: 5,
   /** A newest message still undelivered after this long counts as waiting. */
   stuckMinutes: 60,
+  /** RUNNING needs the last delivery seen to be at most this old: default and largest, in hours. */
+  maxAgeHours: 24, maxMaxAgeHours: 720,
   /** Sepolia blocks per eth_getLogs query; Sepolia makes a block every 12 s. */
   chunk: 5000, sepoliaBlockMs: 12_000,
   /** Extra Sepolia blocks searched before the estimated arrival block. */
@@ -195,12 +197,30 @@ export async function inboundReport(px: PolkadexHistory, sep: SepoliaHistory, w:
   return report;
 }
 
-/** running: a delivery was seen and the newest message is delivered or younger than the stuck limit. */
-export function verdict(r: DirectionReport, nowMs: number, stuckMinutes: number = RELAYER.stuckMinutes): Verdict {
+/** How recent a delivery must be, and how long the newest message may wait, for RUNNING. */
+export interface Limits { maxAgeHours?: number; stuckMinutes?: number }
+/**
+ * When the last delivery seen happened, at the latest: its arrival time, or
+ * when the arrival was not found, its sending time (the delivery came after
+ * it, so an old sending time never passes for a recent delivery).
+ */
+const deliveredAt = (m: Message): number => (m.arrival ? m.arrival.time : m.sent.time);
+/** The last delivery seen is older than the maximum age. */
+export function stale(r: DirectionReport, nowMs: number, maxAgeHours: number = RELAYER.maxAgeHours): boolean {
+  return r.lastDelivered !== null && nowMs - deliveredAt(r.lastDelivered) > maxAgeHours * 3_600_000;
+}
+/**
+ * running: a delivery was seen within the maximum age (default 24 hours) and
+ * the newest message is delivered or younger than the stuck limit. A newest
+ * message waiting too long is waiting; a last delivery older than the maximum
+ * age, with nothing waiting too long, is not observed.
+ */
+export function verdict(r: DirectionReport, nowMs: number, limits: Limits = {}): Verdict {
   if (r.problem !== null) return 'unreadable';
   if (r.lastDelivered === null) return 'notObserved';
   const n = r.newest!;
-  if (!n.delivered && nowMs - n.sent.time > stuckMinutes * 60_000) return 'waiting';
+  if (!n.delivered && nowMs - n.sent.time > (limits.stuckMinutes ?? RELAYER.stuckMinutes) * 60_000) return 'waiting';
+  if (stale(r, nowMs, limits.maxAgeHours)) return 'notObserved';
   return 'running';
 }
 
@@ -216,8 +236,8 @@ const HOW: Readonly<Record<Direction, string>> = Object.freeze({
 });
 
 /** What the check prints for one direction. */
-export function reportLines(r: DirectionReport, nowMs: number): string[] {
-  const n = NAMES[r.direction], v = verdict(r, nowMs);
+export function reportLines(r: DirectionReport, nowMs: number, limits: Limits = {}): string[] {
+  const n = NAMES[r.direction], v = verdict(r, nowMs, limits), maxAge = limits.maxAgeHours ?? RELAYER.maxAgeHours;
   const lines = [`${n.route}, last ${r.windowHours} h of chain data:`];
   if (r.problem !== null) {
     lines.push(`  could not be read: ${r.problem}`, `  ${HOW[r.direction]}`);
@@ -235,9 +255,11 @@ export function reportLines(r: DirectionReport, nowMs: number): string[] {
     if (v !== 'running') lines.push(`  ${HOW[r.direction]}`);
   }
   const say: Readonly<Record<Verdict, string>> = {
-    running: 'RUNNING: the relayer delivered in this direction',
-    waiting: `WAITING: the newest message has waited over ${RELAYER.stuckMinutes} min; the relayer may be stopped`,
-    notObserved: 'NOT OBSERVED: no delivery seen in the window; try --relayer-hours with a larger number',
+    running: `RUNNING: the relayer delivered in this direction within the last ${maxAge} h`,
+    waiting: `WAITING: the newest message has waited over ${limits.stuckMinutes ?? RELAYER.stuckMinutes} min; the relayer may be stopped`,
+    notObserved: stale(r, nowMs, maxAge)
+      ? `NOT OBSERVED: the last delivery seen is older than ${maxAge} h (--relayer-max-age-hours); the relayer may be stopped`
+      : 'NOT OBSERVED: no delivery seen in the window; try --relayer-hours with a larger number',
     unreadable: 'UNREADABLE: the chain data needed was not available',
   };
   lines.push(`  ${say[v]}`);
@@ -245,11 +267,11 @@ export function reportLines(r: DirectionReport, nowMs: number): string[] {
 }
 
 /** Why a live leg in each direction must not be sent (empty when the relayer was seen delivering both ways asked for). */
-export function relayerRefusals(reports: readonly DirectionReport[], directions: readonly Direction[], nowMs: number): string[] {
+export function relayerRefusals(reports: readonly DirectionReport[], directions: readonly Direction[], nowMs: number, limits: Limits = {}): string[] {
   const out: string[] = [];
   for (const d of directions) {
     const r = reports.find((x) => x.direction === d);
-    const v = r ? verdict(r, nowMs) : 'notObserved';
+    const v = r ? verdict(r, nowMs, limits) : 'notObserved';
     if (v !== 'running') out.push(`the relayer check for ${NAMES[d].route} is ${v === 'notObserved' ? 'NOT OBSERVED' : v.toUpperCase()}`);
   }
   return out;

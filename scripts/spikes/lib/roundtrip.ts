@@ -10,7 +10,7 @@ export type Direction = 'out' | 'in';
 export type CapVerdict = 'none' | 'within' | 'over';
 export interface Unit { symbol: string; decimals: number }
 
-export const LIMITS = Object.freeze({ maxRuns: 20, watchMinutes: 90, maxWatchMinutes: 1440, pollSeconds: 15, relayerHours: 72, maxRelayerHours: 720 });
+export const LIMITS = Object.freeze({ maxRuns: 20, watchMinutes: 90, maxWatchMinutes: 1440, pollSeconds: 15, relayerHours: 72, maxRelayerHours: 720, relayerMaxAgeHours: 24 });
 /** Default amounts typed in, per direction: 2 tUSDT out, 1 tUSDT in. */
 export const DEFAULT_AMOUNT: Readonly<Record<Direction, string>> = Object.freeze({ out: '2', in: '1' });
 
@@ -26,21 +26,24 @@ export interface Options {
   polkadexAddress: string | null;
   sepoliaAddress: string | null;
   relayerHours: number;
+  /** RUNNING needs the last delivery each way within this many hours (1 to 720). */
+  relayerMaxAgeHours: number;
   help: boolean;
   errors: string[];
 }
 
-/** The environment variables a secret may come from; otherwise it is asked for at a hidden prompt. Never a file, never an argument. */
+/** The fallback for the hidden prompt: environment variables a secret may come from (DECISIONS 274). Never a file, never an argument. */
 export const SECRET_ENV = Object.freeze({ polkadex: 'POLKAPOOL_RT_POLKADEX_SECRET', sepolia: 'POLKAPOOL_RT_SEPOLIA_KEY' });
 
 export const USAGE = [
   'node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs',
-  '  [--polkadex-address <ss58>] [--sepolia-address <0x address>] [--relayer-hours <1-720>]',
+  '  [--polkadex-address <ss58>] [--sepolia-address <0x address>] [--relayer-hours <1-720>] [--relayer-max-age-hours <1-720>]',
   '  [--direction out|in|both] [--amount <tUSDT>] [--amount-out <tUSDT>] [--amount-in <tUSDT>]',
   '  [--runs <1-20>] [--watch-minutes <1-1440>] [--rpc <wss url>] [--sepolia-rpc <https url>] [--send]',
   'Without --send it is a dry run: it reads and checks everything and sends nothing.',
   'A dry run given both addresses reads no secret. Otherwise, and always with --send, the two',
-  `secrets come from ${SECRET_ENV.polkadex} and ${SECRET_ENV.sepolia} or a hidden prompt, never a file.`,
+  `secrets are asked for at a hidden prompt; as a fallback they may come from ${SECRET_ENV.polkadex}`,
+  `and ${SECRET_ENV.sepolia}, never a file or an argument.`,
   '--send also needs the typed confirmation the script asks for.',
 ].join('\n');
 
@@ -56,7 +59,7 @@ export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepo
   const o: Options = {
     directions: ['out', 'in'], send: false, runs: 1, amount: { ...DEFAULT_AMOUNT }, rpc: defaults.rpc,
     sepoliaRpc: defaults.sepoliaRpc, watchMinutes: LIMITS.watchMinutes, polkadexAddress: null, sepoliaAddress: null,
-    relayerHours: LIMITS.relayerHours, help: false, errors: [],
+    relayerHours: LIMITS.relayerHours, relayerMaxAgeHours: LIMITS.relayerMaxAgeHours, help: false, errors: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -95,14 +98,18 @@ export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepo
     } else if (a === '--relayer-hours') {
       const v = value(), n = wholeIn(v, 1, LIMITS.maxRelayerHours);
       if (n !== null) o.relayerHours = n; else if (v) o.errors.push(`--relayer-hours must be a whole number from 1 to ${LIMITS.maxRelayerHours}`);
+    } else if (a === '--relayer-max-age-hours') {
+      const v = value(), n = wholeIn(v, 1, LIMITS.maxRelayerHours);
+      if (n !== null) o.relayerMaxAgeHours = n; else if (v) o.errors.push(`--relayer-max-age-hours must be a whole number from 1 to ${LIMITS.maxRelayerHours}`);
     } else if (a === '--polkadex-address') {
       const v = value();
       if (v && !/^[1-9A-HJ-NP-Za-km-z]{40,60}$/.test(v)) o.errors.push('--polkadex-address must be an SS58 address'); else if (v) o.polkadexAddress = v;
     } else if (a === '--sepolia-address') {
       const v = value();
       if (v && !/^0x[0-9a-fA-F]{40}$/.test(v)) o.errors.push('--sepolia-address must be 0x and 40 hex characters'); else if (v) o.sepoliaAddress = v.toLowerCase();
-    } else if (a.startsWith('-')) o.errors.push(`unknown option ${a}`);
-    else o.errors.push(`unexpected argument ${a}; the secrets are never arguments, they are asked for`);
+    } else if (a.startsWith('-')) o.errors.push(`unknown option ${a.split('=')[0]}`);
+    // The value is never repeated: a secret pasted as an argument must not reach the screen.
+    else o.errors.push(`unexpected argument at position ${i + 1} (not shown); the secrets are never arguments, they are asked for`);
   }
   return o;
 }
@@ -347,6 +354,12 @@ export function originOf(url: string): string {
 /** Every url in `text` reduced to scheme and host: a key in a path or query never reaches the terminal output or the file. */
 export const redactUrls = (t: string): string => t.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>,;]*/gi, (u) => { const tail = /[.:)]*$/.exec(u)![0]; return originOf(u.slice(0, u.length - tail.length)) + tail; });
 
+/** A relayer report with its read error reduced to hosts: an --rpc address may carry a key. */
+const redactProblem = (r: object): object => {
+  const p = (r as { problem?: unknown }).problem;
+  return typeof p === 'string' ? { ...r, problem: redactUrls(p) } : r;
+};
+
 /** The first line printed: endpoints as hosts only. */
 export const bannerLine = (o: Pick<Options, 'rpc' | 'sepoliaRpc' | 'runs' | 'directions' | 'watchMinutes'>, chainName: string): string =>
   `Polkadex ${originOf(o.rpc)}, ${chainName} ${originOf(o.sepoliaRpc)}; ${o.runs} run(s) of ${o.directions.join(' then ')}; watch ${o.watchMinutes} min`;
@@ -370,7 +383,7 @@ export function chainProblems(actual: { name: string; spec: number }, expected: 
 
 /**
  * The most one live leg may send, in tUSDT as typed. null: not decided yet,
- * so every live run is refused (DECISIONS 273). Dry runs are not affected.
+ * so every live run is refused (DECISIONS 274). Dry runs are not affected.
  */
 export const LIVE_CAP: Readonly<{ perLeg: string | null }> = Object.freeze({ perLeg: null });
 
@@ -385,7 +398,7 @@ export function baseUnits(text: string, decimals: number): bigint | null {
 /** Why the amounts may not be sent live (empty when they may, or for a dry run). */
 export function capRefusals(o: Pick<Options, 'send' | 'directions' | 'amount'>, unit: Unit, cap: { perLeg: string | null } = LIVE_CAP): string[] {
   if (!o.send) return [];
-  if (cap.perLeg === null) return ['no live cap is set for this script yet (DECISIONS 273): a live run is refused until one is chosen'];
+  if (cap.perLeg === null) return ['no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen'];
   const limit = baseUnits(cap.perLeg, unit.decimals)!;
   return o.directions.filter((d) => (baseUnits(o.amount[d], unit.decimals) ?? limit + 1n) > limit)
     .map((d) => `the ${d} amount ${o.amount[d]} ${unit.symbol} is over the live cap of ${cap.perLeg} ${unit.symbol} per leg`);
@@ -435,7 +448,8 @@ export function evidence(meta: EvidenceMeta, legs: readonly LegRecord[]): Eviden
   const ok = legs.length > 0 && legs.every((l) => l.outcome === (meta.mode === 'dryRun' ? 'dryRun' : 'delivered')) && (meta.mode === 'send' || !c || c.problems.length === 0);
   return {
     kind: 'polkapool-bridge-roundtrip', version: 1, ...meta, createdAt: new Date(meta.createdAt).toISOString(),
-    checks: c && { ...c, lines: c.lines.map(redactUrls), problems: c.problems.map(redactUrls), live: { ...c.live, refusals: c.live.refusals.map(redactUrls) } },
+    checks: c && { ...c, lines: c.lines.map(redactUrls), problems: c.problems.map(redactUrls), live: { ...c.live, refusals: c.live.refusals.map(redactUrls) },
+      relayer: c.relayer.map(redactProblem) },
     network: { ...meta.network, polkadexRpc: originOf(meta.network.polkadexRpc), sepoliaRpc: originOf(meta.network.sepoliaRpc) },
     readiness: { ...meta.readiness, lines: meta.readiness.lines.map(redactUrls) },
     ok, legs: [...legs], summary: { out: summarize(legs, 'out'), in: summarize(legs, 'in') },
