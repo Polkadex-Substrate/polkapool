@@ -14,7 +14,7 @@ Standing instructions first, then dated entries, newest first. Items that are do
 ## 2026-12-04 (Group CTO)
 
 - Hyperbridge (partner update, 4 Dec): Polkadex is onboarded on mainnet Nexus (their referendum 84, challenge period 0). No message passes until bandwidth is bought. Substrate chains must buy the Tier 4 bandwidth plan for pall_hft, which covers all tokens on the Polkadex side; each EVM token needs its own entry per chain. The 30 days start when the purchase is credited. Any other tier for SUBSTRATE-PDEX is ignored on chain.
-- Hyperbridge runs the indexer; Polkadex runs its own relayer. Use timeout 0 for token transfers. Relayer access restriction tracked in the CTO backlog.
+- Hyperbridge runs the indexer; Polkadex runs its own relayer. Use timeout 0 for token transfers. Relayer hardening is tracked in PB-009.
 - Decision for the CEO: when to buy the bandwidth plan (last, after the token contract, the USDT vote and pool seeding, so the period is not spent waiting).
 - Polkapool: fold the bandwidth cost into the per-transfer fee and the launch evidence.
 
