@@ -10,7 +10,7 @@ export type Direction = 'out' | 'in';
 export type CapVerdict = 'none' | 'within' | 'over';
 export interface Unit { symbol: string; decimals: number }
 
-export const LIMITS = Object.freeze({ maxRuns: 20, watchMinutes: 90, maxWatchMinutes: 1440, pollSeconds: 15 });
+export const LIMITS = Object.freeze({ maxRuns: 20, watchMinutes: 90, maxWatchMinutes: 1440, pollSeconds: 15, relayerHours: 72, maxRelayerHours: 720 });
 /** Default amounts typed in, per direction: 2 tUSDT out, 1 tUSDT in. */
 export const DEFAULT_AMOUNT: Readonly<Record<Direction, string>> = Object.freeze({ out: '2', in: '1' });
 
@@ -22,16 +22,26 @@ export interface Options {
   rpc: string;
   sepoliaRpc: string;
   watchMinutes: number;
+  /** A dry run with both addresses reads no secret at all. */
+  polkadexAddress: string | null;
+  sepoliaAddress: string | null;
+  relayerHours: number;
   help: boolean;
   errors: string[];
 }
 
+/** The environment variables a secret may come from; otherwise it is asked for at a hidden prompt. Never a file, never an argument. */
+export const SECRET_ENV = Object.freeze({ polkadex: 'POLKAPOOL_RT_POLKADEX_SECRET', sepolia: 'POLKAPOOL_RT_SEPOLIA_KEY' });
+
 export const USAGE = [
   'node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs',
+  '  [--polkadex-address <ss58>] [--sepolia-address <0x address>] [--relayer-hours <1-720>]',
   '  [--direction out|in|both] [--amount <tUSDT>] [--amount-out <tUSDT>] [--amount-in <tUSDT>]',
   '  [--runs <1-20>] [--watch-minutes <1-1440>] [--rpc <wss url>] [--sepolia-rpc <https url>] [--send]',
   'Without --send it is a dry run: it reads and checks everything and sends nothing.',
-  'The two secrets are read from a hidden prompt only.',
+  'A dry run given both addresses reads no secret. Otherwise, and always with --send, the two',
+  `secrets come from ${SECRET_ENV.polkadex} and ${SECRET_ENV.sepolia} or a hidden prompt, never a file.`,
+  '--send also needs the typed confirmation the script asks for.',
 ].join('\n');
 
 const AMOUNT = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -45,7 +55,8 @@ const wholeIn = (text: string, low: number, high: number): number | null => {
 export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepoliaRpc: string }): Options {
   const o: Options = {
     directions: ['out', 'in'], send: false, runs: 1, amount: { ...DEFAULT_AMOUNT }, rpc: defaults.rpc,
-    sepoliaRpc: defaults.sepoliaRpc, watchMinutes: LIMITS.watchMinutes, help: false, errors: [],
+    sepoliaRpc: defaults.sepoliaRpc, watchMinutes: LIMITS.watchMinutes, polkadexAddress: null, sepoliaAddress: null,
+    relayerHours: LIMITS.relayerHours, help: false, errors: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -81,6 +92,15 @@ export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepo
     } else if (a === '--sepolia-rpc') {
       const v = value();
       if (v && !/^https:\/\/\S+$/.test(v)) o.errors.push('--sepolia-rpc must be an https:// address'); else if (v) o.sepoliaRpc = v;
+    } else if (a === '--relayer-hours') {
+      const v = value(), n = wholeIn(v, 1, LIMITS.maxRelayerHours);
+      if (n !== null) o.relayerHours = n; else if (v) o.errors.push(`--relayer-hours must be a whole number from 1 to ${LIMITS.maxRelayerHours}`);
+    } else if (a === '--polkadex-address') {
+      const v = value();
+      if (v && !/^[1-9A-HJ-NP-Za-km-z]{40,60}$/.test(v)) o.errors.push('--polkadex-address must be an SS58 address'); else if (v) o.polkadexAddress = v;
+    } else if (a === '--sepolia-address') {
+      const v = value();
+      if (v && !/^0x[0-9a-fA-F]{40}$/.test(v)) o.errors.push('--sepolia-address must be 0x and 40 hex characters'); else if (v) o.sepoliaAddress = v.toLowerCase();
     } else if (a.startsWith('-')) o.errors.push(`unknown option ${a}`);
     else o.errors.push(`unexpected argument ${a}; the secrets are never arguments, they are asked for`);
   }
@@ -302,6 +322,7 @@ export interface EvidenceMeta {
   accounts: { polkadex: string; sepolia: string };
   readiness: { ok: boolean; lines: string[] };
   options: { directions: Direction[]; runs: number; amount: Record<Direction, string>; watchMinutes: number };
+  checks?: Checks;
 }
 export interface DirectionSummary {
   legs: number; delivered: number; arrived: number;
@@ -310,7 +331,8 @@ export interface DirectionSummary {
   /** One answer only when every leg that arrived agrees and none is inconclusive. */
   answer: Placement | null;
 }
-export interface Evidence extends Omit<EvidenceMeta, 'createdAt'> {
+export interface Evidence extends Omit<EvidenceMeta, 'createdAt' | 'checks'> {
+  checks: Checks | null;
   kind: 'polkapool-bridge-roundtrip'; version: 1; createdAt: string; ok: boolean;
   legs: LegRecord[];
   summary: Record<Direction, DirectionSummary>;
@@ -335,6 +357,60 @@ export function genesisProblem(actual: string, expected: string | null): string 
   return actual.toLowerCase() === expected.toLowerCase() ? null : `connected to a chain with genesis ${actual} but the testnet genesis is ${expected}`;
 }
 
+/** What testnet runs today. A live run on anything else is refused: a new runtime needs the send encoding reviewed again. */
+export const EXPECTED_CHAIN = Object.freeze({ name: 'Polkadex Soak Testnet 3', spec: 394 });
+
+/** Why the connected chain's name or runtime is not the one this script was reviewed for (empty when it is). */
+export function chainProblems(actual: { name: string; spec: number }, expected: { name: string; spec: number } = EXPECTED_CHAIN): string[] {
+  const r: string[] = [];
+  if (actual.name !== expected.name) r.push(`the chain is "${actual.name}", not "${expected.name}"`);
+  if (actual.spec !== expected.spec) r.push(`the runtime is ${actual.spec}, not ${expected.spec}; the script was reviewed for runtime ${expected.spec}`);
+  return r;
+}
+
+/**
+ * The most one live leg may send, in tUSDT as typed. null: not decided yet,
+ * so every live run is refused (DECISIONS 273). Dry runs are not affected.
+ */
+export const LIVE_CAP: Readonly<{ perLeg: string | null }> = Object.freeze({ perLeg: null });
+
+/** A plain decimal as base units, or null when it is not one or has more digits than `decimals`. */
+export function baseUnits(text: string, decimals: number): bigint | null {
+  if (!AMOUNT.test(text)) return null;
+  const [whole = '', frac = ''] = text.split('.');
+  if (frac.length > decimals) return null;
+  return BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt((frac || '0').padEnd(decimals, '0'));
+}
+
+/** Why the amounts may not be sent live (empty when they may, or for a dry run). */
+export function capRefusals(o: Pick<Options, 'send' | 'directions' | 'amount'>, unit: Unit, cap: { perLeg: string | null } = LIVE_CAP): string[] {
+  if (!o.send) return [];
+  if (cap.perLeg === null) return ['no live cap is set for this script yet (DECISIONS 273): a live run is refused until one is chosen'];
+  const limit = baseUnits(cap.perLeg, unit.decimals)!;
+  return o.directions.filter((d) => (baseUnits(o.amount[d], unit.decimals) ?? limit + 1n) > limit)
+    .map((d) => `the ${d} amount ${o.amount[d]} ${unit.symbol} is over the live cap of ${cap.perLeg} ${unit.symbol} per leg`);
+}
+
+/** The words a live run must be confirmed with: SEND and the total the run sends, so a mistyped amount shows. */
+export function confirmPhrase(o: Pick<Options, 'directions' | 'amount' | 'runs'>, unit: Unit): string {
+  const total = o.directions.reduce((n, d) => n + (baseUnits(o.amount[d], unit.decimals) ?? 0n), 0n) * BigInt(o.runs);
+  return `SEND ${decimalText(total, unit.decimals)} ${unit.symbol}`;
+}
+
+/** The checks before any leg, as printed and saved. problems: wrong now; live: why a live run would be refused. */
+export interface Checks {
+  lines: string[];
+  problems: string[];
+  live: { allowed: boolean; refusals: string[]; confirmation: string };
+  relayer: readonly object[];
+  keys: 'none' | 'environment' | 'prompt' | 'environment and prompt';
+}
+/** Builds the checks; a live run is allowed only with no problem and no refusal. */
+export function checks(x: { lines: string[]; problems: string[]; liveOnly: string[]; confirmation: string; relayer: readonly object[]; keys: Checks['keys'] }): Checks {
+  const refusals = [...x.problems, ...x.liveOnly];
+  return { lines: x.lines, problems: x.problems, live: { allowed: refusals.length === 0, refusals, confirmation: x.confirmation }, relayer: x.relayer, keys: x.keys };
+}
+
 const summarize = (legs: readonly LegRecord[], d: Direction): DirectionSummary => {
   const mine = legs.filter((l) => l.direction === d);
   const reached = mine.filter((l) => l.outcome === 'delivered' || l.outcome === 'arrived');
@@ -350,13 +426,16 @@ const summarize = (legs: readonly LegRecord[], d: Direction): DirectionSummary =
 };
 
 /**
- * The evidence file. ok: a dry run with nothing refused, or a sent run where
- * every leg was delivered (balance seen and destination receipt read).
+ * The evidence file. ok: a dry run with nothing refused and no check
+ * problem, or a sent run where every leg was delivered (balance seen and
+ * destination receipt read).
  */
 export function evidence(meta: EvidenceMeta, legs: readonly LegRecord[]): Evidence {
-  const ok = legs.length > 0 && legs.every((l) => l.outcome === (meta.mode === 'dryRun' ? 'dryRun' : 'delivered'));
+  const c = meta.checks ?? null;
+  const ok = legs.length > 0 && legs.every((l) => l.outcome === (meta.mode === 'dryRun' ? 'dryRun' : 'delivered')) && (meta.mode === 'send' || !c || c.problems.length === 0);
   return {
     kind: 'polkapool-bridge-roundtrip', version: 1, ...meta, createdAt: new Date(meta.createdAt).toISOString(),
+    checks: c && { ...c, lines: c.lines.map(redactUrls), problems: c.problems.map(redactUrls), live: { ...c.live, refusals: c.live.refusals.map(redactUrls) } },
     network: { ...meta.network, polkadexRpc: originOf(meta.network.polkadexRpc), sepoliaRpc: originOf(meta.network.sepoliaRpc) },
     readiness: { ...meta.readiness, lines: meta.readiness.lines.map(redactUrls) },
     ok, legs: [...legs], summary: { out: summarize(legs, 'out'), in: summarize(legs, 'in') },
@@ -396,6 +475,12 @@ export function summaryLines(e: Evidence, file: string | null): string[] {
     const s = e.summary[d];
     if (!s.legs) continue;
     lines.push(`${d}: ${s.delivered}/${s.legs} delivered; arrival ${statText(s.secondsToArrive)}; receipt ${statText(s.secondsToConfirm)}; fee ${s.answer ? PLACEMENT_TEXT[s.answer] : 'not settled by this run'}`);
+  }
+  if (e.checks && e.mode === 'dryRun') {
+    for (const p of e.checks.problems) lines.push(`problem: ${p}`);
+    lines.push(e.checks.live.allowed
+      ? `A live run (--send) would send the legs above after you type: ${e.checks.live.confirmation}`
+      : `A live run (--send) would be refused now: ${e.checks.live.refusals.join('; ')}`);
   }
   return lines;
 }

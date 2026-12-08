@@ -5,24 +5,35 @@
 // proves the app's encoding of HyperFungibleToken.send on Polkadex and of the
 // approve and send on the Sepolia token gateway contract.
 //
-//   node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs [--direction out|in|both]
-//     [--amount 2 | --amount-out 2 --amount-in 1] [--runs 1] [--watch-minutes 90]
-//     [--rpc <wss url>] [--sepolia-rpc <https url>] [--send]
+//   node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs
+//     [--polkadex-address <ss58> --sepolia-address <0x address>] [--relayer-hours 72]
+//     [--direction out|in|both] [--amount 2 | --amount-out 2 --amount-in 1] [--runs 1]
+//     [--watch-minutes 90] [--rpc <wss url>] [--sepolia-rpc <https url>] [--send]
 //
-// Without --send it is a dry run: readiness (as bridge-394-check.mjs),
-// balances on both sides, the BridgeFees value, the minimums and every
-// refusal rule; nothing is signed or sent. With --send each leg that passes
-// every check is sent and watched until delivery (receiving balance and
-// destination receipt) or until --watch-minutes, which bounds only the
-// watching: the transfer itself has timeout 0 and never expires.
+// Without --send it is a dry run, and nothing is signed or sent: the chain's
+// genesis, name and runtime, the Sepolia chain id, the configured host and
+// token contracts, the signed status file, readiness (as
+// bridge-394-check.mjs), the relayer check (#168: the last delivered message
+// each way that final chain data shows), balances on both sides, the
+// BridgeFees value, the minimums and every refusal rule, then what a live run
+// would do. With --send the same checks must all pass, the amounts must be
+// within the live cap (LIVE_CAP; none is set yet, so a live run is refused),
+// and the person running it types the confirmation the script shows; then
+// each leg that passes every check is sent and watched until delivery
+// (receiving balance and destination receipt) or until --watch-minutes, which
+// bounds only the watching: the transfer itself has timeout 0 and never
+// expires.
 //
 // Two secrets, a Polkadex throwaway account secret and a Sepolia throwaway
-// private key, are read from a hidden prompt only: never from arguments, the
-// environment or a file, never printed and never written. The evidence file
-// (bridge-roundtrip-<time>.json, in the current directory) holds addresses,
-// references, balances, fees and times, and is checked for both secrets
-// before it is written. The pure parts are scripts/spikes/lib/roundtrip.ts.
-// Exit 0 = dry run with nothing refused, or every leg delivered; 1 otherwise; 2 = bad arguments.
+// private key, come from the environment variables in core.SECRET_ENV or a
+// hidden prompt: never from arguments or a file, never printed and never
+// written. A dry run given both addresses reads neither. The evidence file
+// (bridge-roundtrip-<time>.json, in the current directory, ignored by git)
+// holds addresses, references, balances, fees, times and the checks, and is
+// checked for both secrets before it is written. The pure parts are
+// scripts/spikes/lib/roundtrip.ts and scripts/spikes/lib/relayer.ts.
+// Exit 0 = dry run with nothing refused and every check passed, or every leg
+// delivered; 1 otherwise; 2 = bad arguments or secrets.
 
 import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,8 +44,11 @@ import { spendableAsset, spendableNative } from '../../src/core/amounts/balances
 import { bridgeBudget, convertAmount, roundDownForDestination } from '../../src/core/bridge/amount.ts';
 import { capVerdict } from '../../src/core/bridge/caps.ts';
 import { checkSs58 } from '../../src/core/encoding/ss58.ts';
-import { addressWord, call, uint } from '../../src/bridge/abi.ts';
+import { addressWord, asciiHex, call, SENT_TOPIC, uint } from '../../src/bridge/abi.ts';
+import { mayStart, verifyStatus } from '../../src/core/status/statusFile.ts';
+import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
 import * as core from './lib/roundtrip.ts';
+import * as relayer from './lib/relayer.ts';
 
 /** @typedef {import('./lib/roundtrip.ts').LegInput} LegInput */
 /** @typedef {import('./lib/roundtrip.ts').LegRecord} LegRecord */
@@ -89,7 +103,7 @@ const FINAL_ERRORS = new Set(['move.failed', 'move.changed', 'move.unknown', 'mo
 export function readHidden(question, io = { input: process.stdin, output: process.stderr }) {
   const { input, output } = io;
   if (!input.isTTY || typeof input.setRawMode !== 'function') {
-    return Promise.reject(new Error('run this in a terminal: the secrets are read from a hidden prompt only'));
+    return Promise.reject(new Error(`run this in a terminal, or set ${core.SECRET_ENV.polkadex} and ${core.SECRET_ENV.sepolia}: the secrets come from a hidden prompt or those variables only`));
   }
   output.write(question);
   return new Promise((resolve, reject) => {
@@ -525,6 +539,219 @@ export function writeEvidence(file, ev, secrets, write = atomicWrite) {
 }
 
 /**
+ * Reads one visible line (the typed confirmation). Only from a terminal.
+ * Resumes the input first: the hidden prompt leaves it paused (DECISIONS 261).
+ * @param {string} question
+ * @param {{ input: any, output: { write(s: string): unknown } }} [io]
+ * @returns {Promise<string>}
+ */
+export function readLine(question, io = { input: process.stdin, output: process.stderr }) {
+  const { input, output } = io;
+  if (!input.isTTY) return Promise.reject(new Error('run this in a terminal: a live run needs the typed confirmation'));
+  output.write(question);
+  return new Promise((resolve) => {
+    let value = '';
+    /** @param {Buffer | string} chunk */
+    function onData(chunk) {
+      for (const ch of String(chunk)) {
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+          input.removeListener('data', onData);
+          input.pause();
+          resolve(value.trim());
+          return;
+        }
+        value += ch;
+      }
+    }
+    input.setEncoding('utf8');
+    input.on('data', onData);
+    input.resume();
+  });
+}
+
+/**
+ * The two secrets: from the environment variables in core.SECRET_ENV when
+ * set, otherwise from `ask` (the hidden prompt). Both variables are removed
+ * from this process's environment at once, set or not.
+ * @param {Record<string, string | undefined>} env
+ * @param {(question: string) => Promise<string>} ask
+ * @returns {Promise<{ polkadex: string, sepolia: string, keys: 'environment' | 'prompt' | 'environment and prompt' }>}
+ */
+export async function readSecrets(env, ask) {
+  const given = { polkadex: env[core.SECRET_ENV.polkadex], sepolia: env[core.SECRET_ENV.sepolia] };
+  delete env[core.SECRET_ENV.polkadex];
+  delete env[core.SECRET_ENV.sepolia];
+  /** @param {string | undefined} v @param {string} q */
+  const one = async (v, q) => (typeof v === 'string' && v.trim() !== '' ? { value: v.trim(), from: 'environment' } : { value: (await ask(q)).trim(), from: 'prompt' });
+  const p = await one(given.polkadex, 'Polkadex throwaway account secret (mnemonic or URI, hidden): ');
+  const s = await one(given.sepolia, 'Sepolia throwaway private key (hidden): ');
+  return { polkadex: p.value, sepolia: s.value, keys: p.from === s.from ? /** @type {'environment' | 'prompt'} */ (p.from) : 'environment and prompt' };
+}
+
+/**
+ * The configured Sepolia host and token contracts have code (the legs then
+ * check each route contract's host, pause, underlying and decimals).
+ * @param {any} evm @param {NonNullable<Net['bridge']>} bridge
+ */
+export async function contractCheck(evm, bridge) {
+  /** @type {string[]} */
+  const lines = [], problems = [];
+  for (const [name, at] of /** @type {[string, string][]} */ ([['host', bridge.host], ['tUSDT token contract', bridge.tokens.USDT], ['PDEX token contract', bridge.tokens.PDEX]])) {
+    const code = String(await evm.rpc('eth_getCode', [at, 'latest']));
+    if (/^0x(?:[0-9a-fA-F]{2})+$/.test(code)) lines.push(`${bridge.chainName} ${name} ${at.toLowerCase()}: contract code present`);
+    else problems.push(`no contract code at the configured ${bridge.chainName} ${name} ${at.toLowerCase()}`);
+  }
+  return { lines, problems };
+}
+
+/**
+ * The signed status file as the app reads it (2 of 3 signatures, network,
+ * message key, not dated ahead), with no stored floor: a first visit.
+ * @param {Net} net
+ * @param {{ fetchText: (url: string) => Promise<string>, verify: import('../../src/core/status/statusFile.ts').SigVerifier, nowS: number }} d
+ * @returns {Promise<import('../../src/core/status/statusFile.ts').StatusState>}
+ */
+export async function readStatus(net, { fetchText, verify, nowS }) {
+  /** @type {unknown} */
+  let file;
+  try { file = JSON.parse(await fetchText(net.status.url)); } catch { return { kind: 'unverified', reason: 'unreachable' }; }
+  const r = verifyStatus(file, { keys: net.status.publicKeys, threshold: net.status.threshold, network: net.id, nowS, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
+  return r.ok ? { kind: 'verified', body: r.body } : { kind: 'unverified', reason: r.reason };
+}
+
+/**
+ * What the status file says, and why the app would refuse a move in each
+ * direction now (the kill switch: moveOut and moveIn).
+ * @param {import('../../src/core/status/statusFile.ts').StatusState} state @param {readonly ('out' | 'in')[]} directions
+ */
+export function statusView(state, directions) {
+  const feature = /** @type {const} */ ({ out: 'moveOut', in: 'moveIn' });
+  if (state.kind !== 'verified') {
+    return { line: `status file: not verified (${state.reason}); the app keeps new moves off`,
+      refusals: directions.map((d) => `the signed status file is not verified (${state.reason}), so the app would not start a move ${d}`) };
+  }
+  const b = state.body;
+  return {
+    line: `status file: sequence ${b.seq}, mode ${b.mode}, switched off: ${b.off.length ? b.off.join(', ') : 'nothing'}`,
+    refusals: directions.filter((d) => !mayStart(feature[d], state))
+      .map((d) => `the signed status file (sequence ${b.seq}, mode ${b.mode}) has ${feature[d]} off, so the app would not start a move ${d}`),
+  };
+}
+
+/**
+ * Every method of `o` with its answer bounded by `ms` (L5).
+ * @template {object} T
+ * @param {T} o @param {number} ms @param {string} label
+ * @returns {T}
+ */
+export function boundedReader(o, ms, label) {
+  return /** @type {T} */ (Object.fromEntries(Object.entries(o).map(([k, f]) => [k, (/** @type {any[]} */ ...a) => bounded(f(...a), ms, `the ${label} read (${k})`)])));
+}
+
+const ISMP_CHILD = asciiHex(':child_storage:default:ISMPv2');
+const RECEIPTS = asciiHex('RequestReceipts');
+/** @param {unknown} v */
+const hexText = (v) => String(/** @type {any} */ (v).toHex()).toLowerCase();
+
+/**
+ * Final-block history on Polkadex for the relayer check, over raw JSON-RPC
+ * (`call`, as bridge-394-check.mjs) with the connected api's storage keys and
+ * event types. Reading old blocks needs a node that keeps their state.
+ * @param {(method: string, params?: unknown[]) => Promise<any>} rpc @param {any} api
+ * @returns {import('./lib/relayer.ts').PolkadexHistory}
+ */
+export function polkadexHistory(rpc, api) {
+  /** @param {'nonce' | 'time' | 'events'} which @param {string} hash */
+  const storage = async (which, hash) => {
+    const key = which === 'nonce' ? api.query.ismp.nonce.key() : which === 'time' ? api.query.timestamp.now.key() : api.query.system.events.key();
+    return rpc('state_getStorage', [key, hash]);
+  };
+  /** @param {{ hash: string }} b @returns {Promise<any[]>} */
+  const events = async (b) => {
+    const raw = await storage('events', b.hash);
+    return raw ? [...api.registry.createType('Vec<FrameSystemEventRecord>', raw)] : [];
+  };
+  /** @param {any} r @param {string} method */
+  const is = (r, method) => r.event.section === 'ismp' && r.event.method === method;
+  return {
+    async finalized() {
+      const hash = String(await rpc('chain_getFinalizedHead', []));
+      return { number: Number(BigInt((await rpc('chain_getHeader', [hash])).number)), hash };
+    },
+    async block(n) {
+      const hash = await rpc('chain_getBlockHash', [n]);
+      if (typeof hash !== 'string') throw new Error(`the Polkadex node has no block ${n}`);
+      return { number: n, hash };
+    },
+    async nonce(b) { return relayer.leUint(await storage('nonce', b.hash)); },
+    async time(b) { return Number(relayer.leUint(await storage('time', b.hash))); },
+    async requests(b) {
+      return (await events(b)).filter((r) => is(r, 'Request')).map((r) => {
+        const [dest, , nonce, commitment] = r.event.data;
+        return { destEvm: dest.isEvm ? Number(dest.asEvm.toString()) : null, nonce: BigInt(nonce.toString()), commitment: hexText(commitment) };
+      });
+    },
+    async received(b, commitment) {
+      const v = await rpc('childstate_getStorage', [ISMP_CHILD, RECEIPTS + commitment.slice(2), b.hash]);
+      return typeof v === 'string' && v !== '0x';
+    },
+    async relayerOf(b, commitment) {
+      const found = (await events(b)).find((r) => is(r, 'PostRequestHandled') && hexText(r.event.data[0].commitment) === commitment.toLowerCase());
+      return found ? hexText(found.event.data[0].relayer) : null;
+    },
+  };
+}
+
+/**
+ * Sepolia history for the relayer check: the route contracts' Sent logs to
+ * Polkadex, the host's receipts (the app's read) and logs, blocks and senders.
+ * @param {any} evm the app's EvmBridge @param {NonNullable<Net['bridge']>} bridge
+ * @returns {import('./lib/relayer.ts').SepoliaHistory}
+ */
+export function sepoliaHistory(evm, bridge) {
+  /** @param {number} n */
+  const tag = (n) => `0x${n.toString(16)}`;
+  /** @param {any} b */
+  const ms = (b) => Number(BigInt(b.timestamp)) * 1000;
+  return {
+    async head() { const b = await evm.rpc('eth_getBlockByNumber', ['latest', false]); return { number: Number(BigInt(b.number)), time: ms(b) }; },
+    async time(n) { return ms(await evm.rpc('eth_getBlockByNumber', [tag(n), false])); },
+    async sent(from, to) {
+      /** @type {any[]} */
+      const logs = await evm.rpc('eth_getLogs', [{ address: [bridge.tokens.USDT, bridge.tokens.PDEX], topics: [SENT_TOPIC], fromBlock: tag(from), toBlock: tag(to) }]);
+      return logs.flatMap((l) => {
+        const d = relayer.sentData(String(l.data));
+        return d && d.dest === bridge.stateMachine ? [{ block: Number(BigInt(l.blockNumber)), tx: String(l.transactionHash), commitment: d.commitment }] : [];
+      });
+    },
+    delivered: (commitment) => evm.delivered(commitment),
+    async handled(commitment, from, to) {
+      /** @type {any[]} */
+      const logs = await evm.rpc('eth_getLogs', [{ address: bridge.host, topics: [null, commitment.toLowerCase()], fromBlock: tag(from), toBlock: tag(to) }]);
+      return logs.map((l) => ({ block: Number(BigInt(l.blockNumber)), tx: String(l.transactionHash) }));
+    },
+    async sender(tx) { const t = await evm.rpc('eth_getTransactionByHash', [tx]); return t && typeof t.from === 'string' ? t.from.toLowerCase() : null; },
+  };
+}
+
+/**
+ * The relayer check (#168), both directions whatever --direction says; only
+ * the directions being run can refuse a live run.
+ * @param {import('./lib/relayer.ts').PolkadexHistory} px @param {import('./lib/relayer.ts').SepoliaHistory} sep
+ * @param {{ directions: readonly ('out' | 'in')[], hours: number, polkadexBlockMs: number, chainId: number, now: () => number }} o
+ */
+export async function relayerCheck(px, sep, o) {
+  const w = { hours: o.hours, polkadexBlockMs: o.polkadexBlockMs, chainId: o.chainId };
+  const reports = [await relayer.outboundReport(px, sep, w), await relayer.inboundReport(px, sep, w)];
+  const now = o.now();
+  return {
+    reports,
+    lines: ['Relayer check (#168), read only, from final chain data:', ...reports.flatMap((r) => relayer.reportLines(r, now))],
+    refusals: relayer.relayerRefusals(reports, o.directions, now),
+  };
+}
+
+/**
  * After connecting: the chain is the configured testnet (L1). The app's own
  * genesis pin, chain id and contract pins stay the real guards; this makes
  * the script's refusal true instead of vacuous.
@@ -544,28 +771,45 @@ async function main() {
   if (opts.errors.length) { for (const e of opts.errors) console.error(e); console.error(core.USAGE); return 2; }
   if (!net0.bridge || !net0.assets.USDT) { console.error('The testnet config has no bridge or no USDT asset.'); return 1; }
   const net = Object.freeze({ ...net0, rpc: { ...net0.rpc, endpoints: [opts.rpc], userSelectable: [opts.rpc] }, bridge: Object.freeze({ ...net0.bridge, rpcUrl: opts.sepoliaRpc }) });
-  const bridge = net.bridge;
-  console.log(opts.send ? '--send given: every leg that passes its checks SENDS testnet funds.' : 'Dry run: nothing is signed or sent (add --send to send).');
+  const bridge = net.bridge, usdt = { symbol: net0.assets.USDT.symbol, decimals: net0.assets.USDT.decimals };
+  console.log(opts.send ? '--send given: after every check passes and you type the confirmation, each leg that passes its checks SENDS testnet funds.' : 'Dry run: nothing is signed or sent (add --send to send).');
   console.log(core.bannerLine(opts, bridge.chainName));
-  const suri = (await readHidden('Polkadex throwaway account secret (mnemonic or URI, hidden): ')).trim();
-  const keyText = await readHidden(`${bridge.chainName} throwaway private key (hidden): `);
-  const key = core.evmKeyProblem(keyText);
-  if ('problem' in key) { console.error(key.problem); return 2; }
-  if (!suri) { console.error('the Polkadex secret is empty'); return 2; }
-  const secrets = [suri, key.key];
+  const cap = core.capRefusals(opts, usdt);
+  if (cap.length) { for (const c of cap) console.error(`refused: ${c}`); console.error('Nothing was read, signed or sent.'); return 1; }
+  console.log(core.LIVE_CAP.perLeg === null ? 'live cap: not set, so a live run is refused (DECISIONS 273)' : `live cap: ${core.LIVE_CAP.perLeg} ${usdt.symbol} per leg`);
+
   const [{ cryptoWaitReady, blake2AsU8a, keccakAsU8a, secp256k1Sign, secp256k1PairFromSeed, ethereumEncode }, { hexToU8a }, { Keyring }] = await Promise.all([
     import('@polkadot/util-crypto'), import('@polkadot/util'), import('@polkadot/keyring'),
   ]);
   await cryptoWaitReady();
+  /** @type {string[]} */
+  let secrets = [];
+  /** @type {import('./lib/roundtrip.ts').Checks['keys']} */
+  let keys = 'none';
   /** @type {any} */
-  let pair;
-  try { pair = new Keyring({ type: 'sr25519', ss58Format: net.ss58Prefix }).addFromUri(suri); } catch { console.error('the Polkadex secret is not a mnemonic, seed or URI that can be read'); return 2; }
-  const secretKey = hexToU8a(key.key);
-  const sepoliaAddress = ethereumEncode(secp256k1PairFromSeed(secretKey).publicKey).toLowerCase();
-  console.log(`Polkadex account ${pair.address}\n${bridge.chainName} account ${sepoliaAddress}`);
+  let pair = null;
+  /** @type {Uint8Array | null} */
+  let secretKey = null;
+  let polkadexAddress = opts.polkadexAddress ?? '', sepoliaAddress = opts.sepoliaAddress ?? '';
+  if (opts.send || !opts.polkadexAddress || !opts.sepoliaAddress) {
+    const read = await readSecrets(process.env, (q) => readHidden(q));
+    keys = read.keys;
+    const key = core.evmKeyProblem(read.sepolia);
+    if ('problem' in key) { console.error(key.problem); return 2; }
+    if (!read.polkadex) { console.error('the Polkadex secret is empty'); return 2; }
+    secrets = [read.polkadex, key.key];
+    try { pair = new Keyring({ type: 'sr25519', ss58Format: net.ss58Prefix }).addFromUri(read.polkadex); } catch { console.error('the Polkadex secret is not a mnemonic, seed or URI that can be read'); return 2; }
+    secretKey = hexToU8a(key.key);
+    const derived = { polkadex: pair.address, sepolia: ethereumEncode(secp256k1PairFromSeed(secretKey).publicKey).toLowerCase() };
+    if (opts.polkadexAddress && opts.polkadexAddress !== derived.polkadex) { console.error(`the Polkadex secret is for ${derived.polkadex}, not --polkadex-address ${opts.polkadexAddress}`); return 2; }
+    if (opts.sepoliaAddress && opts.sepoliaAddress !== derived.sepolia) { console.error(`the Sepolia key is for ${derived.sepolia}, not --sepolia-address ${opts.sepoliaAddress}`); return 2; }
+    polkadexAddress = derived.polkadex; sepoliaAddress = derived.sepolia;
+  }
+  if (!checkSs58(polkadexAddress, (d) => blake2AsU8a(d, 512), net.ss58Prefix).ok) { console.error(`${polkadexAddress} is not a ${net.label} address (SS58 prefix ${net.ss58Prefix})`); return 2; }
+  console.log(`Polkadex account ${polkadexAddress}\n${bridge.chainName} account ${sepoliaAddress}\nsecrets: ${keys === 'none' ? 'none read (dry run with addresses)' : `from ${keys}`}`);
 
-  const [{ rpcClient }, { run: readiness, verdict }, { connectPolkadex, browserDeps }, { createChainSession }, { EvmBridge, publicRpc }] = await Promise.all([
-    import('./rpc.mjs'), import('./bridge394.mjs'), import('../../src/chain/client.ts'), import('../../src/chain/swapSession.ts'), import('../../src/bridge/evm.ts'),
+  const [{ rpcClient }, { run: readiness, verdict }, { connectPolkadex, browserDeps }, { createChainSession }, { EvmBridge, publicRpc }, { statusVerifier }] = await Promise.all([
+    import('./rpc.mjs'), import('./bridge394.mjs'), import('../../src/chain/client.ts'), import('../../src/chain/swapSession.ts'), import('../../src/bridge/evm.ts'), import('../../src/chain/statusVerify.ts'),
   ]);
   /** @type {{ ok: boolean, lines: string[] }} */
   let ready = { ok: false, lines: [] };
@@ -576,44 +820,84 @@ async function main() {
   for (const l of ready.lines) console.log(l);
 
   const client = await connectPolkadex(net, browserDeps(() => {}));
-  assertTestnetChain(/** @type {any} */ (client.api()), net);
+  const api = /** @type {any} */ (client.api());
+  assertTestnetChain(api, net);
   const session = createChainSession(client, {
     socket: (/** @type {string} */ u) => new WebSocket(u), setTimeout: (/** @type {() => void} */ f, /** @type {number} */ ms) => setTimeout(f, ms),
     clearTimeout: (/** @type {any} */ h) => clearTimeout(h), now: () => Date.now(),
   });
   const createdAt = Date.now(), file = join(process.cwd(), core.evidenceFileName(createdAt));
+  const hist = rpcClient(opts.rpc, { timeoutMs: READ_MS });
   let code = 1;
   try {
-    const problems = await session.selfCheck();
-    if (problems.length) ready = { ok: false, lines: [...ready.lines, ...problems.map((/** @type {string} */ p) => `self-check: ${p}`)] };
-    for (const p of problems) console.log(`self-check: ${p}`);
+    /** @type {string[]} */
+    const lines = [], problems = [], liveOnly = [];
+    const chain = { name: String(await api.rpc.system.chain()), spec: Number(api.runtimeVersion.specVersion.toString()) };
+    const chainProblems = core.chainProblems(chain);
+    lines.push(`Polkadex chain "${chain.name}", runtime ${chain.spec}, genesis ${String(api.genesisHash.toHex())} (the configured testnet genesis)`);
+    problems.push(...chainProblems);
+    const self = await session.selfCheck();
+    problems.push(...self.map((/** @type {string} */ p) => `self-check: ${p}`));
+    if (!ready.ok) problems.push('the readiness check did not say READY');
     const evmRpc = publicRpc(opts.sepoliaRpc), evm = new EvmBridge(bridge, evmRpc);
-    await evm.identity();
-    const api = /** @type {any} */ (client.api());
-    const wallet = localEvmWallet({
-      address: sepoliaAddress, rpc: evmRpc, chainId: bridge.chainId, keccak: (d) => keccakAsU8a(d, 256, true),
-      sign: (payload) => { const s = secp256k1Sign(payload, { secretKey }, 'keccak', true); return { r: s.slice(0, 32), s: s.slice(32, 64), recovery: s[64] ?? 0 }; },
+    try { await evm.identity(); lines.push(`${bridge.chainName} chain id ${BigInt(await evmRpc('eth_chainId', []))} (as configured)`); }
+    catch (e) { problems.push(`${bridge.chainName} chain id: ${message(e)} (expected ${bridge.chainId})`); }
+    const contracts = await contractCheck(evm, bridge).catch((e) => ({ lines: [], problems: [`contract check failed: ${message(e)}`] }));
+    lines.push(...contracts.lines);
+    problems.push(...contracts.problems);
+    const status = statusView(await readStatus(net, {
+      fetchText: async (u) => { const r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(15_000) }); if (!r.ok) throw new Error(`status ${r.status}`); return (await r.text()).slice(0, 65_536); },
+      verify: await statusVerifier(), nowS: Math.floor(Date.now() / 1000),
+    }), opts.directions);
+    lines.push(status.line);
+    liveOnly.push(...status.refusals);
+    const rel = await relayerCheck(boundedReader(polkadexHistory(hist.call, api), READ_MS, 'Polkadex history'), boundedReader(sepoliaHistory(evm, bridge), READ_MS, `${bridge.chainName} history`), {
+      directions: opts.directions, hours: opts.relayerHours, polkadexBlockMs: net.limits.blockTimeMs, chainId: bridge.chainId, now: () => Date.now(),
     });
-    /** @type {Ctx} */
-    const ctx = {
-      net, session, evm, wallet, polkadex: { address: pair.address, signer: pairSigner(pair, api.registry) }, sepolia: { address: sepoliaAddress },
-      ready: ready.ok, hash: (d) => blake2AsU8a(d, 512), now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-      log: (l) => console.log(l),
-    };
+    lines.push(...rel.lines);
+    problems.push(...rel.refusals);
+    liveOnly.push(...cap);
+    for (const l of lines) console.log(core.redactUrls(l));
+    for (const p of problems) console.log(`problem: ${core.redactUrls(p)}`);
+    const confirmation = core.confirmPhrase(opts, usdt);
+    const checked = core.checks({ lines, problems, liveOnly, confirmation, relayer: rel.reports, keys });
+
+    const ctx = /** @type {Ctx} */ ({
+      net, session, evm,
+      wallet: secretKey === null ? { request: async () => { throw new Error('no Sepolia key was read (dry run with addresses)'); } } : localEvmWallet({
+        address: sepoliaAddress, rpc: evmRpc, chainId: bridge.chainId, keccak: (d) => keccakAsU8a(d, 256, true),
+        sign: (payload) => { const sg = secp256k1Sign(payload, { secretKey: /** @type {Uint8Array} */ (secretKey) }, 'keccak', true); return { r: sg.slice(0, 32), s: sg.slice(32, 64), recovery: sg[64] ?? 0 }; },
+      }),
+      polkadex: { address: polkadexAddress, signer: pair ? pairSigner(pair, api.registry) : null }, sepolia: { address: sepoliaAddress },
+      ready: ready.ok && chainProblems.length === 0 && self.length === 0, hash: (d) => blake2AsU8a(d, 512), now: () => Date.now(),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: (l) => console.log(l),
+    });
     /** @type {import('./lib/roundtrip.ts').EvidenceMeta} */
     const meta = {
       createdAt, mode: opts.send ? 'send' : 'dryRun', script: 'scripts/spikes/bridge-live-roundtrip.mjs',
-      network: { label: net.label, genesis: String(api.genesisHash.toHex()), spec: Number(api.runtimeVersion.specVersion.toString()), polkadexRpc: core.originOf(opts.rpc), sepoliaRpc: core.originOf(opts.sepoliaRpc), sepoliaChainId: bridge.chainId },
-      accounts: { polkadex: pair.address, sepolia: sepoliaAddress }, readiness: ready,
-      options: { directions: opts.directions, runs: opts.runs, amount: opts.amount, watchMinutes: opts.watchMinutes },
+      network: { label: net.label, genesis: String(api.genesisHash.toHex()), spec: chain.spec, polkadexRpc: core.originOf(opts.rpc), sepoliaRpc: core.originOf(opts.sepoliaRpc), sepoliaChainId: bridge.chainId },
+      accounts: { polkadex: polkadexAddress, sepolia: sepoliaAddress }, readiness: ready,
+      options: { directions: opts.directions, runs: opts.runs, amount: opts.amount, watchMinutes: opts.watchMinutes }, checks: checked,
     };
-    const legs = await runLegs(ctx, opts, { save: (l) => writeEvidence(file, core.evidence(meta, l), secrets) });
+    const save = (/** @type {LegRecord[]} */ l) => writeEvidence(file, core.evidence(meta, l), secrets);
+    if (opts.send) {
+      if (!checked.live.allowed) {
+        save([]);
+        console.log(`\nNOT SENT: ${checked.live.refusals.map(core.redactUrls).join('; ')}\nevidence in ${file}`);
+        return 1;
+      }
+      for (const d of opts.directions) console.log(`will send ${opts.amount[d]} ${usdt.symbol} ${d === 'out' ? `from Polkadex ${polkadexAddress} to ${bridge.chainName} ${sepoliaAddress}` : `from ${bridge.chainName} ${sepoliaAddress} to Polkadex ${polkadexAddress}`}, ${opts.runs} time(s)`);
+      const typed = await readLine(`Type ${confirmation} to send, anything else to stop: `);
+      if (typed !== confirmation) { save([]); console.log('Not confirmed; nothing was sent.'); return 1; }
+    }
+    const legs = await runLegs(ctx, opts, { save });
     const ev = core.evidence(meta, legs);
     writeEvidence(file, ev, secrets);
     console.log('');
     for (const l of core.summaryLines(ev, file)) console.log(l);
     code = ev.ok ? 0 : 1;
   } finally {
+    hist.close();
     await session.close().catch(() => {});
   }
   return code;

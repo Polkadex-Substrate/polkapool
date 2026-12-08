@@ -176,12 +176,74 @@ calls, the final receipt and the delivery receipt), and every amount rule
 comes from `src/core/bridge`. A delivered move therefore proves the app's
 own encoding on both networks, not a hand-written copy of it.
 
-Without `--send` it is a dry run: it reads and checks everything and signs
-nothing. With `--send` each leg that passes every check is sent, then
-watched until the receiving balance rises and the destination receipt is
-read, or until `--watch-minutes` (default 90). The watch limit stops only
-the watching: the transfer itself has timeout 0, never expires and is never
-refunded, so a leg that was not seen arriving must not be sent again.
+Without `--send` it is a dry run, the default, and nothing is signed or
+sent. With `--send` every check below must pass, the amounts must be within
+the live cap, and you type the confirmation the script shows; then each leg
+that passes its own checks is sent and watched until the receiving balance
+rises and the destination receipt is read, or until `--watch-minutes`
+(default 90). The watch limit stops only the watching: the transfer itself
+has timeout 0, never expires and is never refunded, so a leg that was not
+seen arriving must not be sent again.
+
+### What the dry run checks
+
+Before any leg, the script reads and prints, sending nothing:
+
+- the Polkadex chain: the configured testnet genesis (it stops at once on
+  any other), the chain name `Polkadex Soak Testnet 3` and runtime 394 (any
+  other name or runtime refuses a live run: a new runtime needs the send
+  encoding reviewed again);
+- the readiness check (as `bridge-394-check.mjs`) and the app's start-up
+  self-check;
+- the Sepolia chain id against the configuration, and that the configured
+  Sepolia host and the tUSDT and PDEX token contracts have contract code (each
+  leg then checks its route contract's host, pause, underlying token and
+  decimals, as the app does);
+- the signed status file at the testnet site, verified as the app verifies
+  it (2 of 3 signatures). A move the app would not start (`moveOut` or
+  `moveIn` switched off, or a file that cannot be verified) refuses a live
+  run in that direction. The testnet's file today (sequence 1) has both
+  switched off, so a live run is refused until a newer signed file turns
+  them on, or the open question in DECISIONS 273 is settled another way;
+- the Relayer check (issue #168), below;
+- for each leg: the balances of the two throwaway accounts on both sides, the
+  move fee (`BridgeFees` out, the Sepolia contract's `feeOf` in), the network
+  fee estimate with the app's buffer, the minimums, every refusal rule, and the
+  exact call the app would send;
+- the live cap. No cap is decided yet (DECISIONS 273), so `--send` stops at
+  once with "no live cap is set" and reads nothing.
+
+It ends with "A live run (--send) would send the legs above after you type:
+SEND 3 tUSDT" (with the default amounts and one run), or with every reason a
+live run would be refused now.
+
+### Relayer check
+
+Both directions are checked on every run, from final chain data only, over
+the last 72 hours (`--relayer-hours` from 1 to 720 widens or narrows it):
+
+- out, Polkadex to Sepolia: the Polkadex ISMP request counter
+  (`Ismp.Nonce`) is searched block by block in halves to find the newest
+  requests to Sepolia and their commitments; the Sepolia host's receipt
+  for each (the read the app makes) says whether it was delivered, and the
+  host's log for that commitment gives the Sepolia block, time and the
+  relayer account that delivered it;
+- in, Sepolia to Polkadex: the tUSDT and PDEX contracts' `Sent` logs to
+  Polkadex give the newest commitments; the Polkadex ISMP receipt for each
+  (the read the app makes) says whether it was delivered, and a search in
+  halves over final blocks finds the block, time and relayer.
+
+For each direction it prints the last delivered message (sent block and
+time, arrival block and time, minutes taken, relayer), the newest message if
+it is not delivered yet, and one verdict: RUNNING (a delivery was seen and
+nothing has waited over 60 minutes), WAITING (the newest message has waited
+over 60 minutes), NOT OBSERVED (no delivery in the window) or UNREADABLE (the
+node did not have the data, for example a node that keeps no old state). A
+live leg needs RUNNING for its own direction. For anything else the script
+says how to check by hand (the Sepolia host contract's recent
+`PostRequestHandled` events on Sepolia Etherscan, the Polkadex explorer's
+`ismp.PostRequestHandled` and `hyperFungibleToken.TokenReceived` events, and
+the relayer server's log) and does not send.
 
 ### Accounts and test funds
 
@@ -193,11 +255,9 @@ balance changes, so any other activity on either account during a leg makes
 that leg inconclusive.
 
 - Polkadex testnet: the faucet gives 10 PDEX and 100 tUSDT per address per
-  24 hours. Its status is at
-  https://polkadex-testnet.polkadex.ee/faucet/v1/status; the request format
-  is still to be confirmed with the chain team, so ask them (or use the
-  faucet page when it is published) with the Polkadex address the script
-  prints. One default round trip needs about 3 tUSDT (2 out plus the 1
+  24 hours. Use **Get test tokens** in the testnet swap footer
+  (docs/TESTNET-FAUCET.md) with the Polkadex address; if it is unavailable,
+  ask the chain team. One default round trip needs about 3 tUSDT (2 out plus the 1
   tUSDT move fee) and well under 1 PDEX of network fees above the 1 PDEX
   minimum. With the default amounts each run costs 2 tUSDT net (the 1 tUSDT
   move fee on each leg; the in leg returns 1 of the 2 that arrived), and the
@@ -211,43 +271,76 @@ that leg inconclusive.
 
 ### Commands
 
-On your Mac, from the polkapool checkout, on the branch that has the
-script. Until it is merged that is `feat/s7-live-roundtrip` (after the merge,
-`main`); the main checkout does not have the script before then:
+On your Mac in zsh, from your polkapool checkout. The script is on the
+branch `feat/s7-live-roundtrip-2` until it is merged (after the merge,
+`main`); the branch must be on GitHub first. Put the two throwaway addresses
+in `PDX` and `SEP` once, in the same terminal window:
 
 ```sh
-git checkout feat/s7-live-roundtrip
+git fetch
+git checkout feat/s7-live-roundtrip-2
 git log -1 --oneline
-ls scripts/spikes/bridge-live-roundtrip.mjs
 npm ci --ignore-scripts
-node --experimental-strip-types scripts/spikes/bridge-394-check.mjs
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --send
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction in
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction in --send
+PDX='paste the Polkadex testnet address here'
+SEP='paste the Sepolia address here'
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --polkadex-address "$PDX" --sepolia-address "$SEP"
 ```
 
-Each run asks for the Polkadex secret (mnemonic or URI) and the Sepolia
-private key at a hidden prompt; nothing is shown while typing or pasting.
-It prints both addresses; check them before any `--send`. The first dry run
-of `--direction in` (or of the default, both directions) on a new Sepolia
-account says "not enough tUSDT on Sepolia": that is expected until the
-outbound leg has delivered.
+That is the dry run. With both addresses it asks for no secret. Read the
+chain lines, the status line, the Relayer check and each leg, and send the
+printed summary and the evidence file to the CTO team. The first dry run of
+both directions on a new Sepolia account says "not enough tUSDT on Sepolia"
+for the in leg: that is expected until the outbound leg has delivered.
+
+A live run, only once the live cap is set (DECISIONS 273), the status file
+allows moves and the dry run says a live run would be allowed. First out:
+
+```sh
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --polkadex-address "$PDX" --sepolia-address "$SEP" --send
+```
+
+It asks for the Polkadex secret (mnemonic or URI) and the Sepolia private key
+at a hidden prompt; nothing is shown while typing or pasting. It checks that
+they belong to `$PDX` and `$SEP`, runs every check again, prints what it will
+send, and asks you to type the confirmation, for example `SEND 2 tUSDT`.
+Anything else stops it with nothing sent. When the out leg has been
+delivered, the same command with `--direction in` sends tUSDT back.
+
+The secrets can come from two environment variables instead of the prompt,
+`POLKAPOOL_RT_POLKADEX_SECRET` and `POLKAPOOL_RT_SEPOLIA_KEY`. Set them with
+`read`, so they are never on the screen or in the shell history, and remove
+them when the run ends:
+
+```sh
+read -rs 'POLKAPOOL_RT_POLKADEX_SECRET?Polkadex secret: '; echo
+read -rs 'POLKAPOOL_RT_SEPOLIA_KEY?Sepolia private key: '; echo
+export POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --polkadex-address "$PDX" --sepolia-address "$SEP" --send
+unset POLKAPOOL_RT_POLKADEX_SECRET POLKAPOOL_RT_SEPOLIA_KEY
+```
+
+Never put a secret in a file in the repository, on the command line or in a
+command you paste. The script never reads a key file, removes both variables
+from its own environment as soon as it has read them, never prints a secret,
+and refuses to write an evidence file that would contain one.
 
 For the delivery times (S7-9), once one round trip has worked:
 
 ```sh
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --runs 10
-node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --runs 10 --send
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --runs 10 --polkadex-address "$PDX" --sepolia-address "$SEP"
+node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --runs 10 --polkadex-address "$PDX" --sepolia-address "$SEP" --send
 ```
+
+The confirmation for ten runs of the default amounts is `SEND 30 tUSDT`.
 
 Each run is one leg out, then one leg in. With `--send` the first leg that
 is not delivered stops the script: nothing more is sent while a move is
 unsettled. Other options: `--amount 3` sets both amounts, `--amount-out 2`
 and `--amount-in 1` set one each (the defaults), `--watch-minutes 120`,
 `--rpc` and `--sepolia-rpc` for other public endpoints (`--help` lists
-them). Exit code 0 means a dry run with nothing refused, or every leg
-delivered.
+them; a Polkadex node that keeps old state is needed for the Relayer check).
+Exit code 0 means a dry run with nothing refused and no check problem, or
+every leg delivered.
 
 The Polkadex transaction hash (out), each Sepolia transaction hash (the
 token permission and the send) and the delivery reference are printed and
@@ -258,19 +351,17 @@ every reference: check those, and do not send the move again. The evidence
 file `bridge-roundtrip-*.json` is ignored by git; keep it out of commits.
 Endpoints appear as scheme and host only, never with a path or key.
 
-The secrets are read from a hidden prompt only, never from arguments,
-environment variables or files: a secret in an environment variable or on
-the command line stays in the shell history and is visible to every process
-the shell starts. The script refuses to run without a terminal for that
-reason. The secrets are never printed, and the evidence file is checked for
-both before it is written.
-
 ### What it refuses
 
-Before anything is signed, a leg is refused (and nothing is sent) when: the
-readiness check (the same as `bridge-394-check.mjs`) or the app's start-up
-self-check fails; the connected chain's genesis is not the configured testnet genesis
-(checked right after connecting) or the configured timeout is not 0; the amount is over the advisory cap; out, the account's tUSDT
+A live run sends nothing when: no live cap is set or an amount is over it;
+any check above has a problem; the status file does not allow the move; the
+Relayer check is not RUNNING for that direction; or the typed confirmation
+does not match. Then, before anything is signed, a leg is refused (and
+nothing is sent) when: the readiness check (the same as
+`bridge-394-check.mjs`) or the app's start-up self-check fails; the
+connected chain's genesis is not the configured testnet genesis (checked
+right after connecting), or its name or runtime is not the expected one; the
+configured timeout is not 0; the amount is over the advisory cap; out, the account's tUSDT
 above its minimum does not cover the amount and the move fee, or its PDEX
 above the 1 PDEX existential deposit does not cover the network fee with
 the app's 20% buffer; in, the Sepolia tUSDT does not cover the amount and
@@ -291,6 +382,10 @@ the endpoints as their host only.
 | Field | What it proves |
 | --- | --- |
 | `readiness.ok`, `readiness.lines` | S7-2: the readiness check's verdict and lines (spec, fees, registrations). |
+| `checks.lines`, `checks.problems` | The chain name, runtime and genesis, the Sepolia chain id, the contracts, the status file and the Relayer check lines; what is wrong now. |
+| `checks.relayer` | Issue #168: per direction, the newest message and the last delivered one, with blocks, times, commitment and relayer. |
+| `checks.live` | Whether a live run was allowed, every reason it was not, and the confirmation it needed. |
+| `checks.keys` | Where the secrets came from: none (dry run with addresses), the environment or the prompt. Never the secrets. |
 | `network.spec`, `network.genesis` | Which runtime and chain the run used. |
 | `legs[].notes` | The encoded Polkadex call, or the Sepolia send call and value, as the app built them; the minimums. |
 | `legs[].references.send` | S7-3: the sending reference (Polkadex extrinsic or Sepolia transaction hash). |

@@ -3382,3 +3382,50 @@ the same date. Each entry says what differs, why, and what follows from it.
     by hand is a day of clicking), and a script with its own encoding would prove only itself. No
     Ethereum library was added: keccak and secp256k1 from the pinned `@polkadot/util-crypto` are
     enough.
+
+273. **The CEO's round trip is a dry run unless --send, which needs every check, a live cap, an open status file, a running relayer and a typed confirmation; the cap and the status rule are not decided yet (issues #104 and #168).**
+    Decision: `scripts/spikes/bridge-live-roundtrip.mjs`, replayed from `feat/s7-live-roundtrip`
+    onto main as `feat/s7-live-roundtrip-2` (272 and its review fixes M1 and L1 to L7 kept),
+    is a dry run by default. Before any leg it checks the configured genesis, the chain name
+    `Polkadex Soak Testnet 3` and runtime 394 (exact: a new runtime refuses a live run until
+    the send encoding is reviewed again), readiness and the self-check, the Sepolia chain id,
+    contract code at the configured host and both token contracts, the signed status file as
+    the app verifies it (no stored floor, a first visit), and the relayer (#168, below); then
+    each leg's balances, fees and refusal rules, and it prints whether a live run would be
+    allowed and the confirmation it needs. A dry run given `--polkadex-address` and
+    `--sepolia-address` reads no secret. `--send` stops before reading anything when no live
+    cap is set or an amount is over it, sends nothing when any check has a problem, the status
+    file does not allow the move or the relayer is not RUNNING for that direction, and then
+    needs the typed words `SEND <total> tUSDT` (the run's total, so a mistyped amount shows).
+    Secrets come from `POLKAPOOL_RT_POLKADEX_SECRET` and `POLKAPOOL_RT_SEPOLIA_KEY` or the
+    hidden prompt, never a file or an argument; both variables are removed from the process
+    environment as soon as they are read, and a key must match the address flag when one is
+    given. This replaces 272's prompt-only rule: the run sheet sets the variables with zsh
+    `read -rs`, so they are never on screen or in the history, and unsets them after.
+    Relayer check, read only, final data, 72 hours by default (`--relayer-hours` 1 to 720), both
+    directions on every run: out, a search in halves of `Ismp.Nonce` over Polkadex blocks finds
+    the newest requests to the configured chain id (`Ismp.Request` events), the Sepolia host's
+    `requestReceipts` (the app's read) says delivered, and the host log whose first indexed
+    topic is the commitment gives the arrival block, time and relayer; in, the token
+    contracts' `Sent` logs to `SUBSTRATE-PDEX` give the commitments, the ISMP child trie's
+    `RequestReceipts` (the app's read) says delivered, and a search in halves over Polkadex
+    blocks finds the arrival block, time and the relayer in `Ismp.PostRequestHandled`.
+    RUNNING needs a delivery in the window and no newest message waiting over 60 minutes;
+    otherwise WAITING, NOT OBSERVED or UNREADABLE, with how to check by hand, and no live
+    send. Pure parts: `scripts/spikes/lib/relayer.ts` and `scripts/spikes/lib/roundtrip.ts`
+    (100% coverage).
+    Not decided, so not guessed: (1) the live cap per leg. `LIVE_CAP.perLeg` is null and every
+    live run is refused. Options: 2 tUSDT (the default out amount; the in leg sends 1), 5 tUSDT,
+    or 10 tUSDT; the total of a run is at most the cap times 2 legs times `--runs` (up to 20).
+    (2) the status file. The testnet's sequence 1 file has `moveIn` and `moveOut` off, so a
+    live run is refused today. Options: keep the app's rule (the holders sign a newer file
+    that turns moves on for everyone before the proof), let the script report the switch
+    but not obey it (it is an operator test with throwaway accounts), or obey it unless an
+    explicit flag names the sequence being overridden.
+    Not verified here: the sandbox has no network, so no read was made against the live
+    chains. The host log topic and the Polkadex node keeping old state are assumptions the
+    first dry run proves or disproves: a wrong one shows as UNREADABLE or as "arrival block not
+    found". Whether a message was delivered is always read from the receipts the app uses.
+    Tests: `test/unit/roundtripRelayer.test.ts`, `test/unit/roundtripCore.test.ts` 'ready for
+    the CEO run', `test/chain/bridgeLiveRoundtrip.test.ts` 'ready for the CEO run' (the status
+    file read with the real testnet sequence 1 file and keys).
