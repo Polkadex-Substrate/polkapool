@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // The M4 picker against a real WalletController and fake extensions: grouped
 // by extension, the connected account marked, an empty extension explained,
-// the "not listed" refresh, persistent disconnect, Nova named as Nova, and
-// the phone guidance (J7) when no Polkadex wallet is in the browser.
+// accounts set to another network counted (#154), the "not listed" refresh,
+// persistent disconnect, Nova named as Nova, and the phone guidance (J7) when
+// no Polkadex wallet is in the browser.
 
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
@@ -14,6 +15,7 @@ import { WalletController } from '../../src/wallets/walletController.ts';
 import type { InjectedAccountLike, InjectedWindowLike } from '../../src/wallets/injected.ts';
 import { t } from '../../src/copy/en.ts';
 import { shortAddress } from '../../src/features/swap/format.ts';
+import { TESTNET } from '../../src/config/networks.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
@@ -23,12 +25,18 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15
 function ext(accounts: InjectedAccountLike[]) {
   return { enable: async () => ({ signer: {}, accounts: { get: async () => accounts } }) };
 }
+/** An extension whose account list can change while the app is open (the user changes an account's network). */
+function changing(accounts: InjectedAccountLike[]) {
+  const subs: Array<(a: InjectedAccountLike[]) => void> = [];
+  const e = { enable: async () => ({ signer: {}, accounts: { get: async () => accounts, subscribe: (cb: (a: InjectedAccountLike[]) => void) => { subs.push(cb); return () => {}; } } }) };
+  return { e, push: (a: InjectedAccountLike[]) => subs.forEach((cb) => cb(a)) };
+}
 function memory() {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); } };
 }
-function mount(win: InjectedWindowLike & Record<string, unknown>, storage = memory()) {
-  const wallet = new WalletController({ win, storage, hash, genesisHash: null, setTimeout: () => 0 });
+function mount(win: InjectedWindowLike & Record<string, unknown>, storage = memory(), genesisHash: string | null = null) {
+  const wallet = new WalletController({ win, storage, hash, genesisHash, setTimeout: () => 0 });
   render(<WalletMenuProvider><WalletButton wallet={wallet} /></WalletMenuProvider>);
   return { wallet, storage };
 }
@@ -58,6 +66,47 @@ test('groups by extension, connects one, marks the connected account and switche
   const refresh = vi.spyOn(wallet, 'refresh');
   await user.click(screen.getByRole('button', { name: t('wallet.refresh') }));
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+// #154: an account set to Polkadex mainnet in the extension is still left out on another network, and the picker
+// says how many and why instead of "shares no accounts with this site".
+const MAINNET = '0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c';
+const C = encodeSs58(new Uint8Array(32).fill(3), hash);
+async function connectGroup(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: label }) }));
+  await act(async () => { await Promise.resolve(); });
+  return screen.getByRole('region', { name: label });
+}
+
+test('polkadot.js shares only accounts set to another network: the picker says how many, why and where to allow them (#154)', async () => {
+  const user = userEvent.setup();
+  const { wallet } = mount({ injectedWeb3: { 'polkadot-js': ext([{ address: A, name: 'Alice', genesisHash: MAINNET }, { address: B, genesisHash: MAINNET }]) } }, memory(), TESTNET.genesisHash);
+  const pjs = await connectGroup(user, 'polkadot.js');
+  expect(within(pjs).getByText('polkadot.js shares 2 accounts set to another network, so they are not listed. Open polkadot.js, click the three dots by each account and pick Allow use on any chain.')).toBeTruthy();
+  expect(within(pjs).queryByText(t('wallet.groupEmpty', { name: 'polkadot.js' }))).toBeNull();
+  expect(within(pjs).queryByRole('option')).toBeNull(); // still left out: nothing set to another network can be picked
+  expect(wallet.getSnapshot().accounts).toEqual([]);
+});
+
+test('beside the accounts it lists, the picker counts the one set to another network, and lists it once it is allowed on any chain (#154)', async () => {
+  const user = userEvent.setup();
+  const pjs = changing([{ address: A, name: 'Alice' }, { address: B, name: 'Bob' }, { address: C, name: 'Carol', genesisHash: MAINNET }]);
+  mount({ injectedWeb3: { 'polkadot-js': pjs.e } }, memory(), TESTNET.genesisHash);
+  const group = await connectGroup(user, 'polkadot.js');
+  expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Alice'), expect.stringContaining('Bob')]);
+  expect(within(group).getByText('polkadot.js shares one account set to another network, so it is not listed. Open polkadot.js, click the three dots by the account and pick Allow use on any chain.')).toBeTruthy();
+  act(() => { pjs.push([{ address: A, name: 'Alice' }, { address: B, name: 'Bob' }, { address: C, name: 'Carol' }]); });
+  expect(within(group).getAllByRole('option')).toHaveLength(3);
+  expect(within(group).queryByText(/set to another network/)).toBeNull();
+});
+
+test('another wallet gets the count and the reason, without the polkadot.js steps (#154)', async () => {
+  const user = userEvent.setup();
+  mount({ injectedWeb3: { 'some-wallet': ext([{ address: A, genesisHash: MAINNET }]) } }, memory(), TESTNET.genesisHash);
+  const group = await connectGroup(user, 'some-wallet');
+  expect(within(group).getByText('some-wallet shares one account set to another network, so it is not listed.')).toBeTruthy();
+  expect(within(group).queryByText(/three dots/)).toBeNull();
 });
 
 test('disconnect from the menu persists: the next controller does not reconnect by itself', async () => {

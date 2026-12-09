@@ -1,7 +1,8 @@
 // Minimal wallet connection (LLD 3.11): window.injectedWeb3 read directly,
 // absent treated as empty without writing to window (UX rule 7.1), accounts
 // re-encoded to prefix 88 by key, Ethereum-type and other-network accounts
-// left out, and the controller's remember / disconnect rules.
+// left out (the other-network ones counted, #154), and the controller's
+// remember / disconnect rules.
 
 import { describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
@@ -85,6 +86,30 @@ describe('enableExtension', () => {
     } }) } } }, 'k', rules);
     const callback = vi.fn(), off = r.subscribe(callback); await new Promise((r) => setTimeout(r, 0));
     off(); r.unsubscribe(); expect(callback).not.toHaveBeenCalled();
+  });
+  test('accounts the extension sets to another network stay out and are counted once per key, in the answer and in each change (#154)', async () => {
+    const MAINNET = '0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c'; // Polkadex mainnet
+    const C0 = encodeSs58(key(3), hash, 0), D88 = encodeSs58(key(4), hash, 88);
+    const x = ext([
+      { address: A42, name: 'Alice' },
+      { address: B88, genesisHash: MAINNET }, { address: B0, genesisHash: MAINNET }, // one key twice: one account
+      { address: C0, genesisHash: MAINNET },
+      { address: A88, genesisHash: MAINNET }, // also shared for this network, so it is listed, not missing
+      { address: '0x1234567890123456789012345678901234567890', type: 'ethereum', genesisHash: MAINNET }, // never usable here
+      { address: 'nonsense', genesisHash: MAINNET },
+      { address: D88, genesisHash: TESTNET.genesisHash },
+    ]);
+    const r = await enableExtension({ injectedWeb3: { 'polkadot-js': x.e } }, 'polkadot-js', rules);
+    expect(r.accounts.map((a) => a.address)).toEqual([A88, D88]);
+    expect(r.otherNetwork).toBe(2);
+    const got: Array<[string[], number]> = [];
+    r.subscribe((a, n) => got.push([a.map((y) => y.address), n]));
+    x.push([{ address: B88 }, { address: C0, genesisHash: MAINNET }]); // B now allowed on any chain
+    x.push([]);
+    expect(got).toEqual([[[B88], 1], [[], 0]]);
+    r.unsubscribe();
+    const open = await enableExtension({ injectedWeb3: { k: ext([{ address: B88, genesisHash: MAINNET }]).e } }, 'k', { hash, genesisHash: null });
+    expect([open.accounts.length, open.otherNetwork]).toEqual([1, 0]); // no network configured: nothing is left out for it
   });
   test('asks with the app name, returns accounts and the signer; subscription delivers changes and stops', async () => {
     const x = ext([{ address: A42 }]);

@@ -9,6 +9,7 @@ import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { InjectedAccountLike, InjectedWindowLike } from '../../src/wallets/injected.ts';
 import { WalletController, type StorageEventLike, type WalletEventTarget } from '../../src/wallets/walletController.ts';
 import { WALLET_KEYS } from '../../src/wallets/session.ts';
+import { TESTNET } from '../../src/config/networks.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const key = (b: number) => Uint8Array.from({ length: 32 }, () => b);
@@ -146,6 +147,37 @@ describe('stale answers', () => {
     await w.connect('k');
     oldCb([{ address: C }]);
     expect(w.getSnapshot().accounts.map((a) => a.address)).toEqual([A]);
+  });
+});
+
+describe('accounts set to another network (#154)', () => {
+  const MAINNET = '0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c'; // Polkadex mainnet
+  const onTestnet = (win: InjectedWindowLike, storage = sharedStorage().tab().storage, events?: WalletEventTarget) =>
+    new WalletController({ win, storage, hash, genesisHash: TESTNET.genesisHash, setTimeout: () => 0, ...(events ? { events } : {}) });
+  test('the snapshot counts them per extension, follows the extension\'s changes and forgets them on disconnect', async () => {
+    const pjs = ext([{ address: A, genesisHash: MAINNET }, { address: B, genesisHash: MAINNET }]), tal = ext([{ address: C }]);
+    const w = onTestnet({ injectedWeb3: { 'polkadot-js': pjs.e, talisman: tal.e } });
+    expect(w.getSnapshot().otherNetwork).toEqual({});
+    await w.connect('polkadot-js');
+    expect(w.getSnapshot()).toMatchObject({ accounts: [], otherNetwork: { 'polkadot-js': 2 }, error: 'noAccounts', errorSource: 'polkadot-js' });
+    await w.connect('talisman');
+    expect(w.getSnapshot().otherNetwork).toEqual({ 'polkadot-js': 2, talisman: 0 });
+    pjs.push([{ address: A }, { address: B, genesisHash: MAINNET }]); // A now allowed on any chain
+    expect(w.getSnapshot().otherNetwork).toEqual({ 'polkadot-js': 1, talisman: 0 });
+    expect(w.getSnapshot().accounts.map((a) => a.address)).toEqual([A, C]);
+    w.disconnect();
+    expect(w.getSnapshot().otherNetwork).toEqual({});
+  });
+  test('a disconnect in another tab forgets them too', async () => {
+    const store = sharedStorage(), t1 = store.tab(), t2 = store.tab();
+    const win = { injectedWeb3: { k: ext([{ address: A, genesisHash: MAINNET }]).e } };
+    const w1 = onTestnet(win, t1.storage, t1.events), w2 = onTestnet(win, t2.storage, t2.events);
+    w1.start(); w2.start();
+    await w1.connect('k'); await w2.connect('k');
+    expect(w2.getSnapshot().otherNetwork).toEqual({ k: 1 });
+    w1.disconnect();
+    expect(w2.getSnapshot()).toMatchObject({ status: 'idle', enabled: [] });
+    expect(w2.getSnapshot().otherNetwork).toEqual({});
   });
 });
 
