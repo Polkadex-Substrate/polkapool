@@ -56,9 +56,9 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
   });
   test('not found: still possible, or expired; never more than mortality + 2 reads; skips missing hashes', async () => {
     const s = source({ best: 120, missing: [101] });
-    expect(await verifyByHash(s, TX, 100, 64, {})).toEqual({ found: false, eraExpired: false, scannedTo: 120 });
+    expect(await verifyByHash(s, TX, 100, 64, {})).toEqual({ found: false, eraExpired: false, scannedTo: 120, resumeFrom: 101, missing: 1 });
     const s2 = source({ best: 10_000 });
-    expect(await verifyByHash(s2, TX, 100, 64, {})).toEqual({ found: false, eraExpired: true, scannedTo: 165 });
+    expect(await verifyByHash(s2, TX, 100, 64, {})).toEqual({ found: false, eraExpired: true, scannedTo: 165, resumeFrom: 166, missing: 0 });
     expect(s2.reads).toBe(66);
   });
   test.each([
@@ -71,6 +71,25 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
   test('the entire finalized sending window can prove absence, and a found transaction still supplies its own outcome despite other missing blocks', async () => {
     expect(await verifyByHash(source({ best: 165, finalized: 165 }), TX, 100, 64, {})).toMatchObject({ found: false, eraExpired: true });
     expect(await verifyByHash(source({ at: 105, missing: [101] }), TX, 100, 64, {})).toMatchObject({ found: true, finalized: true, outcome: { ok: true } });
+  });
+  test('a later read starts at from: it reads only from there, and says where the next one can start (DECISIONS 276)', async () => {
+    const s = source({ best: 130, finalized: 127 });
+    expect(await verifyByHash(s, TX, 100, 64, {}, undefined, 125)).toEqual({ found: false, eraExpired: false, scannedTo: 130, resumeFrom: 128, missing: 0 });
+    expect(s.reads).toBe(6);
+    // A block the node does not serve holds the next start there, even with final blocks after it.
+    expect(await verifyByHash(source({ best: 130, finalized: 129, missing: [126] }), TX, 100, 64, {}, undefined, 125))
+      .toEqual({ found: false, eraExpired: false, scannedTo: 130, resumeFrom: 126, missing: 1 });
+    // Started after the window: nothing is left to read, and the window is over once its last block is final.
+    const over = source({ best: 200, finalized: 190 });
+    expect(await verifyByHash(over, TX, 100, 64, {}, undefined, 166)).toEqual({ found: false, eraExpired: true, scannedTo: 165, resumeFrom: 166, missing: 0 });
+    expect(over.reads).toBe(0);
+  });
+  test('a later read still finds the transaction after from, with the answer a whole walk gives', async () => {
+    const s = source({ at: 128, best: 130, finalized: 127 });
+    const whole = await verifyByHash(source({ at: 128, best: 130, finalized: 127 }), TX, 100, 64, {});
+    expect(await verifyByHash(s, TX, 100, 64, {}, undefined, 126)).toEqual(whole);
+    expect(whole).toMatchObject({ found: true, blockNumber: 128, finalized: false });
+    expect(s.reads).toBe(3);
   });
   test('the api adapter reads polkadot.js shapes', async () => {
     const api = {
@@ -369,6 +388,11 @@ describe('ChainSession', () => {
     expect(run.result).toBe('unavailable');
     expect(run.reference?.reserves).toEqual([1n, 2n]);
     expect(await s.verify(TX, 45)).toMatchObject({ found: false, eraExpired: false });
+  });
+  test('verify passes from on to the walk (DECISIONS 276)', async () => {
+    const g = fakeApi(), s = createChainSession(fakeClient(g.api).client, deps), read = vi.spyOn(g.api.rpc.chain, 'getBlockHash');
+    expect(await s.verify(TX, 45, undefined, 48)).toEqual({ found: false, eraExpired: false, scannedTo: 50, resumeFrom: 51, missing: 0 });
+    expect(read.mock.calls.map(([n]) => n)).toEqual([48, 49, 50]);
   });
   test('no USDT configured: reserves none, cross-check unavailable, self-check says so', async () => {
     const net = { ...TESTNET, assets: { ...TESTNET.assets, USDT: null } };

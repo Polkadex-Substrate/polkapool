@@ -53,6 +53,8 @@ export interface PoolControllerDeps {
   approvalsAllowed: boolean;
   /** The status gate for new deposits ('poolAdd'). Withdrawals never ask it (PRD Appendix A). */
   statusAllowsAdd(): boolean;
+  /** Calls back on every status answer, so the deposit checks run again at once and never wait for the next block (issue 153). */
+  onStatusChange?(cb: () => void): () => void;
   refreshStatus?(): Promise<boolean>;
   activity: ActivityStore;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -204,6 +206,8 @@ export class PoolController {
       this.emit();
     }));
     this.unsubs.push(s.subscribeHeads((h) => this.onHead(h)));
+    // Every status answer runs the checks again: a halt shows at once and a paused line clears at once (issue 153).
+    if (this.d.onStatusChange) this.unsubs.push(this.d.onStatusChange(() => this.emit()));
     void this.runSelfCheck();
   }
 
