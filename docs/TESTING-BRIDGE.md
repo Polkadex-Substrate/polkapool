@@ -647,8 +647,8 @@ are disabled with the same "Coming with the next network upgrade" note.
   delivery) and "Swap it back"; each opens a fresh review. A failed batch
   shows nothing sold or moved. With the flag off, the two-approval path runs.
 - **Advisory caps.** `advisoryCaps` in `src/config/bridge.ts` (Polkadex base
-  units, per direction and token, null = none). Testnet: 10,000 tUSDT both
-  ways, no PDEX cap. Try 10,001 tUSDT: refused before any wallet with the limit
+  units, per direction and token, null = none). Testnet: 2,500 tUSDT both
+  ways, no PDEX cap. Try 2,501 tUSDT: refused before any wallet with the limit
   named; the review states the limit.
 - **Rounding down.** A move out whose amount has more decimals than the token
   has on Sepolia is rounded down; the review shows the rounded amount and what

@@ -2,6 +2,9 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
+## 2026-12-09 (Polkapool) transfer limit and the text for a late transfer (#159)
+feat/transfer-limit-and-late-text (issue #159, DECISIONS 277, noted in PB-009): each USDT move is limited to 2,500 USDT in both directions (was 10,000), a starting setting for the launch, and PDEX has no limit. A transfer that has not arrived shows the CEO's new text, whose two daily limit sentences show only where the new bridge config flag `hasDailyPayoutCap` is on. It is off on Sepolia, whose contracts do not have the cap yet. Red 8410f21: 8 tests fail without the fix. Merge after PR 176 and PR 177, whose decisions 275 and 276 the guard holds. Waits for the CEO to push and open the pull request. #159 closes once the relayer alerts, which run outside this repository, are live.
+
 ## 2026-12-08 (Polkapool) status publish read back (#162)
 fix/status-publish-readback-2 (issue #162, DECISIONS 272; replaces fix/status-publish-readback, whose 262 collided): status-publish.sh reads KV back up to 8 times, 10 s apart, while KV still answers the value from before the write (or not found on a first publish); a third value, a read error, or not found after a write over a file stops at once; a run that succeeds ends with the sha256 it verified. Waits for the CEO to push and merge; no deploy needed (it runs on the Mac).
 
@@ -23,10 +26,7 @@ fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUC
 ## 2026-12-05 (Polkapool) faucet diagnostics
 fix/faucet-diagnostics (DECISIONS 268): the faucet Worker logs a reason code for every failure and testnet Workers Logs are on, so the cause of "faucet unavailable" can be read in Cloudflare. Waits for the CEO to push, merge and deploy testnet; then read the Logs and tell the faucet operator. Browser fallback for the status not built: needs the upstream CORS answer (docs/TESTNET-FAUCET.md).
 Also 2026-12-05: fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
-Also 2026-12-04: reporting moved into the repository; PR 143 (no expiry) was reviewed MERGE and has since been merged and deployed.
-
-## 2026-12-03 (Polkapool)
-Folded: the binary-file dashes guard fix (DECISIONS 265) and PR 143 (no expiry, swaps reopened) have since merged and deployed; the read-back renumbering is done (272). Detail in git history.
+Also 2026-12-03 and 2026-12-04, folded: reporting moved into the repository, the binary-file dashes guard fix (DECISIONS 265) and PR 143 (no expiry, swaps reopened) have since merged and deployed, and the read-back renumbering is done (272). Detail in git history.
 
 ## Standing state (as of 2026-11-28; the 2026-12-03 entry above is newer where they differ)
 Live: swap-testnet.polkadex.ee on b3b63d0 (main, PR 96 sign fix merged; tag v0.2.0-testnet; 2026-11-28). New swaps are OFF until the first status file is published; KV is reachable and empty. The rollback floor stays dd07552a. Main was at 3d41e0e (PRs 86, 90, 91, 93, 94, 95 merged 2026-11-27), with the live site then on 289eafb.
