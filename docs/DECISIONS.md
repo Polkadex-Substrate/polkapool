@@ -3573,6 +3573,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     checks again only on their own events, so the line stayed until the next block, 3 to 9 seconds on the
     live site. This replaces the 30 s poll and the 30 s retry of DECISIONS 266. The limit itself and the rule
     that freshness counts from the request stay as they were.
+    Cost: status file reads go from 2 to 3 a minute per open tab, so a tab left open all day reads it 4,320
+    times instead of 2,880. Each read is one request to the site's Worker and one KV read (`worker/index.ts`).
     Tests: `test/chain/statusClient.test.ts` 'a status read held open for' 175 ms and 9 s 'leaves swaps open
     through the 30 s mark' (fake timers), and the poll delays in 'immediate reads and a failed read each
     schedule the next poll in 20 s', 'a browser whose IndexedDB is missing or never answers' and 'a successful
