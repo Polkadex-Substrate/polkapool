@@ -38,7 +38,8 @@ describe('the workflow reader is strict: what it cannot read fails instead of be
     const ci = readWorkflow(join(REPO, '.github/workflows/ci.yml'));
     expect(ci.on).toEqual({ push: { branches: ['main'] }, pull_request: null });
     expect(ci.concurrency).toEqual({ group: 'ci-${{ github.ref }}', 'cancel-in-progress': true });
-    expect(ci.jobs.check!.steps[0]).toEqual({ name: 'Checkout', uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', with: { 'persist-credentials': false } });
+    // fetch-depth 0: the status-min-seq guard compares with the release tags and the merge base (DECISIONS 264).
+    expect(ci.jobs.check!.steps[0]).toEqual({ name: 'Checkout', uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', with: { 'persist-credentials': false, 'fetch-depth': 0 } });
     expect(ci.jobs.check!.steps.at(-1)!.run).toMatch(/^mkdir -p \.deploy\/site\necho '<!doctype html>' > \.deploy\/site\/index\.html\n[\s\S]*\nrm -rf \.deploy\n$/);
   });
   test('scalars, quotes, flow sequences, block scalars and comments', () => {

@@ -1,0 +1,278 @@
+// Pure parts of the relayer check in scripts/spikes/bridge-live-roundtrip.mjs
+// (issue #168: does the testnet relayer deliver between Polkadex testnet and
+// Sepolia?). Import-free and global-free: the script hands in readers over
+// the two networks and the clock; this module decides what to read, in which
+// order, and what the answer is. Unit tested at 100%
+// (test/unit/roundtripRelayer.test.ts).
+//
+// Out (Polkadex to Sepolia): the ISMP pallet counts the requests it has sent
+// (Ismp.Nonce). A binary search over final blocks finds the block where the
+// count last rose, that block's Ismp.Request events name the destination and
+// the commitment, and the Sepolia host's requestReceipts(commitment) says
+// whether it was delivered (the same read the app makes). The arrival block is
+// the host log whose first topic after the signature is the commitment.
+// In (Sepolia to Polkadex): the route contracts' Sent logs on Sepolia give the
+// commitment; the ISMP child trie's RequestReceipts on Polkadex says whether
+// it was delivered (the same read the app makes), and a binary search over
+// final blocks finds the block where that receipt appeared.
+
+export type Direction = 'out' | 'in';
+export interface Block { number: number; hash: string }
+/** One Ismp.Request event: the destination when it is an Ethereum chain, the nonce and the commitment. */
+export interface Request { destEvm: number | null; nonce: bigint; commitment: string }
+export interface PolkadexHistory {
+  finalized(): Promise<Block>;
+  block(n: number): Promise<Block>;
+  /** Ismp.Nonce at the block: how many requests this chain has sent. */
+  nonce(b: Block): Promise<bigint>;
+  /** Timestamp.Now at the block, in ms. */
+  time(b: Block): Promise<number>;
+  requests(b: Block): Promise<Request[]>;
+  /** The ISMP RequestReceipts entry for this commitment exists at the block. */
+  received(b: Block, commitment: string): Promise<boolean>;
+  /** The relayer named by the block's Ismp.PostRequestHandled event for this commitment. */
+  relayerOf(b: Block, commitment: string): Promise<string | null>;
+}
+export interface SentLog { block: number; tx: string; commitment: string }
+export interface SepoliaHistory {
+  head(): Promise<{ number: number; time: number }>;
+  time(n: number): Promise<number>;
+  /** The route contracts' Sent logs to Polkadex in [from, to]. */
+  sent(from: number, to: number): Promise<SentLog[]>;
+  /** The host's request receipt for this commitment, at a final block. */
+  delivered(commitment: string): Promise<boolean>;
+  /** The host's logs whose first indexed topic is this commitment, in [from, to]. */
+  handled(commitment: string, from: number, to: number): Promise<{ block: number; tx: string }[]>;
+  /** The account that sent a transaction (the relayer for a delivery). */
+  sender(tx: string): Promise<string | null>;
+}
+export interface Arrival { block: number; time: number; relayer: string | null; ref: string | null }
+export interface Message {
+  commitment: string;
+  sent: { block: number; time: number; ref: string };
+  delivered: boolean;
+  arrival: Arrival | null;
+}
+export interface DirectionReport { direction: Direction; windowHours: number; newest: Message | null; lastDelivered: Message | null; problem: string | null }
+export type Verdict = 'running' | 'waiting' | 'notObserved' | 'unreadable';
+
+export const RELAYER = Object.freeze({
+  /** Default and largest look-back, in hours of chain time. */
+  hours: 72, maxHours: 720,
+  /** At most this many messages are followed per direction. */
+  messages: 5,
+  /** A newest message still undelivered after this long counts as waiting. */
+  stuckMinutes: 60,
+  /** RUNNING needs the last delivery seen to be at most this old: default and largest, in hours. */
+  maxAgeHours: 24, maxMaxAgeHours: 720,
+  /** Sepolia blocks per eth_getLogs query; Sepolia makes a block every 12 s. */
+  chunk: 5000, sepoliaBlockMs: 12_000,
+  /** Extra Sepolia blocks searched before the estimated arrival block. */
+  margin: 50,
+  /** Upper bound on the searches for older requests in one Polkadex block range. */
+  steps: 40,
+});
+
+/** A little-endian unsigned integer from SCALE storage bytes; absent storage is 0 (a ValueQuery default). */
+export function leUint(raw: string | null | undefined): bigint {
+  if (raw === null || raw === undefined || raw === '0x') return 0n;
+  if (!/^0x(?:[0-9a-fA-F]{2})+$/.test(raw)) throw new Error('storage value is not hex');
+  let v = 0n;
+  for (let i = raw.length - 2; i >= 2; i -= 2) v = (v << 8n) + BigInt(parseInt(raw.slice(i, i + 2), 16));
+  return v;
+}
+
+/**
+ * A route contract's Sent log data (address from, bytes to, string dest,
+ * uint256 amount, bytes32 commitment, all in the data): the commitment, as
+ * the app reads it, and the destination state machine. Null when it does not
+ * have that shape.
+ */
+export function sentData(data: string): { commitment: string; dest: string } | null {
+  if (!/^0x(?:[0-9a-fA-F]{64})+$/.test(data)) return null;
+  const h = data.slice(2).toLowerCase(), words = h.length / 64;
+  if (words < 5) return null;
+  const at = (i: number): bigint => BigInt(`0x${h.slice(i * 64, (i + 1) * 64)}`);
+  const offset = at(2);
+  if (offset % 32n !== 0n || offset / 32n + 1n > BigInt(words - 1)) return null;
+  const start = Number(offset / 32n), length = at(start);
+  if (length > BigInt((words - start - 1) * 32)) return null;
+  const bytes = h.slice((start + 1) * 64, (start + 1) * 64 + Number(length) * 2);
+  let dest = '';
+  for (let i = 0; i < bytes.length; i += 2) dest += String.fromCharCode(parseInt(bytes.slice(i, i + 2), 16));
+  return { commitment: `0x${h.slice(256, 320)}`, dest };
+}
+
+/** The smallest n in [low, high] for which `holds` is true; `holds(high)` must be true and `holds` monotone. */
+export async function firstHolding(low: number, high: number, holds: (n: number) => Promise<boolean>): Promise<number> {
+  let a = low, z = high;
+  while (a < z) {
+    const mid = Math.floor((a + z) / 2);
+    if (await holds(mid)) z = mid; else a = mid + 1;
+  }
+  return a;
+}
+
+export interface Window { hours: number; polkadexBlockMs: number; chainId: number; messages?: number; chunk?: number; steps?: number }
+const blocksIn = (hours: number, ms: number): number => Math.ceil((hours * 3_600_000) / ms);
+const text = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const firstOf = (ms: readonly Message[], f: (m: Message) => boolean): Message | null => ms.find(f) ?? null;
+
+/** Where a delivered Polkadex request arrived on Sepolia: the first host log naming its commitment after it was sent. */
+async function sepoliaArrival(sep: SepoliaHistory, m: Message, chunk: number): Promise<Arrival | null> {
+  const head = await sep.head();
+  const back = Math.max(0, Math.ceil((head.time - m.sent.time) / RELAYER.sepoliaBlockMs)) + RELAYER.margin;
+  for (let a = Math.max(0, head.number - back); a <= head.number; a += chunk) {
+    const logs = await sep.handled(m.commitment, a, Math.min(a + chunk - 1, head.number));
+    if (logs.length) {
+      const first = logs.reduce((x, y) => (y.block < x.block ? y : x));
+      return { block: first.block, time: await sep.time(first.block), relayer: await sep.sender(first.tx), ref: first.tx };
+    }
+  }
+  return null;
+}
+
+/** Out: the newest requests this chain sent to the configured Ethereum chain in the window, and the newest one delivered. */
+export async function outboundReport(px: PolkadexHistory, sep: SepoliaHistory, w: Window): Promise<DirectionReport> {
+  const report: DirectionReport = { direction: 'out', windowHours: w.hours, newest: null, lastDelivered: null, problem: null };
+  const most = w.messages ?? RELAYER.messages, chunk = w.chunk ?? RELAYER.chunk, steps = w.steps ?? RELAYER.steps;
+  try {
+    const fin = await px.finalized();
+    const low = Math.max(0, fin.number - blocksIn(w.hours, w.polkadexBlockMs));
+    const floor = await px.nonce(await px.block(low));
+    let target = await px.nonce(fin);
+    const found: Message[] = [];
+    for (let step = 0; target > floor && found.length < most && step < steps; step++) {
+      const want = target;
+      const n = await firstHolding(low + 1, fin.number, async (k) => (await px.nonce(await px.block(k))) >= want);
+      const b = await px.block(n);
+      const reqs = (await px.requests(b)).filter((r) => r.nonce < want).sort((x, y) => (x.nonce > y.nonce ? -1 : 1));
+      for (const r of reqs) {
+        if (r.destEvm !== w.chainId || found.length >= most) continue;
+        found.push({ commitment: r.commitment, sent: { block: b.number, time: await px.time(b), ref: `nonce ${r.nonce}` }, delivered: false, arrival: null });
+      }
+      target = reqs.length ? reqs[reqs.length - 1]!.nonce : want - 1n;
+    }
+    for (const m of found) {
+      m.delivered = await sep.delivered(m.commitment);
+      if (m.delivered) break;
+    }
+    report.newest = found[0] ?? null;
+    report.lastDelivered = firstOf(found, (m) => m.delivered);
+    if (report.lastDelivered) report.lastDelivered.arrival = await sepoliaArrival(sep, report.lastDelivered, chunk);
+  } catch (e) { report.problem = text(e); }
+  return report;
+}
+
+/** In: the newest Sent logs to Polkadex on Sepolia in the window, and the newest one delivered on Polkadex. */
+export async function inboundReport(px: PolkadexHistory, sep: SepoliaHistory, w: Window): Promise<DirectionReport> {
+  const report: DirectionReport = { direction: 'in', windowHours: w.hours, newest: null, lastDelivered: null, problem: null };
+  const most = w.messages ?? RELAYER.messages, chunk = w.chunk ?? RELAYER.chunk;
+  try {
+    const head = await sep.head();
+    const low = Math.max(0, head.number - blocksIn(w.hours, RELAYER.sepoliaBlockMs));
+    const logs: SentLog[] = [];
+    for (let z = head.number; z >= low && logs.length < most; z -= chunk) {
+      const got = await sep.sent(Math.max(low, z - chunk + 1), z);
+      logs.push(...[...got].sort((x, y) => y.block - x.block).slice(0, most - logs.length));
+    }
+    const fin = await px.finalized();
+    const found: Message[] = [];
+    for (const l of logs) {
+      const m: Message = { commitment: l.commitment, sent: { block: l.block, time: await sep.time(l.block), ref: l.tx }, delivered: await px.received(fin, l.commitment), arrival: null };
+      found.push(m);
+      if (m.delivered) break;
+    }
+    report.newest = found[0] ?? null;
+    const last = report.lastDelivered = firstOf(found, (m) => m.delivered);
+    if (last) {
+      const pxLow = Math.max(0, fin.number - blocksIn(w.hours, w.polkadexBlockMs));
+      if (!(await px.received(await px.block(pxLow), last.commitment))) {
+        const n = await firstHolding(pxLow + 1, fin.number, async (k) => px.received(await px.block(k), last.commitment));
+        const b = await px.block(n);
+        last.arrival = { block: n, time: await px.time(b), relayer: await px.relayerOf(b, last.commitment), ref: b.hash };
+      }
+    }
+  } catch (e) { report.problem = text(e); }
+  return report;
+}
+
+/** How recent a delivery must be, and how long the newest message may wait, for RUNNING. */
+export interface Limits { maxAgeHours?: number; stuckMinutes?: number }
+/**
+ * When the last delivery seen happened, at the latest: its arrival time, or
+ * when the arrival was not found, its sending time (the delivery came after
+ * it, so an old sending time never passes for a recent delivery).
+ */
+const deliveredAt = (m: Message): number => (m.arrival ? m.arrival.time : m.sent.time);
+/** The last delivery seen is older than the maximum age. */
+export function stale(r: DirectionReport, nowMs: number, maxAgeHours: number = RELAYER.maxAgeHours): boolean {
+  return r.lastDelivered !== null && nowMs - deliveredAt(r.lastDelivered) > maxAgeHours * 3_600_000;
+}
+/**
+ * running: a delivery was seen within the maximum age (default 24 hours) and
+ * the newest message is delivered or younger than the stuck limit. A newest
+ * message waiting too long is waiting; a last delivery older than the maximum
+ * age, with nothing waiting too long, is not observed.
+ */
+export function verdict(r: DirectionReport, nowMs: number, limits: Limits = {}): Verdict {
+  if (r.problem !== null) return 'unreadable';
+  if (r.lastDelivered === null) return 'notObserved';
+  const n = r.newest!;
+  if (!n.delivered && nowMs - n.sent.time > (limits.stuckMinutes ?? RELAYER.stuckMinutes) * 60_000) return 'waiting';
+  if (stale(r, nowMs, limits.maxAgeHours)) return 'notObserved';
+  return 'running';
+}
+
+const NAMES: Readonly<Record<Direction, { route: string; from: string; to: string }>> = Object.freeze({
+  out: { route: 'out (Polkadex to Sepolia)', from: 'Polkadex', to: 'Sepolia' },
+  in: { route: 'in (Sepolia to Polkadex)', from: 'Sepolia', to: 'Polkadex' },
+});
+const iso = (ms: number): string => new Date(ms).toISOString();
+const minutes = (ms: number): string => `${Math.round(ms / 6000) / 10} min`;
+const HOW: Readonly<Record<Direction, string>> = Object.freeze({
+  out: 'check by hand: the Sepolia host contract on Sepolia Etherscan (its recent PostRequestHandled events), and the relayer server log for deliveries to Sepolia',
+  in: 'check by hand: recent ismp.PostRequestHandled and hyperFungibleToken.TokenReceived events in the Polkadex testnet explorer, and the relayer server log for deliveries to Polkadex',
+});
+
+/** What the check prints for one direction. */
+export function reportLines(r: DirectionReport, nowMs: number, limits: Limits = {}): string[] {
+  const n = NAMES[r.direction], v = verdict(r, nowMs, limits), maxAge = limits.maxAgeHours ?? RELAYER.maxAgeHours;
+  const lines = [`${n.route}, last ${r.windowHours} h of chain data:`];
+  if (r.problem !== null) {
+    lines.push(`  could not be read: ${r.problem}`, `  ${HOW[r.direction]}`);
+  } else {
+    const d = r.lastDelivered;
+    if (d === null) lines.push(`  no delivered message found${r.newest ? '' : ', and no message sent'} in the window`);
+    else {
+      lines.push(`  last delivered: sent in ${n.from} block ${d.sent.block} at ${iso(d.sent.time)} (${d.sent.ref}), commitment ${d.commitment}`);
+      lines.push(d.arrival
+        ? `  arrived in ${n.to} block ${d.arrival.block} at ${iso(d.arrival.time)}, ${minutes(d.arrival.time - d.sent.time)} after sending${d.arrival.relayer ? `, relayer ${d.arrival.relayer}` : ''}`
+        : `  delivered (the ${n.to} receipt exists), arrival block not found in the window`);
+    }
+    const m = r.newest;
+    if (m && m !== d) lines.push(`  newest message: sent in ${n.from} block ${m.sent.block} at ${iso(m.sent.time)}, not delivered ${minutes(nowMs - m.sent.time)} later, commitment ${m.commitment}`);
+    if (v !== 'running') lines.push(`  ${HOW[r.direction]}`);
+  }
+  const say: Readonly<Record<Verdict, string>> = {
+    running: `RUNNING: the relayer delivered in this direction within the last ${maxAge} h`,
+    waiting: `WAITING: the newest message has waited over ${limits.stuckMinutes ?? RELAYER.stuckMinutes} min; the relayer may be stopped`,
+    notObserved: stale(r, nowMs, maxAge)
+      ? `NOT OBSERVED: the last delivery seen is older than ${maxAge} h (--relayer-max-age-hours); the relayer may be stopped`
+      : 'NOT OBSERVED: no delivery seen in the window; try --relayer-hours with a larger number',
+    unreadable: 'UNREADABLE: the chain data needed was not available',
+  };
+  lines.push(`  ${say[v]}`);
+  return lines;
+}
+
+/** Why a live leg in each direction must not be sent (empty when the relayer was seen delivering both ways asked for). */
+export function relayerRefusals(reports: readonly DirectionReport[], directions: readonly Direction[], nowMs: number, limits: Limits = {}): string[] {
+  const out: string[] = [];
+  for (const d of directions) {
+    const r = reports.find((x) => x.direction === d);
+    const v = r ? verdict(r, nowMs, limits) : 'notObserved';
+    if (v !== 'running') out.push(`the relayer check for ${NAMES[d].route} is ${v === 'notObserved' ? 'NOT OBSERVED' : v.toUpperCase()}`);
+  }
+  return out;
+}

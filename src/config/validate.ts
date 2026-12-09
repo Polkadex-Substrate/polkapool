@@ -63,6 +63,7 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
   try { statusUrl = new URL(c.status.url); } catch { out.push('status.url is not a URL'); }
   if (statusUrl && statusUrl.protocol !== 'https:') out.push('status.url must be https://');
   if (c.status.threshold !== 2) out.push('status.threshold must be 2');
+  if (!Number.isSafeInteger(c.status.minSeq) || c.status.minSeq < 0) out.push('status.minSeq must be a whole number, 0 or more');
   if (c.status.publicKeys !== null) {
     const ks = c.status.publicKeys;
     if (ks.length !== 3 || new Set(ks.map((k) => k.toLowerCase())).size !== 3) out.push('status.publicKeys must be 3 distinct keys');

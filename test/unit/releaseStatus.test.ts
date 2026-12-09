@@ -199,8 +199,18 @@ describe('checkForPublish', () => {
     const body = bodyFromIntent(intent({ sequence: seq, network }));
     return { body, sigs: [signBody(body, A.key), signBody(body, B.key)].map(({ key, sig }) => ({ key, sig })) };
   };
-  const opts = (over = {}) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, previous: null, ...over });
+  const opts = (over = {}) => ({ keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: () => true, nowS: NOW, previous: null, minSeq: 0, ...over });
   const err = (r: ReturnType<typeof checkForPublish>) => (r.ok ? '' : r.error);
+  // DECISIONS 264: the app refuses a file below the release minSeq as a rollback, so the tools refuse it by name.
+  test('refuses a file below this release minSeq by name; at or above it passes', () => {
+    expect(err(checkForPublish(file(5), opts({ minSeq: 6 })))).toBe('its sequence 5 is below minSeq 6 for polkadex-testnet in this checkout (src/config/networks.ts, DECISIONS 264): the app refuses it as a rollback');
+    expect(checkForPublish(file(6), opts({ minSeq: 6 })).ok).toBe(true);
+    expect(checkForPublish(file(7), opts({ minSeq: 6, previous: file(6) })).ok).toBe(true);
+    expect(err(checkForPublish(file(5), opts({ minSeq: 6, verify: () => false })))).toContain('fewer than the required number of valid signatures');
+  });
+  test.each([-1, 1.5, NaN])('an unusable minSeq %s refuses every file', (minSeq) => {
+    expect(err(checkForPublish(file(5), opts({ minSeq })))).toContain('minSeq');
+  });
   test('accepts a fresh file and a redeploy of the same bytes', () => {
     expect(checkForPublish(file(5), opts()).ok).toBe(true);
     expect(checkForPublish(file(5), opts({ previous: file(5) })).ok).toBe(true);
@@ -412,7 +422,7 @@ describe('a message key the app does not know is refused alike by the app, combi
     const body = JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: 7, issuedAt: NOW - 60, mode: 'maintenance', off: ['poolAdd'], messageKey });
     const sigFiles = [signBody(body, A.key), signBody(body, B.key)], file: StatusFile = { body, sigs: sigFiles.map(({ key, sig }) => ({ key, sig })) };
     const opts = { keys: KEYS, threshold: 2, network: 'polkadex-testnet' as const, verify: await statusVerifier(), nowS: NOW };
-    const app = new StatusClient({ net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: [A.publicKey, B.publicKey, C.publicKey] as const } }, storage: memoryStorage(),
+    const app = new StatusClient({ net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: [A.publicKey, B.publicKey, C.publicKey] as const, minSeq: 0 } }, storage: memoryStorage(),
       floorStore: sharedFloor().store, load: async () => file, verifier: statusVerifier, now: () => NOW * 1000, ...manualTimers() });
     app.start(); await app.refresh(); const state = app.getSnapshot(); app.stop();
     return { state, combined: combine(sigFiles, opts), published: checkForPublish(file, { ...opts, previous: null }) };

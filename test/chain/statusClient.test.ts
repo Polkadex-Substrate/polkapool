@@ -21,11 +21,13 @@ const file = (p: Partial<StatusBody> = {}): StatusFile => ({ body: JSON.stringif
   sigs: keys.slice(0, 2).map((key) => ({ key, sig: SIG })) });
 const clients: StatusClient[] = [];
 afterEach(() => { for (const c of clients.splice(0)) c.stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
-function setup(floor = sharedFloor()) {
+// The tests below pin minSeq (DECISIONS 264) so they keep testing what they name when a release raises the configured
+// value; the tests at the end of this file follow the configured value.
+function setup(floor = sharedFloor(), minSeq = 0) {
   const timers = manualTimers(), storage = memoryStorage(); let now = NOW * 1000;
   const load = vi.fn<StatusClientDeps['load']>(async () => file());
   const verifier = vi.fn(async () => (_m: Uint8Array, sig: string) => sig === SIG);
-  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } },
+  const deps = { net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys, minSeq } },
     load, verifier, storage, floorStore: floor.store, now: () => now, ...timers };
   const c = new StatusClient(deps); clients.push(c);
   return { c, deps, load, verifier, storage, floor, timers, clock: (v: number) => { now = v; } };
@@ -174,6 +176,7 @@ test('an open file signed long ago keeps swaps open, refresh after refresh, unti
 // The accepted risk (CEO decision 2026-11-26, DECISIONS 262): the floor lives in each browser. A browser that saw the
 // halt refuses an older open file put back, but a first visit, a private window or cleared storage has no floor and
 // takes it, so a token holder who puts an old open file back reopens swaps for new visitors until a newer file.
+// That holds while the release minSeq is below the halt's sequence; DECISIONS 264 (below) closes it with a deploy.
 test('first visit after a halt: an older open file put back by a token holder is accepted', async () => {
   const older = file({ seq: 5 });
   const seen = setup(); seen.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); seen.c.start(); await seen.c.refresh();
@@ -211,16 +214,31 @@ test('a browser that kept a file signed before the change keeps its floor', asyn
 
 // DECISIONS 262 and 263: the testnet's live file, sequence 1, exactly as served, carries expiresAt (4 Dec 2026 08:08 UTC)
 // and minCommit b3b63d000821. With the real testnet keys and signature check it opens swaps, moves off as it says,
-// before that time and after it, and the client has no build to compare minCommit with.
-test('the testnet sequence 1 file, exactly as served, verifies with the real keys and opens swaps before and after its expiresAt', async () => {
+// before that time and after it, and the client has no build to compare minCommit with. Review M1 of DECISIONS 264:
+// the test follows the configured testnet minSeq, so raising it after a halt is a one-line change: while it is 1 or
+// less the file opens swaps, above 1 the same file is refused as a rollback.
+test('the testnet sequence 1 file, exactly as served, verifies with the real keys: it opens swaps before and after its expiresAt while the testnet minSeq is 1 or less, and is a rollback above that', async () => {
   const served = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8')) as StatusFile;
   const { expiresAt } = JSON.parse(served.body) as { expiresAt: number };
   for (const nowS of [expiresAt - 3600, expiresAt + 3600, expiresAt + 365 * 86_400]) {
     const deps = { net: TESTNET, storage: memoryStorage(), floorStore: sharedFloor().store, load: async () => served, verifier: statusVerifier, now: () => nowS * 1000, ...manualTimers() };
     const c = new StatusClient(deps); clients.push(c); c.start(); await c.refresh();
-    expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', minCommit: 'b3b63d000821' } });
-    expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
+    if (TESTNET.status.minSeq <= 1) {
+      expect(c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 1, mode: 'maintenance', minCommit: 'b3b63d000821' } });
+      expect(c.allows('swap')).toBe(true); expect(c.allows('moveIn')).toBe(false);
+    } else {
+      expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+      expect(c.allows('swap')).toBe(false); expect(c.allows('moveIn')).toBe(false);
+    }
   }
+});
+// The same file under a release whose testnet minSeq is raised past it: the branch above that this release does not run.
+test('the testnet sequence 1 file, exactly as served, is a rollback on a release whose testnet minSeq is 2', async () => {
+  const served = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8')) as StatusFile;
+  const net = { ...TESTNET, status: { ...TESTNET.status, minSeq: Math.max(2, TESTNET.status.minSeq) } };
+  const deps = { net, storage: memoryStorage(), floorStore: sharedFloor().store, load: async () => served, verifier: statusVerifier, now: () => NOW * 1000, ...manualTimers() };
+  const c = new StatusClient(deps); clients.push(c); c.start(); await c.refresh();
+  expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(c.allows('swap')).toBe(false);
 });
 
 // With instantaneous reads the successful polling period and the failure retry delay are both 30 s.
@@ -499,4 +517,41 @@ test('what a failed floor read keeps never authorizes: the halt shows once it co
   f.load.mockResolvedValue(file({ seq: 7 })); reload.start(); await reload.refresh(); expect(reload.allows('swap')).toBe(true);
   f.floor.fail(); f.load.mockResolvedValue({ ...file({ seq: 9, mode: 'halt' }), sigs: [] }); expect(await reload.ensure('swap')).toBe(false);
   f.load.mockResolvedValue(file({ seq: 7 })); expect(await reload.ensure('swap')).toBe(true);
+});
+
+// DECISIONS 264: each release carries a minimum sequence per network (status.minSeq). After a halt the release person
+// raises it to the halt file's sequence and deploys, so the accepted risk of DECISIONS 262 ends with that deploy: a
+// first visit, a private window or cleared storage refuses the older open file put back in KV, as a rollback.
+test('first visit below the release minSeq: an older open file put back by a token holder is refused as a rollback', async () => {
+  const first = setup(sharedFloor(), 6); first.load.mockResolvedValue(file({ seq: 5 })); first.c.start(); await first.c.refresh();
+  expect(first.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+  expect(first.c.allows('swap')).toBe(false); expect(await first.c.ensure('swap')).toBe(false);
+  first.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); await first.c.refresh();
+  expect(first.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } }); expect(first.c.allows('swap')).toBe(false);
+  first.load.mockResolvedValue(file({ seq: 7 })); await first.c.refresh();
+  expect(first.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 7, mode: 'normal' } }); expect(first.c.allows('swap')).toBe(true);
+});
+test('a file at the release minSeq opens what it says on a first visit', async () => {
+  const f = setup(sharedFloor(), 6); f.load.mockResolvedValue(file({ seq: 6 })); f.c.start(); await f.c.refresh();
+  expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'normal' } }); expect(f.c.allows('swap')).toBe(true);
+});
+describe.each(['IndexedDB', 'localStorage'])('a floor stored in %s', (place) => {
+  const store = (f: ReturnType<typeof setup>, stored: StatusFile) => {
+    if (place === 'IndexedDB') f.floor.records.set(TESTNET.id, JSON.stringify(stored)); else f.storage.setItem(key, JSON.stringify(stored));
+  };
+  test('below the release minSeq opens nothing: every file below minSeq is a rollback, a file at it opens', async () => {
+    const f = setup(sharedFloor(), 6); store(f, file({ seq: 3 }));
+    for (const seq of [3, 4, 5]) {
+      f.load.mockResolvedValue(file({ seq })); f.c.start(); await f.c.refresh();
+      expect(f.c.getSnapshot(), `seq ${seq}`).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(f.c.allows('swap')).toBe(false);
+    }
+    f.load.mockResolvedValue(file({ seq: 6 })); await f.c.refresh();
+    expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6 } }); expect(f.c.allows('swap')).toBe(true);
+  });
+  test('above the release minSeq still holds', async () => {
+    const f = setup(sharedFloor(), 6); store(f, file({ seq: 9 }));
+    f.load.mockResolvedValue(file({ seq: 8 })); f.c.start(); await f.c.refresh();
+    expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' });
+    f.load.mockResolvedValue(file({ seq: 10 })); await f.c.refresh(); expect(f.c.allows('swap')).toBe(true);
+  });
 });

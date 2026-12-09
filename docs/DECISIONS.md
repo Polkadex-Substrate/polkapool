@@ -3093,6 +3093,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     new visitors until a newer file replaces it, and with no expiry that window has no end.
     Accepted on 26 Nov 2026, and written down by `test/chain/statusClient.test.ts` 'first visit
     after a halt: an older open file put back by a token holder is accepted'.
+    DECISIONS 264 closes it at the next deploy: a release carries a minimum sequence, raised to the
+    halt file's sequence after a halt.
     Rejected: a 72 hour file re-signed every 48 hours, a twice weekly re-sign, a monthly or
     quarterly expiry, and keeping 7 days.
     Tests: `test/unit/status.test.ts` 'a status file has no expiry', `test/chain/statusClient.test.ts`
@@ -3131,6 +3133,61 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes),
     and `test/unit/releaseStatus.test.ts` 'an intent that still has minCommit is refused with its own line'.
 
+264. **Each release carries a minimum status sequence per network (`status.minSeq`): a file below it is a rollback on every read, which closes the accepted risk of DECISIONS 262 with a deploy (issue #161).**
+    Decision: the networks' `status` section has `minSeq`, a whole number, 0 or more, next to the
+    keys (0 on the testnet and on mainnet for now); `validateConfig` refuses anything else.
+    `verifyStatus` takes it and refuses a file whose sequence is below it as a `rollback`, so the
+    floor is the higher of the browser's floor and the release `minSeq`. `StatusClient` passes it
+    when it checks every answer inside the floor transaction of DECISIONS 266, so a first visit, a
+    stored floor in IndexedDB or the localStorage copy below it, and a fetched file below it all
+    keep new operations off. `minSeq` never enters the stored floor, which holds only signed files.
+    The Status page shows the existing rollback line, now worded "older than one already seen, or
+    older than this version of the app accepts", since a first visit has seen nothing (review L5).
+    `status-verify.mjs` (and so `status-publish.sh`) refuses such a file by name with this
+    checkout's value, before the token is asked for.
+    The guard `status-min-seq` imports the config module of this tree, of every release tag
+    (`v[0-9]*`) reachable from HEAD and of the merge base with the main branch (each extracted with
+    `git archive`), and fails when a network's value is lower than the highest of them, naming that
+    tag or the merge base. Every tag, not the nearest: a hotfix tagged from an older release and
+    merged back is nearer than the release that raised the value (review L1). A value in this tree
+    or in a reference that is not a safe whole number, 0 or more, fails by name (review L4); a
+    commit from before this decision has no field and counts as 0; finding no tag and no main
+    branch fails. CI checks out the full history and the tags for it.
+    No test pins the value (review M1): the unit, UI and e2e tests that use the configured testnet
+    follow it (the served sequence 1 file opens swaps while `minSeq` is 1 or less and is a
+    rollback above that; the e2e status fixtures sign `max(1, minSeq)`; the e2e floor test counts
+    up from it), and the tests of behaviour pin their own `minSeq`. So the raise in
+    `docs/RELEASE.md` section 7a is one line in `src/config/networks.ts`, and the deploy's own test
+    step passes with it.
+    `docs/RELEASE.md` section 7a: after a halt, or when the status token may be stolen, raise that
+    network's `minSeq` to the halt file's sequence, deploy, and roll the status token; reopening then
+    needs a file above it. Section 7b: two holders sign a halt intent now (all switches false,
+    message "investigating", sequence 1000 on the testnet, `issuedAt` now) and the release person
+    keeps the combined file, which holds no secret, so a halt is one `status-publish.sh` run by one
+    person with the token.
+    Why: DECISIONS 262 accepted that the rollback floor lives only in each browser: a token holder
+    who puts an older signed open file back in KV, past `status-publish.sh`, reopens new swaps for a
+    first visit, a private window or cleared storage, with no time limit now that files do not
+    expire. A floor built into the release ends that window at the next deploy, needs no signing
+    and no expiry, and a deploy needs no new signed file (DECISIONS 263). It lives in the code, not
+    next to the file, because whoever holds the token controls everything served from KV.
+    Limits: until the deploy that raises it, the risk of DECISIONS 262 stands. A rollback of the
+    code to a release from before the raise carries its lower value (section 8 says so). The guard
+    is a pull request gate, not a deploy gate (review L2): on main itself, and at deploy time when
+    the release tag is on HEAD, both references are HEAD and the check compares HEAD with itself.
+    A clone with only HEAD passes when a main branch ref points at HEAD (review L3); it fails only
+    when there is no release tag and no main branch ref. A later step could have the deploy read
+    the live build's commit and refuse a lower `minSeq` than that commit's.
+    Tests: `test/unit/status.test.ts` 'a minimum sequence built into the release (minSeq)',
+    `test/chain/statusClient.test.ts` 'first visit below the release minSeq', 'a file at the release
+    minSeq', 'a floor stored in IndexedDB / localStorage' and the two sequence 1 file tests (the
+    one named in DECISIONS 263 now follows the configured value), `test/ui/signedStatus.test.tsx`
+    'a first visit below the release minSeq', `test/unit/config.test.ts` 'status.minSeq',
+    `test/unit/releaseStatus.test.ts` 'refuses a file below this release minSeq by name',
+    `test/guards/statusPublish.test.ts` 'the release minSeq', `test/e2eSupport/e2eSupport.test.ts`
+    'every signed fixture carries sequence max(1, minSeq)', and `test/guards/statusMinSeq.test.ts`
+    (the guard, with the L1 hotfix tag and the L4 values).
+
 265. **Guards that read file contents must not depend on grep's binary-file message; text files are read as text, binaries are skipped by the content guards and read as text by the secret scans.**
     On a Mac (BSD grep) `scripts/release/deploy-cloudflare.sh testnet` failed at the unit tests:
     the `dashes` guard printed "Binary file docs/release-evidence/138/12-status-unknown-message-320-full.png matches"
@@ -3149,8 +3206,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     content and has no binary-file message to misread; a secret committed only inside a binary
     stays outside that scan, as before. Tests put a stub `grep` that behaves like BSD grep first
     on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Decisions 262 and
-    263 cover signed status files. Decision 264 is reserved on another branch, so the
-    gap-free check in `test/guards/qualityDocs.test.ts` allows that gap until it lands.
+    263 cover signed status files. Decision 264 was reserved on another branch when this was
+    written, so the gap-free check in `test/guards/qualityDocs.test.ts` allowed that gap; 264 has
+    since landed and the check holds no gap.
 
 266. **The status floor lives in IndexedDB: one read-write transaction per read reads it, checks the answer and writes a higher floor, for every tab and process of a browser, and a read that cannot reach it authorizes nothing (third, fourth and fifth reviews of #143).**
     Decision: I moved the rollback floor, the highest signed status file a browser has verified,
@@ -3363,3 +3421,90 @@ the same date. Each entry says what differs, why, and what follows from it.
     'deploy from GitHub Actions' (including the workflow's own steps run against the script),
     `test/guards/releaseArtifact.test.ts`, `test/guards/deployTools.test.ts`,
     `test/guards/hostileEnv.test.ts`.
+
+273. **The Sprint 7 live evidence is scripted through the app's own bridge code.**
+    Decision: `scripts/spikes/bridge-live-roundtrip.mjs` runs the tUSDT round trip without the UI by
+    calling the same `BridgeChain` and `EvmBridge` methods and `src/core/bridge` rules the Move screen
+    uses, with the plan the controller builds. The Polkadex side signs through the app's submit path
+    with a keypair signer. The Sepolia side signs locally behind a minimal EIP-1193 wallet: a legacy
+    EIP-155 transaction (gas and price with 25% headroom), since the app hands a wallet only `to`,
+    `data` and `value`; the encoding is pinned to the EIP's own example. A token permission is waited
+    for until it is in a block (the app's quote reads the allowance at the latest block), not until it
+    is final; the move itself is followed to a final source and the destination receipt, as the app
+    does. Secrets come from a hidden terminal prompt only, never arguments, environment or files, and
+    the evidence file is refused if either would be in it. Fee placement (S7-4) is read from balance
+    changes of throwaway accounts and is `inconclusive` unless the figures match exactly one placement.
+    The pure parts are in `scripts/spikes/lib/roundtrip.ts`, measured by the coverage gate.
+
+    Why: S7-2, S7-3, S7-4 and S7-9 needed evidence before the UI runs (ten timed transfers each way
+    by hand is a day of clicking), and a script with its own encoding would prove only itself. No
+    Ethereum library was added: keccak and secp256k1 from the pinned `@polkadot/util-crypto` are
+    enough.
+
+274. **The CEO's round trip is a dry run unless --send, which needs every check, a live cap, an open status file, a running relayer and a typed confirmation; the script obeys the signed status file exactly as the app does, and only the live cap is still to be decided (issues #104 and #168).**
+    Decision: `scripts/spikes/bridge-live-roundtrip.mjs`, replayed from `feat/s7-live-roundtrip`
+    onto main as `feat/s7-live-roundtrip-2` (273 and its review fixes M1 and L1 to L7 kept),
+    is a dry run by default. Before any leg it checks the configured genesis, the chain name
+    `Polkadex Soak Testnet 3` and runtime 394 (exact: a new runtime refuses a live run until
+    the send encoding is reviewed again), readiness and the self-check, the Sepolia chain id,
+    contract code at the configured host and both token contracts, the signed status file as
+    the app verifies it (no stored floor, a first visit), and the relayer (#168, below); then
+    each leg's balances, fees and refusal rules, and it prints whether a live run would be
+    allowed and the confirmation it needs. A dry run given `--polkadex-address` and
+    `--sepolia-address` reads no secret. `--send` stops before reading anything when no live
+    cap is set or an amount is over it, sends nothing when any check has a problem, the status
+    file does not allow the move or the relayer is not RUNNING for that direction, and then
+    needs the typed words `SEND <total> tUSDT` (the run's total, so a mistyped amount shows).
+    The status file: the script obeys it exactly as the app does and never overrides it. A move
+    the app would not start (the feature switched off, mode `halt`, or a file that cannot be
+    verified) is refused. With `--send` the file is read and verified again just before each
+    leg is signed (in the in leg before the token permission and again before the send), with
+    the sequence read first as the floor, as the app keeps the highest sequence it has seen: a
+    file that now refuses the move, cannot be read or goes back to a lower sequence stops the
+    run there, and the refused leg is saved to the evidence file with the reason.
+    It follows the app's status rules as merged on main when this branch was cut.
+    Secrets: the hidden prompt is the way to give them. As a fallback, for a terminal where
+    the prompt does not work, `POLKAPOOL_RT_POLKADEX_SECRET` and `POLKAPOOL_RT_SEPOLIA_KEY`,
+    when set, are used instead; never a file or an argument. Both variables are removed from
+    the process environment as soon as they are read, and a key must match the address flag
+    when one is given. This replaces 273's prompt-only rule. The run sheet sets the variables
+    only inside a subshell, `( read -rs ...; read -rs ...; export ...; node ... )`, so they
+    are never on screen or in the history and end with the subshell, also when the run is
+    stopped with Ctrl-C. An unexpected argument is reported by its position only, never its
+    value (a pasted secret must not reach the screen), and an unknown option by its name.
+    Relayer check, read only, final data, 72 hours by default (`--relayer-hours` 1 to 720), both
+    directions on every run: out, a search in halves of `Ismp.Nonce` over Polkadex blocks finds
+    the newest requests to the configured chain id (`Ismp.Request` events), the Sepolia host's
+    `requestReceipts` (the app's read) says delivered, and the host log whose first indexed
+    topic is the commitment gives the arrival block, time and relayer; in, the token
+    contracts' `Sent` logs to `SUBSTRATE-PDEX` give the commitments, the ISMP child trie's
+    `RequestReceipts` (the app's read) says delivered, and a search in halves over Polkadex
+    blocks finds the arrival block, time and the relayer in `Ismp.PostRequestHandled`.
+    RUNNING needs a delivery in that direction within the maximum age (24 hours by default,
+    `--relayer-max-age-hours` 1 to 720; the arrival time counts, or the sending time when the
+    arrival block was not found) and no newest message waiting over 60 minutes. A newest
+    message waiting longer is WAITING; a last delivery older than the maximum age, or none in
+    the window, is NOT OBSERVED; data that cannot be read is UNREADABLE. Each of those says how
+    to check by hand, and none allows a live send. A read error in a relayer report is saved
+    to the evidence with endpoints as scheme and host only (an `--rpc` address may carry a
+    key). Pure parts: `scripts/spikes/lib/relayer.ts` and `scripts/spikes/lib/roundtrip.ts`
+    (100% coverage).
+    `main()` takes its dependencies (the Polkadex and Sepolia clients, the relayer histories,
+    the status fetch and verifier, the prompts, the clock, the key factory, the live cap and the
+    evidence writer) as one object, so its gates are tested end to end with fakes: removing the
+    cap check, the status refusals, the relayer refusals, the live-allowed gate or the typed
+    confirmation each fails at least one test.
+    Not decided, so not guessed: the live cap per leg. `LIVE_CAP.perLeg` is null and every
+    live run is refused. Options: 2 tUSDT (the default out amount; the in leg sends 1), 5 tUSDT,
+    or 10 tUSDT; the total of a run is at most the cap times 2 legs times `--runs` (up to 20).
+    The testnet's sequence 1 status file has `moveIn` and `moveOut` off, so a live run is also
+    refused today, until the holders sign a newer file that turns moves on (for everyone, as
+    the app reads it).
+    Not verified here: the sandbox has no network, so no read was made against the live
+    chains. The host log topic and the Polkadex node keeping old state are assumptions the
+    first dry run proves or disproves: a wrong one shows as UNREADABLE or as "arrival block not
+    found". Whether a message was delivered is always read from the receipts the app uses.
+    Tests: `test/unit/roundtripRelayer.test.ts`, `test/unit/roundtripCore.test.ts` 'ready for
+    the CEO run', `test/chain/bridgeLiveRoundtrip.test.ts` 'ready for the CEO run' (the status
+    file read with the real testnet sequence 1 file and keys) and 'main(): every gate before a
+    send, end to end'.
