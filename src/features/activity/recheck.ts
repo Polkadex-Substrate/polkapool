@@ -159,10 +159,19 @@ async function read(svc: CheckServices, r: ActivityRecord, current: () => boolea
     const { note: _was, ...legRest } = leg;
     const legNext = { ...legRest, state: next.name, ...(next.note ? { note: next.note } : {}), ...(v.found ? { blockHash: v.blockHash, blockNumber: v.blockNumber } : {}),
       ...(next.failure ? { error: { code: next.failure.code, copyKey: mapFailureCode(next.failure.code).main } } : {}) };
-    svc.activity.upsert({ ...r, state: next.name, updatedMs: svc.factories.now(), legs: [legNext], amounts });
+    const after: ActivityRecord = { ...r, state: next.name, legs: [legNext], amounts };
+    // Each save writes the whole history to browser storage, so a read that changes nothing saves nothing.
+    if (canonical(after) !== canonical(r)) svc.activity.upsert({ ...after, updatedMs: svc.factories.now() });
     return v.found ? 'found' : v.eraExpired ? next.ignored ? 'unchanged' : 'expired' : 'notFound';
   } catch {
     return 'error';
   }
+}
+
+/** The record as JSON with the keys of every object in one order, so copies with the same content compare equal. */
+function canonical(r: ActivityRecord): string {
+  const keys = new Set<string>();
+  JSON.stringify(r, (key: string, value: unknown) => { keys.add(key); return value; });
+  return JSON.stringify(r, [...keys].sort());
 }
 

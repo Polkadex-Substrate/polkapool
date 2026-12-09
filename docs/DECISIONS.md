@@ -3581,7 +3581,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     count. Four reads in a row span 14 blocks, about 3 minutes at 12 s a block: long enough to
     ride out a node restart or a dropped connection, and few enough that a block the node can
     never serve costs 4 walks. "Check on the network" still reads a stopped record, and it
-    always walks the whole window.
+    always walks the whole window. A read saves the record only when it changed, since each
+    save writes the whole history to browser storage.
     Not done: a pause while the tab is hidden. No other polling in the app pauses that way.
     Cost, counted in `test/ui/activityRecheckLoad.test.ts` (RPC calls as `apiBlockSource` makes
     them, 12 s blocks, the 64 block window, the finalized head 2 blocks behind the head). One
