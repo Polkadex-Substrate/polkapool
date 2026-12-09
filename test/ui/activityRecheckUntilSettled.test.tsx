@@ -6,11 +6,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { activityKey, type ActivityLeg, type ActivityRecord } from '../../src/core/activity/activity.ts';
 import type { VerifyResult } from '../../src/chain/verifyTx.ts';
+import type { ChainSession } from '../../src/chain/swapSession.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { ALICE } from '../helpers/moveSetup.ts';
+import { countingNode } from '../helpers/countingNode.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -22,6 +24,12 @@ function saved(state: ActivityRecord['state'] = 'broadcast', leg: Partial<Activi
   return { v: 1, id: 'abcd1234', network: TESTNET.id, account: ALICE, kind: 'swap', state, createdMs: 5, updatedMs: 5,
     legs: [{ chain: 'polkadex', kind: 'swap', state, txHash: TX_HASH, sentBlock: SENT, ...leg }],
     amounts: { in: '1000000000000', outMin: '1000000' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'test', supportCode: '0xabcd1234' };
+}
+
+/** The same record as a deposit into the pool. */
+function pool(): ActivityRecord {
+  const { pair: _pair, ...swap } = saved();
+  return { ...swap, kind: 'poolAdd', legs: [{ ...swap.legs[0], kind: 'poolAdd' }], amounts: { pdex: '1000000000000', usdt: '1000000', shares: '10' } };
 }
 
 /**
@@ -42,7 +50,7 @@ function network(lands: number | null) {
 }
 
 /** Opens Activity on a reloaded page that holds `records`; `blocks(n)` lets n blocks pass. */
-async function open(records: ActivityRecord | ActivityRecord[], net: ReturnType<typeof network>, blockMs?: number) {
+async function open(records: ActivityRecord | ActivityRecord[], net: { read: ChainSession['verify']; next(): void }, blockMs?: number) {
   const storage = memoryStorage(); storage.setItem(activityKey(TESTNET.id), JSON.stringify([records].flat()));
   const m = mountApp({ storage }); await settle(m);
   const session = m.services().session!;
@@ -57,6 +65,17 @@ async function open(records: ActivityRecord | ActivityRecord[], net: ReturnType<
 }
 const row = () => within(screen.getByRole('region', { name: t('activity.localTitle') })).getByRole('listitem');
 const feedback = () => screen.getByRole('status', { name: t('activity.checkStatus') });
+const check = () => within(row()).getByRole('button', { name: t('activity.verify') });
+/** Lets `n` blocks pass and says after which of them (1 to n) a read started. */
+async function readBlocks(m: Awaited<ReturnType<typeof open>>, n: number): Promise<number[]> {
+  const at: number[] = [];
+  for (let b = 1; b <= n; b++) {
+    const before = m.verify.mock.calls.length;
+    await m.blocks();
+    if (m.verify.mock.calls.length > before) at.push(b);
+  }
+  return at;
+}
 
 test('a swap still Sent after a reload turns Done a few blocks after it is included, with no press (issue #155)', async () => {
   const m = await open(saved(), network(SENT + 3));
@@ -149,4 +168,33 @@ test('a record replaced while a read of it is out is not read again until that r
 test('the page waits one block between reads, as long as the network says a block takes', async () => {
   const m = await open(saved(), network(null), 6_000);
   expect(m.timers.delays).toContain(6_000);
+});
+
+test.each(['swap', 'poolAdd'] as const)('each later read of a %s starts at the first block that was not final at the read before, and a press still reads the whole window', async (kind) => {
+  const m = await open(kind === 'swap' ? saved() : pool(), countingNode(SENT));
+  await m.blocks(3);
+  // The finalized head is 2 blocks behind the head, so the third read is the first to find block SENT final.
+  expect(m.verify.mock.calls.map((call) => call[3])).toEqual([undefined, SENT, SENT, SENT + 1]);
+  fireEvent.click(check()); await act(flush);
+  expect(m.verify.mock.calls.at(-1)).toHaveLength(kind === 'swap' ? 3 : 2);
+});
+
+const unreachable = (): Promise<VerifyResult> => Promise.reject(new Error('node unreachable'));
+const unserved = async () => ({ found: false as const, eraExpired: false, scannedTo: SENT + 5, resumeFrom: SENT, missing: 1 });
+
+test.each([['fails', unreachable], ['meets a block the node does not serve', unserved]] as const)('a read that %s makes the next one wait 2, 4 and then 8 blocks, and after 4 in a row the page stops reading the record, which a press still reads', async (_case, bad) => {
+  const m = await open(saved(), network(null));
+  m.verify.mockImplementation(bad);
+  expect(await readBlocks(m, 20)).toEqual([1, 3, 7, 15]);
+  fireEvent.click(check()); await act(flush);
+  expect(m.verify).toHaveBeenCalledTimes(6); expect(m.verify.mock.calls.at(-1)).toHaveLength(3);
+  expect(await readBlocks(m, 5)).toEqual([]);
+});
+
+test('a good read clears the failures, so the next failure waits 2 blocks again', async () => {
+  const m = await open(saved(), network(null));
+  m.verify.mockImplementationOnce(unreachable).mockImplementationOnce(unreachable);
+  expect(await readBlocks(m, 10)).toEqual([1, 3, 7, 8, 9, 10]);
+  m.verify.mockImplementationOnce(unreachable);
+  expect(await readBlocks(m, 3)).toEqual([1, 3]);
 });
