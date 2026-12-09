@@ -45,6 +45,13 @@ export interface BridgeConfig {
    * Polkadex base units; null = no cap. App limits, not enforced by the chain.
    */
   advisoryCaps: Readonly<AdvisoryCaps>;
+  /**
+   * True when this network's Ethereum token contracts hold transfers to Ethereum
+   * to a shared daily payout cap, so that one past it waits until after 00:00 UTC
+   * (issue 159). Only then does the text for a transfer to Ethereum that has not
+   * arrived name that limit. Set it only once the deployed contracts have the cap.
+   */
+  hasDailyPayoutCap: boolean;
 }
 
 export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
@@ -65,9 +72,12 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   relayerFee: 0n,
   // The Sepolia test token is not Tether's contract; the getter is not assumed.
   blockListCheck: Object.freeze({ PDEX: false, USDT: false }),
-  // The PRD's launch example, 10,000 USDT at the pool token's 6 decimals, so testers see the limit.
+  // 2,500 USDT a transfer in both directions, at the pool token's 6 decimals, and no PDEX limit: a starting
+  // setting for the launch, decided by the CEO on issue 159.
   advisoryCaps: Object.freeze({
-    in: Object.freeze({ PDEX: null, USDT: 10_000_000_000n }),
-    out: Object.freeze({ PDEX: null, USDT: 10_000_000_000n }),
+    in: Object.freeze({ PDEX: null, USDT: 2_500_000_000n }),
+    out: Object.freeze({ PDEX: null, USDT: 2_500_000_000n }),
   }),
+  // The Sepolia token contracts do not have the daily payout cap yet (issue 159).
+  hasDailyPayoutCap: false,
 });

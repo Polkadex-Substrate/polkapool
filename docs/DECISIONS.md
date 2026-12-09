@@ -3622,3 +3622,31 @@ the same date. Each entry says what differs, why, and what follows from it.
     window that is over with its first block not served costs 134 calls a read, 536 in all.
     Tests: `test/ui/activityRecheckUntilSettled.test.tsx`, `test/ui/activityRecheckLoad.test.ts`
     and the `from` cases in `test/chain/verifyAndSession.test.ts`.
+
+277. **The transfer limit is 2,500 USDT a move in both directions as a starting setting for the launch, PDEX has no limit, and the text for a transfer to Ethereum that has not arrived names the Ethereum daily limit only where the Ethereum contracts have it (CEO, 2026-12-09, issue #159).**
+    Context: the advisory caps of decision 84 used the PRD's launch example, 10,000 USDT a
+    transfer in both directions (also named in decision 190). On issue #159 the CEO set the
+    limit at 2,500 USDT a transfer, in both directions, as a starting setting to keep the
+    launch safe. It is one line of app config, so a quick release can raise it once real
+    volume shows. PDEX has no limit until PDEX moves are decided. Transfers to Ethereum also
+    share a daily payout cap, set on the Ethereum token contracts and not in this app: once
+    the day's cap is used up, a transfer waits and is delivered after 00:00 UTC. The Sepolia
+    contracts do not have that cap yet.
+    Chosen: `advisoryCaps` in `src/config/bridge.ts` is `2_500_000_000n` (2,500 USDT at the
+    pool token's 6 decimals) in both directions, and PDEX stays null. The limit texts
+    ('move.capExceeded' and 'move.capNote') are unchanged. 'move.noDeadline' is the CEO's new
+    text, word for word. Its two daily limit sentences show only for a transfer to Ethereum,
+    and only where the new flag `BridgeConfig.hasDailyPayoutCap` is true. It is false on
+    Sepolia, where the app shows 'move.noDeadlineNoDailyLimit', the same text without those
+    two sentences. A transfer from Ethereum gets that text on every network, because only
+    transfers to Ethereum share the daily limit. No configured network has the flag on yet
+    (mainnet has no bridge configuration), so the full text shows once a network whose
+    contracts have the cap is configured with it on. Help ('help.noDeadline') is unchanged.
+    Not done here: the relayer alerts (they run on a server, outside this repository), the
+    app reading the remaining daily amount from the Ethereum contract (issue #160), and
+    timeout handling.
+    Tests: `test/unit/moveCaps.test.ts`, `test/ui/moveSafetyScreens.test.tsx` (2,501 tUSDT is
+    refused with the limit named), `test/ui/noDeadline.test.tsx` (with the flag on, a transfer
+    to Ethereum shows the two sentences and a transfer from Ethereum does not) and
+    `test/ui/noTimeoutRecords.test.tsx`, with the text written out word for word in
+    `test/helpers/noDeadlineText.ts`.

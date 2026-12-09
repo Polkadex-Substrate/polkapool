@@ -15,8 +15,8 @@ describe('per-transfer advisory caps (FR-B8)', () => {
     expect(capProblems({ in: { PDEX: null, USDT: 1n }, out: { PDEX: null, USDT: null } })).toEqual([]);
     expect(capProblems({ in: { PDEX: 0n, USDT: null }, out: { PDEX: null, USDT: 1n << 128n } })).toEqual(['advisoryCaps.in.PDEX', 'advisoryCaps.out.USDT']);
   });
-  test('testnet states the launch example for USDT in both directions, in Polkadex base units; no PDEX cap', () => {
-    expect(SEPOLIA.advisoryCaps).toEqual({ in: { PDEX: null, USDT: 10_000_000_000n }, out: { PDEX: null, USDT: 10_000_000_000n } });
+  test('testnet limits each USDT move to 2,500 USDT in both directions, a starting setting (issue 159), in Polkadex base units, and PDEX has no limit', () => {
+    expect(SEPOLIA.advisoryCaps).toEqual({ in: { PDEX: null, USDT: 2_500_000_000n }, out: { PDEX: null, USDT: 2_500_000_000n } });
     expect(TESTNET.assets.USDT!.decimals).toBe(6);
     expect(MAINNET.bridge).toBeNull();
   });

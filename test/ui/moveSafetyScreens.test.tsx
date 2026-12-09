@@ -60,10 +60,10 @@ test('the advisory cap is stated in the review and named when an amount is above
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
-  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '10001');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '2501');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
-  expect(await screen.findByText(t('move.capExceeded', { cap: '10000 tUSDT' }))).toBeTruthy();
+  expect(await screen.findByText(t('move.capExceeded', { cap: '2500 tUSDT' }))).toBeTruthy();
   await user.clear(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' }))); await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '10');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
-  expect(within(await screen.findByRole('dialog')).getByText(t('move.capNote', { cap: '10000 tUSDT' }))).toBeTruthy();
+  expect(within(await screen.findByRole('dialog')).getByText(t('move.capNote', { cap: '2500 tUSDT' }))).toBeTruthy();
 });
