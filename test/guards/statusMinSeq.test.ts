@@ -94,7 +94,11 @@ describe('status-min-seq', () => {
     for (const n of [1, 2, 3]) { writeFileSync(join(root, `hotfix-${n}.txt`), `${n}\n`); commit(root, `hotfix ${n}`); }
     git(root, 'tag', 'v0.1.1-testnet');
     git(root, 'checkout', '-q', 'main'); git(root, 'merge', '-q', '--no-ff', '--no-edit', 'hotfix');
-    expect(git(root, 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD')).toBe('v0.1.1-testnet');
+    // The hotfix tag is the nearer one (fewer commits from HEAD), which is what made the old guard's git describe pick
+    // it. Counted with rev-list, not asserted through git describe: describe's choice among tags differs across git
+    // versions when commits share a timestamp (CI's git picked v0.2.0-testnet here), and the guard no longer uses it.
+    const behind = (tag: string) => Number(git(root, 'rev-list', '--count', `${tag}..HEAD`));
+    expect(behind('v0.1.1-testnet')).toBeLessThan(behind('v0.2.0-testnet'));
     setMin(root, 'TESTNET', 0);
     const r = run(root);
     expect(r.code, r.out).toBe(1);
