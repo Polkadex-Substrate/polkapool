@@ -7,6 +7,7 @@ import { trackerSteps } from '../features/swap/view.ts';
 import { limitVars } from '../features/swap/format.ts';
 import { CheckIcon, CloseIcon } from './icons.tsx';
 import { ReferenceCopy } from './ReferenceCopy.tsx';
+import { wholeTokens } from './wholeTokens.tsx';
 
 const STEP_KEYS: readonly CopyKey[] = ['tx.step.wallet', 'tx.step.sent', 'tx.step.included', 'tx.step.final'];
 
@@ -22,7 +23,8 @@ const HOLD_AGAIN: readonly (TxNote | undefined)[] = ['expiryCheck', 'failedInBlo
  * Done, or what went wrong and what was spent, with the four steps drawn
  * beside it. Status changes are announced through one polite live region
  * (NFR-17); the step list is not announced (the main line already says it).
- * `result` is the event's exact amounts, rendered by the caller. The network
+ * `result` is the event's exact amounts, rendered by the caller. A figure in
+ * a status line keeps its token name whole (wholeTokens). The network
  * record links to the explorer where the network config names one;
  * its full reference always has a copy action and manual fallback.
  */
@@ -70,8 +72,8 @@ export function TxProgress(p: {
         ))}
       </ol>
       <div id={statusId} role="status" aria-live="polite" className="tracker-status">
-        <p className="tracker-main">{tKey(key(line.copyKey), vars)}</p>
-        {line.secondKey && <p>{tKey(key(line.secondKey), vars)}</p>}
+        <p className="tracker-main">{wholeTokens(tKey(key(line.copyKey), vars))}</p>
+        {line.secondKey && <p>{wholeTokens(tKey(key(line.secondKey), vars))}</p>}
         {p.result}
       </div>
       <p className="muted small">{t('activity.supportCode', { code: p.supportCode })}</p>
