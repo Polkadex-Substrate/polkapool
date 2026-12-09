@@ -3238,7 +3238,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     Freshness counts from the moment the request starts, not from the commit, so an answer whose
     commit takes `STATUS_REFRESH_MS` (30 s) or longer authorizes nothing, and the next swap fetches
     again. A verified read schedules its next poll at the original request's 30 s deadline.
-    An unverified read waits 30 s before retrying.
+    An unverified read waits 30 s before retrying. DECISIONS 275 moves both to 20 s, inside the same
+    30 s limit (issue #153).
     The open and the transaction each get `FLOOR_LIMIT_MS` (5 s). An open that answers later is
     closed at once, and a transaction still waiting is aborted, so neither decides or writes late.
     A transaction already committing when its time runs out can still write its floor, which is
@@ -3508,3 +3509,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     the CEO run', `test/chain/bridgeLiveRoundtrip.test.ts` 'ready for the CEO run' (the status
     file read with the real testnet sequence 1 file and keys) and 'main(): every gate before a
     send, end to end'.
+
+275. **The status file is read again 20 s after each request, inside the unchanged 30 s limit, and the Swap and Pool checks run again on every status answer (issue #153).**
+    Decision: I moved the next read of the status file to `STATUS_POLL_MS` (20 s) after the request of the
+    last verified answer, and to 20 s after a read that failed. An answer still authorizes for
+    `STATUS_REFRESH_MS` (30 s) from its request (DECISIONS 266), so a read that ends within 10 s keeps new
+    swaps open without a break, and a read that takes longer still closes them at the 30 s mark. The Swap and
+    Pool controllers take the status client's `subscribe` as `onStatusChange` and derive their checks again on
+    every answer, so a signed halt shows at once and a paused line clears as soon as a read verifies again.
+    Why: the next read used to start at the 30 s mark itself, the moment `allows()` closes, so each read left
+    a gap of about 100 to 175 ms in which swaps read as paused. A check made in that gap, after a new block
+    or Refresh accounts, showed the paused line and a disabled Review swap. The controllers derived their
+    checks again only on their own events, so the line stayed until the next block, 3 to 9 seconds on the
+    live site. This replaces the 30 s poll and the 30 s retry of DECISIONS 266. The limit itself and the rule
+    that freshness counts from the request stay as they were.
+    Tests: `test/chain/statusClient.test.ts` 'a status read held open for' 175 ms and 9 s 'leaves swaps open
+    through the 30 s mark' (fake timers), and the poll delays in 'immediate reads and a failed read each
+    schedule the next poll in 20 s', 'a browser whose IndexedDB is missing or never answers' and 'a successful
+    poll schedules its successor 20 s after its request'. `test/ui/signedStatus.test.tsx` 'a status change
+    runs the Swap and Pool checks again at once' (a late read clears a paused line and a signed halt shows,
+    with no new block).
