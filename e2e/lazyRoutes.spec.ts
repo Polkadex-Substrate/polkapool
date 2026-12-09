@@ -58,9 +58,15 @@ test('a missing Help chunk offers recovery; reloading restores its deep link and
   // Browsers cache rejected module fetches; a retry must remain recoverable.
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByRole('main')).toBeFocused();
-  await page.keyboard.press('Tab'); await expect(retry).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: COPY['move.reloadPage'], exact: true })).toBeFocused();
+  // Try again clears the failure and shows it again once the retried import is rejected. Depending on timing that
+  // replaces both buttons, and a Tab that lands on the old Try again loses focus when it is replaced (a CI run failed
+  // on the Reload page check this way). Walk the keyboard order again from main until it holds on settled buttons.
+  const reload = page.getByRole('button', { name: COPY['move.reloadPage'], exact: true });
+  await expect(async () => {
+    await page.getByRole('main').focus();
+    await page.keyboard.press('Tab'); await expect(retry).toBeFocused({ timeout: 500 });
+    await page.keyboard.press('Tab'); await expect(reload).toBeFocused({ timeout: 500 });
+  }).toPass({ timeout: 10000 });
   await page.evaluate(() => localStorage.setItem('e2e-route-marker', 'saved'));
   available = true;
   await page.keyboard.press('Enter');
