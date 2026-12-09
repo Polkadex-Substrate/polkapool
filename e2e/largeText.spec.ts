@@ -24,8 +24,26 @@ async function enlarge(page: Page, k: number, navOnly: boolean): Promise<void> {
   });
 }
 
-/** What does not fit at this size: text off screen, cut or out of its pill, nav links on top of each other, a split token name. */
-const misfits = (page: Page) => page.evaluate(() => {
+/** Each button's label as the page lays it out: its text, how many lines it takes (a line is a run of text boxes at one
+ * height, within 2 px), the button's height and the room between the label and the button's top and bottom edges. Text
+ * in a 1 px box is for screen readers alone and is left out. Runs in the page. */
+const buttonLabels = (els: Element[]) => els.map((e) => {
+  const box = e.getBoundingClientRect(), rects: DOMRect[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const host = node.parentElement!.getBoundingClientRect(), r = document.createRange();
+    if (host.width <= 1 || host.height <= 1) continue;
+    r.selectNodeContents(node); rects.push(...Array.from(r.getClientRects()).filter((x) => x.width > 0));
+  }
+  const tops = rects.map((x) => x.top).sort((a, b) => a - b);
+  return {
+    text: (e.textContent ?? '').trim().replace(/\s+/g, ' '), lines: tops.filter((top, i) => i === 0 || top - tops[i - 1]! > 2).length,
+    height: Math.round(box.height), above: Math.min(...rects.map((x) => x.top)) - box.top, below: box.bottom - Math.max(...rects.map((x) => x.bottom)),
+  };
+});
+
+/** What does not fit at this size: text off screen, cut or out of its pill, nav links on top of each other, a split token
+ * name, and a button label on two lines or more with less than 8 px between it and the button's top or bottom edge. */
+const misfits = async (page: Page): Promise<string[]> => [...await page.evaluate(() => {
   const vw = document.documentElement.clientWidth, out: string[] = [];
   if (document.documentElement.scrollWidth > vw + 1) out.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} px on ${vw}`);
   const text = (e: Element) => (e as HTMLElement).innerText?.trim().replace(/\s+/g, ' ').slice(0, 40) ?? '';
@@ -65,7 +83,8 @@ const misfits = (page: Page) => page.evaluate(() => {
     }
   }
   return out;
-});
+}), ...(await page.locator('main .btn, header .btn').evaluateAll(buttonLabels)).filter((b) => b.lines > 1 && Math.min(b.above, b.below) < 8)
+  .map((b) => `"${b.text.slice(0, 40)}" takes ${b.lines} lines with ${Math.round(b.above)} px above it and ${Math.round(b.below)} px below`)];
 
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true }).click();
 
@@ -128,9 +147,9 @@ for (const width of [320, 390]) {
   });
 }
 
-// The buttons at the foot of each review keep their labels on one line at the default size, as on main, where
-// Confirm withdrawal is the longest. A line is a run of text boxes at one height, within 2 px.
-test('320px at the default text size: the buttons at the foot of each review keep their labels on one line', async ({ page, wallet }) => {
+// The buttons at the foot of each review keep their labels on one line and their height of 52 px at the default size,
+// as on main, where Confirm withdrawal is the longest.
+test('320px at the default text size: the buttons at the foot of each review keep their labels on one line and their height', async ({ page, wallet }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   await open(page, '/', COPY['nav.swap']);
   await connectWallet(page, wallet);
@@ -140,18 +159,11 @@ test('320px at the default text size: the buttons at the foot of each review kee
   for (const [name, go] of states) {
     await go(page);
     if (!name.endsWith('review')) continue;
-    labels.push(...await page.getByRole('dialog').locator('.sheet-actions .btn').evaluateAll((els) => els.map((e) => {
-      const tops: number[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-        const r = document.createRange(); r.selectNodeContents(node);
-        for (const x of Array.from(r.getClientRects())) if (x.width > 0) tops.push(x.top);
-      }
-      const lines = tops.sort((a, b) => a - b).filter((top, i, all) => i === 0 || top - all[i - 1]! > 2).length;
-      return `${(e.textContent ?? '').trim()} on ${lines} line${lines === 1 ? '' : 's'}`;
-    })));
+    labels.push(...(await page.getByRole('dialog').locator('.sheet-actions .btn').evaluateAll(buttonLabels))
+      .map((b) => `${b.text} on ${b.lines} line${b.lines === 1 ? '' : 's'}, ${b.height} px high`));
   }
-  for (const key of ['swap.confirm', 'pool.confirmAdd', 'pool.confirmRemove'] as const) expect(labels).toContain(`${COPY[key]} on 1 line`);
-  expect(labels.filter((label) => !label.endsWith(' on 1 line'))).toEqual([]);
+  for (const key of ['swap.confirm', 'pool.confirmAdd', 'pool.confirmRemove'] as const) expect(labels).toContain(`${COPY[key]} on 1 line, 52 px high`);
+  expect(labels.filter((label) => !label.endsWith(' on 1 line, 52 px high'))).toEqual([]);
 });
 
 // At the default size a balance with decimals keeps Max beside it: a balance too long for the room beside Max wraps
