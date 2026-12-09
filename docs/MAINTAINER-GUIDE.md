@@ -548,7 +548,7 @@ Testnet, read from the live chain on 2026-11-09 (`test/fixtures/metadata-394.jso
 | Timeout | 0 on testnet (no timeout in Hyperbridge; no expiry, no refund by timeout) | `SEPOLIA.timeoutSeconds`, `validate.ts`, DECISIONS 187 |
 | Bridge fees | `IsmpParams.BridgeFees`: tUSDT 1 tUSDT, PDEX 6 PDEX, in the moved asset, to `FeeCollector` | read live at every review |
 | HFT registrations | tUSDT 777001 <-> `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`, PDEX 0 <-> `0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9`; precisions 6 and 18 | pinned in `SEPOLIA.tokens`, DECISIONS 191 |
-| Sepolia host | `0x2EdB74C269948b60ec1000040E104cef0eABaae8`, state machine `SUBSTRATE-PDEX` | `SEPOLIA.host`, `config/contracts.ts` |
+| Sepolia host | `0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1` (Hyperbridge's own Sepolia host, the one both Sepolia token contracts name, issue #102), state machine `SUBSTRATE-PDEX` | `SEPOLIA.host`, `config/contracts.ts` |
 | Events | `TokenSent(from, to, amount, dest, commitment)`, `BridgeFeePaid(from, collector, asset, dest, fee)` | `test/chain/bridge394Events.test.ts` |
 | Coprocessor | `Kusama(4009)` on testnet | `storage-394.json` (readiness check) |
 | RPC | one testnet endpoint, `wss://polkadex-testnet.polkadex.ee`, no fallback, no cross-check endpoint | `TESTNET.rpc` |

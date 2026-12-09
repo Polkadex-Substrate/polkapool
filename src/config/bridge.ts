@@ -60,7 +60,9 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com',
   explorerUrl: 'https://sepolia.etherscan.io',
   explorerName: 'Sepolia Etherscan',
-  host: '0x2EdB74C269948b60ec1000040E104cef0eABaae8',
+  // Hyperbridge's own Sepolia host (polytope-labs/hyperbridge@57982b9), the one both Sepolia token contracts name
+  // (host(), read on 2026-12-09, issue 102).
+  host: '0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1',
   // Testnet runtime 394 registrations, read on 2026-11-09 (test/fixtures/storage-394.json).
   tokens: Object.freeze({ PDEX: '0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9', USDT: '0x48224cdca08dbeb1b388ad1d408584c23e33db3b' }),
   stateMachine: 'SUBSTRATE-PDEX',

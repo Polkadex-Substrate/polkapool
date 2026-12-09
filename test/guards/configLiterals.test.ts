@@ -22,7 +22,7 @@ function run(root?: string): { code: number; out: string } {
   const r = spawnSync('bash', [join(REPO, 'scripts/guards/config-literals.sh')], { encoding: 'utf8', env: { ...process.env, ...(root ? { GUARD_ROOT: root } : {}) } });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
-const ADDR = '0x' + '2edb74c269948b60ec1000040e104cef0eabaae8';
+const ADDR = '0x' + '9aa003594d59c62ee17a73a569fd7b1dbdbd71e1';
 
 describe('config-literals', () => {
   test.each([
