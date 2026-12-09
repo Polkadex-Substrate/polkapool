@@ -48,8 +48,8 @@ export interface BridgeConfig {
   /**
    * True when this network's Ethereum token contracts hold transfers to Ethereum
    * to a shared daily payout cap, so that one past it waits until after 00:00 UTC
-   * (issue 159). Only then does the text for a transfer that has not arrived name
-   * that limit. Set it only once the deployed contracts have the cap.
+   * (issue 159). Only then does the text for a transfer to Ethereum that has not
+   * arrived name that limit. Set it only once the deployed contracts have the cap.
    */
   hasDailyPayoutCap: boolean;
 }

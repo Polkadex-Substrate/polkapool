@@ -153,7 +153,7 @@ export const COPY = Object.freeze({
   'move.expiryNone': 'None. This transfer cannot expire',
   'move.expiryNoteNone': 'This network sets no delivery deadline, so the transfer cannot expire. If it is never delivered, it is not returned automatically; Help explains what to do.',
   'move.noDeadline': "Waiting for delivery. This transfer has no deadline, so it cannot expire, and it is not returned automatically if it is never delivered. Transfers to Ethereum share a daily limit. If today's limit is used up, this one waits and is delivered after 00:00 UTC. You can leave this page. Tracking resumes when you return. Do not send again. If it has not arrived after a day, open Help and contact support with support code {code}.",
-  // Where the Ethereum contracts have no daily payout cap (BridgeConfig.hasDailyPayoutCap false): the same text without its two daily limit sentences (issue 159).
+  // For a transfer from Ethereum, and wherever the Ethereum contracts have no daily payout cap (BridgeConfig.hasDailyPayoutCap false): the same text without its two daily limit sentences (issue 159).
   'move.noDeadlineNoDailyLimit': 'Waiting for delivery. This transfer has no deadline, so it cannot expire, and it is not returned automatically if it is never delivered. You can leave this page. Tracking resumes when you return. Do not send again. If it has not arrived after a day, open Help and contact support with support code {code}.',
   'move.expiryNote': 'If delivery is not confirmed within this window, the transfer expires. An expired transfer is not returned automatically; Help explains how to recover it.',
   'move.reference': 'Sending reference',

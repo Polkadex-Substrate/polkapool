@@ -123,8 +123,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const windowSeconds = validMoveWindow(r.timeoutSeconds) ? r.timeoutSeconds : null;
   // A saved window of 0 is no timeout (runtime 394 testnet): no expiry and no refund path; say what to do instead.
   const noDeadline = r.timeoutSeconds === 0;
-  // The text names the Ethereum daily limit only where the Ethereum contracts have the daily payout cap (issue 159).
-  const noDeadlineText = svc.net.bridge?.hasDailyPayoutCap ? 'move.noDeadline' : 'move.noDeadlineNoDailyLimit';
+  // The text names the Ethereum daily limit only for a transfer to Ethereum where the Ethereum contracts have the daily payout cap (issue 159).
+  const noDeadlineText = r.form.direction === 'out' && svc.net.bridge?.hasDailyPayoutCap ? 'move.noDeadline' : 'move.noDeadlineNoDailyLimit';
   const elapsed = deliveryWindowElapsed(r, svc.factories.now());
   const Heading = inHistory ? 'h3' : 'h2';
   const identity = `${r.network}:${r.id}`;
