@@ -9,7 +9,8 @@
 //   being noticed).
 // - Accounts are re-encoded to Polkadex addresses (prefix 88) by public key;
 //   accounts that are not 32-byte keys (Ethereum-type) or that the extension
-//   restricts to another network are left out.
+//   restricts to another network are left out. Those restricted to another
+//   network are counted, so the picker can say why they are missing (#154).
 // - Nothing here holds keys. The signer is the extension's.
 
 import { decodeAnySs58, encodeSs58, type Blake2b512 } from '../core/encoding/ss58.ts';
@@ -44,22 +45,32 @@ export function listInjected(win: InjectedWindowLike | null | undefined): Extens
 
 export interface AccountRules { hash: Blake2b512; genesisHash: string | null }
 
-/** Extension accounts to Polkadex accounts; unusable ones are left out. */
-export function toPolkadexAccounts(list: readonly InjectedAccountLike[], source: ExtensionKey, signer: unknown, r: AccountRules): PolkadexAccount[] {
-  const out: PolkadexAccount[] = [];
+/**
+ * The extension's accounts as Polkadex accounts, without those this app cannot use. `otherNetwork` counts the keys
+ * left out only because the extension restricts them to another network (#154), not a key that is also listed.
+ */
+function readAccounts(list: readonly InjectedAccountLike[], source: ExtensionKey, signer: unknown, r: AccountRules): { accounts: PolkadexAccount[]; otherNetwork: number } {
+  const accounts: PolkadexAccount[] = [];
   const seen = new Set<string>();
+  const elsewhere = new Set<string>();
   for (const a of list) {
     if (!a || typeof a.address !== 'string') continue;
     if (a.type === 'ethereum' || a.type === 'ecdsa') continue;
-    if (a.genesisHash && r.genesisHash && a.genesisHash.toLowerCase() !== r.genesisHash.toLowerCase()) continue;
     const d = decodeAnySs58(a.address, r.hash);
     if (!d.ok) continue;
     const address = encodeSs58(d.publicKey, r.hash);
+    if (a.genesisHash && r.genesisHash && a.genesisHash.toLowerCase() !== r.genesisHash.toLowerCase()) { elsewhere.add(address); continue; }
     if (seen.has(address)) continue;
     seen.add(address);
-    out.push({ address, source, ...(a.name ? { name: a.name } : {}), signer });
+    accounts.push({ address, source, ...(a.name ? { name: a.name } : {}), signer });
   }
-  return out;
+  for (const address of seen) elsewhere.delete(address);
+  return { accounts, otherNetwork: elsewhere.size };
+}
+
+/** Extension accounts to Polkadex accounts; unusable ones are left out. */
+export function toPolkadexAccounts(list: readonly InjectedAccountLike[], source: ExtensionKey, signer: unknown, r: AccountRules): PolkadexAccount[] {
+  return readAccounts(list, source, signer, r).accounts;
 }
 
 export class WalletError extends Error {
@@ -71,10 +82,16 @@ export class WalletError extends Error {
   }
 }
 
-/** Asks one extension for access; the extension shows its own approval prompt. */
+/**
+ * Asks one extension for access; the extension shows its own approval prompt.
+ * `otherNetwork`, in the answer and in each change, counts the accounts it restricts to another network (#154).
+ */
 export async function enableExtension(
   win: InjectedWindowLike | null | undefined, key: ExtensionKey, r: AccountRules, appName = APP_NAME,
-): Promise<{ accounts: PolkadexAccount[]; unsubscribe: () => void; subscribe: (cb: (a: PolkadexAccount[]) => void) => () => void }> {
+): Promise<{
+  accounts: PolkadexAccount[]; otherNetwork: number; unsubscribe: () => void;
+  subscribe: (cb: (a: PolkadexAccount[], otherNetwork: number) => void) => () => void;
+}> {
   const entry = win?.injectedWeb3?.[key];
   if (!entry || typeof entry.enable !== 'function') throw new WalletError('noExtension', `extension ${key} is not available`);
   let ext: InjectedExtensionLike;
@@ -85,20 +102,24 @@ export async function enableExtension(
     throw new WalletError(/reject|cancel|denied|not allowed/i.test(msg) ? 'rejected' : 'failed', msg);
   }
   const raw = await ext.accounts.get(false);
-  const accounts = toPolkadexAccounts(raw, key, ext.signer, r);
+  const { accounts, otherNetwork } = readAccounts(raw, key, ext.signer, r);
   const unsubs: Array<() => void> = [];
-  const subscribe = (cb: (a: PolkadexAccount[]) => void): (() => void) => {
+  const subscribe = (cb: (a: PolkadexAccount[], otherNetwork: number) => void): (() => void) => {
     if (typeof ext.accounts.subscribe !== 'function') return () => {};
     let active = true;
     let unsub: (() => void) | null = null;
-    const res = ext.accounts.subscribe((list) => { if (active) cb(toPolkadexAccounts(list, key, ext.signer, r)); });
+    const res = ext.accounts.subscribe((list) => {
+      if (!active) return;
+      const now = readAccounts(list, key, ext.signer, r);
+      cb(now.accounts, now.otherNetwork);
+    });
     if (typeof res === 'function') unsub = res;
     else Promise.resolve(res).then((u) => { if (active) unsub = u; else u(); }, () => {});
     const stop = (): void => { active = false; if (unsub) { try { unsub(); } catch { /* ignore */ } } };
     unsubs.push(stop);
     return stop;
   };
-  return { accounts, unsubscribe: () => { for (const u of unsubs) u(); }, subscribe };
+  return { accounts, otherNetwork, unsubscribe: () => { for (const u of unsubs) u(); }, subscribe };
 }
 
 /** LLD 3.11 signature: account changes from one extension. */

@@ -35,6 +35,8 @@ export interface WalletSnapshot {
   errorSource: string | null;
   /** Every usable account of every enabled extension, grouped by extension. */
   accounts: PolkadexAccount[];
+  /** Per enabled extension, how many of its accounts are left out because it restricts them to another network (#154). */
+  otherNetwork: Readonly<Record<string, number>>;
   selected: PolkadexAccount | null;
   /** The remembered account is not shared by its extension right now. */
   missing: boolean;
@@ -59,7 +61,7 @@ export interface WalletDeps {
   events?: WalletEventTarget | null;
 }
 
-interface Enabled { accounts: PolkadexAccount[]; stop: () => void }
+interface Enabled { accounts: PolkadexAccount[]; otherNetwork: number; stop: () => void }
 
 const SYNC_KEYS: ReadonlySet<string> = new Set([WALLET_KEYS.address, WALLET_KEYS.source, WALLET_KEYS.disconnected]);
 
@@ -82,7 +84,7 @@ export class WalletController {
     this.session = createWalletSession({ storage: d.storage, isSame: this.same, isValid: (a) => checkSs58(a, d.hash).ok });
     this.snap = {
       extensions: listInjected(d.win), enabled: [], status: 'idle', pending: null, error: null, errorSource: null,
-      accounts: [], selected: null, missing: false, env: detectEnvironment(d.win as EnvWindowLike | null),
+      accounts: [], otherNetwork: {}, selected: null, missing: false, env: detectEnvironment(d.win as EnvWindowLike | null),
     };
   }
 
@@ -140,11 +142,12 @@ export class WalletController {
       const r = await enableExtension(this.d.win, key, { hash: this.d.hash, genesisHash: this.d.genesisHash });
       if (!current()) { r.unsubscribe(); return; } // a newer request, a disconnect, or an unmount won
       this.enabled.get(key)?.stop();
-      const entry: Enabled = { accounts: r.accounts, stop: r.unsubscribe };
+      const entry: Enabled = { accounts: r.accounts, otherNetwork: r.otherNetwork, stop: r.unsubscribe };
       this.enabled.set(key, entry);
       // A replaced or disconnected subscription is stopped, and a stopped one never calls back (injected.ts).
-      entry.stop = r.subscribe((accounts) => {
+      entry.stop = r.subscribe((accounts, otherNetwork) => {
         entry.accounts = accounts;
+        entry.otherNetwork = otherNetwork;
         this.recompute(null, key);
       });
       this.recompute(null, key);
@@ -168,7 +171,8 @@ export class WalletController {
    */
   private recompute(error: { code: WalletError['code']; source: string } | null, from: string | null = null): void {
     const accounts: PolkadexAccount[] = [];
-    for (const e of this.enabled.values()) accounts.push(...e.accounts);
+    const otherNetwork: Record<string, number> = {};
+    for (const [key, e] of this.enabled) { accounts.push(...e.accounts); otherNetwork[key] = e.otherNetwork; }
     let selected = this.matchRemembered(accounts);
     if (!selected && accounts.length === 1 && this.session.mayAutoPick()) {
       selected = accounts[0]!;
@@ -178,7 +182,7 @@ export class WalletController {
     const emptyFrom = from !== null && this.enabled.get(from)!.accounts.length === 0;
     const err = error ?? (emptyFrom ? { code: 'noAccounts' as const, source: from } : null);
     this.set({
-      enabled: [...this.enabled.keys()], accounts, selected, missing: remembered && !selected && accounts.length > 0,
+      enabled: [...this.enabled.keys()], accounts, otherNetwork, selected, missing: remembered && !selected && accounts.length > 0,
       pending: null, error: err?.code ?? null, errorSource: err?.source ?? null,
       status: accounts.length > 0 ? 'connected' : err ? 'error' : 'idle',
     });
@@ -204,7 +208,7 @@ export class WalletController {
     this.epoch++;
     this.stopAll();
     this.session.disconnect();
-    this.set({ status: 'idle', pending: null, error: null, errorSource: null, enabled: [], accounts: [], selected: null, missing: false });
+    this.set({ status: 'idle', pending: null, error: null, errorSource: null, enabled: [], accounts: [], otherNetwork: {}, selected: null, missing: false });
   }
 
   /** Another tab changed the wallet: follow it, never writing storage back. */
@@ -214,7 +218,7 @@ export class WalletController {
       if (this.session.isDisconnected() && (this.enabled.size > 0 || this.snap.selected)) {
         this.epoch++;
         this.stopAll();
-        this.set({ status: 'idle', pending: null, error: null, errorSource: null, enabled: [], accounts: [], selected: null, missing: false });
+        this.set({ status: 'idle', pending: null, error: null, errorSource: null, enabled: [], accounts: [], otherNetwork: {}, selected: null, missing: false });
       }
       return;
     }

@@ -59,9 +59,21 @@ function PhoneGuidance({ kind }: { kind: 'openInApp' | 'evmOnly' }) {
 }
 
 /**
+ * #154: how many accounts an extension shares only for another network, which the picker leaves out. Only the
+ * wallet shown as polkadot.js gets steps, because the three dots and Allow use on any chain are its own.
+ */
+function otherNetworkNote(label: string, n: number): string {
+  const one = n === 1;
+  const why = t(one ? 'wallet.otherNetworkOne' : 'wallet.otherNetworkMany', { name: label, n: String(n) });
+  if (label !== extensionLabel('polkadot-js')) return why;
+  return `${why} ${t(one ? 'wallet.otherNetworkFixOne' : 'wallet.otherNetworkFixMany', { name: label })}`;
+}
+
+/**
  * The wallet picker (FR-W1, explorer wallet-picker.js): every extension in this
  * browser as a group, its accounts once it shares them, the connected account
- * marked, and a way out when the wanted account is not listed.
+ * marked, the accounts it leaves out for another network counted, and a way
+ * out when the wanted account is not listed.
  */
 export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
   const svc = useAppServices();
@@ -94,6 +106,8 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
       {s.extensions.map((k) => {
         const label = extensionLabel(k, s.env);
         const list = s.accounts.filter((a) => a.source === k);
+        const elsewhere = s.otherNetwork[k] ?? 0;
+        const note = elsewhere > 0 ? <p className="muted small">{otherNetworkNote(label, elsewhere)}</p> : null;
         return (
           <section key={k} className="wallet-group" aria-label={label}>
             <h3 className="wallet-group-title">{label}</h3>
@@ -103,7 +117,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
                 <span>{t('wallet.connectWith', { name: label })}</span>
               </button>
             ) : list.length === 0 ? (
-              <p className="muted small">{t('wallet.groupEmpty', { name: label })}</p>
+              note ?? <p className="muted small">{t('wallet.groupEmpty', { name: label })}</p>
             ) : (
               <Listbox label={label} className="option-list">
                 {list.map((a) => {
@@ -123,6 +137,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
                 })}
               </Listbox>
             )}
+            {list.length > 0 && note}
           </section>
         );
       })}
