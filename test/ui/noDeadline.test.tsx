@@ -4,7 +4,7 @@
 // timeout. The app says so honestly: no expiry detection, no "expired" state,
 // no refund-by-timeout path, and Help and support for a transfer that has not
 // arrived. Mainnet keeps an explicit window; 0 is refused there until decided.
-// Issue 159: that text names the Ethereum daily limit only where the Ethereum contracts have the daily payout cap.
+// Issue 159: that text names the Ethereum daily limit only for a transfer to Ethereum where the Ethereum contracts have the daily payout cap.
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -90,7 +90,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     progress(2, { hash: null });
     expect(screen.getByText(waitingText(supportCodeOf(undefined, 'late'), false))).toBeTruthy();
   });
-  test('the daily limit sentences show only where the Ethereum contracts have the daily payout cap (issue 159)', () => {
+  test('a transfer to Ethereum shows the daily limit sentences only where the Ethereum contracts have the daily payout cap (issue 159)', () => {
     const code = supportCodeOf(HASH, 'late');
     progress(30 * 86_400_000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, hasDailyPayoutCap: true } });
     expect(screen.getByText(waitingText(code, true))).toBeTruthy();
@@ -99,6 +99,16 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     progress(30 * 86_400_000);
     expect(screen.getByText(waitingText(code, false))).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/daily limit|00:00 UTC/);
+  });
+  test('a transfer from Ethereum never shows the daily limit sentences, even where the Ethereum contracts have the cap (issue 159)', () => {
+    // Only transfers to Ethereum share the daily limit, so a transfer from Ethereum gets the text without it on every network.
+    // The record is one an Ethereum wallet sent to this account, with its Ethereum transaction, as a real one is saved.
+    const evm = `0x${'11'.repeat(20)}`, evmTx = { from: evm, to: TESTNET.bridge!.tokens.USDT, data: '0x4800', value: '0x0' };
+    const fromEthereum = { form: { direction: 'in', asset: 'USDT' }, sender: evm, recipient: owner, evmTx } as unknown as Partial<MoveRecord>;
+    progress(30 * 86_400_000, fromEthereum, { ...TESTNET, bridge: { ...TESTNET.bridge!, hasDailyPayoutCap: true } });
+    expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/daily limit|00:00 UTC/);
+    expect(screen.getByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeTruthy();
   });
   test('a network with a window still says "can take around 20 minutes" within the first hour', () => {
     progress(1000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } });
