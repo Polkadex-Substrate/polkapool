@@ -3509,7 +3509,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     file read with the real testnet sequence 1 file and keys) and 'main(): every gate before a
     send, end to end'.
 
-275. **Activity reads each record still in progress once a block until it is settled, and stops when the page is left (issue #155). This supersedes the once per visit re-check of decision 50.**
+276. **Activity reads each record still in progress once a block until it is settled, and stops when the page is left (issue #155). This supersedes the once per visit re-check of decision 50.**
     Context: after a reload, Activity read a record still in progress once, when the page
     opened. A swap whose transaction was not in a block yet at that moment stayed Sent until
     "Check on the network" was pressed, even after the transaction was in a block and final.

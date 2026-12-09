@@ -146,7 +146,7 @@ export function ActivityPage() {
   }, [svc, list]);
 
   // Records in progress are read when the page opens, then once a block until each is settled (LLD 3.9
-  // reload rule, DECISIONS 275). Leaving the page stops the reads.
+  // reload rule, DECISIONS 276). Leaving the page stops the reads.
   const [rechecks] = useState(recheckLoop);
   useEffect(() => { rechecks.update(svc, list); }, [rechecks, svc, list]);
   useEffect(() => rechecks.pause, [rechecks]);

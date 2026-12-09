@@ -43,7 +43,7 @@ export interface RecheckLoop {
 }
 
 /**
- * Re-checks the records still in progress until each is settled (DECISIONS 275, which supersedes the
+ * Re-checks the records still in progress until each is settled (DECISIONS 276, which supersedes the
  * once per visit rule of 50). A record is read when it first appears, then once a block (the session's
  * block time) until it is final or a read says its transaction can no longer be included. It is never
  * read while a read of it, by hand or by the page, is in flight.
