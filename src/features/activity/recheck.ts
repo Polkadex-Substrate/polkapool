@@ -4,6 +4,7 @@ import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { poolResult } from '../../core/pool/plan.ts';
 import { swapResult } from '../../core/swap/review.ts';
 import type { SwapWant } from '../../chain/events.ts';
+import type { VerifyResult } from '../../chain/verifyTx.ts';
 import { decodeAnySs58 } from '../../core/encoding/ss58.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 
@@ -19,8 +20,12 @@ function checksOf(activity: CheckServices['activity']): Map<string, Check> {
   return checks;
 }
 
-/** Automatic and manual reads of the same stored record share a request. A newer record always wins. */
-export function recheckActivity(svc: CheckServices, r: ActivityRecord): Promise<ActivityCheckResult> {
+/**
+ * Automatic and manual reads of the same stored record share a request. A newer record always wins.
+ * The page's later reads pass `from`, the block their walk starts at, and `answer`, which gets the
+ * network's answer while the record is still the stored one (DECISIONS 276).
+ */
+export function recheckActivity(svc: CheckServices, r: ActivityRecord, from?: number, answer?: (v: VerifyResult) => void): Promise<ActivityCheckResult> {
   const { activity, session } = svc, leg = r.legs[0];
   if (!session || !leg.txHash || leg.sentBlock === undefined) return Promise.resolve('error');
   if (activity.getSnapshot().find((v) => v.id === r.id) !== r) return Promise.resolve('stale');
@@ -29,7 +34,7 @@ export function recheckActivity(svc: CheckServices, r: ActivityRecord): Promise<
   if (previous?.record === r && previous.session === session) return previous.promise;
   const token = {};
   const current = () => checks.get(r.id)?.token === token && activity.getSnapshot().find((v) => v.id === r.id) === r;
-  const promise = read(svc, r, current).finally(() => { if (checks.get(r.id)?.token === token) checks.delete(r.id); });
+  const promise = read(svc, r, current, from, answer).finally(() => { if (checks.get(r.id)?.token === token) checks.delete(r.id); });
   checks.set(r.id, { record: r, session, token, promise });
   return promise;
 }
@@ -42,21 +47,49 @@ export interface RecheckLoop {
   pause(): void;
 }
 
+/** Failed reads of one record in a row after which the page stops reading it (DECISIONS 276). */
+export const RECHECK_FAILURE_LIMIT = 4;
+
 /**
  * Re-checks the records still in progress until each is settled (DECISIONS 276, which supersedes the
  * once per visit rule of 50). A record is read when it first appears, then once a block (the session's
- * block time) until it is final or a read says its transaction can no longer be included. It is never
- * read while a read of it, by hand or by the page, is in flight.
+ * block time) until it is final or a read says its transaction can no longer be included. Each later
+ * read starts at the first block that was not final, or not served, at the read before. A read that
+ * fails, or whose walk meets a block the node does not serve, makes the next one wait 2, then 4, then 8
+ * blocks, and after RECHECK_FAILURE_LIMIT of them in a row the page stops reading the record. A record is
+ * never read while a read of it, by hand or by the page, is in flight.
  */
 export function recheckLoop(): RecheckLoop {
-  let svc: CheckServices | null = null, list: readonly ActivityRecord[] = [], cancel: (() => void) | null = null;
+  let svc: CheckServices | null = null, list: readonly ActivityRecord[] = [], cancel: (() => void) | null = null, block = 0;
   const seen = new Set<string>(), over = new Set<string>();
+  // Per transaction: the block its next walk starts at, its failed reads in a row, and the block its next read waits for.
+  const walks = new Map<string, { from: number | undefined; failures: number; due: number }>();
+  const walkOf = (r: ActivityRecord) => {
+    const key = `${r.id} ${r.legs[0].txHash} ${r.legs[0].sentBlock}`;
+    let w = walks.get(key);
+    if (!w) walks.set(key, (w = { from: undefined, failures: 0, due: 0 }));
+    return w;
+  };
   // A record with no sending block cannot be read, so it has no Check button and is not re-checked either.
   const open = (r: ActivityRecord): boolean => needsRecheck(r) && r.legs[0].sentBlock !== undefined && !over.has(r.id);
   const start = (s: CheckServices, r: ActivityRecord): void => {
-    if (checksOf(s.activity).has(r.id)) return;
-    // Every block of its window was readable and final and none held it, so it can no longer be included.
-    void recheckActivity(s, r).then((res) => { if (res === 'expired' || res === 'unchanged') over.add(r.id); });
+    const w = walkOf(r);
+    // Not while a read of the record is out, even one of an older copy that another tab or screen replaced since.
+    if (checksOf(s.activity).has(r.id) || block < w.due) return;
+    let served = false;
+    const answer = (v: VerifyResult): void => {
+      served = v.found || !v.missing;
+      if (!v.found) w.from = v.resumeFrom;
+    };
+    void recheckActivity(s, r, w.from, answer).then((res) => {
+      // A read of an older copy says nothing about the stored one, which the next block reads.
+      if (res === 'stale') return;
+      // Every block of its window was readable and final and none held it, so it can no longer be included.
+      if (res === 'expired' || res === 'unchanged') over.add(r.id);
+      else if (res !== 'error' && served) w.failures = 0;
+      else if (++w.failures < RECHECK_FAILURE_LIMIT) w.due = block + 2 ** w.failures;
+      else over.add(r.id);
+    });
   };
   const pause = (): void => { cancel?.(); cancel = null; };
   const arm = (): void => {
@@ -66,7 +99,7 @@ export function recheckLoop(): RecheckLoop {
     cancel = () => f.clearTimeout(timer);
   };
   function tick(): void {
-    cancel = null;
+    cancel = null; block++;
     for (const r of list) if (open(r)) start(svc!, r);
     arm();
   }
@@ -97,12 +130,14 @@ function swapWantOf(svc: CheckServices, r: ActivityRecord): SwapWant | null {
   return { kind: r.pair.kind, amount: BigInt(exact), account: key.publicKey, path: [kindOf(r.pair.from), kindOf(r.pair.to)] };
 }
 
-async function read(svc: CheckServices, r: ActivityRecord, current: () => boolean): Promise<ActivityCheckResult> {
+async function read(svc: CheckServices, r: ActivityRecord, current: () => boolean, from?: number, answer?: (v: VerifyResult) => void): Promise<ActivityCheckResult> {
   const leg = r.legs[0];
   try {
-    const want = swapWantOf(svc, r);
-    const v = await (want ? svc.session!.verify(leg.txHash!, leg.sentBlock!, want) : svc.session!.verify(leg.txHash!, leg.sentBlock!));
+    const want = swapWantOf(svc, r), s = svc.session!, tx = leg.txHash!, sent = leg.sentBlock!;
+    // A press and the page's first read walk the whole window. The page's later reads start at `from`.
+    const v = await (from !== undefined ? s.verify(tx, sent, want ?? undefined, from) : want ? s.verify(tx, sent, want) : s.verify(tx, sent));
     if (!current()) return 'stale';
+    answer?.(v);
     const state0 = { name: r.state, ...(leg.note ? { note: leg.note } : {}) };
     const ev = v.found
       ? { type: 'recheck' as const, result: { found: true as const, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } }
