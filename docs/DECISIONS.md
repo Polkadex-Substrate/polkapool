@@ -3508,3 +3508,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     the CEO run', `test/chain/bridgeLiveRoundtrip.test.ts` 'ready for the CEO run' (the status
     file read with the real testnet sequence 1 file and keys) and 'main(): every gate before a
     send, end to end'.
+
+275. **Activity reads each record still in progress once a block until it is settled, and stops when the page is left (issue #155). This supersedes the once per visit re-check of decision 50.**
+    Context: after a reload, Activity read a record still in progress once, when the page
+    opened. A swap whose transaction was not in a block yet at that moment stayed Sent until
+    "Check on the network" was pressed, even after the transaction was in a block and final.
+    Chosen: `recheckLoop` in `src/features/activity/recheck.ts`. The page reads each record
+    still in progress (`needsRecheck`, with a sending block) when it first appears, as before,
+    and then once a block (the session's block time, decision 250) until the record is final
+    or a read says its transaction can no longer be included: every block of its window was
+    readable and final and none held it (`eraExpired`), whether the lifecycle rules then drop
+    the record or leave it as it is. A read that fails is tried again a block later. One timer
+    serves the page and leaving the page clears it. The next visit reads again at once. A
+    record is never read while a read of it is in flight: the page skips it, and a press joins
+    that read, as before. The rest of decision 50 stands.
+    Not done: a pause while the tab is hidden. No other polling in the app pauses that way.
+    Cost: a transaction that never lands is read once a block until 65 blocks after it was
+    sent are final, about 13 minutes at 12 s a block, and each read reads every block of its
+    window so far, up to 66.
+    Tests: `test/ui/activityRecheckUntilSettled.test.tsx`.

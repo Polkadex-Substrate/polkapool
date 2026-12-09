@@ -1,4 +1,4 @@
-import type { ActivityRecord } from '../../core/activity/activity.ts';
+import { needsRecheck, type ActivityRecord } from '../../core/activity/activity.ts';
 import { txStep } from '../../core/lifecycle/txMachine.ts';
 import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
 import { poolResult } from '../../core/pool/plan.ts';
@@ -12,13 +12,19 @@ type CheckServices = Pick<AppServicesValue, 'session' | 'activity' | 'net' | 'fa
 type Check = { record: ActivityRecord; session: CheckServices['session']; token: object; promise: Promise<ActivityCheckResult> };
 const pending = new WeakMap<CheckServices['activity'], Map<string, Check>>();
 
+/** The reads in flight for one Activity store, by record id. */
+function checksOf(activity: CheckServices['activity']): Map<string, Check> {
+  let checks = pending.get(activity);
+  if (!checks) { checks = new Map(); pending.set(activity, checks); }
+  return checks;
+}
+
 /** Automatic and manual reads of the same stored record share a request. A newer record always wins. */
 export function recheckActivity(svc: CheckServices, r: ActivityRecord): Promise<ActivityCheckResult> {
   const { activity, session } = svc, leg = r.legs[0];
   if (!session || !leg.txHash || leg.sentBlock === undefined) return Promise.resolve('error');
   if (activity.getSnapshot().find((v) => v.id === r.id) !== r) return Promise.resolve('stale');
-  let checks = pending.get(activity);
-  if (!checks) { checks = new Map(); pending.set(activity, checks); }
+  const checks = checksOf(activity);
   const previous = checks.get(r.id);
   if (previous?.record === r && previous.session === session) return previous.promise;
   const token = {};
@@ -26,6 +32,52 @@ export function recheckActivity(svc: CheckServices, r: ActivityRecord): Promise<
   const promise = read(svc, r, current).finally(() => { if (checks.get(r.id)?.token === token) checks.delete(r.id); });
   checks.set(r.id, { record: r, session, token, promise });
   return promise;
+}
+
+/** The Activity page's re-checks of the records still in progress. */
+export interface RecheckLoop {
+  /** The page's services and records now. A record in progress seen for the first time is read at once. */
+  update(svc: CheckServices | null, list: readonly ActivityRecord[]): void;
+  /** Leaving the page clears the timer, and nothing is read until the next update. */
+  pause(): void;
+}
+
+/**
+ * Re-checks the records still in progress until each is settled (DECISIONS 275, which supersedes the
+ * once per visit rule of 50). A record is read when it first appears, then once a block (the session's
+ * block time) until it is final or a read says its transaction can no longer be included. It is never
+ * read while a read of it, by hand or by the page, is in flight.
+ */
+export function recheckLoop(): RecheckLoop {
+  let svc: CheckServices | null = null, list: readonly ActivityRecord[] = [], cancel: (() => void) | null = null;
+  const seen = new Set<string>(), over = new Set<string>();
+  // A record with no sending block cannot be read, so it has no Check button and is not re-checked either.
+  const open = (r: ActivityRecord): boolean => needsRecheck(r) && r.legs[0].sentBlock !== undefined && !over.has(r.id);
+  const start = (s: CheckServices, r: ActivityRecord): void => {
+    if (checksOf(s.activity).has(r.id)) return;
+    // Every block of its window was readable and final and none held it, so it can no longer be included.
+    void recheckActivity(s, r).then((res) => { if (res === 'expired' || res === 'unchanged') over.add(r.id); });
+  };
+  const pause = (): void => { cancel?.(); cancel = null; };
+  const arm = (): void => {
+    if (!svc?.session || !list.some(open)) { pause(); return; }
+    if (cancel) return;
+    const f = svc.factories, timer = f.setTimeout(tick, svc.session.blockTimeMs());
+    cancel = () => f.clearTimeout(timer);
+  };
+  function tick(): void {
+    cancel = null;
+    for (const r of list) if (open(r)) start(svc!, r);
+    arm();
+  }
+  return {
+    update(s, records) {
+      svc = s; list = records;
+      if (s?.session) for (const r of records) if (open(r) && !seen.has(r.id)) { seen.add(r.id); start(s, r); }
+      arm();
+    },
+    pause,
+  };
 }
 
 /**

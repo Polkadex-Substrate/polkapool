@@ -2,6 +2,9 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
+## 2026-12-09 (Polkapool) Activity settles after a reload (#155)
+fix/activity-recheck-until-settled (issue #155, DECISIONS 275, PB-028): Activity reads each record still in progress once a block until it is final or its transaction can no longer be included, and stops when the page is left, so a swap left Sent by a reload turns Done with no press. This supersedes the once per visit re-check of DECISIONS 50. Red e05cb27: the 7 new tests fail without the fix. Waits for the CEO to push and merge.
+
 ## 2026-12-08 (Polkapool) status min-seq (#161)
 fix/status-min-seq-2 (issue #161, DECISIONS 264; replaces fix/status-min-seq, rebased on main with the IndexedDB floor of 266): each release carries status.minSeq per network (0 for now); a file below it is a rollback on every read. Review fixes: no test pins the value (the full unit suite passes with both networks at 1000), so RELEASE 7a's raise is one line; the guard compares with every release tag (L1), refuses a value that is not a whole number (L4), and says it is a pull request gate (L2, L3); the rollback line also covers a first visit (L5). Waits for the CEO to push and merge; the e2e suite was not run here.
 
