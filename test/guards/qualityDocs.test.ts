@@ -38,9 +38,8 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // Decision 264 is reserved on another branch until it lands, and so is 272
-    // (fix/status-publish-readback-2); this branch's decisions follow it as 273 and 274.
-    const held = new Set([264, 272]);
+    // Decision 272 is reserved on fix/status-publish-readback-2 until it lands; 273 and 274 (the round trip) follow it.
+    const held = new Set([272]);
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];

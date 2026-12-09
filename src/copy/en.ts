@@ -914,7 +914,7 @@ export const COPY = Object.freeze({
   'status.file.unverified.schema': 'The status file is not in the expected form.',
   'status.file.unverified.sig': 'The status file does not carry enough valid approvals.',
   'status.file.unverified.future': 'The status file is dated in the future. Check your device clock.',
-  'status.file.unverified.rollback': 'The status file is older than one already seen.',
+  'status.file.unverified.rollback': 'The status file is older than one already seen, or older than this version of the app accepts.',
   'status.file.unverified.network': 'The status file is for another network.',
   'status.file.unverified.noKeys': 'No status file is set up for this network yet.',
   'status.file.unverified.unreachable': 'The status file could not be reached.',

@@ -11,9 +11,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { legacyBody, legacySigFile } from '../helpers/legacyStatus.ts';
+import { TESTNET } from '../../src/config/networks.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-status-'));
+// status-verify.mjs holds files to this checkout's testnet minSeq (DECISIONS 264), so the sequences signed here count up
+// from it (review M1): raising it after a halt needs no edit here.
+const BASE = TESTNET.status.minSeq;
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 function node(script: string, args: string[]) {
@@ -44,7 +48,7 @@ describe('status key ceremony and signing, end to end with test keys', () => {
       made.push(r); pubs.push(r.out.trim());
     }
     const now = Math.floor(Date.now() / 1000);
-    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: 1, issuedAt: now - 60, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
+    writeFileSync(join(TMP, 'intent.json'), JSON.stringify({ network: 'polkadex-testnet', sequence: BASE + 1, issuedAt: now - 60, swapsOpen: true, poolOpen: true, moveOpen: false, message: 'maintenance' }));
   });
   test('keygen prints only the public key, writes a 0600 marked test key, refuses the repo and overwrites', () => {
     for (const r of made) {
@@ -102,19 +106,20 @@ describe('status key ceremony and signing, end to end with test keys', () => {
   test('files signed before the change, their expiresAt passed: combine and verify take them, and the floor is read from one', () => {
     const keys = pubs.join(','), now = Math.floor(Date.now() / 1000);
     const pems = ['a', 'b'].map((n) => readFileSync(join(TMP, `${n}.pem`), 'utf8'));
-    for (const seq of [1, 2]) {
+    for (const n of [1, 2]) {
+      const seq = BASE + n;
       const body = legacyBody({ seq, issuedAt: now - 8 * 86_400, expiresAt: now - 86_400 });
-      pems.forEach((pem, i) => writeFileSync(join(TMP, `legacy${seq}-sig${i}.json`), JSON.stringify(legacySigFile(body, pem))));
-      const r = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--out', join(TMP, `legacy${seq}.json`), join(TMP, `legacy${seq}-sig0.json`), join(TMP, `legacy${seq}-sig1.json`)]);
+      pems.forEach((pem, i) => writeFileSync(join(TMP, `legacy${n}-sig${i}.json`), JSON.stringify(legacySigFile(body, pem))));
+      const r = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--out', join(TMP, `legacy${n}.json`), join(TMP, `legacy${n}-sig0.json`), join(TMP, `legacy${n}-sig1.json`)]);
       expect(r.code, r.err).toBe(0);
-      expect(JSON.parse(readFileSync(join(TMP, `legacy${seq}.json`), 'utf8')).body).toBe(body);
+      expect(JSON.parse(readFileSync(join(TMP, `legacy${n}.json`), 'utf8')).body).toBe(body);
     }
     const ok = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', join(TMP, 'legacy1.json'), '--strict-previous', join(TMP, 'legacy2.json')]);
     expect(ok.code, ok.err).toBe(0);
     expect(ok.out).toMatch(/^OK   .*the app accepts this status file for polkadex-testnet/);
     const back = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', join(TMP, 'legacy2.json'), '--strict-previous', join(TMP, 'legacy1.json')]);
     expect(back.code).toBe(1);
-    expect(back.err).toMatch(/its sequence 1 is not higher than the last published 2/);
+    expect(back.err).toContain(`its sequence ${BASE + 1} is not higher than the last published ${BASE + 2}`);
   });
 
   // Second review of #143 (thread on lib/status.ts:342): combine and verify refuse a message key this checkout has no
@@ -130,7 +135,7 @@ describe('status key ceremony and signing, end to end with test keys', () => {
       writeFileSync(join(TMP, `${name}.json`), JSON.stringify({ body, sigs: sigs.map(({ key, sig }) => ({ key, sig })) }));
       return join(TMP, `${name}.json`);
     };
-    const retired = write('retired7', 7, 'status.message.retired'), next = write('next8', 8, null), other = write('other7', 7, null);
+    const retired = write('retired7', BASE + 7, 'status.message.retired'), next = write('next8', BASE + 8, null), other = write('other7', BASE + 7, null);
     const combined = node('status-combine.mjs', ['--network', 'polkadex-testnet', '--keys', keys, join(TMP, 'retired7-sig0.json'), join(TMP, 'retired7-sig1.json')]);
     expect(combined.code).toBe(1);
     expect(combined.err).toMatch(/the combined file would be refused by the app: the file or its body is malformed/);
@@ -141,7 +146,7 @@ describe('status key ceremony and signing, end to end with test keys', () => {
     expect(replaced.code, replaced.err).toBe(0);
     const same = node('status-verify.mjs', ['--network', 'polkadex-testnet', '--keys', keys, '--previous', retired, '--strict-previous', other]);
     expect(same.code).toBe(1);
-    expect(same.err).toMatch(/its sequence 7 is not higher than the last published 7/);
+    expect(same.err).toContain(`its sequence ${BASE + 7} is not higher than the last published ${BASE + 7}`);
   });
 
   test('a key that is not configured cannot sign, and a bad intent is explained', () => {

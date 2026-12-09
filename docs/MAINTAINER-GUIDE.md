@@ -676,6 +676,7 @@ them as text (secret scans), never neither (DECISIONS 265).
 | `no-test-signer` | the e2e signer marker or a dev key in `src/` or `dist/` |
 | `release-files` | missing or stale `_headers`, manifest or SBOM |
 | `sdk-confinement` | the Hyperbridge SDK anywhere in the app |
+| `status-min-seq` | a network's `status.minSeq` that is not a safe whole number, or lower than at any release tag reachable from HEAD or the merge base with main (DECISIONS 264; a pull request gate, not a deploy gate) |
 | `swap-first-load` | Ethereum wallet or bridge code in the Swap first load |
 | `tracked-paths` | a tracked `node_modules` path or a symlink out of the repo |
 

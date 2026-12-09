@@ -2,6 +2,7 @@
 // Import-free. The cryptographic check is injected (`verify`); the chain layer
 // passes an sr25519/ed25519 verifier. Everything else (schema, 2-of-3 rule,
 // rollback) is decided here and fails closed. A file has no expiry (DECISIONS 262).
+// A file below the release's minimum sequence is a rollback too (DECISIONS 264).
 
 export type NetworkId = 'polkadex' | 'polkadex-testnet';
 export type Feature = 'swap' | 'poolAdd' | 'moveIn' | 'moveOut' | 'routeBuy' | 'routeSell';
@@ -76,17 +77,21 @@ export interface VerifyParams {
   network: NetworkId;
   nowS: number;
   lastSeq: number; // highest seq seen before on this network; -1 if none
+  minSeq?: number; // the release's minimum sequence for this network (DECISIONS 264); 0 when not given
   verify: SigVerifier;
   // The keys the app has copy for (STATUS_MESSAGE_KEYS in src/copy/en.ts): any other messageKey is refused. 'any' skips
   // that check and is only for restoring a rollback floor from a stored file, never for authorizing (review of #143).
   knownMessageKeys: ReadonlySet<string> | 'any';
 }
 
-/** 2-of-3 (threshold of distinct built-in keys), a message key the app knows (unless 'any'), right network, not dated ahead, seq not lower than seen. No expiry (DECISIONS 262). */
+/**
+ * 2-of-3 (threshold of distinct built-in keys), a message key the app knows (unless 'any'), right network, not dated
+ * ahead, seq not lower than seen and not below the release minSeq (DECISIONS 264). No expiry (DECISIONS 262).
+ */
 export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (!p.keys || p.keys.length === 0) return { ok: false, reason: 'noKeys' };
   if (!Number.isSafeInteger(p.threshold) || p.threshold < 1 || p.threshold > new Set(p.keys).size
-    || !isInt(p.nowS)) return { ok: false, reason: 'schema' };
+    || !isInt(p.nowS) || (p.minSeq !== undefined && !isInt(p.minSeq))) return { ok: false, reason: 'schema' };
   if (!file || typeof file !== 'object') return { ok: false, reason: 'schema' };
   const f = file as Partial<StatusFile>;
   if (typeof f.body !== 'string' || !Array.isArray(f.sigs) || f.sigs.length > 8) return { ok: false, reason: 'schema' };
@@ -108,7 +113,7 @@ export function verifyStatus(file: unknown, p: VerifyParams): VerifyResult {
   if (valid.size < p.threshold) return { ok: false, reason: 'sig' };
   if (body.network !== p.network) return { ok: false, reason: 'network' };
   if (p.nowS < body.issuedAt) return { ok: false, reason: 'future' };
-  if (body.seq < p.lastSeq) return { ok: false, reason: 'rollback' };
+  if (body.seq < Math.max(p.lastSeq, p.minSeq ?? 0)) return { ok: false, reason: 'rollback' };
   return { ok: true, body };
 }
 

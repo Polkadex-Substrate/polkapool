@@ -19,7 +19,8 @@ import type { FloorStore } from '../../src/chain/statusFloor.ts';
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 const key = (n: number): `0x${string}` => `0x${String(n).repeat(64)}`;
 const keys = [key(1), key(2), key(3)] as const;
-const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys } };
+// minSeq is pinned (DECISIONS 264, review M1): these tests keep testing what they name when a release raises it.
+const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys, minSeq: 0 } };
 
 interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: FloorStore | null }
 /** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes.
@@ -55,17 +56,36 @@ test('production status fetch enables configured operations, then a signed halt 
 // DECISIONS 262 and 263: the testnet's live status file, sequence 1, exactly as served (test/fixtures/status-testnet-seq1.json),
 // carries expiresAt (4 Dec 2026 08:08 UTC) and minCommit b3b63d000821. Checked with the real testnet keys and the
 // real signature check, past that time, on the build it names and on later ones (a7e32ec is live now, 166a0a9 is
-// main): swaps on, moves off as it says, and the Status page says when it was issued.
+// main): swaps on, moves off as it says, and the Status page says when it was issued. Review M1 of DECISIONS 264: the
+// test follows the configured testnet minSeq; above 1 the same file is refused as a rollback, so raising it after a
+// halt needs no test edit.
 const SEQ1 = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'status-testnet-seq1.json'), 'utf8');
 test.each([
   ['b3b63d000821', 1], ['b3b63d000821', 365], ['a7e32ec3a1d7', 1], ['166a0a992446', 365],
-] as const)('the testnet sequence 1 file, exactly as served, opens swaps on build %s %i day(s) after its expiresAt', async (commit, days) => {
+] as const)('the testnet sequence 1 file, exactly as served, opens swaps on build %s %i day(s) after its expiresAt while the testnet minSeq is 1 or less', async (commit, days) => {
   const { issuedAt, expiresAt } = JSON.parse((JSON.parse(SEQ1) as { body: string }).body) as { issuedAt: number; expiresAt: number };
   const m = mount({ net: TESTNET, verifier: statusVerifier, commit, nowS: expiresAt + days * 86_400, load: async () => JSON.parse(SEQ1) });
   await act(async () => { await flush(); });
+  if (TESTNET.status.minSeq > 1) {
+    expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.unverified.rollback'));
+    expect(screen.getByText(t('status.newOps.off'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(false);
+    return;
+  }
   expect(screen.getByText(t('status.newOps.on'))).toBeTruthy();
   expect(m.services().statusAllows()).toBe(true); expect(m.services().status!.allows('moveIn')).toBe(false);
   expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.summary', { mode: t('status.mode.maintenance'), seq: '1', when: formatUtc(issuedAt) }));
+});
+
+// DECISIONS 264 and review L5: a release whose minSeq is above the served file refuses it on a first visit, and the
+// Status page's rollback line covers that case too (this browser has seen nothing older).
+test('a first visit below the release minSeq keeps new operations off, and the rollback line names this version of the app', async () => {
+  const now = 1_800_000_000;
+  const m = mount({ nowS: now, net: { ...KEYED, status: { ...KEYED.status, minSeq: 5 } }, load: async () => ({ body: JSON.stringify({ v: 1, network: KEYED.id, seq: 4, mode: 'normal', issuedAt: now - 1, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: `0x${'ab'.repeat(64)}` })) }) });
+  await act(async () => { await flush(); });
+  expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.unverified.rollback'));
+  expect(t('status.file.unverified.rollback')).toContain('this version of the app');
+  expect(screen.getByText(t('status.newOps.off'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(false);
 });
 
 // DECISIONS 266: the app keeps its floor in the store it is given, which every tab and every reload share. After a

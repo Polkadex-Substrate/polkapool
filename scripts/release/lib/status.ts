@@ -332,16 +332,23 @@ export function statusFileText(f: StatusFile): string {
 
 export interface PublishCheck extends CheckOptions {
   previous: unknown | null; // the last published file, when known
+  minSeq?: number; // this checkout's status.minSeq for the network (DECISIONS 264); status-verify.mjs always passes it, 0 when not given
 }
 
 /**
  * Would the app accept this file now, and is it safe to publish? Fails when
- * the app would refuse it, or when its sequence is not higher than the previous
- * published file (the same bytes again are not a new file). No expiry (DECISIONS 262).
+ * the app would refuse it, when its sequence is below this checkout's minSeq
+ * (named, DECISIONS 264), or when it is not higher than the previous published
+ * file (the same bytes again are not a new file). No expiry (DECISIONS 262).
  */
 export function checkForPublish(file: unknown, o: PublishCheck): Result<StatusBody> {
+  const minSeq = o.minSeq ?? 0;
+  if (!Number.isSafeInteger(minSeq) || minSeq < 0) return fail(`minSeq ${minSeq} for ${o.network} is not a whole number, 0 or more; fix src/config/networks.ts`);
   const r = verifyStatus(file, { keys: o.keys, threshold: o.threshold, network: o.network, nowS: o.nowS, lastSeq: -1, verify: o.verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
   if (!r.ok) return fail(`the app would refuse this status file: ${REASONS[r.reason]}`);
+  if (r.body.seq < minSeq) {
+    return fail(`its sequence ${r.body.seq} is below minSeq ${minSeq} for ${o.network} in this checkout (src/config/networks.ts, DECISIONS 264): the app refuses it as a rollback`);
+  }
   if (o.previous !== null) {
     const prev = o.previous as Partial<StatusFile>;
     const prevBody = typeof prev.body === 'string' ? parseStatusBody(prev.body) : null;
