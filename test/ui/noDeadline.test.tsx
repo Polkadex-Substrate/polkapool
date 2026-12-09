@@ -4,6 +4,7 @@
 // timeout. The app says so honestly: no expiry detection, no "expired" state,
 // no refund-by-timeout path, and Help and support for a transfer that has not
 // arrived. Mainnet keeps an explicit window; 0 is refused there until decided.
+// Issue 159: that text names the Ethereum daily limit only for a transfer to Ethereum where the Ethereum contracts have the daily payout cap.
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -18,9 +19,10 @@ import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/feature
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { supportCodeOf } from '../../src/core/activity/activity.ts';
-import { t } from '../../src/copy/en.ts';
+import { COPY, t } from '../../src/copy/en.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { moveSetup } from '../helpers/moveSetup.ts';
+import { DAILY_LIMIT_SENTENCES, NO_DEADLINE_TEXT, waitingText } from '../helpers/noDeadlineText.ts';
 
 afterEach(() => cleanup());
 const HASH = `0x${'ab'.repeat(32)}`;
@@ -29,6 +31,9 @@ describe('configuration', () => {
   test('testnet sends with timeout 0, from config', () => {
     expect(SEPOLIA.timeoutSeconds).toBe(0); expect(TESTNET.bridge!.timeoutSeconds).toBe(0);
     expect(validateConfig(TESTNET)).toEqual([]);
+  });
+  test('Sepolia has no daily payout cap on its Ethereum contracts yet, so the flag is off there (issue 159)', () => {
+    expect(SEPOLIA.hasDailyPayoutCap).toBe(false); expect(TESTNET.bridge!.hasDailyPayoutCap).toBe(false);
   });
   test('0 is testnet only; any other value stays inside the 1 to 24 hour window', () => {
     const at = (timeoutSeconds: number, isTestnet = true) => validateConfig({ ...TESTNET, isTestnet, bridge: { ...TESTNET.bridge!, timeoutSeconds } }).join(';');
@@ -76,23 +81,48 @@ describe('tracking and Help say it cannot expire and what to do', () => {
   test('waiting for delivery, long after a day: no expired state, honest copy, Help and the support code', () => {
     progress(30 * 86_400_000);
     expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
-    expect(screen.getByText(t('move.noDeadline', { code: supportCodeOf(HASH, 'late') }))).toBeTruthy();
+    expect(screen.getByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeTruthy();
     expect(screen.getByRole('link', { name: t('help.q.noDeadline') }).getAttribute('href')).toBe('/help');
     expect(document.body.textContent).not.toMatch(/expired|delivery window/i);
     expect(screen.queryByRole('link', { name: t('help.q.expired') })).toBeNull();
   });
   test('without a reference yet, the support code comes from the record id', () => {
     progress(2, { hash: null });
-    expect(screen.getByText(t('move.noDeadline', { code: supportCodeOf(undefined, 'late') }))).toBeTruthy();
+    expect(screen.getByText(waitingText(supportCodeOf(undefined, 'late'), false))).toBeTruthy();
+  });
+  test('a transfer to Ethereum shows the daily limit sentences only where the Ethereum contracts have the daily payout cap (issue 159)', () => {
+    const code = supportCodeOf(HASH, 'late');
+    progress(30 * 86_400_000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, hasDailyPayoutCap: true } });
+    expect(screen.getByText(waitingText(code, true))).toBeTruthy();
+    expect(document.body.textContent).toContain(DAILY_LIMIT_SENTENCES);
+    cleanup();
+    progress(30 * 86_400_000);
+    expect(screen.getByText(waitingText(code, false))).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/daily limit|00:00 UTC/);
+  });
+  test('a transfer from Ethereum never shows the daily limit sentences, even where the Ethereum contracts have the cap (issue 159)', () => {
+    // Only transfers to Ethereum share the daily limit, so a transfer from Ethereum gets the text without it on every network.
+    // The record is one an Ethereum wallet sent to this account, with its Ethereum transaction, as a real one is saved.
+    const evm = `0x${'11'.repeat(20)}`, evmTx = { from: evm, to: TESTNET.bridge!.tokens.USDT, data: '0x4800', value: '0x0' };
+    const fromEthereum = { form: { direction: 'in', asset: 'USDT' }, sender: evm, recipient: owner, evmTx } as unknown as Partial<MoveRecord>;
+    progress(30 * 86_400_000, fromEthereum, { ...TESTNET, bridge: { ...TESTNET.bridge!, hasDailyPayoutCap: true } });
+    expect(screen.getByText(t('move.state.delivery'))).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/daily limit|00:00 UTC/);
+    expect(screen.getByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeTruthy();
   });
   test('a network with a window still says "can take around 20 minutes" within the first hour', () => {
     progress(1000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } });
-    expect(screen.getByText(t('move.wait'))).toBeTruthy(); expect(screen.queryByText(t('move.noDeadline', { code: supportCodeOf(HASH, 'late') }))).toBeNull();
+    expect(screen.getByText(t('move.wait'))).toBeTruthy(); expect(screen.queryByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeNull();
   });
   test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
     const text = t('move.noDeadline', { code: '0x12345678' });
     expect(text).toMatch(/cannot expire/); expect(text).toMatch(/not returned automatically/); expect(text).toMatch(/Do not send again/);
     expect(text).toMatch(/Help/); expect(text).toMatch(/support code 0x12345678/);
+  });
+  test("the text is the CEO's, word for word, and the one without the daily limit drops only those two sentences (issue 159)", () => {
+    expect(COPY['move.noDeadline']).toBe(NO_DEADLINE_TEXT);
+    expect(COPY['move.noDeadlineNoDailyLimit']).toBe(waitingText('{code}', false));
+    expect(COPY['move.noDeadline'].split(DAILY_LIMIT_SENTENCES)).toHaveLength(2);
   });
   test('Help answers "a transfer has not arrived" instead of "expired", and the times answer names no window', () => {
     render(<HelpPage net={TESTNET} />);

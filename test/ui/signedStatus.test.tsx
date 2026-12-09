@@ -9,6 +9,7 @@ import { AppServicesProvider, useAppServices, type AppServicesValue } from '../.
 import { StatusPage } from '../../src/features/status/StatusPage.tsx';
 import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
+import { STATUS_REFRESH_MS } from '../../src/chain/statusClient.ts';
 import type { SigVerifier } from '../../src/core/status/statusFile.ts';
 import { formatUtc } from '../../src/core/status/view.ts';
 import { t } from '../../src/copy/en.ts';
@@ -22,7 +23,7 @@ const keys = [key(1), key(2), key(3)] as const;
 // minSeq is pinned (DECISIONS 264, review M1): these tests keep testing what they name when a release raises it.
 const KEYED = { ...TESTNET, status: { ...TESTNET.status, publicKeys: keys, minSeq: 0 } };
 
-interface Mount { load(): Promise<unknown>; nowS: number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: FloorStore | null }
+interface Mount { load(): Promise<unknown>; nowS: number; now?: () => number; net?: Readonly<PolkadexNetworkConfig>; verifier?: () => Promise<SigVerifier>; commit?: string; statusFloor?: FloorStore | null }
 /** The Status page of a production build with the real status client. By default three made-up keys, and any signature passes.
  * `statusFloor`: a store of its own by default, null for the app's own, IndexedDB, which this test browser lacks. */
 function mount(o: Mount) {
@@ -30,7 +31,7 @@ function mount(o: Mount) {
   const net = o.net ?? KEYED, commit = o.commit ?? 'abc1234', loadStatus = vi.fn(o.load);
   const f = fakeSession(), timers = manualTimers();
   const factories = { connect: async () => f.session, loadHash: async () => (b: Uint8Array) => blake2AsU8a(b, 512),
-    win: null, storage: memoryStorage(), ...timers, now: () => o.nowS * 1000, random: () => 0.5, randomId: () => 'unused',
+    win: null, storage: memoryStorage(), ...timers, now: o.now ?? (() => o.nowS * 1000), random: () => 0.5, randomId: () => 'unused',
     loadStatus, statusVerifier: o.verifier ?? (async () => () => true), ...(o.statusFloor === null ? {} : { statusFloor: o.statusFloor ?? sharedFloor().store }) };
   let services: AppServicesValue | null = null;
   function Probe() { services = useAppServices(); return <StatusPage net={net} build={{ version: 'test', commit, network: net.id }} />; }
@@ -112,4 +113,25 @@ test('a browser with no IndexedDB keeps new operations off, and the Status page 
   await act(async () => { await flush(); });
   expect(document.querySelector('[data-row="file"]')!.textContent).toContain(t('status.file.unverified.storage'));
   expect(screen.getByText(t('status.newOps.off'))).toBeTruthy(); expect(m.services().statusAllows()).toBe(false);
+});
+
+// Issue #153: the Swap and Pool checks run again as soon as the status answer changes, not at the next block or input.
+// An answer that has gone stale pauses them on the next input. The read that comes back with the same open file clears
+// that at once, a signed halt shows at once, and a newer open file clears it again. No head arrives in between.
+test('a status change runs the Swap and Pool checks again at once: a late read clears a paused line, and a signed halt shows straight away', async () => {
+  let seq = 1, mode = 'normal', ms = 1_800_000_000 * 1000; const now = 1_800_000_000;
+  const m = mount({ nowS: now, now: () => ms, load: async () => ({ body: JSON.stringify({ v: 1, network: KEYED.id, seq, mode, issuedAt: now - 1, off: [], messageKey: null }),
+    sigs: keys.slice(0, 2).map((k) => ({ key: k, sig: `0x${'ab'.repeat(64)}` })) }) });
+  await act(async () => { await flush(); });
+  const { swap, pool, status } = m.services();
+  const checks = () => [swap!.getSnapshot().preflight.issues[0]?.code, pool!.getSnapshot().add.issues[0]?.code];
+  expect(m.services().statusAllows()).toBe(true); expect(checks()).not.toContain('status');
+  ms += STATUS_REFRESH_MS; act(() => { swap!.setText('1'); pool!.setAddText('PDEX', '1'); });
+  expect(m.services().statusAllows()).toBe(false); expect(checks()).toEqual(['status', 'status']);
+  await act(async () => { await status!.refresh(); });
+  expect(m.services().statusAllows()).toBe(true); expect(checks()).not.toContain('status');
+  mode = 'halt'; seq = 2; await act(async () => { await status!.refresh(); });
+  expect(m.services().statusAllows()).toBe(false); expect(checks()).toEqual(['status', 'status']);
+  mode = 'normal'; seq = 3; await act(async () => { await status!.refresh(); });
+  expect(m.services().statusAllows()).toBe(true); expect(checks()).not.toContain('status');
 });

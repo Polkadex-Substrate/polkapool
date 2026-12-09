@@ -49,6 +49,8 @@ export interface ControllerDeps {
   configOk: boolean;
   approvalsAllowed: boolean;
   statusAllows(): boolean;
+  /** Calls back on every status answer, so the checks run again at once and never wait for the next block (issue 153). */
+  onStatusChange?(cb: () => void): () => void;
   refreshStatus?(): Promise<boolean>;
   activity: ActivityStore;
   storage: StorageLike | null;
@@ -206,6 +208,8 @@ export class SwapController {
       this.emit();
     }));
     this.unsubs.push(s.subscribeHeads((h) => this.onHead(h)));
+    // Every status answer runs the checks again: a halt shows at once and a paused line clears at once (issue 153).
+    if (this.d.onStatusChange) this.unsubs.push(this.d.onStatusChange(() => this.emit()));
     void this.runSelfCheck();
   }
 
