@@ -184,3 +184,28 @@ describe('a file signed before the change still carries expiresAt', () => {
     expect(verifyStatus(signed(plain({ seq: 6 }), [0, 1]), params({ lastSeq: 5 })).ok).toBe(true);
   });
 });
+
+// DECISIONS 264: each release carries a minimum sequence per network (status.minSeq). A file below it is refused as a
+// rollback on every read, whatever the browser has seen, so an older open file put back in KV after a halt (DECISIONS
+// 262, accepted risk) cannot open anything on a release that knows the halt.
+describe('a minimum sequence built into the release (minSeq)', () => {
+  test('a file below minSeq is refused as a rollback, on a first read too; at or above it passes', () => {
+    expect(verifyStatus(signed(body({ seq: 4 }), [0, 1]), params({ minSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(body({ seq: 5 }), [0, 1]), params({ minSeq: 5 })).ok).toBe(true);
+    expect(verifyStatus(signed(body({ seq: 6 }), [0, 1]), params({ minSeq: 5 })).ok).toBe(true);
+    expect(verifyStatus(signed(body({ seq: 0 }), [0, 1]), params({ minSeq: 0 })).ok).toBe(true);
+  });
+  test('the floor is the higher of minSeq and the sequence seen before', () => {
+    expect(verifyStatus(signed(body({ seq: 6 }), [0, 1]), params({ minSeq: 7, lastSeq: 3 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(body({ seq: 6 }), [0, 1]), params({ minSeq: 3, lastSeq: 7 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(body({ seq: 7 }), [0, 1]), params({ minSeq: 7, lastSeq: 3 })).ok).toBe(true);
+  });
+  test('a file signed before DECISIONS 262 is held to minSeq too', () => {
+    const legacy = (o: Record<string, unknown>) => legacyBody({ issuedAt: NOW - 8 * 86_400, expiresAt: NOW - 86_400, ...o });
+    expect(verifyStatus(signed(legacy({ seq: 4 }), [0, 1]), params({ minSeq: 5 }))).toEqual({ ok: false, reason: 'rollback' });
+    expect(verifyStatus(signed(legacy({ seq: 5 }), [0, 1]), params({ minSeq: 5 })).ok).toBe(true);
+  });
+  test.each([-1, 1.5, NaN, Infinity, '3'])('an unusable minSeq %s fails closed', (minSeq) => {
+    expect(verifyStatus(signed(body({ seq: 9 }), [0, 1]), params({ minSeq: minSeq as number }))).toEqual({ ok: false, reason: 'schema' });
+  });
+});

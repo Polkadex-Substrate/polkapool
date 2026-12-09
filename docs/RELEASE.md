@@ -19,7 +19,9 @@ Order for the first testnet release:
 6. Check the live site.
 
 There is no routine re-signing: a status file has no expiry, and the holders
-sign only to halt or to reopen (section 7, no deploy). Rollback is section 8. Mainnet is section 11 and stays blocked until
+sign only to halt or to reopen (section 7, no deploy). After a halt, a release
+raises `minSeq` (section 7a), and a pre-signed halt file lets one person halt
+with one command (section 7b). Rollback is section 8. Mainnet is section 11 and stays blocked until
 its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
@@ -89,8 +91,9 @@ For every token:
   sign: the app accepts only files signed by two of the three key holders, so
   the worst a stolen status token can do is delete the file (the app then
   turns new operations off) or put back an older signed file (the publish
-  script refuses that, the API would not). Keep it as carefully as a deploy
-  token.
+  script refuses that, the API would not; browsers that never saw the newer
+  file take it until a release raises `minSeq`, section 7a). Keep it as
+  carefully as a deploy token.
 - Client IP Address Filtering: your current IP, if it is stable.
 - TTL: an end date (for example 90 days); make a new token when it ends.
 
@@ -789,8 +792,79 @@ needed. A broken build or a failing test does not block this.
 Nothing expires: when nobody signs anything, the last published file stays
 live. A token holder who puts an older open file back in KV directly, past
 this script, reopens new swaps for browsers that never saw the newer file
-until a newer one replaces it. That risk was accepted on 26 Nov 2026
-(DECISIONS 262).
+(a first visit, a private window, cleared storage) until a newer one
+replaces it. That risk was accepted on 26 Nov 2026 (DECISIONS 262); the
+minimum sequence below closes it with a deploy (DECISIONS 264).
+
+### 7a. After a halt: raise minSeq and deploy
+
+Each release carries a minimum status sequence per network, `minSeq` in the
+`status` section of `src/config/networks.ts`, next to the keys (0 on both
+networks for now). The app refuses a file below it as a rollback on every
+read, a first visit and a stored copy included, so new operations stay off;
+`status-verify.mjs` and `status-publish.sh` refuse it by name. The guard
+`status-min-seq` refuses a value that is not a whole number, 0 or more, and a
+change that lowers it below any release tag reachable from the commit or the
+merge base with main (a pull request check: on main itself it compares the
+commit with itself).
+
+After a halt, or whenever the status token may have been stolen:
+
+1. Change one line: that network's `minSeq` in `src/config/networks.ts`, to
+   the halt file's sequence (for the pre-signed halt below, 1000). No test
+   needs editing (DECISIONS 264). Commit, merge to main, tag (section 6a) and
+   deploy (section 5 or 5b). From then on no browser on that release takes an
+   older file, whatever it has seen.
+2. Roll the status token of that network (section 1): delete the old one in
+   the Cloudflare dashboard, make a new one, and replace the Keychain entry
+   if you keep one there.
+3. Reopening then needs a file above it: section 4 with the next sequence
+   (1001 after the pre-signed halt), then the publish above.
+
+`minSeq` never goes down. A rollback of the code (section 8) to a release
+from before the raise carries its lower `minSeq`, so after such a rollback
+raise it again in a new release.
+
+### 7b. A pre-signed halt file
+
+So that a halt needs one person and one command, two holders sign a halt
+intent now and the release person keeps the combined file. It holds no
+secret: anyone can verify it, and publishing it can only switch new
+operations off. The intent (testnet; `issuedAt` is now, in UTC):
+
+```
+cat > ~/polkapool-halt-intent.json <<'EOF'
+{
+  "network": "polkadex-testnet",
+  "sequence": 1000,
+  "issuedAt": "2026-12-03T09:00:00Z",
+  "swapsOpen": false,
+  "poolOpen": false,
+  "moveOpen": false,
+  "message": "investigating"
+}
+EOF
+```
+
+Two holders sign it, and the release person combines and verifies it, exactly
+as in section 4, with `--intent ~/polkapool-halt-intent.json` on the sign
+lines and `--out ~/polkapool-halt-testnet.json` on the combine line. The
+verify line must end with `OK`. The release person keeps that file (a copy in
+the holders' channel does no harm). Sequence 1000 stays above every routine
+file; if routine sequences ever come near it, sign a new halt file higher up.
+
+To halt, the release person alone runs this and pastes the status token when
+asked:
+
+```
+cd ~/Projects/Polkadex/polkapool
+CLOUDFLARE_ACCOUNT_ID=paste-your-account-id-here bash scripts/release/status-publish.sh testnet ~/polkapool-halt-testnet.json
+```
+
+Then tell the holders and follow section 7a: raise `minSeq` to 1000, deploy,
+roll the status token, and reopen with sequence 1001 or higher when the
+incident is over. Once it is used, sign the next pre-signed halt with a higher
+sequence (for example 2000), above whatever reopened.
 
 ## 8. Rollback
 
@@ -813,6 +887,10 @@ first (section 7) and wait for the publish run's own line
 `OK   status-publish: https://<host>/status.json serves it`, the proof that
 the site serves the halt. Check that the app's Status page shows the halt
 too. Only then roll back.
+
+A build from before a `minSeq` raise (section 7a) takes files down to its own
+lower `minSeq` again, so after a halt roll back only to a release that has the
+raised value, or raise it again in a new release.
 
 Preferred: check out the previous release and deploy it (in a window as in
 section 5; this works for any release made with this pipeline that already

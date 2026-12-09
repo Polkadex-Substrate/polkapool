@@ -3093,6 +3093,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     new visitors until a newer file replaces it, and with no expiry that window has no end.
     Accepted on 26 Nov 2026, and written down by `test/chain/statusClient.test.ts` 'first visit
     after a halt: an older open file put back by a token holder is accepted'.
+    DECISIONS 264 closes it at the next deploy: a release carries a minimum sequence, raised to the
+    halt file's sequence after a halt.
     Rejected: a 72 hour file re-signed every 48 hours, a twice weekly re-sign, a monthly or
     quarterly expiry, and keeping 7 days.
     Tests: `test/unit/status.test.ts` 'a status file has no expiry', `test/chain/statusClient.test.ts`
@@ -3131,6 +3133,61 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/statusPublish.test.ts` REL-18 and review S5 M2 (a mismatch warns and publishes),
     and `test/unit/releaseStatus.test.ts` 'an intent that still has minCommit is refused with its own line'.
 
+264. **Each release carries a minimum status sequence per network (`status.minSeq`): a file below it is a rollback on every read, which closes the accepted risk of DECISIONS 262 with a deploy (issue #161).**
+    Decision: the networks' `status` section has `minSeq`, a whole number, 0 or more, next to the
+    keys (0 on the testnet and on mainnet for now); `validateConfig` refuses anything else.
+    `verifyStatus` takes it and refuses a file whose sequence is below it as a `rollback`, so the
+    floor is the higher of the browser's floor and the release `minSeq`. `StatusClient` passes it
+    when it checks every answer inside the floor transaction of DECISIONS 266, so a first visit, a
+    stored floor in IndexedDB or the localStorage copy below it, and a fetched file below it all
+    keep new operations off. `minSeq` never enters the stored floor, which holds only signed files.
+    The Status page shows the existing rollback line, now worded "older than one already seen, or
+    older than this version of the app accepts", since a first visit has seen nothing (review L5).
+    `status-verify.mjs` (and so `status-publish.sh`) refuses such a file by name with this
+    checkout's value, before the token is asked for.
+    The guard `status-min-seq` imports the config module of this tree, of every release tag
+    (`v[0-9]*`) reachable from HEAD and of the merge base with the main branch (each extracted with
+    `git archive`), and fails when a network's value is lower than the highest of them, naming that
+    tag or the merge base. Every tag, not the nearest: a hotfix tagged from an older release and
+    merged back is nearer than the release that raised the value (review L1). A value in this tree
+    or in a reference that is not a safe whole number, 0 or more, fails by name (review L4); a
+    commit from before this decision has no field and counts as 0; finding no tag and no main
+    branch fails. CI checks out the full history and the tags for it.
+    No test pins the value (review M1): the unit, UI and e2e tests that use the configured testnet
+    follow it (the served sequence 1 file opens swaps while `minSeq` is 1 or less and is a
+    rollback above that; the e2e status fixtures sign `max(1, minSeq)`; the e2e floor test counts
+    up from it), and the tests of behaviour pin their own `minSeq`. So the raise in
+    `docs/RELEASE.md` section 7a is one line in `src/config/networks.ts`, and the deploy's own test
+    step passes with it.
+    `docs/RELEASE.md` section 7a: after a halt, or when the status token may be stolen, raise that
+    network's `minSeq` to the halt file's sequence, deploy, and roll the status token; reopening then
+    needs a file above it. Section 7b: two holders sign a halt intent now (all switches false,
+    message "investigating", sequence 1000 on the testnet, `issuedAt` now) and the release person
+    keeps the combined file, which holds no secret, so a halt is one `status-publish.sh` run by one
+    person with the token.
+    Why: DECISIONS 262 accepted that the rollback floor lives only in each browser: a token holder
+    who puts an older signed open file back in KV, past `status-publish.sh`, reopens new swaps for a
+    first visit, a private window or cleared storage, with no time limit now that files do not
+    expire. A floor built into the release ends that window at the next deploy, needs no signing
+    and no expiry, and a deploy needs no new signed file (DECISIONS 263). It lives in the code, not
+    next to the file, because whoever holds the token controls everything served from KV.
+    Limits: until the deploy that raises it, the risk of DECISIONS 262 stands. A rollback of the
+    code to a release from before the raise carries its lower value (section 8 says so). The guard
+    is a pull request gate, not a deploy gate (review L2): on main itself, and at deploy time when
+    the release tag is on HEAD, both references are HEAD and the check compares HEAD with itself.
+    A clone with only HEAD passes when a main branch ref points at HEAD (review L3); it fails only
+    when there is no release tag and no main branch ref. A later step could have the deploy read
+    the live build's commit and refuse a lower `minSeq` than that commit's.
+    Tests: `test/unit/status.test.ts` 'a minimum sequence built into the release (minSeq)',
+    `test/chain/statusClient.test.ts` 'first visit below the release minSeq', 'a file at the release
+    minSeq', 'a floor stored in IndexedDB / localStorage' and the two sequence 1 file tests (the
+    one named in DECISIONS 263 now follows the configured value), `test/ui/signedStatus.test.tsx`
+    'a first visit below the release minSeq', `test/unit/config.test.ts` 'status.minSeq',
+    `test/unit/releaseStatus.test.ts` 'refuses a file below this release minSeq by name',
+    `test/guards/statusPublish.test.ts` 'the release minSeq', `test/e2eSupport/e2eSupport.test.ts`
+    'every signed fixture carries sequence max(1, minSeq)', and `test/guards/statusMinSeq.test.ts`
+    (the guard, with the L1 hotfix tag and the L4 values).
+
 265. **Guards that read file contents must not depend on grep's binary-file message; text files are read as text, binaries are skipped by the content guards and read as text by the secret scans.**
     On a Mac (BSD grep) `scripts/release/deploy-cloudflare.sh testnet` failed at the unit tests:
     the `dashes` guard printed "Binary file docs/release-evidence/138/12-status-unknown-message-320-full.png matches"
@@ -3149,8 +3206,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     content and has no binary-file message to misread; a secret committed only inside a binary
     stays outside that scan, as before. Tests put a stub `grep` that behaves like BSD grep first
     on PATH (`test/guards/binaryFiles.test.ts`), so the failure shows on Linux. Decisions 262 and
-    263 cover signed status files. Decision 264 is reserved on another branch, so the
-    gap-free check in `test/guards/qualityDocs.test.ts` allows that gap until it lands.
+    263 cover signed status files. Decision 264 was reserved on another branch when this was
+    written, so the gap-free check in `test/guards/qualityDocs.test.ts` allowed that gap; 264 has
+    since landed and the check holds no gap.
 
 266. **The status floor lives in IndexedDB: one read-write transaction per read reads it, checks the answer and writes a higher floor, for every tab and process of a browser, and a read that cannot reach it authorizes nothing (third, fourth and fifth reviews of #143).**
     Decision: I moved the rollback floor, the highest signed status file a browser has verified,

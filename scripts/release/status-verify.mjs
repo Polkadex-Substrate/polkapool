@@ -1,5 +1,7 @@
 // Anyone: would the app accept this status file right now? Uses the app's own
-// rules and verifier. Exit 0 = yes, 1 = no (the reason is printed).
+// rules and verifier, and this checkout's status.minSeq for the network: a
+// file below it is refused by name, as the app refuses it as a rollback
+// (DECISIONS 264). Exit 0 = yes, 1 = no (the reason is printed).
 //
 //   node --experimental-strip-types scripts/release/status-verify.mjs --network polkadex-testnet status.json
 //
@@ -14,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { checkForPublish, describeBody } from './lib/status.ts';
 import { parseStatusBody } from '../../src/core/status/statusFile.ts';
+import { NETWORKS } from '../../src/config/networks.ts';
 import { die, note, parseNetwork, readText, resolveKeys } from './lib/cli.mjs';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -41,7 +44,7 @@ if (values['strict-previous']) {
   const prevBody = previous && typeof previous.body === 'string' ? parseStatusBody(previous.body) : null;
   if (!prevBody || prevBody.network !== network) die(`${values.previous} is not a status file for ${network}; the sequence floor cannot be read from it`);
 }
-const r = checkForPublish(file, { keys, threshold: 2, network, verify: await statusVerifier(), nowS: Math.floor(Date.now() / 1000), previous });
+const r = checkForPublish(file, { keys, threshold: 2, network, verify: await statusVerifier(), nowS: Math.floor(Date.now() / 1000), previous, minSeq: NETWORKS[network].status.minSeq });
 if (!r.ok) die(`${filePath}: ${r.error}`);
 for (const l of describeBody(file.body)) note(`  ${l}`);
 process.stdout.write(`OK   ${filePath}: the app accepts this status file for ${network}\n`);

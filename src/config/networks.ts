@@ -47,6 +47,14 @@ export interface StatusConfig {
   url: string;
   publicKeys: readonly [Hex, Hex, Hex] | null; // issued at the key ceremony (M7)
   threshold: 2;
+  /**
+   * The lowest status sequence this release accepts (DECISIONS 264). A file
+   * below it is refused as a rollback on every read, so a first visit cannot
+   * take an older open file put back in KV after a halt. After a halt, raise
+   * it to the halt file's sequence and deploy (docs/RELEASE.md section 7a).
+   * It never goes down (scripts/guards/status-min-seq.sh).
+   */
+  minSeq: number;
 }
 
 /** Where the release notes and the published releases live. null until they exist; the pages say "not published yet". */
@@ -105,6 +113,7 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     url: 'https://swap-testnet.polkadex.ee/status.json',
     publicKeys: statusKeysFrom(STATUS_KEY_SLOTS['polkadex-testnet']),
     threshold: 2,
+    minSeq: 0,
   }),
   minSpecVersion: 393,
   assets: Object.freeze({
@@ -144,6 +153,7 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
     url: 'https://swap.polkadex.ee/status.json',
     publicKeys: statusKeysFrom(STATUS_KEY_SLOTS.polkadex),
     threshold: 2,
+    minSeq: 0,
   }),
   minSpecVersion: null, // first runtime with Ismp + HyperFungibleToken (facts U2)
   assets: Object.freeze({ PDEX, USDT: null }), // created by governance (facts U3)
