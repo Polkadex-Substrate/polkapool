@@ -241,16 +241,39 @@ test('the testnet sequence 1 file, exactly as served, is a rollback on a release
   expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'rollback' }); expect(c.allows('swap')).toBe(false);
 });
 
-// With instantaneous reads the successful polling period and the failure retry delay are both 30 s.
-test('immediate reads and a failed read each schedule the next poll in 30 s', async () => {
+// Issue #153: with instantaneous reads the successful polling period and the failure retry delay are both 20 s, so the
+// next read ends well inside the 30 s freshness limit, which stays as it was.
+test('immediate reads and a failed read each schedule the next poll in 20 s, inside the unchanged 30 s limit', async () => {
   expect(STATUS_REFRESH_MS).toBe(30_000);
   const f = setup(); f.c.start(); await f.c.refresh();
-  expect(f.timers.delays).toEqual([30_000]);
+  expect(f.timers.delays).toEqual([20_000]);
   f.load.mockRejectedValue(new Error('down')); f.timers.runAll(); await flush();
   expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
   f.load.mockResolvedValue(file({ seq: 6, mode: 'halt' })); f.timers.runAll(); await flush();
   expect(f.c.getSnapshot()).toMatchObject({ kind: 'verified', body: { seq: 6, mode: 'halt' } });
-  expect(f.timers.delays).toEqual([30_000, 30_000, 30_000]);
+  expect(f.timers.delays).toEqual([20_000, 20_000, 20_000]);
+});
+
+// Issue #153: allows() closes once the last verified answer is 30 s old, counted from its request. Each read here is
+// held open on fake timers, for 175 ms (the longest the issue measured on the live site) and for 9 s. Before the fix the
+// next read started at the 30 s mark itself, so swaps read as paused for as long as it stayed open. Now it starts 20 s
+// after the last request, and swaps stay open at every 50 ms step through four reads, the 30 s and 60 s marks included.
+test.each([175, 9000])('a status read held open for %i ms leaves swaps open through the 30 s mark: the next read starts 20 s after the last request', async (ms) => {
+  vi.useFakeTimers({ now: NOW * 1000 });
+  const f = setup(), c = new StatusClient({ ...f.deps, now: () => Date.now(),
+    setTimeout: (fn, delay) => setTimeout(fn, delay), clearTimeout: (h) => { clearTimeout(h as ReturnType<typeof setTimeout>); } });
+  clients.push(c);
+  f.load.mockImplementation(() => new Promise((resolve) => { setTimeout(() => { resolve(file()); }, ms); }));
+  c.start(); await vi.advanceTimersByTimeAsync(ms);
+  expect(c.allows('swap')).toBe(true);
+  const paused: number[] = [];
+  for (let at = ms; at < 65_000;) {
+    const next = (Math.floor(at / 50) + 1) * 50;
+    await vi.advanceTimersByTimeAsync(next - at); at = next;
+    if (!c.allows('swap')) paused.push(at);
+  }
+  expect(paused.length === 0 ? 'open throughout' : `paused at ${paused[0]} ms and ${paused.length - 1} later steps`).toBe('open throughout');
+  expect(f.load).toHaveBeenCalledTimes(4);
 });
 
 // Second review of #143 (thread on statusClient.ts:90): two tabs share one storage. Tab A's read is still on the way
@@ -376,7 +399,7 @@ test('a browser whose IndexedDB is missing or never answers fails each read clos
   idb = { open: () => ({}) } as unknown as IDBFactory;
   const approval = c.ensure('swap'); await vi.advanceTimersByTimeAsync(FLOOR_LIMIT_MS);
   expect(await approval).toBe(false); expect(c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'storage' });
-  expect(f.timers.delays).toEqual([STATUS_REFRESH_MS, STATUS_REFRESH_MS]);
+  expect(f.timers.delays).toEqual([20_000, 20_000]);
   idb = new FakeIDBFactory() as unknown as IDBFactory;
   expect(await c.ensure('swap')).toBe(true);
 });
@@ -420,13 +443,14 @@ test.each(['commit', 'abort', 'unavailable'])('remembers a disputed sequence acr
   expect(await reload.ensure('swap')).toBe(true);
 });
 
-test('a successful poll schedules its successor at the request deadline and a failed poll backs off', async () => {
+// Issue #153: the next read starts 20 s after the last request, 10 s before that answer stops counting.
+test('a successful poll schedules its successor 20 s after its request and a failed poll waits 20 s', async () => {
   const f = setup();
   f.load.mockImplementationOnce(async () => { f.clock(NOW * 1000 + 5000); return file(); });
   f.c.start(); await f.c.refresh();
-  expect(f.timers.delays.at(-1)).toBe(STATUS_REFRESH_MS - 5000);
+  expect(f.timers.delays.at(-1)).toBe(20_000 - 5000);
   f.load.mockRejectedValue(new Error('offline')); f.timers.runAll(); await f.c.refresh();
-  expect(f.timers.delays.at(-1)).toBe(STATUS_REFRESH_MS);
+  expect(f.timers.delays.at(-1)).toBe(20_000);
 });
 
 test.each([
