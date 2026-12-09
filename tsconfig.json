@@ -23,5 +23,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "worker", "scripts/release/lib/**/*.ts", "scripts/guards/*.mts", "scripts/guards/*.mjs", "scripts/release/**/*.mjs", "scripts/spikes/*.mjs", "test/**/*.ts", "test/**/*.tsx", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "e2e/**/*.ts"]
+  "include": ["src", "worker", "scripts/release/lib/**/*.ts", "scripts/spikes/lib/**/*.ts", "scripts/guards/*.mts", "scripts/guards/*.mjs", "scripts/release/**/*.mjs", "scripts/spikes/*.mjs", "test/**/*.ts", "test/**/*.tsx", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "e2e/**/*.ts"]
 }
