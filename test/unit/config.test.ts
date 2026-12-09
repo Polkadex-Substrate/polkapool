@@ -6,6 +6,7 @@ import { DEFAULT_LIMITS, impactLevel, isAllowedProtection } from '../../src/conf
 import { MAINNET_FLAGS, TESTNET_FLAGS } from '../../src/config/flags.ts';
 import { CONTRACTS } from '../../src/config/contracts.ts';
 import { buildCsp, connectProblems, connectSources } from '../../src/config/csp.ts';
+import { address } from '../../src/bridge/abi.ts';
 
 const hx = (v: string) => v as `0x${string}`;
 const withChanges = (o: Partial<PolkadexNetworkConfig>): PolkadexNetworkConfig => ({ ...TESTNET, ...o });
@@ -19,6 +20,14 @@ describe('testnet values (testnet note, 2026-10-28)', () => {
     expect(TESTNET.assets.PDEX).toMatchObject({ kind: 'Native', decimals: 12, minBalance: 1_000_000_000_000n });
     expect(TESTNET.assets.USDT).toMatchObject({ kind: { WithId: '777001' }, assetsPalletId: '777001', decimals: 6, minBalance: 1n, mustBeSufficient: true });
     expect(TESTNET.pool).toEqual({ lpTokenId: '256008', account: 'esnsVFAzp6U56mhTB6T9dQxYrkQyC8k9ajSpuXDdZWBRf6xs3' });
+  });
+  test('the Sepolia host is the one both Sepolia token contracts name, in its EIP-55 checksum form (issue 102)', () => {
+    // Both token contracts answered host() 0x9aa003594d59c62ee17a73a569fd7b1dbdbd71e1 on 2026-12-09 (Sepolia block
+    // 12303290), as set when they were configured on 2026-10-21. It is Hyperbridge's own Sepolia host since
+    // polytope-labs/hyperbridge@57982b9 (2026-06-30). The route check refuses a token that names another host, and the
+    // delivery check reads requestReceipts from this one.
+    expect(TESTNET.bridge!.host).toBe('0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1');
+    expect(address(TESTNET.bridge!.host)).toBe('0x9aa003594d59c62ee17a73a569fd7b1dbdbd71e1');
   });
   test('testnet validates with its configured status key set', () => {
     expect(validateConfig(TESTNET)).toEqual([]);
