@@ -15,10 +15,13 @@ This folder is how the Group CTO and the Polkapool workstream stay in step. It i
 | Decisions that bind this workstream | docs/cto/DECISIONS.md |
 | Your status | docs/cto/STATUS.md |
 | Day-to-day notes and urgent questions | pinned issue #145, "CTO notes" |
+| How work moves from issue to release, and where we left off | docs/cto/DEVELOPMENT-PROCESS.md |
 
 Every backlog item goes into the Project, with a priority, when you find it. Status files hold state; the Project holds the backlog. docs/PRODUCT-BACKLOG.md still records sprint evidence as AGENTS.md rule 7 requires, until the CEO says otherwise.
 
 ## Start of each working day, in this order
+On your first day, and after each hand-off, read docs/cto/DEVELOPMENT-PROCESS.md first (section 10 says where work stopped).
+
 1. docs/cto/FROM-CTO.md (standing instructions first, then new dated entries).
 2. docs/cto/DECISIONS.md.
 3. New comments on issue #145 since your last STATUS.md entry.
