@@ -719,7 +719,9 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
   .trade-support { padding-left: 2px; padding-right: 2px; }
   .page-card { padding: 16px; }
   .amount-input { font-size: 28px; }
-  .btn { white-space: normal; text-align: center; }
+  /* A label on two lines keeps room above and below it. One line fits inside each button's min-height with this
+     padding, so at the default size a one-line button keeps its height. */
+  .btn { white-space: normal; text-align: center; padding-top: 6px; padding-bottom: 6px; }
   /* The buttons at the foot of a review keep their labels on one line from 320 px up, as before buttons could wrap. */
   .sheet-actions .btn { padding-left: 12px; padding-right: 12px; }
   .status-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
