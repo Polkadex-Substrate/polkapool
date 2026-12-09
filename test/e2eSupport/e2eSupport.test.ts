@@ -9,13 +9,13 @@ import { readFileSync, mkdtempSync, rmSync, readdirSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TESTNET } from '../../src/config/networks.ts';
+import { NETWORKS, TESTNET } from '../../src/config/networks.ts';
 import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
 import { validateNetwork } from '../../src/config/validate.ts';
 import { mayStart, verifyStatus, type StatusFile } from '../../src/core/status/statusFile.ts';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { createRpcHandler, loadFixture, WRONG_GENESIS } from '../../e2e/support/fakeChain.ts';
-import { statusResponse, type StatusScenario } from '../../e2e/support/status.ts';
+import { fixtureSeq, statusResponse, type StatusScenario } from '../../e2e/support/status.ts';
 import { buildVariant, patchStatusKeys, type Variant } from '../../e2e/support/buildVariant.ts';
 import { startPreview } from '../../e2e/support/preview.ts';
 import { generateKeyPair } from '../../scripts/release/lib/status.ts';
@@ -124,11 +124,22 @@ describe('status scenarios are accepted or refused by the app verifier for the i
     if (res.kind !== 'file') return res;
     const verify = await statusVerifier();
     const file = JSON.parse(res.text) as StatusFile;
-    return { res, result: verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: -1, verify, knownMessageKeys: STATUS_MESSAGE_KEYS }) };
+    return { res, result: verifyStatus(file, { keys, threshold: 2, network: 'polkadex-testnet', nowS, lastSeq: -1, minSeq: TESTNET.status.minSeq, verify, knownMessageKeys: STATUS_MESSAGE_KEYS }) };
   }
+  // DECISIONS 264, review M1: the fixtures sign max(1, minSeq), so the e2e suite keeps passing when a release raises it.
+  test('every signed fixture carries sequence max(1, minSeq) of its network, so the build accepts it at that minSeq', () => {
+    for (const network of ['polkadex-testnet', 'polkadex'] as const) {
+      expect(fixtureSeq(network)).toBe(Math.max(1, NETWORKS[network].status.minSeq));
+      for (const scenario of ['valid', 'halt', 'legacyExpired'] as const) {
+        const res = statusResponse(scenario, pems, network, nowS);
+        if (res.kind !== 'file') throw new Error('expected signed fixture');
+        expect(JSON.parse((JSON.parse(res.text) as StatusFile).body).seq, `${network} ${scenario}`).toBe(fixtureSeq(network));
+      }
+    }
+  });
   test('valid is accepted, normal, and opens swaps; halt is accepted and opens nothing', async () => {
     const v = await check('valid');
-    expect(v).toMatchObject({ result: { ok: true, body: { mode: 'normal', seq: 1 } } });
+    expect(v).toMatchObject({ result: { ok: true, body: { mode: 'normal', seq: fixtureSeq('polkadex-testnet') } } });
     const ok = (v as { result: { ok: true; body: import('../../src/core/status/statusFile.ts').StatusBody } }).result;
     expect(mayStart('swap', { kind: 'verified', body: ok.body })).toBe(true);
     const h = await check('halt');

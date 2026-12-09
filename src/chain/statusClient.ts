@@ -71,8 +71,9 @@ function restore(raw: string | null, sigs: Sigs): Floor | null {
  * the rollback floor; they never authorize a fresh visit without a fetch.
  * Every tab and process shares the floor through one IndexedDB transaction
  * per read (DECISIONS 266), and a read that cannot reach it closes new
- * operations. A file's minCommit is never compared with the build
- * (DECISIONS 263). */
+ * operations. A file below the release's status.minSeq is a rollback on every
+ * read, a first visit and a stored floor included (DECISIONS 264). A file's
+ * minCommit is never compared with the build (DECISIONS 263). */
 export class StatusClient {
   private readonly d: StatusClientDeps;
   private state: StatusState;
@@ -109,7 +110,10 @@ export class StatusClient {
   private decide(file: unknown, stored: string | null, sigs: Sigs): Decided {
     const kept = restore(stored, sigs);
     const floor = [this.floor, restore(this.legacy(), sigs), authenticated(file, sigs)].reduce(mergeFloor, kept);
-    const result = verifyStatus(file, { ...sigs, knownMessageKeys: STATUS_MESSAGE_KEYS, nowS: Math.floor(this.d.now() / 1000), lastSeq: floor?.seq ?? -1 });
+    // The answer is also held to the release minSeq (DECISIONS 264): below it is a rollback whatever the floor, a first
+    // visit included. minSeq never raises the stored floor, which keeps only signed files.
+    const result = verifyStatus(file, { ...sigs, knownMessageKeys: STATUS_MESSAGE_KEYS, nowS: Math.floor(this.d.now() / 1000), lastSeq: floor?.seq ?? -1,
+      minSeq: this.d.net.status.minSeq });
     const next: StatusState = !result.ok ? { kind: 'unverified', reason: result.reason }
       : floor?.conflict ? { kind: 'unverified', reason: 'rollback' }
       : { kind: 'verified', body: result.body };

@@ -5,6 +5,12 @@ Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BA
 ## 2026-12-08 (Polkapool) large text on a phone
 fix/large-text-layout (PB-027): with text at 150% and 200% on a 320 or 390 px phone nothing runs off the screen on Swap, Pool, the price protection settings, either review dialog or the tracker after a swap, a deposit or a withdrawal, and no token name splits. At the default size the one change from 320 px up is that a figure too wide for its line breaks before its token name, one Swap figure from 320 to 330 px, the two withdrawal review amounts from 320 to 367 px (tUSDT to 361 px), the three depth lines under Pool details from 320 to 330 px (one to 339 px) and the reserves figure there after a withdrawal from 320 to 339 px. Below 320 px more labels wrap and more figures break than on main, and PB-027 lists each with the width where it starts. Waits for the CEO to push and merge.
 
+## 2026-12-08 (Polkapool) status min-seq (#161)
+fix/status-min-seq-2 (issue #161, DECISIONS 264; replaces fix/status-min-seq, rebased on main with the IndexedDB floor of 266): each release carries status.minSeq per network (0 for now); a file below it is a rollback on every read. Review fixes: no test pins the value (the full unit suite passes with both networks at 1000), so RELEASE 7a's raise is one line; the guard compares with every release tag (L1), refuses a value that is not a whole number (L4), and says it is a pull request gate (L2, L3); the rollback line also covers a first visit (L5). Waits for the CEO to push and merge; the e2e suite was not run here.
+
+## 2026-12-08 (Polkapool) bridge round trip merged (#170; #104, #168)
+feat/s7-live-roundtrip-2 (DECISIONS 273, 274): the scripted round trip, dry by default, with chain, runtime 394, contract, status file and relayer checks. A live run is refused until the CEO sets the live cap per leg; the script obeys the signed status file as the app does. The first dry run (9 Dec) found that the Sepolia token contracts name a different bridge host from the app's configuration, so moves are refused both ways (#102, waiting on the chain team); the relayer check must read Sepolia history in smaller pieces.
+
 ## 2026-12-06 (Polkapool) testnet deploy from GitHub
 feat/github-deploy-testnet (DECISIONS 271): manual workflow deploy-testnet, main only, deploys testnet after the CEO approves in the GitHub Environment "testnet"; mainnet and status files stay manual. After the second review: the job with the token only uploads the release the verify job built (digest checked), with wrangler installed alone from a lock derived from package-lock.json. Waits for the CEO to push and merge, then the one-time setup in docs/RELEASE.md section 5b (token without Zone, 30 days; Environment; main ruleset and CODEOWNERS team; check the download-artifact pin on the Mac). The token can also deploy the mainnet Worker until mainnet has its own Cloudflare account (Sprint 10).
 
@@ -17,15 +23,11 @@ fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUC
 ## 2026-12-05 (Polkapool) faucet diagnostics
 fix/faucet-diagnostics (DECISIONS 268): the faucet Worker logs a reason code for every failure and testnet Workers Logs are on, so the cause of "faucet unavailable" can be read in Cloudflare. Waits for the CEO to push, merge and deploy testnet; then read the Logs and tell the faucet operator. Browser fallback for the status not built: needs the upstream CORS answer (docs/TESTNET-FAUCET.md).
 Also 2026-12-05: fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
-Also 2026-12-04 (migrated into the repository): summary of the entries below. Shipped: nothing new since the 2026-12-03 entry. In progress: PR 143, fix/guards-skip-binary, fix/status-min-seq (all waiting for the CEO to push and merge). Blocked on the CEO: merge and deploy of PR 143 (reopens testnet swaps); decisions listed under "Decisions waiting". Deadlines in the next 14 days: none hard. Open question to settle: which commit is live on testnet. The entries below give three (b3b63d0 on 28 Nov, 289eafb, a7e32ec on 3 Dec); the 3 Dec entry is the newest, so read the others as older.
-Full review of PR 143 by an independent reviewer on 4 Dec: MERGE (no high findings; repro OK). Before the reopening deploy: a pre-signed halt, holders confirm no other signed testnet file exists (the void 26 Nov seq-1 file with moves open does), and the guards fix.
-Also 2026-12-03: DEPLOYS FROM THE MAC ARE BLOCKED. The dashes guard fails on a PR 141 screenshot (a PNG whose bytes contain a dash sequence; BSD grep prints "Binary file matches" to stdout), so every deploy from main fails its unit tests.
-- Fix fix/guards-skip-binary (red 7b7456a, green 88bb662, test-only 73f833f with a 180 s timeout for the slow Mac, DECISIONS 265): guards skip binaries; the secret scans read them as text. All checks pass and the repro is OK. Second review: merge yes. Waits for the CEO to push and merge.
-- fix/status-min-seq (red bcf77e1, green 0ba8d1d, on PR 143, DECISIONS 264): a minimum status sequence built into each release, plus a pre-signed halt file (seq 1000). Review says yes after fixes: raising minSeq breaks 8 tests that pin 0 (M1), plus lows.
-- Older: PRs 79 and 80 merged 2026-11-25. Faucet in app: status read blocked Worker to host; drip needs configuration from the faucet operator.
-- Swaps on testnet: OFF since the a7e32ec deploy, because the seq-1 file pins b3b63d0. PR 143 (fix/status-no-expiry, b33383b; CEO decisions 26 Nov and 3 Dec) removes expiry and minCommit enforcement, so merging and deploying it reopens swaps on the existing seq-1 file with no signing. This supersedes the monthly-batch design. Open: a pre-signed halt file; TDD gaps in 3 of its commits; decision 262 collides with the unpushed fix/status-publish-readback (442ecac), which needs renumbering.
+Also 2026-12-04: reporting moved into the repository; PR 143 (no expiry) was reviewed MERGE and has since been merged and deployed.
 
-Also 2026-11-20: DEPLOYED testnet at commit 82c2999 (Workers dd07552a, digest a345bb92). Never roll back below dd07552a, because older versions predate the status in KV. The 404s right after upload were edge propagation. Mainnet needs its own hosting account (Sprint 10). Chain note: the quote API can offer an amount that leaves the pool 0.5 PDEX, and that swap fails.
+## 2026-12-03 (Polkapool)
+Folded: the binary-file dashes guard fix (DECISIONS 265) and PR 143 (no expiry, swaps reopened) have since merged and deployed; the read-back renumbering is done (272). Detail in git history.
+
 ## Standing state (as of 2026-11-28; the 2026-12-03 entry above is newer where they differ)
 Live: swap-testnet.polkadex.ee on b3b63d0 (main, PR 96 sign fix merged; tag v0.2.0-testnet; 2026-11-28). New swaps are OFF until the first status file is published; KV is reachable and empty. The rollback floor stays dd07552a. Main was at 3d41e0e (PRs 86, 90, 91, 93, 94, 95 merged 2026-11-27), with the live site then on 289eafb.
 Blocked, and on whom:
@@ -34,6 +36,5 @@ Blocked, and on whom:
 - Mainnet (chain check 2026-11-25): runtime 394 is live. The Ismp, IsmpGrandpa, HyperFungibleToken and IsmpParams pallets are present, but their storage is empty (nothing bridged or configured). There is no bridged USDT and no PDEX/USDT pool; the existing USDT asset has 12 decimals. Needed: asset and route registration, then pool seeding (chain team, Council). Testnet config matches the chain.
 Decisions waiting on the CEO:
 - MON-19: price source and swap cap (mainnet gate); five PRD amendments; mainnet bridge timeout; PDEX bridge moves on or off; who leads development from Sprint 7.
-Deadlines, next 14 days: none hard.
 For other workstreams:
 - Polkapool signs CheckMetadataHash mode 0; Nova over WalletConnect reportedly needs mode 1.

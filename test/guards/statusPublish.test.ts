@@ -98,7 +98,7 @@ if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC=
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string; minSeq?: number }
 let n = 0;
 function publish(file: string, o: Run = {}) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -109,6 +109,12 @@ function publish(file: string, o: Run = {}) {
   const w = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
   const wtext = w.replace('f710d9f7a7de44e08ea1713fa1251617', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', o.mainKvId ?? 'fedcba9876543210fedcba9876543210');
   writeFileSync(join(repo, 'wrangler.jsonc'), o.wranglerText ? o.wranglerText(wtext) : wtext);
+  // DECISIONS 264: this checkout's testnet minSeq, as a release that raised it would have it. 0 unless a test sets it,
+  // so these tests keep testing what they name when a release raises the real value (review M1).
+  {
+    const np = join(repo, 'src/config/networks.ts'), before = readFileSync(np, 'utf8');
+    writeFileSync(np, before.replace(/(export const TESTNET[\s\S]*?minSeq: )\d+/, `$1${o.minSeq ?? 0}`));
+  }
   const keysTs = join(repo, 'src/config/statusKeys.ts');
   const k = readFileSync(keysTs, 'utf8');
   writeFileSync(keysTs, patchStatusKeys(k, pubs));
@@ -518,5 +524,23 @@ describe('status-publish.sh across the change: files signed before it still carr
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/is not higher than the last published 2/);
     expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+  });
+});
+
+// DECISIONS 264: the app refuses a file below the release minSeq as a rollback, so the script refuses it by name, with
+// this checkout's value, before the token is asked for and before KV is read or written.
+describe('status-publish.sh: the release minSeq', () => {
+  test('a file below this checkout\'s minSeq is refused by name, and nothing is read or written', () => {
+    const r = publish(files.s7!, { kv: files.s6!, minSeq: 8 });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('its sequence 7 is below minSeq 8 for polkadex-testnet in this checkout (src/config/networks.ts, DECISIONS 264): the app refuses it as a rollback');
+    expect(r.out).toMatch(/FAIL status-publish: the app would not accept/);
+    expect(r.wrangler).toEqual([]);
+    expect(r.kv).toBe(body(files.s6!));
+  });
+  test('a file at this checkout\'s minSeq is published', () => {
+    const r = publish(files.s8!, { kv: files.s7!, minSeq: 8 });
+    expect(r.code, r.out).toBe(0);
+    expect(r.kv).toBe(body(files.s8!));
   });
 });

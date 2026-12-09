@@ -4,6 +4,7 @@
 // variant is refused for the intended reason).
 import { bodyFromIntent, loadPrivateKey, signBody, statusFileText, type StatusIntent } from '../../scripts/release/lib/status.ts';
 import type { NetworkId, StatusFile } from '../../src/core/status/statusFile.ts';
+import { NETWORKS } from '../../src/config/networks.ts';
 
 export type StatusScenario =
   | 'valid' | 'halt' | 'unknownMessage' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable'
@@ -14,9 +15,17 @@ export type StatusResponse =
   | { kind: 'http'; status: number }
   | { kind: 'abort' };
 
+/**
+ * The sequence every signed fixture carries: 1, or the network's status.minSeq when a release raised it (DECISIONS
+ * 264, review M1), so the fixtures stay files this build accepts and raising minSeq needs no edit here.
+ */
+export function fixtureSeq(network: NetworkId): number {
+  return Math.max(1, NETWORKS[network].status.minSeq);
+}
+
 function intentFor(scenario: StatusScenario, network: NetworkId, nowS: number): StatusIntent {
   const base: StatusIntent = {
-    network, sequence: 1, issuedAt: nowS - 60,
+    network, sequence: fixtureSeq(network), issuedAt: nowS - 60,
     swapsOpen: true, poolOpen: true, moveOpen: true, message: null,
   };
   switch (scenario) {
@@ -36,7 +45,7 @@ const DAY = 86_400;
  * This one's expiresAt passed a day ago: the app reads the field and never enforces it.
  */
 function legacyBody(network: NetworkId, nowS: number): string {
-  return JSON.stringify({ v: 1, network, seq: 1, issuedAt: nowS - 8 * DAY, expiresAt: nowS - DAY, mode: 'normal', off: [], messageKey: null });
+  return JSON.stringify({ v: 1, network, seq: fixtureSeq(network), issuedAt: nowS - 8 * DAY, expiresAt: nowS - DAY, mode: 'normal', off: [], messageKey: null });
 }
 
 /** The text the status host would serve for a scenario, or how it would fail. pems: the three throwaway test keys. */
