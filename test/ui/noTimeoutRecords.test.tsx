@@ -18,6 +18,7 @@ import { t } from '../../src/copy/en.ts';
 import { supportCodeOf } from '../../src/core/activity/activity.ts';
 import { memoryStorage } from '../helpers/fakeSession.ts';
 import { savedMove } from '../helpers/savedMove.ts';
+import { waitingText } from '../helpers/noDeadlineText.ts';
 import { hash, moveSetup, TX } from '../helpers/moveSetup.ts';
 
 afterEach(() => cleanup());
@@ -73,5 +74,5 @@ test('a reloaded timeout 0 delivery is shown as having no deadline, not as an un
   expect(screen.queryByText(t('move.windowUnknownNote'))).toBeNull();
   expect(screen.queryByText(t('move.windowUnknown'))).toBeNull();
   expect(document.body.textContent).not.toMatch(/expired/i);
-  expect(screen.getByText(t('move.noDeadline', { code: supportCodeOf(record.hash ?? undefined, record.id) }))).toBeTruthy();
+  expect(screen.getByText(waitingText(supportCodeOf(record.hash ?? undefined, record.id), false))).toBeTruthy();
 });
