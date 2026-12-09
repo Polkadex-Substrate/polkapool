@@ -128,6 +128,24 @@ test('a record is never read twice at once: while a read is out, blocks and a pr
   expect(m.verify).toHaveBeenCalledTimes(3);
 });
 
+test('a record replaced while a read of it is out is not read again until that read is back', async () => {
+  const net = network(null), m = await open(saved(), net);
+  let finish!: (v: VerifyResult) => void;
+  m.verify.mockImplementationOnce(() => new Promise<VerifyResult>((resolve) => { finish = resolve; }));
+  await m.blocks();
+  expect(m.verify).toHaveBeenCalledTimes(2);
+  // Another tab, or the Swap screen, saves a newer copy of the record while the read is out.
+  const activity = m.services().activity;
+  await act(async () => { activity.upsert({ ...activity.getSnapshot()[0]!, updatedMs: 2_000 }); await flush(); });
+  await m.blocks(3);
+  expect(m.verify).toHaveBeenCalledTimes(2);
+  // The read of the older copy comes back and is not used. The next block reads the newer copy.
+  await act(async () => { finish(await net.read()); await flush(); });
+  expect(m.state()).toBe('broadcast');
+  await m.blocks();
+  expect(m.verify).toHaveBeenCalledTimes(3);
+});
+
 test('the page waits one block between reads, as long as the network says a block takes', async () => {
   const m = await open(saved(), network(null), 6_000);
   expect(m.timers.delays).toContain(6_000);
