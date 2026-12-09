@@ -101,7 +101,7 @@ test('bridge history is newest first, uses a stable ID tie break, and reorders a
 // after the wallet selection changed. The page's selected account is authoritative.
 function laggingHistory() {
   let walletSnapshot: any = { status: 'connected', selected: { address: ALICE, source: 'custom', signer: {} }, extensions: ['custom'],
-    accounts: [], enabled: ['custom'], pending: null, error: null, errorSource: null, missing: false, env: DESKTOP };
+    accounts: [], enabled: ['custom'], pending: null, error: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {} };
   const snapshot = { account: ALICE, record: savedMove(), history: [savedMove()], unreadableKept: true, unchecked: [] };
   const storage = memoryStorage();
   const svc = { net: TESTNET, hash, factories: { storage, now: () => 1000 }, activity: new ActivityStore(storage, TESTNET.id), session: null,

@@ -46,7 +46,7 @@ test('the recovery form with an unknown problem says the reference could not be 
 });
 
 test('an unknown wallet error says the connection did not work, with no claim about what was shared', () => {
-  const snap = { extensions: ['k'], enabled: ['k'], status: 'error', pending: null, error: 'zzz', errorSource: null, accounts: [], selected: null, missing: false, env: { mobile: false, nova: false } } as unknown as WalletSnapshot;
+  const snap = { extensions: ['k'], enabled: ['k'], status: 'error', pending: null, error: 'zzz', errorSource: null, accounts: [], selected: null, missing: false, env: { mobile: false, nova: false }, otherNetwork: {} } as unknown as WalletSnapshot;
   render(<WalletConnectOptions wallet={{ refresh() {}, disconnect() {} } as unknown as WalletController} snapshot={snap} />);
   expect(screen.getByText(t('wallet.error.other'))).toBeTruthy(); nothingAboutFees();
 });
