@@ -5,7 +5,11 @@ import type { StorageLike } from '../core/activity/activity.ts';
 import type { FloorStore } from './statusFloor.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
+/** An answer authorizes for this long from the moment its request started, then allows() closes (DECISIONS 266). */
 export const STATUS_REFRESH_MS = 30_000;
+/** The next read starts this long after the request of the last verified answer, or after a read that failed, so it ends
+ * inside STATUS_REFRESH_MS and swaps never read as paused while it is on the way (issue 153, DECISIONS 275). */
+const STATUS_POLL_MS = 20_000;
 const MAX_FILE_CHARS = 32_768;
 const MAX_FLOOR_CHARS = 2 * MAX_FILE_CHARS + ',"conflict":'.length;
 
@@ -166,7 +170,7 @@ export class StatusClient {
         if (active()) {
           this.pending = null;
           const age = this.state.kind === 'verified' ? Math.max(0, this.d.now() - this.lastRead) : 0;
-          const delay = Math.max(0, STATUS_REFRESH_MS - age);
+          const delay = Math.max(0, STATUS_POLL_MS - age);
           this.timer = this.d.setTimeout(() => { void this.refresh(); }, delay);
         }
       }
