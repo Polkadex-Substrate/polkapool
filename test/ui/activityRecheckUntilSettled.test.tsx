@@ -41,9 +41,9 @@ function network(lands: number | null) {
   return { read, next: () => { head++; } };
 }
 
-/** Opens Activity on a reloaded page that holds `record`; `blocks(n)` lets n blocks pass. */
-async function open(record: ActivityRecord, net: ReturnType<typeof network>, blockMs?: number) {
-  const storage = memoryStorage(); storage.setItem(activityKey(TESTNET.id), JSON.stringify([record]));
+/** Opens Activity on a reloaded page that holds `records`; `blocks(n)` lets n blocks pass. */
+async function open(records: ActivityRecord | ActivityRecord[], net: ReturnType<typeof network>, blockMs?: number) {
+  const storage = memoryStorage(); storage.setItem(activityKey(TESTNET.id), JSON.stringify([records].flat()));
   const m = mountApp({ storage }); await settle(m);
   const session = m.services().session!;
   const verify = vi.spyOn(session, 'verify').mockImplementation(net.read);
@@ -77,6 +77,13 @@ test('the re-checks stop once the record is final', async () => {
   expect(m.state()).toBe('finalized'); expect(m.verify).toHaveBeenCalledTimes(3);
   await m.blocks(10);
   expect(m.verify).toHaveBeenCalledTimes(3);
+});
+
+test('a record that is already settled is not read again while another one is still in progress', async () => {
+  const done = { ...saved('finalized', { txHash: `0x${'cd'.repeat(32)}` }), id: 'ef567890', supportCode: '0xef567890' };
+  const m = await open([saved(), done], network(null));
+  await m.blocks(2);
+  expect(m.verify.mock.calls.map(([hash]) => hash)).toEqual([TX_HASH, TX_HASH, TX_HASH]);
 });
 
 test.each([
