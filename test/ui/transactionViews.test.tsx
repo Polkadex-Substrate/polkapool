@@ -80,6 +80,15 @@ test('no again button while the outcome is pending and the note says not to try 
     const view = render(<TxProgress {...base} state={state} />); expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy(); view.unmount();
   }
 });
+test('a failure line keeps each token name whole, as a result line does: each name after a no-break space sits in its own span (PB-027)', () => {
+  // err.keepMin says "Sell at most {max}." and "{min} must stay in your wallet.", a figure on each line.
+  const vars = { max: '9,999.999999\u00a0tUSDT', min: '1\u00a0PDEX' };
+  const view = render(<TxProgress net={TESTNET} title="Tracking" state={{ name: 'failed', failure: { code: 'balances.Expendability' } }} retracted={false}
+    supportCode="code" txHash={null} vars={vars} result={null} againLabel="Try again" onAgain={() => {}} />);
+  const lines = Array.from(view.container.querySelectorAll('.tracker-status p'));
+  expect(lines.map((p) => p.textContent)).toEqual([t('err.keepMin.main', vars), t('err.keepMin.second', vars)]);
+  expect(lines.map((p) => Array.from(p.querySelectorAll('.token-symbol'), (s) => s.textContent))).toEqual([['tUSDT.'], ['PDEX']]);
+});
 test('swap review exposes the changed price, exact-output limit and explicit risk acknowledgement', async () => {
   const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn(), setAcknowledged: vi.fn(), setRetyped: vi.fn() };
   const model = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: false, minBalancePdex: 10n ** 12n, limits: TESTNET.limits });

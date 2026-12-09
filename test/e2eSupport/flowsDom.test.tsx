@@ -173,7 +173,7 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   node.armFrontRun('PDEX', 50_000n * PDEX_UNIT);
   await user.click(await enabled(COPY['swap.confirm'], dialog));
   await screen.findByText(COPY['err.priceMoved.main'], { exact: true }, T);
-  screen.getByText(`${COPY['err.priceMoved.second'].split('{fee}')[0]}${pdex(FEE, 'up')}.`, { exact: false });
+  screen.getByText(figure(`${COPY['err.priceMoved.second'].split('{fee}')[0]}${pdex(FEE, 'up')}.`, false));
   expect(last()).toMatchObject({ ok: false, error: 'assetConversion.ProvidedMinimumNotSufficientForSwap' });
   expect(node.account(wallet.publicKey)).toEqual({ ...a, free: a.free - FEE, nonce: a.nonce + 1 });
   await user.click(screen.getByRole('button', { name: COPY['swap.again'] }));
