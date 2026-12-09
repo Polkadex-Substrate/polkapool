@@ -828,15 +828,16 @@ function consumers(a: AccountState): number {
   return (a.lp > 0n ? 1 : 0) + (a.frozen > 0n || a.reserved > 0n ? 1 : 0);
 }
 
-/** The ledger the flows start from: a pool at 0.5 tUSDT per PDEX, and one funded account that holds 1% of the pool shares. */
-export function defaultSeed(user: string, { poolShares = true }: { poolShares?: boolean } = {}): Seed {
+/** The ledger the flows start from: a pool at 0.5 tUSDT per PDEX, and one funded account (1,000 PDEX and 500 tUSDT unless a test sets
+ * others) that holds 1% of the pool shares. */
+export function defaultSeed(user: string, { poolShares = true, free = 1000n * PDEX_UNIT, usdt = 500n * USDT_UNIT }: { poolShares?: boolean; free?: bigint; usdt?: bigint } = {}): Seed {
   const reserves: [bigint, bigint] = [2_000_000n * PDEX_UNIT, 1_000_000n * USDT_UNIT];
   const lpSupply = 1_414_213_562_373_095n; // isqrt(reserves product), as a first deposit would have minted (+ the 100 kept)
   return {
     reserves,
     lpSupply,
     accounts: {
-      [user.toLowerCase()]: { free: 1000n * PDEX_UNIT, usdt: 500n * USDT_UNIT, lp: poolShares ? lpSupply / 100n : 0n },
+      [user.toLowerCase()]: { free, usdt, lp: poolShares ? lpSupply / 100n : 0n },
     },
   };
 }

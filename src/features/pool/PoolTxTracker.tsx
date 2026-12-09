@@ -3,6 +3,7 @@ import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { txSucceeded } from '../../core/swap/txView.ts';
 import { smallestAdd } from '../../core/pool/plan.ts';
 import { TxProgress } from '../../ui/TxProgress.tsx';
+import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import { amountText, percentText } from '../swap/format.ts';
 import type { PoolSnapshot } from './controller.ts';
 import { sharesOf } from './view.ts';
@@ -38,13 +39,13 @@ export function PoolTxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; s
         <div className="result">
           {add ? (
             <>
-              <p>{t('pool.result.added', both(r.pdex, r.usdt))}</p>
+              <p>{wholeTokens(t('pool.result.added', both(r.pdex, r.usdt)))}</p>
               <p>{t('pool.result.sharesReceived', { shares: sharesOf(r.shares) })}</p>
               {after && <p>{after.tiny ? t('pool.result.shareNowTiny') : t('pool.result.shareNow', { x: percentText(after.shareBps) })}</p>}
             </>
           ) : (
             <>
-              <p>{t('pool.result.received', both(r.pdex, r.usdt))}</p>
+              <p>{wholeTokens(t('pool.result.received', both(r.pdex, r.usdt)))}</p>
               <p>{t('pool.result.sharesReturned', { shares: sharesOf(r.shares) })}</p>
             </>
           )}

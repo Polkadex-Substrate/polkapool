@@ -13,6 +13,7 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, FlipIcon, GearIcon, InfoIcon } from '../../ui/icons.tsx';
 import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
 import { TokenPanel } from '../../ui/TokenPanel.tsx';
+import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { loaders } from '../bridge/loaders.ts';
@@ -338,11 +339,11 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
       <dl className="kv quote-essentials" aria-busy={s.quoteView === 'updating'}>
         <div>
           <dt>{t(exactIn ? 'swap.minimumReceived' : 'swap.maximumSold')}</dt>
-          <dd>{s.quoteView === 'updating' ? t('value.updating') : exactIn
+          <dd>{s.quoteView === 'updating' ? t('value.updating') : wholeTokens(exactIn
             ? amountText(net, leastOutOf('exactIn', q, s.protectionBps), to, 'down')
-            : amountText(net, spendOf('exactOut', q, s.protectionBps), from, 'up')}</dd>
+            : amountText(net, spendOf('exactOut', q, s.protectionBps), from, 'up'))}</dd>
         </div>
-        <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{updating ? t('value.updating') : fee}</dd></div>
+        <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{updating ? t('value.updating') : wholeTokens(fee)}</dd></div>
       </dl>
       <details className="details-row">
         <summary>
@@ -363,7 +364,7 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
           </div>
           <div>
             <dt>{t('swap.poolFeeLabel')}</dt>
-            <dd>{updating ? t('value.updating') : t('swap.poolFee', { ...limitVars(net), amount: amountText(net, q.lpFee, from, 'up') })}</dd>
+            <dd>{updating ? t('value.updating') : wholeTokens(t('swap.poolFee', { ...limitVars(net), amount: amountText(net, q.lpFee, from, 'up') }))}</dd>
           </div>
         </dl>
         <p className="muted small protection-explainer">{t('swap.protectionSummary')}</p>

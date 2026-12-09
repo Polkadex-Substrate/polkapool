@@ -6,6 +6,7 @@ import type { SwapController, SwapSnapshot } from './controller.ts';
 import { amountText, issueText, limitVars, percentText, shortAddress, symbolOf } from './format.ts';
 import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
+import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
 
 /**
@@ -54,7 +55,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             <TokenIcon asset={m.pay.asset} size={36} />
             <div className="hero-text">
               <p className="hero-label">{t(exactIn ? 'swap.youPay' : 'swap.youPayAbout')}</p>
-              <p className="hero-amount">{fmt(m.pay)}</p>
+              <p className="hero-amount">{wholeTokens(fmt(m.pay))}</p>
             </div>
           </div>
           <div className="hero-arrow" aria-hidden="true"><ArrowDownIcon /></div>
@@ -62,29 +63,29 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             <TokenIcon asset={m.receive.asset} size={36} />
             <div className="hero-text">
               <p className="hero-label">{t(exactIn ? 'swap.youReceiveAbout' : 'swap.youReceive')}</p>
-              <p className="hero-amount">{fmt(m.receive)}</p>
+              <p className="hero-amount">{wholeTokens(fmt(m.receive))}</p>
             </div>
           </div>
         </div>
 
         <dl className="kv summary">
-          {m.minReceive && (<div><dt>{t('swap.minimumReceived')}</dt><dd>{fmt(m.minReceive)}</dd></div>)}
-          {m.maxPay && (<div><dt>{t('swap.maximumSold')}</dt><dd>{fmt(m.maxPay)}</dd></div>)}
+          {m.minReceive && (<div><dt>{t('swap.minimumReceived')}</dt><dd>{wholeTokens(fmt(m.minReceive))}</dd></div>)}
+          {m.maxPay && (<div><dt>{t('swap.maximumSold')}</dt><dd>{wholeTokens(fmt(m.maxPay))}</dd></div>)}
           <div><dt>{t('swap.protection')}</dt><dd>{t('swap.percent', { x: percentText(m.protectionBps) })}</dd></div>
           <div><dt>{t('swap.priceChange')}</dt><dd className={`sev sev-${m.impactLevel}`}>{t('swap.percent', { x })}</dd></div>
           <div>
             <dt>{t('swap.poolFeeLabel')}</dt>
-            <dd>{t('swap.poolFee', { ...limitVars(net), amount: fmt(m.poolFee) })} <span className="dd-note">{t('swap.poolFeeNote')}</span></dd>
+            <dd>{wholeTokens(t('swap.poolFee', { ...limitVars(net), amount: fmt(m.poolFee) }))} <span className="dd-note">{t('swap.poolFeeNote')}</span></dd>
           </div>
           <div>
             <dt>{t('swap.networkFeeLabel')}</dt>
-            <dd>{m.networkFee ? t('swap.networkFee', { fee: fmt(m.networkFee) }) : t('value.unknown')} <span className="dd-note">{t('swap.networkFeeNote')}</span></dd>
+            <dd>{m.networkFee ? wholeTokens(t('swap.networkFee', { fee: fmt(m.networkFee) })) : t('value.unknown')} <span className="dd-note">{t('swap.networkFeeNote')}</span></dd>
           </div>
           {m.leftAfter.map((l) => (
             <div key={l.asset}>
               <dt>{t('swap.leftAfterOf', { asset: symbolOf(net, l.asset) })}</dt>
-              <dd>{l.amount === null ? t('value.unknown') : amountText(net, l.amount, l.asset, 'down')}
-                {l.removed !== undefined && <> <span className="dd-note">{t('swap.leftAfterRemoved', { amount: amountText(net, l.removed, l.asset, 'down') })}</span></>}</dd>
+              <dd>{l.amount === null ? t('value.unknown') : wholeTokens(amountText(net, l.amount, l.asset, 'down'))}
+                {l.removed !== undefined && <> <span className="dd-note">{wholeTokens(t('swap.leftAfterRemoved', { amount: amountText(net, l.removed, l.asset, 'down') }))}</span></>}</dd>
             </div>
           ))}
           <div>

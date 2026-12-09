@@ -197,7 +197,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   }
   .brand { grid-area: brand; }
   .topbar-end { grid-area: end; }
-  .tabs { grid-area: tabs; display: flex; width: 100%; }
+  .tabs { grid-area: tabs; display: flex; flex-wrap: wrap; width: 100%; }
   /* Keep each label's intrinsic width at enlarged text sizes, then share spare space. */
   .tabs a { flex: 1 0 auto; min-width: 0; min-height: 40px; padding: 0 4px; font-size: 13px; }
   .main { padding: 16px 16px 32px; }
@@ -421,9 +421,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
   background: var(--surface); color: var(--text-3); border: 1px solid var(--border);
 }
-.panel-main { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
+.panel-main { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 6px 0 4px; }
 .amount-input {
-  flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; background: transparent;
+  flex: 1; min-width: 4ch; width: 100%; padding: 0; border: 0; background: transparent;
   color: var(--text); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
@@ -465,6 +465,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 .kv dt { color: var(--text-2); }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.token-symbol { white-space: nowrap; }
 .dd-note { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; }
 
 .sev-none { color: var(--text); }
@@ -497,6 +498,10 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 /* Settings popover */
 .settings-panel p.muted { margin-bottom: 10px; }
 .settings-panel [role="status"] p { margin-top: 6px; }
+/* With large text the price protection choices flow into columns at least 4em wide, so each label fits its pill.
+   On a 320 px phone the panel is 14em wide at the default size, so there the four stay side by side. */
+.settings-panel { container-type: inline-size; }
+@container (max-width: 13.5em) { .settings-panel .segmented { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4em), 1fr)); } }
 .segmented {
   border: 0; margin: 0; padding: 4px; min-width: 0;
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
@@ -575,7 +580,7 @@ pre.call {
 
 /* ---- Tracker ------------------------------------------------------------- */
 
-.tracker { display: grid; gap: 12px; }
+.tracker { display: grid; gap: 12px; container-type: inline-size; }
 .tracker-title { font-size: 16px; font-weight: 600; border-radius: var(--radius-sm); }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 12px; color: var(--text-3); }
@@ -598,7 +603,17 @@ pre.call {
 .step-done .step-label { color: var(--text-2); }
 .step-active .step-label { color: var(--text); font-weight: 600; }
 .step-error .step-label { color: var(--danger); font-weight: 600; }
-.tracker-status { background: var(--panel); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; }
+/* With large text the steps take one row each, so no label runs into the next one or off the screen. The switch is
+   in em, so it follows the text size: with text at 150% the tracker on a 320 px phone is 10.6em wide. At the default
+   size it is 11em or narrower only on a screen of 242 px or less. */
+@container (max-width: 11em) {
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .step { flex-direction: row; text-align: start; }
+  .step::before { display: none; }
+  .step-dot { flex: none; }
+}
+/* A figure too wide for its line breaks inside the number; its token name sits in a span that never wraps. */
+.tracker-status { background: var(--panel); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .tracker-main { font-size: 17px; font-weight: 600; }
 .tone-success .tracker-main { color: var(--success); }
 .tone-error .tracker-main { color: var(--danger); }
@@ -624,8 +639,9 @@ pre.call {
 .pool-overview > summary { justify-content: space-between; }
 .pool-overview .pool-stats { margin-bottom: 12px; }
 .pool-forms { display: grid; gap: 12px; }
-.pool-tabs { margin-bottom: 2px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pool-percents { margin: 6px 0 4px; }
+/* With large text the pool tabs and the shares to withdraw take more rows, so each label fits its pill. */
+.pool-tabs { margin-bottom: 2px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7em), 1fr)); }
+.pool-percents { margin: 6px 0 4px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.25em), 1fr)); }
 .pool-line { margin-top: 8px; }
 .pool-notes { margin-top: 10px; display: grid; gap: 6px; }
 .pool-notes strong { color: var(--text); }
@@ -703,6 +719,11 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
   .trade-support { padding-left: 2px; padding-right: 2px; }
   .page-card { padding: 16px; }
   .amount-input { font-size: 28px; }
+  /* A label on two lines keeps room above and below it. One line fits inside each button's min-height with this
+     padding, so at the default size a one-line button keeps its height. */
+  .btn { white-space: normal; text-align: center; padding-top: 6px; padding-bottom: 6px; }
+  /* The buttons at the foot of a review keep their labels on one line from 320 px up, as before buttons could wrap. */
+  .sheet-actions .btn { padding-left: 12px; padding-right: 12px; }
   .status-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   /* The primary button stays reachable above the home indicator. */
   .swap-card .cta-bar {
