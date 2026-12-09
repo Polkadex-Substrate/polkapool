@@ -198,3 +198,10 @@ test('a good read clears the failures, so the next failure waits 2 blocks again'
   m.verify.mockImplementationOnce(unreachable);
   expect(await readBlocks(m, 3)).toEqual([1, 3]);
 });
+
+test('reads that change nothing write nothing to browser storage', async () => {
+  const m = await open(saved(), network(null)), save = vi.spyOn(m.storage, 'setItem');
+  await m.blocks(5);
+  expect(m.verify).toHaveBeenCalledTimes(6);
+  expect(save.mock.calls.filter(([key]) => key === activityKey(TESTNET.id))).toEqual([]);
+});

@@ -74,3 +74,21 @@ test('a synchronous RPC throw releases the request so the saved record can be ch
   const f = setup(); f.verify.mockImplementationOnce(() => { throw new Error('offline'); });
   expect(await recheckActivity(f.svc, f.record)).toBe('error'); expect(await recheckActivity(f.svc, f.record)).toBe('notFound');
 });
+
+test('a read that changes nothing saves nothing, since each save writes the whole history to browser storage', async () => {
+  const f = setup(), save = vi.spyOn(f.svc.activity, 'upsert');
+  expect(await recheckActivity(f.svc, f.record)).toBe('notFound');
+  expect(save).not.toHaveBeenCalled(); expect(f.svc.activity.getSnapshot()[0]).toBe(f.record);
+});
+
+test('keys in another order are no change either, and a read that changes the record saves it once', async () => {
+  const f = setup();
+  // The note first: a read puts it after the state, so only the order of the keys differs.
+  const record: ActivityRecord = { ...f.record, state: 'unconfirmed', legs: [{ note: 'sendUnknown', chain: 'polkadex', kind: 'swap', state: 'unconfirmed', txHash: TX_HASH, sentBlock: 10 }] };
+  f.svc.activity.upsert(record);
+  const save = vi.spyOn(f.svc.activity, 'upsert');
+  expect(await recheckActivity(f.svc, record)).toBe('notFound'); expect(save).not.toHaveBeenCalled();
+  f.verify.mockResolvedValue({ found: false, eraExpired: true, scannedTo: 100 });
+  expect(await recheckActivity(f.svc, record)).toBe('expired'); expect(save).toHaveBeenCalledOnce();
+  expect(f.svc.activity.getSnapshot()[0]).toMatchObject({ state: 'dropped', updatedMs: 1000 });
+});
