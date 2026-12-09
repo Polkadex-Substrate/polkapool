@@ -82,8 +82,11 @@ export interface ChainSession {
   describe(plan: AnyPlan): CallDescription;
   /** Sends the plan; refuses if its call data differs from what the review showed. */
   send(plan: AnyPlan, reviewedCallHex: string, account: { address: string; signer: unknown; source?: string }, h: SendHandlers): SubmitHandle;
-  /** With `want` (a swap), the swap result is the event with the plan's amount on its exact side (audit MON-17). */
-  verify(txHash: string, sentBlock: number, want?: SwapWant): Promise<VerifyResult>;
+  /**
+   * With `want` (a swap), the swap result is the event with the plan's amount on its exact side (audit MON-17).
+   * With `from`, the walk starts at that block: a later read of the same transaction (DECISIONS 276).
+   */
+  verify(txHash: string, sentBlock: number, want?: SwapWant, from?: number): Promise<VerifyResult>;
   close(): Promise<void>;
 }
 
@@ -254,7 +257,7 @@ export function createChainSession(client: PolkadexClient, deps: SessionDeps): C
         ...(h.onIncluded ? { onIncluded: h.onIncluded } : {}),
       });
     },
-    verify: (txHash, sentBlock, want) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry, want),
+    verify: (txHash, sentBlock, want, from) => verifyByHash(apiBlockSource(client.api()), txHash, sentBlock, net.limits.mortalityBlocks, client.api().registry, want, from),
     async close() {
       closed = true; headListeners.clear(); stopHeads();
       offState();

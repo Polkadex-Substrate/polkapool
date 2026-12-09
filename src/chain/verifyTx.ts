@@ -4,7 +4,8 @@
 // payload) up to sentBlock + mortality are scanned once (at
 // most mortality + 2 block reads): the extrinsic is found by hash, its events are read
 // by ApplyExtrinsic(index) only (never "any SwapExecuted in the block"), and
-// the outcome is decided by the same rules as live tracking.
+// the outcome is decided by the same rules as live tracking. A later read of
+// the same transaction can start where the read before it left off (`from`, DECISIONS 276).
 
 import { outcomeFromEvents, readFeePaid, readLiquidity, readSwapExecuted, type EventRecordLike, type LiquidityEvent, type SwapExecuted, type SwapWant } from './events.ts';
 import type { TxOutcome } from '../core/lifecycle/txMachine.ts';
@@ -21,23 +22,38 @@ export interface BlockSource {
 
 export type VerifyResult =
   | { found: true; blockHash: string; blockNumber: number; finalized: boolean; outcome: TxOutcome; swap: SwapExecuted | null; liquidity: LiquidityEvent | null; feePaid: bigint | null }
-  | { found: false; eraExpired: boolean; scannedTo: number };
+  | {
+    found: false; eraExpired: boolean; scannedTo: number;
+    /** From verifyByHash: where a later read can start, since every block from `from` up to the one before it was served, final and without the transaction. */
+    resumeFrom?: number;
+    /** From verifyByHash: how many blocks of this walk the node did not serve. */
+    missing?: number;
+  };
 
+/**
+ * `from` (sentBlock when absent) is the first block read. A later read of the same transaction passes the
+ * `resumeFrom` of the read before, so it reads only the blocks that were not final, or not served, at that
+ * read (DECISIONS 276). The blocks before `from` then count as read and without the transaction.
+ */
 export async function verifyByHash(
-  src: BlockSource, txHash: string, sentBlock: number, mortalityBlocks: number, registry: unknown, want?: SwapWant,
+  src: BlockSource, txHash: string, sentBlock: number, mortalityBlocks: number, registry: unknown, want?: SwapWant, from = sentBlock,
 ): Promise<VerifyResult> {
   const target = txHash.toLowerCase();
   const best = await src.bestNumber();
   const finalized = await src.finalizedNumber();
   const end = sentBlock + mortalityBlocks + 1;
   const last = Math.min(best, end);
-  let complete = true;
-  for (let n = sentBlock; n <= last; n++) {
+  let missing = 0, resumeFrom = from;
+  for (let n = from; n <= last; n++) {
     const hash = await src.blockHash(n);
-    if (!hash) { complete = false; continue; }
+    if (!hash) { missing++; continue; }
     const hashes = await src.extrinsicHashes(hash);
     const index = hashes.findIndex((h) => h.toLowerCase() === target);
-    if (index < 0) continue;
+    if (index < 0) {
+      // Served, final and without it, like every block before it in this walk: no later read needs it.
+      if (!missing && n <= finalized) resumeFrom = n + 1;
+      continue;
+    }
     const all = await src.events(hash);
     const mine = all.filter((e) => e.index === index).map((e) => e.record);
     const { outcome } = outcomeFromEvents(mine, registry);
@@ -46,7 +62,7 @@ export async function verifyByHash(
   }
   // Absence is conclusive only after every block in the sending window was
   // readable and final. A pruned block or an advancing best head proves nothing.
-  return { found: false, eraExpired: complete && finalized >= end && last === end, scannedTo: last };
+  return { found: false, eraExpired: !missing && finalized >= end && last === end, scannedTo: last, resumeFrom, missing };
 }
 
 /** BlockSource over a polkadot.js api (duck-typed so tests use fakes). */

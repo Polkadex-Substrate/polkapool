@@ -2,14 +2,14 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
+## 2026-12-09 (Polkapool) Activity settles after a reload (#155)
+fix/activity-recheck-until-settled (issue #155, DECISIONS 276, PB-029): Activity reads each record still in progress once a block until it is final or its transaction can no longer be included, and stops when the page is left, so a swap left Sent by a reload turns Done with no press. This supersedes the once per visit re-check of DECISIONS 50. Red e05cb27: the 7 new tests fail without the fix. Review fixes (load on the RPC node): each later read walks only the blocks after the last final one already read, and a read that fails or meets a block the node does not serve waits 2, 4, then 8 blocks, with the reads stopping after 4 in a row (red 62bd082). A read that changes nothing saves nothing to browser storage (red 7caa67f). One transaction that never lands costs 600 calls instead of 4,890 (DECISIONS 276). Waits for the CEO to push and merge.
+
 ## 2026-12-09 (Polkapool) status refresh gap (#153)
 fix/status-refresh-gap (issue #153, DECISIONS 275): the status file is read again 20 s after each request, inside the unchanged 30 s limit, so a read on the way no longer leaves swaps paused at the 30 s mark. The Swap and Pool checks run again on every status answer, so a halt shows at once and a paused line clears as soon as a read verifies. Waits for the CEO to push and merge. 275 was the next free decision number on every branch on 9 Dec. If another open branch takes it too, the one that merges later renumbers.
 
-## 2026-12-08 (Polkapool) status publish read back (#162)
-fix/status-publish-readback-2 (issue #162, DECISIONS 272; replaces fix/status-publish-readback, whose 262 collided): status-publish.sh reads KV back up to 8 times, 10 s apart, while KV still answers the value from before the write (or not found on a first publish); a third value, a read error, or not found after a write over a file stops at once; a run that succeeds ends with the sha256 it verified. Waits for the CEO to push and merge; no deploy needed (it runs on the Mac).
-
-## 2026-12-08 (Polkapool) status min-seq (#161)
-fix/status-min-seq-2 (issue #161, DECISIONS 264; replaces fix/status-min-seq, rebased on main with the IndexedDB floor of 266): each release carries status.minSeq per network (0 for now); a file below it is a rollback on every read. Review fixes: no test pins the value (the full unit suite passes with both networks at 1000), so RELEASE 7a's raise is one line; the guard compares with every release tag (L1), refuses a value that is not a whole number (L4), and says it is a pull request gate (L2, L3); the rollback line also covers a first visit (L5). Waits for the CEO to push and merge; the e2e suite was not run here.
+## 2026-12-08 (Polkapool) status publish read back (#162) and min-seq (#161), both merged
+fix/status-publish-readback-2 (#172, DECISIONS 272): the KV read back waits out caching and a run ends with the sha256 it verified. fix/status-min-seq-2 (#171, DECISIONS 264): each release carries status.minSeq per network (0 for now); raising it after a halt is one line (RELEASE 7a).
 
 ## 2026-12-08 (Polkapool) bridge round trip merged (#170; #104, #168)
 feat/s7-live-roundtrip-2 (DECISIONS 273, 274): the scripted round trip, dry by default, with chain, runtime 394, contract, status file and relayer checks. A live run is refused until the CEO sets the live cap per leg; the script obeys the signed status file as the app does. The first dry run (9 Dec) found that the Sepolia token contracts name a different bridge host from the app's configuration, so moves are refused both ways (#102, waiting on the chain team); the relayer check must read Sepolia history in smaller pieces.

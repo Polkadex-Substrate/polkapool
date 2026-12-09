@@ -3581,3 +3581,44 @@ the same date. Each entry says what differs, why, and what follows from it.
     poll schedules its successor 20 s after its request'. `test/ui/signedStatus.test.tsx` 'a status change
     runs the Swap and Pool checks again at once' (a late read clears a paused line and a signed halt shows,
     with no new block).
+
+276. **Activity reads each record still in progress once a block until it is settled, and stops when the page is left (issue #155). This supersedes the once per visit re-check of decision 50.**
+    Context: after a reload, Activity read a record still in progress once, when the page
+    opened. A swap whose transaction was not in a block yet at that moment stayed Sent until
+    "Check on the network" was pressed, even after the transaction was in a block and final.
+    Chosen: `recheckLoop` in `src/features/activity/recheck.ts`. The page reads each record
+    still in progress (`needsRecheck`, with a sending block) when it first appears, as before,
+    and then once a block (the session's block time, decision 250) until the record is final
+    or a read says its transaction can no longer be included: every block of its window was
+    readable and final and none held it (`eraExpired`), whether the lifecycle rules then drop
+    the record or leave it as it is. One timer serves the page and leaving the page clears it.
+    The next visit reads again at once. A record is never read while a read of it is in
+    flight: the page skips it, and a press joins that read, as before. The rest of decision 50
+    stands.
+    Review of #177 (load on the RPC node): the first read of a visit walks the window up to the
+    head, as a press does. Each later read starts at the first block that was not final, or not
+    served, at the read before (`verifyByHash` takes `from` and answers `resumeFrom`), so it
+    reads the last few blocks only. A read that fails, or whose walk meets a block the node does
+    not serve, makes the next read of that record wait 2, then 4, then 8 blocks, and after 4
+    such reads in a row the page stops reading it until the next visit. A good read clears the
+    count. Four reads in a row span 14 blocks, about 3 minutes at 12 s a block: long enough to
+    ride out a node restart or a dropped connection, and few enough that a block the node can
+    never serve costs 4 walks. "Check on the network" still reads a stopped record, and it
+    always walks the whole window. A read saves the record only when it changed, since each
+    save writes the whole history to browser storage.
+    Not done: a pause while the tab is hidden. No other polling in the app pauses that way.
+    Cost, counted in `test/ui/activityRecheckLoad.test.ts` (RPC calls as `apiBlockSource` makes
+    them, 12 s blocks, the 64 block window, the finalized head 2 blocks behind the head). One
+    transaction that never lands, seen from the block it was sent in: 68 reads over 13.6
+    minutes and 600 calls, 9 a read once the first reads are done, so about 44 a minute on
+    average and at most 45 in any minute. Before this fix every read walked the whole window so
+    far: 68 reads, 4,890 calls, about 360 a minute on average and at most 669 in any minute (the
+    review estimated about 4,900, 360 and 675). Once a visit under decision 50: at most 135
+    calls. A visit that opens later in the window still walks it once, at most 135 calls, and
+    its busiest minute is at most 163. Ten such transactions sent in the same block: 6,000
+    calls and at most 450 in any minute. Before this fix ten times the figures of one: 48,900
+    calls and at most 6,690 in any minute (the review estimated 3,600 to 6,750 a minute).
+    Errors: at most 4 reads of at most 135 calls, 540 in all, over 14 blocks, then none. A
+    window that is over with its first block not served costs 134 calls a read, 536 in all.
+    Tests: `test/ui/activityRecheckUntilSettled.test.tsx`, `test/ui/activityRecheckLoad.test.ts`
+    and the `from` cases in `test/chain/verifyAndSession.test.ts`.

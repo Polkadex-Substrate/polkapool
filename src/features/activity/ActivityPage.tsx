@@ -3,7 +3,7 @@ import { hasCopy, t, tKey, type CopyKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
-import { ACTIVITY_CAP, detailLines, dismissible, forAccount, markStuck, needsRecheck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
+import { ACTIVITY_CAP, detailLines, dismissible, forAccount, markStuck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, limitVars, shortAddress, symbolOf } from '../swap/format.ts';
@@ -15,7 +15,7 @@ import { SwapRecoverySaveStatus } from '../bridge/SwapRecoverySaveStatus.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
 import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { MOVE_HISTORY_CAP, encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../bridge/history.ts';
-import { recheckActivity } from './recheck.ts';
+import { recheckActivity, recheckLoop } from './recheck.ts';
 import { PAGE_SIZE, cutRows, moreCount, nearCap } from './paging.ts';
 import { ActivitySaveStatus } from './ActivitySaveStatus.tsx';
 import { CopyDetails } from './CopyDetails.tsx';
@@ -65,8 +65,9 @@ function importLines(
  * withdrawals started from this browser,
  * newest first, each with a status that survives a reload, a support code and
  * "Copy details". Status comes from the network by transaction hash, never
- * from a server of ours: records still in progress are re-checked once when
- * the page opens, and any record can be checked again by hand.
+ * from a server of ours. Records still in progress are re-checked when the
+ * page opens and then once a block until each is settled, and any record can
+ * be checked again by hand.
  *
  * Swaps and pool changes are shown for the connected account only; with no
  * account connected the page asks for one instead of listing every account's
@@ -124,7 +125,6 @@ export function ActivityPage() {
     setReading(false); setImportMessage(null); setImportFailed(false);
     return () => { importVersion.current++; };
   }, [net, storage, activity]);
-  const checked = useRef(new Set<string>());
 
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
@@ -145,16 +145,11 @@ export function ActivityPage() {
     }
   }, [svc, list]);
 
-  // Re-check in-progress records once per visit (LLD 3.9 reload rule).
-  useEffect(() => {
-    if (!svc?.session) return;
-    for (const r of list) {
-      if (needsRecheck(r) && !checked.current.has(r.id)) {
-        checked.current.add(r.id);
-        void recheckActivity(svc, r);
-      }
-    }
-  }, [svc, list]);
+  // Records in progress are read when the page opens, then once a block until each is settled (LLD 3.9
+  // reload rule, DECISIONS 276). Leaving the page stops the reads.
+  const [rechecks] = useState(recheckLoop);
+  useEffect(() => { rechecks.update(svc, list); }, [rechecks, svc, list]);
+  useEffect(() => rechecks.pause, [rechecks]);
 
   if (!svc) {
     return <section className="card page-card"><h1 className="card-title">{t('nav.activity')}</h1><p className="muted">{t('activity.localOnly')}</p></section>;
