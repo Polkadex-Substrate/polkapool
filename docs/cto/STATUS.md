@@ -5,6 +5,9 @@ Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BA
 ## 2026-12-09 (Polkapool) Activity settles after a reload (#155)
 fix/activity-recheck-until-settled (issue #155, DECISIONS 276, PB-029): Activity reads each record still in progress once a block until it is final or its transaction can no longer be included, and stops when the page is left, so a swap left Sent by a reload turns Done with no press. This supersedes the once per visit re-check of DECISIONS 50. Red e05cb27: the 7 new tests fail without the fix. Waits for the CEO to push and merge.
 
+## 2026-12-08 (Polkapool) status publish read back (#162)
+fix/status-publish-readback-2 (issue #162, DECISIONS 272; replaces fix/status-publish-readback, whose 262 collided): status-publish.sh reads KV back up to 8 times, 10 s apart, while KV still answers the value from before the write (or not found on a first publish); a third value, a read error, or not found after a write over a file stops at once; a run that succeeds ends with the sha256 it verified. Waits for the CEO to push and merge; no deploy needed (it runs on the Mac).
+
 ## 2026-12-08 (Polkapool) status min-seq (#161)
 fix/status-min-seq-2 (issue #161, DECISIONS 264; replaces fix/status-min-seq, rebased on main with the IndexedDB floor of 266): each release carries status.minSeq per network (0 for now); a file below it is a rollback on every read. Review fixes: no test pins the value (the full unit suite passes with both networks at 1000), so RELEASE 7a's raise is one line; the guard compares with every release tag (L1), refuses a value that is not a whole number (L4), and says it is a pull request gate (L2, L3); the rollback line also covers a first visit (L5). Waits for the CEO to push and merge; the e2e suite was not run here.
 
@@ -23,13 +26,7 @@ fix/faucet-proxied-host (DECISIONS 269): the faucet base is the testnet var FAUC
 ## 2026-12-05 (Polkapool) faucet diagnostics
 fix/faucet-diagnostics (DECISIONS 268): the faucet Worker logs a reason code for every failure and testnet Workers Logs are on, so the cause of "faucet unavailable" can be read in Cloudflare. Waits for the CEO to push, merge and deploy testnet; then read the Logs and tell the faucet operator. Browser fallback for the status not built: needs the upstream CORS answer (docs/TESTNET-FAUCET.md).
 Also 2026-12-05: fix/rel22-deploy-log: the deploy writes the unit-test log outside .deploy and moves it after the tests (DECISIONS 267), so the REL-22 test no longer races a live deploy. Waits for the CEO to push and merge.
-Also 2026-12-04: reporting moved into the repository; PR 143 (no expiry) was reviewed MERGE and has since been merged and deployed.
-
-## 2026-12-03 (Polkapool)
-DEPLOYS FROM THE MAC ARE BLOCKED. The dashes guard fails on a PR 141 screenshot (a PNG whose bytes contain a dash sequence; BSD grep prints "Binary file matches" to stdout), so every deploy from main fails its unit tests.
-- Fix fix/guards-skip-binary (red 7b7456a, green 88bb662, test-only 73f833f with a 180 s timeout for the slow Mac, DECISIONS 265): guards skip binaries; the secret scans read them as text. All checks pass and the repro is OK. Second review: merge yes. Waits for the CEO to push and merge.
-- Older: PRs 79 and 80 merged 2026-11-25. Faucet in app: status read blocked Worker to host; drip needs configuration from the faucet operator.
-- Swaps on testnet: OFF since the a7e32ec deploy, because the seq-1 file pins b3b63d0. PR 143 (fix/status-no-expiry, b33383b; CEO decisions 26 Nov and 3 Dec) removes expiry and minCommit enforcement, so merging and deploying it reopens swaps on the existing seq-1 file with no signing. This supersedes the monthly-batch design. Open: a pre-signed halt file; TDD gaps in 3 of its commits; decision 262 collides with the unpushed fix/status-publish-readback (442ecac), which needs renumbering.
+Also 2026-12-03 and 2026-12-04, folded: reporting moved into the repository, the binary-file dashes guard fix (DECISIONS 265) and PR 143 (no expiry, swaps reopened) have since merged and deployed, and the read-back renumbering is done (272). Detail in git history.
 
 ## Standing state (as of 2026-11-28; the 2026-12-03 entry above is newer where they differ)
 Live: swap-testnet.polkadex.ee on b3b63d0 (main, PR 96 sign fix merged; tag v0.2.0-testnet; 2026-11-28). New swaps are OFF until the first status file is published; KV is reachable and empty. The rollback floor stays dd07552a. Main was at 3d41e0e (PRs 86, 90, 91, 93, 94, 95 merged 2026-11-27), with the live site then on 289eafb.
