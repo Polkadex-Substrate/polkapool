@@ -38,9 +38,8 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // 264, 272, 273 and 274 have all landed. 275 is held for fix/status-refresh-gap (PR 176, issue 153) until it
-    // lands, and 276 (issue 155) follows it.
-    const held = new Set<number>([275]);
+    // No decision number is held for another branch: 275 (issue 153) has landed and 276 (issue 155) follows it.
+    const held = new Set<number>([]);
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];
