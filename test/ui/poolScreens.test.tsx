@@ -12,6 +12,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { appRoutes } from '../../src/App.tsx';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
+import { figure } from '../helpers/nb.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
@@ -122,9 +123,9 @@ describe('Pool screen', () => {
     await act(async () => { m.f.emitHead(10); await flush(); });
     expect(screen.getByRole('heading', { level: 1, name: COPY['nav.pool'] })).toBeTruthy();
     expect(screen.getByText(COPY['pool.subtitle'])).toBeTruthy();
-    expect(screen.getByText(t('pool.both', { pdex: '2,227.222222 PDEX', usdt: '399.110075 tUSDT' }))).toBeTruthy();
-    expect(screen.getByText(t('swap.rate', { from: 'PDEX', rate: '0.179196 tUSDT' }))).toBeTruthy();
-    expect(screen.getByText(t('swap.rate', { from: 'tUSDT', rate: '5.580471 PDEX' }))).toBeTruthy();
+    expect(screen.getByText(figure(t('pool.both', { pdex: '2,227.222222 PDEX', usdt: '399.110075 tUSDT' })))).toBeTruthy();
+    expect(screen.getByText(figure(t('swap.rate', { from: 'PDEX', rate: '0.179196 tUSDT' })))).toBeTruthy();
+    expect(screen.getByText(figure(t('swap.rate', { from: 'tUSDT', rate: '5.580471 PDEX' })))).toBeTruthy();
     expect(screen.getByText('942,809,041,582')).toBeTruthy();
     expect(screen.getByText(t('pool.feeValue', { poolFee: '0.3%' }))).toBeTruthy();
     expect(screen.getByText(COPY['pool.position.connect'])).toBeTruthy();
@@ -146,6 +147,7 @@ describe('Pool screen', () => {
     render(<RouterProvider router={router} />);
     expect(await screen.findByText(COPY['conn.connecting'])).toBeTruthy();
     expect(screen.queryByText('0 PDEX')).toBeNull();
+    expect(screen.queryByText(figure('0 PDEX'))).toBeNull();
     await act(async () => { resolve(f.session); await flush(); });
   });
 
@@ -164,11 +166,11 @@ describe('Pool screen', () => {
     const dialog = screen.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
     const d = within(dialog);
     await waitFor(() => expect(document.activeElement?.id).toBe('pool-review-title'));
-    expect(d.getByText('55.804711 PDEX')).toBeTruthy();
-    expect(d.getByText('9.999999 tUSDT')).toBeTruthy();
+    expect(d.getByText(figure('55.804711 PDEX'))).toBeTruthy();
+    expect(d.getByText(figure('9.999999 tUSDT'))).toBeTruthy();
     expect(d.getByText(t('pool.shares', { shares: '23,622,779,938' }))).toBeTruthy();
     expect(d.getByText(t('pool.review.shareAfterValue', { x: '2.44' }))).toBeTruthy();
-    expect(d.getByText(t('pool.both', { pdex: '55.525687 PDEX', usdt: '9.95 tUSDT' }))).toBeTruthy(); // at least added
+    expect(d.getByText(figure(t('pool.both', { pdex: '55.525687 PDEX', usdt: '9.95 tUSDT' })))).toBeTruthy(); // at least added
     expect(d.getByText(COPY['pool.review.risk'])).toBeTruthy();
     expect(d.getByText(/0x2e01/)).toBeTruthy();
     expect(d.getByText(t('swap.details.call', { call: 'assetConversion.addLiquidity' }))).toBeTruthy();
@@ -191,7 +193,7 @@ describe('Pool screen', () => {
       h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: true } });
       await flush();
     });
-    expect(screen.getByText(t('pool.result.added', { pdex: '55.804711 PDEX', usdt: '9.999999 tUSDT' }))).toBeTruthy();
+    expect(screen.getByText(figure(t('pool.result.added', { pdex: '55.804711 PDEX', usdt: '9.999999 tUSDT' })))).toBeTruthy();
     expect(screen.getByText(t('pool.result.sharesReceived', { shares: '23,622,779,938' }))).toBeTruthy();
     expect(screen.getByText(t('pool.result.shareNow', { x: '2.5' }))).toBeTruthy();
     // The position refreshed after the action.
@@ -245,12 +247,12 @@ describe('Pool screen', () => {
     const { user, m } = await start({ held: LP_SUPPLY / 100n });
     expect(screen.getByText('9,428,090,415')).toBeTruthy(); // your pool shares
     expect(screen.getByText(t('swap.percent', { x: '0.99' }))).toBeTruthy(); // your share
-    expect(screen.getByText(t('pool.both', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' }))).toBeTruthy(); // worth now
+    expect(screen.getByText(figure(t('pool.both', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' })))).toBeTruthy(); // worth now
     await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
     expect(screen.getByRole('button', { name: COPY['pool.cta.chooseAmount'] })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '100' }) }));
     await settle();
-    expect(screen.getByText(t('pool.both', { pdex: '22.160861 PDEX', usdt: '3.971145 tUSDT' }))).toBeTruthy(); // at least
+    expect(screen.getByText(figure(t('pool.both', { pdex: '22.160861 PDEX', usdt: '3.971145 tUSDT' })))).toBeTruthy(); // at least
     await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewRemove'] }));
     const d = within(screen.getByRole('dialog', { name: COPY['pool.review.removeTitle'] }));
     expect(d.getByText(COPY['pool.review.keepsMinimum'])).toBeTruthy();
@@ -265,7 +267,7 @@ describe('Pool screen', () => {
       await flush();
     });
     expect(screen.getByText(COPY['pool.tx.titleRemove'])).toBeTruthy();
-    expect(screen.getByText(t('pool.result.received', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' }))).toBeTruthy();
+    expect(screen.getByText(figure(t('pool.result.received', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' })))).toBeTruthy();
     expect(screen.getByText(t('pool.result.sharesReturned', { shares: '9,428,090,415' }))).toBeTruthy();
   });
 

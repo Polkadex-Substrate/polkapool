@@ -12,6 +12,7 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
 import { TokenPanel } from '../../ui/TokenPanel.tsx';
+import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
@@ -130,13 +131,13 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
     <dl className="kv pool-stats">
       <div>
         <dt>{t('pool.reserves')}</dt>
-        <dd>{st ? t('pool.both', { pdex: amountText(net, st.reservePdex, 'PDEX', 'down'), usdt: amountText(net, st.reserveUsdt, 'USDT', 'down') }) : unknown}</dd>
+        <dd>{st ? wholeTokens(t('pool.both', { pdex: amountText(net, st.reservePdex, 'PDEX', 'down'), usdt: amountText(net, st.reserveUsdt, 'USDT', 'down') })) : unknown}</dd>
       </div>
       <div>
         <dt>{t('pool.price')}</dt>
         <dd>
-          {prices ? t('swap.rate', { from: symbolOf(net, 'PDEX'), rate: amountText(net, prices.usdtPerPdex, 'USDT', 'down') }) : unknown}
-          {prices && <span className="dd-note">{t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') })}</span>}
+          {prices ? wholeTokens(t('swap.rate', { from: symbolOf(net, 'PDEX'), rate: amountText(net, prices.usdtPerPdex, 'USDT', 'down') })) : unknown}
+          {prices && <span className="dd-note">{wholeTokens(t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') }))}</span>}
         </dd>
       </div>
       <div>
@@ -163,7 +164,7 @@ function DepthLines({ net, s }: { net: Readonly<PolkadexNetworkConfig>; s: PoolS
   return (
     <ul className="plain-list">
       {v.rows.map((r) => (
-        <li key={r.bps}>{t('pool.depth.line', { amount: amountText(net, r.amountPdex, 'PDEX', 'down'), x: t('swap.percent', { x: percentText(r.bps) }) })}</li>
+        <li key={r.bps}>{wholeTokens(t('pool.depth.line', { amount: amountText(net, r.amountPdex, 'PDEX', 'down'), x: t('swap.percent', { x: percentText(r.bps) }) }))}</li>
       ))}
     </ul>
   );
@@ -184,7 +185,7 @@ function Position({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
         <div>
           <dt>{t('pool.yourValue')}</dt>
           <dd>
-            {t('pool.both', { pdex: amountText(net, p.pdex, 'PDEX', 'down'), usdt: amountText(net, p.usdt, 'USDT', 'down') })}
+            {wholeTokens(t('pool.both', { pdex: amountText(net, p.pdex, 'PDEX', 'down'), usdt: amountText(net, p.usdt, 'USDT', 'down') }))}
             <span className="dd-note">{t('pool.yourValueNote')}</span>
           </dd>
         </div>
@@ -351,11 +352,11 @@ function RemoveForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: 
           <div><dt>{t('pool.remove.sharesOut')}</dt><dd>{sharesOf(plan.shares)}</dd></div>
           <div>
             <dt>{t('pool.remove.receiveAbout')}</dt>
-            <dd className={s.fresh ? undefined : 'updating'}>{t('pool.both', { pdex: amountText(net, plan.expectedPdex, 'PDEX', 'down'), usdt: amountText(net, plan.expectedUsdt, 'USDT', 'down') })}</dd>
+            <dd className={s.fresh ? undefined : 'updating'}>{wholeTokens(t('pool.both', { pdex: amountText(net, plan.expectedPdex, 'PDEX', 'down'), usdt: amountText(net, plan.expectedUsdt, 'USDT', 'down') }))}</dd>
           </div>
           <div>
             <dt>{t('pool.remove.atLeast')}</dt>
-            <dd>{t('pool.both', { pdex: amountText(net, plan.pdexMin, 'PDEX', 'down'), usdt: amountText(net, plan.usdtMin, 'USDT', 'down') })}</dd>
+            <dd>{wholeTokens(t('pool.both', { pdex: amountText(net, plan.pdexMin, 'PDEX', 'down'), usdt: amountText(net, plan.usdtMin, 'USDT', 'down') }))}</dd>
           </div>
         </dl>
       )}
