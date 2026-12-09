@@ -3423,6 +3423,56 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/releaseArtifact.test.ts`, `test/guards/deployTools.test.ts`,
     `test/guards/hostileEnv.test.ts`.
 
+272. **The status publish read back retries while KV still answers the value from before the write; only a confirmed read back records the file, and a run that succeeds ends with the sha256 it verified (issue #162).**
+    Incident, 2026-11-28, the first real publish to the empty testnet STATUS namespace (wrangler
+    4.153.0): step 3 read the key (404, empty, FIRST_PUBLISH=1), step 5 wrote it with
+    `wrangler kv key put --remote`, and the read right after the write did not return the file, so
+    `status-publish.sh` stopped with "the KV value read back is not the file just written" before
+    recording anything and before the site check and the final read. The write had landed: within
+    minutes `https://swap-testnet.polkadex.ee/status.json` served the file, sha256 identical to the
+    local one. Workers KV is eventually consistent and caches reads at the edge for up to about
+    60 s, "not found" included, and this key had been read as "not found" moments before.
+    `wrangler kv key get` writes the raw value to stdout and nothing else (checked in 4.153.0), so
+    an extra line in the output is ruled out as the cause.
+    Fix: the read back reads up to 8 times, `STATUS_PUBLISH_RETRY_SLEEP` (default 10 s) apart,
+    about 70 s, while the answer is what KV held before the write: the value read at step 3, or
+    "not found" when step 3 found the namespace empty (a first publish). The file: OK.
+    A third value (neither the file nor the value from before): another publisher, `FAIL` at once
+    with the existing message and no retry. "Not found" when KV held a file before the write is a
+    third value too (the key was deleted, or another namespace answers): `FAIL` at once. A read
+    error other than 404 (401, 403, network): `FAIL` at once as a read failure, never treated as
+    "not yet". Still stale after the 8 reads: `FAIL` saying the write may have landed, naming the
+    sha256, not to publish that sequence again, to run `verify-live.sh`, and how to record the
+    file by hand once the site serves it. The final KV read a minute after the confirmed read
+    back, and its `FAIL`, are unchanged. KV has no compare-and-set; a writer who puts back exactly
+    the value from before inside the window is seen as "not yet", the race decision 225 (one
+    publisher at a time) already covers.
+    The last line of a run that succeeds is `OK   status-publish: sha256 <hash> verified in KV
+    (sequence N)`, the hash of the value the final KV read returned (equal to the file), with the
+    command that prints the sha256 of the file the site serves, so the operator can compare the
+    two by eye.
+    History: `.deploy/history/<env>-status.json` and the log line are still written only after the
+    KV read back equals the file. Recording it when the site serves the file although the KV read
+    back lagged was considered and not done: it would need the site loop on the failure path, the
+    final read could then not be placed a minute after a confirmed read, and the history file would
+    mean two different things. A lagging read back is rare (the window is longer than the cache), and
+    the `FAIL` gives the two commands to record it by hand (docs/RELEASE.md section 7).
+    Manual recovery used for the incident: once the sha256 of the file the site served was
+    confirmed equal to the local file's, the file was copied to
+    `.deploy/history/testnet-status.json` and the line `<UTC time> <sequence> <sha256>` was
+    appended to `.deploy/history/testnet-status.log`, as the script would have done.
+    Separately: the status token must be a personal token (My Profile, API Tokens). An account
+    API token with Workers KV Storage Edit got no KV access in this account (verify answered
+    active, every KV call answered 10000 Authentication error), while the deploy token works as an
+    account token (docs/RELEASE.md section 1).
+    Tests: test/guards/statusPublish.test.ts, with the fake wrangler answering "not found" or the
+    previous value for N reads after the write, a third value, a 401, and "not found" after a
+    write over an existing file.
+    Review fix: `STATUS_PUBLISH_RETRY_SLEEP` and `STATUS_PUBLISH_FINAL_AFTER` must be whole numbers
+    of seconds, checked at step 1 before anything runs; any other value is a `FAIL` naming the
+    variable. Before, a bad pause was only found after the write (or not at all: `sleep` failed and
+    the read back did not wait).
+
 273. **The Sprint 7 live evidence is scripted through the app's own bridge code.**
     Decision: `scripts/spikes/bridge-live-roundtrip.mjs` runs the tUSDT round trip without the UI by
     calling the same `BridgeChain` and `EvmBridge` methods and `src/core/bridge` rules the Move screen
