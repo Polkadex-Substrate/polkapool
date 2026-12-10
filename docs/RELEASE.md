@@ -488,10 +488,12 @@ One-time setup by the CEO, in the browser:
    with Account, Workers Scripts, Edit, for the Polkadex account only, and
    nothing else: no Zone permission, no User, no DNS. The deploy path needs
    no Zone permission as far as the code shows: `wrangler.jsonc` names
-   `swap-testnet.polkadex.ee` only as a Custom Domain, and wrangler 4.153.0
+   `swap-testnet.polkadex.ee` only as a Custom Domain, and wrangler 4.156.2
    sends a Custom-Domain-only deploy to account endpoints
    (`/accounts/<id>/workers/...`, including the domains changeset) and to no
-   `/zones/` endpoint; the Custom Domain already exists from the first Mac
+   `/zones/` endpoint. When the Worker was last changed in the dashboard,
+   4.156.2 also leaves out the read of its routes that 4.153.0 made first
+   (DECISIONS 281). The Custom Domain already exists from the first Mac
    deploy. This was not tried against Cloudflare from the build sandbox: if
    the first GitHub deploy stops with an authentication error at the Custom
    Domain step, add Zone, Workers Routes, Edit for the `polkadex.ee` zone only
@@ -1122,7 +1124,7 @@ bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-
 - `wrangler.jsonc`: the two environments, their STATUS KV namespaces
   (section 1b) and the Worker (`main`: `worker/index.ts`, run on a miss and
   first for `/status.json`; section 6); wrangler is pinned in `package.json`
-  (4.153.0).
+  (4.156.2, DECISIONS 281).
 - Deploy history on this Mac: `.deploy/history/` (not committed):
   `testnet.log` (one line per deploy), `testnet-status.json` and
   `testnet-status.log` (the last status file this Mac published, and one line
