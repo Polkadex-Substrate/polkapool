@@ -25,7 +25,9 @@ with one command (section 7b). Rollback is section 8. Mainnet is section 11 and 
 its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
-built twice and compared byte for byte), and one small Worker,
+built twice and compared byte for byte; they include one share page per tab,
+`pool.html` served at `/pool`, and this network's link-preview images under
+`og/`, DECISIONS 279), and one small Worker,
 `worker/index.ts` (with `worker/notFound.ts`), that answers two things: a
 request for a file that does not exist (a 404 that nothing may cache, see
 section 6), and `/status.json`, which it reads from the STATUS KV namespace
@@ -597,7 +599,13 @@ manifest sha256, one request each, that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
 `Cache-Control: no-store` (never `index.html`, never immutable), and
 that `status.json` is served from KV by the Worker with `no-store`, readable
-cross-origin, as JSON. When this Mac has published a status file
+cross-origin, as JSON. For the share pages (DECISIONS 279) it checks that each
+share address (`/swap`, `/pool`, `/activity`, `/status`, `/help`, and `/faucet`
+on testnet) is served with the security headers and `no-cache`, that
+`/<tab>/` redirects to it, and that the preview image every page names
+(`og:image`, `https://<host>/og/<tab>.png`, the root's is the Swap image)
+answers 200 as `image/png`; the pages and images themselves are compared with
+the manifest like every other file (`pool.html` is fetched at `/pool`). When this Mac has published a status file
 (`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
 served file must be identical to it and not serving it is a `FAIL`; before
 the first publish it is an info line. Every line must say `OK`. This is also

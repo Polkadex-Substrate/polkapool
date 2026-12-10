@@ -3688,3 +3688,53 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+279. **Every tab has a share address with its own link preview: /swap, /pool, /activity, /status, /help, and /faucet on testnet only. Each is a static page the release build makes from index.html, and the app moves from it to the hash route at start (CEO, 2026-12-10, issue #187).**
+    Context: the tabs are hash routes (`/#/pool`). Link-preview crawlers drop the fragment, so every
+    shared tab previewed as the root page, with a small card and no image.
+    Chosen: `src/ui/shareLinks.ts` lists the share tabs of a network (`shareTabs`; Faucet only where its
+    route exists, testnet) and the head values of each page (`sharePage`): title `{page} | {app}` (the
+    CEO's form; `{app}` is today's title, so testnet says "(test network)" as the root does), the
+    description (Swap `swap.subtitle`, Pool `pool.intro`, Activity and Status the CEO's lines in
+    `share.activity` and `share.status`, Help `help.realApp`, Faucet the first sentence of
+    `faucet.intro`), `og:url` and canonical the absolute share address on the network's `siteUrl`,
+    `og:image` and `twitter:image` `{siteUrl}og/{tab}.png` with `og:image:width` 1200, `og:image:height`
+    630 and an `og:image:alt` (also `twitter:image:alt`) that says what the card shows, and
+    `twitter:card` `summary_large_image`. The root `/` keeps its own title and description and shows
+    the Swap image. `index.html` is the one template (`%TITLE%`, `%DESCRIPTION%`, `%PAGE_URL%`, which
+    replaces `%SITE_URL%`, `%OG_IMAGE%`, `%OG_IMAGE_ALT%`); the vite plugin in `vite.config.ts` fills
+    the CSP, then, after Vite has added the script tags, renders `index.html` and one `<tab>.html` per
+    share tab from it, so every page loads the same bundle under the same CSP, and copies the
+    network's images from `og/<testnet|mainnet>/<tab>.png` to `dist/og/<tab>.png`. A missing image or
+    placeholder fails the build. The images are the design-reviewed ones (11 PNGs, 1200 x 630,
+    deterministic; the renderer `render.py` stays with the design sources in the CTO team folder,
+    `design/polkapool-og/`, since the repository has no place for design sources) and are not edited:
+    their sha256 values are pinned in `test/unit/shareBuild.test.ts`.
+    Serving: Workers static assets with `html_handling` `auto-trailing-slash` serves `pool.html` at
+    `/pool` and redirects `/pool/` and `/pool.html` there, from the asset layer with `dist/_headers`
+    (the `/*` security headers, and a no-cache rule per share address and for `/og/*`), with no
+    Worker request. `run_worker_first` (only `/status.json`) and the not-found Worker are unchanged;
+    a path that is not a file is still the Worker's 404, so mainnet `/faucet` is a 404.
+    `wrangler.jsonc` changed only in a comment, which changes the Worker fingerprint and so
+    `filesDigest`. The pages and images are ordinary files of `dist`, so the release manifest lists
+    them and `filesDigest` covers them, and two builds stay byte-identical.
+    Start-up: `src/main.tsx` asks `shareRedirect` before anything renders. When the path is exactly a
+    share address of this network and the URL has no hash route (`#/...`), it calls
+    `history.replaceState(null, '', '/#/<tab>')` (Swap is `/#/`): no reload, no new history entry and
+    no inline script, which the CSP forbids. A hash route on a share address (`/pool#/activity`),
+    `/#/` links, the root, `/pool/`, a path gateway and unknown paths are left as they are.
+    Checks: `csp-present` fails on a share page whose CSP tag or script tags differ from
+    `index.html`; `release-files` fails on a share page or `/og/*` without its no-cache rule and on a
+    page or image that is not a share tab of the release's network; `verify-live.sh` fetches each
+    share address (security headers, no-cache), checks that `/<tab>/` redirects to it and that every
+    page's `og:image` answers 200 `image/png`, and compares the pages and images with the manifest
+    like every other file.
+    Rejected: a Worker that rewrites the head per path (a Worker request for every visit and Worker
+    code in the money app's serving path), `_redirects` to `/#/pool` (crawlers would follow it to the
+    root preview), a server-side or inline-script redirect (the CSP forbids inline script), and
+    shipping both networks' images from `public/` (a release would carry the other network's set).
+    Tests: `test/unit/shareLinks.test.ts`, `test/unit/shareBuild.test.ts` (both networks built: exact
+    head values, absolute URLs, no faucet page on mainnet, only that network's images with their
+    design hashes, same bundle and CSP, manifest and `filesDigest`, `_headers`),
+    `test/ui/shareRedirect.test.tsx`, `test/unit/config.test.ts`, `test/guards/guards.test.ts`,
+    `test/guards/verifyLive.test.ts` and `e2e/shareLinks.spec.ts` (CI).

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { getNetwork, parseNetworkId, type PolkadexNetworkConfig } from './src/config/networks.ts';
 import { withRpcOverride } from './src/config/rpcOverride.ts';
 import { cspForCommand } from './src/config/csp.ts';
-import { COPY } from './src/copy/en.ts';
+import { escapeAttr, renderPage, shareFiles, sharePage } from './src/ui/shareLinks.ts';
 
 // One build per network (LLD 8.1). P0 builds are testnet; NETWORK=polkadex
 // builds the mainnet variant, which fails closed at start while mainnet
@@ -24,28 +24,34 @@ function gitCommit(): string {
 }
 const commit = process.env.APP_COMMIT ?? gitCommit();
 
-function escapeAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 // CSP meta (generated from the network config, so connect-src follows it;
 // strict for every build, relaxed for styles, the refresh preamble and HMR in
 // `npm run dev` only, see src/config/csp.ts) and static link-preview tags (UX rule 9.8: a runtime title is invisible to
-// previews).
+// previews). A build renders the template once per page (issue #187, DECISIONS 279, src/ui/shareLinks.ts):
+// index.html, one share page per tab (pool.html, served at /pool) and this network's preview images as
+// og/<tab>.png. The pages differ only in their head values, so every page loads the same bundle under the same CSP.
+// enforce 'post': generateBundle then runs after Vite has written index.html with its script tags.
 function staticHead(net: Readonly<PolkadexNetworkConfig>): Plugin {
   let command: 'build' | 'serve' = 'build';
   return {
     name: 'polkapool-static-head',
+    enforce: 'post',
     configResolved(config) {
       command = config.command;
     },
     transformIndexHtml(html) {
-      const title = net.isTestnet ? COPY['app.titleTestnet'].replace('{app}', COPY['app.name']) : COPY['app.name'];
-      return html
-        .replace('%CSP%', escapeAttr(cspForCommand(command, net)))
-        .replaceAll('%TITLE%', escapeAttr(title))
-        .replaceAll('%DESCRIPTION%', escapeAttr(COPY['app.description']))
-        .replaceAll('%SITE_URL%', escapeAttr(net.siteUrl));
+      const withCsp = html.replace('%CSP%', escapeAttr(cspForCommand(command, net)));
+      // A build keeps the page placeholders until generateBundle renders each page from the finished template.
+      return command === 'build' ? withCsp : renderPage(withCsp, sharePage(net, null));
+    },
+    generateBundle(_options, bundle) {
+      const index = bundle['index.html'];
+      if (index?.type !== 'asset') throw new Error('polkapool-static-head: vite wrote no index.html asset');
+      const template = String(index.source);
+      for (const f of shareFiles(template, net, (path) => readFileSync(new URL(`./${path}`, import.meta.url)))) {
+        if (f.fileName === 'index.html') index.source = f.source;
+        else this.emitFile({ type: 'asset', fileName: f.fileName, source: f.source });
+      }
     },
   };
 }
