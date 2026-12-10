@@ -593,7 +593,8 @@ It checks that `version.json` and `release-manifest.json` match the build,
 that `index.html` is byte-identical (Cloudflare changed nothing), that every
 file the release manifest lists (every script chunk, font, the SBOM; not
 `_headers`, which Cloudflare reads and does not serve) is served with its
-manifest sha256, one request each, that the
+manifest sha256, one request each (a share page such as `pool.html` at its
+share address, `/pool`, where Cloudflare serves it, DECISIONS 280), that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
 `Cache-Control: no-store` (never `index.html`, never immutable), and
 that `status.json` is served from KV by the Worker with `no-store`, readable

@@ -7,8 +7,9 @@
 // headers, so the meta tag is the floor and this file is the ceiling.
 //
 // Cache: hashed files under /assets/ never change, so they are immutable;
-// index.html, version.json, release-manifest.json and status.json must be
-// re-checked on every visit. Cloudflare joins values when two rules set the
+// index.html, the share pages (/pool and the like, src/config/pages.ts),
+// version.json, release-manifest.json and status.json must be re-checked on
+// every visit. Cloudflare joins values when two rules set the
 // same header for one path, so each path gets Cache-Control from one rule only
 // (nothing is set under /*).
 //
@@ -20,6 +21,7 @@
 
 import { buildCsp } from '../../../src/config/csp.ts';
 import type { PolkadexNetworkConfig } from '../../../src/config/networks.ts';
+import { pagesOf } from '../../../src/config/pages.ts';
 
 export const HEADERS_FILE = '_headers';
 
@@ -51,6 +53,7 @@ export function headerRules(net: PolkadexNetworkConfig): Array<[string, Array<[s
     ['/assets/*', [['Cache-Control', IMMUTABLE]]],
     ['/', [['Cache-Control', NO_CACHE]]],
     ['/index.html', [['Cache-Control', NO_CACHE]]],
+    ...pagesOf(net).map((p): [string, Array<[string, string]>] => [`/${p}`, [['Cache-Control', NO_CACHE]]]),
     ['/version.json', [['Cache-Control', NO_CACHE]]],
     ['/release-manifest.json', [['Cache-Control', NO_CACHE]]],
     ['/status.json', [['Cache-Control', NO_STORE], ['Access-Control-Allow-Origin', '*']]],

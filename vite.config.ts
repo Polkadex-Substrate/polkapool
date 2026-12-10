@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { getNetwork, parseNetworkId, type PolkadexNetworkConfig } from './src/config/networks.ts';
 import { withRpcOverride } from './src/config/rpcOverride.ts';
 import { cspForCommand } from './src/config/csp.ts';
-import { COPY } from './src/copy/en.ts';
+import { appTitle, escapeAttr, previewTags } from './src/config/pages.ts';
 
 // One build per network (LLD 8.1). P0 builds are testnet; NETWORK=polkadex
 // builds the mainnet variant, which fails closed at start while mainnet
@@ -24,14 +24,10 @@ function gitCommit(): string {
 }
 const commit = process.env.APP_COMMIT ?? gitCommit();
 
-function escapeAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 // CSP meta (generated from the network config, so connect-src follows it;
 // strict for every build, relaxed for styles, the refresh preamble and HMR in
 // `npm run dev` only, see src/config/csp.ts) and static link-preview tags (UX rule 9.8: a runtime title is invisible to
-// previews).
+// previews). index.html gets the Swap preview; postbuild writes each share address's page from it (src/config/pages.ts).
 function staticHead(net: Readonly<PolkadexNetworkConfig>): Plugin {
   let command: 'build' | 'serve' = 'build';
   return {
@@ -40,12 +36,10 @@ function staticHead(net: Readonly<PolkadexNetworkConfig>): Plugin {
       command = config.command;
     },
     transformIndexHtml(html) {
-      const title = net.isTestnet ? COPY['app.titleTestnet'].replace('{app}', COPY['app.name']) : COPY['app.name'];
       return html
         .replace('%CSP%', escapeAttr(cspForCommand(command, net)))
-        .replaceAll('%TITLE%', escapeAttr(title))
-        .replaceAll('%DESCRIPTION%', escapeAttr(COPY['app.description']))
-        .replaceAll('%SITE_URL%', escapeAttr(net.siteUrl));
+        .replace('%TITLE%', escapeAttr(appTitle(net)))
+        .replace('<!-- %PREVIEW% -->', () => previewTags(net, 'swap', true));
     },
   };
 }

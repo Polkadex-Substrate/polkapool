@@ -305,7 +305,12 @@ export const COPY = Object.freeze({
   // m5-routes end
   'app.name': 'Polkapool',
   'app.titleTestnet': '{app} (test network)',
-  'app.description': 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',
+  'preview.swap': 'Swap PDEX and {usdt} on the Polkadex network, straight from your own wallet.',
+  'preview.pool': 'Add PDEX and {usdt} to the pool, manage your share or withdraw to your wallet.',
+  'preview.activity': 'See your swaps, pool changes and moves, saved in this browser.',
+  'preview.status': 'Check the connection, whether new swaps are on and which release you are running.',
+  'preview.help': 'Short answers about fees, times, the wallet minimum and how to check you are on the real app.',
+  'preview.faucet': 'Request test PDEX and {usdt} for your Polkadex test wallet.',
   'nav.swap': 'Swap',
   'nav.pool': 'Pool',
   'nav.activity': 'Activity',

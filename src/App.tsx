@@ -4,6 +4,7 @@ import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, t
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusRouteHeading, routeFocus } from './ui/routeFocus.ts';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
+import { appTitle, routeName } from './config/pages.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
 import { SwapPage } from './features/swap/SwapPage.tsx';
@@ -35,8 +36,6 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
   );
 }
 
-const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet' };
-
 /**
  * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state), and an
  * in-app route change moves focus to the new page heading. The first load only sets the title.
@@ -45,9 +44,8 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   const { pathname } = useLocation();
   const first = useRef(true);
   useLayoutEffect(() => {
-    const key = pathname === '/faucet' && !net.isTestnet ? undefined : PAGE_NAMES[pathname];
-    const app = net.isTestnet ? t('app.titleTestnet', { app: t('app.name') }) : t('app.name');
-    document.title = t('page.title', { page: key ? t(key) : t('page.notFoundTitle'), app });
+    const key = routeName(net, pathname);
+    document.title = t('page.title', { page: key ? t(key) : t('page.notFoundTitle'), app: appTitle(net) });
     if (first.current) { first.current = false; routeFocus.pending = false; return; }
     focusRouteHeading();
   }, [pathname, net]);

@@ -103,6 +103,7 @@ not connect, restart Vite and inspect the browser's websocket and CSP errors.
 | `npm run audit:report` | Same scan, reporting moderate and above |
 | `npm run check` | typecheck, tests with coverage, build, guards |
 | `npm run test:e2e` | Browser tests (Playwright, Chromium): production build, in-memory chain, axe, 320 px, chaos drills. Not part of `check`; CI runs it as its own job. See `docs/QUALITY.md` |
+| `npm run previews` | Draws the link-preview images, `previews/<network>/<page>.png`, from the preview copy in `src/copy/en.ts`, with Chromium as for `npm run test:e2e`. Run it after changing that copy, look at every image and commit them. The build only copies them (DECISIONS 280) |
 
 CI runs `npm run audit:report` (report only) and `npm run audit`
 (blocking) after installing the exact lockfile. The

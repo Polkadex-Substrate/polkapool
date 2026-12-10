@@ -3688,3 +3688,52 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+280. **Each tab has a share address with its own link preview: `/swap`, `/pool`, `/activity`, `/status`, `/help` and, on testnet, `/faucet`. The build writes each as a copy of index.html with that page's preview tags, and the address opens the tab (CEO, 2026-12-10, issue #187).**
+    Context: the tabs are hash routes (`/#/pool`). A link preview service fetches an address
+    without its hash and runs no script, so every shared link showed the same title and
+    description, and the site had no preview image.
+    Chosen: pages written at build time. `src/config/pages.ts` lists the pages that have a share
+    address, each with its hash route, its name and its preview text (`preview.*` in
+    `src/copy/en.ts`), and writes one block of head tags per page: the description, the canonical
+    link, `og:type`, `og:site_name`, `og:title`, `og:description`, `og:url`, `og:image` (an absolute
+    address of a 1200x630 PNG, with its size and alt text) and `twitter:card`
+    `summary_large_image` with its title, description and image. `vite.config.ts` puts the Swap
+    block, with the site address as its URL, into index.html, so `/` keeps the Swap preview.
+    postbuild writes `dist/<page>.html` for each page of the network, index.html with that block
+    replaced by the page's own (it stops when index.html does not hold the block exactly once), and
+    copies `previews/<network>/<page>.png` to `dist/previews/`. Cloudflare's `auto-trailing-slash`
+    serves `pool.html` at `/pool` and redirects `/pool.html` there (`test/guards/releaseScripts.test.ts`
+    pins that setting), and `_headers` makes each share address no-cache, as `/` is. Before the
+    router starts, `src/main.tsx` turns a share address into its hash route in the same folder
+    (`/pool` becomes `/#/pool`, `/swap` becomes `/#/`, a query is kept), so the address opens the
+    tab. An address that already has a hash route keeps it, so `#/` links work as before. Testnet
+    titles end with "(test network)", testnet descriptions end with "Test network: tokens have no
+    value." and testnet images carry that line in the amber of the app's testnet banner. Mainnet
+    has no `/faucet` page.
+    The images: `npm run previews` (`scripts/previews/render.mjs`) draws them with Chromium from the
+    same text, in the app's dark look with Inter and the brand mark, and they are committed in
+    `previews/`. Each PNG holds the text it was drawn from in a tEXt chunk, so a test fails when
+    the copy changes and the images were not drawn again. The build only copies them, so it stays
+    reproducible and needs no browser.
+    Unchanged: the Worker code and its settings, the CSP, and the 404 for any other address. No
+    page is rewritten per request, and `run_worker_first` is still `/status.json` alone. Only a
+    comment in `wrangler.jsonc` changed, which changes the Worker digest of the release. The
+    release-files guard checks that each share page is index.html with only its preview block
+    changed and that `dist/previews` holds exactly the network's images, so the guards that read
+    index.html (CSP, bundle budget, first load) hold for every share page. `verify-live.sh` fetches
+    a share page at its address (`/pool`), where Cloudflare serves it.
+    Rejected: rewriting the page in the Worker per request, which runs Worker code on every page
+    load for an answer that is the same for every visitor. A redirect from `/pool` to `/#/pool`: a
+    preview service drops the hash and shows the root's preview. Drawing the images during the
+    build: the build would need a browser and its fonts, and could differ between machines. A
+    version query on the image address: a preview service keeps an image by its address, and a
+    changed image can take a new name.
+    The CEO approved the preview copy as written on 2026-12-10.
+    Tests: `test/unit/pages.test.ts` (the pages of each network, the tags, the copy rules, the share
+    address to hash route mapping, the images' size and drawn text), `test/ui/browserBoot.test.tsx`
+    (a share address opens its tab), `test/unit/releaseFiles.test.ts` (postbuild writes the pages
+    and images and the manifest lists them, `_headers`), `test/guards/guards.test.ts` (the
+    release-files guard), `test/guards/verifyLive.test.ts`, `test/unit/config.test.ts` (index.html
+    holds one placeholder for the block) and `e2e/sharePages.spec.ts` (each address serves its tags
+    and image and opens its tab under the production CSP).

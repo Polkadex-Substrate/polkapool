@@ -1,8 +1,10 @@
 // Used by release-files.sh. Run with: node --experimental-strip-types
 // The checked tree is argv[2] (GUARD_ROOT in the self-tests); the checking
 // code is always this repo's own release library.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
+import { pagesOf, sharePage } from '../../src/config/pages.ts';
 import { parseHeadersFile, IMMUTABLE, NO_CACHE, NO_STORE } from '../release/lib/headers.ts';
 import { buildManifest, readTree, readWorkerSources, sha256Hex, MANIFEST_FILE, WORKER_SOURCES } from '../release/lib/manifest.ts';
 import { SBOM_FILE } from '../release/lib/sbom.ts';
@@ -17,6 +19,9 @@ const read = (f: string): string | null => (existsSync(join(dist, f)) ? readFile
 const html = read('index.html') ?? '';
 const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1]?.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&') ?? null;
 if (!meta) say('dist/index.html has no CSP meta tag');
+// The network of the build (version.json; unreadable is reported below), for its share pages (issue #187).
+const net = (() => { try { const id = parseNetworkId(JSON.parse(read('version.json') ?? 'null')?.network); return id ? getNetwork(id) : null; } catch { return null; } })();
+const pages = net ? pagesOf(net) : [];
 
 const headersText = read('_headers');
 if (headersText === null) say('dist/_headers is missing (postbuild writes it)');
@@ -33,7 +38,7 @@ else {
   if (!/camera=\(\)/.test(get('/*', 'Permissions-Policy') ?? '')) say('dist/_headers /* must set a Permissions-Policy that turns features off');
   if (all?.has('cache-control')) say('dist/_headers /* must not set Cache-Control (Cloudflare would join it with the per-path value)');
   if (get('/assets/*', 'Cache-Control') !== IMMUTABLE) say(`dist/_headers /assets/* must be Cache-Control: ${IMMUTABLE}`);
-  for (const p of ['/', '/index.html', '/version.json', '/release-manifest.json']) if (get(p, 'Cache-Control') !== NO_CACHE) say(`dist/_headers ${p} must be Cache-Control: ${NO_CACHE}`);
+  for (const p of ['/', '/index.html', ...pages.map((q) => `/${q}`), '/version.json', '/release-manifest.json']) if (get(p, 'Cache-Control') !== NO_CACHE) say(`dist/_headers ${p} must be Cache-Control: ${NO_CACHE}`);
   if (get('/status.json', 'Cache-Control') !== NO_STORE) say(`dist/_headers /status.json must be Cache-Control: ${NO_STORE}`);
   if (get('/status.json', 'Access-Control-Allow-Origin') !== '*') say('dist/_headers /status.json must allow cross-origin reads (a backup copy of the app reads it)');
 }
@@ -81,9 +86,22 @@ else {
   }
 }
 
+// Share pages (issue #187, DECISIONS 280): one per share address of the network, each dist/index.html with only
+// its link-preview tags changed, so the same CSP meta and scripts that csp-present, bundle-budget and
+// swap-first-load check in index.html; and its preview image.
+if (net) {
+  const files = (dir: string, ext: string) => (existsSync(join(dist, dir)) ? readdirSync(join(dist, dir)) : []).filter((f) => f.endsWith(ext)).sort();
+  for (const f of files('', '.html')) if (f !== 'index.html' && !(pages as string[]).includes(f.slice(0, -5))) say(`dist/${f} is no share address of ${net.id} (postbuild writes one page per share address)`);
+  const images = files('previews', '.png'), want = pages.map((p) => `${p}.png`).sort();
+  if (images.join() !== want.join()) say(`dist/previews holds ${images.join(', ') || 'nothing'}; want ${want.join(', ')} (postbuild copies them from previews/${net.id}/)`);
+  try {
+    for (const p of pages) if (read(`${p}.html`) !== sharePage(html, net, p)) say(`dist/${p}.html is not dist/index.html with the ${p} link-preview tags (postbuild writes it; rebuild)`);
+  } catch (e) { say(`dist/${(e as Error).message}`); }
+}
+
 for (const p of problems) console.log(`FAIL release-files: ${p}`);
 if (problems.length) {
   console.log(`FAIL release-files: ${problems.length} problem(s). Run npm run build; postbuild writes these files.`);
   process.exit(1);
 }
-console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest');
+console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest; each share page is index.html with its own link-preview tags and image');

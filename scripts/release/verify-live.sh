@@ -150,7 +150,8 @@ fi
 # script. The served manifest was compared with dist above; these hashes come
 # from dist's copy. _headers and _redirects are read by Cloudflare and never
 # served (their effect is the header checks above); index.html is served at /
-# (html_handling auto-trailing-slash redirects /index.html there).
+# and each share page <page>.html at its share address /<page> (html_handling
+# auto-trailing-slash redirects /index.html and /<page>.html there).
 awk '
   /^  "files": \[/ { on = 1; next }
   on && /^  \]/ { on = 0 }
@@ -159,7 +160,7 @@ awk '
 ' dist/release-manifest.json > "$TMP/manifest.files"
 SERVED_N=0; SERVED_BAD=0
 while read -r want path; do
-  case "$path" in _headers|_redirects) continue ;; index.html) url="$BASE/" ;; *) url="$BASE/$path" ;; esac
+  case "$path" in _headers|_redirects) continue ;; index.html) url="$BASE/" ;; */*) url="$BASE/$path" ;; *.html) url="$BASE/${path%.html}" ;; *) url="$BASE/$path" ;; esac
   SERVED_N=$((SERVED_N + 1))
   # version.json was fetched (with retries) at the start; its served bytes are hashed, not fetched again.
   if [ "$path" = "version.json" ]; then

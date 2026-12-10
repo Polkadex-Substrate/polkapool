@@ -1,6 +1,8 @@
 // Runs after `vite build` (npm run build). Writes, in this order:
 //   dist/version.json          { name, version, commit, network } (the version monitor reads it)
 //   dist/_headers              security and cache headers for Cloudflare (scripts/release/lib/headers.ts)
+//   dist/<page>.html           one page per share address: index.html with that page's link-preview tags, and
+//   dist/previews/<page>.png   its preview image, copied from previews/<network>/ (src/config/pages.ts, issue #187)
 //   dist/sbom.cdx.json         CycloneDX bill of materials from package-lock.json (scripts/release/lib/sbom.ts),
 //                              made only by the npm line in package.json engines.npm
 //   dist/release-manifest.json sha256 of every other file plus filesDigest, the SBOM hash and the sha256 of the
@@ -8,12 +10,13 @@
 // No timestamps, so two builds of the same commit are byte-identical
 // (scripts/release/repro-check.sh). Run with node --experimental-strip-types.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { loadEnv } from 'vite';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { withRpcOverride } from '../../src/config/rpcOverride.ts';
+import { pagesOf, sharePage } from '../../src/config/pages.ts';
 import { headersFileText, HEADERS_FILE } from './lib/headers.ts';
 import { buildManifest, manifestText, readTree, readWorkerSources, MANIFEST_FILE } from './lib/manifest.ts';
 import { generateSbom, SBOM_FILE, sbomNpmLine } from './lib/sbom.ts';
@@ -54,6 +57,17 @@ try {
   process.exit(1);
 }
 writeFileSync(join(dist, HEADERS_FILE), headersFileText(net));
+try {
+  const index = readFileSync(join(dist, 'index.html'), 'utf8');
+  mkdirSync(join(dist, 'previews'), { recursive: true });
+  for (const page of pagesOf(net)) {
+    writeFileSync(join(dist, `${page}.html`), sharePage(index, net, page));
+    copyFileSync(join(root, 'previews', network, `${page}.png`), join(dist, 'previews', `${page}.png`));
+  }
+} catch (e) {
+  console.error(`postbuild: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+}
 // The SBOM bytes depend on the npm line, so only the line in engines.npm may write them.
 let sbom, npmLine;
 try {

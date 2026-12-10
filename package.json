@@ -18,6 +18,7 @@
     "test:runtime-fixture": "node scripts/spikes/test-runtime-fixture.mjs",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "previews": "node --no-warnings --experimental-strip-types scripts/previews/render.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "guards": "bash scripts/guards/run-all.sh",
     "audit": "node scripts/release/audit-check.mjs",
