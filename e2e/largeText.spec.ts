@@ -182,9 +182,11 @@ for (const [width, free, label] of [[320, 11_884_478_000_000n, '11.884478 PDEX']
           return m.left >= b.right - 1 && m.top < b.bottom;
         }));
       };
-      expect(await besideMax()).toEqual([true]);
+      // The rows are read once per call, so poll: on Pool the second row, or both, can still be drawing when the first
+      // balance shows (a CI run read [true] and [] there).
+      await expect.poll(besideMax).toEqual([true]);
       await nav(page, COPY['nav.pool']);
-      expect(await besideMax()).toEqual([true, true]);
+      await expect.poll(besideMax).toEqual([true, true]);
     });
   });
 }
