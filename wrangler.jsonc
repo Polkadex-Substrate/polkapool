@@ -1,5 +1,5 @@
 // Cloudflare Workers static assets. The app is files only. The one piece of
-// Worker code, worker/index.ts, handles the faucet relay, a request that matches no
+// Worker code, worker/index.ts, handles a request that matches no
 // file (a 404 that nothing may cache, docs/DECISIONS.md 128) and, first,
 // /status.json, which it reads from the STATUS KV namespace of the
 // environment (audit REL-7): the status switch is not part of a release, so a
@@ -19,7 +19,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "polkapool",
   "compatibility_date": "2026-10-01",
-  // Runs on a miss, and first for /status.json and /api/faucet (assets.run_worker_first);
+  // Runs on a miss, and first for /status.json (assets.run_worker_first);
   // there is no assets binding, so every real file is served by the asset
   // layer with dist/_headers.
   "main": "./worker/index.ts",
@@ -40,23 +40,17 @@
     // of that name. A Worker version from before the KV change has no such
     // rule and serves the status.json it was uploaded with: never roll back
     // to one of those (docs/RELEASE.md section 8).
-    "run_worker_first": ["/status.json", "/api/faucet"]
+    "run_worker_first": ["/status.json"]
   },
   "env": {
     "testnet": {
       "name": "polkapool-testnet",
-      "ratelimits": [{ "name": "FAUCET_LIMIT", "namespace_id": "9701", "simple": { "limit": 3, "period": 60 } }],
       "workers_dev": false,
       "preview_urls": false,
-      // Workers Logs: the faucet writes one line per failure with a reason code
-      // (docs/TESTNET-FAUCET.md). Part of the Worker fingerprint (this file).
+      // Workers Logs on (DECISIONS 268; the faucet lines it was for went with the
+      // relay, DECISIONS 278). Part of the Worker fingerprint (this file).
       "observability": { "enabled": true },
       "routes": [{ "pattern": "swap-testnet.polkadex.ee", "custom_domain": true }],
-      // The faucet upstream base (not a secret). It is a proxied hostname: the
-      // Worker's fetch to the DNS-only polkadex-testnet host is refused inside
-      // Cloudflare (docs/TESTNET-FAUCET.md). The Worker accepts only https, a
-      // .polkadex.ee host and the path /faucet/v1. Mainnet has no faucet.
-      "vars": { "FAUCET_API": "https://faucet-testnet.polkadex.ee/faucet/v1" },
       "kv_namespaces": [{ "binding": "STATUS", "id": "f710d9f7a7de44e08ea1713fa1251617" }]
     },
     "mainnet": {

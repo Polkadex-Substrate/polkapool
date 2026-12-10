@@ -203,7 +203,7 @@ and browser dependency comes in through `AppServiceFactories`
 - `src/config/statusKeys.ts`: the three public status keys per network, empty
   until the ceremony.
 - `src/config/csp.ts`: the CSP generated from the config (connect-src follows
-  the endpoints); `src/config/rpcOverride.ts`: the testnet-only
+  the endpoints, and on testnet the faucet origin of `faucetUrl`); `src/config/rpcOverride.ts`: the testnet-only
   `VITE_POLKADEX_RPC_URL` override.
 - `src/config/validate.ts`: `validateConfig`, `requiredNulls`,
   `validateNetwork`. `src/main.tsx` runs it at start; a failure blocks the
@@ -349,6 +349,13 @@ cannot swap, and the Status page says why.
   signatures; the Worker never does.
 - any path that matches no deployed file: a 404 nothing may cache
   (`worker/notFound.ts`, DECISIONS 128).
+
+It calls no other host and holds no secret. The testnet faucet relay
+(`/api/faucet`, the `FAUCET_*` secrets, the `FAUCET_LIMIT` rate limit and the
+`FAUCET_API` var) is gone: a Worker cannot fetch another name of its own
+zone, so the faucet page calls the faucet host from the browser
+(`faucetUrl` in the testnet config, its origin in the testnet `connect-src`;
+DECISIONS 278, docs/TESTNET-FAUCET.md).
 
 The status file is not part of a release: a code deploy or rollback cannot
 change it, and publishing it never deploys code (DECISIONS 214). The Worker

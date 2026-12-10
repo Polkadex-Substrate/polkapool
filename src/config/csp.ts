@@ -27,6 +27,7 @@ export function connectSources(c: PolkadexNetworkConfig): string[] {
   list.add(origin(c.status.url));
   if (c.bridge) list.add(origin(c.bridge.rpcUrl));
   if (c.historyIndexerUrl && c.features.historyIndexer) list.add(origin(c.historyIndexerUrl));
+  if (c.faucetUrl) list.add(origin(c.faucetUrl)); // testnet only (DECISIONS 278)
   return [...list];
 }
 

@@ -73,6 +73,14 @@ export interface PolkadexNetworkConfig {
   pool: { lpTokenId: string | null; account: string | null };
   explorer: { extrinsicUrl: string | null; accountUrl: string | null };
   historyIndexerUrl: string | null;
+  /**
+   * Base of the testnet faucet API. The faucet page calls `{base}/status` and
+   * `{base}/drip` from the browser, sending only the address; the faucet
+   * server's nginx answers CORS for the testnet site and adds the API key
+   * itself (DECISIONS 278, docs/TESTNET-FAUCET.md). Its origin is in the
+   * testnet connect-src. null: no faucet (mainnet).
+   */
+  faucetUrl: string | null;
   /** Sepolia transfer configuration; mainnet remains null. */
   bridge: Readonly<BridgeConfig> | null;
   /**
@@ -131,6 +139,7 @@ export const TESTNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   pool: Object.freeze({ lpTokenId: '256008', account: 'esnsVFAzp6U56mhTB6T9dQxYrkQyC8k9ajSpuXDdZWBRf6xs3' }),
   explorer: Object.freeze({ extrinsicUrl: null, accountUrl: null }),
   historyIndexerUrl: null,
+  faucetUrl: 'https://faucet-testnet.polkadex.ee/faucet/v1',
   bridge: SEPOLIA,
   siteUrl: 'https://swap-testnet.polkadex.ee/',
   release: Object.freeze({ notesUrl: null, publishUrl: null }),
@@ -160,6 +169,7 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   pool: Object.freeze({ lpTokenId: null, account: null }), // after seeding
   explorer: Object.freeze({ extrinsicUrl: null, accountUrl: null }),
   historyIndexerUrl: null,
+  faucetUrl: null, // no faucet on mainnet
   bridge: null,
   siteUrl: 'https://swap.polkadex.ee/',
   release: Object.freeze({ notesUrl: null, publishUrl: null }),

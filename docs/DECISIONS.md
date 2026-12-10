@@ -3321,7 +3321,9 @@ the same date. Each entry says what differs, why, and what follows from it.
     is part of the Worker fingerprint, so this needs a new testnet release.
     Rejected: reading the status from the browser now (needs the upstream CORS answer, which
     could not be checked; the exact change is written in docs/TESTNET-FAUCET.md).
-    Tests: `test/unit/faucetDiagnostics.test.ts`.
+    Tests: `test/unit/faucetDiagnostics.test.ts` (removed with the relay; the observability
+    checks are in `test/unit/workerLogs.test.ts`). Superseded by decision 278 for the relay:
+    there are no faucet log lines any more.
 
 269. **The faucet upstream base is the testnet Worker var `FAUCET_API`, on a proxied hostname, validated where it is used (faucet 502 inside Cloudflare).**
     Context: the Worker's fetch to `https://polkadex-testnet.polkadex.ee/faucet/v1` (a code
@@ -3335,7 +3337,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     otherwise `status_not_configured` or `drip_not_configured` (the var name only) and a 503.
     DNS and nginx are done by a person (docs/TESTNET-FAUCET.md). Rejected: keeping the
     constant (a host change would need a code change), and trusting any value of the var.
-    Tests: `test/unit/faucetUpstream.test.ts`.
+    Tests: `test/unit/faucetUpstream.test.ts` (removed). Superseded by decision 278: the base
+    is the testnet network config's `faucetUrl`, called from the browser, and the var is gone.
 
 270. **Production stores no Cloudflare invocation logs; only the Worker's own trimmed console lines are kept (CEO, 2026-12-06).**
     Context: Workers Logs invocation logs record each visitor's full IP, location and request
@@ -3346,7 +3349,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     `observability`, which an environment would otherwise inherit. Testnet is unchanged
     (the CEO asked for production only): it still keeps invocation logs. The file is part of
     the Worker fingerprint, so this needs a new mainnet release.
-    Tests: `test/unit/faucetDiagnostics.test.ts`.
+    Tests: `test/unit/workerLogs.test.ts` (moved from `test/unit/faucetDiagnostics.test.ts`).
 
 271. **Testnet is deployed from GitHub Actions by a manual button, after the CEO approves the run in the GitHub Environment "testnet"; the job that holds the token only uploads the release the verify job built, with wrangler installed alone (CEO decision 2026-12-06; second review of the same day).**
     Numbered 271: 269 (faucet host) and 270 (mainnet logs) are earlier entries.
@@ -3650,3 +3653,36 @@ the same date. Each entry says what differs, why, and what follows from it.
     to Ethereum shows the two sentences and a transfer from Ethereum does not) and
     `test/ui/noTimeoutRecords.test.tsx`, with the text written out word for word in
     `test/helpers/noDeadlineText.ts`.
+
+278. **The testnet faucet page calls the faucet host directly from the browser; the Worker relay is removed (CEO, 2026-12-10, issue #158). This supersedes decisions 268 and 269 where they concern the relay.**
+    Context: the faucet relay in `worker/index.ts` (`/api/faucet`) never worked. The Worker
+    runs on `swap-testnet.polkadex.ee`, and Cloudflare does not let a Worker fetch another
+    hostname of its own zone (`polkadex.ee`) through the edge, so every status read was a 503
+    and every claim a 502, and the faucet host saw no request; the proxied name of decision
+    269 did not change that. The faucet service itself answers `GET {base}/status` with 200 JSON.
+    Chosen: the browser calls `https://faucet-testnet.polkadex.ee/faucet/v1` itself. The base
+    is the testnet network config's `faucetUrl` (mainnet null, no faucet); `validateConfig`
+    accepts only a plain https base on a testnet. `src/features/faucet/faucetApi.ts` sends
+    `GET {base}/status` (8 s) and `POST {base}/drip` (30 s) with mode cors, credentials omit,
+    no-store, no referrer, and for the drip only `Content-Type: application/json` and the body
+    `{"address": ...}`. It checks the status shape as the Worker did (six numbers above zero)
+    and maps answers to the same messages as before: amounts and limits, sent with the hash, 429
+    with Retry-After seconds, 400 a bad address, anything else "could not confirm, check your
+    wallet". The testnet `connect-src` gains exactly `https://faucet-testnet.polkadex.ee`
+    (meta tag and `_headers`); mainnet's policy is unchanged. The faucet server's nginx, changed
+    by the infrastructure owner and not in this repository, answers CORS for
+    `https://swap-testnet.polkadex.ee` only (GET status, POST drip, OPTIONS preflight, the
+    Content-Type header), adds the API key itself on `/faucet/v1/drip`, takes the client IP
+    from `CF-Connecting-IP` and limits drips per IP; the checklist is in
+    docs/TESTNET-FAUCET.md. So the app holds and sends no key. Removed: `/api/faucet` handling,
+    the `FAUCET_*` env typing, the `FAUCET_LIMIT` rate limit binding, the `FAUCET_API` var and
+    `/api/faucet` in `run_worker_first`. The Worker serves `/status.json` and the not-found 404
+    only and calls no other host. The Worker secrets `FAUCET_API_KEY` and `FAUCET_AUTH_HEADER`
+    can be deleted after this release. The failure log lines of decision 268 went with the
+    relay; testnet keeps Workers Logs on, and decision 270 for mainnet is unchanged.
+    Rejected: keeping the relay with another hostname or a service binding (the faucet is not a
+    Worker), and putting the key in the app (it would be public).
+    Tests: `test/unit/faucetApi.test.ts`, `test/ui/faucet.test.tsx`, `test/unit/config.test.ts`
+    (base, validation, connect-src on both networks), `test/unit/notFoundWorker.test.ts`
+    (`/api/faucet` is a 404 and the Worker calls nothing), `test/unit/workerLogs.test.ts` and
+    `test/guards/qualityDocs.test.ts` (the nginx checklist).

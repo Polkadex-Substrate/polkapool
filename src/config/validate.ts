@@ -45,6 +45,17 @@ function checkAsset(where: string, a: AssetConfig, out: string[]): void {
   }
 }
 
+// The faucet base is called from the browser (DECISIONS 278): a plain https
+// base, so nothing but the path can vary, and a testnet only.
+function checkFaucet(url: string, isTestnet: boolean, out: string[]): void {
+  let u: URL;
+  try { u = new URL(url); } catch { out.push('faucetUrl is not a URL'); return; }
+  if (u.protocol !== 'https:' || u.port !== '' || url !== u.origin + u.pathname || url.endsWith('/') || isKeyedUrl(url)) {
+    out.push('faucetUrl must be an https base with no credentials, port, query, fragment, trailing slash or key');
+  }
+  if (!isTestnet) out.push('faucetUrl is set on a network that is not a testnet; only a testnet has a faucet');
+}
+
 /** Shape checks that hold for every network, nulls allowed. */
 export function validateConfig(c: PolkadexNetworkConfig): string[] {
   const out: string[] = [];
@@ -104,6 +115,7 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
   if (c.limits.protectionMaxBps > 500) out.push('limits.protectionMaxBps above the 5% cap (PRD FR-S2)');
   if (!c.limits.protectionPresetsBps.includes(c.limits.protectionDefaultBps)) out.push('limits.protectionDefaultBps is not a preset');
   if (c.limits.protectionPresetsBps.some((p) => p > c.limits.protectionMaxBps)) out.push('a protection preset exceeds the cap');
+  if (c.faucetUrl !== null) checkFaucet(c.faucetUrl, c.isTestnet, out);
   try { new URL(c.siteUrl); } catch { out.push('siteUrl is not a URL'); }
   for (const key of ['notesUrl', 'publishUrl'] as const) {
     const v = c.release[key];
