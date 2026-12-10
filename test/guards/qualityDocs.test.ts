@@ -55,8 +55,9 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // No decision number is held for another branch: 275 (issue 153) and 276 (issue 155) have landed, and 277 (issue 159) follows them.
-    const held = new Set<number>([]);
+    // 279 to 282 are held for other branches (279 the round trip's live cap, 280 issue #187, 281 issue #165,
+    // 282 the unmapped errors fix), so the decision of issue #189 is 283.
+    const held = new Set<number>([279, 280, 281, 282]);
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];
