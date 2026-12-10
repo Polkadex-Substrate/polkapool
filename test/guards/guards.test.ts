@@ -57,6 +57,13 @@ afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true 
 const GOOD_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://polkadex-testnet.polkadex.ee; object-src 'none'; base-uri 'none'; form-action 'none'";
 const html = (csp: string | null, extraHead = '') => `<!doctype html><html><head>${csp === null ? '' : `<meta http-equiv="Content-Security-Policy" content="${csp}" />`}${extraHead}<script type="module" crossorigin src="./assets/index-abc.js"></script></head><body></body></html>`;
 const goodDist = (js = 'console.log(1)') => ({ 'dist/index.html': html(GOOD_CSP), 'dist/assets/index-abc.js': js });
+/** The share pages and preview images postbuild writes beside index.html (issue #187), for a testnet release tree. */
+async function withSharePages(files: Record<string, string>): Promise<void> {
+  const { TESTNET } = await import('../../src/config/networks.ts');
+  const { pagesOf, previewTags, sharePage } = await import('../../src/config/pages.ts');
+  files['dist/index.html'] = files['dist/index.html']!.replace('<script', `${previewTags(TESTNET, 'swap', true)}<script`);
+  for (const p of pagesOf(TESTNET)) Object.assign(files, { [`dist/${p}.html`]: sharePage(files['dist/index.html']!, TESTNET, p), [`dist/previews/${p}.png`]: `png ${p}` });
+}
 const EN = readFileSync(join(REPO, 'src/copy/en.ts'), 'utf8');
 // Built from code points so this file itself stays dash-free for the dashes guard.
 const EM = String.fromCharCode(0x2014);
@@ -667,6 +674,7 @@ describe('release-files', () => {
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
+    await withSharePages(files);
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
     const withSbom = entries.some((e) => e.path === 'sbom.cdx.json');
@@ -711,6 +719,24 @@ describe('release-files', () => {
     expect(bare.out).toMatch(/version.json is missing/);
     expect(run('release-files', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
   });
+  test('share pages (issue #187): FAILS on a missing or changed share page, a page that is no share address, a missing image and a share address that may be cached', async () => {
+    const files = await releaseDist((f) => {
+      delete f['dist/help.html'];
+      f['dist/pool.html'] = f['dist/pool.html']!.replace('og:title', 'og:headline');
+      f['dist/old.html'] = '<!doctype html>';
+      delete f['dist/previews/status.png'];
+      f['dist/_headers'] = f['dist/_headers']!.replace('/activity\n  Cache-Control: no-cache\n', '');
+    });
+    const r = run('release-files', tree(files));
+    expect(r.code).toBe(1);
+    for (const m of [/FAIL release-files: dist\/help\.html is not dist\/index\.html with the help link-preview tags/, /FAIL release-files: dist\/pool\.html is not dist\/index\.html with the pool link-preview tags/,
+      /FAIL release-files: dist\/old\.html is no share address of polkadex-testnet/, /FAIL release-files: dist\/previews holds activity\.png, faucet\.png, help\.png, pool\.png, swap\.png; want activity\.png, faucet\.png, help\.png, pool\.png, status\.png, swap\.png/,
+      /FAIL release-files: dist\/_headers \/activity must be Cache-Control: no-cache/]) expect(r.out).toMatch(m);
+    expect(r.out).not.toMatch(/dist\/(swap|activity|status|faucet)\.html is not/);
+    const lost = run('release-files', tree(await releaseDist((f) => { f['dist/index.html'] = f['dist/index.html']!.replace('og:url', 'og:link'); })));
+    expect(lost.out).toMatch(/FAIL release-files: dist\/index\.html does not hold the root link-preview tags exactly once/);
+    expect(lost.out).not.toMatch(/link-preview tags \(postbuild writes it/);
+  });
 });
 
 describe('release-files: the not-found Worker source is fingerprinted', () => {
@@ -727,6 +753,7 @@ describe('release-files: the not-found Worker source is fingerprinted', () => {
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
       'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n',
     };
+    await withSharePages(files);
     const enc = (p: string) => ({ path: p, bytes: new TextEncoder().encode(files[p]!) });
     const m = JSON.parse(manifestText(buildManifest(Object.keys(files).filter((k) => k.startsWith('dist/')).map((k) => ({ ...enc(k), path: k.slice(5) })), { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }, 'sbom.cdx.json', undefined, ['worker/index.ts', 'worker/notFound.ts', 'wrangler.jsonc'].map(enc)))) as Record<string, unknown>;
     edit(files);
@@ -791,6 +818,7 @@ describe('release-files: software bill of materials', () => {
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
+    await withSharePages(files);
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
     const wEntries = Object.entries(worker).map(([p, b]) => ({ path: p, bytes: new TextEncoder().encode(b) }));

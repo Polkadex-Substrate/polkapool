@@ -233,12 +233,11 @@ describe('brand and address (decided 2026-10-29)', () => {
     expect(MAINNET.siteUrl).toBe('https://swap.polkadex.ee/');
     expect(TESTNET.siteUrl).toBe('https://swap-testnet.polkadex.ee/');
   });
-  test('index.html carries the canonical link and link-preview tags from siteUrl', async () => {
+  test('index.html holds the canonical link and link-preview tags at one placeholder, written per page from siteUrl (issue #187)', async () => {
     const { readFileSync } = await import('node:fs');
     const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-    expect(html).toContain('<link rel="canonical" href="%SITE_URL%" />');
-    expect(html).toContain('<meta property="og:url" content="%SITE_URL%" />');
-    expect(html).toContain('<meta property="og:site_name" content="Polkadex" />');
+    expect(html.split('<!-- %PREVIEW% -->')).toHaveLength(2);
+    expect(html).not.toMatch(/og:|twitter:|rel="canonical"|name="description"/);
   });
 });
 

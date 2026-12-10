@@ -140,6 +140,18 @@ describe('verify-live.sh: the not-found Worker', () => {
   });
 });
 
+describe('verify-live.sh: share pages (issue #187)', () => {
+  test('a share page in the manifest is fetched at its share address (/pool), where Cloudflare serves pool.html, never as /pool.html', () => {
+    const POOL = '<!doctype html><title>pool</title>';
+    const manifest = MANIFEST.replace('  "files": [\n', `  "files": [\n${entry('pool.html', POOL)},\n`);
+    const r = run({ resolvers: DIG_OK, manifest, site: { pool: POOL } });
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toContain(`https://${HOST}/pool\n`);
+    expect(r.calls).not.toContain('/pool.html');
+    expect(r.out).toMatch(/OK   verify-live: all \d+ files in the release manifest are served byte-identical/);
+  });
+});
+
 describe('verify-live.sh: resolution diagnostics', () => {
   test('prints the resolved addresses once, before the checks, and a clean run still passes', () => {
     const r = run({ resolvers: DIG_OK });

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { builtIndex } from '../helpers/builtIndex.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-ipfs-'));
@@ -20,9 +21,10 @@ function pack(dist: string, out: string, env: Record<string, string> = {}) {
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
 }
+let index = '';
 function postbuild(dir: string, files: Record<string, string> = {}) {
   mkdirSync(join(dir, 'assets'), { recursive: true });
-  writeFileSync(join(dir, 'index.html'), '<html></html>');
+  writeFileSync(join(dir, 'index.html'), index);
   for (const [p, c] of Object.entries(files)) writeFileSync(join(dir, p), c);
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], {
     encoding: 'utf8', cwd: REPO, env: childEnv({ DIST_DIR: dir, NETWORK: 'polkadex-testnet', APP_COMMIT: 'abcdef123456' }),
@@ -32,7 +34,7 @@ function postbuild(dir: string, files: Record<string, string> = {}) {
 
 describe('ipfs-pack.sh', () => {
   const distA = join(TMP, 'a-dist');
-  beforeAll(() => { postbuild(distA, { 'assets/app-1.js': 'console.log(1)' }); });
+  beforeAll(async () => { index = await builtIndex(); postbuild(distA, { 'assets/app-1.js': 'console.log(1)' }); });
 
   test('refuses without a release manifest, naming what to run', () => {
     const empty = join(TMP, 'empty');

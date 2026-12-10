@@ -10,6 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtIndex } from '../helpers/builtIndex.ts';
 import { legacyBody, legacySigFile } from '../helpers/legacyStatus.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 
@@ -267,12 +268,12 @@ describe('M7 review fixes: build order, previous status, missing assets, exec bi
     expect(check).toBeLessThan(deploy.indexOf('mkdir -p .deploy'));
     expect(check).toBeLessThan(deploy.indexOf('rm -rf .deploy/site'));
   });
-  test('the guard tests never read the repository dist; postbuild can write to DIST_DIR', () => {
+  test('the guard tests never read the repository dist; postbuild can write to DIST_DIR', async () => {
     const src = readFileSync(join(REPO, 'test/guards/guards.test.ts'), 'utf8');
     expect(src).not.toMatch(/run\('(release-files|no-secrets)'\)/);
     const dir = join(TMP, 'pb');
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    writeFileSync(join(dir, 'index.html'), await builtIndex());
     const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], { encoding: 'utf8', cwd: REPO, env: childEnv({ DIST_DIR: dir, NETWORK: 'polkadex-testnet' }) });
     expect(r.status).toBe(0);
     for (const f of ['version.json', '_headers', 'release-manifest.json']) expect(existsSync(join(dir, f))).toBe(true);

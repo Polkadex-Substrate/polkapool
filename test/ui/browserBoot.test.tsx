@@ -43,6 +43,20 @@ test('boot logs the build, validates configuration, and renders only when a root
   }
   expect(errors).toHaveBeenCalledWith('[polkapool] config problems, app blocked:', 'invalid network');
 });
+test('a share address opens its tab: boot turns it into the hash route before the router starts, and a hash route already given wins (issue #187)', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {}); mocks.validate.mockReturnValue({ ok: true, problems: [] });
+  for (const [key, value] of Object.entries({ __APP_VERSION__: 'test', __APP_COMMIT__: 'abc', __NETWORK_ID__: 'polkadex-testnet', __POLKADEX_RPC_URL__: '' })) vi.stubGlobal(key, value);
+  const original = location.href;
+  try {
+    for (const [start, want] of [['/pool', '/#/pool'], ['/swap?ref=x', '/?ref=x#/'], ['/faucet', '/#/faucet'], ['/pool#/help', '/pool#/help'], ['/', '/']]) {
+      history.replaceState(null, '', start); vi.resetModules(); document.body.innerHTML = '<div id="root"></div>';
+      await import('../../src/main.tsx');
+      expect(`${location.pathname}${location.search}${location.hash}`, start).toBe(want);
+    }
+  } finally {
+    history.replaceState(null, '', original);
+  }
+});
 test('boot refuses a frame whose top property throws', async () => {
   vi.resetModules(); vi.spyOn(console, 'log').mockImplementation(() => {}); mocks.validate.mockReturnValue({ ok: true, problems: [] });
   for (const [key, value] of Object.entries({ __APP_VERSION__: 'test', __APP_COMMIT__: 'abc', __NETWORK_ID__: 'polkadex-testnet', __POLKADEX_RPC_URL__: '' })) vi.stubGlobal(key, value);

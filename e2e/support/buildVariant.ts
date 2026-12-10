@@ -49,6 +49,8 @@ export function buildVariant(repoRoot: string, workDir: string, commit: string):
   for (const f of ['index.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts']) cpSync(join(repoRoot, f), join(root, f));
   cpSync(join(repoRoot, 'src'), join(root, 'src'), { recursive: true });
   if (existsSync(join(repoRoot, 'public'))) cpSync(join(repoRoot, 'public'), join(root, 'public'), { recursive: true });
+  // postbuild copies the network's link-preview images from here (src/config/pages.ts).
+  cpSync(join(repoRoot, 'previews'), join(root, 'previews'), { recursive: true });
   mkdirSync(join(root, 'scripts'), { recursive: true });
   cpSync(join(repoRoot, 'scripts/release'), join(root, 'scripts/release'), { recursive: true });
   // postbuild fingerprints the not-found Worker source (scripts/release/lib/manifest.ts WORKER_SOURCES), so the copy needs it.

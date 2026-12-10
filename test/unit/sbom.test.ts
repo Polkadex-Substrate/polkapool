@@ -1,7 +1,7 @@
 // Software bill of materials per release (PRD NFR-10): CycloneDX from the
 // lockfile via `npm sbom`, normalised so two builds of one commit are
 // byte-identical, written next to release-manifest.json, hash in the manifest.
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, sha256Hex } from '../../scripts/release/lib/manifest.ts';
 import { checkSbomNpm, generateSbom, normalizeSbom, SBOM_FILE, sbomNpmLine } from '../../scripts/release/lib/sbom.ts';
+import { builtIndex } from '../helpers/builtIndex.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-sbom-'));
@@ -134,9 +135,11 @@ describe('manifest carries the SBOM hash', () => {
 });
 
 describe('postbuild writes the SBOM next to the manifest', () => {
+  let index = '';
+  beforeAll(async () => { index = await builtIndex(); });
   function run(dir: string, env: Record<string, string> = {}) {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    writeFileSync(join(dir, 'index.html'), index);
     return spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(REPO, 'scripts/release/postbuild.mjs')], {
       encoding: 'utf8', cwd: REPO, env: { ...process.env, DIST_DIR: dir, NETWORK: 'polkadex-testnet', APP_COMMIT: 'abcdef123456', ...env },
     });
