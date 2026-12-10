@@ -3686,3 +3686,5 @@ the same date. Each entry says what differs, why, and what follows from it.
     (base, validation, connect-src on both networks), `test/unit/notFoundWorker.test.ts`
     (`/api/faucet` is a 404 and the Worker calls nothing), `test/unit/workerLogs.test.ts` and
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
+
+    CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).

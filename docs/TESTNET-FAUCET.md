@@ -66,6 +66,10 @@ for the page to work; the API key never leaves the server.
    itself (`proxy_set_header`, replacing any value a caller sent). The key
    stays in the server's configuration, never in this repository, the app or
    a log. The old `polkadex-testnet.polkadex.ee` block does not add it.
+   CORS is not access control: any caller outside a browser (curl, a script)
+   that sends a POST to this path also gets the key added. The per-IP limit
+   (items 5 and 6) and the faucet's own limits are the real controls, as they
+   were with the old Worker relay, whose origin check could be faked too.
 5. Client IP: take it from `CF-Connecting-IP`, and trust that header only on
    connections from Cloudflare's published address ranges
    (`set_real_ip_from` for those ranges with `real_ip_header
@@ -77,6 +81,13 @@ for the page to work; the API key never leaves the server.
    keyed by that IP, with `limit_req_status 429` and a `Retry-After` header
    in whole seconds). The faucet service keeps its own per address, per IP
    and daily limits.
+   `limit_req` cannot add `Retry-After` itself: send its 429 to a named
+   location (`error_page 429 = @faucet_limited;`) that answers 429 and sets,
+   all with `always`: `Retry-After`, `Access-Control-Allow-Origin`,
+   `Access-Control-Expose-Headers: Retry-After` and `Vary: Origin`. An
+   nginx location that sets any `add_header` does not inherit the ones above
+   it, so without repeating them the page cannot read the 429 and shows
+   "could not confirm" instead of the wait.
 7. Check from a terminal, each from outside:
    - `curl -i -H 'Origin: https://swap-testnet.polkadex.ee' https://faucet-testnet.polkadex.ee/faucet/v1/status`
      answers 200 JSON with `Access-Control-Allow-Origin: https://swap-testnet.polkadex.ee`.
