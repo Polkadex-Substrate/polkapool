@@ -16,6 +16,23 @@ describe('bridge deployment requirements', () => {
   });
 });
 
+describe('testnet faucet runbook (DECISIONS 278, issue 158)', () => {
+  const doc = () => read('docs/TESTNET-FAUCET.md');
+  test('it gives the infrastructure owner the nginx checklist for the direct browser call', () => {
+    const t = doc();
+    const s = t.slice(t.indexOf('## Checklist for the faucet server'), t.indexOf('## ', t.indexOf('## Checklist for the faucet server') + 3));
+    for (const needle of ['Access-Control-Allow-Origin: https://swap-testnet.polkadex.ee', 'OPTIONS', 'Access-Control-Allow-Methods', 'Access-Control-Allow-Headers: Content-Type',
+      'Access-Control-Expose-Headers: Retry-After', 'always', 'Vary: Origin', '/faucet/v1/drip', 'CF-Connecting-IP', 'Retry-After', '429', 'curl']) expect(s, needle).toContain(needle);
+  });
+  test('it says the relay is gone and its two Worker secrets can be deleted, and holds no IP address or key', () => {
+    const t = doc();
+    for (const needle of ['FAUCET_API_KEY', 'FAUCET_AUTH_HEADER', 'deleted', 'connect-src']) expect(t, needle).toContain(needle);
+    expect(t).not.toContain('/api/faucet` route');
+    expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+    expect(t).not.toMatch(/[0-9a-f]{32,}/i);
+  });
+});
+
 describe('M8 documents', () => {
   test('RELEASE.md, QUALITY.md and README name only scripts, files and npm scripts that exist', () => {
     const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };

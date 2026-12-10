@@ -188,8 +188,10 @@ Blocked:
 - Round trip relayer check: the public Sepolia endpoint refuses log searches
   older than about 10,000 blocks; the check must read history in smaller
   pieces.
-- Testnet faucet: needs a proxied hostname (#158), an infrastructure change
-  through the Group CTO.
+- Testnet faucet: `fix/faucet-direct` (#158, DECISIONS 278) calls the faucet
+  host from the browser; it needs the nginx checklist in
+  docs/TESTNET-FAUCET.md on the faucet server, an infrastructure change
+  through the Group CTO, then a testnet release.
 - Deploy from GitHub: needs the one-time setup (#163).
 
 Waiting on the CEO: the round trip live cap per transfer, the PB-007 decisions

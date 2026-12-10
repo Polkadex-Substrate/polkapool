@@ -620,7 +620,10 @@ side; paste the whole output when you ask for help.
 
 The missing-file 404 comes from `worker/index.ts`, the only Worker code of
 the deploy. Cloudflare runs it only when no file matches a request, and first
-for `/status.json` alone (`run_worker_first` lists only that path), so every
+for `/status.json` alone (`run_worker_first` lists only that path; the faucet
+relay that also ran first for `/api/faucet` was removed by DECISIONS 278, and
+after the first testnet release without it the Worker secrets `FAUCET_API_KEY`
+and `FAUCET_AUTH_HEADER` on polkapool-testnet can be deleted), so every
 real file, `index.html` included, is still served by the static asset layer
 with `dist/_headers` and costs no Worker request. Without it Cloudflare answered a missing `/assets/` file under the
 `/assets/*` rule of `_headers` (`immutable`, one year), so a browser could keep

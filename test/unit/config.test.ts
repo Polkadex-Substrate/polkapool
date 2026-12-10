@@ -215,7 +215,7 @@ describe('network lookup and CSP', () => {
     expect(parseNetworkId('kusama')).toBeNull();
   });
   test('connect-src is generated from the network config only', () => {
-    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://swap-testnet.polkadex.ee', 'https://ethereum-sepolia-rpc.publicnode.com']);
+    expect(connectSources(TESTNET)).toEqual(["'self'", 'wss://polkadex-testnet.polkadex.ee', 'https://swap-testnet.polkadex.ee', 'https://ethereum-sepolia-rpc.publicnode.com', 'https://faucet-testnet.polkadex.ee']);
     const csp = buildCsp(TESTNET);
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
@@ -292,5 +292,39 @@ describe('status.minSeq', () => {
     const bad = { ...TESTNET, status: { ...TESTNET.status, minSeq } } as unknown as PolkadexNetworkConfig;
     expect(validateConfig(bad)).toContain('status.minSeq must be a whole number, 0 or more');
     expect(validateNetwork(bad).ok).toBe(false);
+  });
+});
+
+// CEO decision 2026-12-10 (DECISIONS 278, issue 158): the browser calls the testnet faucet
+// host directly. Its base lives in the network config; mainnet has no faucet.
+describe('testnet faucet base (DECISIONS 278)', () => {
+  const FAUCET = 'https://faucet-testnet.polkadex.ee/faucet/v1';
+  test('the testnet config names the faucet base; mainnet has none', () => {
+    expect(TESTNET.faucetUrl).toBe(FAUCET);
+    expect(MAINNET.faucetUrl).toBeNull();
+    expect(validateConfig(TESTNET)).toEqual([]);
+    expect(validateConfig(MAINNET)).toEqual([]);
+  });
+  test('connect-src gains exactly the faucet origin on the testnet build; the mainnet policy is unchanged', () => {
+    expect(connectSources(TESTNET).filter((s) => s.includes('faucet'))).toEqual(['https://faucet-testnet.polkadex.ee']);
+    expect(connectSources({ ...TESTNET, faucetUrl: null })).toEqual(connectSources(TESTNET).filter((s) => s !== 'https://faucet-testnet.polkadex.ee'));
+    expect(connectSources(MAINNET)).toEqual(["'self'", 'wss://rpc.polkadex.ee', 'https://swap.polkadex.ee']);
+    expect(buildCsp(MAINNET)).toBe("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rpc.polkadex.ee https://swap.polkadex.ee; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'");
+    expect(buildCsp(MAINNET)).not.toContain('faucet');
+  });
+  test.each([
+    ['not a URL', 'faucet', 'faucetUrl is not a URL'],
+    ['http', 'http://faucet-testnet.polkadex.ee/faucet/v1', 'faucetUrl must be'],
+    ['credentials', 'https://u:p@faucet-testnet.polkadex.ee/faucet/v1', 'faucetUrl must be'], // keyed-url: fixture
+    ['a port', 'https://faucet-testnet.polkadex.ee:8443/faucet/v1', 'faucetUrl must be'],
+    ['a query', 'https://faucet-testnet.polkadex.ee/faucet/v1?x=1', 'faucetUrl must be'],
+    ['a fragment', 'https://faucet-testnet.polkadex.ee/faucet/v1#x', 'faucetUrl must be'],
+    ['a trailing slash', 'https://faucet-testnet.polkadex.ee/faucet/v1/', 'faucetUrl must be'],
+    ['a key in the path', 'https://faucet-testnet.polkadex.ee/faucet/v1/' + 'abcdefghijklmnopqrstuvwxyz012345', 'faucetUrl must be'],
+  ])('a faucet base with %s is refused', (_name, faucetUrl, issue) => {
+    expect(validateConfig({ ...TESTNET, faucetUrl }).join(';')).toContain(issue);
+  });
+  test('a faucet base on a network that is not a testnet is refused', () => {
+    expect(validateConfig({ ...MAINNET, faucetUrl: FAUCET })).toContain('faucetUrl is set on a network that is not a testnet; only a testnet has a faucet');
   });
 });

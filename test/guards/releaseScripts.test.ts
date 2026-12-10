@@ -204,7 +204,7 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
   test('wrangler config: two environments on the two hosts, static assets from .deploy/site, no SPA fallback (a missing file is a 404), no workers.dev', () => {
     const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const c = JSON.parse(text);
-    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash', run_worker_first: ['/status.json', '/api/faucet'] });
+    expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash', run_worker_first: ['/status.json'] });
     // The not-found Worker runs on a miss and first for /status.json only (read
     // from KV, audit REL-7); no assets binding, and every miss reaches it
     // (navigations too), so no 404 is ever served under the /assets/* rule.

@@ -1,126 +1,129 @@
 # Get test tokens in Polkapool
 
 Open **Get test tokens** in the testnet swap footer, paste your public Polkadex
-address, and select **Request test tokens**. One request asks the existing
-testnet faucet for both PDEX and the pool's tUSDT. The page reads the current
-amounts and quotas from the faucet. No wallet connection or signature is needed.
+address, and select **Request test tokens**. One request asks the testnet
+faucet for both PDEX and the pool's tUSDT. The page reads the current amounts
+and limits from the faucet. No wallet connection or signature is needed.
 
-The testnet service at `https://polkadex-testnet.polkadex.ee/faucet/v1`
-(the Worker uses the proxied name below)
-exposes [public status](https://polkadex-testnet.polkadex.ee/faucet/v1/status)
-and an authenticated `POST /drip`. On November 28 its status reported 10 PDEX
-and 100 tUSDT (asset 777001) per grant, with daily limits of one per address,
-20 per IP and 200 overall. The service administers these limits. The testnet
-Worker also limits claim attempts to three per minute per client IP at each
-Cloudflare location. The UI reports a retry interval when the server returns
-one. If a request loses its response, check the destination wallet before
-requesting again.
+## How the page reaches the faucet (DECISIONS 278)
 
-## Connect the existing API to the web app
+The browser calls the faucet host itself. There is no relay in the site's
+Worker any more: a Worker on `swap-testnet.polkadex.ee` cannot fetch another
+hostname of its own Cloudflare zone (`polkadex.ee`) through the edge, so every
+relayed status read was a 503 and every relayed claim a 502, and the faucet
+never saw a request (issue #158).
 
-On the Cloudflare release Mac, configure the following secrets on the
-**polkapool-testnet** Worker using its Settings → Variables and Secrets.
-Use the authentication header from the faucet operator's working request.
+- The base is `https://faucet-testnet.polkadex.ee/faucet/v1`, the
+  `faucetUrl` of the testnet network config (`src/config/networks.ts`).
+  Mainnet has none and no faucet page. `validateConfig` accepts only a plain
+  https base (no credentials, port, query, fragment, trailing slash or key)
+  and only on a testnet.
+- The testnet build's Content-Security-Policy `connect-src` gains exactly
+  `https://faucet-testnet.polkadex.ee` (`src/config/csp.ts`), in the meta
+  tag and in `_headers`. The mainnet policy is unchanged.
+- Status: `GET {base}/status`, 8 seconds at most. The page shows the drip
+  amounts and the daily limits when `drip.pdex`, `drip.tusdt`, `tusdt_asset`,
+  `limits.per_address_24h`, `limits.per_ip_24h` and `limits.per_day` are all
+  numbers above zero; otherwise it says the amounts and limits are
+  unavailable and the form stays usable. If `tusdt_asset` is not the pool's
+  tUSDT, claims are paused.
+- Claim: `POST {base}/drip` with the body `{"address": "<the address>"}` and
+  the header `Content-Type: application/json`, 30 seconds at most. Nothing
+  else is sent: no key, no cookie (credentials omitted), no referrer, no
+  other header. The browser adds `Origin` itself.
+- Answers (`src/features/faucet/faucetApi.ts`): a 2xx with a transaction
+  hash (`tx_hash`, `txHash` or `tx`) or `ok` or `success` true, and no
+  `error`, is shown as sent, with the hash when there is one. 429 is the
+  limit, with "try again in N seconds" when `Retry-After` gives whole
+  seconds. 400 is "enter a valid Polkadex address". Anything else (another
+  status, a body that is not a receipt, a network or CORS failure, the time
+  limit) is "the faucet could not confirm this request; check your wallet
+  before requesting again", because the faucet may have paid out.
 
-| Testnet Worker binding | Value |
-| --- | --- |
-| `FAUCET_AUTH_HEADER` | The upstream header name, such as `X-Faucet-Key`, `X-API-Key`, or `Authorization`. |
-| `FAUCET_API_KEY` | The full value of that header, including any prefix used by the upstream service. |
+## Checklist for the faucet server (infrastructure owner)
 
-Deploy the reviewed testnet build through the existing [release procedure](RELEASE.md).
-The app reads and posts to its own `/api/faucet` route. The Worker forwards
-only the validated request fields to the fixed upstream service. It takes
-the client IP from Cloudflare. Confirm that the faucet's reverse proxy
-recognizes this value for the per-IP quota. Keep the credential in the
-Worker's secret store. A missing binding disables claims.
+The faucet server's nginx does this, not this repository. Each item is needed
+for the page to work; the API key never leaves the server.
 
-After deployment, open **Get test tokens**, check the displayed amounts and
-limits against the public status, and submit one claim to your own disposable
-testnet wallet. Confirm both balance increases on Polkadex and verify that
-a second request for that address receives the upstream quota response.
+1. Server block `faucet-testnet.polkadex.ee` (proxied in Cloudflare, as
+   today) proxies only `location /faucet/v1/` to the faucet service and
+   answers 404 for everything else.
+2. CORS for one origin only. On `GET /faucet/v1/status` and
+   `POST /faucet/v1/drip` answers, add with `always` (so 400, 429 and 5xx
+   answers carry them too, or the browser hides the answer):
+   - `Access-Control-Allow-Origin: https://swap-testnet.polkadex.ee`
+     (exactly this, never `*`, and no `Access-Control-Allow-Credentials`)
+   - `Vary: Origin`
+   - on the drip: `Access-Control-Expose-Headers: Retry-After`, so the page
+     can read the wait time of a 429.
+3. Preflight: `OPTIONS /faucet/v1/drip` from that origin answers 204 with
+   `Access-Control-Allow-Origin: https://swap-testnet.polkadex.ee`,
+   `Access-Control-Allow-Methods: GET, POST, OPTIONS`,
+   `Access-Control-Allow-Headers: Content-Type`, `Vary: Origin` and
+   optionally `Access-Control-Max-Age: 600`. It is never passed to the
+   faucet service.
+4. The API key: on `/faucet/v1/drip` only, nginx sets the faucet's key header
+   itself (`proxy_set_header`, replacing any value a caller sent). The key
+   stays in the server's configuration, never in this repository, the app or
+   a log. The old `polkadex-testnet.polkadex.ee` block does not add it.
+   CORS is not access control: any caller outside a browser (curl, a script)
+   that sends a POST to this path also gets the key added. The per-IP limit
+   (items 5 and 6) and the faucet's own limits are the real controls, as they
+   were with the old Worker relay, whose origin check could be faked too.
+5. Client IP: take it from `CF-Connecting-IP`, and trust that header only on
+   connections from Cloudflare's published address ranges
+   (`set_real_ip_from` for those ranges with `real_ip_header
+   CF-Connecting-IP`), or refuse connections to this name that do not come
+   from Cloudflare. Otherwise a caller who reaches the server directly can
+   name any IP and skip the per-IP limit. Pass that IP to the faucet service
+   as it expects (`X-Forwarded-For`, `X-Real-IP`).
+6. Limit drips per client IP in nginx (`limit_req` on `/faucet/v1/drip`
+   keyed by that IP, with `limit_req_status 429` and a `Retry-After` header
+   in whole seconds). The faucet service keeps its own per address, per IP
+   and daily limits.
+   `limit_req` cannot add `Retry-After` itself: send its 429 to a named
+   location (`error_page 429 = @faucet_limited;`) that answers 429 and sets,
+   all with `always`: `Retry-After`, `Access-Control-Allow-Origin`,
+   `Access-Control-Expose-Headers: Retry-After` and `Vary: Origin`. An
+   nginx location that sets any `add_header` does not inherit the ones above
+   it, so without repeating them the page cannot read the 429 and shows
+   "could not confirm" instead of the wait.
+7. Check from a terminal, each from outside:
+   - `curl -i -H 'Origin: https://swap-testnet.polkadex.ee' https://faucet-testnet.polkadex.ee/faucet/v1/status`
+     answers 200 JSON with `Access-Control-Allow-Origin: https://swap-testnet.polkadex.ee`.
+   - `curl -i -X OPTIONS -H 'Origin: https://swap-testnet.polkadex.ee' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' https://faucet-testnet.polkadex.ee/faucet/v1/drip`
+     answers 204 with the four headers of item 3.
+   - The same with `Origin: https://example.org` gets no
+     `Access-Control-Allow-Origin`.
+   - `curl -i -X POST -H 'Origin: https://swap-testnet.polkadex.ee' -H 'Content-Type: application/json' -d '{"address":"es"}' https://faucet-testnet.polkadex.ee/faucet/v1/drip`
+     answers 400 and still carries `Access-Control-Allow-Origin`.
+   - `GET https://faucet-testnet.polkadex.ee/` answers 404.
 
-## The proxied faucet hostname
+## After the release
 
-The Worker cannot call `polkadex-testnet.polkadex.ee`: that name is DNS-only
-(grey cloud) in the same Cloudflare zone (`polkadex.ee`) as the Worker's custom
-domain, and a Worker fetch to a non-proxied name of its own zone is refused
-inside Cloudflare within about 1 ms (the browser sees 502 and the faucet
-operator sees no request). So the Worker calls a second name, proxied
-(orange cloud), that points at the same server and serves only `/faucet/v1/`.
+1. Deploy the reviewed testnet build through the [release procedure](RELEASE.md)
+   once the checklist above is done (the page works only with both).
+2. Open **Get test tokens** on `swap-testnet.polkadex.ee`, check the amounts
+   and limits against the public status, and claim once for your own
+   disposable testnet wallet. Confirm both balances rose on Polkadex, and that a
+   second claim for that address gets the limit answer, not "could not
+   confirm".
+3. The relay's two Worker secrets, `FAUCET_API_KEY` and `FAUCET_AUTH_HEADER`
+   on **polkapool-testnet** (Settings, Variables and Secrets), are no longer
+   read and can be deleted after this release is live. Delete them from the
+   release Mac or the dashboard; the Cloudflare rate limit namespace the relay
+   used is gone from `wrangler.jsonc` with the same release.
 
-For the faucet operator and the CEO (these steps change DNS and a server, so a
-person does them, not an agent):
-1. DNS in the `polkadex.ee` zone: add `faucet-testnet` as an A record (AAAA if
-   the server has IPv6) with the same address as `polkadex-testnet`, proxied.
-2. On the faucet server, nginx: a server block for `faucet-testnet.polkadex.ee`
-   that proxies only `location /faucet/v1/` to the faucet service and answers
-   404 for everything else. It needs a certificate for that name that
-   Cloudflare accepts in Full (strict) mode: a Cloudflare Origin CA
-   certificate or a public one for `faucet-testnet.polkadex.ee`. The existing
-   `polkadex-testnet` block can stay as it is.
-3. Check from outside: `GET https://faucet-testnet.polkadex.ee/faucet/v1/status`
-   answers the same JSON as the old name, and `GET /` answers 404.
+## When the page says something went wrong
 
-The upstream base is not in the code. It is the non-secret var `FAUCET_API` in
-`wrangler.jsonc` under `env.testnet.vars` (`https://faucet-testnet.polkadex.ee/faucet/v1`).
-Mainnet has no such var and no faucet: `/api/faucet` there answers 404 as before.
-To switch to another host, edit that value and make a new testnet release (the
-file is part of the Worker fingerprint). The Worker checks the value each time it
-is used and accepts only https, a host under `.polkadex.ee`, no port, exactly the
-path `/faucet/v1`, and no credentials, query or fragment. Anything else is
-treated as not configured: the page shows the same 503 and the log names the
-var (`status_not_configured`, `drip_not_configured`).
+The answers are no longer logged by the site's Worker; the browser talks to the
+faucet host directly. To find a cause, open the browser's developer tools on
+the faucet page (Network tab) and look at the `status` or `drip` request:
 
-## When the page says the faucet is unavailable
-
-The browser always receives the same short answer (HTTP 503 or 502), so the
-reason is written to the Worker's logs instead. The testnet Worker has
-Workers Logs on (`observability.enabled` in `wrangler.jsonc`), and it still
-keeps Cloudflare's per-request invocation logs. The mainnet Worker keeps only
-the Worker's own console lines (`logs.enabled: true`, `invocation_logs: false`):
-the invocation logs record each visitor's full IP, location and request headers
-(including the full wallet address), so production never stores them
-(docs/DECISIONS.md 269).
-
-To read it: Cloudflare dashboard, Workers and Pages, **polkapool-testnet**,
-**Logs**. Search for `faucet` and open the newest line. Each line looks like
-`faucet {"reason":"status_http_403","contentType":"text/html","body":"..."}`.
-`contentType` is the upstream content type (`none` if absent). For an answer
-that is not JSON, `body` holds the first 80 characters with whitespace
-collapsed (a challenge page shows here). `address` is at most the first 6
-characters. The key, the header value, the visitor IP and the full address are
-never logged, and are scrubbed from any upstream text.
-
-| Reason | Meaning | Who fixes it |
+| What you see | Meaning | Who fixes it |
 | --- | --- | --- |
-| `status_not_configured` | `FAUCET_API` is missing or fails the check above (`missing` or `invalid` names it; the value is never logged). | Release owner: fix `env.testnet.vars` in `wrangler.jsonc` and release. |
-| `status_http_<code>` | The status request got an HTTP error. A 403 with an HTML body is usually bot protection on the faucet host. | Faucet operator: allow the Worker (skip the challenge for `/faucet/v1`). |
-| `status_not_json` | Status answered 200 but not JSON (a challenge or login page). | Faucet operator. |
-| `status_bad_shape` | JSON, but amounts or limits are missing or not positive numbers. | Faucet operator, or a code change if the API changed. |
-| `status_timeout` | No answer within 8 seconds. | Faucet operator (host down or slow). |
-| `status_fetch_error` | Network failure, or a redirect (redirects are refused on purpose). `error` names the type. | Faucet operator (a redirect means the URL moved: then a code change). |
-| `drip_not_configured` | `missing` lists binding names that are not set (`FAUCET_LIMIT`, `FAUCET_API_KEY`, `FAUCET_AUTH_HEADER`, `FAUCET_API`); `invalid` names a header setting or `FAUCET_API` that is not allowed. | CEO or release Mac: set the secrets on polkapool-testnet. |
-| `drip_no_client_ip` | Cloudflare gave no client IP. | Cloudflare configuration. |
-| `drip_rate_limited` | The 3 per minute per IP limit (`FAUCET_LIMIT`) was hit. | Nobody: expected. |
-| `drip_limiter_error` | The rate limiter binding failed. | Cloudflare status, then retry. |
-| `drip_upstream_<code>` | The drip call got an HTTP error. 401 or 403 means a wrong key or header, or bot protection; 429 is the upstream quota; 400 a rejected address; 5xx the service. | Wrong key or bot protection: faucet operator and release Mac. Quota or 5xx: faucet operator. |
-| `drip_bad_body` | A 200 that is not JSON, reports a failure or holds no receipt. | Faucet operator. |
-| `drip_timeout`, `drip_fetch_error` | No answer within 30 seconds, or a network failure or redirect. The payout is never retried. | Faucet operator. |
-| `drip_bad_origin`, `drip_bad_address`, `faucet_method_not_allowed` | The request was not from the page, held a bad address, or used another method. | Nobody (probe or bug). |
-
-## Reading the status from the browser (not implemented)
-
-If the Worker cannot read the status because the faucet host refuses Cloudflare
-Worker traffic, the page could read the public status itself. Do this only
-after checking, from a normal browser or `curl -i -H 'Origin:
-https://swap-testnet.polkadex.ee'`, that the response to
-`https://polkadex-testnet.polkadex.ee/faucet/v1/status` carries
-`Access-Control-Allow-Origin` with `*` or `https://swap-testnet.polkadex.ee`.
-If it does not, do nothing: a browser would block it.
-
-If it does, the whole change is: add exactly `https://polkadex-testnet.polkadex.ee`
-to `connect-src` in the testnet build's Content-Security-Policy only (never
-mainnet), and in the faucet client call `fetch` on that status URL when
-`/api/faucet` answers 503, applying the same checks the Worker applies (all six
-numbers finite and above zero). The drip stays on the Worker. This needs its own
-tests, a DECISIONS entry and a new testnet release.
+| The request is blocked by CSP | The build has no faucet origin in `connect-src` (an old build, or `faucetUrl` changed without a release). | Release owner. |
+| A CORS error in the console | The answer lacks `Access-Control-Allow-Origin` for the site (checklist items 2 and 3), often on an error answer without `always`. | Infrastructure owner. |
+| 401 or 403 on the drip | nginx did not add the key, or the faucet refused it (item 4). | Infrastructure owner. |
+| 429 without a wait time | `Retry-After` missing or not exposed (items 2 and 6). | Infrastructure owner. |
+| 5xx, or no answer within the time limit | The faucet service or the server. | Faucet operator. |
