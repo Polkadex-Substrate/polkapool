@@ -3688,3 +3688,42 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+283. **Startup ends when the node has sent no answer for 30 s or at a 3 minute cap, and the 30 s wait is paused while the metadata answer is on its way. The 10 s metadata step is removed (issue #189).**
+    Context: on 10 Dec a tester on a mobile link of about 17 KB a second never connected to
+    swap-testnet. The app gave the whole startup 30 s and the versioned metadata call 10 s.
+    When the 10 s step fired, ApiPromise asked for the metadata again with
+    `state_getMetadata` while the first answer was still on its way, so a slow link had to
+    carry both answers, about 1.52 MB, inside 30 s, and each new attempt started from zero.
+    The metadata is one websocket message of about 0.8 MB. A browser hands a message over
+    only once all of it has arrived, so the app cannot see progress inside it, and the
+    library's own 60 s request timeout would also end a metadata answer that takes longer.
+    Chosen: `startupDeadline` in `src/chain/client.ts` watches the provider's `send` while
+    the api starts. Every answer, an error answer too, restarts a 30 s wait
+    (`STARTUP_QUIET_MS`, the old limit for the whole startup). While a metadata request is
+    out (`Metadata_metadata_at_version` or `state_getMetadata`) that wait is paused, and the
+    3 minute cap (`STARTUP_CAP_MS`) ends startup in any case: 3 minutes carry the 0.8 MB
+    answer at 4.5 KB a second, or 1.5 MB at 8.5 KB a second. The 10 s step is removed, so
+    the metadata crosses the link once. The provider's request timeout is the cap while the
+    api starts and 60 s once startup has ended, so every later request,
+    `author_submitAndWatchExtrinsic` among them, keeps the library's 60 s as before. The
+    library reads that value only at its 5 s sweeps, where it compares and prints it, so
+    the provider gets an object whose `valueOf` gives the current value. The failover
+    deadline in `connectOnce` is the cap. The socket still has 8 s to open, and
+    `npm run diagnose` waits for the cap plus 15 s.
+    Cost: a node that goes quiet inside the metadata answer is given up after 3 minutes,
+    not 30 s, because until the answer is complete silence and a slow link look the same.
+    A node that goes quiet before the metadata or after it is given up 30 s after its last
+    answer, as before. A fast link connects as before, with the same two runtime calls.
+    Rejected: extending the deadlines only on each incoming message (the metadata is a
+    single message, so a slow link would still be cut), and one long fixed timeout (a
+    silent node would take 3 minutes to report, and sends would lose the 60 s limit).
+    Not done here: keeping the metadata after the first connection or shipping the known
+    metadata in the build (the follow-ups of issue #189), and a longer limit for the
+    metadata download after a runtime upgrade, which keeps the library's 60 s.
+    Tests: `test/chain/startup.test.ts` runs the real WsProvider and ApiPromise over an
+    in-memory slow link. 17 and 40 KB a second, and a 1.5 MB answer at 15 KB a second,
+    connect with one metadata request, and after that a request the node never answers
+    still ends at 60 s. A node quiet before the metadata is given up at 30 s, one quiet
+    inside it at the cap, and a fast link connects in under 2 s.
+    `test/chain/client.test.ts` covers `startupDeadline` with fake timers.
