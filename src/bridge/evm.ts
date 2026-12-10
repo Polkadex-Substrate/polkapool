@@ -91,11 +91,12 @@ export class EvmBridge {
     returnedAddress(await this.read(route.contract, call('feeCollector()')));
     const tokenFee = uint(fee, 1), total = amount + tokenFee;
     const params: EvmSend = { dest, to: recipient, amount, timeout: this.config.timeoutSeconds, relayerFee: this.config.relayerFee };
-    // The subsidised route is explicitly free only when both fee components
-    // are zero on chain/config. Uniswap's quote(0) reverts, so do not call it
-    // for this case. A failed nonzero quote is never treated as free.
-    const perByte = uint(await this.read(this.config.host, bytesCall('perByteFee(bytes)', dest)));
-    const free = this.config.relayerFee === 0n && perByte === 0n;
+    // The host charges a request only its relayer fee: Hyperbridge's hosts on
+    // Sepolia and Ethereum have no per-byte fee (issue #193, DECISIONS 284).
+    // So the subsidised route is free exactly when the configured relayer fee
+    // is zero. Uniswap's quote(0) reverts, so do not call it for this case.
+    // A failed nonzero quote is never treated as free.
+    const free = this.config.relayerFee === 0n;
     const value = free ? 0n : uint(await this.read(route.contract, sendCall('quote', params), sender));
     if (!free && value === 0n) throw new Error('move.nativeFeeUnavailable');
     const [balance, allowance, nativeBalance, gasPrice] = await Promise.all([

@@ -3688,3 +3688,27 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+284. **The Sepolia to Polkadex quote reads no per-byte fee from the host, so a move is free exactly when the configured relayer fee is zero (issue #193).**
+    Context: `EvmBridge.quote` read `perByteFee(bytes)` from the host and treated delivery as
+    free only when that and the relayer fee were both zero. Hyperbridge's Sepolia host
+    0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1, set by #102, has no such function, so the read
+    reverted and every Sepolia to Polkadex quote failed with move.rpc. Read on 2026-12-10: its
+    code (16,081 bytes, not a proxy) holds neither `perByteFee(bytes)` nor `perByteFee()`, and the
+    read reverts for every destination tried, on two nodes. Its source,
+    polytope-labs/hyperbridge@57982b9 (the commit the config cites), has no fee in `HostParams`,
+    and its `dispatch` charges a request only the request's own `fee`, the relayer fee.
+    Hyperbridge's Ethereum host 0x620128E2B19193d6Bd244a3AC8D3bBa0541B19c3 (`EVM-1`) is the same:
+    no `perByteFee` and the same `hostParams()`. The read came from the host set before #102,
+    0x2EdB74C269948b60ec1000040E104cef0eABaae8, which has it.
+    Chosen: the quote reads no fee from the host. Delivery is free exactly when the configured
+    relayer fee is zero, and then the token contract's `quote` is not asked (it reverts for
+    zero). A nonzero relayer fee still needs a nonzero quote, and a failed quote is never a zero
+    fee. `npm run diagnose:bridge` drops the same read.
+    Rejected: reading the fee from `hostParams()`, which holds no fee on either host, and asking
+    `perByteFee(bytes)` first with a fallback on failure, as a revert and a dead node both give
+    move.rpc and could not be told apart. If a host with a per-byte fee is ever configured, this
+    decision has to be made again.
+    Tests: `test/chain/bridgeEvm.test.ts` (the quote asks the host only `frozen()`, a zero relayer
+    fee is free without the contract quote, a nonzero one needs a nonzero quote, and a failed
+    quote is never zero).
