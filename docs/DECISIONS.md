@@ -3688,3 +3688,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+279. **The round trip's live cap is 5 tUSDT per leg (CEO, 2026-12-10, issues #104 and #168). This settles the one point decision 274 left open.**
+    Context: decision 274 made `--send` refuse every live run while `LIVE_CAP.perLeg` was null,
+    and listed 2, 5 or 10 tUSDT as the options. On 10 Dec the CEO chose 5 tUSDT.
+    Chosen: `LIVE_CAP.perLeg` in `scripts/spikes/lib/roundtrip.ts` is `'5'`. `capRefusals` reads
+    it in tUSDT at the asset's 6 decimals and compares it with the amount typed for each leg
+    (`--amount`, `--amount-out`, `--amount-in`). With `--send`, 5 passes, and 5.000001 or 6 is
+    refused before anything is read. The move fee is not counted (out, the BridgeFees value, 1
+    tUSDT on testnet today, is taken on top of the amount). The default amounts, 2 out and 1 in,
+    are within it. A run sends at most 5 tUSDT each way, so `--runs 20`, the most allowed, sends
+    at most 200 in all. A dry run is not affected, and the script prints "live cap: 5 tUSDT per
+    leg". Null still means no cap and refuses every live run. Every other gate of 274 is unchanged.
+    Tests: `test/unit/roundtripCore.test.ts` 'the live cap is 5 tUSDT per leg' (2 and 5 pass, 6 is
+    refused) and 'with no live cap (null), every live run is refused', and
+    `test/chain/bridgeLiveRoundtrip.test.ts` 'gate 1, the live cap' (with the shipped cap, 6 tUSDT
+    in is refused before anything is read).

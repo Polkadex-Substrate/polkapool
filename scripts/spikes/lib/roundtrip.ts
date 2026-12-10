@@ -382,10 +382,11 @@ export function chainProblems(actual: { name: string; spec: number }, expected: 
 }
 
 /**
- * The most one live leg may send, in tUSDT as typed. null: not decided yet,
- * so every live run is refused (DECISIONS 274). Dry runs are not affected.
+ * The most one live leg may send, in tUSDT as typed, the move fee not
+ * counted: 5 (CEO, 2026-12-10, DECISIONS 279). null would refuse every live
+ * run (DECISIONS 274). Dry runs are not affected.
  */
-export const LIVE_CAP: Readonly<{ perLeg: string | null }> = Object.freeze({ perLeg: null });
+export const LIVE_CAP: Readonly<{ perLeg: string | null }> = Object.freeze({ perLeg: '5' });
 
 /** A plain decimal as base units, or null when it is not one or has more digits than `decimals`. */
 export function baseUnits(text: string, decimals: number): bigint | null {
