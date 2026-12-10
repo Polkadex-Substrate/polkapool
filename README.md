@@ -296,6 +296,9 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esYOURADDRESS
 The metadata script saves `test/fixtures/metadata-<observed runtime version>.json`
 (its historical filename does not pin the runtime to 393) and prints the pallets
 present (including the Hyperbridge family), the error lists and a live quote.
+The committed 394 file is the capture of block 149531 (issue #101): add
+`--out <dir>` to read the live chain without replacing it, or `--at-block 149531`
+to write it again.
 The second compares the runtime API quote with this app's own recompute from
 the pool reserves at one block. The third builds, for an address and without
 any key, the exact swap the app would build (10 PDEX to tUSDT by default;

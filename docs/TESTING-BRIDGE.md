@@ -51,9 +51,11 @@ tUSDT contract mints (it must be `777001`, the pool asset; on 393 it was `6`);
 the `send` call signature (recipient and timeout types); and READY or NOT
 READY. It exits 0 only when the gate would open, both PDEX and the pool
 USDT are registered both ways and both have a bridge fee set. The second line also writes
-`test/fixtures/metadata-394.json` (named after the spec the chain runs);
-commit that file, then replace the hand-written `TokenSent` fixture as
-described below. Send the full output to the CTO team before the bridge is
+`test/fixtures/metadata-394.json` (named after the spec the chain runs), with
+the v14 metadata only. Since issue #101 the committed file is the capture of
+block 149531 with v14, v15 and v16 metadata, so give `--write` another
+directory with `--out` and keep the committed file. Then replace the
+hand-written `TokenSent` fixture as described below. Send the full output to the CTO team before the bridge is
 tested for real.
 
 The first run on 2026-11-09 printed "registered but does not map back; NOT
