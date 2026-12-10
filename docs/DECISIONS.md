@@ -3688,3 +3688,24 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+282. **The three HyperFungibleToken errors runtime 394 adds have entries in the error table (issue #191): AmountNotRepresentable reads as a move that could not be started, BridgeFeeNotSet as a move that is not set up, and CallDataTooLong as unexpected.**
+    Context: testnet runtime 394 (the capture of block 149531) adds AmountNotRepresentable,
+    BridgeFeeNotSet and CallDataTooLong to HyperFungibleToken. They are not in LLD Appendix A,
+    like ErcDecimalsBelowLocal in decision 3, and the error table had no entry for them, so
+    their codes fell back to the general text. The app causes none of them itself. It reads
+    the bridge fee and the fee collector before a move and does not start one while either is
+    unset, it rounds every amount sent from Polkadex down to what the receiving token holds
+    (FR-B10), and it never sends call data. So only governance changing a setting between the
+    review and the inclusion brings the first two.
+    Chosen: AmountNotRepresentable maps to the entry of DispatchError ('err.moveFailed',
+    retry), because a new attempt reads the token's settings again and rounds to them.
+    BridgeFeeNotSet maps to the entry of the other missing settings ('err.moveNotSetUp',
+    wait). CallDataTooLong maps to the general entry ('err.unexpected', support), since only a
+    changed app could send call data. No text is added or changed. The move screens still show
+    their own text for a failed send and do not read this table.
+    Not done here: InvalidRecipient, which only the mainnet 394 capture has (its check still
+    leaves HyperFungibleToken out), and the move screens naming the chain's reason.
+    Tests: `test/unit/errors.test.ts` (every error of the sections the app calls in the testnet
+    394 capture, HyperFungibleToken included, has an entry, and the three map as above) and
+    `test/guards/qualityDocs.test.ts` (279, 280 and 281 are held for their branches).
