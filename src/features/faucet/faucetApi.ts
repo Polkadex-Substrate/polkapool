@@ -54,7 +54,8 @@ export function parseStatus(text: string | null): FaucetStats | null {
  * What the answer to POST {base}/drip means for the person who asked. 429 is
  * the limit (with the seconds to wait when Retry-After gives them), 400 a
  * refused address. A 2xx counts as sent only with a receipt: a transaction
- * hash, or ok or success true, and no error. Anything else could have paid
+ * hash (the live testnet faucet names it extrinsic), or ok or success true,
+ * and no error. Anything else could have paid
  * out or not, so the page says to check the wallet before asking again.
  */
 export function dripOutcome(status: number, retryAfter: string | null, text: string | null): DripOutcome {
@@ -63,7 +64,7 @@ export function dripOutcome(status: number, retryAfter: string | null, text: str
   if (status < 200 || status > 299) return { kind: 'uncertain' };
   const data = parseJson(text);
   if (typeof data !== 'object' || data === null) return { kind: 'uncertain' };
-  const hash = field(data, 'tx_hash') ?? field(data, 'txHash') ?? field(data, 'tx');
+  const hash = field(data, 'tx_hash') ?? field(data, 'txHash') ?? field(data, 'tx') ?? field(data, 'extrinsic');
   const validHash = typeof hash === 'string' && HASH.test(hash);
   const ok = field(data, 'ok'), success = field(data, 'success');
   if (field(data, 'error') || ok === false || success === false || (!validHash && ok !== true && success !== true)) return { kind: 'uncertain' };

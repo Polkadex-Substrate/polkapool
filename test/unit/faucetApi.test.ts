@@ -35,6 +35,8 @@ describe('dripOutcome: the answer of POST {base}/drip', () => {
   test.each([
     [{ ok: true, tx_hash: hash }, hash], [{ txHash: hash }, hash], [{ tx: hash.toUpperCase().replace('0X', '0x') }, hash.toUpperCase().replace('0X', '0x')],
     [{ ok: true }, null], [{ success: true, tx_hash: 'pending' }, null],
+    // The live testnet faucet's answer (issue #158, 10 Dec 2026): the extrinsic hash, the block hash and the amounts.
+    [{ extrinsic: hash, block: `0x${'cd'.repeat(32)}`, pdex: 10, tusdt: 100 }, hash],
   ])('a 200 with a receipt is sent: %j', (body, expected) => {
     expect(dripOutcome(200, null, JSON.stringify(body))).toEqual({ kind: 'sent', hash: expected });
   });
