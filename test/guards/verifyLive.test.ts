@@ -49,12 +49,24 @@ if [ -f "$FAKE/fail" ]; then
   done < "$FAKE/fail"
 fi
 P="\${URL#https://$HOST}"
+SLASH=0
 case "$P" in
   /) FILE="$FAKE/site/index.html"; H="$FAKE/h-index" ;;
   /assets/does-not-exist*) FILE=""; H="$FAKE/h-miss" ;;
   /assets/*) FILE="$FAKE/site$P"; H="$FAKE/h-asset" ;;
-  *) FILE="$FAKE/site$P"; H="$FAKE/h-index" ;;
+  /og/*) FILE="$FAKE/site$P"; H="$FAKE/h-og" ;;
+  /*/) FILE=""; H=""; SLASH=1 ;;
+  /*.*) FILE="$FAKE/site$P"; H="$FAKE/h-index" ;;
+  *) FILE="$FAKE/site$P"; H="$FAKE/h-share"; [ -f "$H" ] || H="$FAKE/h-index" ;;
 esac
+# A share address with a trailing slash: html_handling auto-trailing-slash answers 307 to the address without it.
+if [ "$SLASH" = 1 ]; then
+  CODE=307; [ -f "$FAKE/slash-404" ] && CODE=404
+  [ -n "$HDR" ] && printf 'HTTP/2 %s\r\nlocation: %s\r\n' "$CODE" "\${P%/}" > "$HDR"
+  [ -n "$WFMT" ] && printf '%s' "$CODE"
+  if [ "$CODE" = 404 ] && [ "$F" = 1 ]; then echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi
+  exit 0
+fi
 CODE=200
 [ -n "$FILE" ] && [ -f "$FILE" ] || CODE=404
 [ "$P" = "/status.json" ] && [ "$CODE" = 200 ] && H="$FAKE/h-status"
@@ -82,16 +94,20 @@ if [ "$F" = 1 ]; then echo "curl: (22) The requested URL returned error: $CODE" 
 exit 0
 `;
 
-const INDEX = '<!doctype html><script type="module" src="./assets/index-abc.js"></script>';
+// Issue #187 (DECISIONS 279): every page names its preview image (og:image), which must answer 200 image/png.
+const INDEX = '<!doctype html><meta property="og:image" content="https://swap-testnet.polkadex.ee/og/swap.png" /><script type="module" src="./assets/index-abc.js"></script>';
+const SHARE_PAGE = '<!doctype html><meta property="og:image" content="https://swap-testnet.polkadex.ee/og/pool.png" /><script type="module" src="./assets/index-abc.js"></script>';
 const VERSION = '{"commit": "abc1234"}\n';
 // Every file of the release, as the manifest lists it (postbuild.mjs layout: workerFiles, then files).
-const SITE: Record<string, string> = { '_headers': '/*\n  X-Frame-Options: DENY\n', 'assets/index-abc.js': 'x', 'assets/Pool-def.js': 'export const pool = 1;\n', 'index.html': INDEX, 'version.json': VERSION };
+const SITE: Record<string, string> = { '_headers': '/*\n  X-Frame-Options: DENY\n', 'assets/index-abc.js': 'x', 'assets/Pool-def.js': 'export const pool = 1;\n', 'index.html': INDEX, 'og/swap.png': 'PNG swap', 'version.json': VERSION };
+// A share page (dist/pool.html, served at /pool) and its preview image.
+const SHARE_SITE: Record<string, string> = { 'og/pool.png': 'PNG pool', 'pool.html': SHARE_PAGE };
 const sha256 = (body: string) => createHash('sha256').update(body).digest('hex');
 const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n      "sha256": "${sha256(body)}",\n      "size": ${Buffer.byteLength(body)}\n    }`;
-const MANIFEST = `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(SITE).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
+const manifestFor = (site: Record<string, string>) => `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(site).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string }
+interface Setup { share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -104,19 +120,31 @@ function run(setup: Setup = {}) {
   put('curl', FAKE_CURL);
   if (setup.brokenMktemp) { rmSync(join(bin, 'mktemp')); put('mktemp', 'echo "mktemp: mkstemp failed: Permission denied" >&2; exit 1'); }
   for (const [name, body] of Object.entries(setup.resolvers ?? {})) put(name, `#!${BASH}\n${body}\n`);
+  const release = { ...SITE, ...(setup.share ? { ...SHARE_SITE, ...(setup.sharePage ? { 'pool.html': setup.sharePage } : {}) } : {}) };
   for (const d of [repo, join(fake, 'site')]) {
     writeFileSync(join(d, d === repo ? 'dist/index.html' : 'index.html'), INDEX);
     writeFileSync(join(d, d === repo ? 'dist/version.json' : 'version.json'), VERSION);
-    writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), setup.manifest ?? MANIFEST);
+    writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), setup.manifest ?? manifestFor(release));
   }
-  // The served copy of every release file (Cloudflare consumes _headers and does not serve it).
-  for (const [p, body] of Object.entries({ ...SITE, ...setup.site })) if (p !== '_headers' && p !== 'index.html' && p !== 'version.json') writeFileSync(join(fake, 'site', p), body);
+  // The share pages of the release, as built (verify-live reads their og:image from dist).
+  for (const [p, body] of Object.entries(release)) if (/^[a-z]+\.html$/.test(p) && p !== 'index.html') writeFileSync(join(repo, 'dist', p), body);
+  // The served copy of every release file (Cloudflare consumes _headers and does not serve it; a share page
+  // dist/pool.html is served at /pool by html_handling auto-trailing-slash).
+  for (const [p, body] of Object.entries({ ...release, ...setup.site })) {
+    if (p === '_headers' || p === 'index.html' || p === 'version.json') continue;
+    const served = join(fake, 'site', /^[a-z]+\.html$/.test(p) ? p.slice(0, -5) : p);
+    mkdirSync(dirname(served), { recursive: true });
+    writeFileSync(served, body);
+  }
   if (setup.deployedStatus !== undefined) { mkdirSync(join(repo, '.deploy/history'), { recursive: true }); writeFileSync(join(repo, '.deploy/history/testnet-status.json'), setup.deployedStatus); }
   if (setup.oldSiteStatus) { mkdirSync(join(repo, '.deploy/site'), { recursive: true }); writeFileSync(join(repo, '.deploy/site/status.json'), setup.oldSiteStatus); }
   if (setup.liveVersion !== undefined) writeFileSync(join(fake, 'site/version.json'), setup.liveVersion);
   if (setup.noEntry) writeFileSync(join(repo, 'dist/index.html'), '<!doctype html>'), writeFileSync(join(fake, 'site/index.html'), '<!doctype html>');
   writeFileSync(join(fake, 'h-index'), GOOD_INDEX_HEADERS);
   writeFileSync(join(fake, 'h-asset'), 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n');
+  writeFileSync(join(fake, 'h-og'), setup.ogHeaders ?? 'HTTP/2 200\r\ncontent-type: image/png\r\ncache-control: no-cache\r\n');
+  if (setup.shareHeaders !== undefined) writeFileSync(join(fake, 'h-share'), setup.shareHeaders);
+  if (setup.slash404) writeFileSync(join(fake, 'slash-404'), '');
   writeFileSync(join(fake, 'h-miss'), setup.missHeaders ?? 'HTTP/2 404\r\ncache-control: no-store, max-age=0\r\ncontent-type: text/plain; charset=utf-8\r\n');
   writeFileSync(join(fake, 'h-status'), setup.statusHeaders ?? 'HTTP/2 200\r\naccess-control-allow-origin: *\r\ncache-control: no-store, max-age=0\r\ncontent-type: application/json\r\n');
   if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? '{"body":"{}","sigs":[]}');
@@ -293,7 +321,7 @@ describe('verify-live.sh: every served release file is compared (audit REL-2)', 
   test('a clean run hashes every file the manifest lists, except _headers which Cloudflare does not serve', () => {
     const r = run({ resolvers: DIG_OK });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/OK   verify-live: all 4 files in the release manifest are served byte-identical/);
+    expect(r.out).toMatch(/OK   verify-live: all 5 files in the release manifest are served byte-identical/);
     expect(r.calls).toMatch(/\/assets\/Pool-def\.js$/m); expect(r.calls).not.toMatch(/_headers/);
   });
   test('one changed byte in a chunk that is not the entry script fails, naming the file', () => {
@@ -416,5 +444,52 @@ describe('verify-live.sh: edge propagation after a deploy (seen 2026-11-20)', ()
     const r = run({ resolvers: DIG_OK, sleepSeconds: '10' });
     expect(r.code, r.out).toBe(0);
     expect(r.sleeps).toEqual([]);
+  });
+});
+
+// Issue #187 (DECISIONS 279): each tab has a share address (/pool) served from dist/pool.html by the static asset
+// layer (no Worker request), with the security headers of _headers and no-cache; /pool/ redirects to /pool
+// (html_handling auto-trailing-slash), and every page's preview image answers 200 image/png.
+describe('verify-live.sh: share pages and preview images', () => {
+  test('a clean run checks /pool, /pool/ and both preview images, and hashes the share page and images as listed', () => {
+    const r = run({ resolvers: DIG_OK, share: true });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: all 7 files in the release manifest are served byte-identical/);
+    expect(r.out).toContain('OK   verify-live: / names its preview image https://swap-testnet.polkadex.ee/og/swap.png, served as image/png');
+    expect(r.out).toContain('OK   verify-live: /pool is served with the security headers and no-cache, /pool/ redirects to it, and its preview image https://swap-testnet.polkadex.ee/og/pool.png is served as image/png');
+    const calls = r.calls.split('\n');
+    for (const u of ['/pool', '/pool/', '/og/pool.png', '/og/swap.png']) expect(calls, u).toContain(`https://${HOST}${u}`);
+    expect(calls).not.toContain(`https://${HOST}/pool.html`);
+  });
+  test('a share page served with other bytes fails like any release file, naming it', () => {
+    const r = run({ resolvers: DIG_OK, share: true, site: { 'pool.html': `${SHARE_PAGE}<!-- injected -->` } });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: pool\.html served differs from the release manifest/);
+  });
+  test('a preview image that is missing or not a PNG fails, naming the page and the address', () => {
+    const missing = run({ resolvers: DIG_OK, share: true, remove: ['og/pool.png'] });
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/FAIL verify-live: could not fetch the preview image of \/pool, https:\/\/swap-testnet\.polkadex\.ee\/og\/pool\.png \(curl exit 22, HTTP 404: /);
+    const html = run({ resolvers: DIG_OK, share: true, ogHeaders: 'HTTP/2 200\r\ncontent-type: text/html\r\n' });
+    expect(html.code).toBe(1);
+    expect(html.out).toContain('FAIL verify-live: the preview image of /pool, https://swap-testnet.polkadex.ee/og/pool.png, is not served as image/png (content-type: text/html)');
+    expect(html.out).toContain('FAIL verify-live: the preview image of /, https://swap-testnet.polkadex.ee/og/swap.png, is not served as image/png (content-type: text/html)');
+  });
+  test('a page whose og:image is not on this site under /og/ fails', () => {
+    const off = run({ resolvers: DIG_OK, share: true, sharePage: SHARE_PAGE.replace('https://swap-testnet.polkadex.ee/og/pool.png', 'https://cdn.example/pool.png') });
+    expect(off.code).toBe(1);
+    expect(off.out).toContain('FAIL verify-live: dist/pool.html names no preview image under https://swap-testnet.polkadex.ee/og/ (og:image: https://cdn.example/pool.png)');
+    expect(off.calls).not.toContain('cdn.example');
+  });
+  test('a share page without the security headers or without no-cache fails, naming what is missing', () => {
+    const r = run({ resolvers: DIG_OK, share: true, shareHeaders: 'HTTP/2 200\r\ncache-control: public, max-age=31536000, immutable\r\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("FAIL verify-live: /pool has no CSP response header with frame-ancestors 'none'");
+    expect(r.out).toContain('FAIL verify-live: /pool is not served with no-cache (cache-control: public, max-age=31536000, immutable)');
+  });
+  test('/pool/ that does not redirect to /pool fails, naming html_handling', () => {
+    const r = run({ resolvers: DIG_OK, share: true, slash404: true });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('FAIL verify-live: /pool/ answered HTTP 404, want a redirect to /pool (wrangler.jsonc assets.html_handling "auto-trailing-slash")');
   });
 });

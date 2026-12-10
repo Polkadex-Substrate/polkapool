@@ -553,6 +553,31 @@ describe('csp-present', () => {
   });
 });
 
+// Issue #187 (DECISIONS 279): each tab has a share page (dist/pool.html, served at /pool) that loads the app. A
+// share page is an entry point like index.html, so it must run under the same policy and the same scripts.
+describe('csp-present: share pages', () => {
+  test('passes when every share page has the CSP and scripts of index.html', () => {
+    const r = run('csp-present', tree({ ...goodDist(), 'dist/pool.html': html(GOOD_CSP), 'dist/faucet.html': html(GOOD_CSP) }));
+    expect(r.out).toMatch(/OK   csp-present/);
+    expect(r.code).toBe(0);
+  });
+  test('FAILS on a share page with a weaker or missing CSP, naming the page', () => {
+    const r = run('csp-present', tree({
+      ...goodDist(),
+      'dist/pool.html': html(GOOD_CSP.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' 'unsafe-inline'")),
+      'dist/help.html': html(null),
+    }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL csp-present: dist\/pool\.html has a CSP meta tag that differs from dist\/index\.html/);
+    expect(r.out).toMatch(/FAIL csp-present: dist\/help\.html has a CSP meta tag that differs from dist\/index\.html/);
+  });
+  test('FAILS on a share page that loads another script than index.html, naming the page', () => {
+    const r = run('csp-present', tree({ ...goodDist(), 'dist/status.html': html(GOOD_CSP, '<script>alert(1)</script>') }));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL csp-present: dist\/status\.html loads other scripts than dist\/index\.html/);
+  });
+});
+
 describe('no-dev-bypass', () => {
   const GATE = 'const g = "status-gate-v1";';
   test('FAILS when the bypass marker is in dist, naming file and marker', () => {
@@ -710,6 +735,60 @@ describe('release-files', () => {
     expect(bare.out).toMatch(/release-manifest.json is missing/);
     expect(bare.out).toMatch(/version.json is missing/);
     expect(run('release-files', tree({ 'src/a.ts': '' })).out).toMatch(/dist\/index.html not found/);
+  });
+});
+
+// Issue #187 (DECISIONS 279): share pages and preview images are re-checked on every visit (each has a no-cache
+// rule), and a release ships only its own network's set: no faucet page or image on mainnet.
+describe('release-files: share pages and preview images', () => {
+  async function shareDist(network: 'polkadex-testnet' | 'polkadex', edit: (f: Record<string, string>) => void = () => {}) {
+    const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
+    const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
+    const { buildCsp } = await import('../../src/config/csp.ts');
+    const { getNetwork } = await import('../../src/config/networks.ts');
+    const { shareTabs } = await import('../../src/ui/shareLinks.ts');
+    const net = getNetwork(network);
+    const page = html(buildCsp(net).replace(/'/g, '&#39;'));
+    const files: Record<string, string> = {
+      'dist/index.html': page,
+      'dist/assets/index-abc.js': 'console.log(1)',
+      'dist/_headers': headersFileText(net),
+      'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network }),
+      'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+    };
+    for (const tab of shareTabs(net)) { files[`dist/${tab}.html`] = page; files[`dist/og/${tab}.png`] = `png ${tab}`; }
+    const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
+    edit(files);
+    const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
+    const wEntries = Object.entries(worker).map(([p, b]) => ({ path: p, bytes: new TextEncoder().encode(b) }));
+    files['dist/release-manifest.json'] = manifestText(buildManifest(entries, { name: 'polkapool', version: '0.1.0', commit: 'abc1234', network }, 'sbom.cdx.json', undefined, wEntries));
+    return { ...files, ...worker };
+  }
+  test('passes on a testnet and a mainnet release with their own share pages and images', async () => {
+    for (const network of ['polkadex-testnet', 'polkadex'] as const) {
+      const r = run('release-files', tree(await shareDist(network)));
+      expect(r.out, network).toMatch(/OK   release-files/);
+      expect(r.code, network).toBe(0);
+    }
+  });
+  test('FAILS when a share page or the images may be kept by a browser (no no-cache rule), naming each', async () => {
+    const r = run('release-files', tree(await shareDist('polkadex-testnet', (f) => {
+      f['dist/_headers'] = f['dist/_headers']!.replace('/pool\n  Cache-Control: no-cache\n', '').replace('/og/*\n  Cache-Control: no-cache\n', '');
+    })));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/_headers \/pool must be Cache-Control: no-cache \(the share page dist\/pool\.html\)/);
+    expect(r.out).toMatch(/FAIL release-files: dist\/_headers \/og\/\* must be Cache-Control: no-cache \(the preview images\)/);
+  });
+  test('FAILS on a mainnet release that ships a faucet page or image, or any page or image that is not a share tab', async () => {
+    const r = run('release-files', tree(await shareDist('polkadex', (f) => {
+      f['dist/faucet.html'] = f['dist/index.html']!;
+      f['dist/og/faucet.png'] = 'png faucet';
+      f['dist/og/extra.png'] = 'png extra';
+    })));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/faucet\.html is not a share page of polkadex/);
+    expect(r.out).toMatch(/FAIL release-files: dist\/og\/faucet\.png is not a preview image of polkadex/);
+    expect(r.out).toMatch(/FAIL release-files: dist\/og\/extra\.png is not a preview image of polkadex/);
   });
 });
 

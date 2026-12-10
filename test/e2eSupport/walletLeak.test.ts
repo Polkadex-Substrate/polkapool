@@ -24,7 +24,8 @@ function build(plant: string | null): string {
   const root = mkdtempSync(join(tmpdir(), 'polkapool-leak-'));
   made.push(root);
   for (const f of ['index.html', 'package.json', 'tsconfig.json', 'vite.config.ts']) cpSync(join(REPO, f), join(root, f));
-  for (const d of ['src', 'e2e', 'public']) if (existsSync(join(REPO, d))) cpSync(join(REPO, d), join(root, d), { recursive: true });
+  // og: the link-preview images the build ships (issue #187).
+  for (const d of ['src', 'e2e', 'public', 'og']) if (existsSync(join(REPO, d))) cpSync(join(REPO, d), join(root, d), { recursive: true });
   symlinkSync(join(REPO, 'node_modules'), join(root, 'node_modules'), 'dir');
   if (plant) writeFileSync(join(root, 'src/main.tsx'), `${readFileSync(join(root, 'src/main.tsx'), 'utf8')}\n${plant}\n`);
   execFileSync(process.execPath, [join(REPO, 'node_modules/vite/bin/vite.js'), 'build', '--mode', 'production', '--logLevel', 'error'], {
