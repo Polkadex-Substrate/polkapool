@@ -7,7 +7,7 @@
 // static assets run the Worker only when no file matches, and _headers is not
 // applied to a Worker's response, so this code alone decides the headers of
 // every miss. No network: the handler is called directly.
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,19 @@ describe('worker/index.ts: every request that matches no file', () => {
     expect(r.headers.get('cache-control')).not.toMatch(/immutable|max-age=[1-9]|public/);
     expect(r.headers.get('content-type')).toBe('text/plain; charset=utf-8');
     expect(await r.text()).toBe('Not found\n');
+  });
+  test('/api/faucet is no longer handled: every method is the same not-found 404 and nothing is called (DECISIONS 278)', async () => {
+    const send = vi.fn();
+    vi.stubGlobal('fetch', send);
+    try {
+      for (const method of ['GET', 'POST', 'OPTIONS']) {
+        const r = await worker.fetch(new Request('https://swap-testnet.polkadex.ee/api/faucet', { method, headers: { origin: 'https://swap-testnet.polkadex.ee', 'X-Faucet-Address': 'es' } }), {});
+        expect(r.status, method).toBe(404);
+        expect(r.headers.get('cache-control')).toBe(NO_STORE);
+        expect(await r.text()).toBe('Not found\n');
+      }
+      expect(send).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
   });
   test('HEAD gets the same status and headers with no body; any method is a 404', async () => {
     const h = notFound(req('/assets/x.js', 'HEAD'));
@@ -51,10 +64,11 @@ describe('worker/index.ts: every request that matches no file', () => {
     expect(body).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(/);
     const entry = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
     expect(entry.match(/^import\s.*$/gm)).toEqual(["import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';"]);
-    // One public entry. Only the faucet calls upstream; fallback and status reads stay local.
+    // One public entry, and nothing calls out: the faucet relay is gone (DECISIONS 278).
     expect(entry.match(/^export\s.*$/gm)).toEqual(['export default {']);
-    expect(entry).not.toMatch(/env\.ASSETS|caches\.|\.put\(|\.delete\(/);
-    expect(entry.match(/await fetch\(([^,]+)/g)).toEqual(["await fetch(api + '/status'", "await fetch(api + '/drip'"]);
+    expect(entry).not.toMatch(/env\.ASSETS|caches\.|\.put\(|\.delete\(|FAUCET|faucet/);
+    // The only fetch( is the handler's own declaration.
+    expect(entry.match(/\bfetch\(/g)).toEqual(['fetch(']);
     expect(Object.keys(worker)).toEqual(['fetch']);
   });
 });
