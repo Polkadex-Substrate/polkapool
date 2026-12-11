@@ -4079,3 +4079,26 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/unit/shareBuild.test.ts`, `test/ui/shareRedirect.test.tsx`, `test/guards/guards.test.ts`
     (release-files), `test/ui/routeTitles.test.tsx`, `test/unit/shell.test.tsx` and
     `e2e/shareLinks.spec.ts` (CI).
+
+290. **A pull request that changes only documentation runs the checks that read the docs, not the full build and browser suite (CEO, 2026-12-12).**
+    Context: every pull request ran the whole pipeline, about twenty minutes (audit, typecheck,
+    tests with coverage, build, guards, two builds compared, the Worker dry runs, the browser
+    suite), also for a status line in docs/cto/STATUS.md.
+    Chosen: a first CI job, `scope`, runs `scripts/ci/docs-only.sh` with the event name and the
+    pull request base through env. It prints `docs_only=true` only for a pull request whose every
+    changed file is Markdown under `docs/` or `README.md`. It fails closed: a push, an empty or
+    unknown base, a diff it cannot read, no changed file, or any other file (AGENTS.md, which a
+    guard reads as rules, an image under docs/, a workflow) is a full run. Then `check` and `e2e`
+    run with `if: docs_only != 'true'` (a skipped job reports as passed, so required checks do not
+    wait), and the new `docs` job runs `scripts/ci/docs-check.sh`: the guards that scan docs
+    (dashes, internal names, banned words, ignore hints, tracked paths, keyed URLs), the secret
+    scan of the source tree, and the guard tests plus the one other test that reads a doc
+    (`test/unit/roundtripCore.test.ts`), about two minutes. Every push to main still runs the
+    full set.
+    Rejected: `paths-ignore` on the workflow, because a workflow that does not start leaves
+    required checks waiting and the pull request cannot merge; and skipping CI for docs
+    entirely, because guards and tests read the docs (decision numbers, STATUS length, dashes,
+    RELEASE.md and TESTING-BRIDGE.md wording).
+    Tests: `test/guards/ciDocsOnly.test.ts` (the decision on a real git repo, the workflow wiring,
+    and that every test outside test/guards that reads a doc is in docs-check.sh) and
+    `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
