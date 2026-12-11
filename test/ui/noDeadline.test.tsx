@@ -110,9 +110,32 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     expect(document.body.textContent).not.toMatch(/daily limit|00:00 UTC/);
     expect(screen.getByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeTruthy();
   });
-  test('a network with a window still says "can take around 20 minutes" within the first hour', () => {
-    progress(1000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } });
-    expect(screen.getByText(t('move.wait'))).toBeTruthy(); expect(screen.queryByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeNull();
+  describe.each([0, 86400])('with a saved window of %i seconds', (timeoutSeconds) => {
+    test.each(['in', 'out'] as const)('the first-hour estimate follows the saved %s direction', (direction) => {
+      const record = { timeoutSeconds, form: { direction, asset: 'USDT' as const, text: '1', recipient: owner } };
+      const evm = `0x${'11'.repeat(20)}`;
+      const endpoints = direction === 'in'
+        ? { sender: evm, recipient: owner, evmTx: { from: evm, to: TESTNET.bridge!.tokens.USDT, data: '0x4800', value: '0x0' } }
+        : { sender: owner, recipient: evm, evmTx: null };
+      progress(1000, { ...record, ...endpoints });
+      if (direction === 'out') {
+        expect(screen.getByText(/Delivery usually takes about 5 minutes\./)).toBeTruthy();
+        expect(document.body.textContent).not.toContain('20 minutes');
+      } else {
+        expect(screen.getByText(/around 20 minutes.*Ethereum.*about 13 minutes/i)).toBeTruthy();
+        expect(document.body.textContent).not.toContain('5 minutes');
+      }
+      cleanup();
+      progress(3600_002, { ...record, ...endpoints });
+      expect(screen.getByText(t('move.delayed'))).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/about 5 minutes|around 20 minutes/);
+    });
+  });
+  test('Help gives each direction the same estimate as the tracking screen', () => {
+    render(<HelpPage net={TESTNET} />);
+    const answer = screen.getByText(t('help.q.noDeadline')).closest('details')!;
+    expect(answer.textContent).toMatch(/Polkadex to Sepolia.*5 minutes/);
+    expect(answer.textContent).toMatch(/Sepolia to Polkadex.*20 minutes/);
   });
   test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
     const text = t('move.noDeadline', { code: '0x12345678' });
