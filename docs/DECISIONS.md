@@ -4041,3 +4041,41 @@ the same date. Each entry says what differs, why, and what follows from it.
     an advance) each refuse the leg with no signing call on either network; an unchanged file at
     the minimum sends both legs. 'a file below the build's minimum sequence is a rollback' covers
     `readStatus`. The app's own floor tests (`test/chain/statusClient.test.ts`) pass unchanged.
+
+289. **Share pages, from the review of #199: on testnet every page description ends with "Test network: tokens have no value.", the start-up redirect keeps the query string, release-files checks that each page is `index.html` with only its own head values, each preview image is pinned with the text it shows, and the app and the share pages take page names and the title form from the same copy, so the Faucet is "Get test tokens" everywhere and every title reads `{page} | {app}` (CEO, 2026-12-11, issue #187). This adds to decision 285.**
+    Context: #199 and #203 both built issue #187, and #203 merged. The review of #199 listed what
+    to bring over from it once #203 was on `main`: the testnet sentence, the query string, the byte
+    check, a renderer or an image check, one source for page names and a title per page. The last
+    two needed a copy decision, which the CEO made on 2026-12-11.
+    Chosen: on testnet the description of every page, the root's included, is its text followed by
+    `network.testnet.banner` ("Test network: tokens have no value.", joined by
+    `share.descriptionTestnet`) in `description`, `og:description` and `twitter:description`. The
+    image line and `og:image:alt` keep the text without it, as the images show it next to the Test
+    network badge. Mainnet is unchanged. `shareRedirect` keeps the query string in front of the
+    hash route: `/pool?ref=x` becomes `/?ref=x#/pool` (Swap `/?ref=x#/`). The path must still be
+    exactly a share address, so `//evil.example/pool`, a folder prefix and `/pool/` are left alone
+    and the app starts as usual, and the new URL always begins with `/?` or `/#`, a path on the
+    same origin. `release-files` makes every page again from `dist/index.html` (`pagesFromIndex` in
+    `src/ui/shareLinks.ts`): the part of the `index.html` template that `renderPage` fills
+    (`headBlock`, from the tag of the first page placeholder to the end of the tag of the last),
+    rendered with the root's values, must appear in `dist/index.html` exactly once. Put back as
+    placeholders it gives the built template, and every page must be that template rendered with
+    its own values, byte for byte, so a share page cannot differ from `index.html` in a script, the
+    body, a fixed tag or another tab's values. `imageText` gives what a tab's image shows, from the
+    copy: the app name, the Test network badge on testnet, the tab's name and line, the host, and
+    the picture its alt text names (`og:image:alt` is built from it). `test/helpers/ogImages.ts`
+    pins each image's sha256 next to the text it shows as drawn, and
+    `test/unit/shareImages.test.ts` fails when the bytes or the copy change alone. The renderer
+    stays with the design sources (decision 285).
+    Page names and titles (CEO, 2026-12-11): the Faucet is "Get test tokens" everywhere in the
+    app, in its footer link, its heading and its tab title, as on its share card and image (the
+    app said "Testnet faucet"). Every tab title takes the share form `{page} | {app}`, "Pool |
+    Polkapool" (it was `{page} - {app}`), so a share page's `<title>` is the title the app sets on
+    that tab. One copy key holds each: `nav.faucet` (`shell.faucet` is removed) and `page.title`
+    (`share.title` is removed). `pageTitle` in `src/ui/shareLinks.ts` makes the title for the app
+    and for the share pages, so the two cannot drift apart. The images are unchanged, as they
+    already show "Get test tokens".
+    Tests: `test/unit/shareLinks.test.ts`, `test/unit/shareImages.test.ts`,
+    `test/unit/shareBuild.test.ts`, `test/ui/shareRedirect.test.tsx`, `test/guards/guards.test.ts`
+    (release-files), `test/ui/routeTitles.test.tsx`, `test/unit/shell.test.tsx` and
+    `e2e/shareLinks.spec.ts` (CI).

@@ -308,10 +308,11 @@ export const COPY = Object.freeze({
   'app.name': 'Polkapool',
   'app.titleTestnet': '{app} (test network)',
   'app.description': 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',
-  // Share pages for link previews (issue #187, src/ui/shareLinks.ts): '{page} | {app}' is the CEO's title form.
-  'share.title': '{page} | {app}',
+  // Share pages for link previews (issue #187, src/ui/shareLinks.ts). Their titles are page.title, as in the app.
   'share.activity': 'Your swaps, pool changes and moves, saved in this browser.',
   'share.status': 'New swaps, price checks and moves across networks.',
+  // On testnet a page description ends with network.testnet.banner (review of #199, DECISIONS 289).
+  'share.descriptionTestnet': '{description} {banner}',
   'share.imageAlt': 'Polkapool {page} card with {picture}, and the line: {description}',
   'share.imageAltTestnet': '{alt} It carries the {badge} badge.',
   'share.usdt': 'USDT',
@@ -371,10 +372,12 @@ export const COPY = Object.freeze({
   'shell.backToSwap': 'Back to Swap',
   'shell.version': 'Version {version} ({commit})',
   'page.loading': 'Loading {page}...',
-  'page.title': '{page} - {app}',
+  // The CEO's title form, for a tab in the app and on its share page alike (DECISIONS 289).
+  'page.title': '{page} | {app}',
   'page.notFoundTitle': 'Page not found',
   'page.loadFailed': 'We could not load {page}. Check your connection and try again. If the site was updated, reload the page.',
-  'nav.faucet': 'Testnet faucet',
+  // The faucet's name in its footer link, heading and tab title and on its share card (DECISIONS 289).
+  'nav.faucet': 'Get test tokens',
   'faucet.intro': 'Request test PDEX and tUSDT together for your Polkadex test wallet. PDEX also pays swap fees.',
   'faucet.amounts': 'Each claim sends {pdex} test PDEX and {tusdt} tUSDT.',
   'faucet.limits': 'Daily limits are {address} per address, {ip} per IP address, and {total} in total.',
@@ -390,7 +393,6 @@ export const COPY = Object.freeze({
   'faucet.uncertain': 'The faucet could not confirm this request. Check your wallet before requesting again.',
   'faucet.sent': 'The faucet accepted your request for {address}. Check your test wallet for both tokens.',
   'faucet.hash': 'Transaction reference',
-  'shell.faucet': 'Get test tokens',
   'shell.feedback': 'Report a problem',
   'nav.feedback': 'Report a problem',
   'help.feedback': 'Something not working as it should?',

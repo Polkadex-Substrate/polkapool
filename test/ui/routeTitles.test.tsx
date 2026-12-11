@@ -5,6 +5,7 @@ import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import { sharePage, shareTabs } from '../../src/ui/shareLinks.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { pageLoaders, type PageModule } from '../../src/ui/pageLoaders.ts';
 import { flush } from '../helpers/fakeSession.ts';
@@ -20,7 +21,7 @@ async function settled(m: ReturnType<typeof mountApp>) { await settle(m); await 
 
 test('first load sets the title and does not move focus', async () => {
   const m = mountApp(); await settled(m);
-  expect(document.title).toBe('Swap - Polkapool (test network)'); expect(document.title).toBe(title(t('nav.swap')));
+  expect(document.title).toBe('Swap | Polkapool (test network)'); expect(document.title).toBe(title(t('nav.swap')));
   expect(document.activeElement).toBe(document.body);
 });
 
@@ -59,18 +60,35 @@ test('the brand link and browser back also move focus; the same route clicked ag
 test('an unknown route is Page not found, in the title and the heading', async () => {
   const m = mountApp(); await settled(m);
   await act(async () => { await m.router.navigate('/nope'); }); await settled(m);
-  expect(document.title).toBe('Page not found - Polkapool (test network)'); expect(document.title).toBe(title(t('page.notFoundTitle')));
+  expect(document.title).toBe('Page not found | Polkapool (test network)'); expect(document.title).toBe(title(t('page.notFoundTitle')));
   expect(document.activeElement).toBe(pageH1());
 });
 
 test('on a main network the title carries the app name only', async () => {
   const m = mountApp({ net: { ...TESTNET, isTestnet: false } }); await settled(m);
-  expect(document.title).toBe(t('page.title', { page: t('nav.swap'), app: t('app.name') }));
+  expect(document.title).toBe('Swap | Polkapool'); expect(document.title).toBe(t('page.title', { page: t('nav.swap'), app: t('app.name') }));
 });
 
 test('a direct faucet URL on the main network has the not-found title', async () => {
   const m = mountApp({ path: '/faucet', net: { ...TESTNET, isTestnet: false } }); await settled(m);
   expect(document.title).toBe(t('page.title', { page: t('page.notFoundTitle'), app: t('app.name') }));
+});
+
+// The CEO's copy calls of 11 Dec (DECISIONS 289): the faucet is Get test tokens everywhere in the app, as on its
+// share card, and a tab's title is the title of its share page, so a shared link and the app show the same.
+test('the faucet is Get test tokens in its footer link, its heading and the tab title', async () => {
+  vi.spyOn(pageLoaders, 'faucet').mockImplementation(() => new Promise(() => {}));
+  const m = mountApp(); await settled(m); const user = userEvent.setup();
+  await user.click(screen.getByRole('link', { name: 'Get test tokens' })); await settled(m);
+  await screen.findByRole('heading', { level: 1, name: 'Get test tokens' });
+  expect(document.title).toBe('Get test tokens | Polkapool (test network)');
+  expect(document.body.textContent).not.toContain('Testnet faucet');
+});
+
+test.each(shareTabs(TESTNET))('the %s tab has the title of its share page', async (tab) => {
+  vi.spyOn(pageLoaders, 'faucet').mockImplementation(() => new Promise(() => {}));
+  const m = mountApp({ path: tab === 'swap' ? '/' : `/${tab}` }); await settled(m);
+  expect(document.title).toBe(sharePage(TESTNET, tab).title);
 });
 
 test('the Swap mode buttons are not routes: no title change and the pressed button keeps focus', async () => {

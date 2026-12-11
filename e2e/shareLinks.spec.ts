@@ -1,4 +1,4 @@
-// Share addresses for the tabs (issue #187, DECISIONS 285). The production build has one static page per tab
+// Share addresses for the tabs (issue #187, DECISIONS 285 and 289). The production build has one static page per tab
 // (dist/pool.html, served at /pool; `vite preview` serves it there as Cloudflare does) with that tab's link
 // preview in its head and the same app bundle as index.html. On start the app replaces /pool with /#/pool
 // through history.replaceState: no reload, no inline script.
@@ -26,6 +26,8 @@ for (const tab of TABS) {
     page.on('request', (r) => { if (r.resourceType() === 'document') documents += 1; });
     await page.goto(tab.path);
     await expect(page.getByRole('heading', { level: 1, name: tab.heading })).toBeVisible();
+    // The tab title the app sets is the share page's title (DECISIONS 289).
+    await expect(page).toHaveTitle(`${tab.page} | ${APP}`);
     const url = new URL(page.url());
     expect(`${url.pathname}${url.hash}`).toBe(`/${tab.hash}`);
     expect(documents).toBe(1);
@@ -36,11 +38,21 @@ for (const tab of TABS) {
   });
 }
 
-test('the testnet faucet share address opens the faucet page', async ({ page }) => {
+// The CEO's copy calls of 11 Dec (DECISIONS 289): Get test tokens in the app as on the faucet's card and image.
+test('the testnet faucet share address opens the faucet page, Get test tokens in its heading and tab title', async ({ page }) => {
   await page.goto('/faucet');
-  await expect(page.getByRole('heading', { level: 1, name: COPY['nav.faucet'] })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Get test tokens', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(`Get test tokens | ${APP}`);
   const url = new URL(page.url());
   expect(`${url.pathname}${url.hash}`).toBe('/#/faucet');
+});
+
+// Review of #199 (DECISIONS 289): a tag on a shared link survives the move to the hash route.
+test('a share address keeps its query string in front of the hash route', async ({ page }) => {
+  await page.goto('/pool?ref=x');
+  await expect(page.getByRole('heading', { level: 1, name: COPY['nav.pool'] })).toBeVisible();
+  const url = new URL(page.url());
+  expect(`${url.pathname}${url.search}${url.hash}`).toBe('/?ref=x#/pool');
 });
 
 test('a hash link on a share address keeps its own route', async ({ page }) => {

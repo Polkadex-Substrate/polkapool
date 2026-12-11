@@ -1,6 +1,6 @@
 // The release build of each network (vite build, then postbuild, as `npm run build`) makes one share page per
-// tab from index.html and ships that network's preview images only (issue #187, DECISIONS 285). The pages are
-// read back here exactly as a link-preview crawler reads them: the static head, nothing from the app.
+// tab from index.html and ships that network's preview images only (issue #187, DECISIONS 285 and 289). The pages
+// are read back here exactly as a link-preview crawler reads them: the static head, nothing from the app.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -13,49 +13,38 @@ import { MAINNET, TESTNET, type PolkadexNetworkConfig } from '../../src/config/n
 import { COPY } from '../../src/copy/en.ts';
 import { buildManifest, readTree, readWorkerSources } from '../../scripts/release/lib/manifest.ts';
 import { NO_CACHE, parseHeadersFile } from '../../scripts/release/lib/headers.ts';
+import { DRAWN } from '../helpers/ogImages.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const made: string[] = [];
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
-// The design-reviewed images (cto-team design/polkapool-og/out, issue #187): copied, never edited.
-const DESIGN_SHA256: Record<'testnet' | 'mainnet', Record<string, string>> = {
-  mainnet: {
-    activity: 'a9bb6ee03a28007ba1583351820d85712bbadf94e55a26ce6a6c383eb7f8720e',
-    help: '5660aa718879933b1b73f5326a8431ea154520a24b49149120b1c275cf10dbb8',
-    pool: 'd0b0e8bf8c5c42c21024d968d7e86288cce495a44ac30fe1a4566c79c7a5d6cf',
-    status: '695c1e74c13039f88a08b8df8fb306869377ac2b273e3c2508a69b5cc2b00f52',
-    swap: '729ae3076a09e7d2544471230bd4719d4366bc1ca86ed5d5b1680d581020ecec',
-  },
-  testnet: {
-    activity: 'fd247c568c18305e1e4c59b9eb73b0746383f733607cf94eead6b063bfebb70d',
-    faucet: 'e64927359af7ab30538f69eca6402237ba5c4568dd5fcc8205e1fc4b4706c396',
-    help: 'ea993ce2946636363c9f093ea1516371a6703dea0be98db5c91fd7fa1f268a2b',
-    pool: '61fca45bae0f305d8cedb4968ca6316c3c9e8eb8d3ca588fc0cdeb9ad806e554',
-    status: 'e5e1686b61036a6a773934dead801dbf9f0f87be61e82cee007aecee5baa54de',
-    swap: '1a91cb3ec6951dd60d3c30f527ca70cfd49628bd5922fe7b7f37bdb8532561b6',
-  },
-};
+// The design-reviewed images (cto-team design/polkapool-og/out, issue #187): copied, never edited. Their sha256
+// values are pinned with the text each one shows in test/helpers/ogImages.ts (DECISIONS 289).
+const hashes = (folder: 'testnet' | 'mainnet') => Object.fromEntries(Object.entries(DRAWN[folder]).map(([tab, d]) => [tab, d.sha256]));
+const DESIGN_SHA256: Record<'testnet' | 'mainnet', Record<string, string>> = { mainnet: hashes('mainnet'), testnet: hashes('testnet') };
 
 const T = 'Polkapool (test network)';
 const ALT = (page: string, picture: string, line: string, testnet: boolean) => `Polkapool ${page} card with ${picture}, and the line: ${line}${testnet ? ' It carries the Test network badge.' : ''}`;
+// A page description: on testnet it ends with the test network sentence (review of #199, DECISIONS 289).
+const DESC = (line: string, testnet: boolean) => `${line}${testnet ? ' Test network: tokens have no value.' : ''}`;
 interface Want { file: string; title: string; description: string; url: string; image: string; alt: string }
 function expected(net: Readonly<PolkadexNetworkConfig>): Want[] {
   const tn = net.isTestnet, site = net.siteUrl, usdt = tn ? 'tUSDT' : 'USDT', app = tn ? T : 'Polkapool';
   const swapAlt = ALT('Swap', `a PDEX to ${usdt} swap`, 'Exchange tokens straight from your wallet.', tn);
   const pages: Want[] = [
-    { file: 'index.html', title: app, description: COPY['app.description'], url: site, image: `${site}og/swap.png`, alt: swapAlt },
-    { file: 'swap.html', title: `Swap | ${app}`, description: 'Exchange tokens straight from your wallet.', url: `${site}swap`, image: `${site}og/swap.png`, alt: swapAlt },
-    { file: 'pool.html', title: `Pool | ${app}`, description: 'Add tokens, manage your share, or withdraw to your wallet.', url: `${site}pool`, image: `${site}og/pool.png`,
+    { file: 'index.html', title: app, description: DESC(COPY['app.description'], tn), url: site, image: `${site}og/swap.png`, alt: swapAlt },
+    { file: 'swap.html', title: `Swap | ${app}`, description: DESC('Exchange tokens straight from your wallet.', tn), url: `${site}swap`, image: `${site}og/swap.png`, alt: swapAlt },
+    { file: 'pool.html', title: `Pool | ${app}`, description: DESC('Add tokens, manage your share, or withdraw to your wallet.', tn), url: `${site}pool`, image: `${site}og/pool.png`,
       alt: ALT('Pool', `the PDEX and ${usdt} pool and its share bar`, 'Add tokens, manage your share, or withdraw to your wallet.', tn) },
-    { file: 'activity.html', title: `Activity | ${app}`, description: 'Your swaps, pool changes and moves, saved in this browser.', url: `${site}activity`, image: `${site}og/activity.png`,
+    { file: 'activity.html', title: `Activity | ${app}`, description: DESC('Your swaps, pool changes and moves, saved in this browser.', tn), url: `${site}activity`, image: `${site}og/activity.png`,
       alt: ALT('Activity', 'a list of swaps and pool changes', 'Your swaps, pool changes and moves, saved in this browser.', tn) },
-    { file: 'status.html', title: `Status | ${app}`, description: 'New swaps, price checks and moves across networks.', url: `${site}status`, image: `${site}og/status.png`,
+    { file: 'status.html', title: `Status | ${app}`, description: DESC('New swaps, price checks and moves across networks.', tn), url: `${site}status`, image: `${site}og/status.png`,
       alt: ALT('Status', 'the Connection, Price checks, New swaps and Pool rows', 'New swaps, price checks and moves across networks.', tn) },
-    { file: 'help.html', title: `Help | ${app}`, description: COPY['help.realApp'], url: `${site}help`, image: `${site}og/help.png`,
+    { file: 'help.html', title: `Help | ${app}`, description: DESC(COPY['help.realApp'], tn), url: `${site}help`, image: `${site}og/help.png`,
       alt: ALT('Help', 'a question mark over a list of help topics', COPY['help.realApp'], tn) },
   ];
-  if (tn) pages.push({ file: 'faucet.html', title: `Get test tokens | ${app}`, description: 'Request test PDEX and tUSDT together for your Polkadex test wallet.', url: `${site}faucet`, image: `${site}og/faucet.png`,
+  if (tn) pages.push({ file: 'faucet.html', title: `Get test tokens | ${app}`, description: DESC('Request test PDEX and tUSDT together for your Polkadex test wallet.', tn), url: `${site}faucet`, image: `${site}og/faucet.png`,
     alt: ALT('Get test tokens', 'a drop over the PDEX and tUSDT tokens', 'Request test PDEX and tUSDT together for your Polkadex test wallet.', tn) });
   return pages;
 }

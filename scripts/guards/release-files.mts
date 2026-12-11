@@ -7,7 +7,7 @@ import { parseHeadersFile, IMMUTABLE, NO_CACHE, NO_STORE } from '../release/lib/
 import { buildManifest, readTree, readWorkerSources, sha256Hex, MANIFEST_FILE, WORKER_SOURCES } from '../release/lib/manifest.ts';
 import { SBOM_FILE } from '../release/lib/sbom.ts';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
-import { shareTabs } from '../../src/ui/shareLinks.ts';
+import { pagesFromIndex, shareTabs } from '../../src/ui/shareLinks.ts';
 
 const root = process.argv[2] ?? '.';
 const dist = join(root, 'dist');
@@ -76,12 +76,23 @@ if (versionText !== null) {
   let network: ReturnType<typeof parseNetworkId> = null;
   try { network = parseNetworkId(JSON.parse(versionText).network); } catch { /* unreadable version.json is reported above */ }
   if (network) {
-    const tabs = shareTabs(getNetwork(network));
+    const net = getNetwork(network);
+    const tabs = shareTabs(net);
     for (const f of sharePages) if (!tabs.some((t) => f === `${t}.html`)) say(`dist/${f} is not a share page of ${network} (src/ui/shareLinks.ts shareTabs)`);
     for (const f of ogImages) if (!tabs.some((t) => f === `${t}.png`)) say(`dist/og/${f} is not a preview image of ${network} (src/ui/shareLinks.ts shareTabs)`);
     // And none of them is missing: a tab without its page or image would preview as nothing (review of #187).
     for (const t of tabs) if (!sharePages.includes(`${t}.html`)) say(`dist/${t}.html is missing: every share tab of ${network} has a page (src/ui/shareLinks.ts shareTabs)`);
     for (const t of tabs) if (!ogImages.includes(`${t}.png`)) say(`dist/og/${t}.png is missing: every share tab of ${network} has a preview image (src/ui/shareLinks.ts shareTabs)`);
+    // Each page is dist/index.html with only its own head values (review of #199, DECISIONS 289): every page is
+    // made again from index.html and this repo's index.html template, and compared byte for byte, so a share page
+    // cannot carry another script, body, fixed tag or tab's values. A missing page is reported above.
+    try {
+      const template = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+      for (const p of pagesFromIndex(html, template, net)) {
+        const built = read(p.file);
+        if (built !== null && built !== p.html) say(`dist/${p.file} is not dist/index.html with only its own head values (src/ui/shareLinks.ts; rebuild, never edit dist by hand)`);
+      }
+    } catch (e) { say(`share pages: ${(e as Error).message} (src/ui/shareLinks.ts pagesFromIndex)`); }
   }
 }
 
@@ -110,4 +121,4 @@ if (problems.length) {
   console.log(`FAIL release-files: ${problems.length} problem(s). Run npm run build; postbuild writes these files.`);
   process.exit(1);
 }
-console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers (share pages and preview images included); release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest');
+console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers (share pages and preview images included); each share page is index.html with only its own head values; release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest');
