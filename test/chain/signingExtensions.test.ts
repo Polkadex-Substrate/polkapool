@@ -40,6 +40,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIX = loadFixture(REPO);
 const RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-393.json'), 'utf8')) as { metadata: string; metadataAtVersion: Record<string, string> };
 const MAINNET_RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-mainnet-394.json'), 'utf8')) as typeof RAW;
+const TESTNET_394_RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-394.json'), 'utf8')) as typeof RAW;
 const USDT = { WithId: '777001' };
 const ETH = `0x${'12'.repeat(20)}`;
 
@@ -56,8 +57,12 @@ function registryOf(hex: string): TypeRegistry {
   return r;
 }
 
-// The same pins for the mainnet 394 capture (test gap 5).
-for (const [label, raw] of [['spec 393', RAW], ['mainnet 394', MAINNET_RAW]] as const) describe(`${label} transaction extensions (fixture)`, () => {
+// The same pins for the mainnet 394 capture (test gap 5) and the testnet 394 capture at block 149531 (issue #101).
+for (const [label, raw] of [['spec 393', RAW], ['testnet 394', TESTNET_394_RAW], ['mainnet 394', MAINNET_RAW]] as const) describe(`${label} transaction extensions (fixture)`, () => {
+  test('the capture holds the v15 and v16 metadata a node gives the app', () => {
+    expect(Object.keys(raw.metadataAtVersion)).toEqual(['15', '16']);
+  });
+
   test('the list and its order are pinned, in the v14 metadata and in the v16 metadata the app loads', () => {
     for (const hex of [raw.metadata, raw.metadataAtVersion['16']!]) {
       const r = registryOf(hex);
@@ -319,8 +324,8 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
 });
 
 describe('S9-2: mode 1 encoding with the spec 394 extension list (offline)', () => {
-  // The 394 metadata in the repository is v14 only, so its hash cannot be computed here
-  // (metadataHash.test.ts); this proves where mode 1 and a hash land in 394's layout:
+  // No reference hash for 394 is pinned (metadataHash.test.ts), so this proves where
+  // mode 1 and a hash land in 394's layout:
   // the mode byte after ChargeAssetTxPayment in the explicit part, and Some(hash) as
   // CheckMetadataHash's additional-signed part, before WeightReclaim (which adds nothing).
   test('explicit part ends with 0x01; the signed payload ends with 0x01 ++ hash; the signature verifies over those bytes', async () => {

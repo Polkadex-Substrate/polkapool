@@ -98,9 +98,10 @@ describe('runtime API state_call bytes (testnet note)', () => {
   });
 });
 
-// The same bytes from the 393 capture the suites run on and from the mainnet 394 capture (test gap 5).
+// The same bytes from the 393 capture the suites run on, from the mainnet 394 capture (test gap 5)
+// and from the testnet 394 capture at block 149531 (issue #101).
 const MAINNET_GENESIS = '0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c';
-for (const [file, spec, genesis] of [['metadata-393.json', 393, TESTNET.genesisHash], ['metadata-mainnet-394.json', 394, MAINNET_GENESIS]] as const) describe(`swap call bytes (LLD 5.2), ${file}`, () => {
+for (const [file, spec, genesis] of [['metadata-393.json', 393, TESTNET.genesisHash], ['metadata-394.json', 394, TESTNET.genesisHash], ['metadata-mainnet-394.json', 394, MAINNET_GENESIS]] as const) describe(`swap call bytes (LLD 5.2), ${file}`, () => {
   let registry: TypeRegistry;
   let decorated: ReturnType<typeof expandMetadata>;
   let callIndex: (name: string) => string;

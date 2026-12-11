@@ -63,7 +63,9 @@ describe('the mainnet runtime 394 against the captures the suites run on', () =>
       }
       expect(extensions(MAINNET.metadata)).toEqual(extensions(other.metadata));
     }
-    expect(extensions(MAINNET.metadataAtVersion['16']!)).toEqual(extensions(SUITES[0]!.metadataAtVersion['16']!));
+    for (const other of SUITES) {
+      expect(extensions(MAINNET.metadataAtVersion['16']!), `v16 against the ${other.network} ${other.specVersion} capture`).toEqual(extensions(other.metadataAtVersion['16']!));
+    }
   });
   test('every mainnet extension is one the app can sign for', () => {
     for (const hex of [MAINNET.metadata, MAINNET.metadataAtVersion['15']!, MAINNET.metadataAtVersion['16']!]) {
