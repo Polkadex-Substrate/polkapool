@@ -909,9 +909,10 @@ describe('main(): every gate before a send, end to end', () => {
     expect(r.out).toContain('A live run (--send) would send the legs above after you type: SEND 2 tUSDT');
   });
 
-  test('gate 1, the live cap: none set (the shipped LIVE_CAP) or an amount over it stops --send before any secret, network or file', async () => {
+  test('gate 1, the live cap: none set, or an amount over it (the shipped 5 tUSDT per leg among them), stops --send before any secret, network or file', async () => {
     for (const [cap, argv, why] of [[null, ['--send'], 'refused: no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen'],
-      ['1', ['--send', '--direction', 'out'], 'refused: the out amount 2 tUSDT is over the live cap of 1 tUSDT per leg']] as const) {
+      ['1', ['--send', '--direction', 'out'], 'refused: the out amount 2 tUSDT is over the live cap of 1 tUSDT per leg'],
+      [core.LIVE_CAP.perLeg, ['--send', '--direction', 'in', '--amount-in', '6'], 'refused: the in amount 6 tUSDT is over the live cap of 5 tUSDT per leg']] as const) {
       const t = setup({ cap });
       const r = await t.run([...argv]);
       expect(r.code).toBe(1);
@@ -924,7 +925,6 @@ describe('main(): every gate before a send, end to end', () => {
       expect(t.deps.write).not.toHaveBeenCalled();
       nothingSent(t);
     }
-    expect(core.LIVE_CAP.perLeg).toBeNull();
   });
 
   test('gate 2, the status file: a move it switches off is NOT SENT, with no confirmation asked and the refusal in the evidence', async () => {

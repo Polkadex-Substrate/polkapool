@@ -18,7 +18,7 @@
 // each way that final chain data shows), balances on both sides, the
 // BridgeFees value, the minimums and every refusal rule, then what a live run
 // would do. With --send the same checks must all pass, the amounts must be
-// within the live cap (LIVE_CAP; none is set yet, so a live run is refused),
+// within the live cap (LIVE_CAP, 5 tUSDT per leg, DECISIONS 279),
 // and the person running it types the confirmation the script shows; then
 // each leg that passes every check, and the signed status file read again
 // just before it is sent, is sent and watched until delivery

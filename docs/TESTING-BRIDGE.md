@@ -212,8 +212,9 @@ Before any leg, the script reads and prints, sending nothing:
   move fee (`BridgeFees` out, the Sepolia contract's `feeOf` in), the network
   fee estimate with the app's buffer, the minimums, every refusal rule, and the
   exact call the app would send;
-- the live cap. No cap is decided yet (DECISIONS 274), so `--send` stops at
-  once with "no live cap is set" and reads nothing.
+- the live cap: 5 tUSDT per leg (DECISIONS 279), the amount typed for each
+  leg with the move fee not counted. With `--send`, a leg over it stops the
+  run at once, before anything is read.
 
 It ends with "A live run (--send) would send the legs above after you type:
 SEND 3 tUSDT" (with the default amounts and one run), or with every reason a
@@ -309,8 +310,9 @@ printed summary and the evidence file to the CTO team. The first dry run of
 both directions on a new Sepolia account says "not enough tUSDT on Sepolia"
 for the in leg: that is expected until the outbound leg has delivered.
 
-A live run, only once the live cap is set (DECISIONS 274), the status file
-allows moves and the dry run says a live run would be allowed. First out:
+A live run sends at most 5 tUSDT a leg (the live cap, DECISIONS 279). Start
+one only once the status file allows moves and the dry run says a live run
+would be allowed. First out:
 
 ```sh
 node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --polkadex-address "$PDX" --sepolia-address "$SEP" --send
@@ -376,7 +378,7 @@ Endpoints appear as scheme and host only, never with a path or key.
 
 ### What it refuses
 
-A live run sends nothing when: no live cap is set or an amount is over it;
+A live run sends nothing when: a leg's amount is over the 5 tUSDT live cap;
 any check above has a problem; the status file does not allow the move; the
 Relayer check is not RUNNING for that direction; or the typed confirmation
 does not match. Each leg is also stopped before it is signed when the status
