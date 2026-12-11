@@ -166,7 +166,11 @@ with the highest priority item that is not blocked.
 
 ## 10. Where we left off (update on every hand-off)
 
-As of 9 Dec 2026, Iteration 1.
+As of 11 Dec 2026, Iteration 1: `fix/move-review-retry` (#214, DECISIONS 286)
+awaits review and CEO push. #202 and #204 were skipped at the CEO's direction.
+#204 still gates live round trips. The 13 Mainnet release issues follow #157.
+
+The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 
 Branches committed and pushed, waiting for pull requests, in this merge
 order:

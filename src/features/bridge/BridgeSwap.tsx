@@ -165,6 +165,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       document.removeEventListener('pointerdown', outside);
     };
   }, [picking]);
+  const actionError = s.error && !s.review && <>
+    <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
+    {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
+  </>;
   return <>
     <section className="card move-card" aria-labelledby="move-title">
       <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title')}</h1>
@@ -223,6 +227,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
         {!pending && <button type="submit" className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}
         {leftover !== null && <div className="move-leftover">
@@ -251,9 +256,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {/* A typed-in swap reference can be changed until the swap result is known (audit UI-2). */}
         {restoring && s.checkpoint?.hash && s.checkpoint.entered && s.recovered === null && !s.checkpointFailed && <ChangeReference key={`${svc.net.id}:${s.checkpoint.account}:${s.checkpoint.id}:${s.checkpoint.hash}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint.account !== s.account} />}
         {stage === 'localOut' && <button type="button" className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
+        {actionError}
       </>}
-      {s.error && !s.review && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>}
-      {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
       {!s.historySaved && <p role="alert">{t('move.notSaved')}</p>}
       <SwapRecoverySaveStatus c={c} />
       {!s.unreadableKept && s.error !== 'move.unreadableNotKept' && <p role="alert">{t('move.unreadableNotKept')}</p>}
