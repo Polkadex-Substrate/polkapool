@@ -15,7 +15,7 @@ import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
   assertTestnetChain, atomicWrite, bounded, boundedReader, contractCheck, inboundLeg, localEvmWallet, main, outboundLeg, pairSigner, polkadexHistory, readHidden, readLine, readSecrets,
-  readStatus, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+  readStatus, realDeps, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
 } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { SENT_TOPIC } from '../../src/bridge/abi.ts';
@@ -768,6 +768,35 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
     expect(stale.refusals).toEqual(['the relayer check for out (Polkadex to Sepolia) is NOT OBSERVED']);
     expect(stale.lines).toContain('  NOT OBSERVED: the last delivery seen is older than 24 h (--relayer-max-age-hours); the relayer may be stopped');
     expect((await relayerCheck(px, sep, { directions: ['out'], hours: 1, maxAgeHours: 48, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: later })).refusals).toEqual([]);
+  });
+});
+
+describe('the Sepolia node\'s rate limit (issue #188)', () => {
+  test('the script\'s Sepolia client tries an HTTP 429 again after 1, 2, 4 and 8 s, then fails with move.rpc', async () => {
+    const at: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async () => { at.push(Date.now()); return { ok: false, status: 429, headers: new Headers() }; }));
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example');
+      vi.useFakeTimers();
+      const seen = rpc('eth_getLogs', []).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(15_000);
+      const e = await seen;
+      expect(at.slice(1).map((t, i) => t - at[i]!)).toEqual([1000, 2000, 4000, 8000]);
+      expect(e).toMatchObject({ message: 'move.rpc' });
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+  test('the script prints one line for each wait, naming the method and the seconds and never the node\'s address (review of #190, Low)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 429, headers: new Headers() })));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example/v3/secret-key');
+      vi.useFakeTimers();
+      const seen = rpc('eth_getLogs', []).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await seen;
+      expect(log.mock.calls.map((c) => c[0])).toEqual([1, 2, 4, 8].map((s, i) =>
+        `The Sepolia node is rate limiting (HTTP 429): waiting ${s} s before trying eth_getLogs again (try ${i + 2} of 5).`));
+    } finally { log.mockRestore(); vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 });
 

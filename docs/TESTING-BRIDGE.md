@@ -249,6 +249,19 @@ says how to check by hand (the Sepolia host contract's recent
 `ismp.PostRequestHandled` and `hyperFungibleToken.TokenReceived` events, and
 the relayer server's log) and does not send.
 
+The Sepolia reads go back over the whole window, so the check needs a
+Sepolia node that keeps that history. The app's default Sepolia node refuses
+most logs older than about a day and a half (error 4444, "pruned history
+unavailable"), and the check then says UNREADABLE. Pass
+`--sepolia-rpc https://sepolia.gateway.tenderly.co`. That gateway answers
+HTTP 429 when reads come quickly, so the script, and not the app, tries such
+a read again up to 4 times, after the gateway's Retry-After or else 1, 2, 4
+and 8 s (issue #188), and prints one line for each wait. A send
+(eth_sendRawTransaction) is never sent again: a 429 on it stops the leg as
+before. On a quiet testnet the last delivery each way may be
+days old: widen `--relayer-hours` and `--relayer-max-age-hours` together, for
+example 264 each for the last 11 days.
+
 ### Accounts and test funds
 
 Use two throwaway accounts that nothing else touches during a run, never a
@@ -347,7 +360,8 @@ is not delivered stops the script: nothing more is sent while a move is
 unsettled. Other options: `--amount 3` sets both amounts, `--amount-out 2`
 and `--amount-in 1` set one each (the defaults), `--watch-minutes 120`,
 `--rpc` and `--sepolia-rpc` for other public endpoints (`--help` lists
-them; a Polkadex node that keeps old state is needed for the Relayer check).
+them). The Relayer check needs a Polkadex node that keeps old state and a
+Sepolia node that keeps old logs (Relayer check, above).
 Exit code 0 means a dry run with nothing refused and no check problem, or
 every leg delivered.
 

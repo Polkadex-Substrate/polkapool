@@ -54,6 +54,63 @@ describe('EVM transfer safety', () => {
     } finally { vi.unstubAllGlobals(); }
     expect(new SubmissionNotStarted(null).message).toBe('move.unavailable');
   });
+  test('public RPC tries an HTTP 429 again only when asked: after Retry-After seconds (at most 60), else 1, 2, 4 s, a bounded number of times (issue #188)', async () => {
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const limited = (after?: string) => ({ ok: false, status: 429, headers: new Headers(after === undefined ? {} : { 'Retry-After': after }) });
+    const waits: number[] = [], wait = async (ms: number) => { waits.push(ms); };
+    try {
+      // Off by default: the app's client fails at once, as before.
+      fetch.mockResolvedValueOnce(limited('1'));
+      await expect(publicRpc('https://rpc.example')('eth_call', [])).rejects.toThrow('move.rpc');
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const rpc = publicRpc('https://rpc.example', { retries: 3, wait });
+      fetch.mockReset().mockResolvedValueOnce(limited('7')).mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited('Thu, 10 Dec 2026 07:11:00 GMT'))
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 1, result: '0x1' }) });
+      await expect(rpc('eth_getLogs', [])).resolves.toBe('0x1');
+      expect(waits).toEqual([7000, 2000, 4000]);
+      expect(fetch.mock.calls.map((c) => JSON.parse(c[1].body).id)).toEqual([1, 1, 1, 1]);
+      waits.length = 0;
+      fetch.mockReset().mockResolvedValue(limited());
+      await expect(rpc('eth_getLogs', [])).rejects.toThrow('move.rpc');
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(waits).toEqual([1000, 2000, 4000]);
+      waits.length = 0;
+      fetch.mockReset().mockResolvedValueOnce(limited('3600')).mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 3, result: '0x2' }) });
+      await expect(rpc('eth_call', [])).resolves.toBe('0x2');
+      expect(waits).toEqual([60_000]);
+      // Every other failure is not tried again.
+      waits.length = 0;
+      fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 503, headers: new Headers({ 'Retry-After': '1' }) })
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 5, error: { code: -32005, message: 'rate limit exceeded' } }) });
+      await expect(rpc('eth_call', [])).rejects.toThrow('move.rpc');
+      await expect(rpc('eth_call', [])).rejects.toThrow('move.rpc');
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(waits).toEqual([]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  test.each(['eth_sendRawTransaction', 'eth_sendTransaction'])('a 429 on %s is never sent again, even with a retry: one POST, then move.rpc (review of #190, Medium)', async (method) => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 429, headers: new Headers({ 'Retry-After': '1' }), body: { cancel: vi.fn(async () => {}) } });
+    vi.stubGlobal('fetch', fetch);
+    const wait = vi.fn(async () => {});
+    try {
+      await expect(publicRpc('https://rpc.example', { retries: 4, wait })(method, ['0x00'])).rejects.toThrow('move.rpc');
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(wait).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+  test('a 429 answer\'s body is cancelled before the wait, and the wait is told the method (review of #190, Low)', async () => {
+    const order: string[] = [];
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers(), body: { cancel: vi.fn(async () => { order.push('cancel'); }) } })
+      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers(), body: null })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 1, result: '0x1' }) });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const rpc = publicRpc('https://rpc.example', { retries: 2, wait: async (ms: number, method: string) => { order.push(`wait ${ms} ${method}`); } });
+      await expect(rpc('eth_getLogs', [])).resolves.toBe('0x1');
+      expect(order).toEqual(['cancel', 'wait 1000 eth_getLogs', 'wait 2000 eth_getLogs']);
+    } finally { vi.unstubAllGlobals(); }
+  });
   test.each(['code', 'host', 'peer', 'paused', 'frozen'])('a %s route mismatch stops before quoting or sending', async (kind) => {
     const f = setup();
     if (kind === 'code') { const rpc = f.rpc.getMockImplementation()!; f.rpc.mockImplementation((m, p) => m === 'eth_getCode' ? Promise.resolve('0x') : rpc(m, p)); }

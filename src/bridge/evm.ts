@@ -32,18 +32,40 @@ export class SubmissionNotStarted extends Error {
     this.name = 'SubmissionNotStarted';
   }
 }
-export function publicRpc(url: string): Rpc {
+/**
+ * How often an HTTP 429 (the node's rate limit) is tried again, and how to
+ * wait between tries: told the method and how many tries it has made.
+ */
+export interface RpcRetry { retries: number; wait: (ms: number, method: string, tried: number) => Promise<void> }
+/**
+ * JSON-RPC over HTTP, 15 s a try. An HTTP error, a JSON-RPC error or another
+ * request's reply is 'move.rpc'. Only with `retry`, which the round trip
+ * script passes and the app does not (issue #188), is an HTTP 429 on a read
+ * tried again, after the node's Retry-After seconds (at most 60) or else
+ * 1, 2, 4, 8 s, with the 429 answer's body cancelled first. A send (any
+ * eth_send* method) is never sent again: a 429 on it is 'move.rpc' at once
+ * (review of #190).
+ */
+export function publicRpc(url: string, retry?: RpcRetry): Rpc {
   let id = 0;
   return async (method, params) => {
     const requestId = ++id;
-    const response = await fetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }), signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error('move.rpc');
-    const body = await response.json();
-    if (body.id !== requestId || body.error || !('result' in body)) throw new Error('move.rpc');
-    return body.result;
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }), signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 429 && retry && attempt < retry.retries && !method.startsWith('eth_send')) {
+        const after = response.headers.get('Retry-After') ?? '';
+        await response.body?.cancel();
+        await retry.wait(/^\d+$/.test(after) ? Math.min(Number(after), 60) * 1000 : 1000 * 2 ** attempt, method, attempt + 1);
+        continue;
+      }
+      if (!response.ok) throw new Error('move.rpc');
+      const body = await response.json();
+      if (body.id !== requestId || body.error || !('result' in body)) throw new Error('move.rpc');
+      return body.result;
+    }
   };
 }
 export class EvmBridge {
