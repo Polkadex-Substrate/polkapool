@@ -39,9 +39,8 @@ export class SubmissionNotStarted extends Error {
 export interface RpcRetry { retries: number; wait: (ms: number, method: string, tried: number) => Promise<void> }
 /**
  * JSON-RPC over HTTP, 15 s a try. An HTTP error, a JSON-RPC error or another
- * request's reply is 'move.rpc'. Only with `retry`, which the round trip
- * script passes and the app does not (issue #188), is an HTTP 429 on a read
- * tried again, after the node's Retry-After seconds (at most 60) or else
+ * request's reply is 'move.rpc'. With a retry policy, an HTTP 429 on a read
+ * can be tried again. The suggested wait is Retry-After (at most 60 s) or
  * 1, 2, 4, 8 s, with the 429 answer's body cancelled first. A send (any
  * eth_send* method) is never sent again: a 429 on it is 'move.rpc' at once
  * (review of #190).

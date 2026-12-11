@@ -237,7 +237,10 @@ export function AppServicesProvider(props: {
     return () => { live = false; };
   }, [moveWanted, moveMods, moveAttempt]);
   const move = useMemo(() => moveMods && session?.bridge && hash && net.bridge ? new moveMods.MoveController({
-    net, session, hash, evm: new moveMods.EvmBridge(net.bridge, moveMods.publicRpc(net.bridge.rpcUrl)), storage: factories.storage,
+    net, session, hash, storage: factories.storage,
+    evm: new moveMods.EvmBridge(net.bridge, moveMods.publicRpc(net.bridge.rpcUrl, {
+      retries: 1, wait: (ms) => new Promise((resolve) => factories.setTimeout(resolve, Math.min(ms, 3000))),
+    })),
     now: factories.now, randomId: factories.randomId, setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
     refreshStatus: (direction) => status.ensure(direction === 'in' ? 'moveIn' : 'moveOut'),
     allowed: (direction) => moveGate.allows(direction),

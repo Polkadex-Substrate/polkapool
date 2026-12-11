@@ -3951,3 +3951,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     design hashes, same bundle and CSP, manifest and `filesDigest`, `_headers`),
     `test/ui/shareRedirect.test.tsx`, `test/unit/config.test.ts`, `test/guards/guards.test.ts`,
     `test/guards/verifyLive.test.ts` and `e2e/shareLinks.spec.ts` (CI).
+
+286. **The app retries a rate-limited Sepolia read once and waits at most three seconds (#214).**
+    Review move keeps showing "Checking the networks..." during the wait. The existing
+    transport releases the HTTP 429 response and honors a numeric Retry-After within
+    the app's limit. It waits one second when the header is missing or invalid.
+    Another 429 ends the read. Sends, timeouts, other HTTP errors and JSON-RPC errors
+    keep their existing behavior. The round-trip script keeps its own retry budget.
+    Three read-only tUSDT route checks on 11 Dec returned HTTP 200 for all 24 Sepolia
+    requests. The tester's intermittent error could not be attributed to a 429.
+    A review failure is shown in the form above Latest move. The saved transfer direction
+    selects the first-hour estimate, including for testnet transfers with no deadline.
+    Tests: test/ui/moveErrorSlot.test.tsx, test/ui/noDeadline.test.tsx and
+    test/chain/bridgeEvm.test.ts.

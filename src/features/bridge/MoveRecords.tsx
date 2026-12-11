@@ -125,7 +125,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const noDeadline = r.timeoutSeconds === 0;
   // The text names the Ethereum daily limit only for a transfer to Ethereum where the Ethereum contracts have the daily payout cap (issue 159).
   const noDeadlineText = r.form.direction === 'out' && svc.net.bridge?.hasDailyPayoutCap ? 'move.noDeadline' : 'move.noDeadlineNoDailyLimit';
-  const elapsed = deliveryWindowElapsed(r, svc.factories.now());
+  const now = svc.factories.now();
+  const elapsed = deliveryWindowElapsed(r, now);
   const Heading = inHistory ? 'h3' : 'h2';
   const identity = `${r.network}:${r.id}`;
   const recover = async (hash: string): Promise<string | null> => {
@@ -144,14 +145,17 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
-    {r.state === 'delivery' && (noDeadline
-      ? <><p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link></>
-      : windowSeconds === null
+    {r.state === 'delivery' && (windowSeconds === null
       ? <p className="muted">{t('move.windowUnknownNote')}</p>
       : elapsed
-      // A record with a saved window on a network without a deadline links to the question Help shows there (review S1 L3).
+      // Older records keep their reviewed window. Link to the Help topic available on this network.
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
-      : <p className="muted">{t(svc.factories.now() - r.created > 3600_000 ? 'move.delayed' : 'move.wait')}</p>)}
+      : now - r.created > 3600_000
+      ? <p className="muted">{t('move.delayed')}</p>
+      : <p className="muted">{t(r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}{!noDeadline && ` ${t('move.trackingResumes')}`}</p>)}
+    {r.state === 'delivery' && noDeadline && <>
+      <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>
+    </>}
     {/* Audit MON-10: a final transaction from the Ethereum wallet used this transfer's nonce. */}
     {r.replacement && r.ended !== 'cancelled' && <p className={replacedUnknown ? 'issue issue-block' : 'muted'}>{t(replacedUnknown ? r.evmNonce ? 'move.replacedUnknown' : 'move.referenceUnseen' : 'move.replacedFollowing')}</p>}
     <dl className="kv">
