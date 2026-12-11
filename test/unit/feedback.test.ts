@@ -84,7 +84,7 @@ describe('the payload', () => {
     const hook = 'https://hooks.slack.com/services/T0FAKE/B0FAKE/notarealvalue123';
     const sent: string[] = [];
     vi.stubGlobal('fetch', async (url: string) => { sent.push(url); return new Response('ok'); });
-    const env = { FEEDBACK_SLACK_WEBHOOK: hook, FEEDBACK_LIMIT: { limit: async () => ({ success: true }) } };
+    const env = { FEEDBACK_SLACK_WEBHOOK: hook, FEEDBACK_LIMIT: { limit: async () => ({ success: true }) }, FEEDBACK_GLOBAL_LIMIT: { limit: async () => ({ success: true }) } };
     const ask = (p: FeedbackPayload) => worker.fetch(new Request('https://swap-testnet.polkadex.ee' + FEEDBACK_PATH, {
       method: 'POST', headers: { origin: 'https://swap-testnet.polkadex.ee', 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' }, body: JSON.stringify(p),
     }), env);

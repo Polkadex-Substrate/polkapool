@@ -14,7 +14,8 @@ import { activityKey, type ActivityRecord } from '../../src/core/activity/activi
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
-import { ALICE } from '../helpers/moveSetup.ts';
+import { ALICE, BOB } from '../helpers/moveSetup.ts';
+import { shortAddress } from '../../src/features/swap/format.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 
@@ -44,7 +45,8 @@ async function openFeedback(o: Parameters<typeof mountApp>[0] = {}, from = '/') 
 const messageBox = () => screen.getByRole('textbox', { name: t('feedback.message') }) as HTMLTextAreaElement;
 const contactBox = () => screen.getByRole('textbox', { name: t('feedback.contact') }) as HTMLInputElement;
 const sendButton = () => screen.getByRole('button', { name: t('feedback.send') });
-const addressBox = () => screen.queryByRole('checkbox', { name: t('feedback.includeAddress') }) as HTMLInputElement | null;
+const addressBox = () => screen.queryByRole('checkbox') as HTMLInputElement | null;
+const addressLabel = () => addressBox()!.labels![0]!.textContent;
 const described = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
 
 describe('where the form is', () => {
@@ -200,6 +202,9 @@ describe('the wallet address', () => {
     const box = addressBox()!;
     expect(box.checked).toBe(false);
     expect(described(box)).toContain(t('feedback.includeAddressHint'));
+    // The label names the address it would send, shortened as everywhere else in the app.
+    expect(addressLabel()).toBe(t('feedback.includeAddress', { address: shortAddress(ALICE) }));
+    expect(addressLabel()).toContain(shortAddress(ALICE));
     await user.type(messageBox(), MESSAGE);
     await user.click(sendButton());
     await screen.findByText(t('feedback.sent'));
@@ -227,6 +232,49 @@ describe('the wallet address', () => {
     await user.click(sendButton());
     await screen.findByText(t('feedback.sent'));
     expect(reports[0]!.body.address).toBeNull();
+  });
+
+  test('a wallet that disconnects and connects again: the choice comes back unticked', async () => {
+    stubFetch();
+    const user = userEvent.setup();
+    const m = await openFeedback();
+    await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+    await user.click(addressBox()!);
+    expect(addressBox()!.checked).toBe(true);
+    await act(async () => { m.services().wallet!.disconnect(); await flush(); });
+    // After a Disconnect only an explicit pick selects an account again.
+    await act(async () => { await m.services().wallet!.connect('polkadot-js'); m.services().wallet!.select(ALICE); await flush(); });
+    expect(addressBox()!.checked).toBe(false);
+    await user.type(messageBox(), MESSAGE);
+    await user.click(sendButton());
+    await screen.findByText(t('feedback.sent'));
+    expect(reports[0]!.body.address).toBeNull();
+  });
+
+  test('another account picked after the box was ticked: the choice is unticked again and names the new address', async () => {
+    stubFetch();
+    const user = userEvent.setup();
+    const m = await openFeedback({ polkadexAccounts: [{ address: ALICE, name: 'Alice' }, { address: BOB, name: 'Bob' }] });
+    await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+    await act(async () => { m.services().wallet!.select(ALICE); await flush(); });
+    await user.click(addressBox()!);
+    expect(addressBox()!.checked).toBe(true);
+    expect(addressLabel()).toContain(shortAddress(ALICE));
+    await act(async () => { m.services().wallet!.select(BOB); await flush(); });
+    expect(addressBox()!.checked).toBe(false);
+    expect(addressLabel()).toContain(shortAddress(BOB));
+    expect(addressLabel()).not.toContain(shortAddress(ALICE));
+    await user.type(messageBox(), MESSAGE);
+    await user.click(sendButton());
+    await screen.findByText(t('feedback.sent'));
+    expect(reports[0]!.body.address).toBeNull();
+    // Ticked again, it sends the account now picked.
+    await user.click(screen.getByRole('button', { name: t('feedback.another') }));
+    await user.type(messageBox(), MESSAGE);
+    await user.click(addressBox()!);
+    await user.click(sendButton());
+    await screen.findByText(t('feedback.sent'));
+    expect(reports[1]!.body.address).toBe(BOB);
   });
 });
 
@@ -367,6 +415,8 @@ describe('sending', () => {
     expect(contactBox().value).toBe('me@example.org');
     expect(document.activeElement).toBe(sendButton());
     expect(sendButton().getAttribute('aria-disabled')).toBe('false');
+    // The Worker spends the client's one report a minute before it calls Slack, so a failure says when to try again.
+    if (text() === t('feedback.failed')) expect(alert.textContent).toMatch(/try again in a minute/);
     stubFetch();
     await user.click(sendButton());
     await screen.findByText(t('feedback.sent'));

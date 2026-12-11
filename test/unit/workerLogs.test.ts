@@ -44,18 +44,20 @@ test('no environment has the faucet relay settings: no FAUCET_API var, no /api/f
   expect(readFileSync('worker/index.ts', 'utf8')).not.toMatch(/faucet/i);
 });
 
-test('the problem report endpoint runs first, and each network has exactly one rate limit binding, FEEDBACK_LIMIT, in its own namespace (DECISIONS 280)', () => {
+test('the problem report endpoint runs first, and each network has two rate limit bindings, FEEDBACK_LIMIT and FEEDBACK_GLOBAL_LIMIT, each in its own namespace (DECISIONS 280)', () => {
   const config = wranglerConfig();
   expect(config.assets.run_worker_first).toEqual(['/status.json', '/api/feedback']);
   expect(config.ratelimits).toBeUndefined();
-  const ids = ['testnet', 'mainnet'].map((env) => {
+  const ids = ['testnet', 'mainnet'].flatMap((env) => {
     const limits = config.env[env].ratelimits;
-    expect(limits, env).toHaveLength(1);
-    // Cloudflare's binding counts per location over 10 or 60 seconds only; one report a minute per IP is the nearest to the CEO's 3 per 10 minutes.
+    expect(limits, env).toHaveLength(2);
+    // Cloudflare's binding counts per location over 10 or 60 seconds only; one report a minute per client is the nearest to the CEO's 3 per 10 minutes.
     expect(limits[0], env).toEqual({ name: 'FEEDBACK_LIMIT', namespace_id: expect.stringMatching(/^[1-9][0-9]*$/), simple: { limit: 1, period: 60 } });
-    return limits[0].namespace_id;
+    // And at most 10 a minute from everyone together, so many addresses cannot flood the channel.
+    expect(limits[1], env).toEqual({ name: 'FEEDBACK_GLOBAL_LIMIT', namespace_id: expect.stringMatching(/^[1-9][0-9]*$/), simple: { limit: 10, period: 60 } });
+    return limits.map((x: { namespace_id: string }) => x.namespace_id);
   });
-  expect(new Set(ids).size).toBe(2);
+  expect(new Set(ids).size).toBe(4);
   // The faucet relay's old namespace is not reused, so no old counter can carry over.
   expect(ids).not.toContain('9701');
   // The webhook is a secret (wrangler secret put), never a var in this file.

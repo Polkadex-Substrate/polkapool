@@ -2,7 +2,8 @@
 // DECISIONS 280). The app posts a small JSON report to its own origin; the
 // Worker checks it and forwards plain text to the Slack incoming webhook kept
 // in the Worker secret FEEDBACK_SLACK_WEBHOOK. No network: the handler is
-// called directly, fetch is faked, and the rate limit binding is a fake.
+// called directly, fetch is faked, and both rate limit bindings (per client,
+// FEEDBACK_LIMIT, and for the whole network, FEEDBACK_GLOBAL_LIMIT) are fakes.
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import worker from '../../worker/index.ts';
 import { NO_STORE } from '../../scripts/release/lib/headers.ts';
@@ -24,8 +25,8 @@ const report = (over: Report = {}): Report => ({
 
 interface Limiter { keys: string[]; success: boolean; fail?: boolean }
 const limiter = (l: Limiter) => ({ limit: async ({ key }: { key: string }) => { l.keys.push(key); if (l.fail) throw new TypeError('binding down'); return { success: l.success }; } });
-function env(over: Record<string, unknown> = {}, l: Limiter = { keys: [], success: true }) {
-  return { FEEDBACK_SLACK_WEBHOOK: HOOK, FEEDBACK_LIMIT: limiter(l), ...over };
+function env(over: Record<string, unknown> = {}, l: Limiter = { keys: [], success: true }, g: Limiter = { keys: [], success: true }) {
+  return { FEEDBACK_SLACK_WEBHOOK: HOOK, FEEDBACK_LIMIT: limiter(l), FEEDBACK_GLOBAL_LIMIT: limiter(g), ...over };
 }
 function post(body: unknown, o: { origin?: string | null; url?: string; type?: string | null; ip?: string | null; method?: string; length?: string } = {}) {
   const headers: Record<string, string> = {};
@@ -61,13 +62,14 @@ const text = () => JSON.parse(String(sent[0]![1].body)).text as string;
 describe('POST /api/feedback: a valid report from the site itself', () => {
   test('is forwarded once to the Slack webhook as plain text and answered 204 with no body, nothing cached', async () => {
     capture(); slack();
-    const l: Limiter = { keys: [], success: true };
-    const r = await worker.fetch(post(report()), env({}, l));
+    const l: Limiter = { keys: [], success: true }, g: Limiter = { keys: [], success: true };
+    const r = await worker.fetch(post(report()), env({}, l, g));
     expect(r.status).toBe(204);
     expect(await r.text()).toBe('');
     expect(r.headers.get('cache-control')).toBe(NO_STORE);
     expect(r.headers.get('x-content-type-options')).toBe('nosniff');
     expect(l.keys).toEqual([IP]);
+    expect(g.keys).toHaveLength(1);
     expect(sent).toHaveLength(1);
     const [url, init] = sent[0]!;
     expect(url).toBe(HOOK);
@@ -95,8 +97,8 @@ describe('POST /api/feedback: a valid report from the site itself', () => {
       `Browser: ${UA}`,
       'Sent (UTC): 2026-12-10T12:34:56.789Z',
       'What happened:',
-      MESSAGE,
-      'Second line.',
+      `| ${MESSAGE}`,
+      '| Second line.',
     ].join('\n'));
   });
 
@@ -121,7 +123,7 @@ describe('POST /api/feedback: a valid report from the site itself', () => {
     await worker.fetch(post(report({ message: evil, contact: '@some_handle' })), env());
     const body = text();
     expect(body).not.toMatch(/[<>]/);
-    expect(body).toContain('Look &lt;!channel&gt; and &lt;@U123&gt; &lt;!here&gt; &amp; &lt;https://evil.example|click&gt;');
+    expect(body).toContain('| Look &lt;!channel&gt; and &lt;@U123&gt; &lt;!here&gt; &amp; &lt;hxxps://evil.example|click&gt;');
     for (const word of ['@channel', '@here', '@everyone']) expect(body, word).not.toContain(word);
     expect(body).toContain('@\u200bchannel @\u200bhere @\u200beveryone now');
     expect(body).toContain('Contact: @some_handle');
@@ -140,7 +142,70 @@ describe('POST /api/feedback: a valid report from the site itself', () => {
   test('control characters in the message other than new lines and tabs become spaces', async () => {
     slack();
     await worker.fetch(post(report({ message: 'Broken\u0000 here\u0007 again\ttab\r\nnext line' })), env());
-    expect(text().split('What happened:\n')[1]).toBe('Broken  here  again\ttab\nnext line');
+    expect(text().split('What happened:\n')[1]).toBe('| Broken  here  again\ttab\n| next line');
+  });
+
+  test('the user agent line is escaped too: no mention, no link, no Slack control character', async () => {
+    slack();
+    const userAgent = 'Mozilla/5.0 <!channel> <https://x|y> <@U1> @here & done';
+    expect((await worker.fetch(post(report({ userAgent })), env())).status).toBe(204);
+    const line = text().split('\n').find((x) => x.startsWith('Browser: '))!;
+    expect(line).toBe('Browser: Mozilla/5.0 &lt;!channel&gt; &lt;hxxps://x|y&gt; &lt;@U1&gt; @\u200bhere &amp; done');
+    expect(text()).not.toMatch(/[<>]/);
+  });
+
+  test('bidi controls, zero-width characters, line and paragraph separators and C1 controls are removed from what the person typed', async () => {
+    slack();
+    const hidden = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u200b\u200c\u200d\u2060\ufeff\u2028\u2029\u0080\u0085\u009b\u009f';
+    const message = `Swap ${hidden}failed\u202e here @${'\u200b'}channel @channel`;
+    const contact = `some\u202eone\u200b@example.org`;
+    expect((await worker.fetch(post(report({ message, contact })), env())).status).toBe(204);
+    const body = text();
+    for (const c of hidden) expect(body.replace(/@\u200b(channel|here|everyone)/g, ''), `U+${c.charCodeAt(0).toString(16)}`).not.toContain(c);
+    expect(body).toContain('| Swap failed here @\u200bchannel @\u200bchannel');
+    expect(body).toContain('Contact: someone@example.org');
+    // The only zero-width spaces left are the Worker's own, one after each broken mention.
+    expect(body.match(/\u200b/g)).toHaveLength(2);
+  });
+
+  test('every line of the message starts with "| ", so it cannot pass for one of the Worker\'s own lines', async () => {
+    slack();
+    const message = 'Fine\nNetwork: polkadex\nWallet address: 5Fake\n[testnet] Polkapool problem report\n\nWhat happened:';
+    await worker.fetch(post(report({ message })), env());
+    const lines = text().split('\n');
+    const start = lines.indexOf('What happened:');
+    expect(start).toBe(9);
+    expect(lines.slice(start + 1)).toEqual(['| Fine', '| Network: polkadex', '| Wallet address: 5Fake', '| [testnet] Polkapool problem report', '| ', '| What happened:']);
+    expect(lines.filter((x) => x.startsWith('Network: '))).toEqual(['Network: polkadex-testnet']);
+  });
+
+  test('the message is cut at 30 lines, and the report says how many were left out', async () => {
+    slack();
+    const many = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`).join('\n');
+    await worker.fetch(post(report({ message: many })), env());
+    const shown = text().split('What happened:\n')[1]!.split('\n');
+    expect(shown).toHaveLength(31);
+    expect(shown[0]).toBe('| line 1');
+    expect(shown[29]).toBe('| line 30');
+    expect(shown[30]).toBe('(15 more lines not shown)');
+    slack();
+    const thirty = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n');
+    await worker.fetch(post(report({ message: thirty })), env());
+    const all = text().split('What happened:\n')[1]!.split('\n');
+    expect(all).toHaveLength(30);
+    expect(all.every((x) => x.startsWith('| '))).toBe(true);
+  });
+
+  test('links in the message, the contact and the user agent are defanged (http to hxxp), so nothing in the report is clickable', async () => {
+    slack();
+    const message = 'Go to http://evil.example/x or HTTPS://evil.example/y or https://evil.example';
+    const r = await worker.fetch(post(report({ message, contact: 'http://a@b.example', userAgent: 'Bot (+http://bot.example)' })), env()); // keyed-url: fixture (an email-shaped contact that starts with http://)
+    expect(r.status).toBe(204);
+    const body = text();
+    expect(body).not.toMatch(/https?:/i);
+    expect(body).toContain('| Go to hxxp://evil.example/x or hxxPS://evil.example/y or hxxps://evil.example');
+    expect(body).toContain('Contact: hxxp://a@b.example');
+    expect(body).toContain('Browser: Bot (+hxxp://bot.example)');
   });
 });
 
@@ -174,11 +239,15 @@ describe('refusals', () => {
     ['another site', 'https://evil.example', undefined],
     ['the other network\'s site', MAINNET_ORIGIN, undefined],
     ['http instead of https', 'http://swap-testnet.polkadex.ee', undefined],
+    ['a lookalike host that starts with the site\'s name', 'https://swap-testnet.polkadex.ee.evil.example', undefined],
+    ['the site with a port', 'https://swap-testnet.polkadex.ee:8443', undefined],
+    ['a prefix of the site', 'https://swap-testnet.polkadex.e', undefined],
+    ['the site in capitals', 'https://SWAP-TESTNET.polkadex.ee', undefined],
     ['a host that is not the site (workers.dev)', 'https://polkapool-testnet.example.workers.dev', 'https://polkapool-testnet.example.workers.dev/api/feedback'],
   ])('%s: 403, nothing sent, nothing counted', async (_name, origin, url) => {
     capture(); slack();
     const l: Limiter = { keys: [], success: true };
-    const r = await worker.fetch(post(report(), { origin, ...(url ? { url } : {}) }), env({}, l));
+    const r = await worker.fetch(post(report(), { origin, ...(url ? { url } : {}) }), env({}, l, l));
     expect(r.status).toBe(403);
     expect(sent).toHaveLength(0);
     expect(l.keys).toEqual([]);
@@ -286,6 +355,22 @@ describe('refusals', () => {
     expect(new Set(reasons())).toEqual(new Set(['invalid_field']));
   });
 
+  test('a refused body never spends a rate limit slot: the body is checked before either limit is asked', async () => {
+    capture(); slack();
+    const l: Limiter = { keys: [], success: true }, g: Limiter = { keys: [], success: true };
+    expect((await worker.fetch(post(report({ message: 'short' })), env({}, l, g))).status).toBe(400);
+    expect((await worker.fetch(post('not json'), env({}, l, g))).status).toBe(400);
+    expect((await worker.fetch(post(report({ balance: '1' })), env({}, l, g))).status).toBe(400);
+    expect((await worker.fetch(post(JSON.stringify(report({ message: 'x'.repeat(9000) }))), env({}, l, g))).status).toBe(413);
+    expect((await worker.fetch(post(report(), { type: 'text/plain' }), env({}, l, g))).status).toBe(400);
+    expect(l.keys).toEqual([]);
+    expect(g.keys).toEqual([]);
+    expect(sent).toHaveLength(0);
+    // The same client then sends a good report and it goes through.
+    expect((await worker.fetch(post(report()), env({}, l, g))).status).toBe(204);
+    expect(l.keys).toEqual([IP]);
+  });
+
   test('a message of exactly 10 and exactly 2000 characters after trimming is accepted', async () => {
     for (const message of ['0123456789', 'y'.repeat(2000), '  0123456789  ']) {
       slack();
@@ -294,7 +379,7 @@ describe('refusals', () => {
   });
 });
 
-describe('the rate limit (FEEDBACK_LIMIT, per client IP)', () => {
+describe('the rate limit (FEEDBACK_LIMIT, per client: an IPv4 address or an IPv6 /64)', () => {
   test('over the limit: 429 with Retry-After in seconds, nothing sent, the IP never logged', async () => {
     capture(); slack();
     const l: Limiter = { keys: [], success: false };
@@ -312,6 +397,42 @@ describe('the rate limit (FEEDBACK_LIMIT, per client IP)', () => {
     const l: Limiter = { keys: [], success: false };
     expect((await worker.fetch(post(report({ website: 'x' })), env({}, l))).status).toBe(429);
   });
+  test.each([
+    ['2001:db8:1:2:aaaa:bbbb:cccc:dddd', '2001:db8:1:2::/64'],
+    ['2001:0DB8:0001:0002:ffff:ffff:ffff:ffff', '2001:db8:1:2::/64'],
+    ['2001:db8:1:2::1', '2001:db8:1:2::/64'],
+    ['2001:db8:1:2::', '2001:db8:1:2::/64'],
+    ['2001:db8:1:3::1', '2001:db8:1:3::/64'],
+    ['2001:db8::7', '2001:db8:0:0::/64'],
+    ['::1', '0:0:0:0::/64'],
+    ['fe80::1:2:3:4', 'fe80:0:0:0::/64'],
+    ['2001:db8:1:2:3:4:192.0.2.1', '2001:db8:1:2::/64'],
+    ['::ffff:198.51.100.23', '198.51.100.23'],
+    ['::FFFF:198.51.100.23', '198.51.100.23'],
+    ['198.51.100.23', '198.51.100.23'],
+    ['203.0.113.250', '203.0.113.250'],
+  ])('client %s is counted as %s: IPv6 by its /64, so one home network cannot rotate through its addresses; IPv4 as it is', async (ip, key) => {
+    slack();
+    const l: Limiter = { keys: [], success: true };
+    expect((await worker.fetch(post(report(), { ip }), env({}, l))).status).toBe(204);
+    expect(l.keys).toEqual([key]);
+  });
+  test('two addresses of the same /64 share one count; the next /64 has its own', async () => {
+    slack();
+    const l: Limiter = { keys: [], success: true };
+    for (const ip of ['2001:db8:aa:bb::1', '2001:db8:aa:bb:ffff::9', '2001:db8:aa:bc::1']) await worker.fetch(post(report(), { ip }), env({}, l));
+    expect(l.keys[0]).toBe(l.keys[1]);
+    expect(l.keys[2]).not.toBe(l.keys[0]);
+  });
+  test.each(['', 'not-an-ip', '2001:db8::1::2', '1:2:3:4:5:6:7:8:9', '12345::1', '2001:db8:1:2:3:4:5:6:7.8.9.10', 'g::1', '1.2.3', '1.2.3.4.5', '256.1.1.1', '::ffff:1.2.3'])('a client IP that is not an address (%j): 503, no limiter asked', async (ip) => {
+    capture(); slack();
+    const l: Limiter = { keys: [], success: true };
+    const r = await worker.fetch(post(report(), { ip }), env({}, l, l));
+    expect(r.status).toBe(503);
+    expect(l.keys).toEqual([]);
+    expect(sent).toHaveLength(0);
+    expect(reasons()).toEqual(['no_client_ip']);
+  });
   test('a limiter that throws is a 503 with a reason code; nothing is sent', async () => {
     capture(); slack();
     const r = await worker.fetch(post(report()), env({}, { keys: [], success: true, fail: true }));
@@ -326,6 +447,59 @@ describe('the rate limit (FEEDBACK_LIMIT, per client IP)', () => {
     expect(r.status).toBe(503);
     expect(l.keys).toEqual([]);
     expect(reasons()).toEqual(['no_client_ip']);
+  });
+});
+
+describe('the limit for the whole network (FEEDBACK_GLOBAL_LIMIT, 10 per 60 s)', () => {
+  test('asked after the per-client limit and before Slack; over it: 429 with Retry-After, nothing sent', async () => {
+    capture(); slack();
+    const l: Limiter = { keys: [], success: true }, g: Limiter = { keys: [], success: false };
+    const r = await worker.fetch(post(report()), env({}, l, g));
+    expect(r.status).toBe(429);
+    expect(r.headers.get('retry-after')).toBe('60');
+    expect(r.headers.get('cache-control')).toBe(NO_STORE);
+    expect(l.keys).toEqual([IP]);
+    expect(g.keys).toHaveLength(1);
+    expect(g.keys[0]).not.toContain(IP);
+    expect(sent).toHaveLength(0);
+    expect(reasons()).toEqual(['global_rate_limited']);
+    noPrivate();
+  });
+  test('one key for every client, so many addresses together still share the 10', async () => {
+    slack();
+    const g: Limiter = { keys: [], success: true };
+    for (const ip of ['198.51.100.1', '203.0.113.9', '2001:db8:1:2::1']) await worker.fetch(post(report(), { ip }), env({}, { keys: [], success: true }, g));
+    expect(g.keys).toHaveLength(3);
+    expect(new Set(g.keys).size).toBe(1);
+  });
+  test('a client already over its own limit does not use up the shared one', async () => {
+    slack();
+    const g: Limiter = { keys: [], success: true };
+    expect((await worker.fetch(post(report()), env({}, { keys: [], success: false }, g))).status).toBe(429);
+    expect(g.keys).toEqual([]);
+  });
+  test('a honeypot report does not use up the shared limit (it is dropped before)', async () => {
+    slack();
+    const g: Limiter = { keys: [], success: false };
+    expect((await worker.fetch(post(report({ website: 'x' })), env({}, { keys: [], success: true }, g))).status).toBe(204);
+    expect(g.keys).toEqual([]);
+    expect(sent).toHaveLength(0);
+  });
+  test('a shared limiter that throws is a 503 with a reason code; nothing is sent', async () => {
+    capture(); slack();
+    const r = await worker.fetch(post(report()), env({}, { keys: [], success: true }, { keys: [], success: true, fail: true }));
+    expect(r.status).toBe(503);
+    expect(sent).toHaveLength(0);
+    expect(lines.filter((x) => x.startsWith('feedback ')).map((x) => JSON.parse(x.slice(9)))).toEqual([{ reason: 'limiter_error', error: 'TypeError' }]);
+  });
+  test('no shared limit binding is not configured (503) and asks nothing', async () => {
+    capture(); slack();
+    const l: Limiter = { keys: [], success: true };
+    const r = await worker.fetch(post(report()), { FEEDBACK_SLACK_WEBHOOK: HOOK, FEEDBACK_LIMIT: limiter(l) });
+    expect(r.status).toBe(503);
+    expect(l.keys).toEqual([]);
+    expect(sent).toHaveLength(0);
+    expect(lines.filter((x) => x.startsWith('feedback ')).map((x) => JSON.parse(x.slice(9)))).toEqual([{ reason: 'not_configured', missing: ['FEEDBACK_GLOBAL_LIMIT'], invalid: [] }]);
   });
 });
 
@@ -354,7 +528,7 @@ describe('the Slack webhook secret', () => {
   });
   test('no rate limit binding is also not configured (503): the endpoint never runs without its limit', async () => {
     capture(); slack();
-    const r = await worker.fetch(post(report()), { FEEDBACK_SLACK_WEBHOOK: HOOK });
+    const r = await worker.fetch(post(report()), { FEEDBACK_SLACK_WEBHOOK: HOOK, FEEDBACK_GLOBAL_LIMIT: limiter({ keys: [], success: true }) });
     expect(r.status).toBe(503);
     expect(sent).toHaveLength(0);
     expect(lines.filter((x) => x.startsWith('feedback ')).map((x) => JSON.parse(x.slice(9)))).toEqual([{ reason: 'not_configured', missing: ['FEEDBACK_LIMIT'], invalid: [] }]);
