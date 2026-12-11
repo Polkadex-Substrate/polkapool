@@ -29,8 +29,9 @@ export interface StatusClientDeps {
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
 }
 
-type Sigs = Omit<VerifyParams, 'nowS' | 'lastSeq' | 'knownMessageKeys'>;
-interface Floor { seq: number; file: StatusFile; conflict?: StatusFile }
+export type Sigs = Omit<VerifyParams, 'nowS' | 'lastSeq' | 'knownMessageKeys'>;
+/** The highest authenticated sequence seen, its signed file, and a second signed body at that sequence when there is one. */
+export interface Floor { seq: number; file: StatusFile; conflict?: StatusFile }
 /** The status a commit can publish, the signed evidence seen and any changed record to write. */
 interface Decided { next: StatusState; floor: Floor | null; write: string | null }
 
@@ -52,6 +53,19 @@ function mergeFloor(kept: Floor | null, other: Floor | null): Floor | null {
   if (other.seq < kept.seq || kept.conflict) return kept;
   if (kept.file.body !== other.file.body) return { ...kept, conflict: other.file };
   return other.conflict ? other : kept;
+}
+
+/** The decision on one answer, given the floor kept before it: the answer raises the floor when it is authenticated, and
+ * is held to that floor and to the release minSeq (DECISIONS 264). A signed file with other bytes at the floor's sequence
+ * refuses it as a rollback. The bridge round trip script makes the same decision on every read of one run (DECISIONS 288). */
+export function judgeStatus(file: unknown, kept: Floor | null, sigs: Sigs, nowS: number, minSeq: number): { next: StatusState; floor: Floor | null } {
+  const floor = mergeFloor(kept, authenticated(file, sigs));
+  // minSeq never raises the floor, which keeps only signed files.
+  const result = verifyStatus(file, { ...sigs, knownMessageKeys: STATUS_MESSAGE_KEYS, nowS, lastSeq: floor?.seq ?? -1, minSeq });
+  const next: StatusState = !result.ok ? { kind: 'unverified', reason: result.reason }
+    : floor?.conflict ? { kind: 'unverified', reason: 'rollback' }
+    : { kind: 'verified', body: result.body };
+  return { next, floor };
 }
 
 function encode(floor: Floor): string {
@@ -113,14 +127,10 @@ export class StatusClient {
    * message keys the app has copy for, and a signed file with other bytes at the answer's sequence refuses it. */
   private decide(file: unknown, stored: string | null, sigs: Sigs): Decided {
     const kept = restore(stored, sigs);
-    const floor = [this.floor, restore(this.legacy(), sigs), authenticated(file, sigs)].reduce(mergeFloor, kept);
     // The answer is also held to the release minSeq (DECISIONS 264): below it is a rollback whatever the floor, a first
-    // visit included. minSeq never raises the stored floor, which keeps only signed files.
-    const result = verifyStatus(file, { ...sigs, knownMessageKeys: STATUS_MESSAGE_KEYS, nowS: Math.floor(this.d.now() / 1000), lastSeq: floor?.seq ?? -1,
-      minSeq: this.d.net.status.minSeq });
-    const next: StatusState = !result.ok ? { kind: 'unverified', reason: result.reason }
-      : floor?.conflict ? { kind: 'unverified', reason: 'rollback' }
-      : { kind: 'verified', body: result.body };
+    // visit included.
+    const { next, floor } = judgeStatus(file, [this.floor, restore(this.legacy(), sigs)].reduce(mergeFloor, kept), sigs,
+      Math.floor(this.d.now() / 1000), this.d.net.status.minSeq);
     return { next, floor, write: floor && floor !== kept ? encode(floor) : null };
   }
   /** Mirror a higher sequence or new dispute evidence for reloads. Older builds can still read the primary signed file. */
