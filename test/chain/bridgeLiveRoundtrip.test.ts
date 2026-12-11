@@ -15,9 +15,10 @@ import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
   assertTestnetChain, atomicWrite, bounded, boundedReader, contractCheck, inboundLeg, localEvmWallet, main, outboundLeg, pairSigner, polkadexHistory, readHidden, readLine, readSecrets,
-  readStatus, realDeps, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+  readStatus, realDeps, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusReader, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
 } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
+import { generateKeyPair, loadPrivateKey, signBody } from '../../scripts/release/lib/status.ts';
 import { SENT_TOPIC } from '../../src/bridge/abi.ts';
 import * as core from '../../scripts/spikes/lib/roundtrip.ts';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -672,6 +673,47 @@ describe('ready for the CEO run (#104, #168): checks before any leg', () => {
     });
     build.minSeq = 1;
     expect(await readStatus(TESTNET, { fetchText: async () => FILE, verify, nowS: 1_796_000_000 })).toMatchObject({ kind: 'verified', body: { seq: 1 } });
+  });
+  // Review of #204 (DECISIONS 287): only a correctly signed file raises the run's floor, as in the app (judgeStatus), and a
+  // signed file refused for its date or its message key raises it too. The files are signed with throwaway test keys by
+  // the release tooling's own signing code (as e2e/support/status.ts does), and read through the real signature verifier.
+  describe('statusReader: only correctly signed files raise the run\'s floor', () => {
+    const NOW = 1_800_000_000;
+    const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
+    const NET = { ...TESTNET, status: { ...TESTNET.status, minSeq: 0,
+      publicKeys: pairs.map((p) => p.publicKey) as unknown as readonly [`0x${string}`, `0x${string}`, `0x${string}`] } };
+    const signedFile = (o: { seq: number; issuedAt?: number; messageKey?: string | null }) => {
+      const body = JSON.stringify({ v: 1, network: NET.id, seq: o.seq, issuedAt: o.issuedAt ?? NOW - 60, mode: 'normal', off: [], messageKey: o.messageKey ?? null });
+      const sigs = pairs.slice(0, 2).map((p) => {
+        const k = loadPrivateKey(p.pem, null);
+        if (!k.ok) throw new Error(k.error);
+        const s = signBody(body, k.value);
+        return { key: s.key, sig: s.sig };
+      });
+      return JSON.stringify({ body, sigs });
+    };
+    const reader = async (files: string[]) => {
+      let i = 0;
+      return statusReader(NET, { fetchText: async () => files[i++]!, verify: await statusVerifier(), now: () => NOW * 1000 });
+    };
+    test.each([
+      ['dated ahead', { issuedAt: NOW + 600 }, 'future'],
+      ['with a message key this build does not know', { messageKey: 'status.message.unknownToThisBuild' }, 'schema'],
+    ] as const)('a correctly signed file %s is refused yet raises the floor: a valid file at a lower sequence after it is a rollback', async (_name, o, reason) => {
+      const r = await reader([signedFile({ seq: 5, ...o }), signedFile({ seq: 4 })]);
+      expect(await r.read()).toEqual({ kind: 'unverified', reason });
+      expect(r.floor()).toMatchObject({ seq: 5 });
+      expect(await r.read()).toEqual({ kind: 'unverified', reason: 'rollback', detail: 'sequence 4 is lower than sequence 5 read earlier in this run' });
+    });
+    test('a badly signed file is refused and raises nothing: a valid file at a lower sequence after it is accepted', async () => {
+      const forged = JSON.parse(signedFile({ seq: 9 }));
+      forged.sigs = forged.sigs.map((x: { key: string; sig: string }) => ({ ...x, sig: `0x${'11'.repeat(64)}` }));
+      const r = await reader([JSON.stringify(forged), signedFile({ seq: 2 })]);
+      expect(await r.read()).toEqual({ kind: 'unverified', reason: 'sig' });
+      expect(r.floor()).toBeNull();
+      expect(await r.read()).toMatchObject({ kind: 'verified', body: { seq: 2 } });
+      expect(r.floor()).toMatchObject({ seq: 2 });
+    });
   });
   test('statusView: an open file refuses nothing; an unverified one refuses every move', () => {
     const body = { v: 1, network: 'polkadex-testnet', seq: 4, issuedAt: 1, mode: 'normal', off: [], messageKey: null } as any;
