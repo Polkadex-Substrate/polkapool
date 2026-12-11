@@ -1,11 +1,13 @@
 // Used by release-files.sh. Run with: node --experimental-strip-types
 // The checked tree is argv[2] (GUARD_ROOT in the self-tests); the checking
 // code is always this repo's own release library.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseHeadersFile, IMMUTABLE, NO_CACHE, NO_STORE } from '../release/lib/headers.ts';
 import { buildManifest, readTree, readWorkerSources, sha256Hex, MANIFEST_FILE, WORKER_SOURCES } from '../release/lib/manifest.ts';
 import { SBOM_FILE } from '../release/lib/sbom.ts';
+import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
+import { shareTabs } from '../../src/ui/shareLinks.ts';
 
 const root = process.argv[2] ?? '.';
 const dist = join(root, 'dist');
@@ -15,6 +17,9 @@ const say = (p: string) => problems.push(p);
 const read = (f: string): string | null => (existsSync(join(dist, f)) ? readFileSync(join(dist, f), 'utf8') : null);
 
 const html = read('index.html') ?? '';
+// Share pages (dist/pool.html, served at /pool) and preview images (dist/og/pool.png), issue #187, DECISIONS 285.
+const sharePages = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith('.html') && f !== 'index.html').sort() : [];
+const ogImages = existsSync(join(dist, 'og')) ? readdirSync(join(dist, 'og')).sort() : [];
 const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1]?.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&') ?? null;
 if (!meta) say('dist/index.html has no CSP meta tag');
 
@@ -35,6 +40,11 @@ else {
   if (get('/assets/*', 'Cache-Control') !== IMMUTABLE) say(`dist/_headers /assets/* must be Cache-Control: ${IMMUTABLE}`);
   for (const p of ['/', '/index.html', '/version.json', '/release-manifest.json']) if (get(p, 'Cache-Control') !== NO_CACHE) say(`dist/_headers ${p} must be Cache-Control: ${NO_CACHE}`);
   if (get('/status.json', 'Cache-Control') !== NO_STORE) say(`dist/_headers /status.json must be Cache-Control: ${NO_STORE}`);
+  for (const f of sharePages) {
+    const path = `/${f.slice(0, -'.html'.length)}`;
+    if (get(path, 'Cache-Control') !== NO_CACHE) say(`dist/_headers ${path} must be Cache-Control: ${NO_CACHE} (the share page dist/${f})`);
+  }
+  if (ogImages.length && get('/og/*', 'Cache-Control') !== NO_CACHE) say(`dist/_headers /og/* must be Cache-Control: ${NO_CACHE} (the preview images)`);
   if (get('/status.json', 'Access-Control-Allow-Origin') !== '*') say('dist/_headers /status.json must allow cross-origin reads (a backup copy of the app reads it)');
 }
 
@@ -59,6 +69,20 @@ if (manifestText !== null && versionText !== null) {
       if (m.workerDigest !== fresh.workerDigest) say(`dist/${MANIFEST_FILE} workerDigest does not recompute`);
     }
   } catch (e) { say(`dist/${MANIFEST_FILE} or version.json is unreadable: ${(e as Error).message}`); }
+}
+
+// A release ships the share pages and preview images of its own network only (no faucet on mainnet).
+if (versionText !== null) {
+  let network: ReturnType<typeof parseNetworkId> = null;
+  try { network = parseNetworkId(JSON.parse(versionText).network); } catch { /* unreadable version.json is reported above */ }
+  if (network) {
+    const tabs = shareTabs(getNetwork(network));
+    for (const f of sharePages) if (!tabs.some((t) => f === `${t}.html`)) say(`dist/${f} is not a share page of ${network} (src/ui/shareLinks.ts shareTabs)`);
+    for (const f of ogImages) if (!tabs.some((t) => f === `${t}.png`)) say(`dist/og/${f} is not a preview image of ${network} (src/ui/shareLinks.ts shareTabs)`);
+    // And none of them is missing: a tab without its page or image would preview as nothing (review of #187).
+    for (const t of tabs) if (!sharePages.includes(`${t}.html`)) say(`dist/${t}.html is missing: every share tab of ${network} has a page (src/ui/shareLinks.ts shareTabs)`);
+    for (const t of tabs) if (!ogImages.includes(`${t}.png`)) say(`dist/og/${t}.png is missing: every share tab of ${network} has a preview image (src/ui/shareLinks.ts shareTabs)`);
+  }
 }
 
 // Software bill of materials (PRD NFR-10): present, CycloneDX with components,
@@ -86,4 +110,4 @@ if (problems.length) {
   console.log(`FAIL release-files: ${problems.length} problem(s). Run npm run build; postbuild writes these files.`);
   process.exit(1);
 }
-console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers; release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest');
+console.log('OK   release-files: _headers matches the meta CSP and sets the security and cache headers (share pages and preview images included); release-manifest.json matches dist and the not-found Worker source; the SBOM is CycloneDX and hashed in the manifest');

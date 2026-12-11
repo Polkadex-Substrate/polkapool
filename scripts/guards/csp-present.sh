@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Guard: the built index.html carries the Content Security Policy as a meta
-# tag (LLD 7.2, PRD NFR-9) and loads no inline or third-party script or style.
+# tag (LLD 7.2, PRD NFR-9) and loads no inline or third-party script or style;
+# every share page (dist/<tab>.html) carries the same CSP tag and scripts.
 # A rel="canonical" link (the public address; it loads nothing) is allowed.
 # Gateways may not pass our response headers, so the meta tag is the floor.
 GUARD_NAME=csp-present
@@ -109,4 +110,21 @@ fi
 if grep -qE ' style="' "$HTML"; then
   fail "dist/index.html has an inline style attribute (blocked by style-src 'self')"
 fi
-finish "Fix src/config/csp.ts or index.html." "meta CSP present and strict; no inline or third-party script"
+# Share pages (dist/pool.html served at /pool, issue #187, DECISIONS 285) start the same app, so each must carry
+# exactly the CSP meta tag and the script tags of index.html: one policy for every entry point.
+INDEX_CSP_TAG="$(grep -oE '<meta http-equiv="Content-Security-Policy" content="[^"]+"' "$HTML" | head -1)"
+INDEX_SCRIPTS="$(grep -oE '<script[^>]*>' "$HTML" | LC_ALL=C sort)"
+SHARE_N=0
+for PAGE in "$ROOT"/dist/*.html; do
+  [ -f "$PAGE" ] || continue
+  NAME="$(basename "$PAGE")"
+  [ "$NAME" = "index.html" ] && continue
+  SHARE_N=$((SHARE_N + 1))
+  if [ "$(grep -oE '<meta http-equiv="Content-Security-Policy" content="[^"]+"' "$PAGE" | head -1)" != "$INDEX_CSP_TAG" ]; then
+    fail "dist/$NAME has a CSP meta tag that differs from dist/index.html (every page starts the app and must run under the same policy)"
+  fi
+  if [ "$(grep -oE '<script[^>]*>' "$PAGE" | LC_ALL=C sort)" != "$INDEX_SCRIPTS" ]; then
+    fail "dist/$NAME loads other scripts than dist/index.html (a share page must load the same app bundle and nothing else)"
+  fi
+done
+finish "Fix src/config/csp.ts or index.html." "meta CSP present and strict; no inline or third-party script; $SHARE_N share page(s) under the same CSP and scripts"

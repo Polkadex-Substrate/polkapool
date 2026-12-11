@@ -8,8 +8,12 @@
 # index.html is byte-identical to dist/index.html (so Cloudflare injected
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
 # every file the release manifest lists is served with its sha256 (not a sample);
-# security headers present; hashed assets immutable; a missing asset is a 404 with no-store; a GET of
-# /api/feedback is a 405 from the Worker (no report is ever sent); status.json served
+# security headers present; hashed assets immutable; each share page (/pool,
+# issue #187) served with every security header of the root (its CSP header
+# exactly the root's) and no-cache, /pool/ redirecting to it, every page's
+# preview image (og:image) a 200 image/png with no-cache, and on mainnet /faucet
+# a 404; a missing asset is a 404 with no-store; a GET of /api/feedback is a 405
+# from the Worker (no report is ever sent); status.json served
 # from KV by the Worker with no-store, CORS and JSON (and identical to
 # .deploy/history/<env>-status.json, the file this Mac last published with
 # status-publish.sh, when that exists; then not serving it is a FAIL,
@@ -151,7 +155,8 @@ fi
 # script. The served manifest was compared with dist above; these hashes come
 # from dist's copy. _headers and _redirects are read by Cloudflare and never
 # served (their effect is the header checks above); index.html is served at /
-# (html_handling auto-trailing-slash redirects /index.html there).
+# and a share page such as pool.html at /pool (html_handling auto-trailing-slash
+# redirects /index.html and /pool.html there; issue #187).
 awk '
   /^  "files": \[/ { on = 1; next }
   on && /^  \]/ { on = 0 }
@@ -160,7 +165,13 @@ awk '
 ' dist/release-manifest.json > "$TMP/manifest.files"
 SERVED_N=0; SERVED_BAD=0
 while read -r want path; do
-  case "$path" in _headers|_redirects) continue ;; index.html) url="$BASE/" ;; *) url="$BASE/$path" ;; esac
+  case "$path" in
+    _headers|_redirects) continue ;;
+    index.html) url="$BASE/" ;;
+    */*) url="$BASE/$path" ;;
+    *.html) url="$BASE/${path%.html}" ;;
+    *) url="$BASE/$path" ;;
+  esac
   SERVED_N=$((SERVED_N + 1))
   # version.json was fetched (with retries) at the start; its served bytes are hashed, not fetched again.
   if [ "$path" = "version.json" ]; then
@@ -214,6 +225,82 @@ if fetch -f "$BASE/" -o "$TMP/index.html" -D "$TMP/index.headers"; then
   grep -qi '^cache-control:.*no-cache' "$H" && ok "index.html no-cache" || bad "index.html is not served with no-cache"
 else
   bad "could not fetch $BASE/ ($(why))"
+fi
+
+# Share addresses and link previews (issue #187, DECISIONS 285). Each tab's page
+# (dist/pool.html) is served at /pool by the static asset layer, with every
+# security header of the root (its CSP header exactly the root's) and no-cache
+# (its bytes were compared above); /pool/ redirects to /pool (html_handling
+# auto-trailing-slash); the preview image every page names (og:image, under
+# $BASE/og/) answers 200 image/png with no-cache; and on mainnet /faucet is a
+# 404 (the Faucet tab is testnet only).
+# preview_check PAGE FILE: the og:image of dist/FILE, served at PAGE. Prints the
+# image URL on success; a problem is reported with bad and returns 1.
+preview_check() {
+  local img
+  img="$(grep -oE '<meta property="og:image" content="[^"]*"' "dist/$2" | head -1 | sed -E 's/.*content="([^"]*)"/\1/')"
+  case "$img" in
+    "$BASE"/og/*.png) ;;
+    *) bad "dist/$2 names no preview image under $BASE/og/ (og:image: ${img:-none})"; return 1 ;;
+  esac
+  if ! fetch -f -o /dev/null -D "$TMP/og.headers" "$img"; then
+    bad "could not fetch the preview image of $1, $img ($(why))"; return 1
+  fi
+  if ! grep -qi '^content-type: *image/png' "$TMP/og.headers"; then
+    bad "the preview image of $1, $img, is not served as image/png ($(grep -i '^content-type:' "$TMP/og.headers" | tail -1 | tr -d '\r' | sed 's/^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Tt][Yy][Pp][Ee]: */content-type: /' | grep . || echo 'no content-type'))"
+    return 1
+  fi
+  if ! grep -qi '^cache-control:.*no-cache' "$TMP/og.headers"; then
+    bad "the preview image of $1, $img, is not served with no-cache ($(cache_control_of "$TMP/og.headers"))"
+    return 1
+  fi
+  echo "$img"
+}
+# cache_control_of FILE: the last Cache-Control line of saved headers, lower-cased name, or a note that there is none.
+cache_control_of() {
+  grep -i '^cache-control:' "$1" | tail -1 | tr -d '\r' | sed 's/^[Cc][Aa][Cc][Hh][Ee]-[Cc][Oo][Nn][Tt][Rr][Oo][Ll]: */cache-control: /' | grep . || echo 'no Cache-Control header'
+}
+# csp_of FILE: the value of the Content-Security-Policy header in saved headers.
+csp_of() { grep -i '^content-security-policy:' "$1" | tail -1 | tr -d '\r' | sed 's/^[^:]*: *//'; }
+ROOT_CSP="$(csp_of "$TMP/index.headers" 2>/dev/null)"
+if IMG="$(preview_check / index.html)"; then ok "/ names its preview image $IMG, served as image/png"; else printf '%s\n' "$IMG"; FAILS=$((FAILS + $(printf '%s\n' "$IMG" | grep -c '^FAIL'))); fi
+for PAGE_FILE in dist/*.html; do
+  NAME="${PAGE_FILE#dist/}"
+  [ "$NAME" = "index.html" ] && continue
+  [ -f "$PAGE_FILE" ] || continue
+  P="/${NAME%.html}"; PBAD=0
+  if fetch -f -o /dev/null -D "$TMP/share.headers" "$BASE$P"; then
+    SH="$TMP/share.headers"
+    if ! grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$SH"; then PBAD=1; bad "$P has no CSP response header with frame-ancestors 'none'"
+    elif [ "$(csp_of "$SH")" != "$ROOT_CSP" ]; then PBAD=1; bad "$P has a CSP response header that differs from the root's (content-security-policy: $(csp_of "$SH"))"; fi
+    grep -qi '^x-frame-options: *DENY' "$SH" || { PBAD=1; bad "$P is served without X-Frame-Options DENY"; }
+    grep -qi '^x-content-type-options: *nosniff' "$SH" || { PBAD=1; bad "$P is served without X-Content-Type-Options nosniff"; }
+    grep -qi '^referrer-policy: *no-referrer' "$SH" || { PBAD=1; bad "$P is served without Referrer-Policy no-referrer"; }
+    grep -qi '^permissions-policy:' "$SH" || { PBAD=1; bad "$P is served without a Permissions-Policy"; }
+    grep -qi '^strict-transport-security: *max-age=' "$SH" || { PBAD=1; bad "$P is served without Strict-Transport-Security"; }
+    grep -qi '^cache-control:.*no-cache' "$SH" || { PBAD=1; bad "$P is not served with no-cache ($(cache_control_of "$SH"))"; }
+  else
+    PBAD=1; bad "could not fetch the share page $P ($(why))"
+  fi
+  fetch -o /dev/null -D "$TMP/slash.headers" "$BASE$P/"
+  LOCATION="$(grep -i '^location:' "$TMP/slash.headers" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^[^:]*: *//')"
+  case "$CURL_CODE" in
+    301|302|303|307|308) case "$LOCATION" in "$P"|"$BASE$P") ;; *) PBAD=1; bad "$P/ redirects to ${LOCATION:-nowhere}, want $P" ;; esac ;;
+    *) PBAD=1; bad "$P/ answered HTTP $CURL_CODE, want a redirect to $P (wrangler.jsonc assets.html_handling \"auto-trailing-slash\")" ;;
+  esac
+  if IMG="$(preview_check "$P" "$NAME")"; then
+    [ "$PBAD" -eq 0 ] && ok "$P is served with the security headers and no-cache, $P/ redirects to it, and its preview image $IMG is served as image/png"
+  else
+    printf '%s\n' "$IMG"; FAILS=$((FAILS + $(printf '%s\n' "$IMG" | grep -c '^FAIL')))
+  fi
+done
+
+# The Faucet tab exists on testnet only (src/ui/shareLinks.ts shareTabs), so mainnet has no /faucet page.
+if [ "$1" = "mainnet" ]; then
+  fetch -o /dev/null "$BASE/faucet"
+  if [ "$CURL_RC" -ne 0 ]; then bad "answered nothing for /faucet ($(why))"
+  elif [ "$CURL_CODE" = "404" ]; then ok "/faucet answers 404 on mainnet (the Faucet tab is testnet only)"
+  else bad "/faucet answered HTTP $CURL_CODE on mainnet, want 404 (the Faucet tab is testnet only)"; fi
 fi
 
 # A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback),

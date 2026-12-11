@@ -30,7 +30,9 @@ with one command (section 7b). Rollback is section 8. Mainnet is section 11 and 
 its config is filled.
 
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
-built twice and compared byte for byte), and one small Worker,
+built twice and compared byte for byte; they include one share page per tab,
+`pool.html` served at `/pool`, and this network's link-preview images under
+`og/`, DECISIONS 285), and one small Worker,
 `worker/index.ts` (with `worker/notFound.ts`), that answers three things: a
 request for a file that does not exist (a 404 that nothing may cache, see
 section 6), `/status.json`, which it reads from the STATUS KV namespace
@@ -631,7 +633,14 @@ security headers are present, that hashed files are cached as immutable, that a 
 `Cache-Control: no-store` (never `index.html`, never immutable), that a GET of
 `/api/feedback` is a 405 from the Worker (it never sends a report), and
 that `status.json` is served from KV by the Worker with `no-store`, readable
-cross-origin, as JSON. When this Mac has published a status file
+cross-origin, as JSON. For the share pages (DECISIONS 285) it checks that each
+share address (`/swap`, `/pool`, `/activity`, `/status`, `/help`, and `/faucet`
+on testnet) is served with every security header of the root, its CSP header
+exactly the root's, and `no-cache`, that `/<tab>/` redirects to it, that the
+preview image every page names (`og:image`, `https://<host>/og/<tab>.png`, the
+root's is the Swap image) answers 200 as `image/png` with `no-cache`, and on
+mainnet that `/faucet` answers 404; the pages and images themselves are compared with
+the manifest like every other file (`pool.html` is fetched at `/pool`). When this Mac has published a status file
 (`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
 served file must be identical to it and not serving it is a `FAIL`; before
 the first publish it is an info line. Every line must say `OK`. This is also

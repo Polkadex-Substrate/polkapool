@@ -149,6 +149,7 @@ src/features/   screens: swap, pool, bridge (Move and staged routes), activity, 
 src/ui/         app services, shared components, focus and clipboard hooks, styles
 src/copy/en.ts  every user-facing string and the banned-words list
 worker/         the Cloudflare Worker: /status.json from KV, and the 404
+og/             link-preview images per network (og/testnet, og/mainnet), shipped as dist/og/<tab>.png
 scripts/guards/ release guards (bash 3.2 safe), run by npm run guards
 scripts/release/ build, repro, deploy, verify-live, tag, status key and status file tools
 scripts/spikes/ read-only checks against a live chain (diagnose, dry runs, readiness)
@@ -350,7 +351,9 @@ cannot swap, and the Status page says why.
 - any path that matches no deployed file: a 404 nothing may cache
   (`worker/notFound.ts`, DECISIONS 128).
 
-It calls no other host and holds no secret. The testnet faucet relay
+It calls no other host and holds no secret. The share pages (`/pool` and the
+others, section 4.9) are files, so they never reach it; a path that is not a
+file, mainnet `/faucet` included, is its 404. The testnet faucet relay
 (`/api/faucet`, the `FAUCET_*` secrets, the `FAUCET_LIMIT` rate limit and the
 `FAUCET_API` var) is gone: a Worker cannot fetch another name of its own
 zone, so the faucet page calls the faucet host from the browser
@@ -371,6 +374,21 @@ deterministic by `scripts/release/lib/sbom.ts`) and `release-manifest.json`
 (sha256 of every file, `workerDigest`, `filesDigest`). The Status page shows
 `filesDigest` as the release fingerprint.
 
+Share pages and link previews (issue #187, DECISIONS 285). `index.html` is a
+template: the `polkapool-static-head` plugin in `vite.config.ts` fills the CSP,
+then renders `dist/index.html` and one page per tab (`swap.html`, `pool.html`,
+`activity.html`, `status.html`, `help.html`, and `faucet.html` on testnet only)
+with that tab's title, description, absolute address and preview image
+(`src/ui/shareLinks.ts`), and copies this network's images from
+`og/<testnet|mainnet>/<tab>.png` to `dist/og/<tab>.png`. Cloudflare serves
+`pool.html` at `/pool` and redirects `/pool/` there (`html_handling`
+`auto-trailing-slash`). The pages differ only in the head, so they load the
+same bundle under the same CSP. To change a preview: change the copy key (the
+page follows), or render the image again with `render.py` in the CTO team's
+`design/polkapool-og/` folder, copy the PNG into `og/`, and update its sha256
+in `test/unit/shareBuild.test.ts`, which pins every image. A new tab needs an
+entry in `shareTabs`, a copy line and an image per network.
+
 ---
 
 ## 5. Data flows
@@ -379,7 +397,9 @@ deterministic by `scripts/release/lib/sbom.ts`) and `release-manifest.json`
 
 1. `src/main.tsx`: frame-buster, `getNetwork()` for the build's network,
    `withRpcOverride()`, `validateNetwork()`; on problems the app shows them
-   and stops.
+   and stops. Opened at a share address (`/pool`) with no hash route, it
+   first replaces the URL with `/#/pool` (`history.replaceState`, no reload;
+   `shareRedirect` in `src/ui/shareLinks.ts`, DECISIONS 285).
 2. `src/App.tsx` mounts `AppServicesProvider` (`src/ui/AppServices.tsx`) and
    the router. The chain session chunk loads after first paint.
 3. `src/chain/client.ts` dials the endpoints in order, checks the genesis
@@ -671,7 +691,7 @@ them as text (secret scans), never neither (DECISIONS 265).
 | `bundle-budget` | the first load growing past budget (`bundle-budget.conf`) |
 | `config-literals` | network values outside `src/config` |
 | `core-purity` | `src/core` importing outside core or touching browser, network, time or randomness |
-| `csp-present` | a missing or weakened CSP, wildcard or scheme-only sources, inline or third-party script |
+| `csp-present` | a missing or weakened CSP, wildcard or scheme-only sources, inline or third-party script; a share page (`dist/<tab>.html`) whose CSP or scripts differ from `index.html` |
 | `dashes` | en or em dashes in any repo file |
 | `ignore-hints` | a coverage ignore hint beyond the two documented in AGENTS.md and DECISIONS 252 |
 | `internal-names` | an internal agent or model name in any repo file |
@@ -682,7 +702,7 @@ them as text (secret scans), never neither (DECISIONS 265).
 | `no-ts-directives` | a type-check escape directive (nocheck, ignore) anywhere in `scripts/` |
 | `no-secrets` | secret-looking content in `dist/` or the source tree |
 | `no-test-signer` | the e2e signer marker or a dev key in `src/` or `dist/` |
-| `release-files` | missing or stale `_headers`, manifest or SBOM |
+| `release-files` | missing or stale `_headers`, manifest or SBOM; a share page or `/og/*` without no-cache; a share page or preview image that is not a tab of the release's network, or a tab of it without its page or image |
 | `sdk-confinement` | the Hyperbridge SDK anywhere in the app |
 | `status-min-seq` | a network's `status.minSeq` that is not a safe whole number, or lower than at any release tag reachable from HEAD or the merge base with main (DECISIONS 264; a pull request gate, not a deploy gate) |
 | `swap-first-load` | Ethereum wallet or bridge code in the Swap first load |
@@ -874,6 +894,10 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
   section predates RELEASE.md; the licence is not chosen (`UNLICENSED`,
   DECISIONS 28).
 - **The live testnet runs an old build** (section 2.2) without status keys.
+- **Share pages are previews, not routes**: `/pool` is a static file that
+  starts the app and moves to `/#/pool`; the router still only knows hash
+  routes. Link previews are cached by each platform, so a changed image or
+  title can take days to show where a link was shared before (DECISIONS 285).
 - **No support mailbox, terms text or risk notice** yet (product and legal
   owners).
 

@@ -35,9 +35,12 @@
   "preview_urls": false,
   "assets": {
     "directory": "./.deploy/site",
-    // Hash routing (#/swap, #/pool) needs no fallback: the browser only ever
-    // requests "/". "none" makes a missing file a real 404 (from the Worker
-    // above), never index.html and never under the immutable header.
+    // Hash routing (#/swap, #/pool) needs no fallback. A tab's share address
+    // (/pool, docs/DECISIONS.md 285) is a real file, pool.html, which
+    // auto-trailing-slash serves at /pool (and redirects /pool/ and /pool.html
+    // there); the app then moves to /#/pool itself. "none" makes a missing file
+    // a real 404 (from the Worker above), never index.html and never under the
+    // immutable header.
     "not_found_handling": "none",
     "html_handling": "auto-trailing-slash",
     // The Worker answers /status.json from KV even if a release holds a file

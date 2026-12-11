@@ -233,12 +233,22 @@ describe('brand and address (decided 2026-10-29)', () => {
     expect(MAINNET.siteUrl).toBe('https://swap.polkadex.ee/');
     expect(TESTNET.siteUrl).toBe('https://swap-testnet.polkadex.ee/');
   });
-  test('index.html carries the canonical link and link-preview tags from siteUrl', async () => {
+  // Issue #187 (DECISIONS 285): the build renders this template once per page (index.html and one share page per
+  // tab), so the address is the page's own (%PAGE_URL%, an absolute address on siteUrl) and each page has a large
+  // preview image (src/ui/shareLinks.ts).
+  test('index.html carries the canonical link and link-preview tags of the page it becomes', async () => {
     const { readFileSync } = await import('node:fs');
     const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-    expect(html).toContain('<link rel="canonical" href="%SITE_URL%" />');
-    expect(html).toContain('<meta property="og:url" content="%SITE_URL%" />');
+    expect(html).toContain('<link rel="canonical" href="%PAGE_URL%" />');
+    expect(html).toContain('<meta property="og:url" content="%PAGE_URL%" />');
     expect(html).toContain('<meta property="og:site_name" content="Polkadex" />');
+    expect(html).toContain('<meta property="og:image" content="%OG_IMAGE%" />');
+    expect(html).toContain('<meta property="og:image:width" content="1200" />');
+    expect(html).toContain('<meta property="og:image:height" content="630" />');
+    expect(html).toContain('<meta property="og:image:alt" content="%OG_IMAGE_ALT%" />');
+    expect(html).toContain('<meta name="twitter:card" content="summary_large_image" />');
+    expect(html).toContain('<meta name="twitter:image" content="%OG_IMAGE%" />');
+    expect(html).not.toContain('%SITE_URL%');
   });
 });
 
