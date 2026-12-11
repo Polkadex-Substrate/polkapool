@@ -79,6 +79,9 @@ if (versionText !== null) {
     const tabs = shareTabs(getNetwork(network));
     for (const f of sharePages) if (!tabs.some((t) => f === `${t}.html`)) say(`dist/${f} is not a share page of ${network} (src/ui/shareLinks.ts shareTabs)`);
     for (const f of ogImages) if (!tabs.some((t) => f === `${t}.png`)) say(`dist/og/${f} is not a preview image of ${network} (src/ui/shareLinks.ts shareTabs)`);
+    // And none of them is missing: a tab without its page or image would preview as nothing (review of #187).
+    for (const t of tabs) if (!sharePages.includes(`${t}.html`)) say(`dist/${t}.html is missing: every share tab of ${network} has a page (src/ui/shareLinks.ts shareTabs)`);
+    for (const t of tabs) if (!ogImages.includes(`${t}.png`)) say(`dist/og/${t}.png is missing: every share tab of ${network} has a preview image (src/ui/shareLinks.ts shareTabs)`);
   }
 }
 

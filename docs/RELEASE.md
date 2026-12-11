@@ -601,10 +601,11 @@ security headers are present, that hashed files are cached as immutable, that a 
 that `status.json` is served from KV by the Worker with `no-store`, readable
 cross-origin, as JSON. For the share pages (DECISIONS 280) it checks that each
 share address (`/swap`, `/pool`, `/activity`, `/status`, `/help`, and `/faucet`
-on testnet) is served with the security headers and `no-cache`, that
-`/<tab>/` redirects to it, and that the preview image every page names
-(`og:image`, `https://<host>/og/<tab>.png`, the root's is the Swap image)
-answers 200 as `image/png`; the pages and images themselves are compared with
+on testnet) is served with every security header of the root, its CSP header
+exactly the root's, and `no-cache`, that `/<tab>/` redirects to it, that the
+preview image every page names (`og:image`, `https://<host>/og/<tab>.png`, the
+root's is the Swap image) answers 200 as `image/png` with `no-cache`, and on
+mainnet that `/faucet` answers 404; the pages and images themselves are compared with
 the manifest like every other file (`pool.html` is fetched at `/pool`). When this Mac has published a status file
 (`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
 served file must be identical to it and not serving it is a `FAIL`; before

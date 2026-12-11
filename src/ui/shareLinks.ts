@@ -73,7 +73,9 @@ function appTitle(net: ShareNet): string {
 function descriptionOf(tab: ShareTab): string {
   const text = t(DESCRIPTION[tab]);
   // The faucet's introduction is two sentences; its preview uses the first (test/unit/shareLinks.test.ts pins it).
-  return tab === 'faucet' ? text.slice(0, text.indexOf('. ') + 1) : text;
+  // An introduction of one sentence (no '. ') is used whole, never cut to nothing.
+  const end = text.indexOf('. ');
+  return tab === 'faucet' && end >= 0 ? text.slice(0, end + 1) : text;
 }
 
 function imageAlt(net: ShareNet, tab: ShareTab): string {

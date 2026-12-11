@@ -3697,7 +3697,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     CEO's form; `{app}` is today's title, so testnet says "(test network)" as the root does), the
     description (Swap `swap.subtitle`, Pool `pool.intro`, Activity and Status the CEO's lines in
     `share.activity` and `share.status`, Help `help.realApp`, Faucet the first sentence of
-    `faucet.intro`), `og:url` and canonical the absolute share address on the network's `siteUrl`,
+    `faucet.intro`, or all of it when it is one sentence), `og:url` and canonical the absolute share address on the network's `siteUrl`,
     `og:image` and `twitter:image` `{siteUrl}og/{tab}.png` with `og:image:width` 1200, `og:image:height`
     630 and an `og:image:alt` (also `twitter:image:alt`) that says what the card shows, and
     `twitter:card` `summary_large_image`. The root `/` keeps its own title and description and shows
@@ -3725,10 +3725,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     `/#/` links, the root, `/pool/`, a path gateway and unknown paths are left as they are.
     Checks: `csp-present` fails on a share page whose CSP tag or script tags differ from
     `index.html`; `release-files` fails on a share page or `/og/*` without its no-cache rule and on a
-    page or image that is not a share tab of the release's network; `verify-live.sh` fetches each
-    share address (security headers, no-cache), checks that `/<tab>/` redirects to it and that every
-    page's `og:image` answers 200 `image/png`, and compares the pages and images with the manifest
-    like every other file.
+    page or image that is not a share tab of the release's network, or a share tab without its page
+    or image; `verify-live.sh` fetches each share address (every security header of the root, the
+    CSP header exactly the root's, no-cache), checks that `/<tab>/` redirects to it, that every
+    page's `og:image` answers 200 `image/png` with no-cache and that mainnet `/faucet` answers 404,
+    and compares the pages and images with the manifest like every other file.
     Rejected: a Worker that rewrites the head per path (a Worker request for every visit and Worker
     code in the money app's serving path), `_redirects` to `/#/pool` (crawlers would follow it to the
     root preview), a server-side or inline-script redirect (the CSP forbids inline script), and

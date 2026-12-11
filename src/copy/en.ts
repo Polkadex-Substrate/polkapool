@@ -311,7 +311,7 @@ export const COPY = Object.freeze({
   'share.activity': 'Your swaps, pool changes and moves, saved in this browser.',
   'share.status': 'New swaps, price checks and moves across networks.',
   'share.imageAlt': 'Polkapool {page} card with {picture}, and the line: {description}',
-  'share.imageAltTestnet': '{alt} It is marked {badge}.',
+  'share.imageAltTestnet': '{alt} It carries the {badge} badge.',
   'share.usdt': 'USDT',
   'share.picture.swap': 'a PDEX to {usdt} swap',
   'share.picture.pool': 'the PDEX and {usdt} pool and its share bar',

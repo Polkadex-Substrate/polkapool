@@ -9,8 +9,10 @@
 # nothing: no Rocket Loader, Email Obfuscation, analytics beacon or minify);
 # every file the release manifest lists is served with its sha256 (not a sample);
 # security headers present; hashed assets immutable; each share page (/pool,
-# issue #187) served with the security headers and no-cache, /pool/ redirecting
-# to it, and every page's preview image (og:image) a 200 image/png; a missing asset is a 404 with no-store; status.json served
+# issue #187) served with every security header of the root (its CSP header
+# exactly the root's) and no-cache, /pool/ redirecting to it, every page's
+# preview image (og:image) a 200 image/png with no-cache, and on mainnet /faucet
+# a 404; a missing asset is a 404 with no-store; status.json served
 # from KV by the Worker with no-store, CORS and JSON (and identical to
 # .deploy/history/<env>-status.json, the file this Mac last published with
 # status-publish.sh, when that exists; then not serving it is a FAIL,
@@ -225,10 +227,12 @@ else
 fi
 
 # Share addresses and link previews (issue #187, DECISIONS 280). Each tab's page
-# (dist/pool.html) is served at /pool by the static asset layer, with the
-# security headers of _headers and no-cache (its bytes were compared above);
-# /pool/ redirects to /pool (html_handling auto-trailing-slash); and the preview
-# image every page names (og:image, under $BASE/og/) answers 200 image/png.
+# (dist/pool.html) is served at /pool by the static asset layer, with every
+# security header of the root (its CSP header exactly the root's) and no-cache
+# (its bytes were compared above); /pool/ redirects to /pool (html_handling
+# auto-trailing-slash); the preview image every page names (og:image, under
+# $BASE/og/) answers 200 image/png with no-cache; and on mainnet /faucet is a
+# 404 (the Faucet tab is testnet only).
 # preview_check PAGE FILE: the og:image of dist/FILE, served at PAGE. Prints the
 # image URL on success; a problem is reported with bad and returns 1.
 preview_check() {
@@ -245,8 +249,19 @@ preview_check() {
     bad "the preview image of $1, $img, is not served as image/png ($(grep -i '^content-type:' "$TMP/og.headers" | tail -1 | tr -d '\r' | sed 's/^[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Tt][Yy][Pp][Ee]: */content-type: /' | grep . || echo 'no content-type'))"
     return 1
   fi
+  if ! grep -qi '^cache-control:.*no-cache' "$TMP/og.headers"; then
+    bad "the preview image of $1, $img, is not served with no-cache ($(cache_control_of "$TMP/og.headers"))"
+    return 1
+  fi
   echo "$img"
 }
+# cache_control_of FILE: the last Cache-Control line of saved headers, lower-cased name, or a note that there is none.
+cache_control_of() {
+  grep -i '^cache-control:' "$1" | tail -1 | tr -d '\r' | sed 's/^[Cc][Aa][Cc][Hh][Ee]-[Cc][Oo][Nn][Tt][Rr][Oo][Ll]: */cache-control: /' | grep . || echo 'no Cache-Control header'
+}
+# csp_of FILE: the value of the Content-Security-Policy header in saved headers.
+csp_of() { grep -i '^content-security-policy:' "$1" | tail -1 | tr -d '\r' | sed 's/^[^:]*: *//'; }
+ROOT_CSP="$(csp_of "$TMP/index.headers" 2>/dev/null)"
 if IMG="$(preview_check / index.html)"; then ok "/ names its preview image $IMG, served as image/png"; else printf '%s\n' "$IMG"; FAILS=$((FAILS + $(printf '%s\n' "$IMG" | grep -c '^FAIL'))); fi
 for PAGE_FILE in dist/*.html; do
   NAME="${PAGE_FILE#dist/}"
@@ -254,11 +269,15 @@ for PAGE_FILE in dist/*.html; do
   [ -f "$PAGE_FILE" ] || continue
   P="/${NAME%.html}"; PBAD=0
   if fetch -f -o /dev/null -D "$TMP/share.headers" "$BASE$P"; then
-    grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$TMP/share.headers" || { PBAD=1; bad "$P has no CSP response header with frame-ancestors 'none'"; }
-    grep -qi '^x-content-type-options: *nosniff' "$TMP/share.headers" || { PBAD=1; bad "$P is served without X-Content-Type-Options nosniff"; }
-    if ! grep -qi '^cache-control:.*no-cache' "$TMP/share.headers"; then
-      PBAD=1; bad "$P is not served with no-cache ($(grep -i '^cache-control:' "$TMP/share.headers" | tail -1 | tr -d '\r' | sed 's/^[Cc][Aa][Cc][Hh][Ee]-[Cc][Oo][Nn][Tt][Rr][Oo][Ll]: */cache-control: /' | grep . || echo 'no Cache-Control header'))"
-    fi
+    SH="$TMP/share.headers"
+    if ! grep -qi "^content-security-policy:.*frame-ancestors 'none'" "$SH"; then PBAD=1; bad "$P has no CSP response header with frame-ancestors 'none'"
+    elif [ "$(csp_of "$SH")" != "$ROOT_CSP" ]; then PBAD=1; bad "$P has a CSP response header that differs from the root's (content-security-policy: $(csp_of "$SH"))"; fi
+    grep -qi '^x-frame-options: *DENY' "$SH" || { PBAD=1; bad "$P is served without X-Frame-Options DENY"; }
+    grep -qi '^x-content-type-options: *nosniff' "$SH" || { PBAD=1; bad "$P is served without X-Content-Type-Options nosniff"; }
+    grep -qi '^referrer-policy: *no-referrer' "$SH" || { PBAD=1; bad "$P is served without Referrer-Policy no-referrer"; }
+    grep -qi '^permissions-policy:' "$SH" || { PBAD=1; bad "$P is served without a Permissions-Policy"; }
+    grep -qi '^strict-transport-security: *max-age=' "$SH" || { PBAD=1; bad "$P is served without Strict-Transport-Security"; }
+    grep -qi '^cache-control:.*no-cache' "$SH" || { PBAD=1; bad "$P is not served with no-cache ($(cache_control_of "$SH"))"; }
   else
     PBAD=1; bad "could not fetch the share page $P ($(why))"
   fi
@@ -274,6 +293,14 @@ for PAGE_FILE in dist/*.html; do
     printf '%s\n' "$IMG"; FAILS=$((FAILS + $(printf '%s\n' "$IMG" | grep -c '^FAIL')))
   fi
 done
+
+# The Faucet tab exists on testnet only (src/ui/shareLinks.ts shareTabs), so mainnet has no /faucet page.
+if [ "$1" = "mainnet" ]; then
+  fetch -o /dev/null "$BASE/faucet"
+  if [ "$CURL_RC" -ne 0 ]; then bad "answered nothing for /faucet ($(why))"
+  elif [ "$CURL_CODE" = "404" ]; then ok "/faucet answers 404 on mainnet (the Faucet tab is testnet only)"
+  else bad "/faucet answered HTTP $CURL_CODE on mainnet, want 404 (the Faucet tab is testnet only)"; fi
+fi
 
 # A missing file must be a real 404, never index.html (wrangler.jsonc has no SPA fallback),
 # and no browser may keep it: Cache-Control no-store, set by the not-found Worker

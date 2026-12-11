@@ -701,7 +701,7 @@ them as text (secret scans), never neither (DECISIONS 265).
 | `no-ts-directives` | a type-check escape directive (nocheck, ignore) anywhere in `scripts/` |
 | `no-secrets` | secret-looking content in `dist/` or the source tree |
 | `no-test-signer` | the e2e signer marker or a dev key in `src/` or `dist/` |
-| `release-files` | missing or stale `_headers`, manifest or SBOM; a share page or `/og/*` without no-cache; a share page or preview image that is not a tab of the release's network |
+| `release-files` | missing or stale `_headers`, manifest or SBOM; a share page or `/og/*` without no-cache; a share page or preview image that is not a tab of the release's network, or a tab of it without its page or image |
 | `sdk-confinement` | the Hyperbridge SDK anywhere in the app |
 | `status-min-seq` | a network's `status.minSeq` that is not a safe whole number, or lower than at any release tag reachable from HEAD or the merge base with main (DECISIONS 264; a pull request gate, not a deploy gate) |
 | `swap-first-load` | Ethereum wallet or bridge code in the Swap first load |
