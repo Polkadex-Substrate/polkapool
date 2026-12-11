@@ -595,6 +595,24 @@ describe('a wallet that hands back its own signed transaction', () => {
     expect(await run(true)).toEqual({ order: ['check', 'check'], state: { name: 'failed', failure: { code: 'pool.Other' } } });
   });
 
+  // Issue #202 review: nothing is awaited between the last check and the extension call, on any signing route. The check
+  // marks the state it read as current and queues its own invalidation; the extension must see it still current. Any await
+  // in between lets the queued microtask run first; the setTimeout variant also covers a wait on the event loop.
+  const signingRoutes = ['signPayload', 'signPayload on a raw-only extension', 'signRaw'] as const;
+  const queueLater = { queueMicrotask: (f: () => void) => queueMicrotask(f), 'setTimeout(0)': (f: () => void) => { setTimeout(f, 0); } };
+  test.each(signingRoutes.flatMap((route) => (['queueMicrotask', 'setTimeout(0)'] as const).map((later) => [route, later] as const)))(
+    'through %s, the extension is asked in the same turn as the last check (cleared by %s)', async (route, later) => {
+      let current = false;
+      const seen: boolean[] = [];
+      const ask = async () => { seen.push(current); return { id: 1, signature: '0x00' }; };
+      const extension = route === 'signPayload' ? { signPayload: ask } : { signRaw: ask };
+      const wrapped = checkedSigner(extension, chain, () => {}, () => {}, () => {}, {
+        check: () => { current = true; queueLater[later](() => { current = false; }); },
+      }) as { signPayload(p: SignerPayloadJSON): Promise<unknown>; signRaw(p: unknown): Promise<unknown> };
+      await (route === 'signRaw' ? wrapped.signRaw({ address: wallet.address, data: '0x00', type: 'bytes' }) : wrapped.signPayload({ ...asked }));
+      expect(seen).toEqual([true]);
+    });
+
   test('the checked signer keeps the wallet\'s signRaw and update, called on the wallet itself', async () => {
     const seen: unknown[] = [];
     const extension = { tag: 'ext', async signPayload() { return { id: 1, signature: '0x00' }; }, async signRaw(this: { tag: string }, p: unknown) { seen.push([this.tag, p]); return { id: 2 }; }, update(this: { tag: string }, id: number) { seen.push([this.tag, id]); } };
