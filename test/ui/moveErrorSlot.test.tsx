@@ -9,14 +9,19 @@ import { EvmBridge } from '../../src/bridge/evm.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 import { moveSetup } from '../helpers/moveSetup.ts';
-import { ETH } from '../helpers/moveSetup.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
+import { movesKey } from '../../src/features/bridge/shared.ts';
+import { TESTNET } from '../../src/config/networks.ts';
+import { memoryStorage } from '../helpers/fakeSession.ts';
+import { savedMove } from '../helpers/savedMove.ts';
+import { CONTRACT, ETH } from '../helpers/moveSetup.ts';
 
 beforeAll(async () => { await Promise.all([loaders.screen(), loaders.controller()]); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const alerts = () => [...document.querySelectorAll('[role="alert"].issue-block')];
 
-async function openOut(user: ReturnType<typeof userEvent.setup>) {
-  const m = mountApp(); await settle(m);
+async function openOut(user: ReturnType<typeof userEvent.setup>, storage = memoryStorage()) {
+  const m = mountApp({ storage }); await settle(m);
   await user.click(await screen.findByRole('button', { name: t('move.across') }));
   await connectPolkadex(user);
   await user.selectOptions(await screen.findByLabelText(t('move.direction')), 'out');
@@ -73,4 +78,55 @@ test('the controller has one error slot: setError replaces, clearError empties, 
   f.c.failRoute(new Error('move.paused')); expect(f.c.getSnapshot().error).toBe('move.paused');
   f.c.failRoute('not an error'); expect(f.c.getSnapshot().error).toBe('move.routeUnchecked');
   f.c.stop();
+});
+
+test('a failed review reports the read error in the form above the delivered move', async () => {
+  const user = userEvent.setup(), storage = memoryStorage();
+  storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove({ state: 'delivered' })]));
+  await openOut(user, storage);
+  const delivered = await screen.findByText(t('move.state.delivered'));
+  vi.spyOn(EvmBridge.prototype, 'checkRoute').mockRejectedValue(new Error('move.rpc'));
+  const amount = screen.getByLabelText(/^Amount/);
+  await user.clear(amount);
+  await user.type(amount, '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  const review = screen.getByRole('button', { name: t('move.review') });
+  await user.click(review);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe(t('move.rpc'));
+  expect(review.closest('form')!.contains(alert)).toBe(true);
+  expect(alert.compareDocumentPosition(delivered) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(t('move.state.delivered'))).toBe(delivered);
+});
+
+test.each([true, false])('Review move retries a rate-limited read once, capped at three seconds (recovers: %s)', async (recovers) => {
+  const user = userEvent.setup(), m = await openOut(user);
+  await user.type(screen.getByLabelText(/^Amount/), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  const limited = () => new Response(null, { status: 429, headers: { 'Retry-After': '90' } });
+  const fetch = vi.fn().mockResolvedValueOnce(limited()).mockImplementation(async (_url, init) => {
+    const { id, method } = JSON.parse(init.body);
+    return recovers && method === 'eth_chainId' ? Response.json({ id, result: '0xaa36a7' }) : limited();
+  });
+  vi.stubGlobal('fetch', fetch);
+  let evm!: EvmBridge;
+  vi.spyOn(EvmBridge.prototype, 'checkRoute').mockImplementation(async function (this: EvmBridge) {
+    evm = this;
+    await this.identity();
+    return CONTRACT;
+  });
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect((screen.getByRole('button', { name: t('move.checking') }) as HTMLButtonElement).disabled).toBe(true);
+  expect(m.timers.delays.at(-1)).toBe(3000);
+  await act(async () => { m.timers.runAll(); });
+  if (recovers) {
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(alerts()).toHaveLength(0);
+  } else {
+    expect((await screen.findByRole('alert')).textContent).toBe(t('move.rpc'));
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await expect(evm.rpc('eth_sendRawTransaction', ['0x00'])).rejects.toThrow('move.rpc');
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
