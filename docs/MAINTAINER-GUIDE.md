@@ -383,11 +383,20 @@ with that tab's title, description, absolute address and preview image
 `og/<testnet|mainnet>/<tab>.png` to `dist/og/<tab>.png`. Cloudflare serves
 `pool.html` at `/pool` and redirects `/pool/` there (`html_handling`
 `auto-trailing-slash`). The pages differ only in the head, so they load the
-same bundle under the same CSP. To change a preview: change the copy key (the
-page follows), or render the image again with `render.py` in the CTO team's
-`design/polkapool-og/` folder, copy the PNG into `og/`, and update its sha256
-in `test/unit/shareBuild.test.ts`, which pins every image. A new tab needs an
-entry in `shareTabs`, a copy line and an image per network.
+same bundle under the same CSP; the `release-files` guard makes every page
+again from `dist/index.html` and fails on any other difference (DECISIONS
+289). On testnet every description ends with "Test network: tokens have no
+value." A page's title and tab name are the ones the app shows (`pageTitle`
+and the `nav.<tab>` keys, DECISIONS 289), so a share card and the app say the
+same. To change a preview: change the copy key (the page follows). If the
+image shows that text (the tab's name or line, the badge, the host, or the
+picture its alt text names), render the image again with `render.py` in the
+CTO team's `design/polkapool-og/` folder, copy the PNG into `og/`, and update
+its sha256 and text together in `test/helpers/ogImages.ts`:
+`test/unit/shareImages.test.ts` fails while an image and the copy it shows
+are out of step, and `test/unit/shareBuild.test.ts` checks that a build ships
+those bytes. A new tab needs an entry in `shareTabs`, a copy line and an
+image per network.
 
 ---
 
@@ -399,7 +408,9 @@ entry in `shareTabs`, a copy line and an image per network.
    `withRpcOverride()`, `validateNetwork()`; on problems the app shows them
    and stops. Opened at a share address (`/pool`) with no hash route, it
    first replaces the URL with `/#/pool` (`history.replaceState`, no reload;
-   `shareRedirect` in `src/ui/shareLinks.ts`, DECISIONS 285).
+   `shareRedirect` in `src/ui/shareLinks.ts`, DECISIONS 285); a query string
+   stays in front of the hash route (`/pool?ref=x` becomes `/?ref=x#/pool`,
+   DECISIONS 289).
 2. `src/App.tsx` mounts `AppServicesProvider` (`src/ui/AppServices.tsx`) and
    the router. The chain session chunk loads after first paint.
 3. `src/chain/client.ts` dials the endpoints in order, checks the genesis
@@ -702,7 +713,7 @@ them as text (secret scans), never neither (DECISIONS 265).
 | `no-ts-directives` | a type-check escape directive (nocheck, ignore) anywhere in `scripts/` |
 | `no-secrets` | secret-looking content in `dist/` or the source tree |
 | `no-test-signer` | the e2e signer marker or a dev key in `src/` or `dist/` |
-| `release-files` | missing or stale `_headers`, manifest or SBOM; a share page or `/og/*` without no-cache; a share page or preview image that is not a tab of the release's network, or a tab of it without its page or image |
+| `release-files` | missing or stale `_headers`, manifest or SBOM; a share page or `/og/*` without no-cache; a share page or preview image that is not a tab of the release's network, or a tab of it without its page or image; a page that is not `index.html` with only its own head values |
 | `sdk-confinement` | the Hyperbridge SDK anywhere in the app |
 | `status-min-seq` | a network's `status.minSeq` that is not a safe whole number, or lower than at any release tag reachable from HEAD or the merge base with main (DECISIONS 264; a pull request gate, not a deploy gate) |
 | `swap-first-load` | Ethereum wallet or bridge code in the Swap first load |

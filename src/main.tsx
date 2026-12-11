@@ -16,7 +16,8 @@ const check = validateNetwork(net);
 if (!check.ok) console.error('[polkapool] config problems, app blocked:', check.problems.join('; '));
 
 // A share address (/pool, issue #187) opens its tab: the URL becomes /#/pool in place, before the router reads it.
-const shared = shareRedirect(net, window.location.pathname, window.location.hash);
+// A query string stays in front of the hash route (/pool?ref=x becomes /?ref=x#/pool, DECISIONS 289).
+const shared = shareRedirect(net, window.location.pathname, window.location.search, window.location.hash);
 if (shared) window.history.replaceState(null, '', shared);
 
 let framed = true;

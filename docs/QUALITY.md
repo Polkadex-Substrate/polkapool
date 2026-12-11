@@ -67,14 +67,17 @@ CI does both in the `e2e` job. A failing run leaves `playwright-report/` and
 `test-results/` (both ignored by git); open the report with
 `npx playwright show-report`.
 
-`e2e/shareLinks.spec.ts` (DECISIONS 285) opens each share address (`/pool`
+`e2e/shareLinks.spec.ts` (DECISIONS 285 and 289) opens each share address (`/pool`
 and the others) on the production build and checks that it serves the same
-script tags as `/`, carries its own `og:title`, and that the app moves to the
-tab's hash route in the same document with no CSP violation or stray request;
-a hash route on a share address, `/#/` links and an unknown path are left as
-they are. `vite preview` serves `pool.html` at `/pool` as Cloudflare does, but
-answers an unknown path with `index.html` where Cloudflare's Worker answers
-404, so only the app's side of that case is covered here.
+script tags as `/`, carries its own `og:title`, which the app then shows as
+the tab title, and that the app moves to the tab's hash route in the same
+document with no CSP violation or stray request;
+a query string stays in front of the hash route (`/pool?ref=x` opens
+`/?ref=x#/pool`, DECISIONS 289); a hash route on a share address, `/#/` links
+and an unknown path are left as they are. `vite preview` serves `pool.html`
+at `/pool` as Cloudflare does, but answers an unknown path with `index.html`
+where Cloudflare's Worker answers 404, so only the app's side of that case is
+covered here.
 
 `e2e/lazyRoutes.spec.ts` also checks that secondary pages are not requested
 from Swap, that a delayed download keeps navigation usable at 320 px, that

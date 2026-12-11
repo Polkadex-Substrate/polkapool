@@ -13,6 +13,7 @@ import { WalletButton, WalletMenuProvider } from './ui/WalletMenu.tsx';
 import { BrandMark, CloseIcon, EmptyIcon } from './ui/icons.tsx';
 import { browserFactories, type AppServiceFactories } from './ui/factories.ts';
 import { connectionCopy } from './ui/connectionCopy.ts';
+import { pageTitle } from './ui/shareLinks.ts';
 
 export interface AppProps {
   net: Readonly<PolkadexNetworkConfig>;
@@ -38,16 +39,16 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
 const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet' | 'nav.feedback'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet', '/feedback': 'nav.feedback' };
 
 /**
- * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state), and an
- * in-app route change moves focus to the new page heading. The first load only sets the title.
+ * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state) and is the
+ * title of that tab's share page (pageTitle, DECISIONS 289), and an in-app route change moves focus to the new
+ * page heading. The first load only sets the title.
  */
 function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   const { pathname } = useLocation();
   const first = useRef(true);
   useLayoutEffect(() => {
     const key = pathname === '/faucet' && !net.isTestnet ? undefined : PAGE_NAMES[pathname];
-    const app = net.isTestnet ? t('app.titleTestnet', { app: t('app.name') }) : t('app.name');
-    document.title = t('page.title', { page: key ? t(key) : t('page.notFoundTitle'), app });
+    document.title = pageTitle(net, key ? t(key) : t('page.notFoundTitle'));
     if (first.current) { first.current = false; routeFocus.pending = false; return; }
     focusRouteHeading();
   }, [pathname, net]);
@@ -117,7 +118,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
         <Outlet />
       </main>
       <footer className="footer">
-        {net.isTestnet && <Link className="footer-explorer" to="/faucet">{t('shell.faucet')}</Link>}
+        {net.isTestnet && <Link className="footer-explorer" to="/faucet">{t('nav.faucet')}</Link>}
         {/* The report names the page it was opened from (DECISIONS 280). */}
         <Link className="footer-explorer" to="/feedback" state={{ from: pathname }}>{t('shell.feedback')}</Link>
         <a className="footer-explorer" href={POLKADEX_EXPLORER_URL} target="_blank" rel="noopener noreferrer">

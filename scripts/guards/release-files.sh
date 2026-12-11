@@ -8,6 +8,9 @@
 #   dist/release-manifest.json: lists every other file with its real sha256,
 #     its filesDigest recomputes, and commit and network match version.json.
 #   dist/sbom.cdx.json: CycloneDX with components, hash recorded in the manifest.
+#   dist/<tab>.html and dist/og/<tab>.png: one each per share tab of the network
+#     in version.json and no other (DECISIONS 285); each page is dist/index.html
+#     with only its own head values, byte for byte (DECISIONS 289).
 GUARD_NAME=release-files
 . "$(dirname "$0")/lib.sh"
 require_dist
