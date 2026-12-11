@@ -72,8 +72,8 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // 279 is held by feat/tab-share-links, which merges before feat/feedback-form (280, issue 200). Remove it when that branch merges.
-    const held = new Set<number>([279]);
+    // Held for branches still open when 284 (issue 193) was written: 279 (#192), 281 (#165), 282 (#191) and 283 (#189). 280 is on main (feedback form, #200).
+    const held = new Set<number>([279, 281, 282, 283]);
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];
