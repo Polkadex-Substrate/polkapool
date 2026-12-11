@@ -31,7 +31,9 @@ describe('UI shell', () => {
   test('the faucet is reachable from the testnet swap and absent from mainnet', () => {
     const link = 'href="/faucet"';
     expect(at('/')).toContain(link);
-    expect(at('/faucet')).toContain('Testnet faucet');
+    // The CEO's name for it everywhere in the app, as on its share card (DECISIONS 289).
+    expect(at('/faucet')).toContain(esc(t('page.loading', { page: 'Get test tokens' })));
+    expect(at('/faucet')).not.toContain('Testnet faucet');
     expect(at('/faucet', {...props, net: MAINNET})).toContain(esc(COPY['shell.notFound']));
     expect(at('/', {...props, net: MAINNET})).not.toContain(link);
   });
