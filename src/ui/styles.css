@@ -747,3 +747,17 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .faucet-form { display: grid; gap: 0.65rem; margin-block: 1.25rem; }
 .faucet-form .input { width: 100%; min-width: 0; }
 .faucet-receipt { overflow-wrap: anywhere; }
+
+/* Report a problem (DECISIONS 280). */
+.feedback-form { display: grid; gap: 1rem; margin-block: 1.25rem 0; }
+.feedback-field { display: grid; gap: 0.35rem; min-width: 0; }
+.feedback-field .input { width: 100%; min-width: 0; }
+.feedback-field p { margin: 0; }
+.feedback-message { resize: vertical; min-height: 8rem; line-height: 1.4; }
+.feedback-check { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.6rem; align-items: start; }
+.feedback-check input { width: 20px; height: 20px; margin: 2px 0 0; }
+.feedback-check p { grid-column: 2; margin: 0; }
+.feedback-trap { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+.feedback-sent { display: grid; gap: 1rem; justify-items: start; }
+.feedback-form .btn, .feedback-sent .btn { justify-self: start; }
+.help-feedback { margin: 1.25rem 0 0; }

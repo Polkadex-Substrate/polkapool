@@ -35,7 +35,7 @@ function Frame({ net, build, pathGateway, configOk, factories }: Omit<AppProps, 
   );
 }
 
-const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet' };
+const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activity' | 'nav.status' | 'nav.help' | 'nav.faucet' | 'nav.feedback'>> = { '/': 'nav.swap', '/pool': 'nav.pool', '/activity': 'nav.activity', '/status': 'nav.status', '/help': 'nav.help', '/faucet': 'nav.faucet', '/feedback': 'nav.feedback' };
 
 /**
  * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state), and an
@@ -56,6 +56,7 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
 function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories' | 'configOk'>) {
   const svc = useAppServices()!; // Shell is always inside AppServicesProvider.
   useRoutePresentation(net);
+  const { pathname } = useLocation();
   const [testnetHidden, setTestnetHidden] = useState(false);
   const connection = svc.conn;
   const connectionLabel = t(connectionCopy(connection).badge);
@@ -117,6 +118,8 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
       </main>
       <footer className="footer">
         {net.isTestnet && <Link className="footer-explorer" to="/faucet">{t('shell.faucet')}</Link>}
+        {/* The report names the page it was opened from (DECISIONS 280). */}
+        <Link className="footer-explorer" to="/feedback" state={{ from: pathname }}>{t('shell.feedback')}</Link>
         <a className="footer-explorer" href={POLKADEX_EXPLORER_URL} target="_blank" rel="noopener noreferrer">
           <span>{t('shell.explorer')} <span className="sr-only">{t('shell.newTab')}</span></span>
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
@@ -152,6 +155,7 @@ export function appRoutes(rest: Omit<AppProps, 'framed'>): RouteObject[] {
         { path: 'status', element: <DeferredPage key="status" page="status" net={rest.net} build={rest.build} /> },
         { path: 'help', element: <DeferredPage key="help" page="help" net={rest.net} build={rest.build} /> },
         ...(rest.net.isTestnet ? [{ path: 'faucet', element: <DeferredPage key="faucet" page="faucet" net={rest.net} build={rest.build} /> }] : []),
+        { path: 'feedback', element: <DeferredPage key="feedback" page="feedback" net={rest.net} build={rest.build} /> },
         { path: '*', element: <NotFound /> },
       ],
     },
