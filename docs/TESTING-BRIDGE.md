@@ -474,11 +474,14 @@ gas pricing.
 - Incoming sends require the release 394 EVM `feeOf(bytes)` and
   `feeCollector()` interfaces. A configured amount unit of zero refuses
   sends. The token and host must be unpaused.
-- This testnet config explicitly uses a zero relayer incentive. The app
-  treats delivery as free only if the host's `perByteFee(destination)` is
-  also zero. Otherwise it requires a successful native fee quote. A quote
-  failure never becomes a zero fee. Production incentive estimation and
-  arbitrary host fee-token approvals are outside this testnet integration.
+- This testnet config explicitly uses a zero relayer incentive. The host
+  charges a request only its relayer fee, as Hyperbridge's hosts on Sepolia
+  and Ethereum have no per-byte fee, so the app treats delivery as free
+  exactly when that incentive is zero and reads no fee from the host
+  (DECISIONS 284, issue #193). Otherwise it requires a successful native fee
+  quote. A quote failure never becomes a zero fee. Production incentive
+  estimation and arbitrary host fee-token approvals are outside this testnet
+  integration.
 - Consensus clients and the relayer must actually deliver messages. Their
   operation is not established by the static registration check; verify it
   with the small transfers below.

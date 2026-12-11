@@ -15,7 +15,7 @@ function setup() {
     [call('paused()'), W(0n)], [call('frozen()'), W(0n)], [call('underlying()'), `0x${addressWord(TOKEN)}`], [call('decimals()'), W(6n)],
     [bytesCall('feeOf(bytes)', asciiHex(SEPOLIA.stateMachine)), `0x${word(1n)}${word(2n)}${word(1n)}`],
     [call('feeCollector()'), `0x${addressWord(SENDER)}`],
-    [bytesCall('perByteFee(bytes)', asciiHex(SEPOLIA.stateMachine)), W(0n)],
+    // No perByteFee(bytes): Hyperbridge's hosts on Sepolia and Ethereum do not have it, so a read of it fails here as on chain (issue #193).
     [call('balanceOf(address)', addressWord(SENDER)), W(100000n)],
     [call('allowance(address,address)', addressWord(SENDER), addressWord(CONTRACT)), W(0n)],
   ]);
@@ -123,14 +123,19 @@ describe('EVM transfer safety', () => {
     const f = setup(); f.values.set(bytesCall('feeOf(bytes)', asciiHex(SEPOLIA.stateMachine)), `0x${word(registered)}${word(0n)}${word(unit)}`);
     await expect(f.evm.quote(route, SENDER, TO, amount)).rejects.toThrow('move.feeUnavailable');
   });
-  test('native representations require no ERC20 approval; paid delivery requires a nonzero quote', async () => {
+  test('native representations require no ERC20 approval, and a nonzero relayer fee requires a nonzero quote', async () => {
     const f = setup(); expect((await f.evm.quote({ ...route, asset: 'PDEX' }, SENDER, TO, 100n)).approval).toBeNull();
-    f.values.set(bytesCall('perByteFee(bytes)', asciiHex(SEPOLIA.stateMachine)), W(1n));
-    const data = sendCall('quote', { dest: asciiHex(SEPOLIA.stateMachine), to: TO, amount: 100n, timeout: SEPOLIA.timeoutSeconds, relayerFee: SEPOLIA.relayerFee });
-    f.values.set(data, W(0n)); await expect(f.evm.quote(route, SENDER, TO, 100n)).rejects.toThrow('nativeFeeUnavailable');
-    f.values.set(data, W(10n)); expect((await f.evm.quote(route, SENDER, TO, 100n)).value).toBe(10n);
     const paid = new EvmBridge({ ...SEPOLIA, relayerFee: 1n }, f.rpc);
-    await expect(paid.quote(route, SENDER, TO, 100n)).rejects.toThrow();
+    const data = sendCall('quote', { dest: asciiHex(SEPOLIA.stateMachine), to: TO, amount: 100n, timeout: SEPOLIA.timeoutSeconds, relayerFee: 1n });
+    f.values.set(data, W(0n)); await expect(paid.quote(route, SENDER, TO, 100n)).rejects.toThrow('nativeFeeUnavailable');
+    f.values.set(data, W(10n)); expect((await paid.quote(route, SENDER, TO, 100n)).value).toBe(10n);
+  });
+  test('the host has no per-byte fee, so the quote asks it for none, and a zero relayer fee is free delivery without the contract quote (issue #193)', async () => {
+    const f = setup();
+    expect((await f.evm.quote(route, SENDER, TO, 100n)).value).toBe(0n);
+    const calls = f.rpc.mock.calls.filter(([m]) => m === 'eth_call').map(([, p]) => p[0] as { to: string; data: string });
+    expect(calls.filter((c) => c.to.toLowerCase() === SEPOLIA.host.toLowerCase()).map((c) => c.data)).toEqual([call('frozen()')]);
+    expect(calls.map((c) => c.data)).not.toContain(sendCall('quote', { dest: asciiHex(SEPOLIA.stateMachine), to: TO, amount: 100n, timeout: SEPOLIA.timeoutSeconds, relayerFee: 0n }));
   });
   test('missing receipts, unavailable finality and incomplete canonical blocks remain pending', async () => {
     const f = setup(), expected = { from: SENDER, to: CONTRACT, data: '0xab', value: '0x0' };
@@ -182,8 +187,8 @@ describe('EVM transfer safety', () => {
     f.wrongChain(); await expect(f.evm.checkRoute(route)).rejects.toThrow('wrongNetwork');
   });
   test('a nonzero delivery fee quote error is never changed to zero', async () => {
-    const f = setup(); f.values.set(bytesCall('perByteFee(bytes)', asciiHex(SEPOLIA.stateMachine)), W(1n));
-    await expect(f.evm.quote(route, SENDER, TO, 1n)).rejects.toThrow();
+    const f = setup(), paid = new EvmBridge({ ...SEPOLIA, relayerFee: 1n }, f.rpc);
+    await expect(paid.quote(route, SENDER, TO, 1n)).rejects.toThrow();
   });
   test('checks selected wallet account and chain again before sending reviewed bytes', async () => {
     const f = setup(), tx: EvmTransaction = { from: SENDER, to: CONTRACT, data: '0xab', value: '0x1' };

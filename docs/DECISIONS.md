@@ -3688,3 +3688,178 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
+
+280. **Our own "Report a problem" form, sent through the site's Worker to Slack, instead of a third-party feedback widget (CEO, 2026-12-10, issue #200).**
+    Context: people on the testnet need a simple way to tell the team that something went
+    wrong. A hosted widget (Ybug and similar) would load another company's script on every
+    page of an app that moves money, with access to the page and the wallet prompts.
+    Chosen: a page of the app, `#/feedback`, opened from "Report a problem" in the footer of
+    every page and at the end of Help (`src/features/feedback/`). It asks "What happened?"
+    (10 to 2,000 characters after trimming), an optional email address or Telegram handle (at
+    most 100 characters, checked loosely), and, only while a wallet is connected, an unticked
+    box to include that wallet's address. A hidden trap field (`website`, hidden from screen
+    readers, out of the tab order) catches programs that fill every field. The app attaches
+    only the app version and commit, the network id, the page the form was opened from (router
+    state, read defensively), the support code of the newest swap, pool change or move saved in
+    this browser, the user agent (printable ASCII, 300 characters at most) and the time in UTC.
+    It posts that JSON to `/api/feedback` on its own origin (no credentials, no referrer, 15 s);
+    `connect-src 'self'` already allows it, so the CSP is unchanged. The address box is
+    unticked again whenever the connected address changes or the wallet disconnects, and
+    its label shows the short address (first 6 and last 4, as elsewhere in the app).
+    The Worker (`worker/index.ts`, first for `/api/feedback` through `run_worker_first`)
+    accepts only POST (405), from the site's own Origin, compared exactly, and only on the two
+    site hosts (403), as `application/json` (400), with the secret `FEEDBACK_SLACK_WEBHOOK`
+    present and starting with `https://hooks.slack.com/` and both rate limit bindings present
+    (503), with a client IP that parses as IPv4 or IPv6 (503), at most 8 KB (413), and with
+    exactly the app's fields, each checked for type and length, and the network of that host
+    (400). Only a report that passed all of that is counted, so a 400 or 413 never spends a
+    slot: the per-client limit (429 with `Retry-After: 60`), then a filled trap field gets the
+    same 204 and nothing is sent, then the limit for the whole network (429 with
+    `Retry-After: 60`). It then posts plain text to Slack (`mrkdwn` false, no link previews,
+    5 s). In the message, the contact and the user agent, bidi controls, zero-width
+    characters, U+2028 and U+2029 and C1 controls are removed and `http` becomes `hxxp`, so
+    nothing hides or reorders text and nothing is clickable; the message is cut at 30 lines
+    (with a line saying how many were left out) and every line of it starts with `| `, so it
+    cannot pass for the header lines. On every line `&`, `<` and `>` are escaped so nothing
+    can become a link or a mention, `@channel`, `@here` and `@everyone` are broken with the
+    Worker's own zero-width space, and `[testnet]` comes before the first line on testnet.
+    204 when Slack accepts, else 503; the app then says to try again in a minute, because
+    the per-client slot is already spent and Cloudflare's binding cannot give it back. Every refusal or failure logs one line, `feedback {"reason": ...}`, with a fixed
+    code and at most a field name, an HTTP status or an error name, never the webhook, the
+    message, the contact, the address, the user agent or the IP. Both networks have it; mainnet
+    keeps console lines only and no invocation logs (decision 270).
+    Rate limits: Cloudflare's binding counts only over 10 or 60 seconds, so the "3 per 10
+    minutes" first asked for cannot be set. Each network has `FEEDBACK_LIMIT`, 1 report per
+    60 seconds per client (testnet namespace 9702, mainnet 9703; the faucet relay's 9701 is
+    not reused), keyed by the IPv4 address or, for IPv6, by the normalised /64 prefix
+    (review of feat/feedback-form: one home or phone network usually holds a whole /64 and
+    could rotate through it). And `FEEDBACK_GLOBAL_LIMIT`, 10 per 60 seconds for every client
+    of the network together under one key (testnet 9704, mainnet 9705), so many addresses
+    together cannot flood the channel. Both are approximate and per location.
+    This adds the first call from the Worker to another host since decision 278 removed the
+    faucet relay: only to the webhook in the secret, never to a host a request names.
+    Rejected: a third-party widget or script (the reason above); sending from the browser
+    straight to Slack (the webhook would be public); Turnstile or another challenge for now
+    (a third-party script again; reconsider if spam gets through the limit).
+    First-load budget: the form's copy and the footer link took the first load from 533,426 to
+    536,295 bytes (160,364 to 161,072 gzip), 1,530 bytes over the budget set on M15. The budget
+    was therefore re-based, as `bundle-budget.conf` prescribes, to the measured size plus 10%:
+    589,925 bytes raw and 177,180 gzip. It was not raised by just the 1,530 bytes, because the
+    rule for every budget change is measured plus 10% on the same machine. The copy cannot be
+    loaded lazily with the page: PRD FR-M2 keeps every string in one file (`src/copy/en.ts`),
+    and that file is part of the first load because the shell, the footer and the Swap screen
+    read it. Splitting the form's strings into a second file loaded with the page would break
+    FR-M2. The page itself is a deferred chunk.
+    Operations: docs/FEEDBACK.md and docs/RELEASE.md section 5c (set the secret on each Worker
+    before the first release with the form); `verify-live.sh` checks that a GET of
+    `/api/feedback` is a 405 and never sends a report.
+    Tests: `test/unit/feedbackWorker.test.ts`, `test/unit/feedback.test.ts`,
+    `test/ui/feedback.test.tsx`, `e2e/feedback.spec.ts`, `test/unit/workerLogs.test.ts`,
+    `test/unit/notFoundWorker.test.ts`, `test/unit/statusWorker.test.ts`,
+    `test/guards/verifyLive.test.ts` and `test/guards/qualityDocs.test.ts`.
+
+281. **wrangler is pinned to 4.156.2 (was 4.153.0), the first release that reads no routes before a deploy whose routes are all Custom Domains. It is not the 4.166.0 that the issue names, because 4.166.0 brings vitest, vite and happy-dom into the deploy tools of decision 271 (issue #165).**
+    Numbered 281: 279 is held for feat/roundtrip-live-cap (issue #104) and 280 for
+    feat/link-previews (issue #187).
+    Context: a testnet `wrangler deploy` on 4.153.0 stopped with "Unable to fetch bindings,
+    routes, or services metadata from the dashboard. Please try again later." It stopped the
+    same way with a token that holds every account permission (reported on
+    chore/wrangler-4.171). When the Worker was last changed in the Cloudflare dashboard
+    (`last_deployed_from` is `dash`, most likely since the faucet secrets were added there),
+    `wrangler deploy` first reads six of the Worker's settings to compare them with
+    `wrangler.jsonc`, and any read that fails stops the deploy with that message. Up to 4.156.1
+    the six always include the Worker's routes
+    (`/accounts/<id>/workers/services/<name>/environments/<env>/routes`). From 4.156.2
+    (published 2026-11-02) that read is left out when every route of the configuration is a
+    Custom Domain, as on both networks. On this path 4.166.0 makes the same reads as 4.156.2
+    (checked in the code of both), so it fixes nothing more here.
+    Chosen: `package.json` pins wrangler 4.156.2, `package-lock.json` is regenerated with
+    `npm install --package-lock-only --ignore-scripts` (npm 10.9), and the deploy tools are
+    derived again (`deploy-tools.mjs --write`). Eight lock entries change and none is added or
+    removed: wrangler 4.156.2, miniflare 5.20261102.0-beta, and workerd with its five platform
+    packages at 1.20261102.1, all published on 2026-11-02, so they pass the 14-day age rule.
+    This ends the 4.153.0 pin of decision 82. undici stays 7.30.1, the overrides are unchanged,
+    and the deploy tools stay at 91 locked packages. No release script changes: after a deploy
+    4.156.2 still prints "Current Version ID:", `wrangler kv key get` still writes the raw
+    value to stdout and fails with "Failed to fetch <url> - <status>: <statusText>", the
+    `deploy`, `kv key get` and `kv key put` commands take the same arguments as in 4.153.0, and
+    a deploy with Custom Domains only still calls account endpoints (`/accounts/<id>/workers/...`,
+    including the domains changeset) and no `/zones/` endpoint, so the token of
+    docs/RELEASE.md 5b still needs no Zone permission.
+    Rejected: 4.166.0. It adds `@cloudflare/workers-utils`, whose optional peer is vitest, and
+    the derivation of decision 271 follows every peer, so the deploy tools grow from 91 to 231
+    packages, among them vitest, vite and happy-dom, which decision 271 keeps out of the job
+    that holds the token. `test/guards/deployTools.test.ts` fails on it ("none of the
+    project's other packages", at `node_modules/vite`). It also adds 38 packages to
+    `package-lock.json` (396 to 434). Also rejected: 4.166.0 with a derivation that leaves
+    optional peers out (133 packages, three more overrides, among them form-data 4.0.6 because
+    4.0.7 is under 14 days old, and a change to the release library), a larger change than
+    the fix needs.
+    Tests: `test/guards/wranglerFloor.test.ts` (new) reads wrangler in `package.json`,
+    `package-lock.json` and both deploy tools files and fails below 4.156.2 (its four file
+    checks fail on 4.153.0). `test/guards/deployTools.test.ts` and the lockfile guard pass
+    unchanged, and the CI dry run bundles both Workers. Acceptance is a testnet deploy that
+    succeeds, which cannot be shown offline.
+
+283. **Startup ends when the node has sent no answer for 30 s or at a 3 minute cap, and the 30 s wait is paused while the metadata answer is on its way. The 10 s metadata step is removed (issue #189).**
+    Context: on 10 Dec a tester on a mobile link of about 17 KB a second never connected to
+    swap-testnet. The app gave the whole startup 30 s and the versioned metadata call 10 s.
+    When the 10 s step fired, ApiPromise asked for the metadata again with
+    `state_getMetadata` while the first answer was still on its way, so a slow link had to
+    carry both answers, about 1.52 MB, inside 30 s, and each new attempt started from zero.
+    The metadata is one websocket message of about 0.8 MB. A browser hands a message over
+    only once all of it has arrived, so the app cannot see progress inside it, and the
+    library's own 60 s request timeout would also end a metadata answer that takes longer.
+    Chosen: `startupDeadline` in `src/chain/client.ts` watches the provider's `send` while
+    the api starts. Every answer, an error answer too, restarts a 30 s wait
+    (`STARTUP_QUIET_MS`, the old limit for the whole startup). While a metadata request is
+    out (`Metadata_metadata_at_version` or `state_getMetadata`) that wait is paused, and the
+    3 minute cap (`STARTUP_CAP_MS`) ends startup in any case: 3 minutes carry the 0.8 MB
+    answer at 4.5 KB a second, or 1.5 MB at 8.5 KB a second. The 10 s step is removed, so
+    the metadata crosses the link once. The provider's request timeout is the cap while the
+    api starts and 60 s once startup has ended, so every later request,
+    `author_submitAndWatchExtrinsic` among them, keeps the library's 60 s as before. The
+    library reads that value only at its 5 s sweeps, where it compares and prints it, so
+    the provider gets an object whose `valueOf` gives the current value. The failover
+    deadline in `connectOnce` is the cap. The socket still has 8 s to open, and
+    `npm run diagnose` waits for the cap plus 15 s.
+    Cost: a node that goes quiet inside the metadata answer is given up after 3 minutes,
+    not 30 s, because until the answer is complete silence and a slow link look the same.
+    A node that goes quiet before the metadata or after it is given up 30 s after its last
+    answer, as before. A fast link connects as before, with the same two runtime calls.
+    Rejected: extending the deadlines only on each incoming message (the metadata is a
+    single message, so a slow link would still be cut), and one long fixed timeout (a
+    silent node would take 3 minutes to report, and sends would lose the 60 s limit).
+    Not done here: keeping the metadata after the first connection or shipping the known
+    metadata in the build (the follow-ups of issue #189), and a longer limit for the
+    metadata download after a runtime upgrade, which keeps the library's 60 s.
+    Tests: `test/chain/startup.test.ts` runs the real WsProvider and ApiPromise over an
+    in-memory slow link. 17 and 40 KB a second, and a 1.5 MB answer at 15 KB a second,
+    connect with one metadata request, and after that a request the node never answers
+    still ends at 60 s. A node quiet before the metadata is given up at 30 s, one quiet
+    inside it at the cap, and a fast link connects in under 2 s.
+    `test/chain/client.test.ts` covers `startupDeadline` with fake timers.
+
+284. **The Sepolia to Polkadex quote reads no per-byte fee from the host, so a move is free exactly when the configured relayer fee is zero (issue #193).**
+    Context: `EvmBridge.quote` read `perByteFee(bytes)` from the host and treated delivery as
+    free only when that and the relayer fee were both zero. Hyperbridge's Sepolia host
+    0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1, set by #102, has no such function, so the read
+    reverted and every Sepolia to Polkadex quote failed with move.rpc. Read on 2026-12-10: its
+    code (16,081 bytes, not a proxy) holds neither `perByteFee(bytes)` nor `perByteFee()`, and the
+    read reverts for every destination tried, on two nodes. Its source,
+    polytope-labs/hyperbridge@57982b9 (the commit the config cites), has no fee in `HostParams`,
+    and its `dispatch` charges a request only the request's own `fee`, the relayer fee.
+    Hyperbridge's Ethereum host 0x620128E2B19193d6Bd244a3AC8D3bBa0541B19c3 (`EVM-1`) is the same:
+    no `perByteFee` and the same `hostParams()`. The read came from the host set before #102,
+    0x2EdB74C269948b60ec1000040E104cef0eABaae8, which has it.
+    Chosen: the quote reads no fee from the host. Delivery is free exactly when the configured
+    relayer fee is zero, and then the token contract's `quote` is not asked (it reverts for
+    zero). A nonzero relayer fee still needs a nonzero quote, and a failed quote is never a zero
+    fee. `npm run diagnose:bridge` drops the same read.
+    Rejected: reading the fee from `hostParams()`, which holds no fee on either host, and asking
+    `perByteFee(bytes)` first with a fallback on failure, as a revert and a dead node both give
+    move.rpc and could not be told apart. If a host with a per-byte fee is ever configured, this
+    decision has to be made again.
+    Tests: `test/chain/bridgeEvm.test.ts` (the quote asks the host only `frozen()`, a zero relayer
+    fee is free without the contract quote, a nonzero one needs a nonzero quote, and a failed
+    quote is never zero).
