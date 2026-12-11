@@ -1,4 +1,4 @@
-// The problem report form's rules (issue #200, DECISIONS 280): what a valid
+// The problem report form's rules (issue #200, DECISIONS 285): what a valid
 // report is, exactly what the app attaches, and what each answer of
 // POST /api/feedback means. src/features/feedback/feedback.ts imports
 // nothing, so it is tested without a DOM. Only fetch is faked.

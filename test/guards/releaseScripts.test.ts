@@ -206,7 +206,7 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     const c = JSON.parse(text);
     expect(c.assets).toEqual({ directory: './.deploy/site', not_found_handling: 'none', html_handling: 'auto-trailing-slash', run_worker_first: ['/status.json', '/api/feedback'] });
     // The not-found Worker runs on a miss and first for /status.json (read
-    // from KV, audit REL-7) and /api/feedback (DECISIONS 280); no assets binding, and every miss reaches it
+    // from KV, audit REL-7) and /api/feedback (DECISIONS 285); no assets binding, and every miss reaches it
     // (navigations too), so no 404 is ever served under the /assets/* rule.
     expect(c.main).toBe('./worker/index.ts');
     expect(existsSync(join(REPO, c.main))).toBe(true);

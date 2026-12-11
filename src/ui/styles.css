@@ -748,7 +748,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .faucet-form .input { width: 100%; min-width: 0; }
 .faucet-receipt { overflow-wrap: anywhere; }
 
-/* Report a problem (DECISIONS 280). */
+/* Report a problem (DECISIONS 285). */
 .feedback-form { display: grid; gap: 1rem; margin-block: 1.25rem 0; }
 .feedback-field { display: grid; gap: 0.35rem; min-width: 0; }
 .feedback-field .input { width: 100%; min-width: 0; }

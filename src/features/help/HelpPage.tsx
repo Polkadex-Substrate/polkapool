@@ -84,7 +84,7 @@ export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexN
   );
 }
 
-/** "Report a problem" (DECISIONS 280); Help is also shown outside the app's router, where it is a plain hash link. */
+/** "Report a problem" (DECISIONS 285); Help is also shown outside the app's router, where it is a plain hash link. */
 function FeedbackLink() {
   const label = t('help.feedbackLink');
   return useInRouterContext() ? <Link className="link" to="/feedback" state={{ from: '/help' }}>{label}</Link> : <a className="link" href="#/feedback">{label}</a>;

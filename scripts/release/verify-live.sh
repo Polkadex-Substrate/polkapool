@@ -227,7 +227,7 @@ elif [ "$CODE" != "404" ]; then bad "/$MISS answered HTTP $CODE, want 404 (a mis
 elif printf '%s' "$MISS_CC" | grep -qi 'no-store' && ! printf '%s' "$MISS_CC" | grep -qi 'immutable'; then ok "a missing asset is a 404 with Cache-Control no-store (the not-found Worker answered)"
 else bad "/$MISS is a 404 that browsers may keep (${MISS_CC:-no Cache-Control header}); want no-store. The not-found Worker (worker/index.ts, wrangler.jsonc \"main\") did not answer it: check that this deploy included it (docs/RELEASE.md section 6)"; fi
 
-# The problem report endpoint (DECISIONS 280, docs/FEEDBACK.md): the Worker runs
+# The problem report endpoint (DECISIONS 285, docs/FEEDBACK.md): the Worker runs
 # first for /api/feedback and refuses anything but POST with 405. A GET shows the
 # Worker handles the path without sending a report; this script never POSTs.
 fetch -o /dev/null -D "$TMP/feedback.headers" "$BASE/api/feedback"; FB_RC=$CURL_RC; FB_CODE="$CURL_CODE"

@@ -1,4 +1,4 @@
-// "Report a problem" (issue #200, DECISIONS 280): the rules of the form and
+// "Report a problem" (issue #200, DECISIONS 285): the rules of the form and
 // the one request it makes. The app posts the report to its own origin,
 // POST /api/feedback, where the site's Worker checks it again and forwards it
 // to the team's Slack (worker/index.ts, docs/FEEDBACK.md). No third-party

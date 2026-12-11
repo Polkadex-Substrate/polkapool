@@ -19,7 +19,7 @@ function failureText(outcome: Exclude<FeedbackOutcome, { kind: 'sent' }>): strin
 }
 
 /**
- * "Report a problem" (issue #200, DECISIONS 280). The report goes to the site's
+ * "Report a problem" (issue #200, DECISIONS 285). The report goes to the site's
  * own Worker (src/features/feedback/feedback.ts says exactly what is sent).
  * The wallet address goes only when the person ticks the box, and the box
  * exists only while a wallet is connected. It is unticked again whenever the

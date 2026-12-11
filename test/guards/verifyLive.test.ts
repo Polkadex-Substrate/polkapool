@@ -50,7 +50,7 @@ if [ -f "$FAKE/fail" ]; then
   done < "$FAKE/fail"
 fi
 P="\${URL#https://$HOST}"
-# The problem report endpoint (DECISIONS 280): a GET is refused with 405 by the Worker.
+# The problem report endpoint (DECISIONS 285): a GET is refused with 405 by the Worker.
 if [ "$P" = "/api/feedback" ]; then
   CODE="$(cat "$FAKE/feedback-code" 2>/dev/null || echo 405)"
   [ -n "$HDR" ] && printf 'HTTP/2 %s\r\nallow: POST\r\ncache-control: no-store, max-age=0\r\n' "$CODE" > "$HDR"
@@ -152,7 +152,7 @@ describe('verify-live.sh: the not-found Worker', () => {
   });
 });
 
-describe('verify-live.sh: the problem report endpoint (DECISIONS 280)', () => {
+describe('verify-live.sh: the problem report endpoint (DECISIONS 285)', () => {
   test('a GET of /api/feedback answered 405 by the Worker is OK; it is asked once, with GET only, and no report is ever sent', () => {
     const r = run({ resolvers: DIG_OK });
     expect(r.code, r.out).toBe(0);

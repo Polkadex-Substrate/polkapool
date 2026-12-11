@@ -3688,7 +3688,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/guards/qualityDocs.test.ts` (the nginx checklist).
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
-280. **Our own "Report a problem" form, sent through the site's Worker to Slack, instead of a third-party feedback widget (CEO, 2026-12-10, issue #200).**
+285. **Our own "Report a problem" form, sent through the site's Worker to Slack, instead of a third-party feedback widget (CEO, 2026-12-10, issue #200).**
     Context: people on the testnet need a simple way to tell the team that something went
     wrong. A hosted widget (Ybug and similar) would load another company's script on every
     page of an app that moves money, with access to the page and the wallet prompts.

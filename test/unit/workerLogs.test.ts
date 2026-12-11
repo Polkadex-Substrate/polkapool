@@ -3,7 +3,7 @@
 // only the Worker's own console lines and no invocation logs (DECISIONS 270).
 // The faucet relay and every setting it needed are gone: the browser calls the
 // faucet host directly (DECISIONS 278, issue 158). The problem report endpoint
-// (/api/feedback, DECISIONS 280) runs first on both networks with its own rate
+// (/api/feedback, DECISIONS 285) runs first on both networks with its own rate
 // limit binding; mainnet keeps its log setting.
 import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -44,7 +44,7 @@ test('no environment has the faucet relay settings: no FAUCET_API var, no /api/f
   expect(readFileSync('worker/index.ts', 'utf8')).not.toMatch(/faucet/i);
 });
 
-test('the problem report endpoint runs first, and each network has two rate limit bindings, FEEDBACK_LIMIT and FEEDBACK_GLOBAL_LIMIT, each in its own namespace (DECISIONS 280)', () => {
+test('the problem report endpoint runs first, and each network has two rate limit bindings, FEEDBACK_LIMIT and FEEDBACK_GLOBAL_LIMIT, each in its own namespace (DECISIONS 285)', () => {
   const config = wranglerConfig();
   expect(config.assets.run_worker_first).toEqual(['/status.json', '/api/feedback']);
   expect(config.ratelimits).toBeUndefined();

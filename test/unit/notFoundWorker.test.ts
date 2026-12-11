@@ -65,7 +65,7 @@ describe('worker/index.ts: every request that matches no file', () => {
     const entry = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
     expect(entry.match(/^import\s.*$/gm)).toEqual(["import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';"]);
     // One public entry. The faucet relay is gone (DECISIONS 278); the one call out is the problem
-    // report to the Slack webhook of the FEEDBACK_SLACK_WEBHOOK secret (DECISIONS 280).
+    // report to the Slack webhook of the FEEDBACK_SLACK_WEBHOOK secret (DECISIONS 285).
     expect(entry.match(/^export\s.*$/gm)).toEqual(['export default {']);
     expect(entry).not.toMatch(/env\.ASSETS|caches\.|\.put\(|\.delete\(|FAUCET|faucet/);
     expect(entry.match(/\bfetch\(\w*/g)).toEqual(['fetch(hook', 'fetch(request']);

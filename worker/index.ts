@@ -9,7 +9,7 @@
 //   verifies the signatures; this code only passes the stored bytes on.
 // - /api/feedback, first: a problem report from the app's "Report a problem"
 //   page, checked here and forwarded as plain text to the Slack incoming
-//   webhook in the Worker secret FEEDBACK_SLACK_WEBHOOK (DECISIONS 280,
+//   webhook in the Worker secret FEEDBACK_SLACK_WEBHOOK (DECISIONS 285,
 //   docs/FEEDBACK.md). It is the only call this Worker makes to another host.
 // - any request that matches no deployed file (worker/notFound.ts).
 import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';
@@ -42,7 +42,7 @@ async function status(request: Request, env: Env): Promise<Response> {
   return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers: STATUS_HEADERS });
 }
 
-// ---- Problem reports (DECISIONS 280, docs/FEEDBACK.md) ----------------------
+// ---- Problem reports (DECISIONS 285, docs/FEEDBACK.md) ----------------------
 // The two sites and the network each one serves. A report is accepted only on
 // one of them, only with an Origin header naming that same site, and only for
 // that site's network.

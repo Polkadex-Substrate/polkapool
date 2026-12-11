@@ -18,7 +18,7 @@ Order for the first testnet release:
    of the code to swap-testnet.polkadex.ee (section 5).
 6. Check the live site.
 
-Before the first release that has the "Report a problem" form (DECISIONS 280),
+Before the first release that has the "Report a problem" form (DECISIONS 285),
 on each network: set the Worker secret `FEEDBACK_SLACK_WEBHOOK` (section 5c,
 docs/FEEDBACK.md). Without it the form says reports cannot be sent, and the
 Worker logs `not_configured`.
@@ -588,7 +588,7 @@ the script refuses mainnet in GitHub Actions by name), tags, and rollback
 
 ## 5c. The problem report secret (once per network)
 
-The "Report a problem" form (DECISIONS 280, docs/FEEDBACK.md) posts to
+The "Report a problem" form (DECISIONS 285, docs/FEEDBACK.md) posts to
 `/api/feedback` on the site, and the Worker forwards each report to a Slack
 incoming webhook. Set its URL as the Worker secret `FEEDBACK_SLACK_WEBHOOK` on
 **polkapool-testnet** and on **polkapool-mainnet**, in the dashboard (Workers

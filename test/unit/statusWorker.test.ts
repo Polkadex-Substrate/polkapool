@@ -75,7 +75,7 @@ describe('worker/index.ts: /status.json comes from the STATUS KV namespace', () 
 describe('a code rollback cannot change the status (audit REL-7)', () => {
   const config = () => JSON.parse(readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
   test('the Worker runs first for /status.json, so no file in any release (current or rolled back) can answer it', () => {
-    // and for the problem report endpoint (DECISIONS 280), which no file may answer either
+    // and for the problem report endpoint (DECISIONS 285), which no file may answer either
     expect(config().assets.run_worker_first).toEqual(['/status.json', '/api/feedback']);
   });
   test('the answer depends only on the KV value: the same code with two values serves two files, and the code holds no status bytes', async () => {

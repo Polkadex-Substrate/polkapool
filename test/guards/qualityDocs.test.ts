@@ -33,7 +33,7 @@ describe('testnet faucet runbook (DECISIONS 278, issue 158)', () => {
   });
 });
 
-describe('problem reports runbook (DECISIONS 280, issue 200)', () => {
+describe('problem reports runbook (DECISIONS 285, issue 200)', () => {
   const doc = () => read('docs/FEEDBACK.md');
   test('it says how it works, which secret to set on each Worker and how, how to test, and what is never sent or logged', () => {
     const t = doc();
@@ -46,7 +46,7 @@ describe('problem reports runbook (DECISIONS 280, issue 200)', () => {
   test('the release run sheet sets the secret on both Workers before the first release with the form, and the decision is recorded', () => {
     const r = read('docs/RELEASE.md');
     for (const needle of ['FEEDBACK_SLACK_WEBHOOK', 'docs/FEEDBACK.md', '/api/feedback']) expect(r, needle).toContain(needle);
-    expect(read('docs/DECISIONS.md')).toMatch(/^280\. \*\*.*(problem|feedback)/im);
+    expect(read('docs/DECISIONS.md')).toMatch(/^285\. \*\*.*(problem|feedback)/im);
   });
 });
 
@@ -72,8 +72,9 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // 279 is held by feat/tab-share-links, which merges before feat/feedback-form (280, issue 200). Remove it when that branch merges.
-    const held = new Set<number>([279]);
+    // 279 to 284 are held by open branches (279 #192 feat/roundtrip-live-cap, 280 #187 feat/tab-share-links, 281 #196,
+    // 282 #198, 283 #195, 284 #194); this branch is 285 (issue 200). Remove each number when its branch merges.
+    const held = new Set<number>([279, 280, 281, 282, 283, 284]);
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];

@@ -118,7 +118,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
       </main>
       <footer className="footer">
         {net.isTestnet && <Link className="footer-explorer" to="/faucet">{t('shell.faucet')}</Link>}
-        {/* The report names the page it was opened from (DECISIONS 280). */}
+        {/* The report names the page it was opened from (DECISIONS 285). */}
         <Link className="footer-explorer" to="/feedback" state={{ from: pathname }}>{t('shell.feedback')}</Link>
         <a className="footer-explorer" href={POLKADEX_EXPLORER_URL} target="_blank" rel="noopener noreferrer">
           <span>{t('shell.explorer')} <span className="sr-only">{t('shell.newTab')}</span></span>
