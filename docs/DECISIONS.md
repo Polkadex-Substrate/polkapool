@@ -3966,10 +3966,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     exported and `StatusClient` calls it, with no change to what the app does. In
     `scripts/spikes/bridge-live-roundtrip.mjs`, `statusReader` keeps one floor for the whole run:
     the first read, before the checks, and the read just before each signing call (the out leg's
-    send, each token permission and the in leg's send) all go through it. The floor is the highest
-    authenticated sequence and its signed file, raised also by a signed file refused for its date
-    or message key, as in the app; a file that cannot be read changes nothing; after a conflict
-    only a higher sequence is accepted. The build's minimum is `status.minSeq` of the testnet
+    send, each token permission and the in leg's send) all go through it. The in leg reads its
+    balances before the status read for its send, so the status read is the last step before each
+    signing call and a slow node cannot stretch the time between the check and the signature
+    (decision 266). The floor is the highest authenticated sequence and its signed file, raised
+    also by a signed file refused for its date or message key, as in the app; a file that cannot
+    be read changes nothing; after a conflict only a higher sequence is accepted. The build's minimum is `status.minSeq` of the testnet
     config the script runs with (0 today). A rollback is printed in plain words after the app's
     reason: "not verified (rollback: sequence 2 is below this build's minimum sequence 3)",
     "(rollback: sequence 2 is lower than sequence 3 read earlier in this run)" or "(rollback: two

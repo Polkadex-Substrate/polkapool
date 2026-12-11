@@ -495,8 +495,9 @@ export async function inboundLeg(ctx, o) {
         if (leg.refused.length) return core.legRecord(leg);
       }
       if (q.approval) throw new Error('the token permission still falls short after two approvals');
-      if (await gateStops(o, leg)) return core.legRecord(leg);
+      // The balances first, so the status read is the last step before the signing call (DECISIONS 266 and 287).
       leg.before = await read();
+      if (await gateStops(o, leg)) return core.legRecord(leg);
       leg.times.sentAt = ctx.now();
       ctx.log(`run ${o.run} in: sending ${core.show(amount, leg.units.source)} to ${recipient}`);
       const sendTx = q.send;
