@@ -1,4 +1,4 @@
-// Share addresses for the tabs (issue #187, DECISIONS 279). The production build has one static page per tab
+// Share addresses for the tabs (issue #187, DECISIONS 280). The production build has one static page per tab
 // (dist/pool.html, served at /pool; `vite preview` serves it there as Cloudflare does) with that tab's link
 // preview in its head and the same app bundle as index.html. On start the app replaces /pool with /#/pool
 // through history.replaceState: no reload, no inline script.

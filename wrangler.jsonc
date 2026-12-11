@@ -32,7 +32,7 @@
   "assets": {
     "directory": "./.deploy/site",
     // Hash routing (#/swap, #/pool) needs no fallback. A tab's share address
-    // (/pool, docs/DECISIONS.md 279) is a real file, pool.html, which
+    // (/pool, docs/DECISIONS.md 280) is a real file, pool.html, which
     // auto-trailing-slash serves at /pool (and redirects /pool/ and /pool.html
     // there); the app then moves to /#/pool itself. "none" makes a missing file
     // a real 404 (from the Worker above), never index.html and never under the

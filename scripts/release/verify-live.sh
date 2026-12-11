@@ -224,7 +224,7 @@ else
   bad "could not fetch $BASE/ ($(why))"
 fi
 
-# Share addresses and link previews (issue #187, DECISIONS 279). Each tab's page
+# Share addresses and link previews (issue #187, DECISIONS 280). Each tab's page
 # (dist/pool.html) is served at /pool by the static asset layer, with the
 # security headers of _headers and no-cache (its bytes were compared above);
 # /pool/ redirects to /pool (html_handling auto-trailing-slash); and the preview

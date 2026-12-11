@@ -1,4 +1,4 @@
-// Share addresses for the tabs (issue #187, DECISIONS 279).
+// Share addresses for the tabs (issue #187, DECISIONS 280).
 //
 // The tabs are hash routes (/#/pool). Link-preview crawlers drop the fragment, so a shared /#/pool previews as
 // the root page. Each tab therefore has a share address, /pool, served from a static page that the release

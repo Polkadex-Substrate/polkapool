@@ -3689,7 +3689,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 
     CORS is not access control: a caller outside a browser that posts to the drip path also gets the key added by nginx, so the per-IP limit and the faucet's own limits are the real controls, as they were with the relay (review of fix/faucet-direct).
 
-279. **Every tab has a share address with its own link preview: /swap, /pool, /activity, /status, /help, and /faucet on testnet only. Each is a static page the release build makes from index.html, and the app moves from it to the hash route at start (CEO, 2026-12-10, issue #187).**
+280. **Every tab has a share address with its own link preview: /swap, /pool, /activity, /status, /help, and /faucet on testnet only. Each is a static page the release build makes from index.html, and the app moves from it to the hash route at start (CEO, 2026-12-10, issue #187).**
     Context: the tabs are hash routes (`/#/pool`). Link-preview crawlers drop the fragment, so every
     shared tab previewed as the root page, with a small card and no image.
     Chosen: `src/ui/shareLinks.ts` lists the share tabs of a network (`shareTabs`; Faucet only where its

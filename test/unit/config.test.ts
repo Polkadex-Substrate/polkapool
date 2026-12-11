@@ -233,7 +233,7 @@ describe('brand and address (decided 2026-10-29)', () => {
     expect(MAINNET.siteUrl).toBe('https://swap.polkadex.ee/');
     expect(TESTNET.siteUrl).toBe('https://swap-testnet.polkadex.ee/');
   });
-  // Issue #187 (DECISIONS 279): the build renders this template once per page (index.html and one share page per
+  // Issue #187 (DECISIONS 280): the build renders this template once per page (index.html and one share page per
   // tab), so the address is the page's own (%PAGE_URL%, an absolute address on siteUrl) and each page has a large
   // preview image (src/ui/shareLinks.ts).
   test('index.html carries the canonical link and link-preview tags of the page it becomes', async () => {

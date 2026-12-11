@@ -67,7 +67,7 @@ CI does both in the `e2e` job. A failing run leaves `playwright-report/` and
 `test-results/` (both ignored by git); open the report with
 `npx playwright show-report`.
 
-`e2e/shareLinks.spec.ts` (DECISIONS 279) opens each share address (`/pool`
+`e2e/shareLinks.spec.ts` (DECISIONS 280) opens each share address (`/pool`
 and the others) on the production build and checks that it serves the same
 script tags as `/`, carries its own `og:title`, and that the app moves to the
 tab's hash route in the same document with no CSP violation or stray request;

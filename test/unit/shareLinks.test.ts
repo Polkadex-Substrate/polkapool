@@ -1,4 +1,4 @@
-// Share addresses for the tabs with link previews (issue #187, DECISIONS 279). Link-preview crawlers drop the
+// Share addresses for the tabs with link previews (issue #187, DECISIONS 280). Link-preview crawlers drop the
 // fragment of /#/pool, so each tab has a static page at /pool (made by the build from index.html) with its own
 // title, description and preview image; opening it loads the same app, which replaces the URL with /#/pool.
 import { describe, expect, test, vi } from 'vitest';

@@ -94,7 +94,7 @@ if [ "$F" = 1 ]; then echo "curl: (22) The requested URL returned error: $CODE" 
 exit 0
 `;
 
-// Issue #187 (DECISIONS 279): every page names its preview image (og:image), which must answer 200 image/png.
+// Issue #187 (DECISIONS 280): every page names its preview image (og:image), which must answer 200 image/png.
 const INDEX = '<!doctype html><meta property="og:image" content="https://swap-testnet.polkadex.ee/og/swap.png" /><script type="module" src="./assets/index-abc.js"></script>';
 const SHARE_PAGE = '<!doctype html><meta property="og:image" content="https://swap-testnet.polkadex.ee/og/pool.png" /><script type="module" src="./assets/index-abc.js"></script>';
 const VERSION = '{"commit": "abc1234"}\n';
@@ -447,7 +447,7 @@ describe('verify-live.sh: edge propagation after a deploy (seen 2026-11-20)', ()
   });
 });
 
-// Issue #187 (DECISIONS 279): each tab has a share address (/pool) served from dist/pool.html by the static asset
+// Issue #187 (DECISIONS 280): each tab has a share address (/pool) served from dist/pool.html by the static asset
 // layer (no Worker request), with the security headers of _headers and no-cache; /pool/ redirects to /pool
 // (html_handling auto-trailing-slash), and every page's preview image answers 200 image/png.
 describe('verify-live.sh: share pages and preview images', () => {

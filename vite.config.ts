@@ -27,7 +27,7 @@ const commit = process.env.APP_COMMIT ?? gitCommit();
 // CSP meta (generated from the network config, so connect-src follows it;
 // strict for every build, relaxed for styles, the refresh preamble and HMR in
 // `npm run dev` only, see src/config/csp.ts) and static link-preview tags (UX rule 9.8: a runtime title is invisible to
-// previews). A build renders the template once per page (issue #187, DECISIONS 279, src/ui/shareLinks.ts):
+// previews). A build renders the template once per page (issue #187, DECISIONS 280, src/ui/shareLinks.ts):
 // index.html, one share page per tab (pool.html, served at /pool) and this network's preview images as
 // og/<tab>.png. The pages differ only in their head values, so every page loads the same bundle under the same CSP.
 // enforce 'post': generateBundle then runs after Vite has written index.html with its script tags.

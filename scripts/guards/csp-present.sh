@@ -110,7 +110,7 @@ fi
 if grep -qE ' style="' "$HTML"; then
   fail "dist/index.html has an inline style attribute (blocked by style-src 'self')"
 fi
-# Share pages (dist/pool.html served at /pool, issue #187, DECISIONS 279) start the same app, so each must carry
+# Share pages (dist/pool.html served at /pool, issue #187, DECISIONS 280) start the same app, so each must carry
 # exactly the CSP meta tag and the script tags of index.html: one policy for every entry point.
 INDEX_CSP_TAG="$(grep -oE '<meta http-equiv="Content-Security-Policy" content="[^"]+"' "$HTML" | head -1)"
 INDEX_SCRIPTS="$(grep -oE '<script[^>]*>' "$HTML" | LC_ALL=C sort)"

@@ -553,7 +553,7 @@ describe('csp-present', () => {
   });
 });
 
-// Issue #187 (DECISIONS 279): each tab has a share page (dist/pool.html, served at /pool) that loads the app. A
+// Issue #187 (DECISIONS 280): each tab has a share page (dist/pool.html, served at /pool) that loads the app. A
 // share page is an entry point like index.html, so it must run under the same policy and the same scripts.
 describe('csp-present: share pages', () => {
   test('passes when every share page has the CSP and scripts of index.html', () => {
@@ -738,7 +738,7 @@ describe('release-files', () => {
   });
 });
 
-// Issue #187 (DECISIONS 279): share pages and preview images are re-checked on every visit (each has a no-cache
+// Issue #187 (DECISIONS 280): share pages and preview images are re-checked on every visit (each has a no-cache
 // rule), and a release ships only its own network's set: no faucet page or image on mainnet.
 describe('release-files: share pages and preview images', () => {
   async function shareDist(network: 'polkadex-testnet' | 'polkadex', edit: (f: Record<string, string>) => void = () => {}) {

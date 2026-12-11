@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Opening a share address (/pool) loads the same app bundle; before anything renders, main.tsx replaces the URL
 // with the hash route (/#/pool) through history.replaceState: no reload and no inline script (the CSP forbids
-// one). Hash links, unknown paths and the root are left exactly as they are (issue #187, DECISIONS 279).
+// one). Hash links, unknown paths and the root are left exactly as they are (issue #187, DECISIONS 280).
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ render: vi.fn(), seen: [] as string[] }));
