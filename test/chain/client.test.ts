@@ -3,7 +3,7 @@
 // a foreign `this`, exactly as browsers do (explorer native-unbound lesson).
 
 import { describe, expect, test, vi } from 'vitest';
-import { connectOnce, connectPolkadex, ConnectError, browserDeps, openProvider, PROVIDER_TIMEOUT, type ApiLike, type ClientDeps, type ProviderLike } from '../../src/chain/client.ts';
+import { connectOnce, connectPolkadex, ConnectError, browserDeps, openProvider, PROVIDER_TIMEOUT, type ApiLike, type ClientDeps, type ProviderLike, type SendingProvider } from '../../src/chain/client.ts';
 import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { backoffMs, endpointOrder, BACKOFF_STEPS_MS } from '../../src/chain/failover.ts';
 import { computeCapabilities, surfaceOf } from '../../src/chain/capabilities.ts';
@@ -335,49 +335,100 @@ describe('capabilities (FR-G3)', () => {
   });
 });
 
-describe('startup metadata bound (live requests keep the library timeout)', () => {
-  test('only versioned metadata calls are cut short, only until release, and their timers are cleared', async () => {
-    const { boundStartupMetadata } = await import('../../src/chain/client.ts');
-    const pending: Array<{ method: string; params: unknown[]; resolve: (v: unknown) => void }> = [];
-    const provider = {
-      send(method: string, params: unknown[]): Promise<unknown> {
-        return new Promise((resolve) => { pending.push({ method, params, resolve }); });
-      },
-    };
-    const originalSend = provider.send;
+describe('startup deadline (issue #189): 30 s without an answer, or the cap; the metadata answer is waited for', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  async function rig(withSend = true) {
+    const { startupDeadline } = await import('../../src/chain/client.ts');
     const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
-    const release = boundStartupMetadata(provider, 10_000, {
-      setTimeout: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
-      clearTimeout: (h) => { (h as { cleared: boolean }).cleared = true; },
+    const sent: Array<{ method: string; answer(ok: boolean): void }> = [];
+    const send = (method: string): Promise<unknown> => new Promise((resolve, reject) => {
+      sent.push({ method, answer: (ok) => (ok ? resolve('0x') : reject(new Error('node error'))) });
     });
-    const versioned = provider.send('state_call', ['Metadata_metadata_at_version', '0x10000000']).then(() => 'ok', (e: Error) => e.message);
-    const submitted = provider.send('author_submitAndWatchExtrinsic', ['0x00']);
-    const otherCall = provider.send('state_call', ['AssetConversionApi_quote_price_exact_tokens_for_tokens', '0x']);
-    expect(timers.map((t) => t.ms)).toEqual([10_000]);
-    timers[0]!.fn();
-    expect(await versioned).toMatch(/did not answer within 10000 ms/);
-    const answered = provider.send('state_call', ['Metadata_metadata_versions', '0x']);
-    pending.at(-1)!.resolve('0x04');
-    expect(await answered).toBe('0x04');
-    expect(timers[1]!.cleared).toBe(true);
-    release();
-    expect(provider.send).toBe(originalSend);
-    void provider.send('state_call', ['Metadata_metadata_at_version', '0x10000000']);
-    expect(timers).toHaveLength(2);
-    void submitted; void otherCall;
+    const provider: SendingProvider = withSend ? { send } : {};
+    let ready!: (api: string) => void, broken!: (e: Error) => void;
+    const api = new Promise<string>((resolve, reject) => { ready = resolve; broken = reject; });
+    const result = startupDeadline(api, provider, 30_000, 180_000, {
+      setTimeout: nativeLike('setTimeout', (fn: () => void, ms: number) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; }),
+      clearTimeout: nativeLike('clearTimeout', (h: unknown) => { (h as { cleared: boolean }).cleared = true; }),
+    }).then((v) => ({ v }), (e: Error) => ({ e }));
+    const live = (ms: number) => timers.filter((t) => !t.cleared && t.ms === ms);
+    return { provider, send, sent, timers, live, ready, broken, result };
+  }
+
+  test('each answer, an error answer too, restarts the 30 s wait, a request alone does not, and silence ends startup with a timeout', async () => {
+    const r = await rig();
+    expect(r.live(180_000)).toHaveLength(1);
+    const first = r.live(30_000);
+    expect(first).toHaveLength(1);
+    void r.provider.send!('chain_getBlockHash', [0]);
+    expect(r.live(30_000)[0]).toBe(first[0]);
+    r.sent[0]!.answer(true);
+    await flush();
+    expect(first[0]!.cleared).toBe(true);
+    const second = r.live(30_000);
+    expect(second).toHaveLength(1);
+    r.provider.send!('system_chain', []).catch(() => {});
+    r.sent[1]!.answer(false);
+    await flush();
+    expect(second[0]!.cleared).toBe(true);
+    r.live(30_000)[0]!.fn();
+    const out = await r.result as { e: Error };
+    expect(out.e.name).toBe(PROVIDER_TIMEOUT);
+    expect(out.e.message).toMatch(/no answer from the node for 30000 ms/);
+    expect(r.timers.filter((t) => !t.cleared)).toEqual([]);
+    expect(r.provider.send).toBe(r.send);
   });
-  test('release leaves a send that someone else installed afterwards in place', async () => {
-    const { boundStartupMetadata } = await import('../../src/chain/client.ts');
-    const provider: { send?: (m: string, p: unknown[]) => Promise<unknown> } = { send: async () => 'a' };
-    const release = boundStartupMetadata(provider, 10);
+
+  test('while a metadata request is out the 30 s wait is paused, it resumes once every one is answered, and the cap ends startup', async () => {
+    const r = await rig();
+    void r.provider.send!('state_call', ['Metadata_metadata_at_version', '0x10000000']);
+    expect(r.live(30_000)).toEqual([]);
+    void r.provider.send!('state_getMetadata', []);
+    r.sent[0]!.answer(true);
+    await flush();
+    expect(r.live(30_000)).toEqual([]);
+    r.sent[1]!.answer(true);
+    await flush();
+    expect(r.live(30_000)).toHaveLength(1);
+    void r.provider.send!('state_call', ['Metadata_metadata_versions', '0x']);
+    expect(r.live(30_000)).toHaveLength(1);
+    void r.provider.send!('state_getMetadata', []);
+    expect(r.live(30_000)).toEqual([]);
+    r.live(180_000)[0]!.fn();
+    const out = await r.result as { e: Error };
+    expect(out.e.name).toBe(PROVIDER_TIMEOUT);
+    expect(out.e.message).toMatch(/did not finish within 180000 ms/);
+    expect(r.timers.filter((t) => !t.cleared)).toEqual([]);
+    expect(r.provider.send).toBe(r.send);
+  });
+
+  test.each([true, false])('when the api is ready = %s, startup settles with it, clears its timers, restores send and ignores what comes later', async (ok) => {
+    const r = await rig();
+    void r.provider.send!('chain_getBlockHash', [0]);
+    const pending = r.timers.filter((t) => !t.cleared);
+    if (ok) r.ready('api'); else r.broken(new Error('init failed'));
+    const out = await r.result;
+    expect(out).toEqual(ok ? { v: 'api' } : { e: new Error('init failed') });
+    expect(r.timers.filter((t) => !t.cleared)).toEqual([]);
+    expect(r.provider.send).toBe(r.send);
+    r.sent[0]!.answer(true);
+    await flush();
+    for (const t of pending) t.fn();
+    expect(r.timers.filter((t) => !t.cleared)).toEqual([]);
+    expect(await r.result).toEqual(out);
+  });
+
+  test('a provider without send is left alone, and a send someone else installed stays in place', async () => {
+    const bare = await rig(false);
+    bare.ready('api');
+    expect(await bare.result).toEqual({ v: 'api' });
+    expect('send' in bare.provider).toBe(false);
+    const r = await rig();
     const replacement = async (): Promise<unknown> => 'b';
-    provider.send = replacement;
-    release();
-    expect(provider.send).toBe(replacement);
-  });
-  test('a provider without send is left alone', async () => {
-    const { boundStartupMetadata } = await import('../../src/chain/client.ts');
-    expect(() => boundStartupMetadata({}, 10)()).not.toThrow();
+    r.provider.send = replacement;
+    r.ready('api');
+    await r.result;
+    expect(r.provider.send).toBe(replacement);
   });
 });
 

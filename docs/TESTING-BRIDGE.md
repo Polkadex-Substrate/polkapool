@@ -214,8 +214,9 @@ Before any leg, the script reads and prints, sending nothing:
   move fee (`BridgeFees` out, the Sepolia contract's `feeOf` in), the network
   fee estimate with the app's buffer, the minimums, every refusal rule, and the
   exact call the app would send;
-- the live cap. No cap is decided yet (DECISIONS 274), so `--send` stops at
-  once with "no live cap is set" and reads nothing.
+- the live cap: 5 tUSDT per leg (DECISIONS 279), the amount typed for each
+  leg with the move fee not counted. With `--send`, a leg over it stops the
+  run at once, before anything is read.
 
 It ends with "A live run (--send) would send the legs above after you type:
 SEND 3 tUSDT" (with the default amounts and one run), or with every reason a
@@ -250,6 +251,19 @@ says how to check by hand (the Sepolia host contract's recent
 `PostRequestHandled` events on Sepolia Etherscan, the Polkadex explorer's
 `ismp.PostRequestHandled` and `hyperFungibleToken.TokenReceived` events, and
 the relayer server's log) and does not send.
+
+The Sepolia reads go back over the whole window, so the check needs a
+Sepolia node that keeps that history. The app's default Sepolia node refuses
+most logs older than about a day and a half (error 4444, "pruned history
+unavailable"), and the check then says UNREADABLE. Pass
+`--sepolia-rpc https://sepolia.gateway.tenderly.co`. That gateway answers
+HTTP 429 when reads come quickly, so the script, and not the app, tries such
+a read again up to 4 times, after the gateway's Retry-After or else 1, 2, 4
+and 8 s (issue #188), and prints one line for each wait. A send
+(eth_sendRawTransaction) is never sent again: a 429 on it stops the leg as
+before. On a quiet testnet the last delivery each way may be
+days old: widen `--relayer-hours` and `--relayer-max-age-hours` together, for
+example 264 each for the last 11 days.
 
 ### Accounts and test funds
 
@@ -298,8 +312,9 @@ printed summary and the evidence file to the CTO team. The first dry run of
 both directions on a new Sepolia account says "not enough tUSDT on Sepolia"
 for the in leg: that is expected until the outbound leg has delivered.
 
-A live run, only once the live cap is set (DECISIONS 274), the status file
-allows moves and the dry run says a live run would be allowed. First out:
+A live run sends at most 5 tUSDT a leg (the live cap, DECISIONS 279). Start
+one only once the status file allows moves and the dry run says a live run
+would be allowed. First out:
 
 ```sh
 node --experimental-strip-types scripts/spikes/bridge-live-roundtrip.mjs --direction out --polkadex-address "$PDX" --sepolia-address "$SEP" --send
@@ -349,7 +364,8 @@ is not delivered stops the script: nothing more is sent while a move is
 unsettled. Other options: `--amount 3` sets both amounts, `--amount-out 2`
 and `--amount-in 1` set one each (the defaults), `--watch-minutes 120`,
 `--rpc` and `--sepolia-rpc` for other public endpoints (`--help` lists
-them; a Polkadex node that keeps old state is needed for the Relayer check).
+them). The Relayer check needs a Polkadex node that keeps old state and a
+Sepolia node that keeps old logs (Relayer check, above).
 Exit code 0 means a dry run with nothing refused and no check problem, or
 every leg delivered.
 
@@ -364,7 +380,7 @@ Endpoints appear as scheme and host only, never with a path or key.
 
 ### What it refuses
 
-A live run sends nothing when: no live cap is set or an amount is over it;
+A live run sends nothing when: a leg's amount is over the 5 tUSDT live cap;
 any check above has a problem; the status file does not allow the move; the
 Relayer check is not RUNNING for that direction; or the typed confirmation
 does not match. Each leg is also stopped before it is signed when the status
@@ -462,11 +478,14 @@ gas pricing.
 - Incoming sends require the release 394 EVM `feeOf(bytes)` and
   `feeCollector()` interfaces. A configured amount unit of zero refuses
   sends. The token and host must be unpaused.
-- This testnet config explicitly uses a zero relayer incentive. The app
-  treats delivery as free only if the host's `perByteFee(destination)` is
-  also zero. Otherwise it requires a successful native fee quote. A quote
-  failure never becomes a zero fee. Production incentive estimation and
-  arbitrary host fee-token approvals are outside this testnet integration.
+- This testnet config explicitly uses a zero relayer incentive. The host
+  charges a request only its relayer fee, as Hyperbridge's hosts on Sepolia
+  and Ethereum have no per-byte fee, so the app treats delivery as free
+  exactly when that incentive is zero and reads no fee from the host
+  (DECISIONS 284, issue #193). Otherwise it requires a successful native fee
+  quote. A quote failure never becomes a zero fee. Production incentive
+  estimation and arbitrary host fee-token approvals are outside this testnet
+  integration.
 - Consensus clients and the relayer must actually deliver messages. Their
   operation is not established by the static registration check; verify it
   with the small transfers below.

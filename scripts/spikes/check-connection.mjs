@@ -4,14 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { getNetwork, parseNetworkId } from '../../src/config/networks.ts';
 import { withRpcOverride } from '../../src/config/rpcOverride.ts';
-import { browserDeps, connectPolkadex } from '../../src/chain/client.ts';
+import { STARTUP_CAP_MS, browserDeps, connectPolkadex } from '../../src/chain/client.ts';
 
 /** @type {Awaited<ReturnType<typeof connectPolkadex>> | undefined} */
 let client;
+// The app's own startup cap, with 15 s more for the runtime subscription.
+const limitMs = STARTUP_CAP_MS + 15_000;
 const deadline = setTimeout(() => {
-  console.error('Connection check exceeded 45 seconds. The endpoint did not finish answering.');
+  console.error(`Connection check exceeded ${limitMs / 1000} seconds. The endpoint did not finish answering.`);
   process.exit(1);
-}, 45000);
+}, limitMs);
 try {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const env = loadEnv(process.env.MODE ?? 'development', root, 'VITE_POLKADEX_RPC_URL');

@@ -32,18 +32,40 @@ export class SubmissionNotStarted extends Error {
     this.name = 'SubmissionNotStarted';
   }
 }
-export function publicRpc(url: string): Rpc {
+/**
+ * How often an HTTP 429 (the node's rate limit) is tried again, and how to
+ * wait between tries: told the method and how many tries it has made.
+ */
+export interface RpcRetry { retries: number; wait: (ms: number, method: string, tried: number) => Promise<void> }
+/**
+ * JSON-RPC over HTTP, 15 s a try. An HTTP error, a JSON-RPC error or another
+ * request's reply is 'move.rpc'. Only with `retry`, which the round trip
+ * script passes and the app does not (issue #188), is an HTTP 429 on a read
+ * tried again, after the node's Retry-After seconds (at most 60) or else
+ * 1, 2, 4, 8 s, with the 429 answer's body cancelled first. A send (any
+ * eth_send* method) is never sent again: a 429 on it is 'move.rpc' at once
+ * (review of #190).
+ */
+export function publicRpc(url: string, retry?: RpcRetry): Rpc {
   let id = 0;
   return async (method, params) => {
     const requestId = ++id;
-    const response = await fetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }), signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error('move.rpc');
-    const body = await response.json();
-    if (body.id !== requestId || body.error || !('result' in body)) throw new Error('move.rpc');
-    return body.result;
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }), signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status === 429 && retry && attempt < retry.retries && !method.startsWith('eth_send')) {
+        const after = response.headers.get('Retry-After') ?? '';
+        await response.body?.cancel();
+        await retry.wait(/^\d+$/.test(after) ? Math.min(Number(after), 60) * 1000 : 1000 * 2 ** attempt, method, attempt + 1);
+        continue;
+      }
+      if (!response.ok) throw new Error('move.rpc');
+      const body = await response.json();
+      if (body.id !== requestId || body.error || !('result' in body)) throw new Error('move.rpc');
+      return body.result;
+    }
   };
 }
 export class EvmBridge {
@@ -91,11 +113,12 @@ export class EvmBridge {
     returnedAddress(await this.read(route.contract, call('feeCollector()')));
     const tokenFee = uint(fee, 1), total = amount + tokenFee;
     const params: EvmSend = { dest, to: recipient, amount, timeout: this.config.timeoutSeconds, relayerFee: this.config.relayerFee };
-    // The subsidised route is explicitly free only when both fee components
-    // are zero on chain/config. Uniswap's quote(0) reverts, so do not call it
-    // for this case. A failed nonzero quote is never treated as free.
-    const perByte = uint(await this.read(this.config.host, bytesCall('perByteFee(bytes)', dest)));
-    const free = this.config.relayerFee === 0n && perByte === 0n;
+    // The host charges a request only its relayer fee: Hyperbridge's hosts on
+    // Sepolia and Ethereum have no per-byte fee (issue #193, DECISIONS 284).
+    // So the subsidised route is free exactly when the configured relayer fee
+    // is zero. Uniswap's quote(0) reverts, so do not call it for this case.
+    // A failed nonzero quote is never treated as free.
+    const free = this.config.relayerFee === 0n;
     const value = free ? 0n : uint(await this.read(route.contract, sendCall('quote', params), sender));
     if (!free && value === 0n) throw new Error('move.nativeFeeUnavailable');
     const [balance, allowance, nativeBalance, gasPrice] = await Promise.all([
