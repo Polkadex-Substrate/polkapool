@@ -173,8 +173,11 @@ with the highest priority item that is not blocked.
 ## 10. Where we left off (update on every hand-off)
 
 As of 11 Dec 2026, Iteration 1: `fix/move-review-retry` (#214, DECISIONS 286)
-awaits review and CEO push. #202 and #204 were skipped at the CEO's direction.
-#204 still gates live round trips. The 13 Mainnet release issues follow #157.
+has CEO approval for a PR and awaits independent review.
+#202 and #204 were skipped at the CEO's direction. #204 gates live round trips.
+After #214 and the testnet gate (#157), take the Mainnet release milestone
+one issue per branch in Project priority and rank order. Record the reason
+for each blocked item. Use the review, CI and merge process above.
 
 The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 
