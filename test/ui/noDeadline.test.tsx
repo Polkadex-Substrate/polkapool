@@ -132,11 +132,11 @@ describe('tracking and Help say it cannot expire and what to do', () => {
       expect(document.body.textContent).not.toMatch(/about 5 minutes|around 20 minutes/);
     });
   });
-  test('Help gives each direction the same estimate as the tracking screen', () => {
-    render(<HelpPage net={TESTNET} />);
+  test.each(['Sepolia', 'Configured chain'])('Help gives both estimates for the configured network %s', (chainName) => {
+    render(<HelpPage net={{ ...TESTNET, bridge: { ...TESTNET.bridge!, chainName } }} />);
     const answer = screen.getByText(t('help.q.noDeadline')).closest('details')!;
-    expect(answer.textContent).toMatch(/Polkadex to Sepolia.*5 minutes/);
-    expect(answer.textContent).toMatch(/Sepolia to Polkadex.*20 minutes/);
+    expect(answer.textContent).toContain(`Polkadex to ${chainName} usually takes about 5 minutes`);
+    expect(answer.textContent).toContain(`${chainName} to Polkadex usually takes around 20 minutes`);
   });
   test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
     const text = t('move.noDeadline', { code: '0x12345678' });
@@ -152,7 +152,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     render(<HelpPage net={TESTNET} />);
     const answer = (q: string) => screen.getByText(q).closest('details')!.querySelector('p')!.textContent!;
     expect(screen.queryByText(t('help.q.expired'))).toBeNull();
-    expect(answer(t('help.q.noDeadline'))).toBe(t('help.noDeadline'));
+    expect(answer(t('help.q.noDeadline'))).toBe(t('help.noDeadline', { chain: TESTNET.bridge!.chainName }));
     expect(t('help.noDeadline')).toMatch(/cannot expire/); expect(t('help.noDeadline')).toMatch(/support/);
     expect(answer(t('help.q.times'))).toBe(t('help.timesNoDeadline'));
     expect(document.body.textContent).not.toMatch(/delivery window|\{/);
