@@ -5,7 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Metadata, TypeRegistry } from '@polkadot/types';
+import type { RuntimeVersion } from '@polkadot/types/interfaces/state';
 import { hexToU8a } from '@polkadot/util';
+import { TESTNET } from '../../src/config/networks.ts';
 import { createRpcHandler, loadFixture, type ChainFixture } from '../../e2e/support/fakeChain.ts';
 import { defaultSeed, FakeNode } from '../../e2e/support/fakeNode.ts';
 import { e2eWallet } from '../../e2e/support/wallet.ts';
@@ -21,7 +23,8 @@ test('394 is selectable while the default remains the existing 393 fixture', () 
   const fx = loadFixture(root, 394);
   expect(fx.specVersion).toBe(394);
   expect(fx.genesisHash).toBe(raw.genesisHash);
-  expect(fx.metadataAtVersion).toEqual({ '14': raw.metadata });
+  expect(Object.keys(fx.metadataAtVersion)).toEqual(['14', '15', '16']);
+  expect(fx.metadataAtVersion['14']).toBe(raw.metadata);
 });
 test('runtime reads and subscriptions report the supplied fixture version', () => {
   expect(request(legacy, 'state_getRuntimeVersion')[0].result.specVersion).toBe(394);
@@ -39,7 +42,7 @@ test('unsupported metadata is None, not bytes from another version', () => {
 test.each(['0x', '0x1000', 'bad', null])('malformed metadata version %s is an RPC error', (arg) => {
   expect(request(legacy, 'state_call', ['Metadata_metadata_at_version', arg])[0].error.code).toBe(-32602);
 });
-test('the fake ledger and test wallet accept the committed v14-only 394 metadata', async () => {
+test('the fake ledger and test wallet accept the 394 v14 metadata alone', async () => {
   const wallet = await e2eWallet(legacy);
   const node = new FakeNode(legacy, { seed: defaultSeed(wallet.publicKey) });
   try {
@@ -76,8 +79,35 @@ test.each(['genesisHash', 'blockHash', 'blockNumber', 'specVersion', 'transactio
     });
   },
 );
-test('the historical v14-only 394 capture cannot qualify the runtime API matrix', () => {
-  withCapture(reference(394), (path) => expect(() => loadFixture(root, 394, path)).toThrow(/v15 or v16/));
+/** The 394 capture as state_getMetadata alone serves it, which is all the testnet 394 fixture held before issue #101. */
+const v14Only = () => ({ ...reference(394), metadataVersions: [14], metadataAtVersion: {} });
+/** The runtime a metadata names in its System.Version constant. */
+function runtimeOf(hex: string) {
+  const registry = new TypeRegistry();
+  const md = new Metadata(registry, hex as `0x${string}`);
+  registry.setMetadata(md);
+  const constant = md.asLatest.pallets.find((p) => p.name.toString() === 'System')?.constants.find((c) => c.name.toString() === 'Version');
+  if (!constant) throw new Error('no System.Version');
+  const v = registry.createTypeUnsafe<RuntimeVersion>(registry.createLookupType(constant.type), [constant.value.toU8a(true)]);
+  return { specName: v.specName.toString(), implName: v.implName.toString(), specVersion: v.specVersion.toNumber(), implVersion: v.implVersion.toNumber(), transactionVersion: v.transactionVersion.toNumber() };
+}
+
+test('the testnet 394 capture is block 149531, read with its v14, v15 and v16 metadata (issue #101)', () => {
+  const fx = reference(394);
+  expect(fx).toMatchObject({
+    network: 'testnet', specName: 'node', specVersion: 394, transactionVersion: 3, genesisHash: TESTNET.genesisHash,
+    blockNumber: 149531, blockHash: '0xc4d3a0ba420eff0ea1c86c5b1f7d003ecf6ddeebc030263cf02df9fdf36b9238', metadataVersions: [14, 15, 16],
+  });
+  expect(Object.keys(fx.metadataAtVersion)).toEqual(['15', '16']);
+  for (const hex of [fx.metadata, fx.metadataAtVersion['15'], fx.metadataAtVersion['16']]) {
+    expect(runtimeOf(hex)).toEqual({ specName: 'node', implName: 'polkadex-official', specVersion: 394, implVersion: 0, transactionVersion: 3 });
+  }
+});
+test('the testnet 394 capture qualifies for the runtime API matrix', () => {
+  withCapture(reference(394), (path) => expect(Object.keys(loadFixture(root, 394, path).metadataAtVersion)).toEqual(['14', '15', '16']));
+});
+test('a v14-only 394 capture cannot qualify the runtime API matrix', () => {
+  withCapture(v14Only(), (path) => expect(() => loadFixture(root, 394, path)).toThrow(/v15 or v16/));
 });
 test('a candidate must supply every advertised supported runtime API version', () => {
   const fx = reference(393);
@@ -111,11 +141,12 @@ test('the matrix command refuses a missing capture argument', () => {
   expect(r.stderr).toContain('Usage: npm run test:runtime-fixture');
 });
 
-test('the public command fails on the incomplete 394 capture before a 393 fallback can pass', () => {
-  const path = join(root, 'test/fixtures/metadata-394.json');
-  const r = spawnSync(process.execPath, ['scripts/spikes/test-runtime-fixture.mjs', '394', path], {
-    cwd: root, encoding: 'utf8', timeout: 25_000,
+test('the public command fails on a v14-only 394 capture before a 393 fallback can pass', () => {
+  withCapture(v14Only(), (path) => {
+    const r = spawnSync(process.execPath, ['scripts/spikes/test-runtime-fixture.mjs', '394', path], {
+      cwd: root, encoding: 'utf8', timeout: 25_000,
+    });
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain('requires v15 or v16 runtime API metadata');
   });
-  expect(r.status).toBe(1);
-  expect(r.stdout + r.stderr).toContain('requires v15 or v16 runtime API metadata');
 });

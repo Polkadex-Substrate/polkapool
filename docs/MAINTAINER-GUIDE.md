@@ -530,12 +530,13 @@ are set aside verbatim and never deleted (DECISIONS 125, 126).
 
 ## 6. Chain facts the code relies on
 
-Testnet, read from the live chain on 2026-11-09 (`test/fixtures/metadata-394.json`,
-`test/fixtures/storage-394.json`) and from `src/config`:
+Testnet, read from the live chain on 2026-11-09 (`test/fixtures/storage-394.json`), at
+block 149531 on 2026-12-10 (`test/fixtures/metadata-394.json`, metadata v14, v15 and v16,
+issue #101) and from `src/config`:
 
 | Fact | Value | Where the code holds or checks it |
 |---|---|---|
-| Runtime | spec 394, transaction version 3; config minimum 393 | `TESTNET.minSpecVersion`, `chain/client.ts`, `chain/capabilities.ts` |
+| Runtime | spec 394 (`node`, impl `polkadex-official` 0), transaction version 3; config minimum 393 | `TESTNET.minSpecVersion`, `chain/client.ts`, `chain/capabilities.ts` |
 | Genesis | `0xc8e4ae0e...e35880` | `TESTNET.genesisHash`, checked on connect |
 | SS58 prefix | 88 | `PolkadexNetworkConfig.ss58Prefix`, `core/encoding/ss58.ts` |
 | Pallet indices (394) | System 0, Utility 1, Babe 2, Timestamp 3, Balances 6, TransactionPayment 7, Assets 34, AssetConversion 46, AssetConversionTxPayment 47, PoolAssets 51, Ismp 68, IsmpGrandpa 69, HyperFungibleToken 72, IsmpParams 73 | read from metadata at run time, never hard-coded |
@@ -835,9 +836,11 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 - **CLI scripts are not typechecked** (347 strict errors, DECISIONS 237).
 - **The e2e fake chain and `test/chain/signingExtensions.test.ts` run on
   spec 393 metadata**, while the live testnet is 394. The two fixtures list
-  the same ten transaction extensions (checked by decoding both), so the
-  signing proofs carry over, but nothing signs against the 394 fixture itself
-  yet (ROADMAP S6-9).
+  the same ten transaction extensions (pinned in their v14 and v16 metadata),
+  and the 394 capture passes the transaction suite through
+  `npm run test:runtime-fixture -- 394 test/fixtures/metadata-394.json`, but
+  the browser suite and the end to end signing suite do not run on it yet
+  (ROADMAP S6-9).
 - **Bridge fee on top or out of the amount is unproven** (DECISIONS 193); the
   review assumes on top. `sellAsOneApproval` stays off until the live run
   settles it (DECISIONS 104).

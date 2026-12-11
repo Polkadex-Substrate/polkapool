@@ -18,7 +18,7 @@
 // each way that final chain data shows), balances on both sides, the
 // BridgeFees value, the minimums and every refusal rule, then what a live run
 // would do. With --send the same checks must all pass, the amounts must be
-// within the live cap (LIVE_CAP; none is set yet, so a live run is refused),
+// within the live cap (LIVE_CAP, 5 tUSDT per leg, DECISIONS 279),
 // and the person running it types the confirmation the script shows; then
 // each leg that passes every check, and the signed status file read again
 // just before it is sent, is sent and watched until delivery
@@ -80,6 +80,8 @@ import * as relayer from './lib/relayer.ts';
 export const message = (e) => (e instanceof Error ? e.message : String(e));
 /** The longest one network read may take before it counts as not answered (L5). */
 const READ_MS = 60_000;
+/** @type {(ms: number) => Promise<void>} */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * `promise`, or a rejection named Timeout after `ms`: no wait is unbounded.
@@ -861,7 +863,7 @@ export function realDeps() {
     env: process.env, cwd: process.cwd(),
     print: (l) => console.log(l), printError: (l) => console.error(l),
     askHidden: (q) => readHidden(q), askLine: (q) => readLine(q),
-    now: () => Date.now(), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(), sleep,
     liveCap: core.LIVE_CAP, keys: realKeys,
     async readiness(endpoint, net) {
       const [{ rpcClient }, { run, verdict }] = await Promise.all([import('./rpc.mjs'), import('./bridge394.mjs')]);
@@ -879,7 +881,15 @@ export function realDeps() {
     },
     async sepolia(bridge, url) {
       const { EvmBridge, publicRpc } = await import('../../src/bridge/evm.ts');
-      const rpc = publicRpc(url);
+      // A public node's rate limit (HTTP 429) on a read is tried again 4 times, after its Retry-After or 1, 2, 4 and 8 s (issue #188).
+      // A send is never tried again (review of #190). Each wait is one printed line, without the node's address.
+      const rpc = publicRpc(url, {
+        retries: 4,
+        wait: (ms, method, tried) => {
+          console.log(`The Sepolia node is rate limiting (HTTP 429): waiting ${ms / 1000} s before trying ${method} again (try ${tried + 1} of 5).`);
+          return sleep(ms);
+        },
+      });
       return { evm: new EvmBridge(bridge, rpc), rpc };
     },
     async histories(endpoint, api, evm, bridge) {

@@ -57,8 +57,11 @@ later branch heads.
 
    The complete historical 393 fixture is the control:
    `npm run test:runtime-fixture -- 393 test/fixtures/metadata-393.json`.
-   The current v14-only 394 fixture is expected to fail before any transaction
-   tests run. The configured RPC could not serve a fresh capture this sprint.
+   A v14-only 394 capture fails before any transaction tests run. Done on
+   2026-12-10 (issue #101): the testnet RPC served block 149531 with v14, v15
+   and v16 metadata, the capture passed all 30 transaction tests (the control
+   30 of 30) and replaced the v14-only 394 fixture. The browser suite still
+   runs on 393 (ROADMAP S6-9).
 
 2. All three testnet public status keys are now configured on
    `feat/testnet-status-keys` (corrected third key received November 24).
