@@ -101,19 +101,33 @@ interface WalletSigner {
 }
 
 /**
+ * What runs when the extension is about to be asked (issue #202). The library reads the nonce, header and runtime
+ * version after the app's own checks, so they run again here, with nothing awaited before the extension call.
+ */
+export interface ExtensionHooks {
+  /** The operation's last authorization and cancellation check. A throw refuses the request: the extension is never asked. */
+  check?(): void;
+  /** The extension is handed the request now; only from here can its outcome be uncertain. */
+  requested?(): void;
+}
+
+/**
  * The wallet's signer with one rule added (DECISIONS 260): a signed transaction
  * it hands back must keep the era, tip, nonce, fee asset and call it was asked
  * for, or signing throws, so the library sends nothing, and `onChanged` gets the
  * fields. One that keeps them gives `onKept` the hash of the bytes the library sends.
  * Before the wallet is asked, `onEraStart` gets the first block of the era it signs.
+ * Through either signing method, `hooks.check` runs first and `hooks.requested` right before the extension call.
  */
 export function checkedSigner(
   signer: unknown, registry: unknown, onKept: (hash: string) => void, onChanged: (fields: string[]) => void, onEraStart: (block: number) => void = () => {},
+  hooks: ExtensionHooks = {},
 ): unknown {
   const s = signer as WalletSigner | null;
   if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) return signer;
   return {
     async signPayload(asked: AskedPayload) {
+      hooks.check?.();
       const reviewed = { ...asked }; // copied first: the wallet is handed the object itself and may edit it
       const start = eraStart(registry as Decoder, reviewed);
       if (start !== null) onEraStart(start);
@@ -121,9 +135,11 @@ export function checkedSigner(
         // Match SignerPayload.toRaw(): encode the method without a length prefix.
         const payload = (registry as TypeRegistry).createType('ExtrinsicPayload', asked, { version: asked.version });
         const data = u8aToHex(payload.toU8a({ method: true }));
+        hooks.requested?.();
         const { id, signature } = await s.signRaw!({ address: asked.address, data, type: 'payload' });
         return { id, signature };
       }
+      hooks.requested?.();
       const r = await s.signPayload(asked);
       if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
       let changed: string[], hash = '';
@@ -136,7 +152,7 @@ export function checkedSigner(
       onKept(hash);
       return r;
     },
-    ...(s.signRaw ? { signRaw: s.signRaw.bind(s) } : {}),
+    ...(s.signRaw ? { async signRaw(p: SignerPayloadRaw) { hooks.check?.(); hooks.requested?.(); return s.signRaw!(p); } } : {}),
     ...(s.update ? { update: s.update.bind(s) } : {}),
   };
 }
@@ -154,7 +170,12 @@ export interface IncludedInfo {
 }
 
 export interface SubmitDeps {
+  /**
+   * The operation's last check (authorization, account, cancellation); a throw refuses. It runs before the library
+   * reads its signing information and again right before the extension is asked (issue #202).
+   */
   beforeWallet?(): void;
+  /** The extension is handed the request: only then can the outcome be uncertain. A request refused before that never calls it. */
   onWalletRequest?(): void;
   /** Calls back with each new best head number; returns an unsubscribe. */
   subscribeHeads?(cb: (n: number) => void): Promise<() => void>;
@@ -231,7 +252,15 @@ export function submit(
   const own: { hash: string | null; changed: string[] | null } = { hash: null, changed: null };
   // The era is counted from its first block, which the library reads apart from currentHead (DECISIONS 260).
   const signer = checkedSigner(account.signer, registry, (h) => { own.hash = h; }, (f) => { own.changed = f; },
-    (start) => { sentBlock = start; onSentBlock?.(start); });
+    (start) => { sentBlock = start; onSentBlock?.(start); }, {
+      // Issue #202: a cancelled watch, a halt, an expired authorization or another account while the library read
+      // its signing information refuses here, so the extension is never asked.
+      check: () => {
+        if (finished) throw new Error('Cancelled before wallet approval');
+        deps.beforeWallet?.();
+      },
+      requested: () => { deps.onWalletRequest?.(); },
+    });
 
   const stop = (): void => {
     finished = true;
@@ -271,8 +300,8 @@ export function submit(
         if (finished) return;
         onSentBlock?.(sentBlock);
       }
+      // Refused here, the library reads nothing; it is checked again when the extension is asked.
       deps.beforeWallet?.();
-      deps.onWalletRequest?.();
       unsubTx = await tx.signAndSend(account.address, signAndSendOptions(signer, o, metadataHash), (r) => {
         if (finished) return;
         if (!hashReported && r.txHash && onTxHash) {

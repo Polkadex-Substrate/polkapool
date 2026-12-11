@@ -186,7 +186,11 @@ function fakeApi(o: { callHex?: () => string; chainDecimals?: number; asset?: { 
   const tx = {
     method: { section: 'assetConversion', method: 'swapExactTokensForTokens', toHex: o.callHex ?? (() => '0x2e03aa'), toHuman: () => ({ amount_in: '10' }) },
     paymentInfo: async () => ({ partialFee: c(19_408_000_000n) }),
-    signAndSend: async (_a: string, _o: unknown, cb: (r: ResultLike) => void) => { queueMicrotask(() => cb({ status: { type: 'Ready' }, events: [] })); return () => {}; },
+    signAndSend: async (address: string, o: { signer?: { signPayload?(p: unknown): Promise<unknown> } }, cb: (r: ResultLike) => void) => {
+      // As the library does: a signer that can sign a payload is handed one.
+      await o.signer?.signPayload?.({ version: 4, address, blockNumber: '0x32', era: '', tip: '0x00', nonce: '0x00', assetId: null, method: '0x2e03aa' });
+      queueMicrotask(() => cb({ status: { type: 'Ready' }, events: [] })); return () => {};
+    },
   };
   const api = {
     registry: { chainDecimals: [o.chainDecimals ?? 12], ...NO_EXTENSIONS },
@@ -249,9 +253,11 @@ describe('ChainSession', () => {
     fc.client.onRuntimeChange = (cb) => { cb(394, fc.client.capabilities()); return () => {}; };
     const s = createChainSession(fc.client, deps); s.onRuntimeChange(runtime); s.onState(state); fc.setState('reconnecting');
     expect(runtime).toHaveBeenCalledWith(394); expect(state).toHaveBeenCalledWith('reconnecting');
-    const beforeWallet = vi.fn(), onWalletRequest = vi.fn(), emit = vi.fn();
-    const h = s.send(plan, '0x2e03aa', { address: 'esX', signer: {} }, { emit, beforeWallet, onWalletRequest }); await h.done;
-    expect(beforeWallet).toHaveBeenCalledOnce(); expect(onWalletRequest).toHaveBeenCalledOnce(); f.emitHead(51); h.cancelWatch(); await s.close();
+    const beforeWallet = vi.fn(), onWalletRequest = vi.fn(), emit = vi.fn(), extension = vi.fn(async () => ({ id: 1, signature: '0x00' }));
+    const h = s.send(plan, '0x2e03aa', { address: 'esX', signer: { signPayload: extension } }, { emit, beforeWallet, onWalletRequest }); await h.done;
+    // The guard runs before the library's reads and again when the extension is asked (issue #202).
+    expect(beforeWallet).toHaveBeenCalledTimes(2); expect(onWalletRequest).toHaveBeenCalledOnce(); expect(extension).toHaveBeenCalledOnce();
+    f.emitHead(51); h.cancelWatch(); await s.close();
   });
   test('missing pool and token configuration is represented as unavailable', async () => {
     const f = fakeApi(), fc = fakeClient(f.api);

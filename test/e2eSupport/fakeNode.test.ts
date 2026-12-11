@@ -361,14 +361,16 @@ describe('the app, the real api and the injected e2e wallet against the fake nod
     const before = node.account(wallet.publicKey); const landed = node.included.length; const [rP, rU] = node.reserves()!;
     const out = (ref.amountOut(PDEX_UNIT, rP, rU) as { v: bigint }).v;
     const plan = swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: out, amountOutMin: minReceived(out, 50) });
-    const events: TxEvent[] = []; let txHash = ''; let sentBlock = -1;
+    const events: TxEvent[] = []; let txHash = ''; let sentBlock = -1; let ticked = false;
     const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
     node.hold(true);
     try {
       const read = node.best().number;
       await session.send(plan, session.describe(plan).callHex, from, {
         emit: (e) => events.push(e), onTxHash: (h) => { txHash = h; }, onSentBlock: (n) => { sentBlock = n; },
-        onWalletRequest: () => { for (let i = 0; i < 10; i++) node.tick(); },
+        // Ten blocks after the app's read and before the library reads its signing header. The last check runs
+        // there and again when the extension is asked (issue #202); the blocks come only the first time.
+        beforeWallet: () => { if (!ticked) { ticked = true; for (let i = 0; i < 10; i++) node.tick(); } },
       }).done;
       await vi.waitFor(() => expect(txHash).toMatch(/^0x[0-9a-f]{64}$/));
       const saved = exportActivity([{
