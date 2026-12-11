@@ -677,6 +677,10 @@ describe('no-test-signer catches a status test key', () => {
   });
 });
 
+// A testnet release's share pages and preview images (issue #187): release-files fails when one is missing.
+const testnetShareFiles = (page: string): Record<string, string> => Object.fromEntries(
+  ['swap', 'pool', 'activity', 'status', 'help', 'faucet'].flatMap((tab) => [[`dist/${tab}.html`, page], [`dist/og/${tab}.png`, `png ${tab}`]]),
+);
 describe('release-files', () => {
   async function releaseDist(edit: (files: Record<string, string>) => void = () => {}) {
     const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
@@ -690,6 +694,7 @@ describe('release-files', () => {
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+      ...testnetShareFiles(html(csp)),
     };
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);
@@ -779,6 +784,24 @@ describe('release-files: share pages and preview images', () => {
     expect(r.out).toMatch(/FAIL release-files: dist\/_headers \/pool must be Cache-Control: no-cache \(the share page dist\/pool\.html\)/);
     expect(r.out).toMatch(/FAIL release-files: dist\/_headers \/og\/\* must be Cache-Control: no-cache \(the preview images\)/);
   });
+  test('FAILS when a share page or preview image of the network is missing, naming each (review of #187)', async () => {
+    const r = run('release-files', tree(await shareDist('polkadex-testnet', (f) => {
+      delete f['dist/faucet.html'];
+      delete f['dist/og/pool.png'];
+    })));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL release-files: dist\/faucet\.html is missing: every share tab of polkadex-testnet has a page \(src\/ui\/shareLinks\.ts shareTabs\)/);
+    expect(r.out).toMatch(/FAIL release-files: dist\/og\/pool\.png is missing: every share tab of polkadex-testnet has a preview image \(src\/ui\/shareLinks\.ts shareTabs\)/);
+    const none = run('release-files', tree(await shareDist('polkadex', (f) => {
+      for (const k of Object.keys(f)) if (/^dist\/(og\/|[a-z]+\.html$)/.test(k) && k !== 'dist/index.html') delete f[k];
+    })));
+    expect(none.code).toBe(1);
+    for (const tab of ['swap', 'pool', 'activity', 'status', 'help']) {
+      expect(none.out).toContain(`FAIL release-files: dist/${tab}.html is missing`);
+      expect(none.out).toContain(`FAIL release-files: dist/og/${tab}.png is missing`);
+    }
+    expect(none.out).not.toContain('dist/faucet.html is missing');
+  });
   test('FAILS on a mainnet release that ships a faucet page or image, or any page or image that is not a share tab', async () => {
     const r = run('release-files', tree(await shareDist('polkadex', (f) => {
       f['dist/faucet.html'] = f['dist/index.html']!;
@@ -804,6 +827,7 @@ describe('release-files: the not-found Worker source is fingerprinted', () => {
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+      ...testnetShareFiles(html(buildCsp(TESTNET).replace(/'/g, '&#39;'))),
       'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n',
     };
     const enc = (p: string) => ({ path: p, bytes: new TextEncoder().encode(files[p]!) });
@@ -868,6 +892,7 @@ describe('release-files: software bill of materials', () => {
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
+      ...testnetShareFiles(html(buildCsp(TESTNET).replace(/'/g, '&#39;'))),
     };
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);

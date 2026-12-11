@@ -107,7 +107,7 @@ const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n
 const manifestFor = (site: Record<string, string>) => `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(site).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string }
+interface Setup { mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -120,9 +120,12 @@ function run(setup: Setup = {}) {
   put('curl', FAKE_CURL);
   if (setup.brokenMktemp) { rmSync(join(bin, 'mktemp')); put('mktemp', 'echo "mktemp: mkstemp failed: Permission denied" >&2; exit 1'); }
   for (const [name, body] of Object.entries(setup.resolvers ?? {})) put(name, `#!${BASH}\n${body}\n`);
-  const release = { ...SITE, ...(setup.share ? { ...SHARE_SITE, ...(setup.sharePage ? { 'pool.html': setup.sharePage } : {}) } : {}) };
+  // A mainnet run (bash verify-live.sh mainnet) serves the same files from swap.polkadex.ee.
+  const host = setup.mainnet ? 'swap.polkadex.ee' : HOST;
+  const onHost = (body: string) => body.replaceAll(`https://${HOST}/`, `https://${host}/`);
+  const release = Object.fromEntries(Object.entries({ ...SITE, ...(setup.share ? { ...SHARE_SITE, ...(setup.sharePage ? { 'pool.html': setup.sharePage } : {}) } : {}) }).map(([p, b]) => [p, onHost(b)]));
   for (const d of [repo, join(fake, 'site')]) {
-    writeFileSync(join(d, d === repo ? 'dist/index.html' : 'index.html'), INDEX);
+    writeFileSync(join(d, d === repo ? 'dist/index.html' : 'index.html'), onHost(INDEX));
     writeFileSync(join(d, d === repo ? 'dist/version.json' : 'version.json'), VERSION);
     writeFileSync(join(d, d === repo ? 'dist/release-manifest.json' : 'release-manifest.json'), setup.manifest ?? manifestFor(release));
   }
@@ -153,8 +156,8 @@ function run(setup: Setup = {}) {
   if (setup.flaky) writeFileSync(join(fake, 'flaky'), setup.flaky);
   for (const [f, body] of Object.entries(setup.stale ?? {})) writeFileSync(join(fake, f), body);
   if (setup.sleepSeconds) { rmSync(join(bin, 'sleep')); put('sleep', `#!${BASH}\necho "$1" >> "$FAKE/sleeps"\n`); }
-  const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), 'testnet'], {
-    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: setup.sleepSeconds ?? '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
+  const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), setup.mainnet ? 'mainnet' : 'testnet'], {
+    encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST: host, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: setup.sleepSeconds ?? '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '', sleeps: existsSync(join(fake, 'sleeps')) ? readFileSync(join(fake, 'sleeps'), 'utf8').split('\n').filter(Boolean).map(Number) : [] as number[] };
 }
@@ -486,6 +489,36 @@ describe('verify-live.sh: share pages and preview images', () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain("FAIL verify-live: /pool has no CSP response header with frame-ancestors 'none'");
     expect(r.out).toContain('FAIL verify-live: /pool is not served with no-cache (cache-control: public, max-age=31536000, immutable)');
+  });
+  test('a share page gets every security header of the root, with the root\'s exact CSP header (review of #187)', () => {
+    const r = run({ resolvers: DIG_OK, share: true, shareHeaders: ['HTTP/2 200', "content-security-policy: default-src *; frame-ancestors 'none'", 'x-content-type-options: nosniff', 'cache-control: no-cache', ''].join('\r\n') });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("FAIL verify-live: /pool has a CSP response header that differs from the root's (content-security-policy: default-src *; frame-ancestors 'none')");
+    expect(r.out).toContain('FAIL verify-live: /pool is served without X-Frame-Options DENY');
+    expect(r.out).toContain('FAIL verify-live: /pool is served without Referrer-Policy no-referrer');
+    expect(r.out).toContain('FAIL verify-live: /pool is served without a Permissions-Policy');
+    expect(r.out).toContain('FAIL verify-live: /pool is served without Strict-Transport-Security');
+    const same = run({ resolvers: DIG_OK, share: true, shareHeaders: GOOD_INDEX_HEADERS });
+    expect(same.code, same.out).toBe(0);
+  });
+  test('a preview image a browser or crawler may keep (no no-cache) fails, naming the page and the address (review of #187)', () => {
+    const r = run({ resolvers: DIG_OK, share: true, ogHeaders: 'HTTP/2 200\r\ncontent-type: image/png\r\ncache-control: public, max-age=31536000, immutable\r\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('FAIL verify-live: the preview image of /, https://swap-testnet.polkadex.ee/og/swap.png, is not served with no-cache (cache-control: public, max-age=31536000, immutable)');
+    expect(r.out).toContain('FAIL verify-live: the preview image of /pool, https://swap-testnet.polkadex.ee/og/pool.png, is not served with no-cache (cache-control: public, max-age=31536000, immutable)');
+    const none = run({ resolvers: DIG_OK, ogHeaders: 'HTTP/2 200\r\ncontent-type: image/png\r\n' });
+    expect(none.out).toContain('FAIL verify-live: the preview image of /, https://swap-testnet.polkadex.ee/og/swap.png, is not served with no-cache (no Cache-Control header)');
+  });
+  test('on mainnet /faucet is a 404 (the Faucet tab is testnet only); a mainnet site that serves it fails (review of #187)', () => {
+    const r = run({ resolvers: DIG_OK, mainnet: true, share: true });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('OK   verify-live: /faucet answers 404 on mainnet (the Faucet tab is testnet only)');
+    expect(r.calls.split('\n')).toContain('https://swap.polkadex.ee/faucet');
+    const served = run({ resolvers: DIG_OK, mainnet: true, share: true, site: { 'faucet.html': '<!doctype html>' } });
+    expect(served.code).toBe(1);
+    expect(served.out).toContain('FAIL verify-live: /faucet answered HTTP 200 on mainnet, want 404 (the Faucet tab is testnet only)');
+    const testnet = run({ resolvers: DIG_OK, share: true });
+    expect(testnet.out).not.toContain('/faucet answers 404');
   });
   test('/pool/ that does not redirect to /pool fails, naming html_handling', () => {
     const r = run({ resolvers: DIG_OK, share: true, slash404: true });

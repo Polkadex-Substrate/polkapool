@@ -38,7 +38,7 @@ const DESIGN_SHA256: Record<'testnet' | 'mainnet', Record<string, string>> = {
 };
 
 const T = 'Polkapool (test network)';
-const ALT = (page: string, picture: string, line: string, testnet: boolean) => `Polkapool ${page} card with ${picture}, and the line: ${line}${testnet ? ' It is marked Test network.' : ''}`;
+const ALT = (page: string, picture: string, line: string, testnet: boolean) => `Polkapool ${page} card with ${picture}, and the line: ${line}${testnet ? ' It carries the Test network badge.' : ''}`;
 interface Want { file: string; title: string; description: string; url: string; image: string; alt: string }
 function expected(net: Readonly<PolkadexNetworkConfig>): Want[] {
   const tn = net.isTestnet, site = net.siteUrl, usdt = tn ? 'tUSDT' : 'USDT', app = tn ? T : 'Polkapool';

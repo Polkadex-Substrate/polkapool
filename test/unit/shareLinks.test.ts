@@ -10,7 +10,7 @@ import {
 } from '../../src/ui/shareLinks.ts';
 
 const TESTNET_TITLE = 'Polkapool (test network)';
-const ALT_TAIL = ' It is marked Test network.';
+const ALT_TAIL = ' It carries the Test network badge.';
 
 // The CEO's wording (issue #187), exactly.
 const COPY_187 = {
@@ -90,6 +90,20 @@ describe('page values, per network', () => {
   });
   test('a network without USDT configured still names USDT in the image text', () => {
     expect(sharePage({ ...TESTNET, assets: { ...TESTNET.assets, USDT: null } }, 'pool').imageAlt).toContain('the PDEX and USDT pool');
+  });
+  test('a faucet introduction of one sentence (no ". ") is the whole description and image line, never empty (review of #187)', async () => {
+    const ONE = 'Request test PDEX and tUSDT together for your Polkadex test wallet.';
+    vi.resetModules();
+    vi.doMock('../../src/copy/en.ts', async (original) => {
+      const m = await original<typeof import('../../src/copy/en.ts')>();
+      return { ...m, t: (key: Parameters<typeof m.t>[0], vars?: Parameters<typeof m.t>[1]) => (key === 'faucet.intro' ? ONE : m.t(key, vars)) };
+    });
+    try {
+      const { sharePage: page } = await import('../../src/ui/shareLinks.ts');
+      const p = page(TESTNET, 'faucet');
+      expect(p.description).toBe(ONE);
+      expect(p.imageAlt).toContain(`and the line: ${ONE}${ALT_TAIL}`);
+    } finally { vi.doUnmock('../../src/copy/en.ts'); vi.resetModules(); }
   });
   test('the image of a tab comes from that network\'s folder', () => {
     expect(ogImageSource(TESTNET, 'faucet')).toBe('og/testnet/faucet.png');
