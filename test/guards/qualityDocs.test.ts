@@ -33,6 +33,23 @@ describe('testnet faucet runbook (DECISIONS 278, issue 158)', () => {
   });
 });
 
+describe('problem reports runbook (DECISIONS 280, issue 200)', () => {
+  const doc = () => read('docs/FEEDBACK.md');
+  test('it says how it works, which secret to set on each Worker and how, how to test, and what is never sent or logged', () => {
+    const t = doc();
+    for (const needle of ['/api/feedback', 'FEEDBACK_SLACK_WEBHOOK', 'wrangler secret put FEEDBACK_SLACK_WEBHOOK --env testnet', 'wrangler secret put FEEDBACK_SLACK_WEBHOOK --env mainnet',
+      'https://hooks.slack.com/', 'FEEDBACK_LIMIT', 'Retry-After', '204', '400', '413', '429', '503', '[testnet]', 'honeypot', 'verify-live.sh',
+      'never sent', 'never logged', 'not_configured', 'slack_http', 'slack_timeout', 'rate_limited']) expect(t, needle).toContain(needle);
+    expect(t).not.toMatch(/https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]/);
+    expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+  });
+  test('the release run sheet sets the secret on both Workers before the first release with the form, and the decision is recorded', () => {
+    const r = read('docs/RELEASE.md');
+    for (const needle of ['FEEDBACK_SLACK_WEBHOOK', 'docs/FEEDBACK.md', '/api/feedback']) expect(r, needle).toContain(needle);
+    expect(read('docs/DECISIONS.md')).toMatch(/^280\. \*\*.*(problem|feedback)/im);
+  });
+});
+
 describe('M8 documents', () => {
   test('RELEASE.md, QUALITY.md and README name only scripts, files and npm scripts that exist', () => {
     const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
@@ -55,8 +72,8 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // 279 to 284 are held for #192, #201, #196, #198, #195 and #194, which merge first; 285 is the share links (#187).
-    const held = new Set<number>([279, 280, 281, 282, 283, 284]);
+    // No decision number is held: 278 to 285 are all in.
+    const held = new Set<number>();
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];

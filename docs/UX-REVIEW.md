@@ -13,6 +13,7 @@ integration. Live testnet and in-browser acceptance are tracked in
 | High | The startup retry timer could survive unmount (React StrictMode); an empty attempt list could be labelled as the wrong network. | The retry timer is cancelled on cleanup; wrong-network needs a non-empty attempt list in which every attempt is wrong-network. |
 | High | A connection finishing after the failover deadline stayed alive; a socket that opened but never finished metadata was not closed. | Late APIs are disconnected; API initialisation is bounded and the provider is closed on timeout. |
 | High | Startup closed a working websocket before metadata finished (see below). | Separate deadlines for socket open and full startup; a dedicated timer for the versioned metadata step. |
+| High | A slow link (about 17 KB a second) never finished the first load: the 10 s metadata step and the 30 s startup limit cut the metadata download (issue #189). | Startup ends after 30 s without an answer from the node or at a 3 minute cap, the metadata answer is waited for, and the 10 s step is removed (DECISIONS 283). |
 | Medium | An old quote's fees, rate and impact stayed visible while refreshing. | Quote-derived details show Updating during a refresh; the controller still blocks stale approvals. |
 | Medium | Quote summary spacing was overridden by later key/value CSS; desktop loading skeletons did not match the paired layout. | Selector specificity fixed; paired desktop loading panels. |
 | Medium | The connection address and the startup failure were hard to see while offline. | Status shows the configured RPC and the last connection failure in plain words, with the library text behind Details. `npm run diagnose` reports the failing stage. |
@@ -27,17 +28,20 @@ fallback on the closed socket. An eight-second deadline covered SDK loading,
 socket opening and metadata together, so a working socket was closed
 mid-initialisation.
 
-Current behaviour:
+Current behaviour (DECISIONS 283, issue #189):
 
 - Socket open: 8 s (`DEFAULT_SOCKET_TIMEOUT_MS`).
-- Full startup (SDK, socket, metadata, genesis): 30 s (`DEFAULT_CONNECT_TIMEOUT_MS`).
-- Versioned metadata (`Metadata_metadata_versions`, `Metadata_metadata_at_version`):
-  10 s (`METADATA_STEP_TIMEOUT_MS`), applied only while ApiPromise initialises.
-  When it fires, ApiPromise falls back to `state_getMetadata` well before the
-  30 s startup deadline.
-- Every other request, and every request after startup, keeps the library
+- Startup (SDK, metadata, genesis) ends when the node has sent no answer for
+  30 s (`STARTUP_QUIET_MS`), or at 3 minutes (`STARTUP_CAP_MS`). Each answer
+  restarts the 30 s wait.
+- While the runtime metadata is on its way the 30 s wait is paused. It is one
+  message of about 0.8 MB, and a browser hands it over only once all of it has
+  arrived, so a node that goes quiet inside that answer is given up at the cap.
+  There is no separate metadata step, so the metadata crosses the link once.
+- During startup the library's own request timeout is the cap, so it cannot
+  cut the metadata answer. After startup every request keeps the library
   default of 60 s. In particular `author_submitAndWatchExtrinsic` is never cut
-  short by the startup timer.
+  short by a startup timer.
 
 If a signed transaction's submit gets no answer (library timeout or socket
 loss), the outcome is unknown, not rejected: the tracker says to check
@@ -47,12 +51,14 @@ land; found means its own events decide.
 
 The browser console records connection attempts and startup errors. The
 diagnostic runs the app's complete connection path, including the runtime
-subscription, with a 45 s overall deadline.
+subscription, with an overall deadline of the startup cap plus 15 s (195 s).
 
 Regression tests run the real WsProvider and ApiPromise against the recorded
 testnet metadata over an in-memory socket: normal initialisation, a
-nine-second metadata response, a stalled versioned-metadata call that falls
-back to the recorded metadata, and a submit that stays silent past 10 s.
+nine-second metadata response, slow links (17 and 40 KB a second, and a
+1.5 MB metadata answer at 15 KB a second), a node that goes quiet before or
+inside the metadata answer, a fast link, and a submit that stays silent past
+10 s.
 Chain identity, swap capabilities and the asset-fee encoding check are
 verified in each.
 

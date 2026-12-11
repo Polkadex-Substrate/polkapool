@@ -426,11 +426,20 @@ describe('ready for the CEO run (#104, #168)', () => {
     expect(core.baseUnits('1.0000001', 6)).toBeNull();
     expect(core.baseUnits('1,5', 6)).toBeNull();
   });
-  test('no live cap is decided yet, so every live run is refused; a dry run is not', () => {
-    expect(core.LIVE_CAP).toEqual({ perLeg: null });
-    const o = core.parseArgs(['--send'], D);
-    expect(core.capRefusals(o, USDT)).toEqual(['no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen']);
-    expect(core.capRefusals(core.parseArgs([], D), USDT)).toEqual([]);
+  test('with no live cap (null), every live run is refused; a dry run is not', () => {
+    const none = { perLeg: null };
+    expect(core.capRefusals(core.parseArgs(['--send'], D), USDT, none)).toEqual(['no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen']);
+    expect(core.capRefusals(core.parseArgs([], D), USDT, none)).toEqual([]);
+  });
+  test('the live cap is 5 tUSDT per leg (CEO, 2026-12-10, DECISIONS 279): 2 and 5 pass, 6 is refused', () => {
+    expect(core.LIVE_CAP).toEqual({ perLeg: '5' });
+    expect(core.capRefusals(core.parseArgs(['--send', '--amount', '2'], D), USDT)).toEqual([]);
+    expect(core.capRefusals(core.parseArgs(['--send', '--amount', '5'], D), USDT)).toEqual([]);
+    expect(core.capRefusals(core.parseArgs(['--send', '--amount-out', '6'], D), USDT)).toEqual(['the out amount 6 tUSDT is over the live cap of 5 tUSDT per leg']);
+    expect(core.capRefusals(core.parseArgs(['--send', '--amount', '6'], D), USDT)).toEqual([
+      'the out amount 6 tUSDT is over the live cap of 5 tUSDT per leg',
+      'the in amount 6 tUSDT is over the live cap of 5 tUSDT per leg',
+    ]);
   });
   test('with a cap, each leg over it is refused by name', () => {
     const cap = { perLeg: '2' };

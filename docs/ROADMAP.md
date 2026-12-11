@@ -215,6 +215,12 @@ Despite the historical script name, it names the output for the observed
 runtime version. Verify the runtime and complete metadata before replacing
 the committed fixture; do not invent newer metadata or patch guessed types.
 
+2026-12-10 (issue #101): the testnet RPC served block 149531 again. The
+command above without `--blocks 0` and `--out` wrote
+`test/fixtures/metadata-394.json` with metadata v14, v15 and v16, its v14
+bytes unchanged, and `npm run test:runtime-fixture -- 394` passed all 30
+transaction tests on it. S6-9 is still open: the browser default stays 393.
+
 ### Sprint 6 recovery-fixture compatibility
 
 `test/s6-recovery-fixture-compatibility` remains unmerged above the runtime

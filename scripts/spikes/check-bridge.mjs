@@ -30,11 +30,11 @@ try {
       const fee = await evm.read(r.contract, bytesCall('feeOf(bytes)', asciiHex(bridge.stateMachine)));
       if (uint(fee) !== 1n || uint(fee, 2) === 0n) throw new Error('Sepolia fee or amount unit is unset');
       const collector = returnedAddress(await evm.read(r.contract, call('feeCollector()')));
-      const hostFee = uint(await evm.read(bridge.host, bytesCall('perByteFee(bytes)', asciiHex(bridge.stateMachine))));
+      // The host has no per-byte fee to read: it charges a request only its relayer fee (issue #193, DECISIONS 284).
       console.log(JSON.stringify({ asset, localAssetId: r.assetId, localDecimals: r.localDecimals, evmDecimals: r.evmDecimals,
         token, hft: r.contract, host: bridge.host, polkadexFee: r.tokenFee.toString(), polkadexCollector: r.collector,
         sepoliaFee: uint(fee, 1).toString(), sepoliaUnit: uint(fee, 2).toString(), sepoliaCollector: collector,
-        hostPerByteFee: hostFee.toString(), configuredRelayerFee: bridge.relayerFee.toString() }, null, 2));
+        configuredRelayerFee: bridge.relayerFee.toString() }, null, 2));
       console.log(`${asset}: registration and fee checks passed. Wallet balances and send simulation are checked in the app.`);
     } catch (e) {
       process.exitCode = 1;

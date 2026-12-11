@@ -13,9 +13,10 @@
 // @polkadot-api/merkleize-metadata, a separate implementation, from the v16
 // metadata it loads; both agree, and the v15 bytes give the same hash.
 //
-// Spec 394: the fixture holds only the v14 metadata (state_getMetadata), and
-// RFC-0078 hashes the v15 type order, which differs from v14's, so no 394
-// vector can be computed offline. The app refuses v14 (tested below).
+// Spec 394: RFC-0078 hashes the v15 type order, which differs from v14's, so
+// the v14 metadata alone gives no hash and the app refuses it (tested below).
+// The testnet 394 fixture holds the v15 and v16 metadata since issue #101, but
+// no 394 vector from the reference implementation is pinned yet (mode 1, PB-008).
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -25,6 +25,7 @@ const HOST = 'swap-testnet.polkadex.ee';
 const TOOLS = ['sed', 'grep', 'awk', 'cut', 'head', 'tail', 'tr', 'cmp', 'diff', 'mktemp', 'rm', 'sleep', 'cat', 'sort', 'uniq', 'sha256sum', 'shasum', 'dirname', 'wc', 'date', 'mkdir', 'env', 'uname', 'printf', 'expr', 'cp', 'ls'];
 const FAKE_CURL = `#!${BASH}
 OUT=""; HDR=""; WFMT=""; URL=""; F=0
+echo "$*" >> "$FAKE/args"
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) OUT="$2"; shift ;;
@@ -49,6 +50,15 @@ if [ -f "$FAKE/fail" ]; then
   done < "$FAKE/fail"
 fi
 P="\${URL#https://$HOST}"
+# The problem report endpoint (DECISIONS 280): a GET is refused with 405 by the Worker.
+if [ "$P" = "/api/feedback" ]; then
+  CODE="$(cat "$FAKE/feedback-code" 2>/dev/null || echo 405)"
+  [ -n "$HDR" ] && printf 'HTTP/2 %s\r\nallow: POST\r\ncache-control: no-store, max-age=0\r\n' "$CODE" > "$HDR"
+  [ -n "$OUT" ] && [ "$OUT" != /dev/null ] && : > "$OUT"
+  [ -n "$WFMT" ] && printf '%s' "$CODE"
+  if [ "$F" = 1 ] && [ "$CODE" -ge 400 ]; then echo "curl: (22) The requested URL returned error: $CODE" >&2; exit 22; fi
+  exit 0
+fi
 SLASH=0
 case "$P" in
   /) FILE="$FAKE/site/index.html"; H="$FAKE/h-index" ;;
@@ -107,7 +117,7 @@ const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n
 const manifestFor = (site: Record<string, string>) => `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(site).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string }
+interface Setup { mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string; feedbackCode?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -153,13 +163,15 @@ function run(setup: Setup = {}) {
   if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? '{"body":"{}","sigs":[]}');
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
+  if (setup.feedbackCode) writeFileSync(join(fake, 'feedback-code'), setup.feedbackCode);
   if (setup.flaky) writeFileSync(join(fake, 'flaky'), setup.flaky);
   for (const [f, body] of Object.entries(setup.stale ?? {})) writeFileSync(join(fake, f), body);
   if (setup.sleepSeconds) { rmSync(join(bin, 'sleep')); put('sleep', `#!${BASH}\necho "$1" >> "$FAKE/sleeps"\n`); }
   const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), setup.mainnet ? 'mainnet' : 'testnet'], {
     encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST: host, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: setup.sleepSeconds ?? '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
   });
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '', sleeps: existsSync(join(fake, 'sleeps')) ? readFileSync(join(fake, 'sleeps'), 'utf8').split('\n').filter(Boolean).map(Number) : [] as number[] };
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '',
+    args: existsSync(join(fake, 'args')) ? readFileSync(join(fake, 'args'), 'utf8') : '', sleeps: existsSync(join(fake, 'sleeps')) ? readFileSync(join(fake, 'sleeps'), 'utf8').split('\n').filter(Boolean).map(Number) : [] as number[] };
 }
 const DIG_OK = { dig: 'printf "%s\\n" "swap-testnet.polkadex.ee.cdn.example." "104.21.9.9" "2606:4700::6810:1"' };
 
@@ -168,6 +180,33 @@ describe('verify-live.sh: the not-found Worker', () => {
     const r = run({ resolvers: DIG_OK });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/OK   verify-live: release-manifest\.json matches \(filesDigest 0123abcd, which covers the not-found Worker source, digest feed5678\)/);
+  });
+});
+
+describe('verify-live.sh: the problem report endpoint (DECISIONS 280)', () => {
+  test('a GET of /api/feedback answered 405 by the Worker is OK; it is asked once, with GET only, and no report is ever sent', () => {
+    const r = run({ resolvers: DIG_OK });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/OK   verify-live: \/api\/feedback answers a GET with 405 \(the Worker handles it; no report was sent\)/);
+    const asks = r.args.split('\n').filter((l) => l.includes('/api/feedback'));
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).not.toMatch(/(^|\s)(-X|--request|-d|--data[a-z-]*|-F|--form|-T|--upload-file|--json)(\s|$)|POST/);
+  });
+  test.each([
+    ['404', 'the endpoint is missing: the Worker did not handle it (run_worker_first in wrangler.jsonc, or an older Worker)'],
+    ['200', 'want 405'],
+    ['503', 'want 405'],
+  ])('a GET answered %s is a FAIL that says what was expected', (code, text) => {
+    const r = run({ resolvers: DIG_OK, feedbackCode: code });
+    expect(r.code).toBe(1);
+    const line = r.out.split('\n').find((l) => l.startsWith('FAIL verify-live: /api/feedback'));
+    expect(line, r.out).toContain(`answered HTTP ${code}`);
+    expect(line).toContain(text);
+  });
+  test('no answer at all names curl\'s own error', () => {
+    const r = run({ resolvers: DIG_OK, fail: '/api/feedback|7|curl: (7) Failed to connect\n' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL verify-live: \/api\/feedback answered nothing \(curl exit 7, HTTP 000: curl: \(7\) Failed to connect\)/);
   });
 });
 

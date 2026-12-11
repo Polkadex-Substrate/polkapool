@@ -60,50 +60,85 @@ export interface PolkadexClient {
   close(): Promise<void>;
 }
 
-// A cold start includes loading the SDK, WASM and the runtime metadata.
-// The socket-open budget alone is not enough for the complete API startup.
-export const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
+// The socket must open within 8 s. Then startup (the SDK, the chain's identity
+// and the runtime metadata) ends when the node has sent no answer for 30 s, as
+// before, or at the 3 minute cap. The metadata is one message of about 0.8 MB,
+// and a browser hands a message over only once all of it has arrived, so while
+// a metadata request is out the 30 s wait is paused and only the cap applies.
+// 3 minutes carry that message at 4.5 KB a second, or 1.5 MB at 8.5 KB a
+// second (issue #189).
 export const DEFAULT_SOCKET_TIMEOUT_MS = 8000;
+export const STARTUP_QUIET_MS = 30_000;
+export const STARTUP_CAP_MS = 180_000;
 // Recovery notice only: never cancels a metadata request or an in-flight send.
 export const RUNTIME_UPDATE_TIMEOUT_MS = 30_000;
-// The live provider keeps the library's own per-request timeout (60 s): a
-// shorter one would also cut author_submitAndWatchExtrinsic, and a slow
-// submit would then look like a rejection although the transaction may have
-// been broadcast. Only the startup metadata step gets its own, shorter timer,
-// so ApiPromise's state_getMetadata fallback still runs before startup ends.
-export const METADATA_STEP_TIMEOUT_MS = 10_000;
-const METADATA_STEP_CALLS: readonly string[] = ['Metadata_metadata_versions', 'Metadata_metadata_at_version'];
+// The library's own per-request timeout. It is the cap while startup runs, so
+// it cannot cut the metadata answer, and 60 s once startup has ended. A shorter
+// one would also cut author_submitAndWatchExtrinsic, and a slow submit would
+// then look like a rejection although the transaction may have been broadcast.
+const LIBRARY_REQUEST_TIMEOUT_MS = 60_000;
 
-/** The slice of WsProvider.send that boundStartupMetadata wraps. */
+/** The slice of WsProvider.send that startupDeadline watches. */
 export interface SendingProvider {
   send?(method: string, params: unknown[], isCacheable?: boolean, subscription?: unknown): Promise<unknown>;
 }
 
 /**
- * Until the returned release() is called, a versioned metadata runtime call
- * (state_call Metadata_metadata_versions or Metadata_metadata_at_version)
- * fails after `ms` if the node has not answered, which makes ApiPromise fall
- * back to state_getMetadata. Every other request, and every request after
- * release(), goes to the provider untouched with its own timeout.
+ * Settles with `pending`, the api being built over `provider`, or fails with a
+ * ProviderTimeout once the node has sent no answer for `quietMs` or once
+ * `capMs` have passed. Every answer, an error answer too, restarts the quiet
+ * wait. While a metadata request is out (the versioned runtime call or
+ * state_getMetadata) the quiet wait is paused, because that answer arrives in
+ * one piece. Once settled, provider.send is restored and the timers cleared.
  */
-export function boundStartupMetadata(provider: SendingProvider, ms: number, timers: OpenTimers = NATIVE_TIMERS): () => void {
-  const original = provider.send;
-  if (typeof original !== 'function') return () => {};
+export function startupDeadline<T>(
+  pending: Promise<T>, provider: SendingProvider, quietMs: number, capMs: number, timers: OpenTimers = NATIVE_TIMERS,
+): Promise<T> {
   const { setTimeout: later, clearTimeout: cancel } = timers;
-  let released = false;
-  const bounded = function (this: unknown, method: string, params: unknown[], isCacheable?: boolean, subscription?: unknown): Promise<unknown> {
-    const p = original.call(provider, method, params, isCacheable, subscription);
-    if (released || method !== 'state_call' || !METADATA_STEP_CALLS.includes(String(params?.[0]))) return p;
-    return new Promise((resolve, reject) => {
-      const h = later(() => reject(new Error(`${String(params[0])} did not answer within ${ms} ms`)), ms);
-      p.then((v) => { cancel(h); resolve(v); }, (e: unknown) => { cancel(h); reject(e); });
+  const original = provider.send;
+  return new Promise<T>((resolve, reject) => {
+    let open = true, metadataOut = 0, quiet: unknown = null;
+    const end = (settle: () => void): void => {
+      if (!open) return;
+      open = false;
+      cancel(cap);
+      if (quiet !== null) cancel(quiet);
+      if (original !== undefined && provider.send === watched) provider.send = original;
+      settle();
+    };
+    const expire = (why: string) => (): void => end(() => {
+      const e = new Error(why);
+      e.name = PROVIDER_TIMEOUT;
+      reject(e);
     });
-  };
-  provider.send = bounded;
-  return () => {
-    released = true;
-    if (provider.send === bounded) provider.send = original;
-  };
+    const restart = (): void => {
+      if (!open) return;
+      if (quiet !== null) cancel(quiet);
+      quiet = metadataOut > 0 ? null : later(expire(`no answer from the node for ${quietMs} ms`), quietMs);
+    };
+    function watched(method: string, params: unknown[], isCacheable?: boolean, subscription?: unknown): Promise<unknown> {
+      const p = original!.call(provider, method, params, isCacheable, subscription);
+      const metadata = method === 'state_getMetadata' || (method === 'state_call' && params[0] === 'Metadata_metadata_at_version');
+      if (metadata) { metadataOut += 1; restart(); }
+      const answered = (): void => { if (metadata) metadataOut -= 1; restart(); };
+      p.then(answered, answered);
+      return p;
+    }
+    const cap = later(expire(`API startup did not finish within ${capMs} ms`), capMs);
+    if (typeof original === 'function') provider.send = watched;
+    restart();
+    pending.then((api) => end(() => resolve(api)), (e: unknown) => end(() => reject(e)));
+  });
+}
+
+/**
+ * The library's per-request timeout as a value it reads at each 5 s sweep,
+ * where it only compares and prints it: the cap until live() is called, then
+ * 60 s. The library takes no other way to change it after construction.
+ */
+function requestTimeout(): { valueOf(): number; live(): void } {
+  let ms = STARTUP_CAP_MS;
+  return { valueOf: () => ms, live: () => { ms = LIBRARY_REQUEST_TIMEOUT_MS; } };
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, deps: Pick<ClientDeps, 'setTimeout' | 'clearTimeout'>): Promise<T | 'timeout'> {
@@ -120,7 +155,7 @@ export async function connectOnce(
 ): Promise<{ api: ApiLike; url: string; attempts: ConnectAttempt[] }> {
   if (net.genesisHash === null) throw new ConnectError([{ url: '-', result: 'error', detail: 'genesisHash not configured' }]);
   const attempts: ConnectAttempt[] = [];
-  const ms = deps.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  const ms = deps.connectTimeoutMs ?? STARTUP_CAP_MS;
   for (const url of order) {
     deps.log?.(`[polkapool] connecting ${url}`);
     let api: ApiLike | 'timeout';
@@ -385,28 +420,23 @@ export async function defaultCreateApi(url: string, opts: CreateApiOptions = {})
   installPolkadotFixes({ TypeRegistry, GenericExtrinsic });
   // autoConnect 0: this module's failover loop owns rotation, so the library
   // must not dial or redial on its own. openProvider dials explicitly.
-  // No timeout argument: the library default applies to every live request.
-  const provider = new WsProvider(url, 0);
-  const releaseMetadataBound = boundStartupMetadata(provider as unknown as SendingProvider, METADATA_STEP_TIMEOUT_MS);
+  const timeout = requestTimeout();
+  // The cast hands the timeout object to a parameter typed as a number.
+  const provider = new WsProvider(url, 0, {}, timeout as unknown as number);
   try {
     await openProvider(provider, opts.timeoutMs ?? DEFAULT_SOCKET_TIMEOUT_MS);
     // The cast only bridges a library typing quirk under exactOptionalPropertyTypes.
     const pending = opts.finish ? opts.finish(provider)
       : ApiPromise.create({ provider: provider as never, noInitWarn: true, throwOnConnect: true });
-    // A websocket opening is only the first step. A silent metadata request
-    // must also close the provider so retries do not accumulate live sockets.
-    const api = await withTimeout(pending, opts.timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS, NATIVE_TIMERS);
-    if (api === 'timeout') {
-      void pending.then((late) => late.disconnect()).catch(() => {});
-      const e = new Error('runtime metadata did not finish loading before the connection deadline');
-      e.name = PROVIDER_TIMEOUT;
-      throw e;
-    }
+    // A silent node must also close the provider so retries do not accumulate
+    // live sockets, and an api that is ready after the deadline is closed too.
+    const api = await startupDeadline(pending, provider as unknown as SendingProvider, opts.timeoutMs ?? STARTUP_QUIET_MS, STARTUP_CAP_MS)
+      .catch((e: unknown) => { void pending.then((late) => late.disconnect()).catch(() => {}); throw e; });
     return api as unknown as ApiLike;
   } catch (e) {
     try { await provider.disconnect(); } catch { /* ignore */ }
     throw e;
   } finally {
-    releaseMetadataBound();
+    timeout.live();
   }
 }

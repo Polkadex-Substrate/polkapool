@@ -18,6 +18,11 @@ Order for the first testnet release:
    of the code to swap-testnet.polkadex.ee (section 5).
 6. Check the live site.
 
+Before the first release that has the "Report a problem" form (DECISIONS 280),
+on each network: set the Worker secret `FEEDBACK_SLACK_WEBHOOK` (section 5c,
+docs/FEEDBACK.md). Without it the form says reports cannot be sent, and the
+Worker logs `not_configured`.
+
 There is no routine re-signing: a status file has no expiry, and the holders
 sign only to halt or to reopen (section 7, no deploy). After a halt, a release
 raises `minSeq` (section 7a), and a pre-signed halt file lets one person halt
@@ -28,10 +33,12 @@ What gets deployed: the files in `dist/` (built from a clean, committed tree,
 built twice and compared byte for byte; they include one share page per tab,
 `pool.html` served at `/pool`, and this network's link-preview images under
 `og/`, DECISIONS 285), and one small Worker,
-`worker/index.ts` (with `worker/notFound.ts`), that answers two things: a
+`worker/index.ts` (with `worker/notFound.ts`), that answers three things: a
 request for a file that does not exist (a 404 that nothing may cache, see
-section 6), and `/status.json`, which it reads from the STATUS KV namespace
-of that network. It holds no keys, and it never sees a request for a real
+section 6), `/status.json`, which it reads from the STATUS KV namespace
+of that network, and `/api/feedback`, the problem report form, which it
+forwards to Slack (docs/FEEDBACK.md). It holds one secret, the Slack webhook
+of section 5c, and no keys, and it never sees a request for a real
 file. Its source and `wrangler.jsonc` are part of the release fingerprint:
 `filesDigest` covers them, and the deploy summary, `repro-check.sh` and
 `verify-live.sh` print the Worker source digest. There is no other server
@@ -490,10 +497,12 @@ One-time setup by the CEO, in the browser:
    with Account, Workers Scripts, Edit, for the Polkadex account only, and
    nothing else: no Zone permission, no User, no DNS. The deploy path needs
    no Zone permission as far as the code shows: `wrangler.jsonc` names
-   `swap-testnet.polkadex.ee` only as a Custom Domain, and wrangler 4.153.0
+   `swap-testnet.polkadex.ee` only as a Custom Domain, and wrangler 4.156.2
    sends a Custom-Domain-only deploy to account endpoints
    (`/accounts/<id>/workers/...`, including the domains changeset) and to no
-   `/zones/` endpoint; the Custom Domain already exists from the first Mac
+   `/zones/` endpoint. When the Worker was last changed in the dashboard,
+   4.156.2 also leaves out the read of its routes that 4.153.0 made first
+   (DECISIONS 281). The Custom Domain already exists from the first Mac
    deploy. This was not tried against Cloudflare from the build sandbox: if
    the first GitHub deploy stops with an authentication error at the Custom
    Domain step, add Zone, Workers Routes, Edit for the `polkadex.ee` zone only
@@ -581,6 +590,30 @@ What stays manual: the status file (signed by two holders, published with
 the script refuses mainnet in GitHub Actions by name), tags, and rollback
 (section 8).
 
+## 5c. The problem report secret (once per network)
+
+The "Report a problem" form (DECISIONS 280, docs/FEEDBACK.md) posts to
+`/api/feedback` on the site, and the Worker forwards each report to a Slack
+incoming webhook. Set its URL as the Worker secret `FEEDBACK_SLACK_WEBHOOK` on
+**polkapool-testnet** and on **polkapool-mainnet**, in the dashboard (Workers
+and Pages, the Worker, Settings, Variables and Secrets, Add, type Secret) or
+on your Mac with the deploy token of that network; wrangler asks for the URL
+and does not show it:
+
+```
+cd ~/Projects/Polkadex/polkapool
+printf 'Testnet deploy token: '; read -rs T; echo
+CLOUDFLARE_API_TOKEN="$T" CLOUDFLARE_API_BASE_URL=https://api.cloudflare.com/client/v4 npx --no-install wrangler secret put FEEDBACK_SLACK_WEBHOOK --env testnet --config wrangler.jsonc
+unset T
+```
+
+For mainnet: `wrangler secret put FEEDBACK_SLACK_WEBHOOK --env mainnet` with
+the mainnet deploy token. The URL must start with `https://hooks.slack.com/`;
+it never goes into the repository, a file or a chat. A secret takes effect
+without a release. The rate limit bindings `FEEDBACK_LIMIT` and
+`FEEDBACK_GLOBAL_LIMIT` are in `wrangler.jsonc` and need nothing set. Check with one real report from the
+site (docs/FEEDBACK.md, How to test).
+
 ## 6. Check the live site
 
 The deploy runs this at the end; run it again any time, on your Mac, from the
@@ -597,7 +630,8 @@ file the release manifest lists (every script chunk, font, the SBOM; not
 `_headers`, which Cloudflare reads and does not serve) is served with its
 manifest sha256, one request each, that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
-`Cache-Control: no-store` (never `index.html`, never immutable), and
+`Cache-Control: no-store` (never `index.html`, never immutable), that a GET of
+`/api/feedback` is a 405 from the Worker (it never sends a report), and
 that `status.json` is served from KV by the Worker with `no-store`, readable
 cross-origin, as JSON. For the share pages (DECISIONS 285) it checks that each
 share address (`/swap`, `/pool`, `/activity`, `/status`, `/help`, and `/faucet`
@@ -629,10 +663,11 @@ side; paste the whole output when you ask for help.
 
 The missing-file 404 comes from `worker/index.ts`, the only Worker code of
 the deploy. Cloudflare runs it only when no file matches a request, and first
-for `/status.json` alone (`run_worker_first` lists only that path; the faucet
-relay that also ran first for `/api/faucet` was removed by DECISIONS 278, and
-after the first testnet release without it the Worker secrets `FAUCET_API_KEY`
-and `FAUCET_AUTH_HEADER` on polkapool-testnet can be deleted), so every
+for `/status.json` and `/api/feedback` (`run_worker_first` lists those two
+paths; the faucet relay that also ran first for `/api/faucet` was removed by
+DECISIONS 278, and after the first testnet release without it the Worker
+secrets `FAUCET_API_KEY` and `FAUCET_AUTH_HEADER` on polkapool-testnet can be
+deleted), so every
 real file, `index.html` included, is still served by the static asset layer
 with `dist/_headers` and costs no Worker request. Without it Cloudflare answered a missing `/assets/` file under the
 `/assets/*` rule of `_headers` (`immutable`, one year), so a browser could keep
@@ -1131,7 +1166,7 @@ bash scripts/release/tag-release.sh --record v1.0.0-mainnet <cloudflare-version-
 - `wrangler.jsonc`: the two environments, their STATUS KV namespaces
   (section 1b) and the Worker (`main`: `worker/index.ts`, run on a miss and
   first for `/status.json`; section 6); wrangler is pinned in `package.json`
-  (4.153.0).
+  (4.156.2, DECISIONS 281).
 - Deploy history on this Mac: `.deploy/history/` (not committed):
   `testnet.log` (one line per deploy), `testnet-status.json` and
   `testnet-status.log` (the last status file this Mac published, and one line

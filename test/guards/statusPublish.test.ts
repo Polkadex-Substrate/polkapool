@@ -63,7 +63,7 @@ beforeAll(() => {
   for (const [name, min] of MIN_CASES) make(name, 7, min);
 }, 120_000);
 
-// The error lines are what wrangler 4.153 prints for a failed KV read
+// The error lines are what wrangler 4.153 and 4.156 print for a failed KV read
 // (fetchKVGetValueBase: "Failed to fetch <url> - <status>: <statusText>").
 const FAKE_NPX = `#!/usr/bin/env bash
 { printf 'npx|%s|' "$*"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"

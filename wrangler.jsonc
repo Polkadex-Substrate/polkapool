@@ -4,7 +4,11 @@
 // /status.json, which it reads from the STATUS KV namespace of the
 // environment (audit REL-7): the status switch is not part of a release, so a
 // code deploy or rollback never changes it and publishing it
-// (scripts/release/status-publish.sh) never deploys code.
+// (scripts/release/status-publish.sh) never deploys code. Also first:
+// /api/feedback, the problem report form (DECISIONS 280, docs/FEEDBACK.md),
+// which needs the Worker secret FEEDBACK_SLACK_WEBHOOK (set with `wrangler
+// secret put`, never here) and the FEEDBACK_LIMIT and FEEDBACK_GLOBAL_LIMIT
+// rate limit bindings below.
 // Deploy ONLY through scripts/release/deploy-cloudflare.sh (docs/RELEASE.md):
 // it builds, checks, assembles .deploy/site (dist only; it refuses a
 // status.json there) and then runs `wrangler deploy --env <testnet|mainnet>
@@ -19,7 +23,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "polkapool",
   "compatibility_date": "2026-10-01",
-  // Runs on a miss, and first for /status.json (assets.run_worker_first);
+  // Runs on a miss, and first for /status.json and /api/feedback (assets.run_worker_first);
   // there is no assets binding, so every real file is served by the asset
   // layer with dist/_headers.
   "main": "./worker/index.ts",
@@ -42,12 +46,24 @@
     // The Worker answers /status.json from KV even if a release holds a file
     // of that name. A Worker version from before the KV change has no such
     // rule and serves the status.json it was uploaded with: never roll back
-    // to one of those (docs/RELEASE.md section 8).
-    "run_worker_first": ["/status.json"]
+    // to one of those (docs/RELEASE.md section 8). /api/feedback is the
+    // problem report endpoint (DECISIONS 280); no file may answer it either.
+    "run_worker_first": ["/status.json", "/api/feedback"]
   },
   "env": {
     "testnet": {
       "name": "polkapool-testnet",
+      // Problem reports (DECISIONS 280). FEEDBACK_LIMIT: per client, keyed by
+      // the IPv4 address or the IPv6 /64. Cloudflare counts per location over
+      // 10 or 60 seconds only; one a minute is the nearest to the 3 per 10
+      // minutes asked for. FEEDBACK_GLOBAL_LIMIT: every client of this network
+      // together, one key, 10 a minute, asked after the per-client one and
+      // before Slack. A namespace id is any number unique in the account (the
+      // old faucet relay's 9701 is not reused).
+      "ratelimits": [
+        { "name": "FEEDBACK_LIMIT", "namespace_id": "9702", "simple": { "limit": 1, "period": 60 } },
+        { "name": "FEEDBACK_GLOBAL_LIMIT", "namespace_id": "9704", "simple": { "limit": 10, "period": 60 } }
+      ],
       "workers_dev": false,
       "preview_urls": false,
       // Workers Logs on (DECISIONS 268; the faucet lines it was for went with the
@@ -58,6 +74,11 @@
     },
     "mainnet": {
       "name": "polkapool-mainnet",
+      // Problem reports, the same two limits as on testnet, in their own namespaces (DECISIONS 280).
+      "ratelimits": [
+        { "name": "FEEDBACK_LIMIT", "namespace_id": "9703", "simple": { "limit": 1, "period": 60 } },
+        { "name": "FEEDBACK_GLOBAL_LIMIT", "namespace_id": "9705", "simple": { "limit": 10, "period": 60 } }
+      ],
       "workers_dev": false,
       "preview_urls": false,
       // Production keeps only the Worker's own trimmed console lines. Cloudflare's

@@ -13,9 +13,12 @@ import { COPY, hasCopy } from '../../src/copy/en.ts';
 
 const pallet = (section: string): string => section.charAt(0).toUpperCase() + section.slice(1);
 
-// The testnet 393 capture the suites run on, and the mainnet 394 capture (test gap 5).
+// The testnet 393 capture the suites run on, the testnet 394 capture at block 149531 (issues #101 and #191)
+// and the mainnet 394 capture (test gap 5).
 // The mainnet run leaves HyperFungibleToken out: its 394 errors are gap row 34, and the move screens are off on mainnet.
-for (const [label, file, sections] of [['393', 'metadata-393.json', COMPLETE_SECTIONS], ['mainnet 394', 'metadata-mainnet-394.json', COMPLETE_SECTIONS.filter((x) => x !== 'hyperFungibleToken')]] as const) describe(`completeness against the ${label} metadata snapshot`, () => {
+// The testnet 394 run checks every section, with the three HyperFungibleToken errors runtime 394 adds (issue #191).
+const NO_HFT = COMPLETE_SECTIONS.filter((x) => x !== 'hyperFungibleToken');
+for (const [label, file, sections] of [['393', 'metadata-393.json', COMPLETE_SECTIONS], ['testnet 394', 'metadata-394.json', COMPLETE_SECTIONS], ['mainnet 394', 'metadata-mainnet-394.json', NO_HFT]] as const) describe(`completeness against the ${label} metadata snapshot`, () => {
   const fx = JSON.parse(readFileSync(new URL(`../fixtures/${file}`, import.meta.url), 'utf8')) as { metadata: string };
   const registry = new TypeRegistry();
   const md = new Metadata(registry, fx.metadata as `0x${string}`);
@@ -153,5 +156,20 @@ describe('transport failures are not rejections', () => {
     expect(copy[SEND_UNKNOWN.main]).toMatch(/may still go through/);
     expect(copy[SEND_UNKNOWN.second!]).toMatch(/Activity/);
     expect(allErrorCopyKeys()).toContain('tx.sendUnknown');
+  });
+});
+
+// Issue #191 (DECISIONS 282): the three HyperFungibleToken errors runtime 394 adds have their own entries. A changed
+// precision can be retried, a missing fee or collector is a move that is not set up, and call data the app never sends
+// is unexpected.
+describe('the three HyperFungibleToken errors of runtime 394 (issue #191)', () => {
+  test.each([
+    ['AmountNotRepresentable', 'err.moveFailed.main', 'err.moveFailed.second', 'retry'],
+    ['BridgeFeeNotSet', 'err.moveNotSetUp.main', 'err.moveNotSetUp.second', 'wait'],
+    ['CallDataTooLong', 'err.unexpected.main', 'err.unexpected.second', 'support'],
+  ])('hyperFungibleToken.%s has its own entry: %s', (name, main, second, action) => {
+    expect(hasExplicitEntry('hyperFungibleToken', name)).toBe(true);
+    expect(mapDispatchError({ kind: 'Module', section: 'hyperFungibleToken', name }))
+      .toEqual({ main, second, action, spent: 'feeOnly', code: `hyperFungibleToken.${name}` });
   });
 });

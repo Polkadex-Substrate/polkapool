@@ -15,7 +15,7 @@ import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
   assertTestnetChain, atomicWrite, bounded, boundedReader, contractCheck, inboundLeg, localEvmWallet, main, outboundLeg, pairSigner, polkadexHistory, readHidden, readLine, readSecrets,
-  readStatus, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
+  readStatus, realDeps, realKeys, relayerCheck, runLegs, sepoliaHistory, STATUS_AGAIN, statusView, submitAndWait, unitsFor, untilMined, watchDelivery, writeEvidence,
 } from '../../scripts/spikes/bridge-live-roundtrip.mjs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { SENT_TOPIC } from '../../src/bridge/abi.ts';
@@ -771,6 +771,35 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
   });
 });
 
+describe('the Sepolia node\'s rate limit (issue #188)', () => {
+  test('the script\'s Sepolia client tries an HTTP 429 again after 1, 2, 4 and 8 s, then fails with move.rpc', async () => {
+    const at: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async () => { at.push(Date.now()); return { ok: false, status: 429, headers: new Headers() }; }));
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example');
+      vi.useFakeTimers();
+      const seen = rpc('eth_getLogs', []).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(15_000);
+      const e = await seen;
+      expect(at.slice(1).map((t, i) => t - at[i]!)).toEqual([1000, 2000, 4000, 8000]);
+      expect(e).toMatchObject({ message: 'move.rpc' });
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+  test('the script prints one line for each wait, naming the method and the seconds and never the node\'s address (review of #190, Low)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 429, headers: new Headers() })));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example/v3/secret-key');
+      vi.useFakeTimers();
+      const seen = rpc('eth_getLogs', []).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await seen;
+      expect(log.mock.calls.map((c) => c[0])).toEqual([1, 2, 4, 8].map((s, i) =>
+        `The Sepolia node is rate limiting (HTTP 429): waiting ${s} s before trying eth_getLogs again (try ${i + 2} of 5).`));
+    } finally { log.mockRestore(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+});
+
 // main() end to end against fakes of every network, the prompts and the clock:
 // each gate before a send is shown to stop the run (review of the round trip, High).
 describe('main(): every gate before a send, end to end', () => {
@@ -880,9 +909,10 @@ describe('main(): every gate before a send, end to end', () => {
     expect(r.out).toContain('A live run (--send) would send the legs above after you type: SEND 2 tUSDT');
   });
 
-  test('gate 1, the live cap: none set (the shipped LIVE_CAP) or an amount over it stops --send before any secret, network or file', async () => {
+  test('gate 1, the live cap: none set, or an amount over it (the shipped 5 tUSDT per leg among them), stops --send before any secret, network or file', async () => {
     for (const [cap, argv, why] of [[null, ['--send'], 'refused: no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen'],
-      ['1', ['--send', '--direction', 'out'], 'refused: the out amount 2 tUSDT is over the live cap of 1 tUSDT per leg']] as const) {
+      ['1', ['--send', '--direction', 'out'], 'refused: the out amount 2 tUSDT is over the live cap of 1 tUSDT per leg'],
+      [core.LIVE_CAP.perLeg, ['--send', '--direction', 'in', '--amount-in', '6'], 'refused: the in amount 6 tUSDT is over the live cap of 5 tUSDT per leg']] as const) {
       const t = setup({ cap });
       const r = await t.run([...argv]);
       expect(r.code).toBe(1);
@@ -895,7 +925,6 @@ describe('main(): every gate before a send, end to end', () => {
       expect(t.deps.write).not.toHaveBeenCalled();
       nothingSent(t);
     }
-    expect(core.LIVE_CAP.perLeg).toBeNull();
   });
 
   test('gate 2, the status file: a move it switches off is NOT SENT, with no confirmation asked and the refusal in the evidence', async () => {

@@ -12,7 +12,8 @@
 # issue #187) served with every security header of the root (its CSP header
 # exactly the root's) and no-cache, /pool/ redirecting to it, every page's
 # preview image (og:image) a 200 image/png with no-cache, and on mainnet /faucet
-# a 404; a missing asset is a 404 with no-store; status.json served
+# a 404; a missing asset is a 404 with no-store; a GET of /api/feedback is a 405
+# from the Worker (no report is ever sent); status.json served
 # from KV by the Worker with no-store, CORS and JSON (and identical to
 # .deploy/history/<env>-status.json, the file this Mac last published with
 # status-publish.sh, when that exists; then not serving it is a FAIL,
@@ -312,6 +313,15 @@ if [ "$MISS_RC" -ne 0 ]; then bad "answered nothing for /$MISS ($(why))"
 elif [ "$CODE" != "404" ]; then bad "/$MISS answered HTTP $CODE, want 404 (a missing file must never be index.html or any other file)"
 elif printf '%s' "$MISS_CC" | grep -qi 'no-store' && ! printf '%s' "$MISS_CC" | grep -qi 'immutable'; then ok "a missing asset is a 404 with Cache-Control no-store (the not-found Worker answered)"
 else bad "/$MISS is a 404 that browsers may keep (${MISS_CC:-no Cache-Control header}); want no-store. The not-found Worker (worker/index.ts, wrangler.jsonc \"main\") did not answer it: check that this deploy included it (docs/RELEASE.md section 6)"; fi
+
+# The problem report endpoint (DECISIONS 280, docs/FEEDBACK.md): the Worker runs
+# first for /api/feedback and refuses anything but POST with 405. A GET shows the
+# Worker handles the path without sending a report; this script never POSTs.
+fetch -o /dev/null -D "$TMP/feedback.headers" "$BASE/api/feedback"; FB_RC=$CURL_RC; FB_CODE="$CURL_CODE"
+if [ "$FB_RC" -ne 0 ]; then bad "/api/feedback answered nothing ($(why))"
+elif [ "$FB_CODE" = "405" ]; then ok "/api/feedback answers a GET with 405 (the Worker handles it; no report was sent)"
+elif [ "$FB_CODE" = "404" ]; then bad "/api/feedback answered HTTP 404: the endpoint is missing: the Worker did not handle it (run_worker_first in wrangler.jsonc, or an older Worker)"
+else bad "/api/feedback answered HTTP $FB_CODE, want 405 (the Worker refuses a GET; only the app's POST sends a report)"; fi
 
 # The status file is not part of the release: the Worker reads it from the
 # STATUS KV namespace (audit REL-7). What the site serves must be the file
