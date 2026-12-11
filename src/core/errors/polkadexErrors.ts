@@ -3,7 +3,8 @@
 // Returns copy KEYS, not text: the words live in src/copy/en.ts (one file,
 // banned-words lint). A unit test checks every key used here exists there,
 // and that every error variant of the pallets this app calls (read from the
-// committed 393 metadata snapshot) has an explicit entry.
+// committed 393 metadata snapshot and the testnet 394 capture) has an explicit
+// entry.
 
 export type Spent = 'nothing' | 'feeOnly' | 'unknown';
 export type UserAction = 'retry' | 'review' | 'addFunds' | 'switchChain' | 'support' | 'wait';
@@ -44,6 +45,7 @@ const TOKEN_PAUSED = E('err.tokenPaused.main', 'err.tokenPaused.second', 'wait')
 const ARITH = E('err.arith.main', 'err.arith.second', 'review');
 const UNEXPECTED = E('err.unexpected.main', 'err.unexpected.second', 'support');
 const MOVE_NOT_SET_UP = E('err.moveNotSetUp.main', 'err.moveNotSetUp.second', 'wait');
+const MOVE_FAILED = E('err.moveFailed.main', 'err.moveFailed.second', 'retry');
 
 /** Explicit entries; every key is "section.Name" as polkadot.js reports it. */
 export const DISPATCH_ERROR_TABLE: Readonly<Record<string, Entry>> = Object.freeze({
@@ -112,7 +114,7 @@ export const DISPATCH_ERROR_TABLE: Readonly<Record<string, Entry>> = Object.free
   'assets.ContainsHolds': UNEXPECTED,
   'assets.TooManyReserves': UNEXPECTED,
 
-  // hyperFungibleToken (all 8 variants in 393); Move is off in M1, mapped now
+  // hyperFungibleToken (all 8 variants in 393, and the 3 runtime 394 adds). Move is off in M1, mapped now
   'hyperFungibleToken.UnregisteredAsset': MOVE_NOT_SET_UP,
   'hyperFungibleToken.TokenContractNotFound': MOVE_NOT_SET_UP,
   'hyperFungibleToken.PalletAddressNotFound': MOVE_NOT_SET_UP,
@@ -120,7 +122,13 @@ export const DISPATCH_ERROR_TABLE: Readonly<Record<string, Entry>> = Object.free
   'hyperFungibleToken.NonEvmPeerChain': MOVE_NOT_SET_UP,
   'hyperFungibleToken.ErcDecimalsBelowLocal': MOVE_NOT_SET_UP,
   'hyperFungibleToken.AssetTransferError': E('err.moveNotEnough.main', 'err.moveNotEnough.second', 'review'),
-  'hyperFungibleToken.DispatchError': E('err.moveFailed.main', 'err.moveFailed.second', 'retry'),
+  'hyperFungibleToken.DispatchError': MOVE_FAILED,
+  // Runtime 394 adds three (DECISIONS 282). The app reads the fee and the collector before a move, rounds every
+  // amount to what the receiving token holds and sends no call data, so only a setting changed after the review
+  // brings the first two, and a new attempt reads the settings again.
+  'hyperFungibleToken.AmountNotRepresentable': MOVE_FAILED,
+  'hyperFungibleToken.BridgeFeeNotSet': MOVE_NOT_SET_UP,
+  'hyperFungibleToken.CallDataTooLong': UNEXPECTED,
 
   // sp_runtime TokenError (all variants)
   'token.FundsUnavailable': NOT_ENOUGH,
