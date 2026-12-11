@@ -19,7 +19,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that changes only Markdown under docs/ and README.md runs
+  # the docs job instead of check and e2e, which GitHub then reports as passed
+  # (skipped). Everything else, and every push to main, runs the full set.
+  # scripts/ci/docs-only.sh decides and fails closed (CEO, 12 Dec 2026).
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Docs-only change?
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci/docs-only.sh "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -71,6 +96,57 @@ jobs:
           npx --no-install wrangler deploy --dry-run --env mainnet --outdir "$RUNNER_TEMP/wrangler-mainnet"
           rm -rf .deploy
 
+  # The checks a docs-only pull request still needs: the guards that scan
+  # docs, the secret scan of the source tree, and the tests that read docs
+  # (scripts/ci/docs-check.sh). About two minutes instead of about twenty.
+  docs:
+    needs: scope
+    if: needs.scope.outputs.docs_only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+
+      - name: Install (exact lockfile, no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Docs checks
+        run: bash scripts/ci/docs-check.sh
+
+  # The one result to require on main (docs/RELEASE.md section 5b, step 3):
+  # green only when scope passed and the jobs that should have run passed, so
+  # a failed or skipped job can never pass for a skipped one.
+  ci-ok:
+    needs: [scope, check, docs, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every job that had to run passed
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          ONLY: ${{ needs.scope.outputs.docs_only }}
+          CHECK: ${{ needs.check.result }}
+          E2E: ${{ needs.e2e.result }}
+          DOCS: ${{ needs.docs.result }}
+        run: |
+          [ "$SCOPE" = success ] || exit 1
+          if [ "$ONLY" = true ]; then
+            [ "$DOCS" = success ]
+          else
+            [ "$CHECK" = success ] && [ "$E2E" = success ]
+          fi
+
   # Browser end-to-end tests (PRD NFR-17, NFR-21): a production build served by
   # vite preview, the chain faked in memory from the spec 393 metadata, axe on
   # every route, reflow at 320 px, and the chaos drills (RPC unreachable, wrong
@@ -79,6 +155,8 @@ jobs:
   # Keep its version aligned with the lockfile (test/guards/browserCi.test.ts).
   # Needs no secrets and no live chain.
   e2e:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:

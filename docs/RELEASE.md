@@ -531,9 +531,12 @@ One-time setup by the CEO, in the browser:
 3. GitHub, Settings, Rules, Rulesets, New branch ruleset, target `main`,
    Enforcement Active, no bypass list: Restrict deletions; Block force
    pushes; Require a pull request before merging, with Require review from
-   Code Owners. `.github/CODEOWNERS` names the team
+   Code Owners; and Require status checks to pass, with the one check
+   `ci-ok` (the CI gate job: it is green only when every job that had to run
+   passed, the full set or, for a pull request that changes only docs, the
+   docs checks; DECISIONS 290). `.github/CODEOWNERS` names the team
    `@Polkadex-Substrate/polkapool-release` for `.github/workflows/`,
-   `scripts/release/`, `scripts/guards/`, `wrangler.jsonc`, `worker/`,
+   `scripts/release/`, `scripts/ci/`, `scripts/guards/`, `wrangler.jsonc`, `worker/`,
    `package.json`, `package-lock.json` and the CODEOWNERS file itself, so a
    change to any of them needs a code owner's approval. Create that team with
    the CEO and at least one second maintainer, both with write access to the

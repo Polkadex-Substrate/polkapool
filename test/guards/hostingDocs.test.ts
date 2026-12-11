@@ -92,7 +92,7 @@ describe('docs/RELEASE.md: deploy testnet from GitHub (CEO decision 2026-12-06)'
   });
   test('M2 and L2: main is protected by a ruleset with Code Owners, the deploy job checks its own workflow file, and an approval deploys only that run\'s commit', () => {
     const t = s5b();
-    for (const needle of ['Rulesets', 'Restrict deletions', 'Block force pushes', 'Require a pull request before merging', 'Require review from Code Owners', '.github/CODEOWNERS', '@Polkadex-Substrate/polkapool-release', 'organisation secret', 'GITHUB_WORKFLOW_REF', 'Approvals belong to one run', 'reject or cancel a waiting run', '3 days']) expect(t, needle).toContain(needle);
+    for (const needle of ['Rulesets', 'Restrict deletions', 'Block force pushes', 'Require a pull request before merging', 'Require review from Code Owners', 'Require status checks to pass', '`ci-ok`', '`scripts/ci/`', '.github/CODEOWNERS', '@Polkadex-Substrate/polkapool-release', 'organisation secret', 'GITHUB_WORKFLOW_REF', 'Approvals belong to one run', 'reject or cancel a waiting run', '3 days']) expect(t, needle).toContain(needle);
   });
   test('the download-artifact pin, made without GitHub access, is checked on the Mac before the first run', () => {
     const wf = readFileSync(join(REPO, '.github/workflows/deploy-testnet.yml'), 'utf8');

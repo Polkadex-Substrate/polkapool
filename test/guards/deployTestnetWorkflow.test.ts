@@ -326,7 +326,7 @@ describe('.github/CODEOWNERS: changes to the workflows and the release scripts n
     }
     return owners;
   };
-  test.each(['.github/workflows/deploy-testnet.yml', '.github/workflows/ci.yml', 'scripts/release/deploy-cloudflare.sh', 'scripts/release/lib/wrangler.sh', 'scripts/release/deploy-tools/package-lock.json', '.github/CODEOWNERS', 'wrangler.jsonc', 'scripts/guards/no-secrets.sh', 'worker/index.ts', 'package.json', 'package-lock.json'])('%s is owned by one team (not a personal handle)', (path) => {
+  test.each(['.github/workflows/deploy-testnet.yml', '.github/workflows/ci.yml', 'scripts/ci/docs-only.sh', 'scripts/ci/docs-check.sh', 'scripts/release/deploy-cloudflare.sh', 'scripts/release/lib/wrangler.sh', 'scripts/release/deploy-tools/package-lock.json', '.github/CODEOWNERS', 'wrangler.jsonc', 'scripts/guards/no-secrets.sh', 'worker/index.ts', 'package.json', 'package-lock.json'])('%s is owned by one team (not a personal handle)', (path) => {
     const o = ownerOf(path);
     expect(o, path).toHaveLength(1);
     expect(o![0]).toMatch(/^@[A-Za-z0-9-]+\/[A-Za-z0-9-]+$/);
