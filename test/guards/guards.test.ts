@@ -677,24 +677,34 @@ describe('no-test-signer catches a status test key', () => {
   });
 });
 
-// A testnet release's share pages and preview images (issue #187): release-files fails when one is missing.
-const testnetShareFiles = (page: string): Record<string, string> => Object.fromEntries(
-  ['swap', 'pool', 'activity', 'status', 'help', 'faucet'].flatMap((tab) => [[`dist/${tab}.html`, page], [`dist/og/${tab}.png`, `png ${tab}`]]),
-);
+// A release's pages and preview images as the build writes them (issue #187, DECISIONS 285 and 289): index.html
+// and one page per share tab of the network, each the repository's index.html template with the CSP and the bundle
+// in place and its own head values, and one image per share tab. release-files fails when one is missing or a page
+// differs from index.html in anything but its own head values.
+async function releasePages(network: 'polkadex-testnet' | 'polkadex'): Promise<Record<string, string>> {
+  const { buildCsp } = await import('../../src/config/csp.ts');
+  const { getNetwork } = await import('../../src/config/networks.ts');
+  const { renderPage, sharePages, shareTabs } = await import('../../src/ui/shareLinks.ts');
+  const net = getNetwork(network);
+  const template = readFileSync(join(REPO, 'index.html'), 'utf8')
+    .replace('%CSP%', buildCsp(net).replace(/'/g, '&#39;'))
+    .replace('<script type="module" src="./src/main.tsx"></script>', '<script type="module" crossorigin src="./assets/index-abc.js"></script>');
+  return Object.fromEntries([
+    ...sharePages(net).map((p) => [`dist/${p.file}`, renderPage(template, p)]),
+    ...shareTabs(net).map((tab) => [`dist/og/${tab}.png`, `png ${tab}`]),
+  ]);
+}
 describe('release-files', () => {
   async function releaseDist(edit: (files: Record<string, string>) => void = () => {}) {
     const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
     const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
-    const { buildCsp } = await import('../../src/config/csp.ts');
     const { TESTNET } = await import('../../src/config/networks.ts');
-    const csp = buildCsp(TESTNET).replace(/'/g, '&#39;');
     const files: Record<string, string> = {
-      'dist/index.html': html(csp),
+      ...await releasePages('polkadex-testnet'),
       'dist/assets/index-abc.js': 'console.log(1)',
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
-      ...testnetShareFiles(html(csp)),
     };
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);
@@ -749,19 +759,15 @@ describe('release-files: share pages and preview images', () => {
   async function shareDist(network: 'polkadex-testnet' | 'polkadex', edit: (f: Record<string, string>) => void = () => {}) {
     const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
     const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
-    const { buildCsp } = await import('../../src/config/csp.ts');
     const { getNetwork } = await import('../../src/config/networks.ts');
-    const { shareTabs } = await import('../../src/ui/shareLinks.ts');
     const net = getNetwork(network);
-    const page = html(buildCsp(net).replace(/'/g, '&#39;'));
     const files: Record<string, string> = {
-      'dist/index.html': page,
+      ...await releasePages(network),
       'dist/assets/index-abc.js': 'console.log(1)',
       'dist/_headers': headersFileText(net),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
     };
-    for (const tab of shareTabs(net)) { files[`dist/${tab}.html`] = page; files[`dist/og/${tab}.png`] = `png ${tab}`; }
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);
     const entries = Object.entries(files).map(([p, b]) => ({ path: p.slice(5), bytes: new TextEncoder().encode(b) }));
@@ -813,21 +819,46 @@ describe('release-files: share pages and preview images', () => {
     expect(r.out).toMatch(/FAIL release-files: dist\/og\/faucet\.png is not a preview image of polkadex/);
     expect(r.out).toMatch(/FAIL release-files: dist\/og\/extra\.png is not a preview image of polkadex/);
   });
+
+  // Review of #199 (DECISIONS 289): each share page is dist/index.html with only its own head values, byte for byte.
+  const NOT_INDEX = (file: string) => `FAIL release-files: dist/${file} is not dist/index.html with only its own head values`;
+  test('FAILS on a share page that differs from index.html in anything but its own head values, naming each', async () => {
+    const r = run('release-files', tree(await shareDist('polkadex-testnet', (f) => {
+      f['dist/pool.html'] = f['dist/pool.html']!.replace('<div id="root"></div>', '<div id="root"></div><p>Extra text</p>');
+      f['dist/status.html'] = f['dist/status.html']!.replace('<meta property="og:type" content="website" />', '<meta property="og:type" content="article" />');
+      f['dist/swap.html'] = f['dist/swap.html']!.replace('./assets/index-abc.js', './assets/index-def.js');
+      f['dist/help.html'] = f['dist/activity.html']!;
+      f['dist/faucet.html'] = f['dist/faucet.html']!.replaceAll('https://swap-testnet.polkadex.ee/faucet"', 'https://swap-testnet.polkadex.ee/pool"');
+    })));
+    expect(r.code).toBe(1);
+    for (const file of ['pool.html', 'status.html', 'swap.html', 'help.html', 'faucet.html']) expect(r.out).toContain(NOT_INDEX(file));
+    for (const file of ['index.html', 'activity.html']) expect(r.out).not.toContain(NOT_INDEX(file));
+  });
+  test('FAILS when index.html does not hold the root page\'s head values, so no page can be checked against it', async () => {
+    const r = run('release-files', tree(await shareDist('polkadex', (f) => { f['dist/index.html'] = f['dist/pool.html']!; })));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('FAIL release-files: share pages: index.html does not hold the head values of the root page exactly once (src/ui/shareLinks.ts pagesFromIndex)');
+  });
+  test('passes when every page is the template with its own values, on both networks (the real build is checked above)', async () => {
+    for (const network of ['polkadex-testnet', 'polkadex'] as const) {
+      const r = run('release-files', tree(await shareDist(network)));
+      expect(r.out, network).toMatch(/OK   release-files: .*each share page is index\.html with only its own head values/);
+      expect(r.out, network).not.toContain('FAIL');
+    }
+  });
 });
 
 describe('release-files: the not-found Worker source is fingerprinted', () => {
   async function dist(edit: (f: Record<string, string>) => void = () => {}) {
     const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
     const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
-    const { buildCsp } = await import('../../src/config/csp.ts');
     const { TESTNET } = await import('../../src/config/networks.ts');
     const files: Record<string, string> = {
-      'dist/index.html': html(buildCsp(TESTNET).replace(/'/g, '&#39;')),
+      ...await releasePages('polkadex-testnet'),
       'dist/assets/index-abc.js': 'console.log(1)',
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
-      ...testnetShareFiles(html(buildCsp(TESTNET).replace(/'/g, '&#39;'))),
       'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n',
     };
     const enc = (p: string) => ({ path: p, bytes: new TextEncoder().encode(files[p]!) });
@@ -884,15 +915,13 @@ describe('release-files: software bill of materials', () => {
   async function dist(edit: (f: Record<string, string>) => void = () => {}) {
     const { headersFileText } = await import('../../scripts/release/lib/headers.ts');
     const { buildManifest, manifestText } = await import('../../scripts/release/lib/manifest.ts');
-    const { buildCsp } = await import('../../src/config/csp.ts');
     const { TESTNET } = await import('../../src/config/networks.ts');
     const files: Record<string, string> = {
-      'dist/index.html': html(buildCsp(TESTNET).replace(/'/g, '&#39;')),
+      ...await releasePages('polkadex-testnet'),
       'dist/assets/index-abc.js': 'console.log(1)',
       'dist/_headers': headersFileText(TESTNET),
       'dist/version.json': JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: 'abc1234', network: 'polkadex-testnet' }),
       'dist/sbom.cdx.json': '{"bomFormat":"CycloneDX","components":[{"bom-ref":"a@1"}],"metadata":{"component":{}}}\n',
-      ...testnetShareFiles(html(buildCsp(TESTNET).replace(/'/g, '&#39;'))),
     };
     const worker: Record<string, string> = { 'worker/index.ts': 'export default {};\n', 'worker/notFound.ts': 'export const x = 1;\n', 'wrangler.jsonc': '{}\n' };
     edit(files);

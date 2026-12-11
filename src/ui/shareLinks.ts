@@ -1,4 +1,4 @@
-// Share addresses for the tabs (issue #187, DECISIONS 285).
+// Share addresses for the tabs (issue #187, DECISIONS 285 and 289).
 //
 // The tabs are hash routes (/#/pool). Link-preview crawlers drop the fragment, so a shared /#/pool previews as
 // the root page. Each tab therefore has a share address, /pool, served from a static page that the release
@@ -20,8 +20,9 @@ export const OG_IMAGE_HEIGHT = 630;
 
 type ShareNet = Pick<PolkadexNetworkConfig, 'isTestnet' | 'siteUrl' | 'assets'>;
 
+// The names the app shows for its tabs, so a share card and the app say the same (DECISIONS 289).
 const PAGE_NAME: Readonly<Record<ShareTab, CopyKey>> = {
-  swap: 'nav.swap', pool: 'nav.pool', activity: 'nav.activity', status: 'nav.status', help: 'nav.help', faucet: 'shell.faucet',
+  swap: 'nav.swap', pool: 'nav.pool', activity: 'nav.activity', status: 'nav.status', help: 'nav.help', faucet: 'nav.faucet',
 };
 const DESCRIPTION: Readonly<Record<ShareTab, CopyKey>> = {
   swap: 'swap.subtitle', pool: 'pool.intro', activity: 'share.activity', status: 'share.status', help: 'help.realApp', faucet: 'faucet.intro',
@@ -39,12 +40,14 @@ export function shareTabs(net: Pick<PolkadexNetworkConfig, 'isTestnet'>): ShareT
 /**
  * Where the app goes at start: `/#/<tab>` (Swap is the index route, `/#/`) when the path is exactly a share
  * address of this network and the URL has no hash route; otherwise null. Hash links (`#/...`), the root, a
- * trailing slash, a path gateway and unknown paths are left exactly as they are.
+ * trailing slash, a path gateway and unknown paths are left exactly as they are. The query string stays, in
+ * front of the hash route (`/pool?ref=x` becomes `/?ref=x#/pool`, DECISIONS 289), so the result is always a
+ * path on this origin.
  */
-export function shareRedirect(net: Pick<PolkadexNetworkConfig, 'isTestnet'>, pathname: string, hash: string): string | null {
+export function shareRedirect(net: Pick<PolkadexNetworkConfig, 'isTestnet'>, pathname: string, search: string, hash: string): string | null {
   const tab = shareTabs(net).find((x) => pathname === `/${x}`);
   if (!tab || hash.startsWith('#/')) return null;
-  return tab === 'swap' ? '/#/' : `/#/${tab}`;
+  return `/${search}#/${tab === 'swap' ? '' : tab}`;
 }
 
 /** The repository path of a tab's preview image for this network (the build copies it to og/<tab>.png). */
@@ -66,11 +69,35 @@ export interface SharePage {
   imageAlt: string;
 }
 
-function appTitle(net: ShareNet): string {
+/**
+ * What a tab's preview image shows, from the copy: the app name, the Test network badge (testnet only), the
+ * tab's name and line, the site's host, and the picture as the image's alt text names it. The images are drawn
+ * from this text outside the repository (DECISIONS 285), so test/unit/shareImages.test.ts pins each image's
+ * sha256 next to the text it shows and fails when one changes without the other (DECISIONS 289).
+ */
+export interface ImageText {
+  app: string;
+  badge: string | null;
+  name: string;
+  line: string;
+  host: string;
+  picture: string;
+}
+
+function appTitle(net: Pick<PolkadexNetworkConfig, 'isTestnet'>): string {
   return net.isTestnet ? t('app.titleTestnet', { app: t('app.name') }) : t('app.name');
 }
 
-function descriptionOf(tab: ShareTab): string {
+/**
+ * A tab's title, as the app sets it on the tab's route (src/App.tsx) and as its share page carries it: "Pool |
+ * Polkapool", on testnet "Pool | Polkapool (test network)" (CEO, 2026-12-11, DECISIONS 289).
+ */
+export function pageTitle(net: Pick<PolkadexNetworkConfig, 'isTestnet'>, page: string): string {
+  return t('page.title', { page, app: appTitle(net) });
+}
+
+/** The line under a tab's name on its card, and its page description before the testnet sentence. */
+function lineOf(tab: ShareTab): string {
   const text = t(DESCRIPTION[tab]);
   // The faucet's introduction is two sentences; its preview uses the first (test/unit/shareLinks.test.ts pins it).
   // An introduction of one sentence (no '. ') is used whole, never cut to nothing.
@@ -78,22 +105,39 @@ function descriptionOf(tab: ShareTab): string {
   return tab === 'faucet' && end >= 0 ? text.slice(0, end + 1) : text;
 }
 
-function imageAlt(net: ShareNet, tab: ShareTab): string {
+/** A page description: on testnet it ends with the sentence that the tokens have no value (DECISIONS 289). */
+function pageDescription(net: ShareNet, text: string): string {
+  return net.isTestnet ? t('share.descriptionTestnet', { description: text, banner: t('network.testnet.banner') }) : text;
+}
+
+export function imageText(net: ShareNet, tab: ShareTab): ImageText {
   const usdt = net.assets.USDT?.symbol ?? t('share.usdt');
-  const alt = t('share.imageAlt', { page: t(PAGE_NAME[tab]), picture: t(PICTURE[tab], { usdt }), description: descriptionOf(tab) });
-  return net.isTestnet ? t('share.imageAltTestnet', { alt, badge: t('network.testnet.badge') }) : alt;
+  return {
+    app: t('app.name'),
+    badge: net.isTestnet ? t('network.testnet.badge') : null,
+    name: t(PAGE_NAME[tab]),
+    line: lineOf(tab),
+    host: new URL(net.siteUrl).host,
+    picture: t(PICTURE[tab], { usdt }),
+  };
+}
+
+function imageAlt(net: ShareNet, tab: ShareTab): string {
+  const shown = imageText(net, tab);
+  const alt = t('share.imageAlt', { page: shown.name, picture: shown.picture, description: shown.line });
+  return shown.badge === null ? alt : t('share.imageAltTestnet', { alt, badge: shown.badge });
 }
 
 /** The head values of one page: a tab's share page, or (null) the root page, which shows the Swap image. */
 export function sharePage(net: ShareNet, tab: ShareTab | null): SharePage {
   const image = (x: ShareTab) => new URL(`og/${x}.png`, net.siteUrl).href;
   if (tab === null) {
-    return { file: 'index.html', path: '/', title: appTitle(net), description: t('app.description'), url: net.siteUrl, image: image('swap'), imageAlt: imageAlt(net, 'swap') };
+    return { file: 'index.html', path: '/', title: appTitle(net), description: pageDescription(net, t('app.description')), url: net.siteUrl, image: image('swap'), imageAlt: imageAlt(net, 'swap') };
   }
   return {
     file: `${tab}.html`, path: `/${tab}`,
-    title: t('share.title', { page: t(PAGE_NAME[tab]), app: appTitle(net) }),
-    description: descriptionOf(tab),
+    title: pageTitle(net, t(PAGE_NAME[tab])),
+    description: pageDescription(net, lineOf(tab)),
     url: new URL(tab, net.siteUrl).href,
     image: image(tab),
     imageAlt: imageAlt(net, tab),
@@ -109,24 +153,50 @@ export function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/** The page placeholders of the index.html template and the head value each one takes. */
+const PLACEHOLDERS: ReadonlyArray<readonly [string, 'title' | 'description' | 'url' | 'imageAlt' | 'image']> = [
+  ['%TITLE%', 'title'], ['%DESCRIPTION%', 'description'], ['%PAGE_URL%', 'url'], ['%OG_IMAGE_ALT%', 'imageAlt'], ['%OG_IMAGE%', 'image'],
+];
+
 /**
  * Fills the page placeholders of the index.html template (the CSP is filled before, by vite.config.ts).
  * Refuses a template that lacks one of them, and a placeholder left over, so a renamed tag cannot ship a
  * preview with a literal %NAME% in it.
  */
 export function renderPage(template: string, page: SharePage): string {
-  const values: Array<[string, string]> = [
-    ['%TITLE%', page.title], ['%DESCRIPTION%', page.description], ['%PAGE_URL%', page.url],
-    ['%OG_IMAGE_ALT%', page.imageAlt], ['%OG_IMAGE%', page.image],
-  ];
   let html = template;
-  for (const [name, value] of values) {
+  for (const [name, key] of PLACEHOLDERS) {
     if (!html.includes(name)) throw new Error(`index.html has no ${name} placeholder`);
-    html = html.replaceAll(name, escapeAttr(value));
+    html = html.replaceAll(name, escapeAttr(page[key]));
   }
   const left = /%[A-Z][A-Z_]*%/.exec(html);
   if (left) throw new Error(`index.html still has ${left[0]} after rendering ${page.file}`);
   return html;
+}
+
+/**
+ * The part of the index.html template that renderPage fills: from the tag that holds the first page
+ * placeholder to the end of the tag that holds the last one, the fixed tags between them included. Vite writes
+ * these lines into dist/index.html as they are.
+ */
+export function headBlock(template: string): string {
+  const at = PLACEHOLDERS.flatMap(([name]) => [template.indexOf(name), template.lastIndexOf(name)]).filter((i) => i >= 0);
+  if (at.length === 0) throw new Error('index.html has no page placeholders');
+  return template.slice(template.lastIndexOf('<', Math.min(...at)), template.indexOf('>', Math.max(...at)) + 1);
+}
+
+/**
+ * Every page of a build made again from its dist/index.html, for the release-files guard (DECISIONS 289): the
+ * root's head values, in the block of the template that holds them, go back to placeholders, and each page is
+ * that rendered with its own values. A built page equal to its counterpart here differs from index.html in its
+ * own head values and nothing else.
+ */
+export function pagesFromIndex(indexHtml: string, template: string, net: ShareNet): Array<{ file: string; html: string }> {
+  const block = headBlock(template);
+  const parts = indexHtml.split(renderPage(block, sharePage(net, null)));
+  if (parts.length !== 2) throw new Error('index.html does not hold the head values of the root page exactly once');
+  const built = parts.join(block);
+  return sharePages(net).map((page) => ({ file: page.file, html: renderPage(built, page) }));
 }
 
 /**
