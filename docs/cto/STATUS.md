@@ -2,6 +2,9 @@
 
 Newest first, dated, under 40 lines. Detail: docs/ROADMAP.md and docs/PRODUCT-BACKLOG.md. Older entries: git history of this file.
 
+## 2026-12-10 (Polkapool) wrangler 4.156.2 (#165)
+chore/wrangler-4.156 (DECISIONS 281): wrangler 4.156.2 (was 4.153.0) is the first release that skips the read of the Worker's routes before a deploy with Custom Domains only, the likely cause of the testnet deploy error "Unable to fetch bindings, routes, or services metadata from the dashboard". Not 4.166.0, which the issue named: it brings vitest, vite and happy-dom into the deploy tools of DECISIONS 271 (91 to 231 packages), and deployTools.test.ts fails on it. Eight lock entries change (wrangler, miniflare, workerd), all from 2026-11-02, no package is added and no script changes. Red b61b7ec: the 4 version checks fail on 4.153.0. 281 follows 279 (feat/roundtrip-live-cap) and 280 (feat/link-previews, #187), which the decisions guard holds: they can merge in any order, and each later one resolves a small DECISIONS and STATUS conflict. Acceptance is the next testnet deploy. Waits for review.
+
 ## 2026-12-10 (Polkapool) a slow connection finishes the first load (#189)
 fix/slow-connection-startup (DECISIONS 283): startup ends when the node has sent no answer for 30 s, as before, or at a 3 minute cap, and the 30 s wait is paused while the runtime metadata (one message of about 0.8 MB) is on its way. The 10 s metadata step is removed, so a slow link carries the metadata once instead of about 1.52 MB. Every request after startup, sends included, keeps the library's 60 s. Cost: a node that goes quiet inside the metadata answer is given up after 3 minutes instead of 30 s. Red 06e3afd: 10 of 83 tests in the changed files fail without the change. Next: review, then a first load over a slow link on testnet. Follow-ups in #189: keep the metadata after the first connection, or ship it in the build.
 

@@ -3758,6 +3758,49 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/unit/notFoundWorker.test.ts`, `test/unit/statusWorker.test.ts`,
     `test/guards/verifyLive.test.ts` and `test/guards/qualityDocs.test.ts`.
 
+281. **wrangler is pinned to 4.156.2 (was 4.153.0), the first release that reads no routes before a deploy whose routes are all Custom Domains. It is not the 4.166.0 that the issue names, because 4.166.0 brings vitest, vite and happy-dom into the deploy tools of decision 271 (issue #165).**
+    Numbered 281: 279 is held for feat/roundtrip-live-cap (issue #104) and 280 for
+    feat/link-previews (issue #187).
+    Context: a testnet `wrangler deploy` on 4.153.0 stopped with "Unable to fetch bindings,
+    routes, or services metadata from the dashboard. Please try again later." It stopped the
+    same way with a token that holds every account permission (reported on
+    chore/wrangler-4.171). When the Worker was last changed in the Cloudflare dashboard
+    (`last_deployed_from` is `dash`, most likely since the faucet secrets were added there),
+    `wrangler deploy` first reads six of the Worker's settings to compare them with
+    `wrangler.jsonc`, and any read that fails stops the deploy with that message. Up to 4.156.1
+    the six always include the Worker's routes
+    (`/accounts/<id>/workers/services/<name>/environments/<env>/routes`). From 4.156.2
+    (published 2026-11-02) that read is left out when every route of the configuration is a
+    Custom Domain, as on both networks. On this path 4.166.0 makes the same reads as 4.156.2
+    (checked in the code of both), so it fixes nothing more here.
+    Chosen: `package.json` pins wrangler 4.156.2, `package-lock.json` is regenerated with
+    `npm install --package-lock-only --ignore-scripts` (npm 10.9), and the deploy tools are
+    derived again (`deploy-tools.mjs --write`). Eight lock entries change and none is added or
+    removed: wrangler 4.156.2, miniflare 5.20261102.0-beta, and workerd with its five platform
+    packages at 1.20261102.1, all published on 2026-11-02, so they pass the 14-day age rule.
+    This ends the 4.153.0 pin of decision 82. undici stays 7.30.1, the overrides are unchanged,
+    and the deploy tools stay at 91 locked packages. No release script changes: after a deploy
+    4.156.2 still prints "Current Version ID:", `wrangler kv key get` still writes the raw
+    value to stdout and fails with "Failed to fetch <url> - <status>: <statusText>", the
+    `deploy`, `kv key get` and `kv key put` commands take the same arguments as in 4.153.0, and
+    a deploy with Custom Domains only still calls account endpoints (`/accounts/<id>/workers/...`,
+    including the domains changeset) and no `/zones/` endpoint, so the token of
+    docs/RELEASE.md 5b still needs no Zone permission.
+    Rejected: 4.166.0. It adds `@cloudflare/workers-utils`, whose optional peer is vitest, and
+    the derivation of decision 271 follows every peer, so the deploy tools grow from 91 to 231
+    packages, among them vitest, vite and happy-dom, which decision 271 keeps out of the job
+    that holds the token. `test/guards/deployTools.test.ts` fails on it ("none of the
+    project's other packages", at `node_modules/vite`). It also adds 38 packages to
+    `package-lock.json` (396 to 434). Also rejected: 4.166.0 with a derivation that leaves
+    optional peers out (133 packages, three more overrides, among them form-data 4.0.6 because
+    4.0.7 is under 14 days old, and a change to the release library), a larger change than
+    the fix needs.
+    Tests: `test/guards/wranglerFloor.test.ts` (new) reads wrangler in `package.json`,
+    `package-lock.json` and both deploy tools files and fails below 4.156.2 (its four file
+    checks fail on 4.153.0). `test/guards/deployTools.test.ts` and the lockfile guard pass
+    unchanged, and the CI dry run bundles both Workers. Acceptance is a testnet deploy that
+    succeeds, which cannot be shown offline.
+
 283. **Startup ends when the node has sent no answer for 30 s or at a 3 minute cap, and the 30 s wait is paused while the metadata answer is on its way. The 10 s metadata step is removed (issue #189).**
     Context: on 10 Dec a tester on a mobile link of about 17 KB a second never connected to
     swap-testnet. The app gave the whole startup 30 s and the versioned metadata call 10 s.
