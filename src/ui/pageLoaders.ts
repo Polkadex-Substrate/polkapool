@@ -12,5 +12,6 @@ export const pageLoaders = {
   activity: async (): Promise<PageModule> => ({ default: (await import('../features/activity/ActivityPage.tsx')).ActivityPage }),
   status: async (): Promise<PageModule> => ({ default: (await import('../features/status/StatusPage.tsx')).StatusPage }),
   help: async (): Promise<PageModule> => ({ default: (await import('../features/help/HelpPage.tsx')).HelpPage }),
+  feedback: async (): Promise<PageModule> => ({ default: (await import('../features/feedback/FeedbackPage.tsx')).FeedbackPage }),
 };
 export type DeferredPage = keyof typeof pageLoaders;
