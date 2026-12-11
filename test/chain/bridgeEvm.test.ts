@@ -88,6 +88,29 @@ describe('EVM transfer safety', () => {
       expect(waits).toEqual([]);
     } finally { vi.unstubAllGlobals(); }
   });
+  test.each(['eth_sendRawTransaction', 'eth_sendTransaction'])('a 429 on %s is never sent again, even with a retry: one POST, then move.rpc (review of #190, Medium)', async (method) => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 429, headers: new Headers({ 'Retry-After': '1' }), body: { cancel: vi.fn(async () => {}) } });
+    vi.stubGlobal('fetch', fetch);
+    const wait = vi.fn(async () => {});
+    try {
+      await expect(publicRpc('https://rpc.example', { retries: 4, wait })(method, ['0x00'])).rejects.toThrow('move.rpc');
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(wait).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+  test('a 429 answer\'s body is cancelled before the wait, and the wait is told the method (review of #190, Low)', async () => {
+    const order: string[] = [];
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers(), body: { cancel: vi.fn(async () => { order.push('cancel'); }) } })
+      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers(), body: null })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 1, result: '0x1' }) });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const rpc = publicRpc('https://rpc.example', { retries: 2, wait: async (ms: number, method: string) => { order.push(`wait ${ms} ${method}`); } });
+      await expect(rpc('eth_getLogs', [])).resolves.toBe('0x1');
+      expect(order).toEqual(['cancel', 'wait 1000 eth_getLogs', 'wait 2000 eth_getLogs']);
+    } finally { vi.unstubAllGlobals(); }
+  });
   test.each(['code', 'host', 'peer', 'paused', 'frozen'])('a %s route mismatch stops before quoting or sending', async (kind) => {
     const f = setup();
     if (kind === 'code') { const rpc = f.rpc.getMockImplementation()!; f.rpc.mockImplementation((m, p) => m === 'eth_getCode' ? Promise.resolve('0x') : rpc(m, p)); }

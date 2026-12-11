@@ -785,6 +785,19 @@ describe('the Sepolia node\'s rate limit (issue #188)', () => {
       expect(e).toMatchObject({ message: 'move.rpc' });
     } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
+  test('the script prints one line for each wait, naming the method and the seconds and never the node\'s address (review of #190, Low)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 429, headers: new Headers() })));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example/v3/secret-key');
+      vi.useFakeTimers();
+      const seen = rpc('eth_getLogs', []).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await seen;
+      expect(log.mock.calls.map((c) => c[0])).toEqual([1, 2, 4, 8].map((s, i) =>
+        `The Sepolia node is rate limiting (HTTP 429): waiting ${s} s before trying eth_getLogs again (try ${i + 2} of 5).`));
+    } finally { log.mockRestore(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
 });
 
 // main() end to end against fakes of every network, the prompts and the clock:
