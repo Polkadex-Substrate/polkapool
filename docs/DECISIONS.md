@@ -3951,3 +3951,40 @@ the same date. Each entry says what differs, why, and what follows from it.
     design hashes, same bundle and CSP, manifest and `filesDigest`, `_headers`),
     `test/ui/shareRedirect.test.tsx`, `test/unit/config.test.ts`, `test/guards/guards.test.ts`,
     `test/guards/verifyLive.test.ts` and `e2e/shareLinks.spec.ts` (CI).
+
+287. **The round trip holds the status file to the build's minimum sequence and keeps the app's floor, the highest signed sequence and its body, for every read of one run; a stale first file, a later lower sequence and a different signed body at the same sequence each refuse the move before anything is signed (issue #204). This supersedes the part of decision 274 that took the sequence read first as the floor.**
+    Context: the security audit at 5adf218 found that the round trip script read the status file
+    without the release's `status.minSeq` (decision 264) and, as its floor for the reads before each
+    signing call, kept only the sequence read first. After the sequence advanced during a run, a
+    file back at the first sequence passed, and so did a different signed file at a sequence
+    already read, both of which the app refuses. With the live cap of decision 279 a live run can
+    sign, so this had to be fixed before the CEO runs it.
+    Chosen: the script makes the app's decision itself. `judgeStatus` in
+    `src/chain/statusClient.ts` is the decision the app's `StatusClient` makes on each answer
+    (the answer raises the floor when its signatures are good, it is held to that floor and to
+    `minSeq`, and a signed file with other bytes at the floor's sequence is a rollback). It is now
+    exported and `StatusClient` calls it, with no change to what the app does. In
+    `scripts/spikes/bridge-live-roundtrip.mjs`, `statusReader` keeps one floor for the whole run:
+    the first read, before the checks, and the read just before each signing call (the out leg's
+    send, each token permission and the in leg's send) all go through it. The floor is the highest
+    authenticated sequence and its signed file, raised also by a signed file refused for its date
+    or message key, as in the app; a file that cannot be read changes nothing; after a conflict
+    only a higher sequence is accepted. The build's minimum is `status.minSeq` of the testnet
+    config the script runs with (0 today). A rollback is printed in plain words after the app's
+    reason: "not verified (rollback: sequence 2 is below this build's minimum sequence 3)",
+    "(rollback: sequence 2 is lower than sequence 3 read earlier in this run)" or "(rollback: two
+    different signed files carry sequence 3 in this run)". Before the confirmation it is a NOT
+    SENT reason; before a signing call it stops the leg as refused, saved to the evidence, and the
+    run stops there.
+    Rejected: keeping a separate copy of the rules in the script (it would drift from the app, as
+    the old floor did); keeping the floor in a file between runs (each run starts as a first visit
+    of the app, which the minimum sequence covers, and a file could carry a stale floor between
+    machines).
+    Tests: `test/chain/bridgeLiveRoundtrip.test.ts` 'the status floor of one run (issue #204)',
+    with the build's minimum raised by a mock of the testnet config, through `main()` with the
+    fixture keys (the public development key Alice and the EIP-155 example key): a stale first file
+    is NOT SENT with no confirmation asked; a later rollback after the sequence advanced, a file
+    below the highest sequence read, and a same-sequence conflict (at the first sequence and after
+    an advance) each refuse the leg with no signing call on either network; an unchanged file at
+    the minimum sends both legs. 'a file below the build's minimum sequence is a rollback' covers
+    `readStatus`. The app's own floor tests (`test/chain/statusClient.test.ts`) pass unchanged.

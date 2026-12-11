@@ -202,13 +202,17 @@ Before any leg, the script reads and prints, sending nothing:
   leg then checks its route contract's host, pause, underlying token and
   decimals, as the app does);
 - the signed status file at the testnet site, verified as the app verifies
-  it (2 of 3 signatures). A move the app would not start (`moveOut` or
-  `moveIn` switched off, or a file that cannot be verified) refuses a live
+  it (2 of 3 signatures, and a sequence not below this build's minimum,
+  `status.minSeq`, DECISIONS 264). A move the app would not start (`moveOut`
+  or `moveIn` switched off, or a file that cannot be verified) refuses a live
   run in that direction. The script never overrides the status file: a move
   the app would refuse, the script refuses too (DECISIONS 274). With
-  `--send` the file is read again just before each leg is signed: a file
-  that now refuses the move stops the run before that send, and the refused
-  leg is saved to the evidence file;
+  `--send` the file is read again just before each signing call (the out
+  send, each token permission and the in send): a file that now refuses the
+  move stops the run before that call, and the refused leg is saved to the
+  evidence file. Like the app, the script remembers the highest signed
+  sequence and its exact contents for the whole run (DECISIONS 287), so a
+  file read later may not go below it or carry different contents at it;
 - the Relayer check (issue #168), below;
 - for each leg: the balances of the two throwaway accounts on both sides, the
   move fee (`BridgeFees` out, the Sepolia contract's `feeOf` in), the network
@@ -384,7 +388,20 @@ A live run sends nothing when: a leg's amount is over the 5 tUSDT live cap;
 any check above has a problem; the status file does not allow the move; the
 Relayer check is not RUNNING for that direction; or the typed confirmation
 does not match. Each leg is also stopped before it is signed when the status
-file, read again just then, no longer allows the move. Then, before anything is signed, a leg is refused (and
+file, read again just then, no longer allows the move. The status file is
+refused, before the confirmation or before the next signing call, in these
+cases too (DECISIONS 287), each printed after "not verified (rollback: ...)":
+
+- its sequence is below this build's minimum ("sequence 2 is below this
+  build's minimum sequence 3"), on the first read too;
+- its sequence is lower than one already read in this run ("sequence 2 is
+  lower than sequence 3 read earlier in this run"), for example when the
+  site goes back to an older file after a newer one was read;
+- two different signed files carry the same sequence in this run ("two
+  different signed files carry sequence 3 in this run"). After that only a
+  file with a higher sequence is accepted.
+
+Then, before anything is signed, a leg is refused (and
 nothing is sent) when: the readiness check (the same as
 `bridge-394-check.mjs`) or the app's start-up self-check fails; the
 connected chain's genesis is not the configured testnet genesis (checked

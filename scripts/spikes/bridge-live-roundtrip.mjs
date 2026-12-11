@@ -13,7 +13,8 @@
 //
 // Without --send it is a dry run, and nothing is signed or sent: the chain's
 // genesis, name and runtime, the Sepolia chain id, the configured host and
-// token contracts, the signed status file, readiness (as
+// token contracts, the signed status file (held to the build's minimum
+// sequence, DECISIONS 264), readiness (as
 // bridge-394-check.mjs), the relayer check (#168: the last delivered message
 // each way that final chain data shows), balances on both sides, the
 // BridgeFees value, the minimums and every refusal rule, then what a live run
@@ -21,10 +22,12 @@
 // within the live cap (LIVE_CAP, 5 tUSDT per leg, DECISIONS 279),
 // and the person running it types the confirmation the script shows; then
 // each leg that passes every check, and the signed status file read again
-// just before it is sent, is sent and watched until delivery
+// just before it is signed, is sent and watched until delivery
 // (receiving balance and destination receipt) or until --watch-minutes, which
 // bounds only the watching: the transfer itself has timeout 0 and never
-// expires.
+// expires. Every read of the status file in one run keeps the app's floor
+// (DECISIONS 287): the highest signed sequence and its body, so a file below
+// it, or a different signed file at it, refuses the move.
 //
 // Two secrets, a Polkadex throwaway account secret and a Sepolia throwaway
 // private key, are asked for at a hidden prompt, or as a fallback come from
@@ -49,8 +52,8 @@ import { bridgeBudget, convertAmount, roundDownForDestination } from '../../src/
 import { capVerdict } from '../../src/core/bridge/caps.ts';
 import { checkSs58 } from '../../src/core/encoding/ss58.ts';
 import { addressWord, asciiHex, call, SENT_TOPIC, uint } from '../../src/bridge/abi.ts';
-import { mayStart, verifyStatus } from '../../src/core/status/statusFile.ts';
-import { STATUS_MESSAGE_KEYS } from '../../src/copy/en.ts';
+import { mayStart, parseStatusBody } from '../../src/core/status/statusFile.ts';
+import { judgeStatus } from '../../src/chain/statusClient.ts';
 import * as core from './lib/roundtrip.ts';
 import * as relayer from './lib/relayer.ts';
 
@@ -62,6 +65,13 @@ import * as relayer from './lib/relayer.ts';
 /** @typedef {import('../../src/bridge/evm.ts').Eip1193} Eip1193 */
 /** @typedef {import('../../src/bridge/evm.ts').Rpc} Rpc */
 /** @typedef {Readonly<import('../../src/config/networks.ts').PolkadexNetworkConfig>} Net */
+/** @typedef {import('../../src/chain/statusClient.ts').Floor} Floor */
+/** @typedef {import('../../src/core/status/statusFile.ts').StatusState} StatusState */
+/** @typedef {import('../../src/core/status/statusFile.ts').SigVerifier} SigVerifier */
+/**
+ * A status as the app decides it, with the reason for a rollback in plain words.
+ * @typedef {StatusState & { detail?: string }} ReadState
+ */
 /**
  * Everything a leg uses. session and evm are the app's ChainSession and
  * EvmBridge (fakes in the tests); they stay loosely typed here, as the
@@ -641,32 +651,75 @@ export async function contractCheck(evm, bridge) {
 }
 
 /**
- * The signed status file as the app reads it (2 of 3 signatures, network,
- * message key, not dated ahead). With no `lastSeq` there is no stored floor
- * (a first visit); a read again during the run passes the sequence read
- * first, as the app keeps the highest sequence it has seen.
- * @param {Net} net
- * @param {{ fetchText: (url: string) => Promise<string>, verify: import('../../src/core/status/statusFile.ts').SigVerifier, nowS: number, lastSeq?: number }} d
- * @returns {Promise<import('../../src/core/status/statusFile.ts').StatusState>}
+ * Why a file the app refuses as a rollback is one, in plain words: below the
+ * build's minimum sequence, below the highest sequence read before in this
+ * run, or a second signed body at that sequence.
+ * @param {unknown} file a file that passed the signature check @param {Floor} floor @param {number} minSeq
  */
-export async function readStatus(net, { fetchText, verify, nowS, lastSeq = -1 }) {
-  /** @type {unknown} */
-  let file;
-  try { file = JSON.parse(await fetchText(net.status.url)); } catch { return { kind: 'unverified', reason: 'unreachable' }; }
-  const r = verifyStatus(file, { keys: net.status.publicKeys, threshold: net.status.threshold, network: net.id, nowS, lastSeq, verify, knownMessageKeys: STATUS_MESSAGE_KEYS });
-  return r.ok ? { kind: 'verified', body: r.body } : { kind: 'unverified', reason: r.reason };
+function rollbackDetail(file, floor, minSeq) {
+  const seq = /** @type {import('../../src/core/status/statusFile.ts').StatusBody} */ (parseStatusBody(/** @type {{ body: string }} */ (file).body)).seq;
+  if (seq < minSeq) return `sequence ${seq} is below this build's minimum sequence ${minSeq}`;
+  if (seq < floor.seq) return `sequence ${seq} is lower than sequence ${floor.seq} read earlier in this run`;
+  return `two different signed files carry sequence ${seq} in this run`;
+}
+
+/**
+ * The signed status file as the app reads it, for one run (issue #204,
+ * DECISIONS 287): 2 of 3 signatures, network, message key, not dated ahead,
+ * not below the build's minimum sequence (status.minSeq, DECISIONS 264). The
+ * reader keeps the app's floor across every read of the run, with the app's
+ * own decision (judgeStatus in src/chain/statusClient.ts): the highest
+ * authenticated sequence and its signed body, raised by a signed file even
+ * when that file is refused for its date or message key. A file below the
+ * floor, or a signed file with a different body at the floor's sequence, is a
+ * rollback, and after such a conflict only a higher sequence is accepted. A
+ * file that cannot be read changes nothing.
+ * @param {Net} net
+ * @param {{ fetchText: (url: string) => Promise<string>, verify: SigVerifier, now: () => number }} d
+ */
+export function statusReader(net, { fetchText, verify, now }) {
+  /** @type {Floor | null} */
+  let floor = null;
+  const sigs = { keys: net.status.publicKeys, threshold: net.status.threshold, network: net.id, verify };
+  return {
+    /** The floor kept so far: the highest authenticated sequence and its signed file. */
+    floor: () => floor,
+    /** @returns {Promise<ReadState>} */
+    async read() {
+      /** @type {unknown} */
+      let file;
+      try { file = JSON.parse(await fetchText(net.status.url)); } catch { return { kind: 'unverified', reason: 'unreachable' }; }
+      const minSeq = net.status.minSeq;
+      const r = judgeStatus(file, floor, sigs, Math.floor(now() / 1000), minSeq);
+      floor = r.floor;
+      if (r.next.kind === 'unverified' && r.next.reason === 'rollback') return { ...r.next, detail: rollbackDetail(file, /** @type {Floor} */ (floor), minSeq) };
+      return r.next;
+    },
+  };
+}
+
+/**
+ * One read with no floor kept before it (a first visit), held to the build's
+ * minimum sequence.
+ * @param {Net} net
+ * @param {{ fetchText: (url: string) => Promise<string>, verify: SigVerifier, nowS: number }} d
+ * @returns {Promise<ReadState>}
+ */
+export function readStatus(net, { fetchText, verify, nowS }) {
+  return statusReader(net, { fetchText, verify, now: () => nowS * 1000 }).read();
 }
 
 /**
  * What the status file says, and why the app would refuse a move in each
  * direction now (the kill switch: moveOut and moveIn).
- * @param {import('../../src/core/status/statusFile.ts').StatusState} state @param {readonly ('out' | 'in')[]} directions
+ * @param {ReadState} state @param {readonly ('out' | 'in')[]} directions
  */
 export function statusView(state, directions) {
   const feature = /** @type {const} */ ({ out: 'moveOut', in: 'moveIn' });
   if (state.kind !== 'verified') {
-    return { line: `status file: not verified (${state.reason}); the app keeps new moves off`,
-      refusals: directions.map((d) => `the signed status file is not verified (${state.reason}), so the app would not start a move ${d}`) };
+    const why = state.detail ? `${state.reason}: ${state.detail}` : state.reason;
+    return { line: `status file: not verified (${why}); the app keeps new moves off`,
+      refusals: directions.map((d) => `the signed status file is not verified (${why}), so the app would not start a move ${d}`) };
   }
   const b = state.body;
   return {
@@ -989,10 +1042,9 @@ export async function main(argv, d = realDeps()) {
     lines.push(...contracts.lines);
     problems.push(...contracts.problems);
     const verify = await d.statusVerifier();
-    /** @param {number} lastSeq */
-    const statusFile = (lastSeq) => readStatus(net, { fetchText: d.fetchStatus, verify, nowS: Math.floor(d.now() / 1000), lastSeq });
-    const firstStatus = await statusFile(-1);
-    const status = statusView(firstStatus, opts.directions);
+    // One reader, so one floor, for every read of this run: this first one and the one before each signing call (DECISIONS 287).
+    const statusFile = statusReader(net, { fetchText: d.fetchStatus, verify, now: d.now });
+    const status = statusView(await statusFile.read(), opts.directions);
     lines.push(status.line);
     liveOnly.push(...status.refusals);
     const h = hist = await d.histories(opts.rpc, api, evm, bridge);
@@ -1033,10 +1085,9 @@ export async function main(argv, d = realDeps()) {
       const typed = await d.askLine(`Type ${confirmation} to send, anything else to stop: `);
       if (typed !== confirmation) { save([]); d.print('Not confirmed; nothing was sent.'); return 1; }
     }
-    // The app keeps the highest sequence it has seen: a file read again may not go below the first one.
-    const floor = firstStatus.kind === 'verified' ? firstStatus.body.seq : -1;
+    // The app keeps the highest signed sequence and body it has seen: a file read again may not go below it or differ at it.
     const legs = await runLegs(ctx, opts, {
-      save, status: async (dir) => statusView(await statusFile(floor), [dir]).refusals,
+      save, status: async (dir) => statusView(await statusFile.read(), [dir]).refusals,
       ...(d.pollMs === undefined ? {} : { pollMs: d.pollMs }), ...(d.readMs === undefined ? {} : { readMs: d.readMs }),
     });
     const ev = core.evidence(meta, legs);
