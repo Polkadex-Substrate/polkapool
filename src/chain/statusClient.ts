@@ -57,7 +57,7 @@ function mergeFloor(kept: Floor | null, other: Floor | null): Floor | null {
 
 /** The decision on one answer, given the floor kept before it: the answer raises the floor when it is authenticated, and
  * is held to that floor and to the release minSeq (DECISIONS 264). A signed file with other bytes at the floor's sequence
- * refuses it as a rollback. The bridge round trip script makes the same decision on every read of one run (DECISIONS 287). */
+ * refuses it as a rollback. The bridge round trip script makes the same decision on every read of one run (DECISIONS 288). */
 export function judgeStatus(file: unknown, kept: Floor | null, sigs: Sigs, nowS: number, minSeq: number): { next: StatusState; floor: Floor | null } {
   const floor = mergeFloor(kept, authenticated(file, sigs));
   // minSeq never raises the floor, which keeps only signed files.

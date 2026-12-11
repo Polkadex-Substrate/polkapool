@@ -110,9 +110,33 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     expect(document.body.textContent).not.toMatch(/daily limit|00:00 UTC/);
     expect(screen.getByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeTruthy();
   });
-  test('a network with a window still says "can take around 20 minutes" within the first hour', () => {
-    progress(1000, {}, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } });
-    expect(screen.getByText(t('move.wait'))).toBeTruthy(); expect(screen.queryByText(waitingText(supportCodeOf(HASH, 'late'), false))).toBeNull();
+  describe.each([0, 86400])('with a saved window of %i seconds', (timeoutSeconds) => {
+    test.each(['in', 'out'] as const)('the first-hour estimate follows the saved %s direction', (direction) => {
+      const record = { timeoutSeconds, form: { direction, asset: 'USDT' as const, text: '1', recipient: owner } };
+      const evm = `0x${'11'.repeat(20)}`;
+      const endpoints = direction === 'in'
+        ? { sender: evm, recipient: owner, evmTx: { from: evm, to: TESTNET.bridge!.tokens.USDT, data: '0x4800', value: '0x0' } }
+        : { sender: owner, recipient: evm, evmTx: null };
+      progress(1000, { ...record, ...endpoints });
+      if (direction === 'out') {
+        expect(screen.getByText(/Delivery usually takes about 5 minutes\./)).toBeTruthy();
+        expect(document.body.textContent).not.toContain('20 minutes');
+      } else {
+        expect(screen.getByText(/around 20 minutes.*Ethereum.*about 13 minutes/i)).toBeTruthy();
+        expect(document.body.textContent).not.toContain('5 minutes');
+      }
+      expect(document.body.textContent?.match(/tracking resumes when you return/gi)).toHaveLength(1);
+      cleanup();
+      progress(3600_002, { ...record, ...endpoints });
+      expect(screen.getByText(t('move.delayed'))).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/about 5 minutes|around 20 minutes/);
+    });
+  });
+  test.each(['Sepolia', 'Configured chain'])('Help gives both estimates for the configured network %s', (chainName) => {
+    render(<HelpPage net={{ ...TESTNET, bridge: { ...TESTNET.bridge!, chainName } }} />);
+    const answer = screen.getByText(t('help.q.noDeadline')).closest('details')!;
+    expect(answer.textContent).toContain(`Polkadex to ${chainName} usually takes about 5 minutes`);
+    expect(answer.textContent).toContain(`${chainName} to Polkadex usually takes around 20 minutes`);
   });
   test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
     const text = t('move.noDeadline', { code: '0x12345678' });
@@ -128,7 +152,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     render(<HelpPage net={TESTNET} />);
     const answer = (q: string) => screen.getByText(q).closest('details')!.querySelector('p')!.textContent!;
     expect(screen.queryByText(t('help.q.expired'))).toBeNull();
-    expect(answer(t('help.q.noDeadline'))).toBe(t('help.noDeadline'));
+    expect(answer(t('help.q.noDeadline'))).toBe(t('help.noDeadline', { chain: TESTNET.bridge!.chainName }));
     expect(t('help.noDeadline')).toMatch(/cannot expire/); expect(t('help.noDeadline')).toMatch(/support/);
     expect(answer(t('help.q.times'))).toBe(t('help.timesNoDeadline'));
     expect(document.body.textContent).not.toMatch(/delivery window|\{/);

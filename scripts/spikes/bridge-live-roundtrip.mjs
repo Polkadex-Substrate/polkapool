@@ -26,7 +26,7 @@
 // (receiving balance and destination receipt) or until --watch-minutes, which
 // bounds only the watching: the transfer itself has timeout 0 and never
 // expires. Every read of the status file in one run keeps the app's floor
-// (DECISIONS 287): the highest signed sequence and its body, so a file below
+// (DECISIONS 288): the highest signed sequence and its body, so a file below
 // it, or a different signed file at it, refuses the move.
 //
 // Two secrets, a Polkadex throwaway account secret and a Sepolia throwaway
@@ -495,7 +495,7 @@ export async function inboundLeg(ctx, o) {
         if (leg.refused.length) return core.legRecord(leg);
       }
       if (q.approval) throw new Error('the token permission still falls short after two approvals');
-      // The balances first, so the status read is the last step before the signing call (DECISIONS 266 and 287).
+      // The balances first, so the status read is the last step before the signing call (DECISIONS 266 and 288).
       leg.before = await read();
       if (await gateStops(o, leg)) return core.legRecord(leg);
       leg.times.sentAt = ctx.now();
@@ -666,7 +666,7 @@ function rollbackDetail(file, floor, minSeq) {
 
 /**
  * The signed status file as the app reads it, for one run (issue #204,
- * DECISIONS 287): 2 of 3 signatures, network, message key, not dated ahead,
+ * DECISIONS 288): 2 of 3 signatures, network, message key, not dated ahead,
  * not below the build's minimum sequence (status.minSeq, DECISIONS 264). The
  * reader keeps the app's floor across every read of the run, with the app's
  * own decision (judgeStatus in src/chain/statusClient.ts): the highest
@@ -1043,7 +1043,7 @@ export async function main(argv, d = realDeps()) {
     lines.push(...contracts.lines);
     problems.push(...contracts.problems);
     const verify = await d.statusVerifier();
-    // One reader, so one floor, for every read of this run: this first one and the one before each signing call (DECISIONS 287).
+    // One reader, so one floor, for every read of this run: this first one and the one before each signing call (DECISIONS 288).
     const statusFile = statusReader(net, { fetchText: d.fetchStatus, verify, now: d.now });
     const status = statusView(await statusFile.read(), opts.directions);
     lines.push(status.line);

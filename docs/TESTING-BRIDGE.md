@@ -211,7 +211,7 @@ Before any leg, the script reads and prints, sending nothing:
   send, each token permission and the in send): a file that now refuses the
   move stops the run before that call, and the refused leg is saved to the
   evidence file. Like the app, the script remembers the highest signed
-  sequence and its exact contents for the whole run (DECISIONS 287), so a
+  sequence and its exact contents for the whole run (DECISIONS 288), so a
   file read later may not go below it or carry different contents at it;
 - the Relayer check (issue #168), below;
 - for each leg: the balances of the two throwaway accounts on both sides, the
@@ -390,7 +390,7 @@ Relayer check is not RUNNING for that direction; or the typed confirmation
 does not match. Each leg is also stopped before it is signed when the status
 file, read again just then, no longer allows the move. The status file is
 refused, before the confirmation or before the next signing call, in these
-cases too (DECISIONS 287), each printed after "not verified (rollback: ...)":
+cases too (DECISIONS 288), each printed after "not verified (rollback: ...)":
 
 - its sequence is below this build's minimum ("sequence 2 is below this
   build's minimum sequence 3"), on the first read too;

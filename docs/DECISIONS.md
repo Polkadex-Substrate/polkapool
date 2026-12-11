@@ -3952,7 +3952,20 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/ui/shareRedirect.test.tsx`, `test/unit/config.test.ts`, `test/guards/guards.test.ts`,
     `test/guards/verifyLive.test.ts` and `e2e/shareLinks.spec.ts` (CI).
 
-286. **The last check of a swap, a pool deposit or withdrawal and a move from Polkadex runs again right before the wallet extension is asked, through either signing method, and a wallet request is recorded only when the extension is handed it (issue #202, security audit at 5adf218, finding 2).**
+286. **The app retries a rate-limited Sepolia read once and waits at most three seconds (#214).**
+    Review move keeps showing "Checking the networks..." during the wait. The existing
+    transport releases the HTTP 429 response and honors a numeric Retry-After within
+    the app's limit. It waits one second when the header is missing or invalid.
+    Another 429 ends the read. Sends, timeouts, other HTTP errors and JSON-RPC errors
+    keep their existing behavior. The round-trip script keeps its own retry budget.
+    Three read-only tUSDT route checks on 11 Dec returned HTTP 200 for all 24 Sepolia
+    requests. The tester's intermittent error could not be attributed to a 429.
+    A review failure is shown in the form above Latest move. The saved transfer direction
+    selects the first-hour estimate, including for testnet transfers with no deadline.
+    Tests: test/ui/moveErrorSlot.test.tsx, test/ui/noDeadline.test.tsx and
+    test/chain/bridgeEvm.test.ts.
+
+287. **The last check of a swap, a pool deposit or withdrawal and a move from Polkadex runs again right before the wallet extension is asked, through either signing method, and a wallet request is recorded only when the extension is handed it (issue #202, security audit at 5adf218, finding 2).**
     Context: the screen's last check (`beforeWallet`: the screen is still open, the same
     account, and for swaps, deposits and moves the signed status allows it, which also closes
     30 s after the last verified answer, DECISIONS 266) ran in `submit` just before
@@ -3990,7 +4003,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     `test/chain/verifyAndSession.test.ts` and `test/e2eSupport/fakeNode.test.ts` follow the
     second check. 17 tests fail without the change.
 
-287. **The round trip holds the status file to the build's minimum sequence and keeps the app's floor, the highest signed sequence and its body, for every read of one run; a stale first file, a later lower sequence and a different signed body at the same sequence each refuse the move before anything is signed (issue #204). This supersedes the part of decision 274 that took the sequence read first as the floor.**
+288. **The round trip holds the status file to the build's minimum sequence and keeps the app's floor, the highest signed sequence and its body, for every read of one run; a stale first file, a later lower sequence and a different signed body at the same sequence each refuse the move before anything is signed (issue #204). This supersedes the part of decision 274 that took the sequence read first as the floor.**
     Context: the security audit at 5adf218 found that the round trip script read the status file
     without the release's `status.minSeq` (decision 264) and, as its floor for the reads before each
     signing call, kept only the sequence read first. After the sequence advanced during a run, a

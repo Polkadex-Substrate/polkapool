@@ -442,7 +442,7 @@ describe('inboundLeg (Sepolia to Polkadex)', () => {
   });
 });
 
-// Review of #204 (DECISIONS 266 and 287): the app holds a status answer for 30 s, so the status read before a send is the
+// Review of #204 (DECISIONS 266 and 288): the app holds a status answer for 30 s, so the status read before a send is the
 // last step before the signing call. Every read the leg needs (the balances before it) comes first; a slow node cannot
 // stretch the time between the check and the signature.
 describe('the status read is the last step before each signing call', () => {
@@ -712,7 +712,7 @@ describe('ready for the CEO run (#104, #168): checks before any leg', () => {
     build.minSeq = 1;
     expect(await readStatus(TESTNET, { fetchText: async () => FILE, verify, nowS: 1_796_000_000 })).toMatchObject({ kind: 'verified', body: { seq: 1 } });
   });
-  // Review of #204 (DECISIONS 287): only a correctly signed file raises the run's floor, as in the app (judgeStatus), and a
+  // Review of #204 (DECISIONS 288): only a correctly signed file raises the run's floor, as in the app (judgeStatus), and a
   // signed file refused for its date or its message key raises it too. The files are signed with throwaway test keys by
   // the release tooling's own signing code (as e2e/support/status.ts does), and read through the real signature verifier.
   describe('statusReader: only correctly signed files raise the run\'s floor', () => {
@@ -1106,7 +1106,7 @@ describe('main(): every gate before a send, end to end', () => {
     }
   });
 
-  // Issue #204 (DECISIONS 287): one floor for the whole run, as the app keeps one (DECISIONS 264 and 266). The fixture wallets
+  // Issue #204 (DECISIONS 288): one floor for the whole run, as the app keeps one (DECISIONS 264 and 266). The fixture wallets
   // are the public development key Alice and the EIP-155 example key; a refused leg makes no signing call on either network.
   describe('the status floor of one run (issue #204)', () => {
     const OUT_ONLY = ['--send', '--direction', 'out'];

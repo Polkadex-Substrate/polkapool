@@ -59,7 +59,7 @@ describe('EVM transfer safety', () => {
     const limited = (after?: string) => ({ ok: false, status: 429, headers: new Headers(after === undefined ? {} : { 'Retry-After': after }) });
     const waits: number[] = [], wait = async (ms: number) => { waits.push(ms); };
     try {
-      // Off by default: the app's client fails at once, as before.
+      // A caller that supplies no retry policy fails at once.
       fetch.mockResolvedValueOnce(limited('1'));
       await expect(publicRpc('https://rpc.example')('eth_call', [])).rejects.toThrow('move.rpc');
       expect(fetch).toHaveBeenCalledTimes(1);

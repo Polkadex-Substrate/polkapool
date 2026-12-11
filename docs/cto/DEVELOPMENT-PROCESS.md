@@ -13,7 +13,7 @@ If this file and one of those disagree, those win; fix this file.
 | CEO | Decides. Pushes branches, opens and merges pull requests, approves deploys, signs status files, sets live amounts. | |
 | Maintainers (the CEO and the second maintainer) | Review and merge pull requests; own the UI issues assigned to them. | Merge their own unreviewed money-path change. |
 | Lead | Plans each iteration, writes briefs, reviews every result against the code, keeps the Project and `docs/cto/STATUS.md` current, reports to the CEO. | Pushes, merges, deploys or signs. |
-| Engineer | Builds one issue on one branch, test first. | Reviews its own work; settles a design or spend decision. |
+| Engineer | Builds one issue on one branch, test first. | Acts as the independent checker of its own work; settles a design or spend decision. |
 | Checker | Independent review of work it did not write: reads the diff, runs the tests, tries to break the safety gates. | Fixes silently. |
 | UX reviewer | Reviews screens against the written design spec and screenshots. | |
 | Group CTO | Sets cross-project priorities; owns infrastructure (hosts, DNS, servers). Infrastructure changes go through it. | |
@@ -70,7 +70,13 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
 6. **Checks:** `npm run check` (typecheck, build, tests with 100% coverage,
    guards) on Node 22 and npm 10.9. Browser tests (`npm run test:e2e`) run in
    CI or on a machine with Chromium. Report anything you could not run.
-7. **Independent review**, matched to risk (section 4). Findings are ranked
+7. **Review.** The author self-reviews the complete branch diff against the
+   intended base before every pull request, including docs-only PRs. Verify the
+   acceptance criteria, failure paths, test evidence and commit order. Apply
+   the same red and green cycle to each behavior fix found in review. Recheck
+   the final diff and record the result and outstanding checks in the PR or
+   CEO hand-off. Then obtain **independent review**, matched to risk (section 4).
+   Independent findings are ranked
    High, Medium or Low, each with a file and line and a one-line fix.
 8. **Fix round:** another red and green pair for the findings. For a safety
    gate, prove the test is real: remove the gate, see a test fail, restore it.
@@ -166,7 +172,14 @@ with the highest priority item that is not blocked.
 
 ## 10. Where we left off (update on every hand-off)
 
-As of 9 Dec 2026, Iteration 1.
+As of 11 Dec 2026, Iteration 1: `fix/move-review-retry` (#214, DECISIONS 286)
+has CEO approval for a PR and awaits independent review.
+#202 and #204 were skipped at the CEO's direction. #204 gates live round trips.
+After #214 and the testnet gate (#157), take the Mainnet release milestone
+one issue per branch in Project priority and rank order. Record the reason
+for each blocked item. Use the review, CI and merge process above.
+
+The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 
 Branches committed and pushed, waiting for pull requests, in this merge
 order:
