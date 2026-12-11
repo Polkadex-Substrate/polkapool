@@ -881,8 +881,15 @@ export function realDeps() {
     },
     async sepolia(bridge, url) {
       const { EvmBridge, publicRpc } = await import('../../src/bridge/evm.ts');
-      // A public node's rate limit (HTTP 429) is tried again 4 times, after its Retry-After or 1, 2, 4 and 8 s (issue #188).
-      const rpc = publicRpc(url, { retries: 4, wait: sleep });
+      // A public node's rate limit (HTTP 429) on a read is tried again 4 times, after its Retry-After or 1, 2, 4 and 8 s (issue #188).
+      // A send is never tried again (review of #190). Each wait is one printed line, without the node's address.
+      const rpc = publicRpc(url, {
+        retries: 4,
+        wait: (ms, method, tried) => {
+          console.log(`The Sepolia node is rate limiting (HTTP 429): waiting ${ms / 1000} s before trying ${method} again (try ${tried + 1} of 5).`);
+          return sleep(ms);
+        },
+      });
       return { evm: new EvmBridge(bridge, rpc), rpc };
     },
     async histories(endpoint, api, evm, bridge) {

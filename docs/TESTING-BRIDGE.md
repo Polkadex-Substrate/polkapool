@@ -256,7 +256,9 @@ unavailable"), and the check then says UNREADABLE. Pass
 `--sepolia-rpc https://sepolia.gateway.tenderly.co`. That gateway answers
 HTTP 429 when reads come quickly, so the script, and not the app, tries such
 a read again up to 4 times, after the gateway's Retry-After or else 1, 2, 4
-and 8 s (issue #188). On a quiet testnet the last delivery each way may be
+and 8 s (issue #188), and prints one line for each wait. A send
+(eth_sendRawTransaction) is never sent again: a 429 on it stops the leg as
+before. On a quiet testnet the last delivery each way may be
 days old: widen `--relayer-hours` and `--relayer-max-age-hours` together, for
 example 264 each for the last 11 days.
 
