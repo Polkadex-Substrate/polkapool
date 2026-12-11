@@ -150,7 +150,9 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       : elapsed
       // Older records keep their reviewed window. Link to the Help topic available on this network.
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
-      : <p className="muted">{t(now - r.created > 3600_000 ? 'move.delayed' : r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}</p>)}
+      : now - r.created > 3600_000
+      ? <p className="muted">{t('move.delayed')}</p>
+      : <p className="muted">{t(r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}{!noDeadline && ` ${t('move.trackingResumes')}`}</p>)}
     {r.state === 'delivery' && noDeadline && <>
       <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>
     </>}

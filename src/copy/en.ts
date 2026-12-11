@@ -139,6 +139,7 @@ export const COPY = Object.freeze({
   'move.state.noMessage': 'This app cannot describe the state of this move. Keep its reference, and do not send again until you have checked your wallet.',
   'move.waitOut': 'Delivery usually takes about 5 minutes.',
   'move.waitIn': 'Delivery usually takes around 20 minutes. Ethereum takes about 13 minutes to confirm the transfer.',
+  'move.trackingResumes': 'You can leave this page. Tracking resumes when you return.',
   'move.delayed': 'Delivery is taking longer. Time passing does not prove a refund or a failed delivery. Keep this reference and check again; do not send a replacement.',
   'move.expired': 'This transfer was started at least {window} ago, the delivery window you reviewed. Delivery is still unconfirmed. Your device clock cannot confirm expiry or a refund. Keep this reference and see the recovery steps in Help.',
   'move.reviewedWindow': 'Reviewed delivery window',
