@@ -125,6 +125,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
         expect(screen.getByText(/around 20 minutes.*Ethereum.*about 13 minutes/i)).toBeTruthy();
         expect(document.body.textContent).not.toContain('5 minutes');
       }
+      expect(document.body.textContent?.match(/tracking resumes when you return/gi)).toHaveLength(1);
       cleanup();
       progress(3600_002, { ...record, ...endpoints });
       expect(screen.getByText(t('move.delayed'))).toBeTruthy();
