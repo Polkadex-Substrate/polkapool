@@ -221,8 +221,9 @@ async function feedback(request: Request, env: Env, url: URL): Promise<Response>
   if (flooded) return flooded;
 
   try {
+    // 'manual', not 'error': the Workers runtime refuses 'error' with a TypeError. A redirect answer is not ok, so it fails below.
     const answer = await fetch(hook, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(SLACK_TIMEOUT_MS),
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(SLACK_TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: slackMessage(report), mrkdwn: false, unfurl_links: false, unfurl_media: false }),
     });

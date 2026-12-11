@@ -3732,7 +3732,7 @@ the same date. Each entry says what differs, why, and what follows from it.
     slot: the per-client limit (429 with `Retry-After: 60`), then a filled trap field gets the
     same 204 and nothing is sent, then the limit for the whole network (429 with
     `Retry-After: 60`). It then posts plain text to Slack (`mrkdwn` false, no link previews,
-    5 s). In the message, the contact and the user agent, bidi controls, zero-width
+    5 s, redirect `manual`: the Workers runtime refuses `error` with a TypeError, and a redirect answer is not ok, so it counts as a failure; found on the live testnet on 11 Dec). In the message, the contact and the user agent, bidi controls, zero-width
     characters, U+2028 and U+2029 and C1 controls are removed and `http` becomes `hxxp`, so
     nothing hides or reorders text and nothing is clickable; the message is cut at 30 lines
     (with a line saying how many were left out) and every line of it starts with `| `, so it

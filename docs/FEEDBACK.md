@@ -36,8 +36,9 @@ plain-text message to the team's Slack channel.
    filled honeypot field gets the same 204 as a sent report and nothing is
    sent; then the limit for the whole network (`FEEDBACK_GLOBAL_LIMIT`, else
    429 with `Retry-After: 60`).
-5. It then posts the message to the webhook with a 5 second limit and answers
-   204 when Slack accepts it, else 503.
+5. It then posts the message to the webhook with a 5 second limit, following
+   no redirect (a redirect answer counts as a failure), and answers 204 when
+   Slack accepts it, else 503.
 
 Answers the app shows: 204 sent; 429 "try again in N seconds"; 400 and 413
 "not accepted, check what you wrote"; anything else (503, 404, no network)

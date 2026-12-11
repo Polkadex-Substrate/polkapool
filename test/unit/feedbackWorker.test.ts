@@ -75,12 +75,28 @@ describe('POST /api/feedback: a valid report from the site itself', () => {
     expect(url).toBe(HOOK);
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('content-type')).toBe('application/json');
-    expect(init.redirect).toBe('error');
+    // Workers accept only 'follow' and 'manual' (workerd throws a TypeError for 'error'), so 'manual': a redirect answer is not ok and counts as a failure.
+    expect(init.redirect).toBe('manual');
     expect(init.signal).toBeInstanceOf(AbortSignal);
     const payload = JSON.parse(String(init.body));
     expect(Object.keys(payload).sort()).toEqual(['mrkdwn', 'text', 'unfurl_links', 'unfurl_media']);
     expect(payload).toMatchObject({ mrkdwn: false, unfurl_links: false, unfurl_media: false });
     noPrivate();
+  });
+
+  test('is sent on the Workers runtime, whose fetch throws a TypeError for any redirect mode other than follow or manual', async () => {
+    capture();
+    sent = [];
+    // The live testnet Worker logged slack_fetch_error TypeError on 11 Dec: workerd refuses redirect 'error'.
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (init.redirect !== undefined && init.redirect !== 'follow' && init.redirect !== 'manual') throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"');
+      sent.push([String(url), init]);
+      return new Response('ok', { status: 200 });
+    }));
+    const r = await worker.fetch(post(report()), env({}, { keys: [], success: true }, { keys: [], success: true }));
+    expect(reasons()).toEqual([]);
+    expect(r.status).toBe(204);
+    expect(sent).toHaveLength(1);
   });
 
   test('the testnet message, line by line', async () => {
@@ -541,6 +557,7 @@ describe('Slack failures', () => {
     [() => new Response('no_service', { status: 404 }), { reason: 'slack_http', status: 404 }],
     [() => new Response('rate limited', { status: 429 }), { reason: 'slack_http', status: 429 }],
     [() => new Response('', { status: 500 }), { reason: 'slack_http', status: 500 }],
+    [() => new Response(null, { status: 302, headers: { location: 'https://example.com/' } }), { reason: 'slack_http', status: 302 }],
     [() => { throw new DOMException('The operation timed out.', 'TimeoutError'); }, { reason: 'slack_timeout' }],
     [() => { throw new DOMException('aborted', 'AbortError'); }, { reason: 'slack_timeout' }],
     [() => { throw new TypeError('fetch failed: ' + HOOK); }, { reason: 'slack_fetch_error', error: 'TypeError' }],
