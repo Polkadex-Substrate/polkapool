@@ -1,5 +1,5 @@
 // The release build of each network (vite build, then postbuild, as `npm run build`) makes one share page per
-// tab from index.html and ships that network's preview images only (issue #187, DECISIONS 280). The pages are
+// tab from index.html and ships that network's preview images only (issue #187, DECISIONS 285). The pages are
 // read back here exactly as a link-preview crawler reads them: the static head, nothing from the app.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';

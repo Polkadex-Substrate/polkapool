@@ -17,7 +17,7 @@ const say = (p: string) => problems.push(p);
 const read = (f: string): string | null => (existsSync(join(dist, f)) ? readFileSync(join(dist, f), 'utf8') : null);
 
 const html = read('index.html') ?? '';
-// Share pages (dist/pool.html, served at /pool) and preview images (dist/og/pool.png), issue #187, DECISIONS 280.
+// Share pages (dist/pool.html, served at /pool) and preview images (dist/og/pool.png), issue #187, DECISIONS 285.
 const sharePages = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith('.html') && f !== 'index.html').sort() : [];
 const ogImages = existsSync(join(dist, 'og')) ? readdirSync(join(dist, 'og')).sort() : [];
 const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1]?.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&') ?? null;

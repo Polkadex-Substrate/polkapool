@@ -55,8 +55,8 @@ describe('M8 documents', () => {
   test('DECISIONS has entries from 97 once each, in order', () => {
     const nums = [...read('docs/DECISIONS.md').matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1])).filter((n) => n >= 97);
     expect(nums.slice(0, 7)).toEqual([97, 98, 99, 100, 101, 102, 103]);
-    // 279 is held for the round trip live cap (#192, feat/roundtrip-live-cap) until it lands; 280 is the share links (#187).
-    const held = new Set<number>([279]);
+    // 279 to 284 are held for #192, #201, #196, #198, #195 and #194, which merge first; 285 is the share links (#187).
+    const held = new Set<number>([279, 280, 281, 282, 283, 284]);
     expect(nums.filter((n) => !held.has(n))).toEqual(nums.filter((n) => !held.has(n)).sort((a, b) => a - b));
     expect(new Set(nums).size).toBe(nums.length);
     const missing: number[] = [];

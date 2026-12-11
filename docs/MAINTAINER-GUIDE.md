@@ -374,7 +374,7 @@ deterministic by `scripts/release/lib/sbom.ts`) and `release-manifest.json`
 (sha256 of every file, `workerDigest`, `filesDigest`). The Status page shows
 `filesDigest` as the release fingerprint.
 
-Share pages and link previews (issue #187, DECISIONS 280). `index.html` is a
+Share pages and link previews (issue #187, DECISIONS 285). `index.html` is a
 template: the `polkapool-static-head` plugin in `vite.config.ts` fills the CSP,
 then renders `dist/index.html` and one page per tab (`swap.html`, `pool.html`,
 `activity.html`, `status.html`, `help.html`, and `faucet.html` on testnet only)
@@ -399,7 +399,7 @@ entry in `shareTabs`, a copy line and an image per network.
    `withRpcOverride()`, `validateNetwork()`; on problems the app shows them
    and stops. Opened at a share address (`/pool`) with no hash route, it
    first replaces the URL with `/#/pool` (`history.replaceState`, no reload;
-   `shareRedirect` in `src/ui/shareLinks.ts`, DECISIONS 280).
+   `shareRedirect` in `src/ui/shareLinks.ts`, DECISIONS 285).
 2. `src/App.tsx` mounts `AppServicesProvider` (`src/ui/AppServices.tsx`) and
    the router. The chain session chunk loads after first paint.
 3. `src/chain/client.ts` dials the endpoints in order, checks the genesis
@@ -894,7 +894,7 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 - **Share pages are previews, not routes**: `/pool` is a static file that
   starts the app and moves to `/#/pool`; the router still only knows hash
   routes. Link previews are cached by each platform, so a changed image or
-  title can take days to show where a link was shared before (DECISIONS 280).
+  title can take days to show where a link was shared before (DECISIONS 285).
 - **No support mailbox, terms text or risk notice** yet (product and legal
   owners).
 

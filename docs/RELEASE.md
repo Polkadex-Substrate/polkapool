@@ -27,7 +27,7 @@ its config is filled.
 What gets deployed: the files in `dist/` (built from a clean, committed tree,
 built twice and compared byte for byte; they include one share page per tab,
 `pool.html` served at `/pool`, and this network's link-preview images under
-`og/`, DECISIONS 280), and one small Worker,
+`og/`, DECISIONS 285), and one small Worker,
 `worker/index.ts` (with `worker/notFound.ts`), that answers two things: a
 request for a file that does not exist (a 404 that nothing may cache, see
 section 6), and `/status.json`, which it reads from the STATUS KV namespace
@@ -599,7 +599,7 @@ manifest sha256, one request each, that the
 security headers are present, that hashed files are cached as immutable, that a missing file is a 404 with
 `Cache-Control: no-store` (never `index.html`, never immutable), and
 that `status.json` is served from KV by the Worker with `no-store`, readable
-cross-origin, as JSON. For the share pages (DECISIONS 280) it checks that each
+cross-origin, as JSON. For the share pages (DECISIONS 285) it checks that each
 share address (`/swap`, `/pool`, `/activity`, `/status`, `/help`, and `/faucet`
 on testnet) is served with every security header of the root, its CSP header
 exactly the root's, and `no-cache`, that `/<tab>/` redirects to it, that the
