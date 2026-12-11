@@ -6,6 +6,7 @@ import { useWalletSnapshot } from '../../ui/WalletMenu.tsx';
 import { lostFocus } from '../../ui/focusFallback.ts';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 import { readStoredMoves } from '../bridge/shared.ts';
+import { shortAddress } from '../swap/format.ts';
 import type { PageProps } from '../../ui/pageLoaders.ts';
 import {
   buildPayload, CONTACT_MAX, contactProblem, feedbackRoute, latestSupportCode, MESSAGE_MAX, messageProblem, sendFeedback,
@@ -21,7 +22,9 @@ function failureText(outcome: Exclude<FeedbackOutcome, { kind: 'sent' }>): strin
  * "Report a problem" (issue #200, DECISIONS 280). The report goes to the site's
  * own Worker (src/features/feedback/feedback.ts says exactly what is sent).
  * The wallet address goes only when the person ticks the box, and the box
- * exists only while a wallet is connected.
+ * exists only while a wallet is connected. It is unticked again whenever the
+ * connected address changes or the wallet disconnects, so a tick given for one
+ * account never sends another.
  */
 export function FeedbackPage({ net, build }: PageProps) {
   const svc = useAppServices()!; // Every page is inside AppServicesProvider.
@@ -42,6 +45,7 @@ export function FeedbackPage({ net, build }: PageProps) {
   const restart = useRef(false);
   const id = useId();
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => { setShare(false); }, [address]);
   // Sending replaced the form: its success line takes focus unless the person had moved on.
   useEffect(() => {
     if (phase === 'sent' && lostFocus()) sentRef.current!.focus();
@@ -116,7 +120,7 @@ export function FeedbackPage({ net, build }: PageProps) {
         {address !== null && <div className="feedback-check">
           <input id={`${id}-address`} type="checkbox" checked={share} disabled={sending} aria-describedby={ids.addressHint}
             onChange={(e) => setShare(e.target.checked)} />
-          <label htmlFor={`${id}-address`}>{t('feedback.includeAddress')}</label>
+          <label htmlFor={`${id}-address`}>{t('feedback.includeAddress', { address: shortAddress(address) })}</label>
           <p id={ids.addressHint} className="muted small">{t('feedback.includeAddressHint')}</p>
         </div>}
         {/* A field people never see or reach; a program that fills every field fills it, and the Worker then drops the report. */}

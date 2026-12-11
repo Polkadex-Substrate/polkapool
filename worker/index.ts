@@ -18,9 +18,12 @@ interface Env {
   STATUS?: { get(key: string): Promise<string | null> };
   /** Secret (wrangler secret put): the Slack incoming webhook, https://hooks.slack.com/... */
   FEEDBACK_SLACK_WEBHOOK?: string;
-  /** Rate limit binding (wrangler.jsonc ratelimits), keyed by the client IP. */
-  FEEDBACK_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** Rate limit binding (wrangler.jsonc ratelimits), keyed by the client: an IPv4 address, or an IPv6 /64. */
+  FEEDBACK_LIMIT?: RateLimit;
+  /** Rate limit binding (wrangler.jsonc ratelimits) for every client of this network together, one key. */
+  FEEDBACK_GLOBAL_LIMIT?: RateLimit;
 }
+interface RateLimit { limit(options: { key: string }): Promise<{ success: boolean }> }
 
 const STATUS_HEADERS: Array<[string, string]> = [
   ...NOT_FOUND_HEADERS.map(([k, v]): [string, string] => [k, k === 'Content-Type' ? 'application/json' : v]),
@@ -46,14 +49,24 @@ async function status(request: Request, env: Env): Promise<Response> {
 const SITES: Readonly<Record<string, string>> = { 'https://swap-testnet.polkadex.ee': 'polkadex-testnet', 'https://swap.polkadex.ee': 'polkadex' };
 const MAX_BODY_BYTES = 8192;
 const SLACK_TIMEOUT_MS = 5000;
-/** The FEEDBACK_LIMIT binding counts over 60 seconds (wrangler.jsonc). */
+/** Both FEEDBACK_LIMIT and FEEDBACK_GLOBAL_LIMIT count over 60 seconds (wrangler.jsonc). */
 const RETRY_AFTER_SECONDS = '60';
 const FEEDBACK_HEADERS: Array<[string, string]> = NOT_FOUND_HEADERS.filter(([k]) => k !== 'Content-Type').map(([k, v]): [string, string] => [k, v]);
 // The same rules as the form (src/features/feedback/feedback.ts); test/unit/feedback.test.ts checks that both agree.
 const EMAIL = /^[^\s@<>]+@[^\s@<>.]+(\.[^\s@<>.]+)+$/;
 const TELEGRAM = /^@?[A-Za-z0-9_]{5,32}$/;
-/** Control characters other than tab and new line. */
+/** Control characters other than tab and new line: each becomes a space. */
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+/**
+ * Removed from every field a person can type into: C1 controls, zero-width
+ * characters (the Worker adds its own U+200B only after this, to break a
+ * mention), bidi embedding, override and isolate controls, and the line and
+ * paragraph separators. None of them shows; each can make a line look like
+ * something it is not.
+ */
+const HIDDEN = /[\u0080-\u009f\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\u2028\u2029\ufeff]/g;
+/** At most this many lines of the message reach Slack. */
+const MAX_LINES = 30;
 const FIELDS: Readonly<Record<string, (value: unknown, network: string) => boolean>> = {
   message: (v) => typeof v === 'string' && v.trim().length >= 10 && v.trim().length <= 2000,
   contact: (v) => typeof v === 'string' && (v.trim() === '' || (v.trim().length <= 100 && (EMAIL.test(v.trim()) || TELEGRAM.test(v.trim())))),
@@ -81,6 +94,26 @@ const reply = (status: number, extra: Array<[string, string]> = []) => new Respo
 // webhook is passed in here.
 function feedbackLog(reason: string, fields: Record<string, unknown> = {}): void {
   console.warn('feedback ' + JSON.stringify({ reason, ...fields }));
+}
+
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+const IPV4 = `(?:${OCTET}\\.){3}${OCTET}`;
+/** The rate limit key of a client: an IPv4 address as it is (also when written as ::ffff:a.b.c.d), an IPv6 address as its /64; null when it is neither. */
+function clientKey(ip: string): string | null {
+  const v4 = new RegExp(`^(?:::ffff:)?(${IPV4})$`, 'i').exec(ip);
+  if (v4) return v4[1]!;
+  // An IPv4 tail (2001:db8::192.0.2.1) stands for the last two groups, which the key does not use.
+  const tail = /^(.*:)([\d.]*\.[\d.]*)$/.exec(ip);
+  if (tail && !new RegExp(`^${IPV4}$`).test(tail[2]!)) return null;
+  const body = tail ? tail[1]! + '0:0' : ip;
+  const halves = body.split('::');
+  if (halves.length > 2) return null;
+  const groups = halves.map((h) => (h === '' ? [] : h.split(':')));
+  if (!groups.flat().every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return null;
+  const count = groups.flat().length;
+  if (halves.length === 1 ? count !== 8 : count > 7) return null;
+  const full = halves.length === 1 ? groups[0]! : [...groups[0]!, ...Array<string>(8 - count).fill('0'), ...groups[1]!];
+  return full.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':') + '::/64';
 }
 
 /**
@@ -122,9 +155,12 @@ function readReport(data: unknown, network: string): Report | string {
 
 /** Slack's three control characters (& first), and the words that would notify a whole channel. */
 const slackText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/@(channel|here|everyone)\b/gi, '@\u200b$1');
+/** What a person typed, with the characters that do not show removed and every http(s): written hxxp(s): so no link can be clicked. */
+const typed = (s: string) => s.replace(HIDDEN, '').replace(/htt(ps?:)/gi, 'hxx$1');
 
 function slackMessage(r: Report): string {
-  const message = r.message.replace(/\r\n?/g, '\n').replace(CONTROL, ' ').trim();
+  const lines = typed(r.message.replace(/\r\n?/g, '\n')).replace(CONTROL, ' ').trim().split('\n');
+  const cut = lines.length - MAX_LINES;
   return [
     `${r.network === 'polkadex-testnet' ? '[testnet] ' : ''}Polkapool problem report`,
     `Network: ${r.network}`,
@@ -132,12 +168,23 @@ function slackMessage(r: Report): string {
     `Page: ${r.route}`,
     `Support code: ${r.supportCode ?? 'none'}`,
     `Wallet address: ${r.address ?? 'not shared'}`,
-    `Contact: ${r.contact.trim() || 'none given'}`,
-    `Browser: ${r.userAgent}`,
+    `Contact: ${typed(r.contact.trim()) || 'none given'}`,
+    `Browser: ${typed(r.userAgent)}`,
     `Sent (UTC): ${r.time}`,
     'What happened:',
-    message,
+    // Every line of the message starts with "| ", so none can pass for one of the lines above.
+    ...lines.slice(0, MAX_LINES).map((line) => '| ' + line),
+    ...(cut > 0 ? [`(${cut} more lines not shown)`] : []),
   ].map(slackText).join('\n');
+}
+
+/** A 429 (or a 503 when the binding fails) when `key` is over the limit of `binding`; null when the report may go on. */
+async function overLimit(binding: RateLimit, key: string, reason: string): Promise<Response | null> {
+  try {
+    if ((await binding.limit({ key })).success) return null;
+    feedbackLog(reason);
+    return reply(429, [['Retry-After', RETRY_AFTER_SECONDS]]);
+  } catch (error) { feedbackLog('limiter_error', { error: errorName(error) }); return reply(503); }
 }
 
 async function feedback(request: Request, env: Env, url: URL): Promise<Response> {
@@ -147,14 +194,12 @@ async function feedback(request: Request, env: Env, url: URL): Promise<Response>
   if (!/^application\/json\s*(;.*)?$/i.test(String(request.headers.get('content-type')))) { feedbackLog('bad_content_type'); return reply(400); }
   const value = env.FEEDBACK_SLACK_WEBHOOK;
   const hook = value ? slackHook(value) : null;
-  const missing = [...(value ? [] : ['FEEDBACK_SLACK_WEBHOOK']), ...(env.FEEDBACK_LIMIT ? [] : ['FEEDBACK_LIMIT'])];
+  const { FEEDBACK_LIMIT: perClient, FEEDBACK_GLOBAL_LIMIT: shared } = env;
+  const missing = [...(value ? [] : ['FEEDBACK_SLACK_WEBHOOK']), ...(perClient ? [] : ['FEEDBACK_LIMIT']), ...(shared ? [] : ['FEEDBACK_GLOBAL_LIMIT'])];
   const invalid = value && !hook ? ['FEEDBACK_SLACK_WEBHOOK'] : [];
-  if (!hook || !env.FEEDBACK_LIMIT) { feedbackLog('not_configured', { missing, invalid }); return reply(503); }
-  const ip = request.headers.get('cf-connecting-ip');
-  if (!ip) { feedbackLog('no_client_ip'); return reply(503); }
-  try {
-    if (!(await env.FEEDBACK_LIMIT.limit({ key: ip })).success) { feedbackLog('rate_limited'); return reply(429, [['Retry-After', RETRY_AFTER_SECONDS]]); }
-  } catch (error) { feedbackLog('limiter_error', { error: errorName(error) }); return reply(503); }
+  if (!hook || !perClient || !shared) { feedbackLog('not_configured', { missing, invalid }); return reply(503); }
+  const key = clientKey(request.headers.get('cf-connecting-ip') ?? '');
+  if (!key) { feedbackLog('no_client_ip'); return reply(503); }
 
   let text: string | 'large' | null;
   try { text = await readBody(request); } catch (error) { feedbackLog('body_read_error', { error: errorName(error) }); return reply(400); }
@@ -164,8 +209,16 @@ async function feedback(request: Request, env: Env, url: URL): Promise<Response>
   if (typeof data !== 'object' || data === null || Array.isArray(data)) { feedbackLog('bad_json'); return reply(400); }
   const report = readReport(data, network);
   if (typeof report === 'string') { feedbackLog('invalid_field', { field: report }); return reply(400); }
+
+  // The limits are asked only for a report that would be sent, so a refused one (400, 413) never spends a slot.
+  // Per client first; a honeypot report counts there too, so a program cannot use it to test the limit.
+  const limited = await overLimit(perClient, key, 'rate_limited');
+  if (limited) return limited;
   // The hidden field only a program fills in: the same answer as a sent report, and nothing is sent.
   if (report.website !== '') { feedbackLog('honeypot'); return reply(204); }
+  // Then every client of this network together, so many addresses cannot flood the channel.
+  const flooded = await overLimit(shared, network, 'global_rate_limited');
+  if (flooded) return flooded;
 
   try {
     const answer = await fetch(hook, {

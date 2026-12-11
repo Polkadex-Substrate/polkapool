@@ -3702,35 +3702,53 @@ the same date. Each entry says what differs, why, and what follows from it.
     state, read defensively), the support code of the newest swap, pool change or move saved in
     this browser, the user agent (printable ASCII, 300 characters at most) and the time in UTC.
     It posts that JSON to `/api/feedback` on its own origin (no credentials, no referrer, 15 s);
-    `connect-src 'self'` already allows it, so the CSP is unchanged.
+    `connect-src 'self'` already allows it, so the CSP is unchanged. The address box is
+    unticked again whenever the connected address changes or the wallet disconnects, and
+    its label shows the short address (first 6 and last 4, as elsewhere in the app).
     The Worker (`worker/index.ts`, first for `/api/feedback` through `run_worker_first`)
-    accepts only POST (405), from the site's own Origin and only on the two site hosts (403),
-    as `application/json` (400), with the secret `FEEDBACK_SLACK_WEBHOOK` present and starting
-    with `https://hooks.slack.com/` and the `FEEDBACK_LIMIT` binding present (503), with a
-    client IP (503), within the per-IP limit (429 with `Retry-After: 60`), at most 8 KB (413),
-    and with exactly the app's fields, each checked for type and length, and the network of
-    that host (400). A filled trap field gets the same 204 and nothing is sent. It then posts
-    plain text to Slack (`mrkdwn` false, no link previews, 5 s): `&`, `<` and `>` escaped so
-    nothing can become a link or a mention, `@channel`, `@here` and `@everyone` broken with a
-    zero-width space, and `[testnet]` before the first line on testnet. 204 when Slack accepts,
-    else 503. Every refusal or failure logs one line, `feedback {"reason": ...}`, with a fixed
+    accepts only POST (405), from the site's own Origin, compared exactly, and only on the two
+    site hosts (403), as `application/json` (400), with the secret `FEEDBACK_SLACK_WEBHOOK`
+    present and starting with `https://hooks.slack.com/` and both rate limit bindings present
+    (503), with a client IP that parses as IPv4 or IPv6 (503), at most 8 KB (413), and with
+    exactly the app's fields, each checked for type and length, and the network of that host
+    (400). Only a report that passed all of that is counted, so a 400 or 413 never spends a
+    slot: the per-client limit (429 with `Retry-After: 60`), then a filled trap field gets the
+    same 204 and nothing is sent, then the limit for the whole network (429 with
+    `Retry-After: 60`). It then posts plain text to Slack (`mrkdwn` false, no link previews,
+    5 s). In the message, the contact and the user agent, bidi controls, zero-width
+    characters, U+2028 and U+2029 and C1 controls are removed and `http` becomes `hxxp`, so
+    nothing hides or reorders text and nothing is clickable; the message is cut at 30 lines
+    (with a line saying how many were left out) and every line of it starts with `| `, so it
+    cannot pass for the header lines. On every line `&`, `<` and `>` are escaped so nothing
+    can become a link or a mention, `@channel`, `@here` and `@everyone` are broken with the
+    Worker's own zero-width space, and `[testnet]` comes before the first line on testnet.
+    204 when Slack accepts, else 503; the app then says to try again in a minute, because
+    the per-client slot is already spent and Cloudflare's binding cannot give it back. Every refusal or failure logs one line, `feedback {"reason": ...}`, with a fixed
     code and at most a field name, an HTTP status or an error name, never the webhook, the
     message, the contact, the address, the user agent or the IP. Both networks have it; mainnet
     keeps console lines only and no invocation logs (decision 270).
-    Rate limit: Cloudflare's binding counts only over 10 or 60 seconds, so the "3 per 10
-    minutes" first asked for cannot be set; each network has 1 report per 60 seconds per IP
-    (testnet namespace 9702, mainnet 9703; the faucet relay's 9701 is not reused). It is
-    approximate and per location, a brake on one address, not on many.
+    Rate limits: Cloudflare's binding counts only over 10 or 60 seconds, so the "3 per 10
+    minutes" first asked for cannot be set. Each network has `FEEDBACK_LIMIT`, 1 report per
+    60 seconds per client (testnet namespace 9702, mainnet 9703; the faucet relay's 9701 is
+    not reused), keyed by the IPv4 address or, for IPv6, by the normalised /64 prefix
+    (review of feat/feedback-form: one home or phone network usually holds a whole /64 and
+    could rotate through it). And `FEEDBACK_GLOBAL_LIMIT`, 10 per 60 seconds for every client
+    of the network together under one key (testnet 9704, mainnet 9705), so many addresses
+    together cannot flood the channel. Both are approximate and per location.
     This adds the first call from the Worker to another host since decision 278 removed the
     faucet relay: only to the webhook in the secret, never to a host a request names.
     Rejected: a third-party widget or script (the reason above); sending from the browser
     straight to Slack (the webhook would be public); Turnstile or another challenge for now
     (a third-party script again; reconsider if spam gets through the limit).
-    First-load budget: all copy is in the first load (PRD FR-M2), so the form's copy and the
-    footer link took the first load from 533,426 to 536,295 bytes (160,364 to 161,072 gzip),
-    1,530 bytes over the budget set on M15. As `bundle-budget.conf` prescribes, both numbers are
-    re-measured and set to measured + 10%: 589,925 bytes raw and 177,180 gzip. The page itself
-    is a deferred chunk.
+    First-load budget: the form's copy and the footer link took the first load from 533,426 to
+    536,295 bytes (160,364 to 161,072 gzip), 1,530 bytes over the budget set on M15. The budget
+    was therefore re-based, as `bundle-budget.conf` prescribes, to the measured size plus 10%:
+    589,925 bytes raw and 177,180 gzip. It was not raised by just the 1,530 bytes, because the
+    rule for every budget change is measured plus 10% on the same machine. The copy cannot be
+    loaded lazily with the page: PRD FR-M2 keeps every string in one file (`src/copy/en.ts`),
+    and that file is part of the first load because the shell, the footer and the Swap screen
+    read it. Splitting the form's strings into a second file loaded with the page would break
+    FR-M2. The page itself is a deferred chunk.
     Operations: docs/FEEDBACK.md and docs/RELEASE.md section 5c (set the secret on each Worker
     before the first release with the form); `verify-live.sh` checks that a GET of
     `/api/feedback` is a 405 and never sends a report.

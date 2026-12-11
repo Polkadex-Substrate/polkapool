@@ -606,8 +606,8 @@ unset T
 For mainnet: `wrangler secret put FEEDBACK_SLACK_WEBHOOK --env mainnet` with
 the mainnet deploy token. The URL must start with `https://hooks.slack.com/`;
 it never goes into the repository, a file or a chat. A secret takes effect
-without a release. The rate limit binding `FEEDBACK_LIMIT` is in
-`wrangler.jsonc` and needs nothing set. Check with one real report from the
+without a release. The rate limit bindings `FEEDBACK_LIMIT` and
+`FEEDBACK_GLOBAL_LIMIT` are in `wrangler.jsonc` and need nothing set. Check with one real report from the
 site (docs/FEEDBACK.md, How to test).
 
 ## 6. Check the live site
