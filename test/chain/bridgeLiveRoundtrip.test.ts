@@ -442,6 +442,44 @@ describe('inboundLeg (Sepolia to Polkadex)', () => {
   });
 });
 
+// Review of #204 (DECISIONS 266 and 287): the app holds a status answer for 30 s, so the status read before a send is the
+// last step before the signing call. Every read the leg needs (the balances before it) comes first; a slow node cannot
+// stretch the time between the check and the signature.
+describe('the status read is the last step before each signing call', () => {
+  /** Every read and signing call of a leg, in order. */
+  function traced(w: ReturnType<typeof world>) {
+    const trace: string[] = [];
+    const balances = w.session.balances.getMockImplementation()!, read = w.evm.read.getMockImplementation()!, rpc = w.evm.rpc.getMockImplementation()!;
+    const send = w.evm.send.getMockImplementation()!, chainSend = w.chain.send.getMockImplementation()!;
+    w.session.balances.mockImplementation(async () => { trace.push('Polkadex balances'); return balances(); });
+    w.evm.read.mockImplementation(async () => { trace.push('Sepolia token balance'); return read(); });
+    w.evm.rpc.mockImplementation(async (m: string) => { if (m === 'eth_getBalance') trace.push('Sepolia ETH balance'); return rpc(m); });
+    w.evm.send.mockImplementation(async (wallet: unknown, tx: any) => { trace.push(`Sepolia send ${tx.data}`); return send(wallet, tx); });
+    w.chain.send.mockImplementation((plan: any, c: string, a: unknown, h: any) => { trace.push('Polkadex send'); return chainSend(plan, c, a, h); });
+    const gate = vi.fn(async () => { trace.push('status'); return [] as string[]; });
+    return { trace, gate };
+  }
+  test.each([['no token permission needed', 100n * U], ['a token permission first', 0n]])('in, %s: the balances are read before the status, and the status read comes right before the send', async (_name, allowance) => {
+    const w = world({ sepToken: 5n * U, allowance });
+    const { trace, gate } = traced(w);
+    const r = await inboundLeg(w.ctx, { ...opts({ text: '1', send: true }), gate });
+    expect(r.outcome, r.error ?? '').toBe('delivered');
+    const at = trace.indexOf('Sepolia send 0xsend');
+    expect(at).toBeGreaterThan(0);
+    expect(trace.slice(at - 4, at + 1)).toEqual(['Polkadex balances', 'Sepolia token balance', 'Sepolia ETH balance', 'status', 'Sepolia send 0xsend']);
+    if (allowance === 0n) expect(trace[trace.indexOf('Sepolia send 0xapprove') - 1]).toBe('status');
+  });
+  test('out: the status read comes right before the Polkadex send', async () => {
+    const w = world();
+    const { trace, gate } = traced(w);
+    const r = await outboundLeg(w.ctx, { ...opts({ text: '1', send: true }), gate });
+    expect(r.outcome, r.error ?? '').toBe('delivered');
+    const at = trace.indexOf('Polkadex send');
+    expect(trace.slice(at - 1, at + 1)).toEqual(['status', 'Polkadex send']);
+    expect(trace.slice(0, at - 1)).not.toContain('status');
+  });
+});
+
 describe('untilMined', () => {
   test('waits for a block, refuses a failure, stops at the deadline', async () => {
     const c = clock();
