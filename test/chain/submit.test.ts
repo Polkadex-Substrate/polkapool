@@ -8,7 +8,7 @@ import { expandMetadata, GenericExtrinsic, Metadata, TypeRegistry } from '@polka
 import type { SignerPayloadJSON } from '@polkadot/types/types';
 import { Keyring } from '@polkadot/keyring';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
-import { checkedSigner, eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type ResultLike } from '../../src/chain/submit.ts';
+import { checkedSigner, eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type AskedPayload, type ResultLike } from '../../src/chain/submit.ts';
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
 import { installPolkadotFixes } from '../../src/chain/txExtensions.ts';
 import { replay, type TxEvent } from '../../src/core/lifecycle/txMachine.ts';
@@ -29,6 +29,8 @@ const status = (type: string, hash = '0xbl') => ({
   type, isInBlock: type === 'InBlock', isFinalized: type === 'Finalized', asInBlock: { toHex: () => hash }, asFinalized: { toHex: () => hash },
 });
 const c = (v: bigint) => ({ toString: () => String(v) });
+/** A signing payload as the library hands it to the signer, with no era to read (so no registry is needed). */
+const asking = (address: string): AskedPayload => ({ version: 4, address, blockNumber: '0x64', era: '', tip: '0x00', nonce: '0x05', assetId: null, method: '0x2e03' });
 
 function fakeTx(script: ResultLike[] | Error, captured: { options?: Record<string, unknown>; unsubscribed?: boolean } = {}) {
   return {
@@ -159,15 +161,44 @@ describe('submit end to end through the reducer', () => {
     expect(tx.signAndSend).not.toHaveBeenCalled(); expect(onWalletRequest).not.toHaveBeenCalled();
     expect(events.at(-1)?.type).toBe('walletRejected');
   });
-  test('reports the wallet request before a lost signAndSend response', async () => {
+  // Issue #202: a request is recorded only when the extension is handed it, so a lost answer after that is a request
+  // whose outcome is uncertain, and one lost while the library still reads its signing information was never a request.
+  test.each([false, true])('reports the wallet request only once the extension has it, before a lost signAndSend response (asked: %s)', async (asked) => {
     const sequence: string[] = [];
-    const tx = { signAndSend: async () => { sequence.push('sign'); throw new Error('connection lost'); } };
-    const h = submit(tx, { address: 'es1', signer: {} }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => sequence.push(e.type), {
+    const wallet = async () => { sequence.push('wallet'); return { id: 1, signature: '0x00' }; };
+    const tx = { signAndSend: async (address: string, options: Record<string, unknown>) => {
+      sequence.push('sign');
+      if (asked) await (options.signer as { signPayload(p: AskedPayload): Promise<unknown> }).signPayload(asking(address));
+      throw new Error('connection lost');
+    } };
+    const h = submit(tx, { address: 'es1', signer: { signPayload: wallet } }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => sequence.push(e.type), {
       currentHead: async () => 100,
       beforeWallet: () => { sequence.push('guard'); }, onWalletRequest: () => { sequence.push('request'); },
     });
     await h.done;
-    expect(sequence).toEqual(['openWallet', 'guard', 'request', 'sign', 'thrown']);
+    expect(sequence).toEqual(asked
+      ? ['openWallet', 'guard', 'sign', 'guard', 'request', 'wallet', 'thrown']
+      : ['openWallet', 'guard', 'sign', 'thrown']);
+  });
+});
+
+describe('the last check when the extension is asked (issue #202)', () => {
+  test('cancelling the watch while the library reads the signing information: the extension is never asked and nothing more is reported', async () => {
+    let release!: () => void;
+    const lookup = new Promise<void>((r) => { release = r; }), events: TxEvent[] = [];
+    const extension = vi.fn(async () => ({ id: 1, signature: '0x00' }));
+    const tx = { async signAndSend(address: string, options: Record<string, unknown>) {
+      await lookup;
+      await (options.signer as { signPayload(p: AskedPayload): Promise<unknown> }).signPayload(asking(address));
+      return () => {};
+    } };
+    const deps = { currentHead: async () => 100, beforeWallet: vi.fn(), onWalletRequest: vi.fn() };
+    const h = submit(tx, { address: 'es1', signer: { signPayload: extension } }, registry, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), deps);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(deps.beforeWallet).toHaveBeenCalledOnce();
+    h.cancelWatch(); release(); await h.done;
+    expect(extension).not.toHaveBeenCalled(); expect(deps.onWalletRequest).not.toHaveBeenCalled();
+    expect(events).toEqual([{ type: 'openWallet' }]);
   });
 });
 
@@ -264,11 +295,16 @@ describe('cancellation before a metadata-hash wallet request', () => {
     return { promise, resolve, reject };
   }
   function start(metadataHash: () => Promise<string>, extra = {}) {
-    const events: TxEvent[] = [], signAndSend = vi.fn(async () => () => {});
+    const events: TxEvent[] = [], wallet = vi.fn(async () => ({ id: 1, signature: '0x00' }));
+    // The library hands the payload to the signer, which asks the extension.
+    const signAndSend = vi.fn(async (address: string, options: Record<string, unknown>) => {
+      await (options.signer as { signPayload(p: AskedPayload): Promise<unknown> }).signPayload(asking(address));
+      return () => {};
+    });
     const deps = { currentHead: vi.fn(async () => 100), onSentBlock: vi.fn(), beforeWallet: vi.fn(), onWalletRequest: vi.fn(), ...extra };
-    const h = submit({ signAndSend }, { address: 'es1', signer: {} }, registry,
+    const h = submit({ signAndSend }, { address: 'es1', signer: { signPayload: wallet } }, registry,
       { feeAsset: null, mortalityBlocks: 64, metadataHash }, (e) => events.push(e), deps);
-    return { h, events, signAndSend, deps };
+    return { h, events, signAndSend, deps, wallet };
   }
   test.each(['valid', 'invalid', 'rejected'] as const)('cancel during hash computation suppresses late %s completion', async (result) => {
     const hash = deferred<string>(), error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -297,8 +333,10 @@ describe('cancellation before a metadata-hash wallet request', () => {
     const hash = deferred<string>(), order: string[] = [];
     const p = start(() => hash.promise, { currentHead: vi.fn(async () => { order.push('head'); return 100; }),
       beforeWallet: vi.fn(() => { order.push('guard'); }), onWalletRequest: vi.fn(() => { order.push('request'); }) });
+    p.wallet.mockImplementation(async () => { order.push('wallet'); return { id: 1, signature: '0x00' }; });
     expect(p.signAndSend).not.toHaveBeenCalled(); hash.resolve(HASH); await p.h.done;
-    expect(order).toEqual(['head', 'guard', 'request']); expect(p.deps.onSentBlock).toHaveBeenCalledExactlyOnceWith(100);
+    // The guard runs before the library's own reads and again when the extension is asked (issue #202).
+    expect(order).toEqual(['head', 'guard', 'guard', 'request', 'wallet']); expect(p.deps.onSentBlock).toHaveBeenCalledExactlyOnceWith(100);
     expect(p.signAndSend).toHaveBeenCalledExactlyOnceWith('es1', expect.objectContaining({ mode: 1, metadataHash: HASH }), expect.any(Function));
     p.h.cancelWatch();
   });
@@ -527,6 +565,34 @@ describe('a wallet that hands back its own signed transaction', () => {
     };
     const wrapped = checkedSigner(wallet, chain, vi.fn(), vi.fn(), start) as { signPayload(p: SignerPayloadJSON): Promise<unknown> };
     expect(await wrapped.signPayload(payload.toPayload())).toEqual({ id: 42, signature: '0x00' });
+  });
+
+  // Issue #202: the extension's other signing method, through the signer the library calls and through the passthrough.
+  test.each(['signPayload', 'signRaw'] as const)('a raw-only extension reached through %s: checked again after the library\'s reads, asked only when the check passes', async (via) => {
+    const payload = chain.createType('SignerPayload', { ...asked, runtimeVersion: { specVersion: FIX.specVersion, transactionVersion: 3 } });
+    const run = async (haltDuringReads: boolean) => {
+      const order: string[] = [], events: TxEvent[] = [];
+      let halted = false;
+      const extension = { async signRaw() { order.push('signRaw'); return { id: 1, signature: '0x00' }; } };
+      const library = {
+        async signAndSend(_a: string, options: Record<string, unknown>, cb: (r: ResultLike) => void) {
+          await Promise.resolve(); // the nonce, header and runtime version
+          halted = haltDuringReads;
+          const signer = options.signer as { signPayload(p: unknown): Promise<unknown>; signRaw(p: unknown): Promise<unknown> };
+          await (via === 'signPayload' ? signer.signPayload(payload.toPayload()) : signer.signRaw(payload.toRaw()));
+          queueMicrotask(() => cb({ status: status('Ready'), events: [] }));
+          return () => {};
+        },
+      };
+      await submit(library, { address: wallet.address, signer: extension }, chain, { feeAsset: null, mortalityBlocks: 64 }, (e) => events.push(e), {
+        beforeWallet: () => { order.push('check'); if (halted) throw new Error('move.paused'); },
+        onWalletRequest: () => { order.push('request'); },
+      }).done;
+      await new Promise((r) => setTimeout(r, 0));
+      return { order, state: replay(events) };
+    };
+    expect(await run(false)).toEqual({ order: ['check', 'check', 'request', 'signRaw'], state: { name: 'broadcast' } });
+    expect(await run(true)).toEqual({ order: ['check', 'check'], state: { name: 'failed', failure: { code: 'pool.Other' } } });
   });
 
   test('the checked signer keeps the wallet\'s signRaw and update, called on the wallet itself', async () => {
