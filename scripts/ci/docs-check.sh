@@ -16,5 +16,5 @@ bash scripts/guards/keyed-url.sh || check=1
 NO_SECRETS_SOURCE_ONLY=1 bash scripts/guards/no-secrets.sh || check=1
 # hostileEnv runs the deploy and publish scripts in a hostile environment; it
 # reads no doc and needs minutes, so the full check keeps it.
-npx --no-install vitest run test/guards test/unit/roundtripCore.test.ts --exclude test/guards/hostileEnv.test.ts || check=1
+npx --no-install vitest run test/guards test/unit/roundtripCore.test.ts test/unit/releaseFiles.test.ts --exclude test/guards/hostileEnv.test.ts || check=1
 exit "$check"

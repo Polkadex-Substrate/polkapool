@@ -4088,13 +4088,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     pull request base through env. It prints `docs_only=true` only for a pull request whose every
     changed file is Markdown under `docs/` or `README.md`. It fails closed: a push, an empty or
     unknown base, a diff it cannot read, no changed file, or any other file (AGENTS.md, which a
-    guard reads as rules, an image under docs/, a workflow) is a full run. Then `check` and `e2e`
-    run with `if: docs_only != 'true'` (a skipped job reports as passed, so required checks do not
-    wait), and the new `docs` job runs `scripts/ci/docs-check.sh`: the guards that scan docs
-    (dashes, internal names, banned words, ignore hints, tracked paths, keyed URLs), the secret
-    scan of the source tree, and the guard tests plus the one other test that reads a doc
-    (`test/unit/roundtripCore.test.ts`), about two minutes. Every push to main still runs the
-    full set.
+    guard reads as rules, an image under docs/, a workflow, the CI scripts) is a full run. Then
+    `check` and `e2e` run with `if: !cancelled() && docs_only != 'true'`, so they also run when
+    `scope` itself fails, and the new `docs` job runs `scripts/ci/docs-check.sh`: the guards that
+    scan docs (dashes, internal names, banned words, ignore hints, tracked paths, keyed URLs), the
+    secret scan of the source tree, and the guard tests plus the other tests that read a doc
+    (`test/unit/roundtripCore.test.ts`, `test/unit/releaseFiles.test.ts`), about two minutes.
+    Every push to main still runs the full set. A skipped job reports as passed, so the result to
+    require on main is one gate job, `ci-ok`: green only when `scope` passed and either the docs
+    job (docs-only) or both `check` and `e2e` passed (RELEASE 5b step 3). `scripts/ci/` is
+    code-owned, because a pull request runs its own copy of the decision (review of this branch).
     Rejected: `paths-ignore` on the workflow, because a workflow that does not start leaves
     required checks waiting and the pull request cannot merge; and skipping CI for docs
     entirely, because guards and tests read the docs (decision numbers, STATUS length, dashes,

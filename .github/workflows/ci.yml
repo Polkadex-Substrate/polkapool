@@ -44,7 +44,7 @@ jobs:
 
   check:
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -123,6 +123,30 @@ jobs:
       - name: Docs checks
         run: bash scripts/ci/docs-check.sh
 
+  # The one result to require on main (docs/RELEASE.md section 5b, step 3):
+  # green only when scope passed and the jobs that should have run passed, so
+  # a failed or skipped job can never pass for a skipped one.
+  ci-ok:
+    needs: [scope, check, docs, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every job that had to run passed
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          ONLY: ${{ needs.scope.outputs.docs_only }}
+          CHECK: ${{ needs.check.result }}
+          E2E: ${{ needs.e2e.result }}
+          DOCS: ${{ needs.docs.result }}
+        run: |
+          [ "$SCOPE" = success ] || exit 1
+          if [ "$ONLY" = true ]; then
+            [ "$DOCS" = success ]
+          else
+            [ "$CHECK" = success ] && [ "$E2E" = success ]
+          fi
+
   # Browser end-to-end tests (PRD NFR-17, NFR-21): a production build served by
   # vite preview, the chain faked in memory from the spec 393 metadata, axe on
   # every route, reflow at 320 px, and the chaos drills (RPC unreachable, wrong
@@ -132,7 +156,7 @@ jobs:
   # Needs no secrets and no live chain.
   e2e:
     needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
