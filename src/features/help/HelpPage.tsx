@@ -1,3 +1,4 @@
+import { Link, useInRouterContext } from 'react-router-dom';
 import { t, type CopyKey } from '../../copy/en.ts';
 import { ChevronIcon } from '../../ui/icons.tsx';
 import { noDeliveryDeadline, TESTNET, type PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -78,8 +79,15 @@ export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexN
           </details>
         ))}
       </div>
+      <p className="help-feedback">{t('help.feedback')} <FeedbackLink /></p>
     </section>
   );
+}
+
+/** "Report a problem" (DECISIONS 280); Help is also shown outside the app's router, where it is a plain hash link. */
+function FeedbackLink() {
+  const label = t('help.feedbackLink');
+  return useInRouterContext() ? <Link className="link" to="/feedback" state={{ from: '/help' }}>{label}</Link> : <a className="link" href="#/feedback">{label}</a>;
 }
 
 /**

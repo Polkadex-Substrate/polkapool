@@ -24,6 +24,8 @@ export interface MountOptions {
   capabilities?: Partial<Capabilities>;
   chain?: Partial<BridgeChain>;
   polkadexWallet?: boolean;
+  /** The accounts the fake polkadot.js extension lists (default Alice only). */
+  polkadexAccounts?: Array<{ address: string; name: string }>;
   /** Replaces the chain connection, for a page opened with no connection (a promise that never settles). */
   connect?: () => Promise<never>;
   /** Replaces the wallet-crypto chunk load (a rejection is the failed chunk). */
@@ -54,7 +56,7 @@ export function mountApp(o: MountOptions = {}) {
   const win: Record<string, unknown> = {
     ethereum: { request: async ({ method }: { method: string }) => method === 'eth_chainId' ? '0xaa36a7' : [ETH] },
   };
-  if (o.polkadexWallet !== false) win.injectedWeb3 = { 'polkadot-js': { enable: async () => ({ signer: {}, accounts: { get: async () => [{ address: ALICE, name: 'Alice' }] } }) } };
+  if (o.polkadexWallet !== false) win.injectedWeb3 = { 'polkadot-js': { enable: async () => ({ signer: {}, accounts: { get: async () => o.polkadexAccounts ?? [{ address: ALICE, name: 'Alice' }] } }) } };
   let svc!: AppServicesValue;
   function Capture() { svc = useAppServices()!; return null; }
   const routes = appRoutes({ net: o.net ?? TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true,
