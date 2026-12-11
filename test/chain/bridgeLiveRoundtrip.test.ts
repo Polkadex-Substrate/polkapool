@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { hexToU8a, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a, encodeAddress, ethereumEncode, keccakAsU8a, secp256k1PairFromSeed, secp256k1Sign } from '@polkadot/util-crypto';
 import {
@@ -22,6 +22,16 @@ import { SENT_TOPIC } from '../../src/bridge/abi.ts';
 import * as core from '../../scripts/spikes/lib/roundtrip.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
+
+// The build's minimum status sequence (status.minSeq of the testnet config, DECISIONS 264) is 0 in this checkout. The
+// tests of issue #204 raise it for one test through this mock; every other test sees the shipped value.
+const build = vi.hoisted(() => ({ minSeq: null as number | null }));
+vi.mock('../../src/config/networks.ts', async (importOriginal) => {
+  const m = await importOriginal<typeof import('../../src/config/networks.ts')>();
+  const status = Object.freeze({ ...m.TESTNET.status, get minSeq() { return build.minSeq ?? m.TESTNET.status.minSeq; } });
+  return { ...m, TESTNET: Object.freeze({ ...m.TESTNET, status }) };
+});
+afterEach(() => { build.minSeq = null; });
 
 const KEY = `0x${'46'.repeat(32)}`; // secret-scan: test-fixture (the EIP-155 example key)
 const U = 1_000_000n;
@@ -650,6 +660,19 @@ describe('ready for the CEO run (#104, #168): checks before any leg', () => {
     expect(await readStatus(TESTNET, { fetchText: async () => { throw new Error('offline'); }, verify, nowS: 1 })).toEqual({ kind: 'unverified', reason: 'unreachable' });
     expect(await readStatus(TESTNET, { fetchText: async () => '<html>', verify, nowS: 1 })).toEqual({ kind: 'unverified', reason: 'unreachable' });
   });
+  // Issue #204: the script holds the file to the build's minimum sequence, as the app does (DECISIONS 264), on the first read too.
+  test('a file below the build\'s minimum sequence is a rollback, said in plain words; at the minimum it passes', async () => {
+    const verify = await statusVerifier();
+    build.minSeq = 2;
+    const stale = await readStatus(TESTNET, { fetchText: async () => FILE, verify, nowS: 1_796_000_000 });
+    expect(stale).toEqual({ kind: 'unverified', reason: 'rollback', detail: 'sequence 1 is below this build\'s minimum sequence 2' });
+    expect(statusView(stale, ['out'])).toEqual({
+      line: 'status file: not verified (rollback: sequence 1 is below this build\'s minimum sequence 2); the app keeps new moves off',
+      refusals: ['the signed status file is not verified (rollback: sequence 1 is below this build\'s minimum sequence 2), so the app would not start a move out'],
+    });
+    build.minSeq = 1;
+    expect(await readStatus(TESTNET, { fetchText: async () => FILE, verify, nowS: 1_796_000_000 })).toMatchObject({ kind: 'verified', body: { seq: 1 } });
+  });
   test('statusView: an open file refuses nothing; an unverified one refuses every move', () => {
     const body = { v: 1, network: 'polkadex-testnet', seq: 4, issuedAt: 1, mode: 'normal', off: [], messageKey: null } as any;
     expect(statusView({ kind: 'verified', body }, ['out', 'in'])).toEqual({ line: 'status file: sequence 4, mode normal, switched off: nothing', refusals: [] });
@@ -805,8 +828,8 @@ describe('the Sepolia node\'s rate limit (issue #188)', () => {
 describe('main(): every gate before a send, end to end', () => {
   const C2 = `0x${'c2'.repeat(32)}`;
   const POLKADEX_SECRET = '//Alice//roundtrip'; // secret-scan: test-fixture (the public development key Alice, derived)
-  const status = (o: { seq?: number; mode?: string; off?: string[] } = {}) => JSON.stringify({
-    body: JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: o.seq ?? 2, issuedAt: 1, mode: o.mode ?? 'normal', off: o.off ?? [], messageKey: null }),
+  const status = (o: { seq?: number; mode?: string; off?: string[]; issuedAt?: number } = {}) => JSON.stringify({
+    body: JSON.stringify({ v: 1, network: 'polkadex-testnet', seq: o.seq ?? 2, issuedAt: o.issuedAt ?? 1, mode: o.mode ?? 'normal', off: o.off ?? [], messageKey: null }),
     sigs: TESTNET.status.publicKeys!.slice(0, 2).map((key) => ({ key, sig: `0x${'11'.repeat(64)}` })),
   });
   /** Both directions RUNNING, with deliveries a minute old; `outDelivered: false` leaves out NOT OBSERVED. */
@@ -993,7 +1016,7 @@ describe('main(): every gate before a send, end to end', () => {
   });
 
   test('the status file read again: unreachable, or a lower sequence than the first read (the app keeps its floor), refuses the move', async () => {
-    for (const [again, reason] of [['<html>', 'not verified (unreachable)'], [status({ seq: 1 }), 'not verified (rollback)']] as const) {
+    for (const [again, reason] of [['<html>', 'not verified (unreachable)'], [status({ seq: 1 }), 'not verified (rollback: sequence 1 is lower than sequence 2 read earlier in this run)']] as const) {
       const t = setup({ statuses: [status(), again], typed: 'SEND 2 tUSDT' });
       const r = await t.run(['--send', '--direction', 'out']);
       expect(r.code).toBe(1);
@@ -1001,6 +1024,76 @@ describe('main(): every gate before a send, end to end', () => {
       expect(r.evidence.legs).toHaveLength(1);
       expect(r.evidence.legs[0]).toMatchObject({ outcome: 'refused', refused: [`the signed status file is ${reason}, so the app would not start a move out`] });
     }
+  });
+
+  // Issue #204 (DECISIONS 287): one floor for the whole run, as the app keeps one (DECISIONS 264 and 266). The fixture wallets
+  // are the public development key Alice and the EIP-155 example key; a refused leg makes no signing call on either network.
+  describe('the status floor of one run (issue #204)', () => {
+    const OUT_ONLY = ['--send', '--direction', 'out'];
+    test('an initially stale file, below the build\'s minimum sequence, is NOT SENT, with no confirmation asked and no signing call', async () => {
+      build.minSeq = 3;
+      const t = setup({ statuses: [status({ seq: 2 })] });
+      const r = await t.run(['--send']);
+      expect(r.code).toBe(1);
+      const why = 'the signed status file is not verified (rollback: sequence 2 is below this build\'s minimum sequence 3), so the app would not start a move';
+      expect(r.out).toContain('status file: not verified (rollback: sequence 2 is below this build\'s minimum sequence 3); the app keeps new moves off');
+      expect(r.out).toContain(`NOT SENT: ${why} out; ${why} in`);
+      expect(t.deps.askLine).not.toHaveBeenCalled();
+      expect(t.deps.fetchStatus).toHaveBeenCalledTimes(1);
+      nothingSent(t);
+      expect(r.evidence).toMatchObject({ mode: 'send', ok: false, legs: [], checks: { live: { allowed: false, refusals: [`${why} out`, `${why} in`] } } });
+    });
+    test('a later rollback, after the sequence advanced during the run, refuses that leg before any signing call', async () => {
+      // Read first at 2, at 3 before the out leg (sent), then at 2 again before the in leg's token permission.
+      const t = setup({ statuses: [status({ seq: 2 }), status({ seq: 3 }), status({ seq: 2 })] });
+      const r = await t.run(['--send']);
+      expect(r.code).toBe(1);
+      expect(t.w.chain.send).toHaveBeenCalledTimes(1);
+      expect(t.evm.send).not.toHaveBeenCalled();
+      const [out, inLeg] = r.evidence.legs as core.LegRecord[];
+      expect(out!.outcome).toBe('delivered');
+      expect(inLeg).toMatchObject({ direction: 'in', outcome: 'refused', references: { approvals: [], send: null },
+        refused: ['the signed status file is not verified (rollback: sequence 2 is lower than sequence 3 read earlier in this run), so the app would not start a move in'] });
+      expect(inLeg!.notes).toContain(STATUS_AGAIN);
+      expect(r.out).toContain('stopping: run 1 in is refused; nothing more is sent');
+    });
+    test('a later file at or above the minimum but below the highest sequence read is a rollback too', async () => {
+      build.minSeq = 2;
+      const t = setup({ statuses: [status({ seq: 4 }), status({ seq: 3 })], typed: 'SEND 2 tUSDT' });
+      const r = await t.run(OUT_ONLY);
+      expect(r.code).toBe(1);
+      nothingSent(t);
+      expect(r.evidence.legs[0]).toMatchObject({ outcome: 'refused',
+        refused: ['the signed status file is not verified (rollback: sequence 3 is lower than sequence 4 read earlier in this run), so the app would not start a move out'] });
+    });
+    test('a same-sequence conflict, a different signed body at the sequence already read, refuses the leg before any signing call', async () => {
+      const conflict = 'the signed status file is not verified (rollback: two different signed files carry sequence 2 in this run), so the app would not start a move out';
+      // The first read and the read before the out leg carry sequence 2 with different bodies (issued at 1, then at 2).
+      const t = setup({ statuses: [status({ seq: 2 }), status({ seq: 2, issuedAt: 2 })], typed: 'SEND 2 tUSDT' });
+      const r = await t.run(OUT_ONLY);
+      expect(r.code).toBe(1);
+      nothingSent(t);
+      expect(r.evidence.legs).toHaveLength(1);
+      expect(r.evidence.legs[0]).toMatchObject({ outcome: 'refused', references: { send: null }, refused: [conflict] });
+      // The body kept is the one at the highest sequence: 3 read before the out leg, a different 3 before the in leg.
+      const later = setup({ statuses: [status({ seq: 2 }), status({ seq: 3 }), status({ seq: 3, mode: 'maintenance', off: ['moveOut'] })] });
+      const rl = await later.run(['--send']);
+      expect(rl.code).toBe(1);
+      expect(later.w.chain.send).toHaveBeenCalledTimes(1);
+      expect(later.evm.send).not.toHaveBeenCalled();
+      expect(rl.evidence.legs[1]).toMatchObject({ direction: 'in', outcome: 'refused', references: { approvals: [], send: null },
+        refused: [conflict.replace('sequence 2', 'sequence 3').replace('move out', 'move in')] });
+    });
+    test('an unchanged valid status at the build\'s minimum sequence, read before the checks and before every signing call, sends both legs', async () => {
+      build.minSeq = 2;
+      const t = setup({ statuses: [status({ seq: 2 })] });
+      const r = await t.run(['--send']);
+      expect(r.code, r.out).toBe(0);
+      expect(t.deps.fetchStatus).toHaveBeenCalledTimes(4);
+      expect(t.w.chain.send).toHaveBeenCalledTimes(1);
+      expect(t.evm.send.mock.calls.map((c) => (c[1] as { data: string }).data)).toEqual(['0xapprove', '0xsend']);
+      expect(r.evidence.legs.map((l: core.LegRecord) => `${l.direction} ${l.outcome}`)).toEqual(['out delivered', 'in delivered']);
+    });
   });
 
   test('the secrets fall back to the two environment variables, which are removed from the environment at once', async () => {
