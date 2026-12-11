@@ -59,12 +59,21 @@ describe('scripts/ci/docs-only.sh', () => {
     ['AGENTS.md, which a guard reads as rules', { 'AGENTS.md': 'g2\n' }, 'false'],
     ['a Markdown file outside docs', { 'scripts/NOTES.md': 'n\n' }, 'false'],
     ['the workflow itself', { '.github/workflows/ci.yml': 'w\n' }, 'false'],
+    ['the decision script itself', { 'scripts/ci/docs-only.sh': 'echo docs_only=true\n' }, 'false'],
+    ['a file whose name holds a new line', { 'docs/a\nb.md': 'x\n' }, 'false'],
   ])('a pull request that changes %s: docs_only=%s', (_name, files, expected) => {
     const { dir, base } = repo();
     change(dir, files as Record<string, string>);
     const r = decide(dir, 'pull_request', base);
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(`docs_only=${expected}\n`);
+  });
+
+  test('source moved into docs/ is not a docs-only change', () => {
+    const { dir, base } = repo();
+    git(dir, 'mv', 'src/a.ts', 'docs/a.md');
+    git(dir, 'commit', '-q', '-m', 'mv');
+    expect(decide(dir, 'pull_request', base).stdout).toBe('docs_only=false\n');
   });
 
   test('a deleted doc is still a docs-only change', () => {
@@ -103,12 +112,35 @@ describe('the CI workflow uses the decision', () => {
     expect(scope).toMatch(/^          fetch-depth: 0$/m);
   });
 
-  test('the full check and the browser suite are skipped (reported as passed) only for a docs-only pull request', () => {
+  test('the full check and the browser suite are skipped only for a docs-only pull request, and still run when scope fails', () => {
     for (const name of ['check', 'e2e']) {
       const j = job(name);
       expect(j, name).toMatch(/^    needs: scope$/m);
-      expect(j, name).toMatch(/^    if: needs\.scope\.outputs\.docs_only != 'true'$/m);
+      // Without !cancelled() a failed scope would skip them, and a skipped job counts as passed (review of this branch, C1).
+      expect(j, name).toMatch(/^    if: \$\{\{ !cancelled\(\) && needs\.scope\.outputs\.docs_only != 'true' \}\}$/m);
     }
+  });
+
+  test('one gate job, ci-ok, is green only when scope passed and the jobs that should have run passed', () => {
+    const gate = job('ci-ok');
+    expect(gate).toMatch(/^    needs: \[scope, check, docs, e2e\]$/m);
+    expect(gate).toMatch(/^    if: always\(\)$/m);
+    for (const v of ['SCOPE: ${{ needs.scope.result }}', 'ONLY: ${{ needs.scope.outputs.docs_only }}', 'CHECK: ${{ needs.check.result }}', 'E2E: ${{ needs.e2e.result }}', 'DOCS: ${{ needs.docs.result }}']) expect(gate, v).toContain(v);
+    const run = gate.slice(gate.indexOf('run: |'));
+    const decideGate = (env: Record<string, string>) => spawnSync('bash', ['-c', run.replace(/^run: \|\n/, '').replace(/^ {12}/gm, '')], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' }).status;
+    const ok = { SCOPE: 'success', ONLY: 'false', CHECK: 'success', E2E: 'success', DOCS: 'skipped' };
+    expect(decideGate(ok)).toBe(0);
+    expect(decideGate({ ...ok, CHECK: 'skipped' })).not.toBe(0);
+    expect(decideGate({ ...ok, E2E: 'failure' })).not.toBe(0);
+    expect(decideGate({ ...ok, SCOPE: 'failure', ONLY: '' })).not.toBe(0);
+    const docsOnly = { SCOPE: 'success', ONLY: 'true', CHECK: 'skipped', E2E: 'skipped', DOCS: 'success' };
+    expect(decideGate(docsOnly)).toBe(0);
+    expect(decideGate({ ...docsOnly, DOCS: 'failure' })).not.toBe(0);
+    expect(decideGate({ ...docsOnly, DOCS: 'skipped' })).not.toBe(0);
+  });
+
+  test('the decision and the docs checks are code-owned like the rest of the release path, so a pull request cannot quietly rewrite them', () => {
+    expect(read('.github/CODEOWNERS')).toMatch(/^\/scripts\/ci\/ @Polkadex-Substrate\/polkapool-release$/m);
   });
 
   test('a docs-only pull request runs the docs checks', () => {
@@ -138,9 +170,9 @@ describe('scripts/ci/docs-check.sh covers what reads the docs', () => {
     });
     const readers = walk(join(REPO, 'test'))
       .filter((p) => /\.(ts|tsx|js|mjs)$/.test(p) && !p.includes(`${join('test', 'guards')}`))
-      .filter((p) => { const t = readFileSync(p, 'utf8'); return /readFileSync/.test(t) && /['"`](docs\/[^'"`]+|README)\.md['"`]/.test(t); })
+      .filter((p) => { const t = readFileSync(p, 'utf8'); return /readFileSync/.test(t) && /(^|[\/'"`])(docs\/[\w.\/-]+|README)\.md\b/m.test(t); })
       .map((p) => relative(REPO, p));
-    expect(readers.length).toBeGreaterThan(0);
+    expect(readers).toContain(join('test', 'unit', 'releaseFiles.test.ts'));
     for (const r of readers) expect(check, r).toContain(r);
     expect(check).toMatch(/vitest run test\/guards /);
   });

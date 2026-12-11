@@ -21,8 +21,8 @@ test('browser CI uses a digest-pinned Playwright image matching every installed 
   expect(e2e).not.toMatch(/\b(?:apt-get|apt|playwright install)\b/);
 });
 
-test('every CI job (scope, check, docs, e2e) explicitly selects Ubuntu 24.04 rather than a migrating latest label', () => {
-  expect([...workflow.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])).toEqual(['ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04']);
+test('every CI job (scope, check, docs, ci-ok, e2e) explicitly selects Ubuntu 24.04 rather than a migrating latest label', () => {
+  expect([...workflow.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1])).toEqual(['ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04', 'ubuntu-24.04']);
 });
 
 test('CI uses immutable action commits with documented Node 24-compatible release versions', () => {
