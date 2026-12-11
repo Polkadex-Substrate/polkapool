@@ -172,12 +172,15 @@ with the highest priority item that is not blocked.
 
 ## 10. Where we left off (update on every hand-off)
 
-As of 11 Dec 2026, Iteration 1: `fix/move-review-retry` (#214, DECISIONS 286)
-has CEO approval for a PR and awaits independent review.
-#202 and #204 were skipped at the CEO's direction. #204 gates live round trips.
-After #214 and the testnet gate (#157), take the Mainnet release milestone
-one issue per branch in Project priority and rank order. Record the reason
-for each blocked item. Use the review, CI and merge process above.
+As of 12 Dec 2026 (CEO): #214, #202, #204 and #200's Worker fix are merged and
+live on testnet (v0.9.0-testnet and later). #157, the 7 green days, gates the
+**mainnet launch only, not development**. Keep taking the highest ranked open
+issue in the Project's "Prioritized backlog" view (Priority, then Rank),
+including the Mainnet release milestone's preparation work, one issue per
+branch. Skip an item only when something specific blocks it, and write that
+reason on the issue. The daily check that #157 counts is #228 (Urgent, do it
+early): until it runs, the 7-day clock cannot start. Decision numbers on main
+run to 288; take the next free one.
 
 The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 
