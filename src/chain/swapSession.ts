@@ -37,7 +37,7 @@ export interface CallDescription {
 }
 
 export interface SendHandlers {
-  /** Synchronous last check after async preparation, before asking the wallet. */
+  /** Synchronous last check after async preparation; it runs again right before the extension is asked (issue #202). */
   beforeWallet?(): void;
   onWalletRequest?(): void;
   emit(e: TxEvent): void;

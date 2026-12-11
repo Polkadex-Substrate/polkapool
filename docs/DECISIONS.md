@@ -3951,3 +3951,41 @@ the same date. Each entry says what differs, why, and what follows from it.
     design hashes, same bundle and CSP, manifest and `filesDigest`, `_headers`),
     `test/ui/shareRedirect.test.tsx`, `test/unit/config.test.ts`, `test/guards/guards.test.ts`,
     `test/guards/verifyLive.test.ts` and `e2e/shareLinks.spec.ts` (CI).
+
+286. **The last check of a swap, a pool deposit or withdrawal and a move from Polkadex runs again right before the wallet extension is asked, through either signing method, and a wallet request is recorded only when the extension is handed it (issue #202, security audit at 5adf218, finding 2).**
+    Context: the screen's last check (`beforeWallet`: the screen is still open, the same
+    account, and for swaps, deposits and moves the signed status allows it, which also closes
+    30 s after the last verified answer, DECISIONS 266) ran in `submit` just before
+    `signAndSend`. The library then reads the nonce, the header and the runtime version over
+    the network before it calls the signer, so a halt, an answer that timed out or another
+    account in that gap still reached the extension. The person would still have had to
+    approve it. `onWalletRequest` ran there too, so a move whose library reads failed counted
+    as asked.
+    Chosen: `checkedSigner` takes two hooks. `check` runs first in `signPayload` and in the
+    `signRaw` passthrough; `requested` runs right before the extension's `signPayload` or
+    `signRaw` call, with nothing awaited between the check and the call. `submit` passes as
+    `check` a refusal once its watch is cancelled, then `beforeWallet`, and as `requested`
+    `onWalletRequest`. `beforeWallet` also still runs before `signAndSend`, so a refusal there
+    costs no network reads. A refusal throws inside the signer, the library sends nothing and
+    the transaction is not signed: a swap or a pool record ends as rejected (Approval
+    cancelled. Nothing was sent.) with no reference, and a move ends as failed with no
+    reference, never as not sent, which stays for a move whose wallet was asked. A move that the library
+    could not prepare is still never requested, and one whose answer is lost after the
+    extension had it keeps the uncertain path (MON-9). The checks themselves are unchanged: a
+    withdrawal still asks only that the screen is open and the account is the same, so a halt
+    or a timed out answer never stops it (PRD Appendix A). Moves from Ethereum are not changed:
+    `EvmBridge.send` already checks again after its own reads, right before
+    `eth_sendTransaction`.
+    Rejected: running the check only at the signer, which would let a request that is already
+    refused make the library's network reads first; and recording the wallet request when
+    `openWallet` is emitted, which is before the library's reads.
+    Tests: `test/ui/signTimeAuthorization.test.ts` (new) runs the Swap, Pool and Move screens
+    through the real `submit` and the real status client, with a library that calls the signer
+    only after a delayed read: a valid request asks the extension once and is tracked by its
+    reference; a halt, the status answer timing out and an account change during the read
+    each give zero extension calls and the record states above; a withdrawal is still asked
+    after a halt or a timed out answer and refused after an account change.
+    `test/chain/submit.test.ts` covers a cancelled watch during the read, a raw-only extension
+    through both methods, and the wallet request reported only once the extension has it.
+    `test/chain/verifyAndSession.test.ts` and `test/e2eSupport/fakeNode.test.ts` follow the
+    second check. 17 tests fail without the change.
