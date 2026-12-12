@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // #225. Status can change between steps, during review or before the wallet opens.
+import { guided } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,7 +27,7 @@ async function select(mode: 'buy' | 'sell' | 'across') {
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== paused);
   const m = mountApp(), user = userEvent.setup();
   await settle(m);
-  await user.click(button(t(mode === 'across' ? 'move.across' : mode === 'buy' ? 'route.buy' : 'route.sell')));
+  await user.click(mode === 'across' ? button(t('move.across')) : guided(mode));
   await connectPolkadex(user);
   const block = (feature: string) => { paused = feature; };
   const pause = async (feature: string) => {
@@ -64,7 +65,6 @@ async function stage(mode: 'buy' | 'sell' | 'across') {
   return { m, user, pause };
 }
 
-const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
 async function stageReview(mode: 'buy' | 'sell') {
   const { m, user } = await stage(mode);
   await screen.findByLabelText(/You pay/);
@@ -76,9 +76,9 @@ async function stageReview(mode: 'buy' | 'sell') {
 
 test('a staged review holds its label until dismissed', async () => {
   const { user } = await stageReview('sell');
-  expect(disabled(t('route.buy'))).toBe(true);
+  expect(guided('buy').disabled).toBe(true);
   await user.keyboard('{Escape}');
-  expect(disabled(t('route.buy'))).toBe(false);
+  expect(guided('buy').disabled).toBe(false);
 });
 
 test.each(['buy', 'sell'] as const)('a pending %s swap retains its tracker when returning through Across', async mode => {
@@ -96,16 +96,16 @@ test.each(['buy', 'sell'] as const)('a pending %s swap retains its tracker when 
   expect(move.getSnapshot().workspace.route).toBe(mode);
   expect(tracker()).toBe(initial);
   expect(move.getSnapshot().checkpoint?.hash).toBe(TX_HASH);
-  const other = t(mode === 'buy' ? 'route.sell' : 'route.buy');
-  expect(disabled(other)).toBe(true);
+  const other = mode === 'buy' ? 'sell' : 'buy';
+  expect(guided(other).disabled).toBe(true);
   await act(async () => { h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); await flush(); });
   // A Sell still has a transfer left. Only a Buy has completed both legs.
-  expect(disabled(other)).toBe(mode === 'sell');
+  expect(guided(other).disabled).toBe(mode === 'sell');
   if (mode === 'buy') {
-    await user.click(button(other));
+    await user.click(guided(other));
     expect(move.getSnapshot().workspace.route).toBe('sell');
     expect(move.getSnapshot().checkpoint).toBeNull();
-    await user.click(button(t('route.buy')));
+    await user.click(guided('buy'));
     expect(move.getSnapshot().workspace.route).toBe('buy');
     expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
     expect(move.getSnapshot().history.some(row => row.state === 'delivered')).toBe(true);
@@ -127,12 +127,12 @@ test.each(['fresh', 'older tab'])('completed incoming receipt survives reload in
     h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } });
     await flush();
   });
-  await user.click(button(t('route.sell')));
+  await user.click(guided('sell'));
   if (tab === 'older tab') expect(older.retrySaveHistory()).toBe(true);
   older.stop(); cleanup();
   const next = mountApp({ storage }); await settle(next);
   await act(async () => { await next.services().wallet!.connect('polkadot-js'); await flush(); });
-  await user.click(button(t('route.buy')));
+  await user.click(guided('buy'));
   await screen.findByRole('heading', { name: t('route.buy') });
   expect(next.services().move!.getSnapshot().history).toContainEqual(expect.objectContaining({ id: receipt.id, state: 'delivered' }));
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
@@ -155,7 +155,7 @@ test('an unfinished delivery remains resumable until this tab sees completion in
   act(() => { expect(move.retrySaveHistory()).toBe(true); });
   expect(move.getSnapshot().history[0]?.swapCompleted).toBe(true);
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
-  await user.click(button(t('route.buy')));
+  await user.click(guided('buy'));
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   expect(next.f.sent).toHaveLength(0);
 });
@@ -164,9 +164,9 @@ test('a rejected staged swap releases the route choice', async () => {
   const { m, user, dialog } = await stageReview('sell');
   await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
   await act(async () => { await flush(); });
-  expect(disabled(t('route.buy'))).toBe(true);
+  expect(guided('buy').disabled).toBe(true);
   await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
-  expect(disabled(t('route.buy'))).toBe(false);
+  expect(guided('buy').disabled).toBe(false);
 });
 
 test.each(['buy', 'local', 'edit', 'account', 'late failure'])('ignore a superseded Sell lookup after %s', async next => {
@@ -187,7 +187,7 @@ test.each(['buy', 'local', 'edit', 'account', 'late failure'])('ignore a superse
     await user.type(screen.getByLabelText(/You pay/), '22');
   } else if (next === 'account') act(() => move.setAccount(null));
   else if (next === 'edit') act(() => move.setForm({ text: '2' }));
-  else await user.click(button(t('route.buy')));
+  else await user.click(guided('buy'));
   await act(async () => { release(); await flush(); });
   expect(move.getSnapshot().workspace.stage).toBe('move');
   expect(move.getSnapshot().error).toBe(next === 'account' ? 'move.accountChanged' : null);
@@ -237,12 +237,12 @@ test('verifying a completed incoming swap releases future routes', async () => {
   const user = userEvent.setup(); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
   await user.click(button(t('move.across')));
-  expect(disabled(t('route.sell'))).toBe(true);
+  expect(guided('sell').disabled).toBe(true);
   await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().recovered).toBe(10000000000000n);
-  expect(disabled(t('route.sell'))).toBe(false);
-  await user.click(button(t('route.sell')));
+  expect(guided('sell').disabled).toBe(false);
+  await user.click(guided('sell'));
   expect(storage.getItem(key)).toBe('');
 });
 
@@ -356,7 +356,7 @@ for (const mode of ['buy', 'sell'] as const) {
     vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== paused);
     const m = mountApp(), user = userEvent.setup();
     await settle(m);
-    await user.click(button(t(mode === 'buy' ? 'route.buy' : 'route.sell')));
+    await user.click(guided(mode));
     await screen.findByRole('heading', { name: t(mode === 'buy' ? 'route.buy' : 'route.sell') });
     if (mode === 'sell') {
       await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
@@ -409,11 +409,11 @@ test.each(['loaded', 'delayed'])('a %s saved swap keeps its actual recovery cont
   const m = mountApp({ storage }), user = userEvent.setup();
   await settle(m);
   if (timing === 'delayed') {
-    await user.click(button(t('route.buy')));
+    await user.click(guided('buy'));
     expect(m.services().move).toBeNull();
     await act(async () => { release(); await flush(); });
   } else {
-    expect((button(t('route.buy')) as HTMLButtonElement).disabled).toBe(true);
+    expect(guided('buy').disabled).toBe(true);
     await user.click(button(t('move.across')));
   }
   expect(await screen.findByText(t('move.restoreSwap'))).toBeTruthy();

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { guided } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,25 +20,24 @@ const leg = (key: string, state: string, chain = 'Sepolia') => `${t(key as never
 
 test('the Swap screen names both routes; without the move capability they are disabled with the existing reason', async () => {
   const m = mountApp({ capable: false }); await settle(m);
-  for (const name of [t('route.buy'), t('route.sell')]) {
-    const b = screen.getByRole('button', { name }) as HTMLButtonElement;
+  for (const b of [guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')]) {
     expect(b.disabled).toBe(true);
     expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe(t('move.upgradeNote'));
   }
   expect(screen.getByLabelText(/You pay/)).toBeTruthy();
 });
 
-test('route buttons follow their flags and need a configured bridge', async () => {
+test('guided balances follow their flags and need a configured bridge', async () => {
   const m = mountApp({ net: { ...TESTNET, features: { ...TESTNET.features, routeBuy: false } } }); await settle(m);
-  expect(screen.queryByRole('button', { name: t('route.buy') })).toBeNull(); expect(screen.getByRole('button', { name: t('route.sell') })).toBeTruthy();
+  expect(guided('buy').disabled).toBe(true); expect(guided('sell').disabled).toBe(false);
   cleanup();
   const n = mountApp({ net: { ...TESTNET, bridge: null, features: { ...TESTNET.features, moveIn: false, moveOut: false } } }); await settle(n);
-  expect(screen.queryByRole('button', { name: t('route.sell') })).toBeNull(); expect(screen.queryByRole('button', { name: t('move.across') })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'From' })).toBeNull(); expect(screen.queryByRole('button', { name: t('move.across') })).toBeNull();
 });
 
 test('Buy runs the staged journey with one tracker: move in, then a separately reviewed swap', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
-  await user.click(screen.getByRole('button', { name: t('route.buy') }));
+  await user.click(guided('buy'));
   // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
   expect(await screen.findByRole('heading', { name: t('route.buy') })).toBeTruthy();
   expect(screen.getByText(t('route.buyIntro', { chain: 'Sepolia' }))).toBeTruthy();
@@ -64,13 +64,13 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   await act(async () => { h.onSentBlock?.(10); h.onTxHash?.(`0x${'ab'.repeat(32)}`); h.emit({ type: 'finalized', blockHash: '0x01', outcome: { ok: true } }); await flush(); });
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'done')]);
   await user.click(screen.getByRole('button', { name: t('move.local') }));
-  expect(screen.getByRole('button', { name: t('route.buy') }).getAttribute('aria-pressed')).toBe('false');
+  expect(guided('buy').checked).toBe(false);
 });
 
 test('returning from local Swap keeps a pending Buy tracker and never queues Sell for later', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-  await user.click(button(t('route.buy')));
+  await user.click(guided('buy'));
   await connectPolkadex(user);
   await user.click(button(t('move.connectEthereum')));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
@@ -79,19 +79,19 @@ test('returning from local Swap keeps a pending Buy tracker and never queues Sel
   await act(async () => { await flush(); });
   const move = m.services().move!, id = move.getSnapshot().record!.id;
   expect(move.pending()).toBe(true);
-  const sell = button(t('route.sell'));
+  const sell = guided('sell');
   expect(sell.disabled).toBe(true);
   expect(document.getElementById(sell.getAttribute('aria-describedby')!)!.textContent).toMatch(/current|progress/i);
   await user.click(sell);
   await user.click(button(t('move.local')));
   await user.click(button(t('move.across')));
-  expect(button(t('route.buy')).getAttribute('aria-pressed')).toBe('true');
+  expect(guided('buy').checked).toBe(true);
   expect(screen.getByRole('heading', { name: t('route.buy') })).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   expect(move.getSnapshot().record!.id).toBe(id);
   m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(button(t('move.recheck'))); await act(async () => { await flush(); });
-  expect(button(t('route.sell')).disabled).toBe(false);
+  expect(guided('sell').disabled).toBe(false);
   expect(move.getSnapshot().workspace.route).toBe('buy');
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'active')]);
   expect(m.send).toHaveBeenCalledOnce();
@@ -99,7 +99,7 @@ test('returning from local Swap keeps a pending Buy tracker and never queues Sel
 
 test('Sell on testnet today is the two-approval staged path; with the one approval it is one batch then delivery', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
-  await user.click(screen.getByRole('button', { name: t('route.sell') }));
+  await user.click(guided('sell'));
   expect(screen.getByText(t('route.sellIntro', { chain: 'Sepolia' }))).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.swapOut', 'active'), leg('route.leg.moveOut', 'todo')]);
   expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
@@ -108,14 +108,14 @@ test('Sell on testnet today is the two-approval staged path; with the one approv
   const sellNet = { ...TESTNET, features: { ...TESTNET.features, sellAsOneApproval: true } };
   const n = mountApp({ net: sellNet, chain: { describeSell: () => '0x01', sellFee: async () => 1n, sendSell: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })) } });
   await settle(n);
-  await user.click(screen.getByRole('button', { name: t('route.sell') }));
+  await user.click(guided('sell'));
   expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), leg('route.leg.delivery', 'todo')]);
   expect(screen.getByRole('button', { name: t('move.sell.review') })).toBeTruthy();
 });
 
 test('J7: with no Polkadex wallet, Buy accepts a pasted address after an explicit "this is my address"', async () => {
   const m = mountApp({ polkadexWallet: false }), user = userEvent.setup(); await settle(m);
-  await user.click(screen.getByRole('button', { name: t('route.buy') }));
+  await user.click(guided('buy'));
   expect(screen.getByText(t('move.pasteHint'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
@@ -139,8 +139,8 @@ test('a route paused by its own switch is disabled and points to Status; the oth
   // The route switch is the signed status file's (or a flag's); the Swap screen reads it without the controller.
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation((op) => op !== 'routeBuy');
   const m = mountApp(); await settle(m);
-  expect((screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: t('route.sell') }) as HTMLButtonElement).disabled).toBe(false);
+  expect(guided('buy').disabled).toBe(true);
+  expect(guided('sell').disabled).toBe(false);
   expect((screen.getByRole('button', { name: t('move.across') }) as HTMLButtonElement).disabled).toBe(false);
   const status = screen.getByRole('link', { name: t('move.statusLink') });
   expect(status.getAttribute('href')).toBe('/status');
@@ -164,11 +164,11 @@ for (const origin of ['build', 'status'] as const) {
     expect([moveGate.allowsRoute('in'), moveGate.allowsRoute('out')]).toEqual([buy, sell]);
     expect([moveGate.allows('in'), moveGate.allows('out')]).toEqual([incoming, outgoing]);
     const user = userEvent.setup();
-    for (const [name, open, enabled] of [[t('route.buy'), buy, net.features.routeBuy], [t('route.sell'), sell, net.features.routeSell]] as const) {
-      if (!enabled) continue;
-      const button = screen.getByRole('button', { name }) as HTMLButtonElement;
-      expect(button.disabled).toBe(!open);
-      if (!open) await user.click(button);
+    for (const [route, open] of [['buy', buy], ['sell', sell]] as const) {
+      for (const input of [guided(route), guided(route, 'To')]) {
+        expect(input.disabled).toBe(!open);
+        if (!open) await user.click(input);
+      }
     }
     expect(m.services().move).toBeNull();
     expect(m.send).not.toHaveBeenCalled();
@@ -190,7 +190,7 @@ test('a route already selected reads a new pause on either leg through the same 
   let paused = '';
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== paused);
   const m = mountApp(); await settle(m);
-  await userEvent.setup().click(screen.getByRole('button', { name: t('route.buy') }));
+  await userEvent.setup().click(guided('buy'));
   await screen.findByRole('heading', { name: t('route.buy') });
   const move = m.services().move!;
   expect(move.allowsRoute('in')).toBe(true);
@@ -217,13 +217,13 @@ test.each([
 ] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== feature);
   const m = mountApp(); await settle(m);
-  const button = screen.getByRole('button', { name: t(`route.${route}`) });
+  const button = guided(route);
   expect(button.hasAttribute('disabled')).toBe(true);
   const id = button.getAttribute('aria-describedby');
   expect(id).toBeTruthy();
   expect(document.getElementById(id!)!.textContent).toBe(reason);
   if (feature !== 'swap') {
-    const other = screen.getByRole('button', { name: t(route === 'buy' ? 'route.sell' : 'route.buy') });
+    const other = guided(route === 'buy' ? 'sell' : 'buy');
     expect(other.hasAttribute('aria-describedby')).toBe(false);
   }
 });
@@ -232,11 +232,11 @@ test('a pause after render prevents starting a stale route by keyboard', async (
   let paused = false;
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => !paused || op !== 'routeBuy');
   const m = mountApp(); await settle(m);
-  const buy = screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement;
+  const buy = guided('buy');
   expect(buy.disabled).toBe(false);
   buy.focus(); paused = true;
-  await userEvent.setup().keyboard('{Enter}');
-  expect(buy.getAttribute('aria-pressed')).toBe('false');
+  await userEvent.setup().keyboard(' ');
+  expect(buy.checked).toBe(false);
   expect(buy.disabled).toBe(true);
   expect(m.services().move).toBeNull();
   expect(m.send).not.toHaveBeenCalled();
@@ -249,7 +249,7 @@ test('a journey held after render keeps the current local form on activation', a
   await screen.findByLabelText(t('move.direction'));
   const local = screen.getByRole('button', { name: t('move.local') });
   await user.click(local);
-  const buy = screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement;
+  const buy = guided('buy');
   expect(buy.disabled).toBe(false);
   vi.spyOn(m.services().move!, 'canChooseRoute').mockImplementation(route => route !== 'buy');
   await user.click(buy);
@@ -259,4 +259,35 @@ test('a journey held after render keeps the current local form on activation', a
   expect(m.services().move!.getSnapshot().workspace.route).toBeNull();
   expect(m.send).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('either balance selects both ends and reversing clears the previous amount without sending', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  expect(screen.queryByRole('button', { name: t('route.buy') })).toBeNull();
+  expect(screen.queryByRole('button', { name: t('route.sell') })).toBeNull();
+  expect(screen.getAllByRole('radio').every(input => !(input as HTMLInputElement).checked)).toBe(true);
+  await user.click(guided('buy', 'To'));
+  await screen.findByRole('heading', { name: t('route.buy') });
+  expect(guided('buy').checked).toBe(true);
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '15');
+  await user.click(guided('sell', 'To'));
+  expect(guided('sell').checked).toBe(true);
+  expect(guided('buy').checked).toBe(false);
+  expect(m.services().move!.getSnapshot()).toMatchObject({
+    form: { text: '', direction: 'out', asset: 'USDT' }, workspace: { route: 'sell', swapFirst: true },
+  });
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('the picker uses configured display names without changing route identity', async () => {
+  const net = { ...TESTNET, label: 'Local chain', bridge: { ...TESTNET.bridge!, chainName: 'Remote chain' },
+    assets: { ...TESTNET.assets, USDT: { ...TESTNET.assets.USDT!, symbol: 'USD' } } };
+  const m = mountApp({ net }); await settle(m);
+  const from = within(screen.getByRole('group', { name: 'From' }));
+  const to = within(screen.getByRole('group', { name: 'To' }));
+  await userEvent.setup().click(from.getByRole('radio', { name: 'USD on Remote chain' }));
+  expect((to.getByRole('radio', { name: 'PDEX on Local chain' }) as HTMLInputElement).checked).toBe(true);
+  await screen.findByRole('heading', { name: t('route.buy') });
+  expect(m.services().move!.getSnapshot().form.asset).toBe('USDT');
 });
