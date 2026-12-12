@@ -810,7 +810,6 @@ export const COPY = Object.freeze({
   'wallet.addressCopyFailed': 'Could not copy automatically. Select the address and copy it by hand.',
   'wallet.groupEmpty': '{name} shares no accounts with this site. Open {name}, allow Polkapool to see an account, then press Refresh accounts.',
   'wallet.restrictedMainnet': 'Polkadex mainnet',
-  'wallet.restrictedTestnet': 'Polkadex testnet',
   'wallet.restrictedOther': 'another network',
   'wallet.otherNetworkOne': '{name} shares one account set to {network}, so it is not listed.',
   'wallet.otherNetworkMany': '{name} shares {n} accounts set to {network}, so they are not listed.',

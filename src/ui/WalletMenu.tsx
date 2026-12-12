@@ -5,6 +5,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../copy/en.ts';
+import { TESTNET } from '../config/networks.ts';
 import type { HiddenNetworks } from '../wallets/injected.ts';
 import type { WalletController, WalletSnapshot } from '../wallets/walletController.ts';
 import { shortAddress } from '../features/swap/format.ts';
@@ -79,7 +80,7 @@ function PhoneGuidance({ kind }: { kind: 'openInApp' | 'evmOnly' }) {
 function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): string {
   const groups = [
     [counts.mainnet, t('wallet.restrictedMainnet')],
-    [counts.testnet, t('wallet.restrictedTestnet')],
+    [counts.testnet, TESTNET.label],
     [counts.other, t('wallet.restrictedOther')],
   ] as const;
   const why = groups.filter(([count]) => count > 0).map(([count, network]) =>
