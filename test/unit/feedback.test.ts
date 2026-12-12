@@ -156,6 +156,14 @@ describe('sendFeedback', () => {
     expect(await sendFeedback({ ...payload, network: 'polkadex-testnet' })).toEqual({ kind: 'sent' });
     expect(spy).toHaveBeenCalledExactlyOnceWith('/api/feedback', expect.objectContaining({ mode: 'same-origin' }));
   });
+  test.each(['https://gateway.example/ipfs/id/', 'https://id.ipfs.gateway.example/', 'https://swap-testnet.polkadex.ee/', 'https://swap.polkadex.ee.example/'])('no report or screenshot goes to %s', async (url) => {
+    vi.stubGlobal('location', new URL(url));
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(await sendFeedback(payload)).toEqual({ kind: 'failed' });
+    expect(await sendFeedback(payload, 'data:image/jpeg;base64,/9j/')).toEqual({ kind: 'failed' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
   test('one same-origin POST of the JSON to /api/feedback: no cookies, no referrer, no cache, no redirect', async () => {
     const calls: Array<[string, RequestInit]> = [];
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => { calls.push([url, init]); return new Response(null, { status: 204 }); });

@@ -8,9 +8,8 @@
 //   never deploys code (audit REL-7, docs/RELEASE.md section 7). The app
 //   verifies the signatures; this code only passes the stored bytes on.
 // - /api/feedback, first: a problem report from the app's "Report a problem"
-//   page, checked here and forwarded as plain text to the Slack incoming
-//   webhook in the Worker secret FEEDBACK_SLACK_WEBHOOK (DECISIONS 280,
-//   docs/FEEDBACK.md). It is the only call this Worker makes to another host.
+//   form, forwarded to Slack by webhook or as a file with plain text
+//   (docs/FEEDBACK.md). Only this endpoint makes outbound requests.
 // - any request that matches no deployed file (worker/notFound.ts).
 import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';
 
@@ -18,6 +17,9 @@ interface Env {
   STATUS?: { get(key: string): Promise<string | null> };
   /** Secret (wrangler secret put): the Slack incoming webhook, https://hooks.slack.com/... */
   FEEDBACK_SLACK_WEBHOOK?: string;
+  FEEDBACK_SLACK_BOT_TOKEN?: string;
+  FEEDBACK_SLACK_CHANNEL_ID?: string;
+  IMAGES?: Images;
   /** Rate limit binding (wrangler.jsonc ratelimits), keyed by the client: an IPv4 address, or an IPv6 /64. */
   FEEDBACK_LIMIT?: RateLimit;
   /** Rate limit binding (wrangler.jsonc ratelimits) for every client of this network together, one key. */
@@ -124,17 +126,17 @@ function slackHook(value: string): string | null {
   return value.startsWith('https://hooks.slack.com/') && new URL(value).href === value ? value : null;
 }
 
-/** The body as text when it is at most MAX_BODY_BYTES of UTF-8; 'large' when it is longer; null when it is not UTF-8. */
-async function readBody(request: Request): Promise<string | 'large' | null> {
+/** The body as text when it is within its UTF-8 budget; 'large' when it is longer; null when it is not UTF-8. */
+async function readBody(request: Request, limit: number): Promise<string | 'large' | null> {
   const declared = request.headers.get('content-length');
-  if (declared !== null && !(Number(declared) <= MAX_BODY_BYTES)) return 'large';
+  if (declared !== null && !(Number(declared) <= limit)) return 'large';
   const chunks: Uint8Array[] = [];
   let size = 0;
   if (request.body) {
     const reader = request.body.getReader();
     for (let part = await reader.read(); !part.done; part = await reader.read()) {
       size += part.value.byteLength;
-      if (size > MAX_BODY_BYTES) { await reader.cancel(); return 'large'; }
+      if (size > limit) { await reader.cancel(); return 'large'; }
       chunks.push(part.value);
     }
   }
@@ -187,11 +189,77 @@ async function overLimit(binding: RateLimit, key: string, reason: string): Promi
   } catch (error) { feedbackLog('limiter_error', { error: errorName(error) }); return reply(503); }
 }
 
+// Screenshots (#221). The browser normalizes both input formats to JPEG.
+// Never forward supplied bytes, a filename, metadata or a client-chosen URL.
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const MAX_ENVELOPE_BYTES = MAX_BODY_BYTES + 4 * Math.ceil(MAX_IMAGE_BYTES / 3) + 64;
+const JPEG_PREFIX = 'data:image/jpeg;base64,';
+
+interface Images {
+  info(stream: ReadableStream): Promise<{ format: string; width: number; height: number }>;
+  input(stream: ReadableStream): {
+    output(options: { format: 'image/jpeg'; quality: number }): Promise<{ response(): Response }>;
+  };
+}
+
+function readAttachment(data: object): { report: unknown; file: Blob } | 400 | 413 {
+  const { report, screenshot } = data as Record<string, unknown>;
+  if (Object.keys(data).length !== 2 || !report || typeof screenshot !== 'string' || !screenshot.startsWith(JPEG_PREFIX)) return 400;
+  if (new TextEncoder().encode(JSON.stringify(report)).byteLength > MAX_BODY_BYTES) return 413;
+  let binary: string;
+  try { binary = atob(screenshot.slice(JPEG_PREFIX.length)); } catch { return 400; }
+  if (binary.length > MAX_IMAGE_BYTES) return 413;
+  if (!binary.startsWith('\xff\xd8\xff')) return 400;
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return { report, file: new Blob([bytes], { type: 'image/jpeg' }) };
+}
+
+async function checkedImage(images: Images, file: Blob): Promise<ArrayBuffer | 400 | 413> {
+  try {
+    const { format, width, height } = await images.info(file.stream());
+    if (format !== 'image/jpeg' || !(width > 0 && width <= 1920 && height > 0 && height <= 1920)) return 400;
+    const output = await images.input(file.stream()).output({ format: 'image/jpeg', quality: 90 });
+    const bytes = await output.response().arrayBuffer();
+    return bytes.byteLength > 0 && bytes.byteLength <= MAX_IMAGE_BYTES ? bytes : 413;
+  } catch { return 400; }
+}
+
+// The bot token goes only to the two fixed API methods. The upload URL is a
+// separate, single-use credential and receives only the re-encoded bytes.
+async function shareScreenshot(token: string, channel: string, text: string, bytes: ArrayBuffer): Promise<boolean> {
+  const request = { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000) } as const;
+  async function api(method: 'files.getUploadURLExternal' | 'files.completeUploadExternal', args: Record<string, string>) {
+    const result = await fetch(`https://slack.com/api/${method}`, {
+      ...request, headers: { Authorization: 'Bearer ' + token }, body: new URLSearchParams(args),
+    });
+    if (!result.ok) throw new Error();
+    const data = await result.json() as { ok?: boolean; file_id?: string; upload_url?: string; files?: { id: string }[] };
+    if (data.ok !== true) throw new Error();
+    return data;
+  }
+  const { file_id: id, upload_url: uploadUrl } = await api('files.getUploadURLExternal', {
+    filename: 'screenshot.jpg', length: String(bytes.byteLength),
+  });
+  if (!id || !/^F[A-Z0-9]+$/.test(id) || !uploadUrl || !uploadUrl.startsWith('https://files.slack.com/upload/v1/')) return false;
+  const upload = await fetch(uploadUrl, { ...request, headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
+  if (!upload.ok) return false;
+  // Slack section text is limited to 3000 characters. Split by code point,
+  // allowing two UTF-16 units each, and keep the webhook's no-markup rule.
+  const blocks = text.match(/[\s\S]{1,1500}/gu)!.map(value => ({ type: 'section', text: { type: 'plain_text', text: value } }));
+  const result = await api('files.completeUploadExternal', {
+    channel_id: channel, files: JSON.stringify([{ id, title: 'Screenshot' }]), blocks: JSON.stringify(blocks),
+  });
+  return result.files?.[0]?.id === id;
+}
+
 async function feedback(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'POST') { feedbackLog('method_not_allowed'); return reply(405, [['Allow', 'POST']]); }
   const network = SITES[url.origin];
   if (!network || request.headers.get('origin') !== url.origin) { feedbackLog('bad_origin'); return reply(403); }
-  if (!/^application\/json\s*(;.*)?$/i.test(String(request.headers.get('content-type')))) { feedbackLog('bad_content_type'); return reply(400); }
+  const type = String(request.headers.get('content-type'));
+  const attached = type === 'application/vnd.polkapool.feedback+json';
+  if (!attached && !/^application\/json\s*(;.*)?$/i.test(type)) { feedbackLog('bad_content_type'); return reply(400); }
   const value = env.FEEDBACK_SLACK_WEBHOOK;
   const hook = value ? slackHook(value) : null;
   const { FEEDBACK_LIMIT: perClient, FEEDBACK_GLOBAL_LIMIT: shared } = env;
@@ -202,15 +270,22 @@ async function feedback(request: Request, env: Env, url: URL): Promise<Response>
   if (!key) { feedbackLog('no_client_ip'); return reply(503); }
 
   let text: string | 'large' | null;
-  try { text = await readBody(request); } catch (error) { feedbackLog('body_read_error', { error: errorName(error) }); return reply(400); }
+  try { text = await readBody(request, attached ? MAX_ENVELOPE_BYTES : MAX_BODY_BYTES); } catch (error) { feedbackLog('body_read_error', { error: errorName(error) }); return reply(400); }
   if (text === 'large') { feedbackLog('too_large'); return reply(413); }
   let data: unknown = null;
   try { data = JSON.parse(text ?? ''); } catch { /* not JSON: data stays null */ }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) { feedbackLog('bad_json'); return reply(400); }
+  let file: Blob | null = null;
+  if (attached) {
+    const image = readAttachment(data);
+    if (typeof image === 'number') { feedbackLog('bad_attachment'); return reply(image); }
+    file = image.file;
+    data = image.report;
+  }
   const report = readReport(data, network);
   if (typeof report === 'string') { feedbackLog('invalid_field', { field: report }); return reply(400); }
 
-  // The limits are asked only for a report that would be sent, so a refused one (400, 413) never spends a slot.
+  // Validate the report first. Expensive image decoding runs only after both limits.
   // Per client first; a honeypot report counts there too, so a program cannot use it to test the limit.
   const limited = await overLimit(perClient, key, 'rate_limited');
   if (limited) return limited;
@@ -221,6 +296,14 @@ async function feedback(request: Request, env: Env, url: URL): Promise<Response>
   if (flooded) return flooded;
 
   try {
+    if (file) {
+      const { IMAGES, FEEDBACK_SLACK_BOT_TOKEN: token, FEEDBACK_SLACK_CHANNEL_ID: channel } = env;
+      if (!IMAGES || !token || !channel || !/^[CG][A-Z0-9]+$/.test(channel)) { feedbackLog('image_not_configured'); return reply(503); }
+      const bytes = await checkedImage(IMAGES, file);
+      if (typeof bytes === 'number') { feedbackLog('invalid_image'); return reply(bytes); }
+      if (!await shareScreenshot(token, channel, slackMessage(report), bytes)) { feedbackLog('upload_failed'); return reply(503); }
+      return reply(204);
+    }
     // 'manual', not 'error': the Workers runtime refuses 'error' with a TypeError. A redirect answer is not ok, so it fails below.
     const answer = await fetch(hook, {
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(SLACK_TIMEOUT_MS),

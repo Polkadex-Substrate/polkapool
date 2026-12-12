@@ -45,6 +45,16 @@ test('a backup links to a clean official form without sending a report', async (
   expect(seen).toEqual([]);
 });
 
+async function tabToSend(page: Page) {
+  await page.keyboard.press('Tab');
+  if (await page.getByRole('button', { name: 'Take a screenshot' }).count()) {
+    await expect(page.getByRole('button', { name: 'Take a screenshot' })).toBeFocused();
+    await page.keyboard.press('Tab');
+  }
+  await expect(page.getByRole('button', { name: 'Attach an image' })).toBeFocused();
+  await page.keyboard.press('Tab');
+}
+
 test.describe('Report a problem', () => {
   test('from the Pool footer to a sent report with the keyboard alone, with exactly the attached details and no CSP problem', async ({ page, watch }) => {
     const seen = await answerReports(page);
@@ -59,7 +69,7 @@ test.describe('Report a problem', () => {
     await page.keyboard.press('Tab');
     await expect(message).toBeFocused();
     // Send with nothing written: the box says why and keeps focus.
-    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab'); await tabToSend(page);
     await expect(page.getByRole('button', { name: COPY['feedback.send'] })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(message).toBeFocused();
@@ -71,7 +81,7 @@ test.describe('Report a problem', () => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('textbox', { name: COPY['feedback.contact'] })).toBeFocused();
     await page.keyboard.type('@polka_user');
-    await page.keyboard.press('Tab');
+    await tabToSend(page);
     await page.keyboard.press('Enter');
     const done = page.getByRole('status').filter({ hasText: COPY['feedback.sent'] });
     await expect(done).toBeVisible();
@@ -139,4 +149,60 @@ test.describe('Report a problem', () => {
       });
     }
   }
+});
+
+for (const width of [320, 390, 1280]) {
+  test(`feedback stays at the right edge and the keyboard opens and closes the tray at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openOfficial(page, '/pool', COPY['nav.pool'], width < 400 ? 2 : 1);
+    const tab = page.getByRole('button', { name: 'Feedback' });
+    const b = (await tab.boundingBox())!;
+    expect(Math.round(b.x + b.width)).toBe(width);
+    expect(await tab.evaluate(e => getComputedStyle(e).position)).toBe('fixed');
+    expect(await page.locator('main button').evaluateAll((buttons, r) => buttons.some(button => {
+      const box = button.getBoundingClientRect();
+      return box.right > r.x && box.top < r.y + r.height && box.bottom > r.y;
+    }), b)).toBe(false);
+    await tab.focus();
+    await page.keyboard.press('Enter');
+    const tray = page.getByRole('dialog', { name: 'Report a problem' });
+    await expect(tray.getByRole('textbox', { name: COPY['feedback.message'] })).toBeVisible();
+    await expect(page).toHaveURL(/#\/pool$/);
+    // Loading the deferred form may finish before the slide-in animation.
+    await expect.poll(() => tray.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right === window.innerWidth)).toBe(true);
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect(results.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(tray).toHaveCount(0);
+    await expect(tab).toBeFocused();
+  });
+}
+
+test('a real video frame is previewed in the tray and sent with the page in one request, without CSP violations', async ({ page }) => {
+  const seen = await answerReports(page);
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640; canvas.height = 360;
+    const ctx = canvas.getContext('2d')!;
+    Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', { value: () => {
+      const stream = canvas.captureStream(30);
+      ctx.fillStyle = 'pink'; ctx.fillRect(0, 0, 640, 360);
+      return Promise.resolve(stream);
+    } });
+  });
+  await openOfficial(page, '/pool', COPY['nav.pool']);
+  await page.getByRole('button', { name: 'Feedback' }).click();
+  const tray = page.getByRole('dialog');
+  await tray.getByRole('textbox', { name: COPY['feedback.message'] }).fill(MESSAGE);
+  await tray.getByRole('button', { name: 'Take a screenshot' }).click();
+  const preview = tray.getByRole('img', { name: 'Screenshot preview' });
+  await expect(preview).toBeVisible();
+  const src = await preview.getAttribute('src');
+  expect(src).toMatch(/^data:image\/jpeg;base64,/);
+  expect(seen).toHaveLength(0);
+  await tray.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(tray.getByText(COPY['feedback.sent'])).toBeVisible();
+  expect(seen).toHaveLength(1);
+  expect(seen[0]!.postDataJSON()).toMatchObject({ screenshot: src, report: { route: '/pool', message: MESSAGE } });
+  expect(await cspViolations(page)).toEqual([]);
 });

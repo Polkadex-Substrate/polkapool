@@ -1,16 +1,17 @@
 // "Report a problem" (issue #200, DECISIONS 280): the rules of the form and
-// the one request it makes. Only the network's official site can post to
+// the one request it makes. The app posts the report to its own origin,
 // POST /api/feedback, where the site's Worker checks it again and forwards it
 // to the team's Slack (worker/index.ts, docs/FEEDBACK.md). No third-party
 // script or host is involved, and the Content-Security-Policy is unchanged
 // ('self' is already in connect-src).
 //
-// What is sent is exactly the FeedbackPayload below: the words the person
+// The text report is the FeedbackPayload below: the words the person
 // wrote, their optional contact, the hidden trap field, the app version and
 // commit, the network, the page the form was opened from, the support code of
 // the newest swap, pool change or move in this browser, the browser's user
 // agent, the time in UTC, and the connected wallet address only when the
-// person ticks the box. Nothing else: no balances, no storage contents.
+// person ticks the box. A previewed screenshot is sent separately in the
+// same request only when chosen, and can include anything visible.
 import { NETWORKS, parseNetworkId } from '../../config/networks.ts';
 
 export const MESSAGE_MIN = 10;
@@ -103,21 +104,22 @@ export function feedbackOutcome(status: number, retryAfter: string | null): Feed
   return status === 400 || status === 413 ? { kind: 'invalid' } : { kind: 'failed' };
 }
 
-/** A relative POST on a copy of the app would give the report to the host of that copy. */
+/** A relative POST on a gateway would give that gateway the report and image. */
 export function canSendFeedback(network: string): boolean {
   const id = parseNetworkId(network);
   return id !== null && globalThis.location?.origin === new URL(NETWORKS[id].siteUrl).origin;
 }
 
 /** Posts the report to the site's own Worker. A network failure or the time limit is "not sent", never an exception. */
-export async function sendFeedback(payload: FeedbackPayload): Promise<FeedbackOutcome> {
+export async function sendFeedback(payload: FeedbackPayload, screenshot: string | null = null): Promise<FeedbackOutcome> {
   if (!canSendFeedback(payload.network)) return { kind: 'failed' };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FEEDBACK_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), screenshot ? 30000 : FEEDBACK_TIMEOUT_MS);
   try {
     const response = await fetch(FEEDBACK_PATH, {
       method: 'POST', mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal,
+      headers: { 'Content-Type': screenshot ? 'application/vnd.polkapool.feedback+json' : 'application/json' },
+      body: JSON.stringify(screenshot ? { report: payload, screenshot } : payload), signal: controller.signal,
     });
     return feedbackOutcome(response.status, response.headers.get('retry-after'));
   } catch {

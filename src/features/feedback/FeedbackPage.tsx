@@ -7,9 +7,10 @@ import { lostFocus } from '../../ui/focusFallback.ts';
 import { supportCodeOf } from '../../core/activity/activity.ts';
 import { readStoredMoves } from '../bridge/shared.ts';
 import { shortAddress } from '../swap/format.ts';
+import { captureScreenshot, selectedImage } from './screenshot.ts';
 import type { PageProps } from '../../ui/pageLoaders.ts';
 import {
-  buildPayload, canSendFeedback, CONTACT_MAX, contactProblem, feedbackRoute, latestSupportCode, MESSAGE_MAX, messageProblem, sendFeedback,
+  buildPayload, CONTACT_MAX, contactProblem, canSendFeedback, feedbackRoute, latestSupportCode, MESSAGE_MAX, messageProblem, sendFeedback,
   userAgentText, type FeedbackOutcome,
 } from './feedback.ts';
 
@@ -27,21 +28,21 @@ function failureText(outcome: Exclude<FeedbackOutcome, { kind: 'sent' }>): strin
  * account never sends another.
  */
 export function FeedbackPage({ net, build }: PageProps) {
-  if (!canSendFeedback(net.id)) {
-    return <section className="card page-card" aria-labelledby="feedback-title">
-      <h1 id="feedback-title" className="card-title" tabIndex={-1}>{t('nav.feedback')}</h1>
-      <p className="muted">{t('feedback.officialOnly')}</p>
-      <a href={new URL('#/feedback', net.siteUrl).href} target="_blank" rel="noopener noreferrer">{t('feedback.officialLink')}</a>
-    </section>;
-  }
-  return <FeedbackForm net={net} build={build} />;
-}
-
-function FeedbackForm({ net, build }: PageProps) {
   const svc = useAppServices()!; // Every page is inside AppServicesProvider.
   const wallet = useWalletSnapshot(svc.wallet);
   const address = wallet?.selected?.address ?? null;
-  const route = feedbackRoute(useLocation().state);
+  const { pathname, state } = useLocation();
+  const standalone = pathname === '/feedback';
+  const route = feedbackRoute(standalone ? state : { from: pathname });
+  const Heading = standalone ? 'h1' : 'h2';
+  const [image, setImage] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<CopyKey | null>(null);
+  const [preparing, setPreparing] = useState<'file' | 'capture' | null>(null);
+  const busy = preparing !== null;
+  const fileInput = useRef<HTMLInputElement>(null);
+  const imageAction = useRef<HTMLButtonElement>(null);
+  const removed = useRef(false);
+  const capture = useRef<AbortController | null>(null);
   const [message, setMessage] = useState('');
   const [contact, setContact] = useState('');
   const [trap, setTrap] = useState('');
@@ -55,8 +56,12 @@ function FeedbackForm({ net, build }: PageProps) {
   const sentRef = useRef<HTMLParagraphElement>(null);
   const restart = useRef(false);
   const id = useId();
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => { live.current = true; return () => { live.current = false; capture.current?.abort(); }; }, []);
   useEffect(() => { setShare(false); }, [address]);
+  useEffect(() => {
+    if (image || removed.current) imageAction.current!.focus();
+    removed.current = false;
+  }, [image]);
   // Sending replaced the form: its success line takes focus unless the person had moved on.
   useEffect(() => {
     if (phase === 'sent' && lostFocus()) sentRef.current!.focus();
@@ -72,9 +77,26 @@ function FeedbackForm({ net, build }: PageProps) {
     return latestSupportCode(items);
   }
 
+  async function attach(file?: File) {
+    const controller = new AbortController();
+    capture.current = controller;
+    setPreparing(file ? 'file' : 'capture');
+    setImageError(null);
+    setFailure(null);
+    try {
+      const result = await (file ? selectedImage(file) : captureScreenshot(controller.signal));
+      if (live.current) setImage(result);
+    } catch {
+      if (live.current) setImageError(file ? 'feedback.imageError' : 'feedback.captureError');
+    } finally {
+      capture.current = null;
+      setPreparing(null);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || busy) return;
     const found = { message: messageProblem(message), contact: contactProblem(contact) };
     setProblems(found);
     setFailure(null);
@@ -85,12 +107,12 @@ function FeedbackForm({ net, build }: PageProps) {
     const outcome = await sendFeedback(buildPayload({
       message, contact, honeypot: trap, build, network: net.id, route, supportCode: supportCode(),
       userAgent: userAgentText(navigator.userAgent), nowMs: svc.factories.now(), address, includeAddress: share && address !== null,
-    }));
+    }), image);
     inFlight.current = false;
     if (!live.current) return;
-    if (outcome.kind === 'sent') { setPhase('sent'); return; }
+    if (outcome.kind === 'sent') { setImage(null); setImageError(null); setPhase('sent'); return; }
     setPhase('editing');
-    setFailure(failureText(outcome));
+    setFailure(image && outcome.kind === 'failed' ? t('feedback.uploadError') : failureText(outcome));
   }
 
   function another() {
@@ -101,15 +123,19 @@ function FeedbackForm({ net, build }: PageProps) {
 
   const sending = phase === 'sending';
   const ids = { messageHint: `${id}-mh`, messageError: `${id}-me`, contactHint: `${id}-ch`, contactError: `${id}-ce`, addressHint: `${id}-ah`, trap: `${id}-trap` };
-  return <section className="card page-card" aria-labelledby="feedback-title">
-    <h1 id="feedback-title" className="card-title" tabIndex={-1}>{t('nav.feedback')}</h1>
-    {phase === 'sent' ? <div role="status" className="feedback-sent">
+  return <section className={`card page-card feedback-panel${preparing === 'capture' ? ' feedback-capturing' : ''}`} aria-labelledby="feedback-title">
+    <Heading id="feedback-title" className="card-title" tabIndex={-1}>{t('nav.feedback')}</Heading>
+    {!canSendFeedback(net.id) ? <>
+      <p className="muted">{t('feedback.officialOnly')}</p>
+      <a className="link" target="_blank" rel="noopener noreferrer" href={new URL('#/feedback', net.siteUrl).href}>{t('feedback.officialLink')}</a>
+    </> : phase === 'sent' ?
+    <div role="status" className="feedback-sent">
       <p ref={sentRef} tabIndex={-1}>{t('feedback.sent')}</p>
       <button type="button" className="btn btn-secondary" onClick={another}>{t('feedback.another')}</button>
     </div> : <>
       <p className="muted">{t('feedback.intro')}</p>
       <p className="muted small">{t('feedback.noSecrets')}</p>
-      <form className="feedback-form" noValidate aria-busy={sending} onSubmit={(e) => { void submit(e); }}>
+      <form className="feedback-form" noValidate aria-busy={sending || busy} onSubmit={(e) => { void submit(e); }}>
         <div className="feedback-field">
           <label htmlFor={`${id}-message`}>{t('feedback.message')}</label>
           <textarea id={`${id}-message`} ref={messageRef} className="input feedback-message" rows={6} required maxLength={MESSAGE_MAX}
@@ -134,6 +160,31 @@ function FeedbackForm({ net, build }: PageProps) {
           <label htmlFor={`${id}-address`}>{t('feedback.includeAddress', { address: shortAddress(address) })}</label>
           <p id={ids.addressHint} className="muted small">{t('feedback.includeAddressHint')}</p>
         </div>}
+        <div className="feedback-field">
+          <p id={`${id}-privacy`} className="muted small">{t('feedback.privacy')}</p>
+          {image ? <>
+            <img className="feedback-preview" src={image} alt={t('feedback.preview')} />
+            <button type="button" ref={imageAction} className="btn btn-secondary" disabled={sending}
+              onClick={() => { removed.current = true; setImage(null); setFailure(null); }}>
+              {t('feedback.remove')}
+            </button>
+          </> : <>
+            <div className="feedback-tools">
+              {typeof navigator.mediaDevices?.getDisplayMedia === 'function' &&
+                <button type="button" className="btn btn-secondary" disabled={sending || busy} aria-describedby={`${id}-privacy`}
+                  onClick={() => { void attach(); }}>{t('feedback.capture')}</button>}
+              <button type="button" ref={imageAction} className="btn btn-secondary" disabled={sending || busy} aria-describedby={`${id}-privacy ${id}-limits`}
+                onClick={() => fileInput.current!.click()}>{t('feedback.attach')}</button>
+              <input hidden tabIndex={-1} type="file" ref={fileInput} accept="image/png,image/jpeg" onChange={event => {
+                const file = event.target.files![0];
+                event.target.value = '';
+                if (file) void attach(file);
+              }} />
+            </div>
+            <p id={`${id}-limits`} className="muted small">{t('feedback.limits')}</p>
+          </>}
+          {imageError && <p role="alert" className="issue issue-block">{t(imageError)}</p>}
+        </div>
         {/* A field people never see or reach; a program that fills every field fills it, and the Worker then drops the report. */}
         <div className="feedback-trap" aria-hidden="true">
           <label htmlFor={ids.trap}>{t('feedback.trap')}</label>
@@ -141,7 +192,7 @@ function FeedbackForm({ net, build }: PageProps) {
         </div>
         <p className="muted small">{t('feedback.attached')}</p>
         {failure && <p role="alert" className="issue issue-block">{failure}</p>}
-        <button type="submit" className="btn btn-accent" aria-disabled={sending}>{t(sending ? 'feedback.sending' : 'feedback.send')}</button>
+        <button type="submit" className="btn btn-accent" aria-disabled={sending || busy}>{t(sending ? 'feedback.sending' : 'feedback.send')}</button>
       </form>
     </>}
   </section>;

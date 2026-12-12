@@ -6,6 +6,7 @@ import { focusRouteHeading, routeFocus } from './ui/routeFocus.ts';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
+import { FeedbackTray } from './features/feedback/FeedbackTray.tsx';
 import { SwapPage } from './features/swap/SwapPage.tsx';
 import { DeferredPage } from './ui/DeferredPage.tsx';
 import { AppServicesProvider, useAppServices } from './ui/AppServices.tsx';
@@ -129,6 +130,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
         </a>
         <span>{t('shell.version', { version: build.version, commit: build.commit })}</span>
       </footer>
+      {pathname !== '/feedback' && <FeedbackTray key={pathname} net={net} build={build} />}
     </div>
   );
 }
