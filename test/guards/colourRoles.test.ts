@@ -99,6 +99,8 @@ test('state, guidance, current selection and secondary controls use distinct rol
   for (const [selector, property, token] of [
     ['.text-warning', 'color', 'warning'], ['.note-error', 'color', 'danger'], ['.note-warn', 'color', 'warning'],
     ['.btn-accent:disabled', 'border-color', 'disabled'], ['.btn-cta:disabled', 'border-color', 'disabled'],
+    ['.swap-workspace .flip[aria-disabled="true"]', 'border-color', 'disabled'],
+    ['.local-token select:disabled + .token-chip', 'border-color', 'disabled'],
     ['.move-direction select:disabled + .move-direction-value', 'border-color', 'disabled'],
     ['.tone-neutral .step-error .step-dot', 'background', 'panel'], ['.tone-neutral .step-error .step-dot', 'border-color', 'border-strong'],
     ['.tone-neutral .step-error .step-label', 'color', 'text-2'], ['.sev-confirm', 'color', 'warning'],
