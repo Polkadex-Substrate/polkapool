@@ -154,6 +154,7 @@ fi
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
   if (o.fake?.includes('digest-fails')) put('sha256sum', '#!/bin/sh\nexit 1\n');
+  if (o.fake?.includes('temp-fails')) put('mktemp', '#!/bin/sh\nexit 1\n');
   if (o.staleReads !== undefined) writeFileSync(join(fake, 'kv-stale-reads'), String(o.staleReads));
   copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
   for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
@@ -245,6 +246,14 @@ describe('operator approval binds the signed bytes (#206)', () => {
     expect(snapshot).not.toBe(bad);
     expect(existsSync(snapshot)).toBe(false);
     expect(body(bad)).toBe('{}');
+  });
+
+  test('snapshot creation failure stops before the publisher token and reports TMPDIR', () => {
+    const r = publish(files.s7!, { fake: ['temp-fails'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: could not create a temporary directory .*TMPDIR/);
+    expect(r.out).not.toContain('publisher token');
+    expect(r.wrangler).toEqual([]);
   });
 });
 
