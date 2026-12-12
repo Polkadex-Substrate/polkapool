@@ -17,6 +17,7 @@ import { test as disconnected } from './support/disconnected.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 
 const ENABLED = process.env.SPRINT4_SCREENS === '1';
@@ -34,6 +35,8 @@ test.beforeAll(() => {
 async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
   for (const [width, suffix] of [[1280, ''], [390, '-phone']] as const) {
     await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => window.scrollY), 'Start full-page captures above the sticky header').toBe(0);
+    if (state === 'after-confirm') expect(await page.getByText(COPY['tx.done'], { exact: true }).isVisible()).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}${suffix}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -245,6 +248,9 @@ test('24 swap: paused by the status file', async ({ page, statusHost }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
   await expect(page.getByText(COPY['status.paused.second']).first()).toBeVisible();
   await shoot(page, 24, 'swap', 'paused');
+  await page.setViewportSize({ width: 390, height: 800 });
+  const notice = page.locator('#swap-issue');
+  await expectUncovered(notice);
 });
 
 disconnected('25 swap: no wallet found', async ({ page }) => {
