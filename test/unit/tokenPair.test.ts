@@ -46,3 +46,11 @@ test.each([
   expect(planPair(from, to, { ...gates, swap: false })).toEqual({ blocked: 'swap' });
   expect(planPair(from, to, { ...gates, allowsRoute: d => d !== direction })).toEqual({ blocked: 'route' });
 });
+
+test('each blocked pair has a distinct explanation in the copy file', async () => {
+  const { pairReasons } = await import('../../src/features/bridge/tokenPair.ts');
+  expect(pairReasons).toEqual({
+    same: 'route.blocked.same', remote: 'route.blocked.remote', move: 'route.blocked.move',
+    swap: 'route.blocked.swap', route: 'route.blocked.route',
+  });
+});
