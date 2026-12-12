@@ -38,7 +38,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await capture('current');
       const source = await page.locator('body').elementHandle() as ElementHandle<HTMLElement>;
       const preview = await page.evaluateHandle(layoutProposal, {
-        source, state: 'outgoing', copy: COPY, transferCard: { native: NET.assets.PDEX.symbol },
+        source, state: 'outgoing' as const, copy: COPY, transferCard: { native: NET.assets.PDEX.symbol },
       });
       await expect(page.locator('.move-card .token-panel')).toHaveCount(0);
       await preview.evaluate(body => document.body.replaceWith(body));
