@@ -24,8 +24,9 @@ test('unsupported runtime stays connected, explains approvals, and recovers afte
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   await expect(notice).toContainText(COPY['runtime.approvalsUnavailable']);
   await page.getByText(COPY['route.group'], { exact: true }).click();
-  await expect(page.getByRole('button', { name: COPY['route.buy'], exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: COPY['route.sell'], exact: true })).toBeDisabled();
+  const choices = page.locator('.guided-routes').getByRole('radio');
+  await expect(choices).toHaveCount(4);
+  for (const choice of await choices.all()) await expect(choice).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
   const nav = page.getByRole('navigation', { name: COPY['nav.main'] });

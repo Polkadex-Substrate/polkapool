@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // FR-B9: a disabled move links to Status. The Move screen itself is owned
 // elsewhere; the Swap screen adds the link beside it.
+import { guided } from '../helpers/guided.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -67,7 +68,7 @@ test('on the plain Move tab a paused route alone does not claim the move is clos
 });
 test('on a route, a route paused after it was opened shows the Status link even while plain moves are open', async () => {
   const { m, user } = await acrossScreen();
-  await user.click(screen.getByRole('button', { name: t('route.buy') })); expect(link()).toBeNull();
+  await user.click(guided('buy')); expect(link()).toBeNull();
   vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValue(false);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   expect(link()!.getAttribute('href')).toBe('/status');

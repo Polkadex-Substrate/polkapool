@@ -361,7 +361,11 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     await connectFromTopBar(user);
     const pay = screen.getByLabelText(/You pay PDEX/) as HTMLInputElement;
     const receive = screen.getByLabelText(/You receive tUSDT/) as HTMLInputElement;
-    expect(screen.queryByRole('radio')).toBeNull(); // no mode radio group
+    // The only radios are the four guided balances. Exact input and
+    // exact output still switch by typing, without a mode radio group.
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(4);
+    for (const radio of radios) expect(radio.closest('details')).toBe(screen.getByText(COPY['route.group']).closest('details'));
     await user.type(receive, '5');
     await settle(m.timers);
     expect(receive.value).toBe('5');

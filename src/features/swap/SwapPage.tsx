@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { Component, lazy, Suspense, useReducer, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -17,6 +17,7 @@ import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { loaders } from '../bridge/loaders.ts';
+import { pairReasons, planPair } from '../bridge/tokenPair.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { BridgeProps } from '../bridge/BridgeSwap.tsx';
 import type { MoveController } from '../bridge/controller.ts';
@@ -29,6 +30,20 @@ type InputChange = ChangeEvent<HTMLInputElement>;
 
 type SwapMode = 'local' | 'across' | RouteKind;
 const noMove = () => null;
+const localPdex = { network: 'local', asset: 'PDEX' } as const;
+const remoteUsdt = { network: 'remote', asset: 'USDT' } as const;
+
+// The two guided journeys are reversals. Keep their displayed balances
+// and the pairs checked at activation on the same identities.
+const guidedPairs = [
+  { route: 'buy', from: remoteUsdt, to: localPdex },
+  { route: 'sell', from: localPdex, to: remoteUsdt },
+] as const;
+
+function guidedChoice(svc: AppServicesValue, pair: typeof guidedPairs[number]) {
+  const gates = { ...svc.moveGate, swap: svc.net.features.swap && svc.capabilities?.swap.ok === true && svc.statusAllows() };
+  return planPair(pair.from, pair.to, gates);
+}
 
 export function SwapPage() {
   const svc = useAppServices();
@@ -47,17 +62,32 @@ export function SwapPage() {
   const mode: SwapMode = !capable || chosen === 'local' ? 'local'
     : move && !move.canChooseRoute(requested) ? retained : chosen;
   useEffect(() => { if (mode !== 'local' && mode !== chosen) setMode(mode); }, [mode, chosen]);
-  const blockBuy = !!move && !move.canChooseRoute('buy');
-  const blockSell = !!move && !move.canChooseRoute('sell');
   const heldId = useId();
   const describedBy = upgrade ? noteId : undefined;
-  // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
-  const signingReady = svc?.capabilities?.signing.ok === true;
-  const buyOpen = !!svc?.moveGate.allowsRoute('in'), sellOpen = !!svc?.moveGate.allowsRoute('out');
+  const [, refreshChoices] = useReducer((revision: number) => revision + 1, 0);
+  const bridge = svc?.net.bridge;
+  const choices = svc && bridge ? guidedPairs.map(pair => {
+    const { route } = pair;
+    const label = (balance: typeof localPdex | typeof remoteUsdt) => t('route.balance', {
+      token: symbolOf(svc.net, balance.asset),
+      network: balance.network === 'local' ? svc.net.label : bridge.chainName,
+    });
+    const plan = guidedChoice(svc, pair);
+    const held = !!move && !move.canChooseRoute(route);
+    const reason = 'blocked' in plan ? plan.blocked : null;
+    const choose = () => {
+      // A signed switch can close between rendering and keyboard activation.
+      const current = guidedChoice(svc, pair);
+      if ('blocked' in current || (move && !move.canChooseRoute(route))) refreshChoices();
+      else setMode(route);
+    };
+    return { route, from: label(pair.from), to: label(pair.to), held, reason, choose };
+  }) : [];
   // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
   const loadMove = svc?.loadMove;
   useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
-  const routePaused = capable && ((!!svc?.net.features.routeBuy && !buyOpen) || (!!svc?.net.features.routeSell && !sellOpen));
+  const routeHeld = capable && choices.some(choice => choice.held);
+  const routePaused = capable && choices.some(choice => choice.reason);
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
@@ -66,13 +96,27 @@ export function SwapPage() {
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
-      {svc?.net.bridge && (svc.net.features.routeBuy || svc.net.features.routeSell) && <details className="guided-routes">
+      {choices.length > 0 && <details className="guided-routes">
         <summary>{t('route.group')}<ChevronIcon className="chev" /></summary>
-        <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-          {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady || blockBuy} aria-describedby={capable && blockBuy ? heldId : describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-          {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady || blockSell} aria-describedby={capable && blockSell ? heldId : describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+        <div className="small muted" id={`${noteId}-hint`}>{t('route.linked')}</div>
+        <div className="route-entries">
+          {(['from', 'to'] as const).map(side => <fieldset key={side} aria-describedby={`${noteId}-hint`}>
+            <legend>{t(side === 'from' ? 'route.from' : 'route.to')}</legend>
+            {choices.map(choice => <label key={choice.route}>
+              <input type="radio" name={`${noteId}-${side}`} value={choice.route} checked={mode === choice.route}
+                disabled={!capable || !!choice.reason || svc?.capabilities?.signing.ok !== true || choice.held}
+                aria-describedby={!capable ? describedBy : choice.held ? heldId : choice.reason ? `${noteId}-${choice.route}` : undefined}
+                onChange={choice.choose} />
+              {choice[side]}
+            </label>)}
+          </fieldset>)}
         </div>
-        {capable && (blockBuy || blockSell) && <p className="muted small" id={heldId}>{t('route.current')}</p>}
+        {routeHeld && <p className="muted small" id={heldId}>{t('route.current')}</p>}
+        {capable && choices.map(({ route, reason, held, from, to }) => !held && reason &&
+          <p key={route} className="muted small">
+            {t('route.reasonLabel', { from, to })}{' '}
+            <span id={`${noteId}-${route}`}>{t(pairReasons[reason])}</span>
+          </p>)}
       </details>}
       {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}

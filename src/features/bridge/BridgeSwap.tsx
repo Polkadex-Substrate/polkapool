@@ -70,6 +70,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   };
   const names = { chain: svc.net.bridge!.chainName, network: svc.net.label }; // this screen exists only with a bridge configuration
   const { chain } = names;
+  const routeNames = { ...names, local: symbolOf(svc.net, 'PDEX'), remote: symbolOf(svc.net, 'USDT') };
   const other: AssetKey = s.form.asset === 'PDEX' ? 'USDT' : 'PDEX';
   const pending = c.pending();
   const r = s.record;
@@ -199,12 +200,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   </>;
   return <>
     <section className="card move-card" aria-labelledby="move-title">
-      <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title')}</h1>
-      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', { chain }) : t('move.intro', names)}</p>
+      <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title', routeNames)}</h1>
+      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro', names)}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
         {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
           swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
-          .map((leg) => <li key={leg.key} aria-current={leg.state === 'active' ? 'step' : undefined}>{t(`route.leg.${leg.key}`, { chain })}<span className={`route-leg route-leg-${leg.state}`}>{t(`route.state.${leg.state}`)}</span></li>)}
+          .map((leg) => <li key={leg.key} aria-current={leg.state === 'active' ? 'step' : undefined}>{t(`route.leg.${leg.key}`, routeNames)}{' '}<span className={`route-leg route-leg-${leg.state}`}>{t(`route.state.${leg.state}`)}</span></li>)}
       </ol> : <ol className="move-steps" aria-label={t('move.steps')}>
         {sellMode ? <li>{t('move.stepSellOne')}</li> : <>
           {s.form.direction === 'out' && (swapFirst || stage === 'localOut') && <li>{t('move.stepSwap')}</li>}
