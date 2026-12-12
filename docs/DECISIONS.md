@@ -4105,3 +4105,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: `test/guards/ciDocsOnly.test.ts` (the decision on a real git repo, the workflow wiring,
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
+
+293. **Publish the signed status bytes approved at the prompt (#206).**
+    Take a private copy before verification. The source path identifies the
+    input to the operator. Only the copy supplies the bytes for verification,
+    sequence and digest checks, KV, site comparisons and history. Require a
+    digest before asking for confirmation and remove the copy on exit.
+    The guards against concurrent remote writes in decision 272 still apply.
+    Test: test/guards/statusPublish.test.ts replaces the source while the
+    publisher waits for an answer and checks both KV and the history log.

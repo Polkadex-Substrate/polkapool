@@ -41,7 +41,7 @@
 set -o pipefail
 cd "$(dirname "$0")/../.." || exit 1
 ENV_NAME="${1:-}"
-FILE="${2:-}"
+SOURCE="${2:-}"
 case "$ENV_NAME" in
   testnet) NETWORK="polkadex-testnet"; HOST="swap-testnet.polkadex.ee" ;;
   mainnet) NETWORK="polkadex"; HOST="swap.polkadex.ee" ;;
@@ -67,13 +67,21 @@ case "$FINAL_AFTER" in ''|*[!0-9]*) die "STATUS_PUBLISH_FINAL_AFTER must be a wh
 check=0
 wrangler_refuse status-publish || check=$?
 [ "$check" -eq 0 ] || die "remove what is named above and run again; nothing has run yet"
-[ -n "$FILE" ] || die "give the signed status file: bash scripts/release/status-publish.sh $ENV_NAME <signed-status.json>"
-[ -f "$FILE" ] || die "$FILE does not exist"
+[ -n "$SOURCE" ] || die "give the signed status file: bash scripts/release/status-publish.sh $ENV_NAME <signed-status.json>"
+[ -f "$SOURCE" ] || die "$SOURCE does not exist"
 KV_ID="$(wrangler_kv_id "$ENV_NAME")"
 printf '%s' "$KV_ID" | grep -Eq '^[0-9a-f]{32}$' || die "wrangler.jsonc env.$ENV_NAME has no STATUS KV namespace id (32 hex characters; found '${KV_ID:-nothing}'). Create the namespace and write its id there first (docs/RELEASE.md section 1b)."
 echo "token: asked for before the first KV read (never from the environment; only wrangler gets it); account: $CLOUDFLARE_ACCOUNT_ID; target: $HOST ($NETWORK); STATUS KV namespace: $KV_ID"
 WORK=.deploy/publish
-mkdir -p "$WORK" .deploy/history
+mkdir -p "$WORK" .deploy/history || die "could not create the publication directories"
+# The operator can edit or replace the input while we wait for PUBLISH.
+# Take one private copy before the first verifier or KV read. The original
+# name remains useful to the operator but is never reopened (issue #206).
+APPROVAL_DIR="$(mktemp -d "$WORK/approved.XXXXXX")" || die "could not create the private status directory"
+FILE="$APPROVAL_DIR/status.json"
+trap 'rm -f "$FILE"; rmdir "$APPROVAL_DIR"' EXIT
+trap 'exit 1' HUP INT TERM
+(umask 077; cat < "$SOURCE" > "$FILE") || die "could not copy $SOURCE; nothing was published"
 CURRENT="$WORK/$ENV_NAME-kv-current.json"
 READBACK="$WORK/$ENV_NAME-kv-readback.json"
 rm -f "$CURRENT" "$READBACK"
@@ -101,7 +109,7 @@ kv_get() {
 step "2/5 the file, with the app's rules"
 check=0
 release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "$FILE" || check=$?
-[ "$check" -eq 0 ] || die "the app would not accept $FILE (reason above); nothing was published"
+[ "$check" -eq 0 ] || die "the app would not accept $SOURCE (reason above); nothing was published"
 # The rules above are this checkout's (status keys, file format, message keys).
 # The live build may be another commit with other rules (review S3 L6): say so.
 LIVE_VERSION="$WORK/$ENV_NAME-live-version.json"
@@ -123,7 +131,7 @@ fi
 # "update required" to everyone unless its commit starts with the file's
 # minCommit (audit REL-18, and a full 40 character SHA or a suffix fails that), so
 # a mismatch is a warning, never a stop.
-MIN_COMMIT="$(release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-commit "$FILE")" || die "could not read minCommit from $FILE"
+MIN_COMMIT="$(release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --min-commit "$FILE")" || die "could not read minCommit from $SOURCE"
 echo "minCommit: ${MIN_COMMIT:-none}"
 if [ -n "$MIN_COMMIT" ]; then
   case "${LIVE_COMMIT:-}" in
@@ -169,8 +177,10 @@ if [ -f "$CURRENT" ]; then echo "sequence $(seq_of "$CURRENT") in KV, publishing
 step "4/5 confirm"
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 echo "Publish to:   STATUS KV namespace $KV_ID (wrangler env $ENV_NAME), served at https://$HOST/status.json"
-echo "File:         $FILE"
-echo "sha256:       $($SHA "$FILE" | cut -d' ' -f1)"
+DIGEST="$($SHA "$FILE" | cut -d' ' -f1)" || die "could not compute the approval digest; nothing was published"
+printf '%s' "$DIGEST" | grep -Eq '^[0-9a-f]{64}$' || die "invalid approval digest; nothing was published"
+echo "File:         $SOURCE"
+echo "sha256:       $DIGEST"
 echo "Code:         not touched (no build, no deploy)"
 printf 'Type PUBLISH to continue: '
 read -r answer
@@ -222,7 +232,7 @@ while :; do
   fi
   tries=$((tries + 1))
   if [ "$tries" -ge "$READ_TRIES" ]; then
-    die "after the write, KV still answered the value from before it (or \"not found\") in $READ_TRIES reads $RETRY_SLEEP s apart. KV caches reads for up to about 60 s; this is longer than that, so check the namespace in the dashboard. The write may have landed and the site may serve it within minutes. Do not publish sequence $NEW_SEQ again. Run bash scripts/release/verify-live.sh $ENV_NAME; once https://$HOST/status.json serves exactly this file (sha256 $($SHA "$FILE" | cut -d' ' -f1)), record it as published: copy $FILE to .deploy/history/$ENV_NAME-status.json and append the log line (docs/RELEASE.md section 7)"
+    die "after the write, KV still answered the value from before it (or \"not found\") in $READ_TRIES reads $RETRY_SLEEP s apart. KV caches reads for up to about 60 s; this is longer than that, so check the namespace in the dashboard. The write may have landed and the site may serve it within minutes. Do not publish sequence $NEW_SEQ again. Run bash scripts/release/verify-live.sh $ENV_NAME; once https://$HOST/status.json serves exactly this file (sha256 $DIGEST), record it as published: confirm $SOURCE still has that sha256 before copying it to .deploy/history/$ENV_NAME-status.json and append the log line (docs/RELEASE.md section 7)"
   fi
   echo "KV read back: still the value from before the write (KV caches reads for up to about 60 s); reading again in $RETRY_SLEEP s ($tries of $((READ_TRIES - 1)))"
   sleep "$RETRY_SLEEP"
@@ -230,7 +240,7 @@ done
 WRITTEN_AT="$(date +%s)"
 echo "OK   status-publish: KV now holds this file (sequence $NEW_SEQ)"
 cp "$FILE" ".deploy/history/$ENV_NAME-status.json"
-printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NEW_SEQ" "$($SHA "$FILE" | cut -d' ' -f1)" >> ".deploy/history/$ENV_NAME-status.log"
+printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NEW_SEQ" "$DIGEST" >> ".deploy/history/$ENV_NAME-status.log"
 # KV is read at the edge with up to about 60 s of caching, so the site can
 # lag the write: the check retries for about a minute. A deployment from
 # before the KV Worker still serves the file it was uploaded with; that is

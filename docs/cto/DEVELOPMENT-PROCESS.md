@@ -179,9 +179,9 @@ live on testnet (v0.9.0-testnet and later). #157, the 7 green days, gates the
 issue in the Project's "Prioritized backlog" view (Priority, then Rank),
 including the Mainnet release milestone's preparation work, one issue per
 branch. Skip an item only when something specific blocks it, and write that
-reason on the issue. The daily check that #157 counts is #228 (Urgent, do it
-early): until it runs, the 7-day clock cannot start. Decision numbers on main
-run to 288; take the next free one.
+reason on the issue. Decision 291 belongs to PR #234 and 292 to the
+runtime 394 browser migration. After those, review the status publication
+change (#206, decision 293) before the #106 rehearsal. #106 also needs #208.
 
 The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 
