@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { guided } from '../helpers/guided.ts';
+import { guided, guidedTitle } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -16,7 +16,8 @@ beforeEach(() => { vi.spyOn(EvmBridge.prototype, 'nonce').mockResolvedValue(null
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const PASTED = encodeSs58(new Uint8Array(32).fill(9), hash);
 const tracker = () => within(screen.getByRole('list', { name: t('route.tracker') })).getAllByRole('listitem').map((li) => li.textContent);
-const leg = (key: string, state: string, chain = 'Sepolia') => `${t(key as never, { chain })}${t(`route.state.${state}` as never)}`;
+const names = { chain: 'Sepolia', network: 'Polkadex testnet', local: 'PDEX', remote: 'tUSDT' };
+const leg = (key: string, state: string) => `${t(key as never, names)} ${t(`route.state.${state}` as never)}`;
 
 test('the Swap screen names both routes; without the move capability they are disabled with the existing reason', async () => {
   const m = mountApp({ capable: false }); await settle(m);
@@ -39,8 +40,8 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(guided('buy'));
   // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
-  expect(await screen.findByRole('heading', { name: t('route.buy') })).toBeTruthy();
-  expect(screen.getByText(t('route.buyIntro', { chain: 'Sepolia' }))).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: guidedTitle.buy })).toBeTruthy();
+  expect(screen.getByText(t('route.buyIntro', names))).toBeTruthy();
   expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(t('move.token'))).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   await connectPolkadex(user);
@@ -86,7 +87,7 @@ test('returning from local Swap keeps a pending Buy tracker and never queues Sel
   await user.click(button(t('move.local')));
   await user.click(button(t('move.across')));
   expect(guided('buy').checked).toBe(true);
-  expect(screen.getByRole('heading', { name: t('route.buy') })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: guidedTitle.buy })).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   expect(move.getSnapshot().record!.id).toBe(id);
   m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
@@ -100,7 +101,7 @@ test('returning from local Swap keeps a pending Buy tracker and never queues Sel
 test('Sell on testnet today is the two-approval staged path; with the one approval it is one batch then delivery', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(guided('sell'));
-  expect(screen.getByText(t('route.sellIntro', { chain: 'Sepolia' }))).toBeTruthy();
+  expect(await screen.findByText(t('route.sellIntro', names))).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.swapOut', 'active'), leg('route.leg.moveOut', 'todo')]);
   expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
   expect(screen.getByLabelText(t('move.amount', { asset: 'PDEX' }))).toBeTruthy();
@@ -191,7 +192,7 @@ test('a route already selected reads a new pause on either leg through the same 
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== paused);
   const m = mountApp(); await settle(m);
   await userEvent.setup().click(guided('buy'));
-  await screen.findByRole('heading', { name: t('route.buy') });
+  await screen.findByRole('heading', { name: guidedTitle.buy });
   const move = m.services().move!;
   expect(move.allowsRoute('in')).toBe(true);
   for (paused of ['swap', 'moveIn', 'routeBuy']) expect(move.allowsRoute('in')).toBe(false);
@@ -263,11 +264,11 @@ test('a journey held after render keeps the current local form on activation', a
 
 test('either balance selects both ends and reversing clears the previous amount without sending', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
-  expect(screen.queryByRole('button', { name: t('route.buy') })).toBeNull();
-  expect(screen.queryByRole('button', { name: t('route.sell') })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Buy PDEX/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Sell PDEX/ })).toBeNull();
   expect(screen.getAllByRole('radio').every(input => !(input as HTMLInputElement).checked)).toBe(true);
   await user.click(guided('buy', 'To'));
-  await screen.findByRole('heading', { name: t('route.buy') });
+  await screen.findByRole('heading', { name: guidedTitle.buy });
   expect(guided('buy').checked).toBe(true);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '15');
   await user.click(guided('sell', 'To'));
@@ -288,6 +289,12 @@ test('the picker uses configured display names without changing route identity',
   const to = within(screen.getByRole('group', { name: 'To' }));
   await userEvent.setup().click(from.getByRole('radio', { name: 'USD on Remote chain' }));
   expect((to.getByRole('radio', { name: 'PDEX on Local chain' }) as HTMLInputElement).checked).toBe(true);
-  await screen.findByRole('heading', { name: t('route.buy') });
+  await screen.findByRole('heading', { name: 'Buy PDEX with USD on Remote chain' });
+  expect(screen.getByText(/^Move USD from Remote chain to Local chain, then swap it for PDEX/)).toBeTruthy();
+  expect(tracker()).toEqual(['Move USD from Remote chain to Local chain Now', 'Swap USD for PDEX on Local chain Next']);
   expect(m.services().move!.getSnapshot().form.asset).toBe('USDT');
+  await userEvent.setup().click(to.getByRole('radio', { name: 'USD on Remote chain' }));
+  await screen.findByRole('heading', { name: 'Sell PDEX for USD on Remote chain' });
+  expect(screen.getByText('Swap PDEX for USD on Local chain, then move the USD to Remote chain.')).toBeTruthy();
+  expect(tracker()).toEqual(['Swap PDEX for USD on Local chain Now', 'Move USD to Remote chain Next']);
 });

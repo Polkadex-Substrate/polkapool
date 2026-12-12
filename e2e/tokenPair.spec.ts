@@ -59,20 +59,22 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await page.keyboard.press('Tab');
     await expect(from.getByRole('radio', { name: remote })).toBeFocused();
     await page.keyboard.press('Space');
-    await expect(page.getByRole('heading', { name: COPY['route.buy'] })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Buy PDEX with tUSDT on Sepolia' })).toBeVisible();
     await expect(to.getByRole('radio', { name: local })).toBeChecked();
     await page.keyboard.press('Tab'); await page.keyboard.press('ArrowDown');
     const destination = to.getByRole('radio', { name: remote });
     await expect(destination).toBeChecked();
     await expect(destination).toBeFocused();
+    await expectUncovered(destination);
     await expect(from.getByRole('radio', { name: local })).toBeChecked();
-    await expect(page.getByRole('heading', { name: COPY['route.sell'] })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sell PDEX for tUSDT on Sepolia' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(destination).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => document.fonts.ready);
     for (const [side, field] of [['from', from], ['to', to]] as const) {
       await field.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(field.locator('legend'));
       for (const label of await field.locator('label').all()) await expectUncovered(label);
       await info.attach(`guided-${side}.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }

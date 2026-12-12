@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // #225. Status can change between steps, during review or before the wallet opens.
-import { guided } from '../helpers/guided.ts';
+import { guided, guidedTitle } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -133,7 +133,7 @@ test.each(['fresh', 'older tab'])('completed incoming receipt survives reload in
   const next = mountApp({ storage }); await settle(next);
   await act(async () => { await next.services().wallet!.connect('polkadot-js'); await flush(); });
   await user.click(guided('buy'));
-  await screen.findByRole('heading', { name: t('route.buy') });
+  await screen.findByRole('heading', { name: guidedTitle.buy });
   expect(next.services().move!.getSnapshot().history).toContainEqual(expect.objectContaining({ id: receipt.id, state: 'delivered' }));
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   expect(next.f.sent).toHaveLength(0);
@@ -357,7 +357,7 @@ for (const mode of ['buy', 'sell'] as const) {
     const m = mountApp(), user = userEvent.setup();
     await settle(m);
     await user.click(guided(mode));
-    await screen.findByRole('heading', { name: t(mode === 'buy' ? 'route.buy' : 'route.sell') });
+    await screen.findByRole('heading', { name: guidedTitle[mode] });
     if (mode === 'sell') {
       await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
       await user.click(button(t('move.startSwap')));

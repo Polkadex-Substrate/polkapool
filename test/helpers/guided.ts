@@ -6,3 +6,8 @@ export function guided(route: 'buy' | 'sell', side: 'From' | 'To' = 'From'): HTM
     name: remote ? 'tUSDT on Sepolia' : 'PDEX on Polkadex testnet',
   });
 }
+
+export const guidedTitle = {
+  buy: 'Buy PDEX with tUSDT on Sepolia',
+  sell: 'Sell PDEX for tUSDT on Sepolia',
+};
