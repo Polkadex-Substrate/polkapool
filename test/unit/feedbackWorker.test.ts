@@ -594,3 +594,139 @@ describe('the rest of the Worker is unchanged', () => {
     expect((await worker.fetch(post(report(), { url: `${TESTNET_ORIGIN}/api/feedback?x=1` }), env())).status).toBe(204);
   });
 });
+
+describe('a report with one optional screenshot (#221)', () => {
+  const type = 'application/vnd.polkapool.feedback+json';
+  const screenshot = 'data:image/jpeg;base64,/9j/2Q==';
+  const uploadUrl = 'https://files.slack.com/upload/v1/fake';
+  const token = 'test-only';
+  const channel = 'C123ABC456';
+  const image = new Uint8Array([255, 216, 255, 1, 255, 217]);
+  const meta = { format: 'image/jpeg', width: 1920, height: 1080 };
+  const setup = () => {
+    const output = vi.fn(async () => ({ response: () => new Response(image) }));
+    const info = vi.fn(async (_stream: ReadableStream) => meta);
+    const input = vi.fn((_stream: ReadableStream) => ({ output }));
+    return { ...env(), FEEDBACK_SLACK_BOT_TOKEN: token, FEEDBACK_SLACK_CHANNEL_ID: channel, IMAGES: { info, input } };
+  };
+  const ask = (data: unknown = { report: report(), screenshot }, length?: string) => post(data, length ? { type, length } : { type });
+  const ready = { ok: true, upload_url: uploadUrl, file_id: 'F123ABC456' };
+  const done = { ok: true, files: [{ id: ready.file_id }] };
+  function answers(...responses: Response[]) {
+    capture();
+    slack(() => responses.shift()!);
+  }
+
+  test('only the re-encoded image and safe plain text reach the configured channel, once, with no bot token on the upload', async () => {
+    const e = setup();
+    answers(Response.json(ready), new Response('ok'), Response.json(done));
+    const message = 'See <!channel> @here https://example.org\n' + '&'.repeat(1900);
+    expect((await worker.fetch(ask({ report: report({ message }), screenshot }), e)).status).toBe(204);
+    expect(e.IMAGES.info).toHaveBeenCalledOnce();
+    expect(new Uint8Array(await new Response(e.IMAGES.input.mock.calls[0]![0]).arrayBuffer())).toEqual(new Uint8Array([255, 216, 255, 217]));
+    expect(e.IMAGES.input.mock.results[0]!.value.output).toHaveBeenCalledWith(expect.objectContaining({ format: 'image/jpeg' }));
+    expect(sent.map(([url]) => url)).toEqual(['https://slack.com/api/files.getUploadURLExternal', uploadUrl, 'https://slack.com/api/files.completeUploadExternal']);
+    for (const [i, [, init]] of sent.entries()) {
+      expect(init).toMatchObject({ method: 'POST', redirect: 'manual' });
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(new Headers(init.headers).get('authorization')).toBe(i === 1 ? null : 'Bearer ' + token);
+    }
+    const start = new URLSearchParams(String(sent[0]![1].body));
+    expect(start.get('length')).toBe(String(image.byteLength));
+    expect(start.get('filename')).toBe('screenshot.jpg');
+    expect(new Uint8Array(await new Response(sent[1]![1].body).arrayBuffer())).toEqual(image);
+    const end = new URLSearchParams(String(sent[2]![1].body));
+    expect(end.get('channel_id')).toBe(channel);
+    expect(JSON.parse(end.get('files')!)).toEqual([{ id: ready.file_id, title: 'Screenshot' }]);
+    const blocks = JSON.parse(end.get('blocks')!) as { text: { type: string; text: string } }[];
+    expect(blocks.every(b => b.text.type === 'plain_text' && b.text.text.length <= 3000)).toBe(true);
+    const text = blocks.map(b => b.text.text).join('');
+    expect(text).toContain('[testnet] Polkapool problem report');
+    expect(text).toContain('| See &lt;!channel&gt; @\u200bhere hxxps://example.org');
+    expect(text).toContain('&amp;'.repeat(1900));
+    expect(logged()).toBe('');
+  });
+
+  test('the report budget stays at 8 KiB, the image is capped at 2 MiB, and malformed envelopes fail before limits or decoding', async () => {
+    answers();
+    const e = setup();
+    const limit = vi.spyOn(e.FEEDBACK_LIMIT, 'limit');
+    for (const data of [null, 'bad', [], { screenshot }, { report: report(), screenshot, extra: 1 },
+      { report: report({ message: '' }), screenshot }, { report: report(), screenshot: 7 },
+      { report: report(), screenshot: 'data:image/svg+xml;base64,AAAA' },
+      { report: report(), screenshot: 'data:image/jpeg;base64,!!!!' },
+      { report: report(), screenshot: 'data:image/jpeg;base64,AAAA' }]) {
+      expect((await worker.fetch(ask(data), e)).status).toBe(400);
+    }
+    for (const req of [ask(undefined, '3000000'), ask({ report: report({ website: 'x'.repeat(8200) }), screenshot }),
+      ask({ report: report(), screenshot: 'data:image/jpeg;base64,' + '/'.repeat(2796204) })]) {
+      expect((await worker.fetch(req, e)).status).toBe(413);
+    }
+    expect(limit).not.toHaveBeenCalled();
+    expect(e.IMAGES.info).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+    noPrivate();
+  });
+
+  test('the same client and global limits and trap apply before image processing or posting', async () => {
+    answers();
+    const e = setup();
+    vi.spyOn(e.FEEDBACK_LIMIT, 'limit').mockResolvedValueOnce({ success: false });
+    vi.spyOn(e.FEEDBACK_GLOBAL_LIMIT, 'limit').mockResolvedValueOnce({ success: false });
+    expect((await worker.fetch(ask(), e)).status).toBe(429);
+    expect((await worker.fetch(ask({ report: report({ website: 'bot' }), screenshot }), e)).status).toBe(204);
+    expect((await worker.fetch(ask(), e)).status).toBe(429);
+    expect(e.IMAGES.info).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  });
+
+  test('missing image configuration fails explicitly, without sending a text-only report or logging credentials', async () => {
+    answers();
+    for (const missing of [{ IMAGES: undefined }, { FEEDBACK_SLACK_BOT_TOKEN: '' }, { FEEDBACK_SLACK_CHANNEL_ID: '' }, { FEEDBACK_SLACK_CHANNEL_ID: 'C1,C2' }]) {
+      expect((await worker.fetch(ask(), { ...setup(), ...missing } as ReturnType<typeof setup>)).status).toBe(503);
+    }
+    expect(sent).toHaveLength(0);
+    expect(logged()).not.toContain(token);
+    noPrivate();
+  });
+
+  test('the binding must decode a real, bounded image and emit a bounded file', async () => {
+    answers();
+    const e = setup();
+    for (const over of [{ format: 'image/svg+xml' }, { width: 0 }, { height: 0 }, { width: 1921 }, { height: 1921 }]) {
+      e.IMAGES.info.mockResolvedValueOnce({ ...meta, ...over });
+      expect((await worker.fetch(ask(), e)).status).toBe(400);
+    }
+    e.IMAGES.info.mockRejectedValueOnce(new Error('corrupt'));
+    expect((await worker.fetch(ask(), e)).status).toBe(400);
+    const output = e.IMAGES.input(new ReadableStream()).output;
+    output.mockRejectedValueOnce(new Error('corrupt'));
+    expect((await worker.fetch(ask(), e)).status).toBe(400);
+    for (const size of [0, 2097153]) {
+      output.mockResolvedValueOnce({ response: () => new Response(new Uint8Array(size)) });
+      expect((await worker.fetch(ask(), e)).status).toBe(413);
+    }
+    expect(sent).toHaveLength(0);
+    noPrivate();
+  });
+
+  test('the Worker rejects redirects, wrong upload hosts, failed API replies and missing or mismatched file IDs at every stage', async () => {
+    const redirect = () => new Response(null, { status: 302 });
+    for (const responses of [
+      [redirect()], [Response.json({ ok: false })], [Response.json({ ...ready, file_id: null })],
+      [Response.json({ ...ready, upload_url: 'https://files.slack.com.example/upload/v1/x' })],
+      [Response.json({ ...ready, upload_url: 'https://files.slack.com@other.example/upload/v1/x' })], // keyed-url: fixture for an impostor host
+      [Response.json({ ...ready, upload_url: null })],
+      [Response.json(ready), redirect()], [Response.json(ready), new Response('ok'), redirect()],
+      [Response.json(ready), new Response('ok'), Response.json({ ok: false })],
+      [Response.json(ready), new Response('ok'), Response.json({ ok: true })],
+      [Response.json(ready), new Response('ok'), Response.json({ ok: true, files: [{ id: 'FOTHER' }] })],
+    ]) {
+      answers(...responses);
+      expect((await worker.fetch(ask(), setup())).status).toBe(503);
+      expect(sent).toHaveLength(responses.length);
+      for (const value of [token, channel, uploadUrl, screenshot]) expect(logged()).not.toContain(value);
+      noPrivate();
+    }
+  });
+});

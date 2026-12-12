@@ -63,3 +63,9 @@ test('the problem report endpoint runs first, and each network has two rate limi
   // The webhook is a secret (wrangler secret put), never a var in this file.
   expect(JSON.stringify(config)).not.toMatch(/hooks\.slack|FEEDBACK_SLACK_WEBHOOK/);
 });
+
+test('both networks use the Images decoder and keep bot credentials out of the config', () => {
+  const config = wranglerConfig();
+  for (const name of ['testnet', 'mainnet']) expect(config.env[name].images).toEqual({ binding: 'IMAGES' });
+  expect(JSON.stringify(config)).not.toMatch(/FEEDBACK_SLACK_(BOT_TOKEN|CHANNEL_ID)/);
+});

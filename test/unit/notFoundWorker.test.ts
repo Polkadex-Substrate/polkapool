@@ -53,9 +53,11 @@ describe('worker/index.ts: every request that matches no file', () => {
     const got = [...r.headers.entries()].sort();
     expect(got).toEqual(NOT_FOUND_HEADERS.map(([k, v]) => [k.toLowerCase(), v]).sort());
     const all = new Map(headerRules(TESTNET).find(([p]) => p === '/*')![1]);
-    for (const k of ['X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy', 'Strict-Transport-Security', 'Cross-Origin-Opener-Policy']) {
+    for (const k of ['X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy', 'Strict-Transport-Security', 'Cross-Origin-Opener-Policy']) {
       expect(r.headers.get(k), k).toBe(all.get(k));
     }
+    expect(all.get('Permissions-Policy')).toContain('display-capture=(self)');
+    expect(r.headers.get('permissions-policy')).toBe(all.get('Permissions-Policy')!.replace('display-capture=(self)', 'display-capture=()'));
     expect(r.headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");
   });
   test('the Worker is standalone: notFound.ts imports nothing, the entry imports only it and exports only the handler, so the uploaded script carries no app code', () => {
@@ -64,11 +66,10 @@ describe('worker/index.ts: every request that matches no file', () => {
     expect(body).not.toMatch(/env\.ASSETS|caches\.|\bfetch\(/);
     const entry = readFileSync(join(REPO, 'worker/index.ts'), 'utf8');
     expect(entry.match(/^import\s.*$/gm)).toEqual(["import { NOT_FOUND_HEADERS, notFound } from './notFound.ts';"]);
-    // One public entry. The faucet relay is gone (DECISIONS 278); the one call out is the problem
-    // report to the Slack webhook of the FEEDBACK_SLACK_WEBHOOK secret (DECISIONS 280).
+    // One public entry. The faucet relay is gone (DECISIONS 278); only Slack's file API, upload and text webhook receive reports.
     expect(entry.match(/^export\s.*$/gm)).toEqual(['export default {']);
     expect(entry).not.toMatch(/env\.ASSETS|caches\.|\.put\(|\.delete\(|FAUCET|faucet/);
-    expect(entry.match(/\bfetch\(\w*/g)).toEqual(['fetch(hook', 'fetch(request']);
+    expect(entry.match(/\bfetch\(\w*/g)).toEqual(['fetch(', 'fetch(uploadUrl', 'fetch(hook', 'fetch(request']);
     expect(Object.keys(worker)).toEqual(['fetch']);
   });
 });

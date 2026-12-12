@@ -156,6 +156,7 @@ describe('the fields', () => {
     const user = userEvent.setup();
     messageBox().focus();
     await user.tab(); expect(document.activeElement).toBe(contactBox());
+    await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Attach an image' }));
     await user.tab(); expect(document.activeElement).toBe(sendButton());
   });
 
