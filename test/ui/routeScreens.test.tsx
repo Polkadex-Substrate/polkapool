@@ -110,5 +110,7 @@ test('a route paused by its own switch is disabled and points to Status; the oth
   expect((screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole('button', { name: t('route.sell') }) as HTMLButtonElement).disabled).toBe(false);
   expect((screen.getByRole('button', { name: t('move.across') }) as HTMLButtonElement).disabled).toBe(false);
-  expect(within(screen.getByRole('group', { name: t('route.group') })).getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
+  const status = screen.getByRole('link', { name: t('move.statusLink') });
+  expect(status.getAttribute('href')).toBe('/status');
+  expect(status.closest('details')).toBeNull();
 });
