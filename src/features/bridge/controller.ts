@@ -43,6 +43,8 @@ export interface MoveReview {
   typed: bigint;
   /** The issuer block list answer for the Ethereum address of this move; a listed address never reaches a review. */
   blockList: 'clear' | 'notChecked';
+  /** Remaining shared capacity in destination units at review time only. */
+  dailyLeft?: bigint;
   /** The app's advisory cap for this direction and token (FR-B8), Polkadex base units; null = none. */
   cap: bigint | null;
   /** The delivery window that goes into the call; after it the transfer expires. */
@@ -197,7 +199,7 @@ const confirmKey = (r: MoveReview): string => r.form.direction === 'in' ? 'move.
  * A row naming an unpinned token contract is never read (review S1 L2).
  */
 const unread = (rows: readonly MoveRecord[], net: Readonly<PolkadexNetworkConfig>): string[] => rows.filter((r) => r.hash && !finalMove(r) && !pinMismatch(r, net)).map((r) => r.id);
-const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
+const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, dailyLeft: undefined, created: 0, networkFee: 0n, evm: r.evm ? { ...r.evm, gasFee: 0n, approvalGasFee: 0n, nativeBalance: 0n, balance: 0n } : null }, (_, v) => typeof v === 'bigint' ? v.toString() : v);
 
 export class MoveController {
   private d: MoveDeps;
@@ -880,10 +882,28 @@ export class MoveController {
       created: d.now(), token, timeoutSeconds: bridge.timeoutSeconds, typed: amounts.send, blockList, cap,
       sell: { amountIn: parsed.value, quoteOut, minOut: amounts.minOut, leftover: amounts.leftover, impactBps, protectionBps: bps, swap }, pasted };
   }
+  private capped(r: MoveReview): boolean {
+    return r.form.direction === 'out' && !!this.d.net.bridge?.hasDailyPayoutCap;
+  }
+  /** Compare the actual payout, after rounding and any protected sell,
+   * with destination units. This snapshot never reserves capacity. */
+  private async checkPayout(r: MoveReview): Promise<void> {
+    let left: bigint;
+    try { left = await this.d.evm.dailyRemaining(r.route); }
+    catch { throw new Error('move.dailyUnavailable'); }
+    if (r.received > left) throw new MoveError('move.dailyExceeded', {
+      left: `${toDecimalString(left, r.route.evmDecimals)} ${symbolOf(this.d.net, r.form.asset)}`,
+    });
+    r.dailyLeft = left;
+  }
   async review(): Promise<void> {
     if (this.s.busy || this.pending()) return;
     const version = ++this.version; this.update({ busy: true, review: null, error: null });
-    try { const review = await this.prepare(); if (version === this.version) this.update({ review, recipientConfirmed: false }); }
+    try {
+      const review = await this.prepare();
+      if (this.capped(review)) await this.checkPayout(review);
+      if (version === this.version) this.update({ review, recipientConfirmed: false });
+    }
     // review() only reads (nothing is signed or submitted before confirm()), so an unrecognised error truthfully says nothing was sent.
     catch (e) { if (version === this.version) this.failRoute(e); }
     finally { this.update({ busy: false }); }
@@ -919,12 +939,25 @@ export class MoveController {
       const fresh = await this.prepare(review);
       if (this.d.refreshStatus && !await this.d.refreshStatus(fresh.form.direction).catch(() => false)) throw new Error('move.paused');
       if (version !== this.version || this.stopped) return;
-      if (fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n) {
+      const changed = fingerprint(review) !== fingerprint(fresh) || fresh.networkFee > review.networkFee * 12n / 10n;
+      if (!changed && !this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
+      const firstBlock = changed ? null : await this.d.session.bridge!.head();
+      if (version !== this.version || this.stopped) return;
+      // Last asynchronous check before starting the wallet flow. A changed
+      // review must also display fresh capacity, never the previous snapshot.
+      if (this.capped(fresh)) {
+        try { await this.checkPayout(fresh); }
+        catch (e) {
+          if (version === this.version && !this.stopped) {
+            this.update({ review: null, recipientConfirmed: false, error: failure(e), errorVars: failureVars(e) });
+          }
+          return;
+        }
+        if (version !== this.version || this.stopped) return;
+      }
+      if (firstBlock === null) {
         this.update({ review: fresh, error: 'move.changed', recipientConfirmed: false }); return;
       }
-      if (!this.d.allowed(fresh.form.direction)) throw new Error('move.paused');
-      const firstBlock = await this.d.session.bridge!.head();
-      if (version !== this.version || this.stopped) return;
       if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) throw new Error('move.paused');
       // The tick is read again here: it can be cleared while the checks above run.
       if (fresh.pasted && !this.s.recipientConfirmed) { this.update({ error: confirmKey(fresh) }); return; }
