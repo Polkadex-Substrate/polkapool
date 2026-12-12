@@ -1,5 +1,7 @@
 # Starting a local checkout
 
+For issue selection, review, merging and handoffs start with the [workstream guide](../STARTUP.md).
+
 Run these commands inside the checkout you intend to use. Check the selected
 runtime before asking npm to install anything:
 
