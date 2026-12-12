@@ -45,7 +45,7 @@ async function stage(mode: 'buy' | 'sell' | 'across') {
   } else {
     await user.click(button(t('move.connectEthereum')));
     if (mode === 'across') {
-      await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+      await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
       await pause('swap');
     }
     await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
@@ -219,7 +219,7 @@ test.each(['resolve', 'reject'])('Back invalidates a pending continuation even o
   expect(m.chain.route).toHaveBeenCalledOnce();
   await user.click(button(t('move.back')));
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'in');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'PDEX');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'PDEX');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '22');
   const form = move.getSnapshot().form;
   expect(form).toMatchObject({ direction: 'in', asset: 'PDEX', text: '22' });
@@ -254,7 +254,7 @@ test('leaving recovery and editing the transfer cannot change the saved swap on 
   await user.click(button(t('move.across')));
   await user.click(await screen.findByRole('button', { name: t('move.back') }));
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'in');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'PDEX');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'PDEX');
   cleanup();
   const next = mountApp({ storage }); await settle(next);
   expect(next.services().move!.getSnapshot()).toMatchObject({ checkpoint, form: { direction: 'out', asset: 'USDT', text: '10' } });

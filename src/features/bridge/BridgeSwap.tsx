@@ -71,7 +71,26 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const names = { chain: svc.net.bridge!.chainName, network: svc.net.label }; // this screen exists only with a bridge configuration
   const { chain } = names;
   const routeNames = { ...names, local: symbolOf(svc.net, 'PDEX'), remote: symbolOf(svc.net, 'USDT') };
-  const other: AssetKey = s.form.asset === 'PDEX' ? 'USDT' : 'PDEX';
+  const opposite = (asset: AssetKey) => asset === 'PDEX' ? 'USDT' : 'PDEX';
+  const other = opposite(s.form.asset);
+  const { direction, asset } = s.form;
+  const incoming = direction === 'in', mixed = !incoming && swapFirst;
+  const spend = mixed ? other : asset;
+  // Only outgoing transfers need the local signer. Recheck on activation as well as render.
+  const canTransfer = (next: typeof direction) => c.allows(next) && (next === 'in' || svc.session!.capabilities().signing.ok);
+  const canChoose = (next: typeof direction, first: boolean) => canTransfer(next) && (!first || c.allowsRoute(next));
+  const inOpen = canTransfer('in'), outOpen = canTransfer('out'), swapOpen = c.allowsRoute('out');
+  const closedId = useId(), linkedId = useId(), swapId = useId();
+  const directionOpen = incoming ? inOpen : outOpen;
+  const blocked = !route && (!directionOpen || (mixed && !swapOpen));
+  const tokenHint = !directionOpen ? closedId : blocked ? swapId : linkedId;
+  const choose = (next: typeof direction, token: AssetKey, first: boolean) => {
+    if (!canChoose(next, first)) { c.clearError(); return; }
+    c.setForm({ direction: next, asset: token, text: '' }, first);
+  };
+  const tokens = <>
+    <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
+  </>;
   const pending = c.pending();
   const r = s.record;
   const journeyTx = local.tx?.staged ? local.tx : null;
@@ -215,18 +234,44 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       </ol>}
       <p className="note">{t('move.separate')}</p>
       {stage === 'move' && <>
-        <form noValidate onSubmit={(e) => { e.preventDefault(); if (pending || s.busy || checking || !svc.approvalsAllowed) return; void (reviewable ? c.review() : startOut()); }}>
+        <form noValidate onSubmit={(e) => {
+          e.preventDefault();
+          if (pending || s.busy || checking || !svc.approvalsAllowed) return;
+          // Re-render the current availability notes if the switch changed since the last render.
+          if (!route && !canChoose(direction, mixed)) { c.clearError(); return; }
+          void (reviewable ? c.review() : startOut());
+        }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
           {!route && <>
-            <label>{t('move.direction')}<select className="input" value={s.form.direction} onChange={(e) => { c.setForm({ direction: e.target.value as 'in' | 'out', text: '' }); c.clearError(); }}>
-              <option value="in">{t('move.in', names)}</option><option value="out">{t('move.out', names)}</option>
+            <label className="move-wide">{t('move.direction')}<select className="input" value={direction}
+              aria-describedby={inOpen && outOpen ? undefined : closedId}
+              onChange={(e) => choose(e.target.value as typeof direction, asset, false)}>
+              <option value="in" disabled={!inOpen}>{t('move.in', names)}</option>
+              <option value="out" disabled={!outOpen}>{t('move.out', names)}</option>
             </select></label>
-            <label>{t('move.token')}<select className="input" value={s.form.asset} onChange={(e) => c.setForm({ asset: e.target.value as AssetKey, text: '' })}>
-              <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
-            </select></label>
+            {(!inOpen || !outOpen) && <p className="move-wide note" id={closedId}>
+              {!inOpen && t('move.closed', { direction: t('move.in', names) })}{' '}
+              {!outOpen && t('move.closed', { direction: t('move.out', names) })}
+            </p>}
+            <label>{t('move.from', { network: incoming ? chain : names.network })}
+              <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
+                const from = e.target.value as AssetKey;
+                choose(direction, mixed ? opposite(from) : from, mixed);
+              }}>{tokens}</select>
+            </label>
+            <label>{t('move.to', { network: incoming ? names.network : chain })}
+              <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
+                onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
+            </label>
+            <p id={linkedId} className="move-wide note">{t('move.linked')}</p>
+            {!incoming && <>
+              <label className="check"><input type="checkbox" checked={swapFirst} disabled={!outOpen || (!swapOpen && !swapFirst)}
+                aria-describedby={swapOpen ? undefined : swapId} onChange={(e) => choose(direction, asset, e.target.checked)} />
+                {t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>
+              {!swapOpen && <p id={swapId} className="move-wide note">{t('route.blocked.route')}</p>}
+            </>}
           </>}
-          {s.form.direction === 'out' && !route && <label className="check"><input type="checkbox" checked={swapFirst} onChange={(e) => { setSwapFirst(e.target.checked); c.setForm({ text: '' }); }} />{t('move.swapFirst', { asset: symbolOf(svc.net, other) })}</label>}
-          <label>{t('move.amount', { asset: symbolOf(svc.net, swapFirst && s.form.direction === 'out' ? other : s.form.asset) })}
+          <label>{t('move.amount', { asset: symbolOf(svc.net, spend) })}
             <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
           </label>
           {s.form.direction === 'in' && !s.account && <>
@@ -254,7 +299,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
-        {!pending && <button type="submit" className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {!pending && <button type="submit" className="btn btn-cta" disabled={blocked || s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}

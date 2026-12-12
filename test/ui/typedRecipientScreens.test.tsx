@@ -15,7 +15,7 @@ async function moveOut(m: ReturnType<typeof mountApp>, user: ReturnType<typeof u
   await settle(m);
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   if (recipient) await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);

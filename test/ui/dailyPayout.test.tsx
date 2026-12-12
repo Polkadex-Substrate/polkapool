@@ -120,7 +120,7 @@ test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible 
   else read.mockResolvedValue(state === 'review' ? 1_200_000n : state === 'exhausted' ? 0n : 500_000n);
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));

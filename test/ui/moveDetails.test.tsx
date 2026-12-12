@@ -37,7 +37,7 @@ async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: 
   const quote = await EvmBridge.prototype.quote({} as never, ETH, ETH, 1n);
   vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, token });
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   if (direction === 'out') {
     await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);

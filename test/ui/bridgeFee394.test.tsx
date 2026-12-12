@@ -31,7 +31,7 @@ describe('the review shows the live bridge fee', () => {
     m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 18n, status: 'Liquid' } });
     await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
     await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-    await user.selectOptions(screen.getByLabelText(t('move.token')), asset);
+    await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), asset);
     await user.type(screen.getByLabelText(t('move.amount', { asset: symbol })), text);
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
     await user.click(screen.getByRole('button', { name: t('move.review') }));

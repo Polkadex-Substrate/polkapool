@@ -12,8 +12,16 @@ Under **Guided routes**, the From and To groups cover the two existing
 guided journeys. Choosing either balance sets its counterpart. Changing
 direction starts a fresh amount. A paused direction remains visible with
 its reason. An active review, transfer or saved swap keeps its tracker.
-The local swap, direct transfers and optional PDEX steps still use their
-own controls. Unifying those controls and the card layout remains open.
+
+Under **Across networks**, choose the direction under Networks. From and To
+show the same token for a direct transfer. With First swap selected, From
+shows the token spent on Polkadex and To shows the token transferred.
+Changing direction clears that choice. A pause keeps the selected pair
+visible. If only the swap is paused, clear First swap to choose a direct
+transfer. Incoming swaps still require a separate choice after arrival.
+
+The local swap has its own controls. Unifying the cards and accepting
+the screens remain open.
 
 ## From the user's side
 

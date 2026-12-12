@@ -42,7 +42,7 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
   expect(await screen.findByRole('heading', { name: guidedTitle.buy })).toBeTruthy();
   expect(screen.getByText(t('route.buyIntro', names))).toBeTruthy();
-  expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(t('move.token'))).toBeNull();
+  expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(/^To (Sepolia|Polkadex testnet)$/)).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
