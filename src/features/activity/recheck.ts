@@ -5,7 +5,7 @@ import { poolResult } from '../../core/pool/plan.ts';
 import { swapResult } from '../../core/swap/review.ts';
 import type { SwapWant } from '../../chain/events.ts';
 import type { VerifyResult } from '../../chain/verifyTx.ts';
-import { decodeAnySs58 } from '../../core/encoding/ss58.ts';
+import { decodeAnySs58, sameAccount } from '../../core/encoding/ss58.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 
 export type ActivityCheckResult = 'found' | 'notFound' | 'expired' | 'error' | 'stale' | 'unchanged';
@@ -138,6 +138,15 @@ async function read(svc: CheckServices, r: ActivityRecord, current: () => boolea
     const v = await (from !== undefined ? s.verify(tx, sent, want ?? undefined, from) : want ? s.verify(tx, sent, want) : s.verify(tx, sent));
     if (!current()) return 'stale';
     answer?.(v);
+    if (r.unverified) {
+      // The search window also came from the file. Absence cannot prove a drop.
+      if (!v.found) return v.eraExpired ? 'unchanged' : 'notFound';
+      if (!v.finalized) return 'notFound';
+      const method = r.kind === 'poolAdd' ? 'addLiquidity' : r.kind === 'poolRemove' ? 'removeLiquidity'
+        : r.pair?.kind === 'exactIn' ? 'swapExactTokensForTokens' : 'swapTokensForExactTokens';
+      if (!v.call || v.call.section !== 'assetConversion' || v.call.method !== method ||
+          !svc.hash || !sameAccount(v.call.signer, r.account, svc.hash) || v.outcome.ok === null) return 'error';
+    }
     const state0 = { name: r.state, ...(leg.note ? { note: leg.note } : {}) };
     const ev = v.found
       ? { type: 'recheck' as const, result: { found: true as const, finalized: v.finalized, blockHash: v.blockHash, outcome: v.outcome } }
@@ -155,11 +164,15 @@ async function read(svc: CheckServices, r: ActivityRecord, current: () => boolea
       const res = poolResult({ kind: r.kind === 'poolAdd' ? 'add' : 'remove', pair: [svc.net.assets.PDEX.kind, svc.net.assets.USDT?.kind ?? 'Native'], lpTokenId: svc.net.pool.lpTokenId }, v.liquidity);
       if (res.kind === 'amounts') { amounts.pdexActual = res.pdex.toString(); amounts.usdtActual = res.usdt.toString(); amounts.sharesActual = res.shares.toString(); }
     }
+    // Imported receipts were discarded. A successful call also needs the
+    // corresponding swap or pool event for this pair at the matched index.
+    if (r.unverified && v.found && v.outcome.ok && (r.kind === 'swap' ? amounts.inActual : amounts.sharesActual) === undefined) return 'error';
     if (v.found && v.feePaid !== null) amounts.feePaid = v.feePaid.toString();
     const { note: _was, ...legRest } = leg;
     const legNext = { ...legRest, state: next.name, ...(next.note ? { note: next.note } : {}), ...(v.found ? { blockHash: v.blockHash, blockNumber: v.blockNumber } : {}),
       ...(next.failure ? { error: { code: next.failure.code, copyKey: mapFailureCode(next.failure.code).main } } : {}) };
-    const after: ActivityRecord = { ...r, state: next.name, legs: [legNext], amounts };
+    const { unverified: _claim, ...record } = r;
+    const after: ActivityRecord = { ...record, state: next.name, legs: [legNext], amounts };
     // Each save writes the whole history to browser storage, so a read that changes nothing saves nothing.
     if (canonical(after) !== canonical(r)) svc.activity.upsert({ ...after, updatedMs: svc.factories.now() });
     return v.found ? 'found' : v.eraExpired ? next.ignored ? 'unchanged' : 'expired' : 'notFound';

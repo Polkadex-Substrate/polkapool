@@ -37,6 +37,8 @@ export interface ActivityLeg {
 
 export interface ActivityRecord {
   v: 1;
+  /** A backup claim still awaiting a matching finalized call and outcome. */
+  unverified?: true;
   id: string;
   network: ActivityNetwork;
   account: string;
@@ -130,6 +132,7 @@ export function validRecord(x: unknown): ActivityRecord | null {
   if (typeof o.supportCode !== 'string' || !/^0x[0-9a-fA-F]{8}$/.test(o.supportCode)) return null;
   return {
     v: 1, id: o.id, network: o.network, account: o.account, kind, createdMs: o.createdMs, updatedMs: o.updatedMs,
+    ...(o.unverified === true ? { unverified: true } : {}),
     state: o.state as TxStateName, legs: [leg], amounts, ...(pair ? { pair } : {}), appCommit: o.appCommit, supportCode: o.supportCode,
   };
 }
@@ -172,25 +175,34 @@ export function upsert(list: readonly ActivityRecord[], rec: ActivityRecord, cap
   return trim([rec, ...list.filter((r) => r.id !== rec.id)], cap);
 }
 
-/**
- * Merges an import: unknown ids are added, known ids are held (and keep the newer copy). Every record of
- * the file is counted once; `rejected` is the unreadable ones plus `otherNetwork`.
- */
+/** Keep the plan and search reference. Receipts must come back from the chain. */
+function fromBackup(r: ActivityRecord): ActivityRecord {
+  const { txHash, sentBlock } = r.legs[0];
+  const leg: ActivityLeg = { chain: 'polkadex', kind: r.kind, state: 'unconfirmed' };
+  if (txHash) leg.txHash = txHash;
+  if (sentBlock !== undefined) leg.sentBlock = sentBlock;
+  if (!txHash || sentBlock === undefined) leg.note = 'noHash';
+  const amounts = Object.fromEntries(Object.entries(r.amounts).filter(([name]) => !name.endsWith('Actual') && name !== 'feePaid'));
+  return { ...r, unverified: true, state: 'unconfirmed', legs: [leg], amounts, supportCode: supportCodeOf(txHash, r.id) };
+}
+
+/** A backup fills free slots only. A file's timestamps cannot supersede local evidence. */
 export function mergeImport(list: readonly ActivityRecord[], text: string, network: ActivityNetwork, cap = ACTIVITY_CAP): { records: ActivityRecord[]; added: number; held: number; rejected: number; otherNetwork: number; full: number } {
   const parsed = parseActivity(text);
   const byId = new Map(list.map((r) => [r.id, r] as const));
   const local = parsed.records.filter((r) => r.network === network);
   const otherNetwork = parsed.records.length - local.length;
-  const existing = new Set(byId.keys());
+  const hashes = new Set(list.map(r => r.legs[0].txHash?.toLowerCase()));
+  let full = 0, held = 0, added = 0;
   for (const r of local) {
-    const have = byId.get(r.id);
-    if (!have || r.updatedMs > have.updatedMs) byId.set(r.id, r);
+    const hash = r.legs[0].txHash?.toLowerCase();
+    if (byId.has(r.id) || (hash && hashes.has(hash))) { held++; continue; }
+    if (byId.size >= cap) { full++; continue; }
+    byId.set(r.id, fromBackup(r));
+    hashes.add(hash);
+    added++;
   }
-  const records = trim([...byId.values()], cap);
-  const retained = new Set(records.map((r) => r.id));
-  const full = local.filter((r) => !retained.has(r.id)).length;
-  const added = records.filter((r) => !existing.has(r.id)).length;
-  return { records, added, held: local.length - full - added, rejected: parsed.rejected + otherNetwork, otherNetwork, full };
+  return { records: sortNewest([...byId.values()]), added, held, rejected: parsed.rejected + otherNetwork, otherNetwork, full };
 }
 
 /**
@@ -227,6 +239,7 @@ export function forAccount(list: readonly ActivityRecord[], account: string, isS
 
 /** Records whose status may still change and so are re-checked on the network by hash (FR-H2). */
 export function needsRecheck(r: ActivityRecord): boolean {
+  if (r.unverified && r.legs[0].sentBlock === undefined) return false;
   return (r.state === 'broadcast' || r.state === 'inBlock' || r.state === 'unconfirmed' || r.state === 'signing') && !!r.legs[0].txHash;
 }
 

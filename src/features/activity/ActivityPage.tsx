@@ -414,7 +414,7 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
   }, [svc.activity, svc.session, leg0.txHash, leg0.sentBlock]);
   const line = txLine({ name: r.state, ...(leg0.note ? { note: leg0.note } : {}), ...(leg0.error ? { failure: { code: leg0.error.code } } : {}) }, false);
   const amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up'): string | null => (r.amounts[k] ? amountText(net, BigInt(r.amounts[k] as string), asset, round) : null);
-  const lineKey = r.kind !== 'swap' && line.copyKey === 'tx.checkWallet' ? 'pool.tx.checkWallet' : line.copyKey;
+  const lineKey = r.unverified ? 'activity.unverified' : r.kind !== 'swap' && line.copyKey === 'tx.checkWallet' ? 'pool.tx.checkWallet' : line.copyKey;
   const { title, summary, from, to } = describeRecord(svc, r, amt);
   const details = detailLines(r).map(([k, v]) => `${hasCopy(k) ? tKey(k) : k}: ${v}`).join('\n');
   const onCheck = async (): Promise<void> => {

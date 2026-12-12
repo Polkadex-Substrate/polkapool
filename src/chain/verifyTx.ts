@@ -10,18 +10,22 @@
 import { outcomeFromEvents, readFeePaid, readLiquidity, readSwapExecuted, type EventRecordLike, type LiquidityEvent, type SwapExecuted, type SwapWant } from './events.ts';
 import type { TxOutcome } from '../core/lifecycle/txMachine.ts';
 
+interface SignedCall { signer: string; section: string; method: string }
+
 export interface BlockSource {
   bestNumber(): Promise<number>;
   finalizedNumber(): Promise<number>;
   blockHash(n: number): Promise<string | null>;
   /** Hex hashes of the block's extrinsics, in order. */
   extrinsicHashes(blockHash: string): Promise<string[]>;
+  /** Identity of the extrinsic at the matched index of the block just read. */
+  callAt?(blockHash: string, index: number): SignedCall | undefined;
   /** Every event of the block, with its phase index (null for non-ApplyExtrinsic phases). */
   events(blockHash: string): Promise<Array<{ index: number | null; record: EventRecordLike }>>;
 }
 
 export type VerifyResult =
-  | { found: true; blockHash: string; blockNumber: number; finalized: boolean; outcome: TxOutcome; swap: SwapExecuted | null; liquidity: LiquidityEvent | null; feePaid: bigint | null }
+  | { found: true; call?: SignedCall; blockHash: string; blockNumber: number; finalized: boolean; outcome: TxOutcome; swap: SwapExecuted | null; liquidity: LiquidityEvent | null; feePaid: bigint | null }
   | {
     found: false; eraExpired: boolean; scannedTo: number;
     /** From verifyByHash: where a later read can start, since every block from `from` up to the one before it was served, final and without the transaction. */
@@ -54,11 +58,12 @@ export async function verifyByHash(
       if (!missing && n <= finalized) resumeFrom = n + 1;
       continue;
     }
+    const call = src.callAt?.(hash, index);
     const all = await src.events(hash);
     const mine = all.filter((e) => e.index === index).map((e) => e.record);
     const { outcome } = outcomeFromEvents(mine, registry);
     const fee = readFeePaid(mine);
-    return { found: true, blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine, want), liquidity: readLiquidity(mine), feePaid: fee ? fee.fee : null };
+    return { found: true, ...(call ? { call } : {}), blockHash: hash, blockNumber: n, finalized: n <= finalized, outcome, swap: readSwapExecuted(mine, want), liquidity: readLiquidity(mine), feePaid: fee ? fee.fee : null };
   }
   // Absence is conclusive only after every block in the sending window was
   // readable and final. A pruned block or an advancing best head proves nothing.
@@ -67,6 +72,7 @@ export async function verifyByHash(
 
 /** BlockSource over a polkadot.js api (duck-typed so tests use fakes). */
 export function apiBlockSource(api: any): BlockSource {
+  let last: { hash: string; extrinsics: readonly any[] };
   return {
     bestNumber: async () => Number((await api.rpc.chain.getHeader()).number.toString()),
     async finalizedNumber() {
@@ -80,7 +86,13 @@ export function apiBlockSource(api: any): BlockSource {
     },
     async extrinsicHashes(blockHash) {
       const signed = await api.rpc.chain.getBlock(blockHash);
+      last = { hash: blockHash, extrinsics: signed.block.extrinsics };
       return signed.block.extrinsics.map((x: any) => String(x.hash.toHex()));
+    },
+    callAt(blockHash, index) {
+      const tx = last?.hash === blockHash && last.extrinsics[index];
+      if (!tx?.isSigned) return undefined;
+      return { signer: String(tx.signer), section: String(tx.method.section), method: String(tx.method.method) };
     },
     async events(blockHash) {
       const at = await api.at(blockHash);

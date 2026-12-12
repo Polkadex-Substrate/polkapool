@@ -4105,3 +4105,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: `test/guards/ciDocsOnly.test.ts` (the decision on a real git repo, the workflow wiring,
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
+
+296. **Keep local outcomes when importing Activity (#209, 2026-12-12).**
+    A file's timestamps do not establish what happened on chain. Keep local
+    records by ID and transaction hash and fill only free slots. Count every
+    input as before. Legacy arrays and bundles use the same import boundary.
+    For a new swap or pool record, keep the plan and search reference, remove
+    claimed receipts and display Unverified backup across reloads. The file
+    cannot certify itself. Even an empty search of its claimed window cannot
+    prove a transaction was dropped. Require the matching signed call in a
+    final block and its own outcome. Success also requires the corresponding
+    swap or liquidity event for the pair. Read the call from the same block
+    as the matched hash. No extra block fetch or wallet request is needed.
+    Tests cover conflicting copies, repeated imports, unavailable evidence,
+    save retry, exact-in and exact-out swaps, deposits and withdrawals.
