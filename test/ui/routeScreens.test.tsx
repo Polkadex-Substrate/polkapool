@@ -242,3 +242,21 @@ test('a pause after render prevents starting a stale route by keyboard', async (
   expect(m.send).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();
 });
+
+test('a journey held after render keeps the current local form on activation', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await screen.findByLabelText(t('move.direction'));
+  const local = screen.getByRole('button', { name: t('move.local') });
+  await user.click(local);
+  const buy = screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement;
+  expect(buy.disabled).toBe(false);
+  vi.spyOn(m.services().move!, 'canChooseRoute').mockImplementation(route => route !== 'buy');
+  await user.click(buy);
+  expect(local.getAttribute('aria-pressed')).toBe('true');
+  expect(buy.disabled).toBe(true);
+  expect(document.getElementById(buy.getAttribute('aria-describedby')!)!.textContent).toBe(t('route.current'));
+  expect(m.services().move!.getSnapshot().workspace.route).toBeNull();
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
