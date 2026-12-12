@@ -38,7 +38,9 @@ Only the site's Worker contacts Slack.
    follows. Both return 429 with `Retry-After: 60` when exceeded.
 6. Text alone uses the incoming webhook with a five-second timeout. With
    an image, Cloudflare Images checks the format and dimensions, decodes
-   the image and produces a fresh JPEG under the same size limit. Bad input
+   the image and produces a fresh JPEG under the same size limit. The Worker
+   checks for a 200 response,
+   a JPEG content type and the opening and closing JPEG markers. Bad input
    or output (400 or 413) here spends a slot because decoding runs after
    both limits. The Worker requests `files.getUploadURLExternal`, sends
    only the re-encoded bytes to the Slack upload host and shares the file
