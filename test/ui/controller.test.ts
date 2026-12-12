@@ -455,7 +455,8 @@ describe('review, approval and the result', () => {
   test('exact-out: a cheaper fresh quote does not hide that the balance must cover the signed most-you-pay; the review re-opens (audit MON-16)', async () => {
     s = await ready();
     s.ctl.setKind('exactOut'); await typeAndQuote(s, '1');
-    s.ctl.openReview();
+    const routeAllows = () => true;
+    s.ctl.openReview(routeAllows);
     const reviewed = s.ctl.getSnapshot().review!;
     const signedMax = reviewed.plan.amountInMax;
     // Cheaper now: the fresh most-you-pay is about 1% lower than the one in the reviewed call.
@@ -465,6 +466,7 @@ describe('review, approval and the result', () => {
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(0);
     const r = s.ctl.getSnapshot().review!;
+    expect(r.routeAllows).toBe(routeAllows);
     expect(r.id).not.toBe(reviewed.id);
     expect(r.notice).toBe('priceChanged');
     expect(r.plan.amountInMax < signedMax).toBe(true);
