@@ -16,6 +16,7 @@ import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTransaction.ts';
 import { showWalletMinimum } from './support/walletMinimum.ts';
@@ -39,7 +40,10 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
-    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'nearest' }));
+    const center = state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
+    await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
+    if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
+    if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));
     // No sideways scroll at 320 (WCAG reflow).
     if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
@@ -199,11 +203,13 @@ test('13 status: the page left open for a day, a status file has no expiry', asy
 test('14 staged route: the reference field in its four states', async () => { test.fixme(true, 'needs a saved staged swap checkpoint from another account; capture on the testnet build'); });
 test('15 staged buy route with the swap card: heading outline', async () => { test.fixme(true, 'needs a live move route; the unit test counts one h1 under a staged route'); });
 
-test('16 swap: no Polkadex wallet connected shows one pink button', async ({ page }) => {
+test('16 swap: empty form has one disabled Swap button and a secondary wallet action', async ({ page }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
   await expect(page.locator('main .btn-cta')).toHaveCount(1); await expect(page.locator('.btn-accent')).toHaveCount(0);
   await expect(page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] })).toHaveClass(/btn-ghost/);
-  await shoot(page, 16, 'swap', 'one-pink-action');
+  await expect(page.locator('main .btn-cta')).toHaveText(COPY['nav.swap']);
+  await expect(page.locator('main .btn-cta')).toBeDisabled();
+  await shoot(page, 16, 'swap', 'empty-disconnected');
 });
 
 test('17 swap and pool: chunk failed, Try again and Reload page look like buttons', async ({ page }) => {
@@ -265,6 +271,13 @@ for (const poolShares of [false, true]) {
       await showWalletMinimum(page, poolShares);
       expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
       await shoot(page, poolShares ? 24 : 23, 'swap', poolShares ? 'cannot-empty' : 'dust-removal');
+      if (!poolShares) {
+        await page.setViewportSize({ width: 320, height: 800 });
+        const warning = page.getByRole('dialog').locator('.note-warn');
+        await warning.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expectUncovered(warning);
+        await page.screenshot({ path: join(DIR, '23-swap-dust-removal-warning-320.png'), animations: 'disabled' });
+      }
     });
   });
 }

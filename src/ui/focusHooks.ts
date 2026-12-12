@@ -15,7 +15,12 @@ export function useRescueFocus(ref: RefObject<HTMLElement>): void {
 export function useFocusTrackerAfterReview(reviewOpen: boolean, tracking: boolean): void {
   const was = useRef(false);
   useEffect(() => {
-    if (tracking && was.current && lostFocus()) document.querySelector<HTMLElement>('.tracker-title')?.focus();
+    if (tracking && was.current && lostFocus()) {
+      const title = document.querySelector<HTMLElement>('.tracker-title');
+      title?.focus({ preventScroll: true });
+      // Native focus can leave a heading behind the sticky navigation.
+      title?.scrollIntoView({ block: 'center' });
+    }
     was.current = reviewOpen && !tracking;
   });
 }
