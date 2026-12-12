@@ -4,6 +4,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { Link } from 'react-router-dom';
+import { NowInWallet } from '../../ui/WalletBalances.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import { moreCount } from '../activity/paging.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
@@ -160,6 +161,9 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
     <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
+    {s && c && svc.session && !foreign && !unchecked && !r.approval && r.state === 'delivered' && r.network === svc.net.genesisHash &&
+      (r.form.direction === 'in' ? s.account === r.recipient : !s.evmWrongChain && s.evmAccount?.toLowerCase() === r.recipient.toLowerCase()) &&
+      <div aria-live="polite"><NowInWallet key={identity} svc={svc} address={r.recipient} move={r.form.direction === 'out' ? c : null} /></div>}
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (windowSeconds === null

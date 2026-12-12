@@ -16,6 +16,7 @@ import { PageLinkCopy } from './PageLinkCopy.tsx';
 import { RetryLoadButton, ReloadPageButton } from './reload.tsx';
 import { useAppServices } from './AppServices.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
+import { WalletBalances } from './WalletBalances.tsx';
 import { noSub } from './noSub.ts';
 
 const noSnap = (): null => null;
@@ -36,12 +37,13 @@ export function walletPhase(s: WalletSnapshot | null): WalletPhase {
   return 'disconnected';
 }
 
-interface MenuState { open: boolean; setOpen(v: boolean): void }
-const MenuCtx = createContext<MenuState>({ open: false, setOpen: () => {} });
+interface MenuState { open: boolean; setOpen(v: boolean): void; onMove: boolean; setOnMove(v: boolean): void }
+const MenuCtx = createContext<MenuState>({ open: false, setOpen: () => {}, onMove: false, setOnMove: () => {} });
 
 export function WalletMenuProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  return <MenuCtx.Provider value={{ open, setOpen }}>{children}</MenuCtx.Provider>;
+  const [onMove, setOnMove] = useState(false);
+  return <MenuCtx.Provider value={{ open, setOpen, onMove, setOnMove }}>{children}</MenuCtx.Provider>;
 }
 
 export function useWalletMenu(): MenuState {
@@ -162,7 +164,8 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
 
 export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   const s = useWalletSnapshot(wallet);
-  const { open, setOpen } = useWalletMenu();
+  const { open, setOpen, onMove } = useWalletMenu();
+  const svc = useAppServices();
   const phase = walletPhase(s);
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -224,6 +227,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
               <CloseIcon />
             </button>
           </div>
+          {selected && svc && <WalletBalances key={`${svc.net.id}:${selected.address}`} svc={svc} address={selected.address} onMove={onMove} />}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
         </div>
       )}

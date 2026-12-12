@@ -77,6 +77,18 @@ export class EvmBridge {
   async read(to: string, data: string, from?: string, at = 'latest'): Promise<string> {
     return this.rpc('eth_call', [{ to, data, ...(from ? { from } : {}) }, at]);
   }
+  /** Read the configured assets from the same retrying node as Move. No wallet RPC. */
+  async walletBalances(who: string) {
+    await this.identity();
+    const query = call('balanceOf(address)', addressWord(who));
+    const [pdex, usdt, gas] = await Promise.all([
+      this.read(this.config.tokens.PDEX, query),
+      this.read(this.config.tokens.USDT, query),
+      this.rpc('eth_getBalance', [who, 'latest']),
+    ]);
+    if (typeof gas !== 'string' || !/^0x[0-9a-f]+$/i.test(gas)) throw new Error('move.rpc');
+    return { pdex: uint(pdex), usdt: uint(usdt), gas: BigInt(gas) };
+  }
   async checkRoute(route: Route): Promise<string> {
     await this.identity();
     if (await this.rpc('eth_getCode', [route.contract, 'latest']) === '0x') throw new Error('move.routeMismatch');
