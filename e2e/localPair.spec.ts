@@ -29,7 +29,12 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await page.evaluate(() => document.fonts.ready);
     for (const [side, field] of [['from', from], ['to', to]] as const) {
       await field.focus();
-      await field.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const panel = field.locator('xpath=ancestor::div[contains(@class,"token-panel")]');
+      await panel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      if (width === 320 && side === 'from') {
+        const box = await field.boundingBox(), flip = await page.locator('.flip').boundingBox();
+        expect(box!.y + box!.height + 4, 'leave the focus outline clear of the flip button').toBeLessThan(flip!.y);
+      }
       await expectUncovered(field);
       const chip = field.locator('+ .token-chip');
       await expect(chip).toContainText(side === 'from' ? 'tUSDT' : 'PDEX');

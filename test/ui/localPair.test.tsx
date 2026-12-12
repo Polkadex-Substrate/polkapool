@@ -41,9 +41,12 @@ test('either local balance reverses the pair and clears the price without losing
   expect(swap.getSnapshot()).toMatchObject({ form: { kind: 'exactOut', from: 'USDT', text: '' }, quote: null });
   expect([from().value, to().value]).toEqual(['USDT', 'PDEX']);
   expect(screen.getByLabelText('You receive PDEX')).toBeTruthy();
+  const release = m.f.holdQuotes(), calls = m.f.counts.quote;
   await user.type(screen.getByLabelText('You pay USD'), '8');
-  await user.selectOptions(to(), 'USDT');
   await act(async () => { m.timers.runAll(); await flush(); });
+  expect(m.f.counts.quote).toBeGreaterThan(calls);
+  await user.selectOptions(to(), 'USDT');
+  await act(async () => { release(); m.timers.runAll(); await flush(); });
   expect(swap.getSnapshot()).toMatchObject({ form: { kind: 'exactIn', from: 'PDEX', text: '' }, quote: null });
   await user.click(flip());
   expect([from().value, to().value]).toEqual(['USDT', 'PDEX']);
@@ -57,17 +60,22 @@ test('a late pause blocks reversal, explains why and retains the entry through r
   fireEvent.change(to(), { target: { value: 'PDEX' } });
   expect(swap.getSnapshot().form).toMatchObject({ from: 'PDEX', text: '2' });
   for (const control of [from(), to(), flip()]) {
-    expect(control.disabled).toBe(true);
+    if (control !== flip()) expect(control.disabled).toBe(true);
     expect(document.getElementById(control.getAttribute('aria-describedby')!)?.textContent).toContain(t('status.paused.main'));
   }
   expect([from().value, to().value]).toEqual(['PDEX', 'USDT']);
+  expect(flip().getAttribute('aria-disabled')).toBe('true');
+  flip().focus();
+  expect(document.activeElement).toBe(flip());
+  await user.keyboard('{Enter}');
+  expect(swap.getSnapshot().form).toMatchObject({ from: 'PDEX', text: '2' });
   pause(false); await refresh();
   expect(from().disabled).toBe(false);
   pause(true); await refresh();
   expect(to().disabled).toBe(true);
   expect(screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
   pause(false); await refresh();
-  expect(flip().disabled).toBe(false);
+  expect(flip().getAttribute('aria-disabled')).toBeNull();
   expect(swap.getSnapshot().form.text).toBe('2');
 });
 
