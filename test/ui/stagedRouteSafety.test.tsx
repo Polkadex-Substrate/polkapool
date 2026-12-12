@@ -212,3 +212,16 @@ test('a standalone swap after reload preserves the stored reference of the same 
   expect(m.services().move!.getSnapshot().checkpoint).toEqual(checkpoint);
   expect(JSON.parse(storage.getItem(key)!).checkpoint).toEqual(checkpoint);
 });
+
+test('Refresh from an open Buy picker cannot request extension access after a pause', async () => {
+  const { m, user, pause } = await select('buy');
+  const win = m.services().factories.win as { injectedWeb3: Record<string, { enable(): Promise<unknown> }> };
+  const enable = vi.spyOn(win.injectedWeb3['polkadot-js']!, 'enable');
+  const trigger = button(t('move.polkadexConnected'));
+  await user.click(trigger);
+  const refresh = button(t('wallet.refresh'));
+  await pause('routeBuy');
+  await user.click(refresh);
+  expect(enable).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(trigger);
+});
