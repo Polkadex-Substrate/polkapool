@@ -41,9 +41,13 @@ const receiveBox = (page: Page, symbol: string) => page.getByRole('textbox', { n
 
 test.describe('wallet', () => {
   test('header balances at 320 px and double text size fit and dismiss by keyboard', async ({ page, wallet, node, watch }) => {
-    await startConnected(page, wallet);
+    await page.route('**/*.css', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/font-size:\s*([\d.]+)px/g, (_, px: string) => `font-size: ${Number(px) * 2}px`);
+      await route.fulfill({ response, body });
+    });
     await page.setViewportSize({ width: 320, height: 600 });
-    await page.addStyleTag({ content: '.wallet-panel * { font-size: 28px !important }' });
+    await startConnected(page, wallet);
     const trigger = page.locator('.chip-button');
     await trigger.click();
     const panel = page.getByRole('region', { name: 'Balances' });

@@ -51,6 +51,7 @@ export function mountApp(o: MountOptions = {}) {
   vi.spyOn(EvmBridge.prototype, 'quote').mockResolvedValue({ token: CONTRACT, tokenFee: 100000n, value: 0n, allowance: 1000000000n, balance: 1000000000n,
     nativeBalance: 1000000000n, gasFee: 1000n, approvalGasFee: 0n, approval: null, send: { from: ETH, to: CONTRACT, value: '0x0', data: '0xaabb' } });
   const sent = vi.spyOn(EvmBridge.prototype, 'sent').mockResolvedValue(null);
+  vi.spyOn(EvmBridge.prototype, 'walletBalances').mockResolvedValue({ pdex: 0n, usdt: 0n, gas: 0n });
   const evmDelivered = vi.spyOn(EvmBridge.prototype, 'delivered').mockResolvedValue(false);
   const send = vi.spyOn(EvmBridge.prototype, 'send').mockResolvedValue(TX_HASH);
   const win: Record<string, unknown> = {
