@@ -25,7 +25,8 @@ test('the default browser fixture uses the complete testnet 394 capture and keep
   expect(loadFixture(root, 393).specVersion).toBe(393);
   expect(fx.genesisHash).toBe(raw.genesisHash);
   expect(Object.keys(fx.metadataAtVersion)).toEqual(['14', '15', '16']);
-  expect(fx.metadataAtVersion).toEqual(raw.metadataAtVersion);
+  // The capture stores v14 in the legacy field and v15/v16 in the version map.
+  expect(fx.metadataAtVersion).toEqual({ '14': raw.metadata, ...raw.metadataAtVersion });
   expect(fx.metadata).toBe(raw.metadata);
 });
 test.each([393, 394] as const)('spec %s RPC identity matches System.Version on reads and subscriptions', (spec) => {
