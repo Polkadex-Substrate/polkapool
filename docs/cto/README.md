@@ -5,11 +5,12 @@ This folder is how the Group CTO and the Polkapool workstream stay in step. It i
 Start with the [workstream guide](../../STARTUP.md). Check the
 [project](https://github.com/orgs/Polkadex-Substrate/projects/50) and read
 the issue and PR comments for current status. Update the issue with evidence,
-blockers, owner and next action at each handoff. Verify its project fields.
+blockers, owner and next action at each handoff. Verify its project fields. Use Project details > Add update at the end of each working block. Follow the [status template](../../STARTUP.md#6-report-to-the-cto).
 
 ## Reference material
 
-- [Standing instructions](FROM-CTO.md) and [binding decisions](DECISIONS.md)
+- [Project details](https://github.com/orgs/Polkadex-Substrate/projects/50) for the standing README, status updates and closed `[Decision]` items
+- [Historical decisions](DECISIONS.md)
 - [Development and review process](DEVELOPMENT-PROCESS.md)
 - [Technical decision log](../DECISIONS.md)
 - [Historical issue map](https://github.com/Polkadex-Substrate/polkapool/issues/240)

@@ -35,8 +35,7 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
   - Priority: Urgent, High, Medium, Low.
   - Iteration: two weeks, starting on a Monday (Iteration 1 was
     30 Nov to 13 Dec 2026).
-- **Priority means.** Urgent: blocks the public testnet or is broken on it.
-  High: needed for mainnet, or unblocks Urgent work. Medium and Low: later.
+- **Priority** follows the Project README. See the [startup guide](../../STARTUP.md#2-plan-one-issue).
 - **Planning.** Urgent items go into the current iteration if they can finish
   in it, otherwise the next. High items go into the current or next
   iteration. An item that depends on something unfinished goes into the
@@ -44,21 +43,20 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
 - **Status moves with the work.** In progress when a branch exists; In review
   when the pull request is open; Done when it is merged (and deployed, if it
   ships). Use `Closes #n` only for complete scope and `Refs #n` for partial work.
-- **Decisions for the CEO** are issues too (Urgent or High), with the options
-  written out. The answer is recorded in the issue and then in
-  `docs/DECISIONS.md`.
+- **Decisions for the CEO** use a prioritized `[Decision]` item with options
+  and a recommendation. Record the answer as a comment and close the item.
+  Use `[CTO]` for process and cross-project instructions.
 - **Views.** Current iteration, Next iteration, Prioritized backlog, Roadmap,
   In review, My items.
 - **Trap.** In the table view, choosing the option a field already has clears
   the field. Check the current value before setting it.
 - Nothing sensitive goes into an issue: no credentials, no server addresses
-  or weaknesses, no people, no money movements (FROM-CTO standing
-  instruction 2).
+  or weaknesses, no people, prices or money movements. See the Project README.
 
 ## 3. The cycle for one issue
 
 1. **Pick** the highest priority item in the current iteration that is not
-   blocked. Read the issue, `docs/cto/DECISIONS.md`, and search
+   blocked. Read the issue and closed `[Decision]` items, then search
    `docs/DECISIONS.md` for the area.
 2. **Brief.** The Lead writes the goal, the files to read, what is already
    ruled out, the safety rules, the expected commits and the report format.
@@ -145,7 +143,9 @@ A pull request from a maintainer gets the same review as any other.
 
 ## 8. Reporting and resuming
 
-Follow the [startup guide](../../STARTUP.md). Put handoffs, blockers,
+Read the Project README in Project details daily. At the end of every work
+block, use Add update and the [status template](../../STARTUP.md#6-report-to-the-cto).
+Put handoffs, blockers,
 evidence, merge order and decisions needed on the linked project issues.
 Check the saved priority, status, rank and iteration. Link dependencies
 to the owning workstream. Read the issue history and compare it with

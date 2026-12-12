@@ -13,9 +13,12 @@ existing issue when possible.
 
 ## 1. Resume before starting anything new
 
-1. Read [AGENTS.md](AGENTS.md), the [standing instructions](docs/cto/FROM-CTO.md)
-   and [binding decisions](docs/cto/DECISIONS.md). Search the
-   [technical decisions](docs/DECISIONS.md) for the affected area.
+1. Each working day, read [AGENTS.md](AGENTS.md). Open
+   [Project 50](https://github.com/orgs/Polkadex-Substrate/projects/50),
+   choose **Project details** and read the **README** for standing instructions.
+   Read the latest status update, current items and new comments. Check closed
+   `[Decision]` items for answers and the [technical log](docs/DECISIONS.md)
+   for implementation choices.
 2. Read the issue's latest comments and linked PRs. Inspect the actual head,
    review threads, check results, merge commit and any required release evidence.
    Check existing worktrees before switching branches. Preserve unrelated work.
@@ -47,8 +50,26 @@ credential into a command, file or issue.
 
 Search open and closed issues first. Describe the user-visible outcome,
 acceptance tests, dependencies, owner and limits. Check the issue appears in
-Project 50. Set Priority, Rank and Iteration where agreed. Preserve existing
-assignments. Record any missing decision on the issue.
+Project 50 and set its priority. Preserve assignments and record the agreed
+rank and iteration. Check the Project README for the current definitions.
+
+| Priority | Use |
+| --- | --- |
+| Urgent | Deadline within seven days or live risk to funds, uptime or security |
+| High | Blocks launch or another workstream |
+| Medium | Planned work |
+| Low | Optional improvement |
+
+Use `[CTO]` for process and cross-project instructions. For an open decision,
+create a prioritized `[Decision] ...` item with the options and a recommendation.
+Check for an existing item first. Record the CEO's answer as a comment and
+close the item. Closed decision items are the decision record. Track any
+implementation in its own linked issue.
+
+Project membership is private but repository issues and comments are public.
+Give the CEO private findings directly for private tracking. Never post names,
+prices, server addresses, security weaknesses or money movements on public
+issues. Never paste credentials into any record.
 
 | Project status | Evidence |
 | --- | --- |
@@ -137,5 +158,23 @@ comment. Use a concise issue comment such as the following.
 Keep issues public-safe. Omit credentials, unpublished security details,
 private infrastructure, personal data and transaction details. Verify priority,
 iteration and status after saving. Keep partial work open. Review the next
-ranked item and repeat. When no actionable work remains, report what is
-complete, the outstanding owners and the conditions for resuming.
+ranked item and repeat.
+
+## 6. Report to the CTO
+
+At the end of every working block or handoff, open **Project details**, select
+**Add update** and publish one project status update. Verify that it appears
+under **Status updates**. This is separate from the issue comments. Include
+each of these fields, writing "None known" where appropriate.
+
+- **Shipped** - PR links and verified scope. Distinguish merged code from a live release.
+- **In progress** - issue, branch or PR, current check and next action.
+- **Blocked** - dependency, responsible role and what will unblock it.
+- **CEO decisions** - links to the open decision items and the requested answer.
+- **Next 14 days** - dates and owners for known deadlines. Label iteration
+  boundaries separately from delivery commitments.
+
+If you lack write access, report the specific unrecorded update to the owner.
+When no actionable work remains, report what is complete, outstanding owners
+and the conditions for resuming. The next workstream starts with the Project
+README, its latest update and the linked issues.

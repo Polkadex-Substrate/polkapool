@@ -41,8 +41,8 @@ See [the latest review](docs/TDD-REVIEW.md) and
 
 ## CTO coordination (read first each working day)
 
-Read [the coordination guide](docs/cto/README.md), the standing instructions
-and the decisions it links. Read the latest comments on each active issue.
-Update that issue and its project card at the end of the block. Keep private
+Read the Project README under Project details each day, then the prioritized
+backlog and new comments on active issues. Keep cards current. Post a Project
+status update at every handoff as described in [STARTUP.md](STARTUP.md). Keep private
 information out of the public repository. Follow the authorization for the
 current run. Merge permission does not grant release or signing permission.
