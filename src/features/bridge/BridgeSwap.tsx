@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, AppPartLoadFailed } from '../../ui/reload.tsx';
@@ -103,13 +103,21 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const reviewable = !pending && !(swapFirst && s.form.direction === 'out' && !sellMode);
   // The exact leftover of this account's one-approval sale, once read from the events.
   const leftover = r?.sell?.leftover && r.sender === s.account && BigInt(r.sell.leftover) !== 0n ? BigInt(r.sell.leftover) : null;
+  // A slow lookup can finish after switching to Buy or back to a local
+  // swap. Neither its prefill nor its error belongs to that new form.
+  const lookup = useRef(0);
+  useLayoutEffect(() => {
+    setChecking(false);
+    return () => { lookup.current++; };
+  }, [c, route, s.workspace, s.form, s.account]);
   const startOut = async () => {
+    const request = ++lookup.current;
     setChecking(true); c.clearError();
     try {
       await c.checkRoute(s.form.asset, true);
-      if (beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
-    } catch (e) { c.failRoute(e); }
-    finally { setChecking(false); }
+      if (request === lookup.current && beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
+    } catch (e) { if (request === lookup.current) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
   };
   const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
     const tx = swap.getSnapshot().tx;
