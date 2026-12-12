@@ -303,7 +303,10 @@ export class MoveController {
     if (this.s.workspace.route === route || !this.canChooseRoute(route)) return;
     if (!route) { this.update({ workspace: { ...this.s.workspace, route }, routeSince: this.d.now() }); return; }
     if (this.s.checkpoint) {
-      this.update({ checkpoint: null, recovered: null, checkpointFailed: false });
+      // A completed Buy stays in Activity. Retire its active receipt along
+      // with the checkpoint so another Buy cannot offer the same swap.
+      const record = this.s.record?.id === this.s.checkpoint.sourceMoveId ? null : this.s.record;
+      this.update({ record, checkpoint: null, recovered: null, checkpointFailed: false });
       this.saveJourney();
     }
     this.version++;

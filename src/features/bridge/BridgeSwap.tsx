@@ -109,21 +109,25 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   useLayoutEffect(() => {
     setChecking(false);
     return () => { lookup.current++; };
-  }, [c, route, s.workspace, s.form, s.account]);
+  }, [c, route, s.workspace, s.form]);
   const startOut = async () => {
     const request = ++lookup.current;
     setChecking(true); c.clearError();
     try {
       await c.checkRoute(s.form.asset, true);
-      if (request === lookup.current && beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
+      if (request !== lookup.current) return;
+      if (c.getSnapshot().account !== s.account) throw new Error('move.accountChanged');
+      if (beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
     } catch (e) { if (request === lookup.current) c.failRoute(e); }
     finally { if (request === lookup.current) setChecking(false); }
   };
   const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
+    const request = ++lookup.current;
     const tx = swap.getSnapshot().tx;
     setChecking(true); c.clearError();
     try {
       const route = await c.checkRoute(proceeds.asset);
+      if (request !== lookup.current) return;
       if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
       const fee = route.collector === s.account ? 0n : route.tokenFee;
       const keep = proceeds.asset === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
@@ -131,8 +135,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       if (amount <= 0n) throw new Error('move.smallProceeds');
       c.setForm({ direction: 'out', asset: proceeds.asset, text: toDecimalString(amount, route.localDecimals) });
       setSwapFirst(false); setStage('move');
-    } catch (e) { c.failRoute(e); }
-    finally { setChecking(false); }
+    } catch (e) { if (request === lookup.current) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
   };
   // EIP-6963 discovery runs only while this screen is open (FR-W2).
   const factories = svc.factories;
