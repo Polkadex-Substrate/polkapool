@@ -14,6 +14,8 @@ const live = ['4/7', '4/8', '4/10', '4/29', '5/11', '5/14', '5/15'];
 test('the release screen workflow captures its own revision and retains only the reviewed output directory', () => {
   const w = readWorkflow(workflow);
   expect(w.on).toEqual({ workflow_dispatch: null, pull_request: { paths: [workflow, script, 'test/guards/releaseScreens.test.ts'] } });
+  const image = (path: string) => readFileSync(path, 'utf8').match(/^\s+image: (\S+)$/m)?.[1];
+  expect(image(workflow)).toBe(image('.github/workflows/status-screens.yml'));
   expect(w.permissions).toEqual({ contents: 'read' });
   const job = w.jobs.capture!;
   expect(job.permissions).toBeUndefined();
@@ -34,10 +36,17 @@ const fixture = (kind: string) => {
   try {
     const dir = join(cwd, 'release-inventory');
     mkdirSync(dir);
-    const png = Buffer.from('89504e470d0a1a0a', 'hex');
-    for (let i = 0; i < 198; i++) {
-      if (kind === 'missing' && !i) continue;
-      writeFileSync(join(dir, i + '-page-' + (i % 2 ? '1280' : '320') + '.png'), !i && kind === 'empty' ? '' : png);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64');
+    const names = ['24-swap-paused-notice-phone.png', '23-swap-dust-removal-warning-320.png'];
+    for (let i = 0; i < 30; i++) names.push(i + '-swap.png', i + '-swap-phone.png');
+    for (let i = 0; i < 34; i++) for (const width of [320, 1280]) names.push(i + '-swap-' + width + '.png', i + '-swap-' + width + '-full.png');
+    if (kind === 'missing') names.pop();
+    if (kind === 'missing phone') names[3] = 'extra.png';
+    if (kind === 'missing full') names[names.length - 1] = 'extra.png';
+    if (kind === 'missing warning') names[1] = 'extra.png';
+    for (const [i, file] of names.entries()) {
+      const bytes = !i && kind === 'truncated' ? png.subarray(0, 8) : png;
+      writeFileSync(join(dir, file), !i && kind === 'empty' ? '' : bytes);
     }
     const pending = live.map((id, i) => {
       const [sprint, n] = id.split('/');
@@ -62,4 +71,4 @@ const fixture = (kind: string) => {
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 };
 
-test.each(['complete', 'partial', 'wrong skip', 'failed', 'missing', 'empty', 'no commit'])('capture evidence, %s', fixture);
+test.each(['complete', 'partial', 'wrong skip', 'failed', 'missing', 'empty', 'no commit', 'missing phone', 'missing full', 'missing warning', 'truncated'])('capture evidence, %s', fixture);
