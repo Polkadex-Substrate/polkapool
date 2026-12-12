@@ -81,6 +81,8 @@ export interface MoveRecord {
   approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed' | 'unreadable';
   /** The reviewed duration, not a proven on-chain expiry. Absent on older records; null for token approvals. */
   timeoutSeconds?: number | null;
+  /** Local only: the swap following this delivery already finished. */
+  swapCompleted?: true;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
   /**
@@ -247,7 +249,7 @@ export class MoveController {
     const aside: NewUnreadableRow[] = [];
     try {
       // The newest saved move is the active one, unless it names an unpinned contract (review S1 L2): that one is never tracked.
-      const loaded = readStoredMoves(d.storage, d.net), newest = loaded.records[0], r = newest && !pinMismatch(newest, d.net) ? newest : undefined;
+      const loaded = readStoredMoves(d.storage, d.net), newest = loaded.records[0], r = newest && !newest.swapCompleted && !pinMismatch(newest, d.net) ? newest : undefined;
       aside.push(...loaded.unreadable);
       if (loaded.records.length || loaded.rejected) {
         this.s = { ...this.s, history: loaded.records, unchecked: unread(loaded.records, d.net), ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
@@ -305,7 +307,11 @@ export class MoveController {
     if (this.s.checkpoint) {
       // A completed Buy stays in Activity. Retire its active receipt along
       // with the checkpoint so another Buy cannot offer the same swap.
-      const record = this.s.record?.id === this.s.checkpoint.sourceMoveId ? null : this.s.record;
+      const cp = this.s.checkpoint;
+      const receipt = this.s.history.find(row => row.id === cp.sourceMoveId && row.state === 'delivered'
+        && row.form.direction === 'in' && row.form.asset === cp.from && row.recipient === cp.account);
+      if (receipt) this.record({ ...receipt, swapCompleted: true }, false);
+      const record = this.s.record?.swapCompleted ? null : this.s.record;
       this.update({ record, checkpoint: null, recovered: null, checkpointFailed: false });
       this.saveJourney();
     }
@@ -444,7 +450,7 @@ export class MoveController {
       const stored = readStoredMoves(this.d.storage, this.d.net);
       if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
       const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
-      const merged = history.map((m) => { const s = theirs.get(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
+      const merged = history.map((m) => { const s = theirs.get(m.id); return s && (s.swapCompleted || STAGE[s.state] > STAGE[m.state]) ? s : m; });
       // The stored order is the tracking order, newest first (review S2 M1, DECISIONS 207):
       // a row only the other tab has goes in just before the next row of its stored order this tab
       // also has, so a tab that has not seen a newer move never pushes it down.
