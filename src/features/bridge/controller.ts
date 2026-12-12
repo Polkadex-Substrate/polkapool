@@ -282,14 +282,17 @@ export class MoveController {
     this.update({ error: known ? failure(e) : 'move.routeUnchecked', errorVars: known ? failureVars(e) : null });
   }
   setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
-  /**
-   * A guided route (FR-R1) presets the staged journey: Buy moves USDT in and
-   * then swaps it; Sell swaps PDEX first and then moves the USDT out. A move
-   * in flight or a saved swap is kept as it is; the route only labels it.
-   */
+  /** Requests and open reviews keep their original tracker. A saved swap
+   * can be inspected in Across networks, but cannot take a new preset. */
+  canChooseRoute(route: RouteKind | null): boolean {
+    if (this.s.workspace.route === route) return true;
+    if (this.s.busy || this.s.review || this.pending()) return false;
+    return !route || !this.s.checkpoint;
+  }
+  /** Buy moves USDT in first. Sell swaps PDEX before moving USDT out. */
   startRoute(route: RouteKind | null): void {
-    if (this.s.workspace.route === route) return;
-    if (!route || this.s.busy || this.pending() || this.s.checkpoint) { this.update({ workspace: { ...this.s.workspace, route }, routeSince: this.d.now() }); return; }
+    if (this.s.workspace.route === route || !this.canChooseRoute(route)) return;
+    if (!route) { this.update({ workspace: { ...this.s.workspace, route }, routeSince: this.d.now() }); return; }
     this.version++;
     this.update({ form: { ...this.s.form, direction: route === 'buy' ? 'in' : 'out', asset: 'USDT', text: '' }, review: null, error: null,
       workspace: { stage: 'move', outAsset: null, swapFirst: route === 'sell', route }, routeSince: this.d.now() });

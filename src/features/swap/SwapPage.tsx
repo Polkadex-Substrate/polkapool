@@ -22,11 +22,13 @@ import type { BridgeProps } from '../bridge/BridgeSwap.tsx';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
 import { useFocusTrackerAfterReview } from '../../ui/focusHooks.ts';
+import { noSub } from '../../ui/noSub.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 
 type InputChange = ChangeEvent<HTMLInputElement>;
 
 type SwapMode = 'local' | 'across' | RouteKind;
+const noMove = () => null;
 
 export function SwapPage() {
   const svc = useAppServices();
@@ -36,7 +38,18 @@ export function SwapPage() {
   // without them every review would fail late, so the tab and the routes stay closed.
   const capable = !!svc?.session?.bridge?.ready();
   const upgrade = !!svc?.session && !capable;
-  const mode: SwapMode = capable ? chosen : 'local';
+  const move = svc?.move;
+  const state = useSyncExternalStore(move?.subscribe ?? noSub, move?.getSnapshot ?? noMove, noMove);
+  const requested = chosen === 'across' || chosen === 'local' ? null : chosen;
+  const retained = state?.workspace.route ?? 'across';
+  // Recovery can arrive with the lazy controller after a preset was clicked.
+  // Keep the actual journey selected even after the pending request settles.
+  const mode: SwapMode = !capable || chosen === 'local' ? 'local'
+    : move && !move.canChooseRoute(requested) ? retained : chosen;
+  useEffect(() => { if (mode !== 'local' && mode !== chosen) setMode(mode); }, [mode, chosen]);
+  const blockBuy = !!move && !move.canChooseRoute('buy');
+  const blockSell = !!move && !move.canChooseRoute('sell');
+  const heldId = useId();
   const describedBy = upgrade ? noteId : undefined;
   // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
   const signingReady = svc?.capabilities?.signing.ok === true;
@@ -56,9 +69,10 @@ export function SwapPage() {
       {svc?.net.bridge && (svc.net.features.routeBuy || svc.net.features.routeSell) && <details className="guided-routes">
         <summary>{t('route.group')}<ChevronIcon className="chev" /></summary>
         <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-          {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-          {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+          {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady || blockBuy} aria-describedby={capable && blockBuy ? heldId : describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+          {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady || blockSell} aria-describedby={capable && blockSell ? heldId : describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
         </div>
+        {capable && (blockBuy || blockSell) && <p className="muted small" id={heldId}>{t('route.current')}</p>}
       </details>}
       {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
