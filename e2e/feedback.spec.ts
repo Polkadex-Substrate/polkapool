@@ -231,7 +231,10 @@ for (const width of [320, 390, 521, 860, 861, 1280]) {
       await page.evaluate(() => document.fonts.ready);
       await expect(tab).toBeVisible();
       const edge = (await tab.boundingBox())!;
-      await note.evaluate((el, y) => window.scrollBy({ top: el.getBoundingClientRect().top - y, behavior: 'instant' }), edge.y);
+      await note.evaluate((el, y) => {
+        const box = el.getBoundingClientRect();
+        window.scrollBy({ top: box.top + box.height / 2 - y, behavior: 'instant' });
+      }, edge.y);
       // These elements scroll past a fixed tab. Reserve the full focus outline on both controls.
       for (const part of [note, page.locator('.getting-started summary'), page.locator('.trade-next')]) {
         await expect(part).toBeVisible();
