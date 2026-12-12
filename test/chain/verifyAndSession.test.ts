@@ -91,6 +91,21 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
     expect(whole).toMatchObject({ found: true, blockNumber: 128, finalized: false });
     expect(s.reads).toBe(3);
   });
+  test('the signer and call come from the exact signed extrinsic with the matching hash (#209)', async () => {
+    const method = { section: 'assetConversion', method: 'addLiquidity' };
+    const getBlock = vi.fn(async () => ({ block: { extrinsics: [
+      { hash: c(H(1)), isSigned: true, signer: c('other'), method },
+      { hash: c(TX), isSigned: true, signer: c('signer'), method },
+      { hash: c(H(2)), isSigned: false, signer: c('ignored'), method },
+    ] } }));
+    const s = apiBlockSource({ rpc: { chain: { getBlock, getHeader: async () => ({ number: c(4) }),
+      getFinalizedHead: async () => H(4), getBlockHash: async () => c(H(4)) } },
+      at: async () => ({ query: { system: { events: async () => [] } } }) });
+    const verified = await verifyByHash(s, TX, 4, 64, {});
+    expect(verified).toMatchObject({ found: true, call: { signer: 'signer', section: 'assetConversion', method: 'addLiquidity' } });
+    expect(getBlock).toHaveBeenCalledTimes(1);
+    expect(await verifyByHash(s, H(2), 4, 64, {})).not.toHaveProperty('call');
+  });
   test('the api adapter reads polkadot.js shapes', async () => {
     const api = {
       rpc: { chain: {

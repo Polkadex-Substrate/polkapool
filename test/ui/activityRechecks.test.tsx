@@ -7,7 +7,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
-import { ALICE } from '../helpers/moveSetup.ts';
+import { ALICE, BOB } from '../helpers/moveSetup.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const absent: VerifyResult = { found: false, eraExpired: false, scannedTo: 10 };
@@ -24,7 +24,8 @@ async function open(records = [record()], response: () => Promise<VerifyResult> 
   const m = mountApp({ storage }); await settle(m);
   const verify = vi.spyOn(m.services().session!, 'verify').mockImplementation(response);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('region', { name: t('activity.localTitle') });
+  if (records.length) await screen.findByRole('region', { name: t('activity.localTitle') });
+  else await screen.findByLabelText(t('activity.import'));
   return { ...m, verify, store: m.services().activity };
 }
 const button = () => screen.getByRole('button', { name: t('activity.verify') }) as HTMLButtonElement;
@@ -53,13 +54,12 @@ test('a manual check joins the automatic reload read instead of starting a compe
   expect(feedback().textContent).toBe(t('activity.found')); expect(m.store.getSnapshot()[0]!.state).toBe('finalized');
 });
 
-test.each(['remove', 'update', 'import'] as const)('a pending check cannot overwrite a later %s', async (change) => {
+test.each(['remove', 'update'] as const)('a pending check cannot overwrite a later %s', async (change) => {
   const m = await open(), read = held(); m.verify.mockReturnValueOnce(read.promise); fireEvent.click(button());
   const replacement = record('swap', { state: 'failed', updatedMs: 2000, amounts: { inActual: '9' },
     legs: [{ chain: 'polkadex', kind: 'swap', state: 'failed', txHash: TX_HASH, sentBlock: 10, error: { code: 'system.Error', copyKey: 'err.unknown.main' } }] });
   act(() => {
     if (change === 'remove') m.store.remove('abcd1234');
-    else if (change === 'import') m.store.importText(JSON.stringify([replacement]));
     else m.store.upsert(replacement);
   });
   const before = m.store.exportText(); await act(async () => { read.finish(found); await flush(); });
@@ -130,4 +130,73 @@ test.each(['hash', 'block'] as const)('changing the sending %s clears feedback a
   expect(feedback().textContent).toBe(''); expect(button().disabled).toBe(false);
   await act(async () => { read.fail(new Error('offline')); await flush(); }); expect(feedback().textContent).toBe('');
   await act(async () => { fireEvent.click(button()); await flush(); }); expect(feedback().textContent).toBe(t('activity.notFound'));
+});
+
+test('a later-dated import cannot invalidate an in-flight local check (#209)', async () => {
+  const m = await open(), read = held();
+  m.verify.mockReturnValueOnce(read.promise); fireEvent.click(button());
+  const original = m.store.getSnapshot()[0]!;
+  act(() => { m.store.importText(JSON.stringify([record('swap', { state: 'failed', updatedMs: 80000 })])); });
+  expect(m.store.getSnapshot()[0]).toBe(original);
+  await act(async () => { read.finish(found); await flush(); });
+  expect(m.store.getSnapshot()[0]).toMatchObject({ state: 'finalized', amounts: { feePaid: '123' } });
+  expect(feedback().textContent).toBe(t('activity.found'));
+});
+
+const signedSwap = { signer: ALICE, section: 'assetConversion', method: 'swapExactTokensForTokens' };
+const verifiedSwap = { ...found, call: signedSwap };
+const poolEvent = { kind: 'added' as const, pool: ['Native', { WithId: '777001' }] as ['Native', { WithId: string }],
+  lpToken: '256008', amount1: 30n, amount2: 20n, shares: 10n };
+const verifiedPool = { ...found, call: { ...signedSwap, method: 'addLiquidity' }, swap: null, liquidity: poolEvent };
+const unverifiedText = 'Unverified backup';
+
+async function imported(r: ActivityRecord, answer: VerifyResult) {
+  const m = await open([], async () => answer);
+  await act(async () => { m.store.importText(JSON.stringify([r])); await flush(); });
+  await act(flush);
+  return m;
+}
+
+test.each([
+  ['no read', { ...absent, eraExpired: true }],
+  ['still pending', absent],
+  ['not final', { ...verifiedSwap, finalized: false }],
+  ['no events', { ...verifiedSwap, outcome: { ok: null, reason: 'noEvents' } }],
+  ['missing call', found],
+  ['wrong signer', { ...verifiedSwap, call: { ...signedSwap, signer: BOB } }],
+  ['another pallet', { ...verifiedSwap, call: { ...signedSwap, section: 'other' } }],
+  ['wrong call', { ...verifiedSwap, call: { ...signedSwap, method: 'swapTokensForExactTokens' } }],
+  ['missing swap', { ...verifiedSwap, swap: null }],
+  ['wrong pool', { ...verifiedPool, liquidity: { ...poolEvent, lpToken: '123' } }],
+  ['no liquidity event', { ...verifiedPool, liquidity: null }],
+] as const)('the imported outcome is unverified for %s (#209)', async (reason, answer) => {
+  const m = await imported(record(reason === 'wrong pool' || reason === 'no liquidity event' ? 'poolAdd' : 'swap'), answer);
+  expect(m.verify).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(unverifiedText)).toBeTruthy();
+  expect(m.store.getSnapshot()[0]).toMatchObject({ state: 'unconfirmed', unverified: true });
+  expect(m.store.getSnapshot()[0]?.amounts.feePaid).toBeUndefined();
+  expect(m.f.sent).toHaveLength(0);
+});
+
+test('a backup with no transaction has a visible warning and no lookup (#209)', async () => {
+  const m = await imported(record('swap', { legs: [{ chain: 'polkadex', kind: 'swap', state: 'failed' }] }), verifiedSwap);
+  expect(screen.getByText(unverifiedText)).toBeTruthy();
+  expect(m.verify).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['swap', verifiedSwap, 'finalized'],
+  ['poolAdd', verifiedPool, 'finalized'],
+  ['poolRemove', { ...verifiedPool, call: { ...signedSwap, method: 'removeLiquidity' }, liquidity: { ...poolEvent, kind: 'removed' } }, 'finalized'],
+  ['swap', { ...verifiedSwap, outcome: { ok: false, failure: { code: 'system.Error' } }, swap: null }, 'failed'],
+] as const)('the chain can settle an imported %s (case %#, #209)', async (kind, answer, state) => {
+  const r = record(kind, { updatedMs: 9999999999999 });
+  const m = await imported(r, answer);
+  expect(m.verify).toHaveBeenCalledTimes(1);
+  const settled = m.store.getSnapshot()[0]!;
+  expect(settled).toMatchObject({ state, amounts: { feePaid: '123' } });
+  expect(settled).not.toHaveProperty('unverified');
+  expect(screen.queryByText(unverifiedText)).toBeNull();
+  act(() => { expect(m.store.importText(JSON.stringify([r]))).toMatchObject({ added: 0, held: 1 }); });
+  expect(m.store.getSnapshot()[0]).toEqual(settled);
 });
