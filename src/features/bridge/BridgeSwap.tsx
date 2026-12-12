@@ -352,7 +352,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {stage === 'localOut' && <>
           {proceedsNote}
           <button type="button" className="btn btn-cta" disabled={checking || !proceeds || !!proceedsStop}
-            aria-describedby={proceedsStop ? proceedsId : undefined} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>
+            aria-describedby={proceedsStop ? proceedsId : undefined} onClick={() => void continueOut(proceeds!)}>{t(proceeds ? 'move.continueMove' : 'move.continuePending')}</button>
         </>}
         {actionError}
       </>}

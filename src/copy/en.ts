@@ -111,6 +111,7 @@ export const COPY = Object.freeze({
   'move.startSwap': 'Continue to swap',
   'move.review': 'Review move',
   'move.continueSwap': 'Tokens arrived. Continue to swap',
+  'move.continuePending': 'Continue to move',
   'move.continueMove': 'Swap complete. Continue to move',
   'move.arrivedForSwap': 'Your tokens are on Polkadex. Keep enough PDEX for the next network fee and the wallet minimum. Review a fresh swap price below.',
   'move.swapThenMove': 'Review the swap below. Once it is fully confirmed, continue with its actual proceeds. Moving them is a separate approval.',
