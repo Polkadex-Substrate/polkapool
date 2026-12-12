@@ -4105,3 +4105,16 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: `test/guards/ciDocsOnly.test.ts` (the decision on a real git repo, the workflow wiring,
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
+
+291. **Daily testnet evidence follows the deployed release (#228, #157).**
+    A new change on main need not be deployed. Resolve the live stamp in the
+    workflow commit's first-parent history, build it in a disposable checkout,
+    verify served files and headers, and verify the exact status response
+    with the deployed release's verifier. Check the stamp again at the end.
+    The round-trip tool gains a checks-only dry run. It needs neither an
+    account nor a balance, checks both relayer directions over 336 hours and
+    refuses a send flag. The daily runner owns one extra attempt for a
+    transient read failure. A separate job with only issue write permission
+    posts the UTC result to #157. A valid signed halt is a valid status.
+    Tests: test/guards/dailyTestnet.test.ts, test/guards/verifyLive.test.ts,
+    test/chain/bridgeLiveRoundtrip.test.ts and test/unit/roundtripCore.test.ts.
