@@ -221,7 +221,7 @@ test.each([
   expect(button.hasAttribute('disabled')).toBe(true);
   const id = button.getAttribute('aria-describedby');
   expect(id).toBeTruthy();
-  expect(document.getElementById(id!)!.textContent).toContain(reason);
+  expect(document.getElementById(id!)!.textContent).toBe(reason);
   if (feature !== 'swap') {
     const other = screen.getByRole('button', { name: t(route === 'buy' ? 'route.sell' : 'route.buy') });
     expect(other.hasAttribute('aria-describedby')).toBe(false);
