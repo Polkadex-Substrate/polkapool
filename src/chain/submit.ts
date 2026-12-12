@@ -98,7 +98,7 @@ export function eraStart(registry: Decoder, p: AskedPayload | undefined): number
 }
 
 interface WalletSigner {
-  signPayload?(p: AskedPayload): Promise<{ signedTransaction?: string | Uint8Array }>;
+  signPayload?(p: AskedPayload): Promise<SignerResult>;
   signRaw?(p: SignerPayloadRaw): Promise<SignerResult>;
   update?(id: number, status: unknown): void;
 }
@@ -149,17 +149,19 @@ export function checkedSigner(
         return { id, signature };
       }
       hooks.requested?.();
-      const r = await s.signPayload(asked);
-      if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
+      // The SDK reads the result again. Hand it the same immutable bytes we check here.
+      const { id, signature, signedTransaction: raw } = await s.signPayload(asked);
+      if (!raw) return { id, signature }; // empty or null is a signature only
+      const signedTransaction = typeof raw === 'string' ? raw : u8aToHex(raw);
       let changed: string[], hash = '';
       try {
-        const tx = (registry as Decoder).createType('Extrinsic', r.signedTransaction) as SignedFields;
+        const tx = (registry as Decoder).createType('Extrinsic', signedTransaction) as SignedFields;
         changed = walletChanges(registry as Decoder, reviewed, tx);
         hash = tx.hash.toHex();
       } catch { changed = ['transaction']; } // bytes that do not decode are not the reviewed transaction
       if (changed.length) { onChanged(changed); throw new Error(`the wallet changed the transaction: ${changed.join(', ')}`); }
       onKept(hash);
-      return r;
+      return { id, signature, signedTransaction };
     },
     ...(s.signRaw ? { async signRaw(p: SignerPayloadRaw) { hooks.check?.(); hooks.requested?.(); return s.signRaw!(p); } } : {}),
     ...(s.update ? { update: s.update.bind(s) } : {}),
