@@ -93,7 +93,7 @@ export class EvmBridge {
   /** Read both counters from the same block on the configured HFT proxy.
    * The USDT underlying token does not own the bridge's payout limit. */
   async dailyRemaining(route: Route): Promise<bigint> {
-    if (route.contract !== this.config.tokens[route.asset]) throw new Error('move.routeMismatch');
+    if (route.contract !== this.config.tokens[route.asset].toLowerCase()) throw new Error('move.routeMismatch');
     await this.identity();
     const block = await this.rpc('eth_blockNumber', []);
     if (typeof block !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i.test(block)) throw new Error('move.rpc');
