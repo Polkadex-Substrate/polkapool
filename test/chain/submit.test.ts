@@ -548,11 +548,15 @@ describe('a wallet that hands back its own signed transaction', () => {
     const bytes = hexToU8a(hex);
     const read = vi.fn(() => bytes);
     const result = { id: made.id, signature: made.signature, get signedTransaction() { return read(); } };
-    const r = await sendWith(() => result);
+    const kept = vi.fn();
+    const signer = checkedSigner({ signPayload: async () => result }, chain, kept, vi.fn()) as {
+      signPayload(p: SignerPayloadJSON): Promise<unknown>;
+    };
+    const snapshot = await signer.signPayload(asked);
     bytes.fill(0);
-    expect(r.sent).toEqual([{ id: made.id, signature: made.signature, signedTransaction: hex }]);
+    expect(snapshot).toEqual({ id: made.id, signature: made.signature, signedTransaction: hex });
     expect(read).toHaveBeenCalledOnce();
-    expect(r.hashes).toEqual([chain.createType('Extrinsic', hex).hash.toHex()]);
+    expect(kept).toHaveBeenCalledExactlyOnceWith(chain.createType('Extrinsic', hex).hash.toHex());
   });
 
   test('a signature-only snapshot stays signature-only when the wallet reuses its result object', async () => {
