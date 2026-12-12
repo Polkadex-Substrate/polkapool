@@ -551,9 +551,13 @@ test.each(['activation', 'lookup'])('outgoing proceeds cannot advance after sign
 test('outgoing proceeds ignore a late route answer during a transfer pause', async () => {
   const { m, move, next, user, block, refresh } = await restoredProceeds();
   const form = move.getSnapshot().form;
-  vi.mocked(m.chain.route).mockImplementationOnce(async () => { block('moveOut'); return screenRoute; });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await held; return screenRoute; });
   await user.click(next);
-  await act(async () => { await flush(); });
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  block('moveOut'); // No refresh yet. The lookup must recheck before using the answer.
+  await act(async () => { release(); await flush(); });
   expect(move.getSnapshot().form).toBe(form);
   expect(next.disabled).toBe(true);
   await refresh('');
