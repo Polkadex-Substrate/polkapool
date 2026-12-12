@@ -1,6 +1,7 @@
 // Chaos drills (LLD 9.5): each fault is injected at the network edge of a real
 // browser, and the test checks what a user sees. Recovery views (Pool, Activity,
 // Status) must stay reachable in every one of them.
+import { TESTNET } from '../src/config/networks.ts';
 import { COPY } from '../src/copy/en.ts';
 import { connection, expect, open, test } from './support/fixtures.ts';
 import type { Page } from '@playwright/test';
@@ -54,6 +55,21 @@ test.describe('RPC answers for another chain (wrong genesis)', () => {
 });
 
 test.describe('signed status file', () => {
+  test('oversized downloads keep new operations off and the release unavailable at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.route(TESTNET.status.url, route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' }, json: { body: '€'.repeat(12_000), sigs: [] },
+    }));
+    await page.route('**/release-manifest.json', route => route.fulfill({
+      json: { v: 1, network: TESTNET.id, commit: 'abcdef0', filesDigest: 'a'.repeat(64), files: ['€'.repeat(90_000)] },
+    }));
+    await open(page, '/status', COPY['nav.status']);
+    await expect(page.locator('[data-row="file"]')).toContainText(COPY['status.file.unverified.unreachable']);
+    await expect(page.getByText(COPY['status.newOps.off']).first()).toBeVisible();
+    await expect(page.getByText(COPY['status.release.missing'])).toBeVisible();
+    await recoveryViewsReachable(page);
+  });
+
   test('control: a valid file signed by two of the three keys switches new swaps on', async ({ page, statusHost }) => {
     statusHost.scenario = 'valid';
     await open(page, '/status', COPY['nav.status']);
