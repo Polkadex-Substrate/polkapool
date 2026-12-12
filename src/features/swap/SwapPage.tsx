@@ -87,6 +87,9 @@ export function SwapPage() {
   const loadMove = svc?.loadMove;
   useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
   const routeHeld = capable && choices.some(choice => choice.held);
+  // A choice can detect expiry before the next status notification.
+  const checkPause = () => svc?.statusAllows() === false;
+  const swapPaused = useSyncExternalStore(svc?.swap?.subscribe ?? noSub, checkPause, checkPause);
   const routePaused = capable && choices.some(choice => choice.reason);
   return (
     <div className="trade-workspace swap-workspace">
@@ -118,7 +121,7 @@ export function SwapPage() {
             <span id={`${noteId}-${route}`}>{t(pairReasons[reason])}</span>
           </p>)}
       </details>}
-      {(routePaused || (mode === 'local' && svc && !svc.statusAllows())) && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
+      {(routePaused || (mode === 'local' && swapPaused)) && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {!routePaused && mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       {mode !== 'local' && <TradeSupport kind="swap" />}

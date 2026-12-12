@@ -294,6 +294,9 @@ export class SwapController {
     const from = other(this.form.from);
     this.form = { ...this.form, from, text: '', keepAlive: true };
     this.review = null;
+    // A round trip can restore the exact same quote key before the new debounce fires.
+    this.quoteSeq++;
+    this.quoteFailedKey = null;
     this.quote = null;
     this.fee = null;
     this.emit();
