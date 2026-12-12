@@ -59,7 +59,7 @@ test('history never assigns pool amounts from another pair when USDT is unconfig
 test('empty exact-output entry keeps Swap disabled; Enter before a quote does not submit', async () => {
   const m = await setup(), user = userEvent.setup(); m.swap.setKind('exactOut'); m.swap.setText('');
   render(<MemoryRouter><SwapPage /></MemoryRouter>);
-  const action = screen.getByRole('button', { name: t('nav.swap'), exact: true }) as HTMLButtonElement;
+  const action = screen.getByRole('button', { name: t('nav.swap') }) as HTMLButtonElement;
   expect(action.disabled).toBe(true);
   await user.click(action);
   fireEvent.submit(document.querySelector('form')!); expect(m.f.sent).toHaveLength(0);

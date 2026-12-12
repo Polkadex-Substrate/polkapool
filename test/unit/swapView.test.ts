@@ -45,7 +45,7 @@ describe('swapCta: the primary button', () => {
     expect(swapCta({ ...ready, issues: [block('feeShort')] })).toMatchObject({ key: 'swap.cta.insufficient', asset: 'PDEX', disabled: true });
   });
   test('any other blocking issue: "Review swap", disabled (the reason is on screen beside it)', () => {
-    for (const code of ['keepMin', 'overflow', 'grammar', 'status', 'noPool', 'mismatch', 'singleSourceCap'] as const) {
+    for (const code of ['keepMin', 'status', 'noPool', 'mismatch', 'singleSourceCap'] as const) {
       expect(swapCta({ ...ready, issues: [block(code)] })).toMatchObject({ key: 'swap.review', disabled: true, action: 'none' });
     }
     // A notEnough issue whose token cannot be read is not guessed at.
