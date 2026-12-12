@@ -23,7 +23,7 @@ import { focusFirst } from '../../ui/focusFallback.ts';
 import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
 import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
-import { CloseIcon } from '../../ui/icons.tsx';
+import { ChevronIcon, CloseIcon } from '../../ui/icons.tsx';
 
 export interface BridgeProps { svc: AppServicesValue | null; localSwap: (routeAllows: () => boolean) => ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
@@ -80,7 +80,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const canTransfer = (next: typeof direction) => c.allows(next) && (next === 'in' || svc.session!.capabilities().signing.ok);
   const canChoose = (next: typeof direction, first: boolean) => canTransfer(next) && (!first || c.allowsRoute(next));
   const inOpen = canTransfer('in'), outOpen = canTransfer('out'), swapOpen = c.allowsRoute('out');
-  const closedId = useId(), linkedId = useId(), swapId = useId();
+  const directionId = useId(), closedId = useId(), linkedId = useId(), swapId = useId();
   const directionOpen = incoming ? inOpen : outOpen;
   const blocked = !route && (!directionOpen || (mixed && !swapOpen));
   const tokenHint = !directionOpen ? closedId : blocked ? swapId : linkedId;
@@ -243,12 +243,19 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
           {!route && <>
-            <label className="move-wide">{t('move.direction')}<select className="input" value={direction}
-              aria-describedby={inOpen && outOpen ? undefined : closedId}
-              onChange={(e) => choose(e.target.value as typeof direction, asset, false)}>
-              <option value="in" disabled={!inOpen}>{t('move.in', names)}</option>
-              <option value="out" disabled={!outOpen}>{t('move.out', names)}</option>
-            </select></label>
+            <div className="move-wide move-direction">
+              <label htmlFor={directionId}>{t('move.direction')}</label>
+              <div>
+                <select id={directionId} value={direction} aria-describedby={inOpen && outOpen ? undefined : closedId}
+                  onChange={(e) => choose(e.target.value as typeof direction, asset, false)}>
+                  <option value="in" disabled={!inOpen}>{t('move.in', names)}</option>
+                  <option value="out" disabled={!outOpen}>{t('move.out', names)}</option>
+                </select>
+                <span className="input move-direction-value" aria-hidden="true">
+                  {t(incoming ? 'move.in' : 'move.out', names)}<ChevronIcon className="chev" />
+                </span>
+              </div>
+            </div>
             {(!inOpen || !outOpen) && <p className="move-wide note" id={closedId}>
               {!inOpen && t('move.closed', { direction: t('move.in', names) })}{' '}
               {!outOpen && t('move.closed', { direction: t('move.out', names) })}
