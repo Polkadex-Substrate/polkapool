@@ -16,6 +16,7 @@ import type { InjectedAccountLike, InjectedWindowLike } from '../../src/wallets/
 import { t } from '../../src/copy/en.ts';
 import { shortAddress } from '../../src/features/swap/format.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import * as networks from '../../src/config/networks.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
@@ -240,4 +241,12 @@ test('on mainnet the picker names testnet, separates unknown networks and update
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'Talisman' }) }));
   expect(await screen.findByText(t('wallet.groupEmpty', { name: 'Talisman' }))).toBeTruthy();
   expect(screen.getByText(t('wallet.notListed'))).toBeTruthy();
+});
+
+test('the picker uses the configured test network label for its restriction (#179, UI-14)', async () => {
+  const user = userEvent.setup();
+  vi.spyOn(networks, 'TESTNET', 'get').mockReturnValue({ ...TESTNET, label: 'Polkadex staging' });
+  mount({ injectedWeb3: { talisman: ext([{ address: A, genesisHash: TESTNET.genesisHash }]) } }, memory(), MAINNET);
+  const group = await connectGroup(user, 'Talisman');
+  expect(group.textContent).toContain('one account set to Polkadex staging');
 });
