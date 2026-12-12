@@ -67,6 +67,36 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   expect(screen.getByRole('button', { name: t('route.buy') }).getAttribute('aria-pressed')).toBe('false');
 });
 
+test('returning from local Swap keeps a pending Buy tracker and never queues Sell for later', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  await user.click(button(t('route.buy')));
+  await connectPolkadex(user);
+  await user.click(button(t('move.connectEthereum')));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(button(t('move.review')));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); });
+  const move = m.services().move!, id = move.getSnapshot().record!.id;
+  expect(move.pending()).toBe(true);
+  const sell = button(t('route.sell'));
+  expect(sell.disabled).toBe(true);
+  expect(document.getElementById(sell.getAttribute('aria-describedby')!)!.textContent).toMatch(/current|progress/i);
+  await user.click(sell);
+  await user.click(button(t('move.local')));
+  await user.click(button(t('move.across')));
+  expect(button(t('route.buy')).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('heading', { name: t('route.buy') })).toBeTruthy();
+  expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
+  expect(move.getSnapshot().record!.id).toBe(id);
+  m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
+  await user.click(button(t('move.recheck'))); await act(async () => { await flush(); });
+  expect(button(t('route.sell')).disabled).toBe(false);
+  expect(move.getSnapshot().workspace.route).toBe('buy');
+  expect(tracker()).toEqual([leg('route.leg.moveIn', 'done'), leg('route.leg.swapIn', 'active')]);
+  expect(m.send).toHaveBeenCalledOnce();
+});
+
 test('Sell on testnet today is the two-approval staged path; with the one approval it is one batch then delivery', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('route.sell') }));

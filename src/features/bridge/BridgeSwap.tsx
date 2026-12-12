@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, AppPartLoadFailed } from '../../ui/reload.tsx';
@@ -103,19 +103,31 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const reviewable = !pending && !(swapFirst && s.form.direction === 'out' && !sellMode);
   // The exact leftover of this account's one-approval sale, once read from the events.
   const leftover = r?.sell?.leftover && r.sender === s.account && BigInt(r.sell.leftover) !== 0n ? BigInt(r.sell.leftover) : null;
+  // A slow lookup can finish after switching to Buy or back to a local
+  // swap. Neither its prefill nor its error belongs to that new form.
+  const lookup = useRef(0);
+  useLayoutEffect(() => {
+    setChecking(false);
+    return () => { lookup.current++; };
+  }, [c, route, s.workspace, s.form]);
   const startOut = async () => {
+    const request = ++lookup.current;
     setChecking(true); c.clearError();
     try {
       await c.checkRoute(s.form.asset, true);
+      if (request !== lookup.current) return;
+      if (c.getSnapshot().account !== s.account) throw new Error('move.accountChanged');
       if (beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
-    } catch (e) { c.failRoute(e); }
-    finally { setChecking(false); }
+    } catch (e) { if (request === lookup.current) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
   };
   const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
+    const request = ++lookup.current;
     const tx = swap.getSnapshot().tx;
     setChecking(true); c.clearError();
     try {
       const route = await c.checkRoute(proceeds.asset);
+      if (request !== lookup.current) return;
       if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
       const fee = route.collector === s.account ? 0n : route.tokenFee;
       const keep = proceeds.asset === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
@@ -123,8 +135,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       if (amount <= 0n) throw new Error('move.smallProceeds');
       c.setForm({ direction: 'out', asset: proceeds.asset, text: toDecimalString(amount, route.localDecimals) });
       setSwapFirst(false); setStage('move');
-    } catch (e) { c.failRoute(e); }
-    finally { setChecking(false); }
+    } catch (e) { if (request === lookup.current) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
   };
   // EIP-6963 discovery runs only while this screen is open (FR-W2).
   const factories = svc.factories;
@@ -250,7 +262,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           <button type="button" className="btn btn-secondary" disabled={s.busy || checking} onClick={() => swapBack(leftover)}>{t('move.sell.swapBack')}</button>
           {pending && <p className="small muted">{t('move.sell.moveTooLater')}</p>}
         </div>}
-        {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
+        {r?.state === 'delivered' && !r.swapCompleted && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
           // Only what the arrival can spend: the wallet minimum and the fee reserve stay.
           const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
           c.clearError();

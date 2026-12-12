@@ -81,6 +81,8 @@ export interface MoveRecord {
   approval: boolean; state: 'unknown' | 'source' | 'delivery' | 'delivered' | 'approved' | 'failed' | 'unreadable';
   /** The reviewed duration, not a proven on-chain expiry. Absent on older records; null for token approvals. */
   timeoutSeconds?: number | null;
+  /** Local only: the swap following this delivery already finished. */
+  swapCompleted?: true;
   /** One-approval sell records only (FR-R4). */
   sell?: SellFacts | null;
   /**
@@ -134,6 +136,7 @@ export interface MoveSnapshot {
   recipientConfirmed: boolean;
   /** When the current guided route was opened (records started before it belong to an earlier journey). */
   routeSince: number;
+  stagedReview: boolean; finalizedSwapId: string | null;
   checkpoint: SwapCheckpoint | null; recovered: bigint | null; checkpointFailed: boolean;
   /**
    * Saved moves still in progress that have not been read from the networks in
@@ -228,6 +231,9 @@ export class MoveController {
   private queue: string[] = [];
   private readers = 0;
   private s: MoveSnapshot;
+  // The editable transfer form may be repurposed after Back. The recovery
+  // record must always describe the original swap and its matching asset.
+  private checkpointForm: MoveForm | null = null;
   /** What the swap screen knows: the head, the price protection and the cross-check (read for the sell). */
   private market: { head: Head | null; protectionBps: number | null; crossCheck: CrossCheckRun | null } = { head: null, protectionBps: null, crossCheck: null };
   constructor(d: MoveDeps) {
@@ -236,13 +242,14 @@ export class MoveController {
     this.journeyReadable = d.storage !== null;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
       review: null, busy: false, error: null, errorSeq: 0, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
+      stagedReview: false, finalizedSwapId: null,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0, unchecked: [] };
     // Rows this build cannot read are set aside verbatim before anything here can write their key.
     const aside: NewUnreadableRow[] = [];
     try {
       // The newest saved move is the active one, unless it names an unpinned contract (review S1 L2): that one is never tracked.
-      const loaded = readStoredMoves(d.storage, d.net), newest = loaded.records[0], r = newest && !pinMismatch(newest, d.net) ? newest : undefined;
+      const loaded = readStoredMoves(d.storage, d.net), newest = loaded.records[0], r = newest && !newest.swapCompleted && !pinMismatch(newest, d.net) ? newest : undefined;
       aside.push(...loaded.unreadable);
       if (loaded.records.length || loaded.rejected) {
         this.s = { ...this.s, history: loaded.records, unchecked: unread(loaded.records, d.net), ...(r ? { record: r, form: { ...r.form, recipient: '' } } : {}), error: loaded.rejected ? 'move.historyInvalid' : null };
@@ -252,6 +259,7 @@ export class MoveController {
       const raw = d.storage?.getItem(this.journeyKey());
       const journey = raw ? readJourney(raw, d.net, d.hash) : null;
       if (raw && !journey) aside.push({ key: this.journeyKey(), raw, reason: reasonOf(raw, d.net.genesisHash, JOURNEY_MAX) });
+      this.checkpointForm = journey?.form ?? null;
       if (journey) this.s = { ...this.s, ...journey, form: { ...journey.form, recipient: '' }, workspace: { stage: journey.checkpoint.sourceMoveId ? 'localIn' : 'localOut', outAsset: journey.checkpoint.to, swapFirst: true, route: null } };
     } catch { this.journeyReadable = false; this.s.journeySaved = false; this.s.saved = false; }
     if (aside.length) {
@@ -282,14 +290,31 @@ export class MoveController {
     this.update({ error: known ? failure(e) : 'move.routeUnchecked', errorVars: known ? failureVars(e) : null });
   }
   setWorkspace(p: Partial<MoveSnapshot['workspace']>): void { this.update({ workspace: { ...this.s.workspace, ...p } }); }
-  /**
-   * A guided route (FR-R1) presets the staged journey: Buy moves USDT in and
-   * then swaps it; Sell swaps PDEX first and then moves the USDT out. A move
-   * in flight or a saved swap is kept as it is; the route only labels it.
-   */
+  /** Requests and open reviews keep their original tracker. A saved swap
+   * can be inspected in Across networks, but cannot take a new preset. */
+  canChooseRoute(route: RouteKind | null): boolean {
+    if (this.s.workspace.route === route) return true;
+    if (this.s.busy || this.s.review || this.s.stagedReview || this.pending()) return false;
+    const cp = this.s.checkpoint;
+    // Only an incoming journey ends with the swap. A successful Sell still
+    // has its outbound transfer to review, even after a page reload.
+    return !cp || (!!cp.sourceMoveId && (cp.id === this.s.finalizedSwapId || this.s.recovered !== null));
+  }
+  /** Buy moves USDT in first. Sell swaps PDEX before moving USDT out. */
   startRoute(route: RouteKind | null): void {
-    if (this.s.workspace.route === route) return;
-    if (!route || this.s.busy || this.pending() || this.s.checkpoint) { this.update({ workspace: { ...this.s.workspace, route }, routeSince: this.d.now() }); return; }
+    if (this.s.workspace.route === route || !this.canChooseRoute(route)) return;
+    if (!route) { this.update({ workspace: { ...this.s.workspace, route }, routeSince: this.d.now() }); return; }
+    if (this.s.checkpoint) {
+      // A completed Buy stays in Activity. Retire its active receipt along
+      // with the checkpoint so another Buy cannot offer the same swap.
+      const cp = this.s.checkpoint;
+      const receipt = this.s.history.find(row => row.id === cp.sourceMoveId && row.state === 'delivered'
+        && row.form.direction === 'in' && row.form.asset === cp.from && row.recipient === cp.account);
+      if (receipt) this.record({ ...receipt, swapCompleted: true }, false);
+      const record = this.s.record?.swapCompleted ? null : this.s.record;
+      this.update({ record, checkpoint: null, recovered: null, checkpointFailed: false });
+      this.saveJourney();
+    }
     this.version++;
     this.update({ form: { ...this.s.form, direction: route === 'buy' ? 'in' : 'out', asset: 'USDT', text: '' }, review: null, error: null,
       workspace: { stage: 'move', outAsset: null, swapFirst: route === 'sell', route }, routeSince: this.d.now() });
@@ -307,7 +332,7 @@ export class MoveController {
       // Empty text is an absent journey to both readers; a null checkpoint
       // inside a JSON object would instead look like an unreadable record.
       this.d.storage.setItem(this.journeyKey(), this.s.checkpoint
-        ? JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.s.form, recipient: '' } }) : '');
+        ? JSON.stringify({ network: this.d.net.genesisHash, checkpoint: this.s.checkpoint, form: { ...this.checkpointForm, recipient: '' } }) : '');
       journeySaved = true;
     } catch { /* Preserve the in-memory recovery details and expose the failed save. */ }
     this.update({ journeySaved, saved: this.s.historySaved && journeySaved });
@@ -316,6 +341,8 @@ export class MoveController {
   retrySaveJourney(): boolean { this.saveJourney(); return this.s.journeySaved; }
   observeSwap(swap: SwapSnapshot): void {
     this.market = { head: swap.head ?? null, protectionBps: swap.protectionError === null && Number.isInteger(swap.protectionBps) ? swap.protectionBps : null, crossCheck: swap.crossCheck ?? null };
+    const stagedReview = !!swap.review?.routeAllows;
+    if (stagedReview !== this.s.stagedReview) this.update({ stagedReview });
     const tx = swap.tx, old = this.s.checkpoint;
     const incoming = this.s.workspace.stage === 'localIn';
     if (!tx?.staged || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
@@ -332,7 +359,9 @@ export class MoveController {
     const checkpoint: SwapCheckpoint = { id: tx.record.id, account: tx.record.account, from: tx.from, to: tx.to,
       callHex: old?.id === tx.record.id ? old.callHex : this.d.session.describe(tx.plan).callHex, hash: leg.txHash ?? null, firstBlock: leg.sentBlock ?? swap.head?.number ?? 0,
       ...(sourceMoveId ? { sourceMoveId } : {}) };
+    if (state === 'finalized' && this.s.finalizedSwapId !== tx.record.id) this.update({ finalizedSwapId: tx.record.id });
     if (JSON.stringify(old) === JSON.stringify(checkpoint)) return;
+    if (old?.id !== tx.record.id) this.checkpointForm = this.s.form;
     this.update({ checkpoint, recovered: null, checkpointFailed: false }); this.saveJourney();
   }
   async checkPreviousSwap(): Promise<void> {
@@ -421,7 +450,7 @@ export class MoveController {
       const stored = readStoredMoves(this.d.storage, this.d.net);
       if (stored.unreadable.length) keepUnreadable(this.d.storage, this.d.net.id, stored.unreadable, this.d.now());
       const theirs = new Map(stored.records.map((v) => [v.id, v] as const));
-      const merged = history.map((m) => { const s = theirs.get(m.id); return s && STAGE[s.state] > STAGE[m.state] ? s : m; });
+      const merged = history.map((m) => { const s = theirs.get(m.id); return s && (s.swapCompleted || STAGE[s.state] > STAGE[m.state]) ? s : m; });
       // The stored order is the tracking order, newest first (review S2 M1, DECISIONS 207):
       // a row only the other tab has goes in just before the next row of its stored order this tab
       // also has, so a tab that has not seen a newer move never pushes it down.
@@ -606,7 +635,10 @@ export class MoveController {
   setForm(p: Partial<MoveForm>): void {
     if (this.s.busy || this.pending()) return;
     this.version++; this.update({ form: { ...this.s.form, ...p }, review: null, error: null, recipientConfirmed: false });
-    if (this.s.checkpoint) this.saveJourney();
+    if (this.s.checkpoint) {
+      if (this.s.form.direction === this.checkpointForm!.direction && this.s.form.asset === this.checkpointForm!.asset) this.checkpointForm = this.s.form;
+      this.saveJourney();
+    }
   }
   pending(): boolean { return !!this.s.record && !finalMove(this.s.record); }
   /**

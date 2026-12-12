@@ -286,6 +286,7 @@ export const COPY = Object.freeze({
   'move.sell.moveTooLater': 'You can move it once this move is delivered.',
   'move.sell.swapBack': 'Swap it back to PDEX',
   'route.group': 'Guided routes',
+  'route.current': 'Check your current transfer or swap in Across networks before choosing a new route.',
   'route.buy': 'Buy PDEX with USDT on Ethereum',
   'route.sell': 'Sell PDEX for USDT on Ethereum',
   'route.buyIntro': 'Move USDT from {chain} to Polkadex, then swap it for PDEX. Each step is reviewed on its own, and the swap price is set when you review the swap.',
