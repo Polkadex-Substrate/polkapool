@@ -31,6 +31,8 @@ export interface CtaInput {
   hasAccount: boolean;
   /** The text in the typed field. */
   text: string;
+  /** The parser still runs when preflight stops on a network or settings issue. */
+  amountValid: boolean;
   issues: readonly PreflightIssue[];
   /** Impact level of the current quote; null while there is none. */
   impactLevel: ImpactLevel | null;
@@ -56,8 +58,8 @@ function shortAsset(issue: PreflightIssue): SwapAsset | null {
   return v && 'text' in v && (v.text === 'PDEX' || v.text === 'USDT') ? v.text : null;
 }
 
-/** Blocks that come from the environment, not from the wallet or the amount. */
-const ENVIRONMENT_BLOCKS: ReadonlySet<PreflightIssue['code']> = new Set(['config', 'approvalsOff', 'capability', 'status', 'noPool']);
+/** Environment and settings blocks that connecting a wallet cannot resolve. */
+const ENVIRONMENT_BLOCKS: ReadonlySet<PreflightIssue['code']> = new Set(['config', 'approvalsOff', 'capability', 'status', 'noPool', 'signing', 'protection']);
 
 /** The primary button of the Swap card. */
 export function swapCta(i: CtaInput): Cta {
@@ -66,7 +68,7 @@ export function swapCta(i: CtaInput): Cta {
   // it, so the button is never an enabled "Connect wallet". The reason is on
   // screen beside it.
   if (i.issues.some((x) => x.severity === 'block' && ENVIRONMENT_BLOCKS.has(x.code))) return cta('swap.review', 'none', true);
-  if (!i.text.trim() || i.issues.some(x => ['grammar', 'zero', 'tooManyDecimals', 'overflow', 'amountOutTooHigh'].includes(x.code))) {
+  if (!i.amountValid || !i.text.trim() || i.issues.some(x => ['grammar', 'zero', 'tooManyDecimals', 'overflow', 'amountOutTooHigh'].includes(x.code))) {
     return cta('nav.swap', 'none', true);
   }
   if (i.wallet !== 'connected' || !i.hasAccount) return cta('swap.cta.connect', 'connect', false);

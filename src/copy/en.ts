@@ -780,7 +780,6 @@ export const COPY = Object.freeze({
   'help.minimum': 'A Polkadex wallet must keep at least {walletMin}. The network removes a wallet that drops below it.',
   'shell.dismissNotice': 'Hide this notice',
   'wallet.connectWallet': 'Connect wallet',
-  'wallet.getWallet': 'Get a wallet',
   'wallet.chooseWallet': 'Choose a wallet',
   'wallet.balances': 'Balances',
   'wallet.spendable': 'Spendable',

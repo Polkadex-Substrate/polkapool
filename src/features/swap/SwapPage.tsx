@@ -224,7 +224,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
   const phase = walletPhase(w);
   const q = s.quote;
   const impactLevel = q ? impactLevelOf(q.impactBps, net.limits) : null;
-  const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, issues: s.preflight.issues, impactLevel });
+  const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, amountValid: s.amount.ok, issues: s.preflight.issues, impactLevel });
   const fields = fieldTexts({ kind: s.form.kind, text: s.form.text, quote: q, decimalsIn: decimalsOf(net, from), decimalsOut: decimalsOf(net, to) });
 
   const issue = s.preflight.issues[0] ?? null;
@@ -305,7 +305,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
           className={cta.tone === 'danger' ? 'btn btn-cta btn-danger' : 'btn btn-cta'}
           disabled={cta.disabled}
           aria-describedby={empty ? 'swap-next-step' : text ? 'swap-issue' : undefined}
-          onClick={cta.action === 'connect' ? () => menu.setOpen(true) : undefined}
+          onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget) : undefined}
         >
           {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>

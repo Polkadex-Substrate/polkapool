@@ -18,10 +18,10 @@ preview. It cannot connect a wallet or submit a trade.
 | 1280 px | `swap-1280-before.png` | `swap-1280-proposal.png` |
 
 GitHub retains the report for seven days. The comparison can be regenerated
-from the [design revision](https://github.com/Polkadex-Substrate/polkapool/commit/b9dd761f6a5fca5db416fb6781bc9af4ac339196)
+from design revision `b9dd761f6a5f`
 using `npm run test:e2e -- e2e/swapProposal.spec.ts --reporter=html`.
 On the implementation revision the same command captures the actual empty
-and disconnected form at both sizes. It uses a simulated pool.
+and disconnected form at both sizes with normal and double text. It uses a simulated pool.
 
 ## What should stay in view
 
