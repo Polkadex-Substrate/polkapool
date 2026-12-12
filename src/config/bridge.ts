@@ -28,8 +28,8 @@ export interface BridgeConfig {
   /**
    * The timeout put into every send, both directions. Hyperbridge reads 0 as
    * no timeout: the transfer cannot expire and is never refunded by timeout,
-   * so the app shows no expiry and offers no refund path. 0 is accepted on a
-   * testnet only (validate.ts); a mainnet window is a decision still to make.
+   * so the app shows no expiry and offers no refund path. Token transfers
+   * use 0 at launch (#245). Mainnet routes remain independently disabled.
    */
   timeoutSeconds: number;
   /** Subsidised testnet delivery. PDEX units outbound; host fee-token units inbound. */

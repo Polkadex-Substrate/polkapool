@@ -101,8 +101,10 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
     if (!isValidAssetId(b.nativeAssetId)) out.push('bridge.nativeAssetId is not a u128 decimal string');
     if (!b.nativeCurrency.symbol.trim() || !b.nativeCurrency.name.trim() || !Number.isInteger(b.nativeCurrency.decimals) || b.nativeCurrency.decimals < 0 || b.nativeCurrency.decimals > 30) out.push('bridge.nativeCurrency invalid');
     if (!/^SUBSTRATE-[A-Z0-9]{4}$/.test(b.stateMachine) || !/^0x[0-9a-fA-F]{16}$/.test(b.palletId)) out.push('bridge peer invalid');
-    if (b.timeoutSeconds === 0) { if (!c.isTestnet) out.push('bridge.timeoutSeconds 0 (no timeout) is allowed on a testnet only; a mainnet window needs a decision'); }
-    else if (!Number.isSafeInteger(b.timeoutSeconds) || b.timeoutSeconds < 3600 || b.timeoutSeconds > 86400) out.push('bridge.timeoutSeconds out of range');
+    // The launch policy is independent of the route gate below. Keep the
+    // historical testnet window range for fixture and rehearsal networks.
+    if (!c.isTestnet && b.timeoutSeconds !== 0) out.push('bridge.timeoutSeconds must be 0 for mainnet token transfers');
+    else if (b.timeoutSeconds !== 0 && (!Number.isSafeInteger(b.timeoutSeconds) || b.timeoutSeconds < 3600 || b.timeoutSeconds > 86400)) out.push('bridge.timeoutSeconds out of range');
     if (b.relayerFee < 0n || b.relayerFee >= 1n << 128n) out.push('bridge.relayerFee out of range');
     for (const p of capProblems(b.advisoryCaps)) out.push(`bridge.${p} must be null or a positive amount`);
     if (!c.isTestnet || b.chainId !== 11155111) out.push('only Sepolia testnet routes are configured');
