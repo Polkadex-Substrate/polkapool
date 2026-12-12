@@ -6,6 +6,8 @@
 // the machine.
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, Request } from '@playwright/test';
+import { TESTNET } from '../src/config/networks.ts';
+import { E2E_PORT } from './support/constants.ts';
 import { COPY } from '../src/copy/en.ts';
 import { cspViolations, expect, open, test } from './support/fixtures.ts';
 
@@ -17,17 +19,36 @@ async function answerReports(page: Page, status = 204): Promise<Request[]> {
   return seen;
 }
 
-async function enlarge(page: Page, k: number): Promise<void> {
-  await page.route('**/*.css', async (route) => {
-    const response = await route.fetch(), css = await response.text();
+// Only the URL is official. Serve the built page and its assets from the
+// local preview. The existing status and report routes remain fully mocked.
+async function openOfficial(page: Page, hash: string, heading: string, k = 1): Promise<void> {
+  await page.route(TESTNET.siteUrl + '**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/status.json' || url.pathname === '/api/feedback') return route.fallback();
+    if (route.request().method() !== 'GET') return route.abort();
+    const response = await page.request.get(`http://127.0.0.1:${E2E_PORT}${url.pathname}${url.search}`, { maxRedirects: 0 });
+    if (k === 1 || !url.pathname.endsWith('.css')) return route.fulfill({ response });
+    const css = await response.text();
     await route.fulfill({ response, body: css.replace(/font-size:\s*([\d.]+)px/g, (_, px: string) => `font-size: ${Number(px) * k}px`) });
   });
+  await page.goto(TESTNET.siteUrl + '#' + hash);
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 }
+
+test('a backup links to a clean official form without sending a report', async ({ page }) => {
+  const seen = await answerReports(page);
+  await open(page, '/feedback', COPY['nav.feedback']);
+  const link = page.getByRole('link', { name: 'Open the official feedback form' });
+  await expect(link).toHaveAttribute('href', TESTNET.siteUrl + '#/feedback');
+  await expect(link).toHaveAttribute('rel', /noreferrer/);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  expect(seen).toEqual([]);
+});
 
 test.describe('Report a problem', () => {
   test('from the Pool footer to a sent report with the keyboard alone, with exactly the attached details and no CSP problem', async ({ page, watch }) => {
     const seen = await answerReports(page);
-    await open(page, '/pool', COPY['nav.pool']);
+    await openOfficial(page, '/pool', COPY['nav.pool']);
     await page.getByRole('contentinfo').getByRole('link', { name: COPY['shell.feedback'] }).focus();
     await page.keyboard.press('Enter');
     const heading = page.getByRole('heading', { level: 1, name: COPY['nav.feedback'] });
@@ -59,7 +80,7 @@ test.describe('Report a problem', () => {
     expect(seen).toHaveLength(1);
     const request = seen[0]!;
     expect(request.method()).toBe('POST');
-    expect(new URL(request.url()).pathname).toBe('/api/feedback');
+    expect(request.url()).toBe(TESTNET.siteUrl + 'api/feedback');
     expect(request.headers()['content-type']).toBe('application/json');
     const body = request.postDataJSON() as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['address', 'commit', 'contact', 'message', 'network', 'route', 'supportCode', 'time', 'userAgent', 'version', 'website']);
@@ -73,7 +94,7 @@ test.describe('Report a problem', () => {
 
   test('the limit answer is an alert with the wait, and what was written stays', async ({ page }) => {
     await answerReports(page, 429);
-    await open(page, '/feedback', COPY['nav.feedback']);
+    await openOfficial(page, '/feedback', COPY['nav.feedback']);
     await page.getByRole('textbox', { name: COPY['feedback.message'] }).fill(MESSAGE);
     await page.getByRole('button', { name: COPY['feedback.send'] }).click();
     await expect(page.getByRole('alert')).toHaveText(COPY['feedback.limitedFor'].replace('{seconds}', '60'));
@@ -81,7 +102,7 @@ test.describe('Report a problem', () => {
   });
 
   test('axe finds nothing serious, before and after a validation problem', async ({ page }) => {
-    await open(page, '/feedback', COPY['nav.feedback']);
+    await openOfficial(page, '/feedback', COPY['nav.feedback']);
     const scan = async () => {
       const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       return result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.help}`);
@@ -96,8 +117,7 @@ test.describe('Report a problem', () => {
     for (const k of [1.5, 2]) {
       test(`at ${width} px with all text at ${k * 100}%, nothing runs off the screen and every control is whole`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
-        await enlarge(page, k);
-        await open(page, '/feedback', COPY['nav.feedback']);
+        await openOfficial(page, '/feedback', COPY['nav.feedback'], k);
         await page.getByRole('button', { name: COPY['feedback.send'] }).click();
         await expect(page.getByText(COPY['feedback.messageShort'])).toBeVisible();
         const problems = await page.evaluate(() => {

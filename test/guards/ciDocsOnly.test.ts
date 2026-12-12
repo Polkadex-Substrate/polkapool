@@ -71,7 +71,8 @@ describe('scripts/ci/docs-only.sh', () => {
 
   test('source moved into docs/ is not a docs-only change', () => {
     const { dir, base } = repo();
-    git(dir, 'mv', 'src/a.ts', 'docs/a.md');
+    // docs/A.md already exists on a case-insensitive checkout.
+    git(dir, 'mv', 'src/a.ts', 'docs/moved.md');
     git(dir, 'commit', '-q', '-m', 'mv');
     expect(decide(dir, 'pull_request', base).stdout).toBe('docs_only=false\n');
   });

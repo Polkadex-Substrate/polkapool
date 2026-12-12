@@ -1,8 +1,7 @@
 // The problem report form's rules (issue #200, DECISIONS 280): what a valid
 // report is, exactly what the app attaches, and what each answer of
-// POST /api/feedback means. src/features/feedback/feedback.ts imports
-// nothing, so it is tested without a DOM. Only fetch is faked.
-import { afterEach, describe, expect, test, vi } from 'vitest';
+// POST /api/feedback means. Fake the page URL and fetch without using a DOM.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   buildPayload, CONTACT_MAX, contactProblem, FEEDBACK_PATH, FEEDBACK_TIMEOUT_MS, feedbackOutcome, feedbackRoute, latestSupportCode,
   MESSAGE_MAX, MESSAGE_MIN, messageProblem, sendFeedback, userAgentText, type FeedbackPayload,
@@ -120,9 +119,35 @@ describe('what an answer means', () => {
 });
 
 describe('sendFeedback', () => {
+  beforeEach(() => { vi.stubGlobal('location', new URL('https://swap.polkadex.ee/')); });
   const payload = buildPayload({
     message: 'Something broke here.', contact: '', honeypot: '', build: { version: '0.1.0', commit: 'abc' }, network: 'polkadex',
     route: '/', supportCode: null, userAgent: 'UA', nowMs: 0, address: null, includeAddress: false,
+  });
+  test.each([
+    ['polkadex-testnet', 'https://swap.polkadex.ee/'],
+    ['polkadex', 'https://swap-testnet.polkadex.ee/'],
+    ['polkadex-testnet', 'https://gateway.example/ipfs/bafy/#/feedback'],
+    ['polkadex', 'https://bafy.ipfs.gateway.example/'],
+    ['polkadex', 'https://swap.polkadex.ee.example/'],
+    ['polkadex', 'https://swap.polkadex.ee:4040/'],
+    ['polkadex', 'http://swap.polkadex.ee/'],
+    ['polkadex', 'file:///tmp/index.html'],
+    ['unknown', 'https://swap.polkadex.ee/'],
+  ])('no request from another origin for %s at %s', async (network, url) => {
+    vi.stubGlobal('location', new URL(url));
+    const spy = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', spy);
+    const outcome = await sendFeedback({ ...payload, network, contact: '@test_user', address: 'private wallet' });
+    expect(spy).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ kind: 'failed' });
+  });
+  test('testnet sends only on its own official site', async () => {
+    vi.stubGlobal('location', new URL('https://swap-testnet.polkadex.ee/#/feedback'));
+    const spy = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', spy);
+    expect(await sendFeedback({ ...payload, network: 'polkadex-testnet' })).toEqual({ kind: 'sent' });
+    expect(spy).toHaveBeenCalledExactlyOnceWith('/api/feedback', expect.objectContaining({ mode: 'same-origin' }));
   });
   test('one same-origin POST of the JSON to /api/feedback: no cookies, no referrer, no cache, no redirect', async () => {
     const calls: Array<[string, RequestInit]> = [];

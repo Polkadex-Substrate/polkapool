@@ -3,13 +3,13 @@
 // from the footer on every page and from Help, that posts a short report to
 // the site's own Worker (/api/feedback). The real routes and services are
 // mounted with fakes; only fetch is faked for the report.
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { t } from '../../src/copy/en.ts';
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
-import { TESTNET } from '../../src/config/networks.ts';
+import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import { activityKey, type ActivityRecord } from '../../src/core/activity/activity.ts';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
@@ -19,6 +19,7 @@ import { shortAddress } from '../../src/features/swap/format.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 
+beforeEach(() => { vi.stubGlobal('location', new URL(TESTNET.siteUrl)); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const MESSAGE = 'The swap button did nothing after I picked an amount.';
@@ -48,6 +49,38 @@ const sendButton = () => screen.getByRole('button', { name: t('feedback.send') }
 const addressBox = () => screen.queryByRole('checkbox') as HTMLInputElement | null;
 const addressLabel = () => addressBox()!.labels![0]!.textContent;
 const described = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+
+describe('feedback on a copy of the app (#207)', () => {
+  test.each([
+    [TESTNET, 'https://gateway.example/ipfs/bafy/?contact=private#/feedback'],
+    [MAINNET, 'https://bafy.ipfs.gateway.example/?wallet=private#/feedback'],
+    [TESTNET, MAINNET.siteUrl],
+    [MAINNET, TESTNET.siteUrl],
+  ] as const)('shows only a clean official form link for %o from %s', async (net, url) => {
+    vi.stubGlobal('location', new URL(url));
+    stubFetch();
+    const m = mountApp({ path: '/feedback', net }); await settle(m);
+    await screen.findByRole('heading', { name: t('nav.feedback') });
+    const main = within(screen.getByRole('main'));
+    expect(main.queryByRole('textbox')).toBeNull();
+    expect(main.queryByRole('button', { name: t('feedback.send') })).toBeNull();
+    expect(main.queryByRole('checkbox')).toBeNull();
+    const link = main.getByRole('link', { name: 'Open the official feedback form' });
+    expect(link.getAttribute('href')).toBe(net.siteUrl + '#/feedback');
+    expect(link.getAttribute('rel')).toContain('noreferrer');
+    expect(reports).toEqual([]);
+  });
+  test('the official mainnet form sends a mainnet report', async () => {
+    vi.stubGlobal('location', new URL(MAINNET.siteUrl));
+    stubFetch();
+    const user = userEvent.setup();
+    await openFeedback({ net: MAINNET });
+    await user.type(messageBox(), MESSAGE);
+    await user.click(sendButton());
+    await screen.findByText(t('feedback.sent'));
+    expect(reports.map(r => r.body.network)).toEqual(['polkadex']);
+  });
+});
 
 describe('where the form is', () => {
   test.each(['/', '/pool', '/activity', '/status', '/help', '/faucet', '/missing-page'])('the footer of %s has Report a problem, a link inside the app', async (path) => {
@@ -86,7 +119,6 @@ describe('where the form is', () => {
   });
   test('a mainnet build has it as well', async () => {
     stubFetch();
-    const { MAINNET } = await import('../../src/config/networks.ts');
     mountApp({ path: '/', net: MAINNET });
     expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: t('shell.feedback') }).getAttribute('href')).toBe('/feedback');
   });
