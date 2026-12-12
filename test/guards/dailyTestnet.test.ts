@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readWorkflow } from '../helpers/workflowYaml.ts';
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -16,7 +17,7 @@ function run(extra: Record<string, string> = {}) {
   dirs.push(dir);
   const fake = (name: string, body: string) => writeFileSync(join(dir, name),
     '#!/bin/sh\necho "' + name + ' $*" >> "$LOG"\n' + body + '\n', { mode: 0o755 });
-  fake('curl', 'echo "$VERSION"');
+  fake('curl', 'if [ -f "$TMPDIR/read" ] && [ -n "$NEXT_VERSION" ]; then echo "$NEXT_VERSION"; else echo "$VERSION"; fi\ntouch "$TMPDIR/read"');
   fake('git', `case "$1 $2" in
     "rev-list --first-parent") echo "abcd123456780000000000000000000000000000" ;;
     "worktree add") mkdir -p "$4" ;;
@@ -49,7 +50,10 @@ test('a daily and manual workflow runs on main and isolates issue posting from c
   expect(yaml).toContain('name: daily-testnet-check');
   expect(yaml).toMatch(/workflow_dispatch:/);
   expect(yaml.match(/cron: ['"]\d+ \d+ \* \* \*['"]/g)).toHaveLength(1);
-  expect(yaml).toContain('permissions: {}');
+  const parsed = readWorkflow('.github/workflows/daily-testnet-check.yml');
+  expect(parsed.permissions).toEqual({ contents: 'none' });
+  expect(parsed.jobs.check!.permissions).toEqual({ contents: 'read' });
+  expect(parsed.jobs.report!.permissions).toEqual({ issues: 'write' });
   const [check, post] = yaml.split('\n  report:');
   expect(check).toContain("github.ref == 'refs/heads/main'");
   expect(check).toContain('contents: read');
@@ -87,8 +91,20 @@ test.each(['{', '{"commit":"abcd12345678","network":"polkadex"}', '{"commit":"HE
   expect(r.calls).not.toMatch(/worktree add|npm ci/);
 });
 
-test('reports a recovered transient dry-run failure and retries only that step', () => {
-  const r = run({ RPC_FAIL: 'FAILED: connection timed out' });
+test('a new deployment during the check invalidates the result for the previous commit', () => {
+  const r = run({ NEXT_VERSION: version.replace(sha, '112233445566') });
+  expect(r.code).toBe(1);
+  expect(r.out).toContain('result=FAIL');
+  expect(r.out).toContain('release changed');
+});
+
+test.each([
+  'FAILED: connection timed out',
+  'readiness check failed: could not connect to wss://rpc.example\nproblem: the readiness check did not say READY',
+  'FAILED: no Polkadex endpoint usable: (websocket error)',
+  'FAILED: connection closed',
+])('reports a recovered transient dry-run failure and retries only that step (%s)', (RPC_FAIL) => {
+  const r = run({ RPC_FAIL });
   expect(r.code, r.log).toBe(0);
   expect(r.calls.match(/--checks-only/g)).toHaveLength(2);
   expect(r.calls.match(/verify-live.sh/g)).toHaveLength(1);

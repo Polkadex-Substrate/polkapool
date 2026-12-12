@@ -578,6 +578,7 @@ describe('daily testnet verification from a clean runner (#228)', () => {
     const r = run({ daily: true, statusBody });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain('release verifier read served bytes');
+    for (const args of r.args.split('\n').filter(line => line.includes('https://'))) expect(args).toContain('--max-time 20');
     expect(r.calls.split('\n').filter((l) => l.endsWith('/status.json'))).toHaveLength(1);
     expect(run({ daily: true, statusBody, statusHeaders: 'HTTP/2 200' }).code).toBe(1);
   });
