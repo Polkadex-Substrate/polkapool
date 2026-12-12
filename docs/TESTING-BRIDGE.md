@@ -595,9 +595,10 @@ than the displayed move fee and small enough to test comfortably.
   export and import, and in Activity.
 - A historical or rehearsal record saved with a positive window shows
   delayed after one hour. Once its saved reviewed window has elapsed since the
-  request was started, it shows a clock-based estimate and links to Help,
-  "Transfer expired: how to recover". Changing the setting does not alter
-  existing recorded windows. Older records without a saved window show that
+  request was started, it shows a clock-based estimate. The Help link uses
+  the current network policy. It says "A transfer has not arrived: what to do"
+  on today's network and "Transfer expired: how to recover" only on a network
+  with a positive window. Changing the setting does not alter recorded windows. Older records without a saved window show that
   it is unknown, without using today's setting. Neither a device clock nor a
   saved duration proves expiry or a refund. Tracking continues and can still
   confirm delivery. Automatic proof construction and refund submission are
