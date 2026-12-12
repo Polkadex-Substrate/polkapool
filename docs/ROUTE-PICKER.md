@@ -115,3 +115,27 @@ checks. No automatic second step.
 - Use simulated networks and wallets. Verify one tracker per journey,
   separate reviews for staged steps, the eligible single-approval path
   and the ability to resume after a partial result.
+
+## Direct transfer comparison for review
+
+For #225, compare the two balance panels on local Swap with a direct
+tUSDT transfer. Run
+`npm run test:e2e -- e2e/transferCardProposal.spec.ts --reporter=html`
+and open **Direct transfer card**. Each direction has a current and
+proposed image at 1280px, 320px and 320px with doubled text. Incoming
+cases also include the local Swap reference. The comparison uses the
+disconnected testnet fixture and a detached copy of the form. It leaves
+the [Pool and Move comparison](SWAP-DESIGN.md#pool-and-move-comparison-for-review)
+and the running app unchanged.
+
+The proposal places the amount under the sending token and the expected
+receipt under the receiving token. Both panels name their network. Until
+review, the receipt and fees are unknown. The move fee uses the selected
+token. Delivery and network fees use the sending network's currency.
+The tracker’s usual delivery time and the warning about transfers with
+no deadline are separate. A delay can exceed the estimate.
+
+This preview covers a direct move with no amount entered. The optional
+swap, recipient and wallet choices remain visible where applicable.
+Approval of the layout, a working implementation, connected and staged
+states, device testing and screen reader verification remain open.
