@@ -179,9 +179,10 @@ live on testnet (v0.9.0-testnet and later). #157, the 7 green days, gates the
 issue in the Project's "Prioritized backlog" view (Priority, then Rank),
 including the Mainnet release milestone's preparation work, one issue per
 branch. Skip an item only when something specific blocks it, and write that
-reason on the issue. The daily check that #157 counts is #228 (Urgent, do it
-early): until it runs, the 7-day clock cannot start. Decision numbers on main
-run to 288; take the next free one.
+reason on the issue. Track the daily check for #157 in PR #234. Decisions
+291 to 293 belong to #228, #101 and #206. #208 takes 294. Carry its release
+verification into the daily check as well. Keep the daily requirement for a
+served signed status. #106 still needs an operator for the rollback drill.
 
 The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 

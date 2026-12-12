@@ -4105,3 +4105,13 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: `test/guards/ciDocsOnly.test.ts` (the decision on a real git repo, the workflow wiring,
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
+
+294. **Check signed status on a clean monitor (#208, 2026-12-12).**
+    A monitor may have no publication history. Check the exact response once
+    with the release verifier, using the selected network's configured keys,
+    quorum and sequence floor. A valid signed halt is a successful check.
+    Local history adds byte equality. Keep the Worker header checks too.
+    Only an HTTP 404 before key provisioning and without history is allowed.
+    A network failure gives no evidence about the file. A signatures field
+    alone proves neither quorum nor the network. Tests in verifyLive.test.ts
+    use disposable keys and a fake site, including invalid but identical bytes.

@@ -643,17 +643,18 @@ exactly the root's, and `no-cache`, that `/<tab>/` redirects to it, that the
 preview image every page names (`og:image`, `https://<host>/og/<tab>.png`, the
 root's is the Swap image) answers 200 as `image/png` with `no-cache`, and on
 mainnet that `/faucet` answers 404; the pages and images themselves are compared with
-the manifest like every other file (`pool.html` is fetched at `/pool`). When this Mac has published a status file
-(`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
-served file must be identical to it and not serving it is a `FAIL`; before
-the first publish it is an info line. Every line must say `OK`. This is also
-the version monitor: run it on a schedule from a machine that has the release
-checked out and built. On a monitor machine that did not publish,
-`.deploy/history/testnet-status.json` does not exist, so a status file the
-host stopped serving is only an info line there, not a `FAIL`. Copy the
-published file to the same path on that machine (it is public) so the
-monitor fails when the live status file goes missing or differs; copy it
-again after every publish.
+the manifest like every other file (`pool.html` is fetched at `/pool`).
+Run the monitor from the built release checkout with its dependencies and Node 22.
+It checks the downloaded status with `status-verify.mjs` against that network's
+keys, signature threshold and minimum sequence. Both a signed open status and a
+signed halt pass. A successful check during a halt confirms the halt. It does
+not mean swaps are open. Missing, malformed or rejected status fails even on a
+clean machine. Only an HTTP 404 with all three key slots empty and no local
+publication history is informational before the key ceremony.
+
+When `.deploy/history/testnet-status.json` exists, the served bytes must also
+match that file exactly. For this additional comparison on a monitor, copy
+the approved public file there after each publication.
 
 It starts with a block that says which addresses the host resolves to on your
 machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is

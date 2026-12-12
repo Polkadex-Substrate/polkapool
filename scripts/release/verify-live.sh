@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks what Cloudflare actually serves against the local release (M7,
 # LLD 8.1 step 8). Run on your Mac after a deploy, or on a schedule as the
-# version monitor. bash 3.2 safe. Needs curl and the dist/ of the release.
+# version monitor. bash 3.2 safe. Needs curl, Node 22, the release checkout
+# with its dependencies and the corresponding dist/.
 #   bash scripts/release/verify-live.sh testnet
 # Checks: version.json first (a different live commit is ONE line and exit 1,
 # nothing else is compared); version.json and release-manifest.json match dist; the served
@@ -14,10 +15,10 @@
 # preview image (og:image) a 200 image/png with no-cache, and on mainnet /faucet
 # a 404; a missing asset is a 404 with no-store; a GET of /api/feedback is a 405
 # from the Worker (no report is ever sent); status.json served
-# from KV by the Worker with no-store, CORS and JSON (and identical to
-# .deploy/history/<env>-status.json, the file this Mac last published with
-# status-publish.sh, when that exists; then not serving it is a FAIL,
-# otherwise an info line).
+# from KV by the Worker with no-store, CORS and JSON. Check its signatures,
+# network and sequence against this release, plus byte equality with
+# .deploy/history/<env>-status.json when available. Only a 404 before
+# provisioning the keys and without publication history is informational.
 # Before any check it prints which addresses the host resolves to on THIS
 # machine (dig, then macOS dscacheutil, then getent: the first that answers),
 # and if none does it stops with that one reason. Every failed request prints
@@ -37,8 +38,8 @@
 # Exit 0 = all OK, 1 = something differs (each problem printed).
 cd "$(dirname "$0")/../.." || exit 1
 case "${1:-}" in
-  testnet) HOST="swap-testnet.polkadex.ee" ;;
-  mainnet) HOST="swap.polkadex.ee" ;;
+  testnet) HOST="swap-testnet.polkadex.ee"; NETWORK=polkadex-testnet ;;
+  mainnet) HOST="swap.polkadex.ee"; NETWORK=polkadex ;;
   *) echo "usage: bash scripts/release/verify-live.sh testnet|mainnet"; exit 1 ;;
 esac
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
@@ -327,20 +328,34 @@ else bad "/api/feedback answered HTTP $FB_CODE, want 405 (the Worker refuses a G
 # STATUS KV namespace (audit REL-7). What the site serves must be the file
 # this Mac last published (status-publish.sh keeps it in .deploy/history).
 PUBLISHED=".deploy/history/$1-status.json"
-if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" && grep -q '"sigs"' "$TMP/status.json"; then
-  if [ -f "$PUBLISHED" ] && ! cmp -s "$TMP/status.json" "$PUBLISHED"; then
-    bad "status.json served differs from $PUBLISHED, the file this Mac last published (if someone published since, copy theirs to that path)"
+if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" && [ "$CURL_CODE" = 200 ]; then
+  # Use the downloaded file for both checks. A signed halt is valid evidence.
+  if result="$(node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "$TMP/status.json" 2>&1)"; then
+    ok "status.json verified: $result"
+    if [ ! -f "$PUBLISHED" ]; then
+      ok "status.json served from KV"
+    elif cmp -s "$TMP/status.json" "$PUBLISHED"; then
+      ok "status.json served from KV, identical to the file this Mac last published"
+    else
+      bad "status.json served differs from $PUBLISHED, the file this Mac last published (if someone published since, copy theirs to that path)"
+    fi
+  elif [ -f "$PUBLISHED" ]; then
+    bad "status.json was published from this Mac ($PUBLISHED) but is not served with valid signatures for this release: $result"
   else
-    ok "status.json served from KV$([ -f "$PUBLISHED" ] && echo ", identical to the file this Mac last published")"
+    bad "status.json rejected by this release: $result"
   fi
   grep -qi '^cache-control:.*no-store' "$TMP/status.headers" || bad "status.json is not served with Cache-Control no-store (the Worker, worker/index.ts, sets it)"
   grep -qi '^access-control-allow-origin: *\*' "$TMP/status.headers" || bad "status.json is not readable cross-origin"
   grep -qi '^content-type: *application/json' "$TMP/status.headers" || bad "status.json is not served as application/json"
 elif [ -f "$PUBLISHED" ]; then
   bad "status.json was published from this Mac ($PUBLISHED) but is not served with its signatures ($(why))"
+elif [ "$CURL_RC" = 22 ] && [ "$CURL_CODE" = 404 ] && node --no-warnings --experimental-strip-types --input-type=module -e '
+  import { NETWORKS } from "./src/config/networks.ts";
+  process.exit(NETWORKS[process.argv[1]].status.publicKeys === null ? 0 : 1);
+' "$NETWORK"; then
+  echo "     verify-live: no signed status.json is served; new swaps stay off until one is published to KV (status-publish.sh); expected before the key ceremony"
 else
-  SNOTE=""; [ "$CURL_CODE" = "000" ] && SNOTE=" ($(why))"
-  echo "     verify-live: no signed status.json is served; new swaps stay off until one is published to KV (status-publish.sh); expected before the key ceremony$SNOTE"
+  bad "status.json unavailable ($(why))"
 fi
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL verify-live: $FAILS problem(s) on $HOST"; exit 1; fi
