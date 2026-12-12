@@ -875,6 +875,32 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
 });
 
 describe('the Sepolia node\'s rate limit (issue #188)', () => {
+  test('daily Sepolia reads are paced and a 429 goes straight to the daily runner for its one retry', async () => {
+    const at: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async () => { at.push(Date.now()); return { ok: false, status: 429, headers: new Headers() }; }));
+    try {
+      const { rpc, evm } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example', true);
+      vi.useFakeTimers();
+      const requests = Promise.all([rpc('eth_getLogs', []), evm.rpc('eth_call', [])].map(p => p.catch((e: Error) => e.message)));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await requests).toEqual(['move.rpc', 'move.rpc']);
+      expect(at).toHaveLength(2);
+      expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(1000);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
+  test('daily transport refuses writes and unknown methods before contacting Sepolia', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ id: 1, result: '0x' }) }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example', true);
+      for (const method of ['eth_sendRawTransaction', 'eth_sendTransaction', 'unknown']) {
+        await expect(rpc(method, [])).rejects.toThrow('read-only');
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test('the script\'s Sepolia client tries an HTTP 429 again after 1, 2, 4 and 8 s, then fails with move.rpc', async () => {
     const at: number[] = [];
     vi.stubGlobal('fetch', vi.fn(async () => { at.push(Date.now()); return { ok: false, status: 429, headers: new Headers() }; }));
