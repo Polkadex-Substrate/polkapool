@@ -10,7 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 function checkpoint(f: ReturnType<typeof moveSetup>) {
   f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
   vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-  f.c.observeSwap({ head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX, sentBlock: 10 }] } } } as unknown as SwapSnapshot);
+  f.c.observeSwap({ head: { number: 10 }, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX, sentBlock: 10 }] } } } as unknown as SwapSnapshot);
 }
 
 test('saving move history cannot hide an unsaved swap checkpoint', () => {

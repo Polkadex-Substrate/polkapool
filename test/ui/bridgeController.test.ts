@@ -45,7 +45,7 @@ describe('move review, submission and resume', () => {
   test.each(['pending', 'failed', 'complete', 'error'] as const)('only a freshly verified failed local swap can be reset: %s', async (state) => {
     const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
     vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-    f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
+    f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
     f.c.retryFailedSwap(); expect(f.c.getSnapshot().checkpoint).not.toBeNull();
     f.chain.localSwap = async () => { if (state === 'error') throw new Error('move.changed'); return { state, ...(state === 'complete' ? { received: 1n } : {}) }; };
     await f.c.checkPreviousSwap(); f.c.retryFailedSwap();
@@ -61,7 +61,7 @@ describe('move review, submission and resume', () => {
   test.each(['dropped', 'invalid', 'unconfirmed'] as const)('a staged swap %s with a reference that its final sending window never held clears its checkpoint', async (name) => {
     const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
     vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-    f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, state: { name }, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
+    f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, state: { name }, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
     expect(f.c.getSnapshot().checkpoint?.hash).toBe(TX);
     f.chain.localSwap = vi.fn(async () => ({ state: 'expired' as const }));
     await f.c.checkPreviousSwap();
@@ -94,7 +94,7 @@ describe('move review, submission and resume', () => {
   test.each(['missing', 'pending', 'failed', 'empty', 'error', 'lateError', 'lateSuccess'] as const)('saved swap verification handles %s without approving a new move', async (mode) => {
     const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
     vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-    f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
+    f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as unknown as SwapSnapshot);
     expect(f.c.getSnapshot().checkpoint?.firstBlock).toBe(0);
     if (mode !== 'missing') f.chain.localSwap = vi.fn(async () => {
       if (mode.startsWith('late')) f.c.stop();
@@ -105,7 +105,7 @@ describe('move review, submission and resume', () => {
     expect(f.c.getSnapshot().error).toBe(mode === 'missing' || mode === 'error' ? 'move.unavailable' : mode === 'failed' ? 'move.failed' : null);
     f.c.recoverSwapHash(TX); expect(f.chain.send).not.toHaveBeenCalled(); f.c.stop();
     const noStorage = new MoveController({ ...f.deps, storage: null }); noStorage.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
-    noStorage.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{}] } } } as unknown as SwapSnapshot);
+    noStorage.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{}] } } } as unknown as SwapSnapshot);
   });
   test.each([2, 3, 5])('stopping during wallet RPC request %s never attaches a stale account', async (request) => {
     const f = setup(); let count = 0, chain = '0x1';
@@ -129,7 +129,7 @@ describe('move review, submission and resume', () => {
   test('a missing swap hash can be recovered without rebuilding the signed call after a runtime change', async () => {
     const f = setup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
     const describe = vi.spyOn(f.deps.session, 'describe').mockReturnValue({ section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' });
-    const snap = { head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [] } } } as unknown as SwapSnapshot;
+    const snap = { head: { number: 10 }, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [] } } } as unknown as SwapSnapshot;
     snap.tx!.record.legs = [{ chain: 'polkadex', kind: 'swap', state: 'signing' }];
     f.c.observeSwap(snap); describe.mockImplementation(() => { throw new Error('runtime changed'); });
     snap.tx!.record.legs[0].sentBlock = 11; expect(() => f.c.observeSwap(snap)).not.toThrow();
@@ -227,7 +227,7 @@ describe('move review, submission and resume', () => {
     f.c.setForm({ direction: 'out' });
     vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swapExactTokensForTokens', args: {} });
     f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT', swapFirst: true });
-    f.c.observeSwap({ head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX, sentBlock: 10 }] } } } as SwapSnapshot);
+    f.c.observeSwap({ head: { number: 10 }, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX, sentBlock: 10 }] } } } as SwapSnapshot);
     const resumed = new MoveController(f.deps); resumed.start(); resumed.setAccount({ address: ALICE, signer: {} });
     expect(resumed.getSnapshot().workspace.stage).toBe('localOut'); expect(resumed.getSnapshot().recovered).toBeNull();
     const localSwap = vi.fn(async () => ({ state: 'complete' as const, received: 2000000n })); f.chain.localSwap = localSwap;

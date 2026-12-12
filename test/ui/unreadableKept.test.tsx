@@ -78,7 +78,7 @@ test('an unreadable journey (swap checkpoint) is kept verbatim before the next j
   const f = moveSetup({ storage });
   f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
   vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-  f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
+  f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
   expect(JSON.parse(storage.getItem(JOURNEY)!).checkpoint.id).toBe('local1');
   expect(kept(storage)).toEqual([{ key: JOURNEY, raw: journey, reason: 'otherChain', firstSeen: 1000 }]);
   f.c.stop();
@@ -98,7 +98,7 @@ test('quota error while setting rows aside: it is shown, and neither the moves n
   expect(storage.getItem(MOVES)).toBe(storeText);
   f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
   vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-  f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
+  f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
   expect(storage.getItem(JOURNEY)).toBe('junk');
   expect(f.c.getSnapshot().saved).toBe(false);
   f.c.stop();
