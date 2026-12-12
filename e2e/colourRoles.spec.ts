@@ -26,6 +26,8 @@ for (const [view, path, heading] of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await info.attach(`${view}-${width}.png`, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
       if (view === 'Pool' && width === 320) {
+        // A full-page capture keeps the sticky action at its original viewport position.
+        await page.locator('.pool-forms .panels').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await expectUncovered(page.locator('#pool-add-PDEX'));
         await expectUncovered(page.locator('#pool-add-USDT'));
         await info.attach('Pool-320-amounts.png', { body: await page.screenshot(), contentType: 'image/png' });
