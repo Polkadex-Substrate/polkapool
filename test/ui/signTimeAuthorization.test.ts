@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { submit, type AskedPayload, type ResultLike } from '../../src/chain/submit.ts';
 import type { SendHandlers } from '../../src/chain/swapSession.ts';
+import { SubmissionNotStarted } from '../../src/bridge/evm.ts';
 import { txLine } from '../../src/core/swap/txView.ts';
 import { tKey } from '../../src/copy/en.ts';
 import { StatusClient, STATUS_REFRESH_MS } from '../../src/chain/statusClient.ts';
@@ -246,4 +247,40 @@ describe('a move from Polkadex', () => {
     expect(tKey(s.c.getSnapshot().error!)).toBe(expected[what]);
     s.c.stop();
   });
+});
+
+
+test.each(CHANGES)('an incoming Move refuses before the wallet after %s during simulation', async what => {
+  const st = await signedStatus(), m = moveSetup();
+  m.deps.allowed = () => st.c.allows('moveIn');
+  m.deps.hasRecentStatus = () => st.c.hasRecentStatus();
+  await m.c.connect(m.provider);
+  await m.c.review();
+  m.c.confirmRecipient(true);
+  const prompt = vi.fn();
+  vi.mocked(m.evm.send).mockImplementationOnce(async (_provider, _tx, check) => {
+    check!();
+    if (what === 'a halt') await st.halt();
+    if (what === 'a status timeout') st.expire();
+    if (what === 'an account change') m.c.setAccount({ address: BOB, signer: {} });
+    try { check!(); } catch (error) { throw new SubmissionNotStarted(error); }
+    prompt();
+    return TX_HASH;
+  });
+  await m.c.confirm();
+  expect(m.evm.send).toHaveBeenCalledOnce();
+  expect(prompt).not.toHaveBeenCalled();
+  expect(m.c.getSnapshot().record).toMatchObject({ state: 'failed', hash: null });
+  expect(tKey(m.c.getSnapshot().error!)).toBe(expected[what]);
+  m.c.stop();
+});
+
+test('a genuine rejection in the wallet still says approval was cancelled', async () => {
+  const s = await swapScreen();
+  s.extension.mockRejectedValueOnce(new Error('Cancelled by user'));
+  s.lib.release(); await flush();
+  expect(s.extension).toHaveBeenCalledOnce();
+  const tx = s.ctl.getSnapshot().tx!;
+  expect(tKey(txLine(tx.state, tx.retracted).copyKey)).toBe('Approval cancelled. Nothing was sent.');
+  s.ctl.stop();
 });

@@ -181,7 +181,7 @@ describe('sell review fixes: last checks before the wallet (FR-R4)', () => {
   });
 });
 test('the last synchronous check inside the wallet request also reads the sell route switch', async () => {
-  const f = moveSetup({ sell: true }); await f.c.review();
+  const f = moveSetup({ sell: true }); f.deps.hasRecentStatus = () => true; await f.c.review();
   vi.mocked(f.chain.sendSell!).mockImplementation((_p, _hex, _a, h) => { f.routeHalt(); h.beforeWallet!(); return { cancelWatch() {}, done: Promise.resolve() }; });
-  f.c.confirmRecipient(true); await f.c.confirm(); expect(f.c.getSnapshot()).toMatchObject({ error: 'move.paused', record: { state: 'failed' } }); f.c.stop();
+  f.c.confirmRecipient(true); await f.c.confirm(); expect(f.c.getSnapshot()).toMatchObject({ error: 'err.approvalPaused.main', record: { state: 'failed' } }); f.c.stop();
 });
