@@ -102,3 +102,26 @@ test('the visible review distinguishes the shared remainder from the per-move li
   expect(sheet.getByText(/1\.2 tUSDT.*00:00 UTC/)).toBeTruthy();
   expect(sheet.getByText(/2500 tUSDT/)).toBeTruthy();
 });
+
+test('a rejected read after cancelling the review cannot replace a later notice', async () => {
+  const f = setup(); await f.c.review(); f.c.confirmRecipient(true);
+  f.read.mockImplementationOnce(async () => {
+    f.c.closeReview(); f.c.setError('move.cancelled'); throw new Error('late failure');
+  });
+  await f.c.confirm(); neverSent(f);
+  expect(f.c.getSnapshot().error).toBe('move.cancelled'); f.c.stop();
+});
+
+test('a replacement review has its own current remaining amount and requires a new confirmation', async () => {
+  const f = setup(); await f.c.review(); f.c.confirmRecipient(true);
+  vi.mocked(f.chain.fee).mockResolvedValue(100_000n);
+  f.read.mockResolvedValue(1_500_000n);
+  await f.c.confirm(); neverSent(f);
+  expect(f.c.getSnapshot()).toMatchObject({ review: { dailyLeft: 1_500_000n }, recipientConfirmed: false, error: 'move.changed' });
+  f.c.stop();
+});
+
+test('the refusal notice names the remaining amount and reset and says nothing was sent', () => {
+  expect(t('move.dailyExceeded', { left: '0.001 tUSDT' })).toMatch(/0\.001 tUSDT.*00:00 UTC.*Nothing was sent/);
+  expect(t('move.dailyUnavailable')).toContain('Nothing was sent');
+});
