@@ -25,7 +25,7 @@ import { preflightSwap, type PreflightContext, type PreflightResult, type SwapAs
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
-import { APPROVAL_ACCOUNT, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
+import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
 import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -640,7 +640,8 @@ export class SwapController {
     try {
       this.d.session.send(r.plan, r.call.callHex, account, {
         beforeWallet: () => {
-          if (this.stopped || this.account?.address !== account.address) refusal = APPROVAL_ACCOUNT;
+          if (this.stopped) refusal = APPROVAL_INVALID;
+          else if (this.account?.address !== account.address || this.account.source !== account.source) refusal = APPROVAL_ACCOUNT;
           else if (!this.d.statusAllows()) refusal = statusRefusal(this.d.hasRecentStatus);
           if (refusal) throw new Error('Cancelled before wallet approval');
         },

@@ -494,6 +494,8 @@ export const COPY = Object.freeze({
   'tx.failedInBlock': 'The network says this did not go through, but that answer is not final yet.',
   'tx.failedInBlockSecond': 'Waiting for the final confirmation before calling it failed. Do not try again yet.',
   'tx.checkWallet': 'This swap was not seen on the network. Check your wallet for its status.',
+  'err.approvalInvalid.main': 'The review is no longer valid. Nothing was sent. Review the details again.',
+  'move.approvalNetwork': 'Switch your Ethereum wallet to {chain} and connect again. Nothing was sent.',
   'err.approvalPaused.main': 'This action is paused. Nothing was sent.',
   'err.approvalStatus.main': 'The latest service status could not be confirmed. Nothing was sent.',
   'err.approvalAccount.main': 'Your account changed. Nothing was sent.',

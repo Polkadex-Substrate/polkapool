@@ -16,7 +16,7 @@ import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
 import type { Head, SendHandlers } from '../../chain/swapSession.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
 import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
-import { APPROVAL_ACCOUNT, statusRefusal, UNKNOWN_EXTENSION, type UserError } from '../../core/errors/polkadexErrors.ts';
+import { APPROVAL_ACCOUNT, APPROVAL_INVALID, statusRefusal, UNKNOWN_EXTENSION, type UserError } from '../../core/errors/polkadexErrors.ts';
 import { planSell, sellLeftover } from '../../core/bridge/sell.ts';
 import { minReceived } from '../../core/amm/protection.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quotes/integrity.ts';
@@ -935,6 +935,7 @@ export class MoveController {
     const review = this.s.review;
     if (!review || this.s.busy || this.pending()) return;
     if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: confirmKey(review) }); return; }
+    const account = this.account, evmAccount = this.s.evmAccount;
     let refusal: UserError | undefined;
     const version = this.version, routed = this.s.workspace.route !== null; this.update({ busy: true, error: null });
     try {
@@ -972,7 +973,8 @@ export class MoveController {
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
       const beforeWallet = () => {
         if (this.stopped || version !== this.version) {
-          refusal = APPROVAL_ACCOUNT;
+          const changed = this.account?.address !== account?.address || this.account?.source !== account?.source || this.s.evmAccount !== evmAccount;
+          refusal = changed ? APPROVAL_ACCOUNT : APPROVAL_INVALID;
           throw new Error('move.cancelled');
         }
         if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) {
@@ -1018,7 +1020,12 @@ export class MoveController {
     } catch (e) {
       const r = this.s.record;
       if (r?.state === 'unknown' && (e instanceof SubmissionNotStarted || (e as { code?: number })?.code === 4001)) this.record({ ...r, state: 'failed' });
-      const error = e instanceof SubmissionNotStarted && refusal ? refusal.main : failure(e);
+      let error = failure(e);
+      if (e instanceof SubmissionNotStarted) {
+        if (refusal) error = refusal.main;
+        else if (error === 'move.accountChanged') error = APPROVAL_ACCOUNT.main;
+        else if (error === 'move.wrongNetwork') error = 'move.approvalNetwork';
+      }
       this.update({ error, errorVars: failureVars(e) });
     } finally { this.update({ busy: false }); }
   }

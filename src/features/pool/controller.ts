@@ -30,7 +30,7 @@ import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type 
 import { integrityVerdict, quoteDeviationBps, type IntegrityVerdict } from '../../core/quotes/integrity.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
-import { APPROVAL_ACCOUNT, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
+import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
 import {
   poolPresign, poolResult, shareAfterBps, type LiquidityPlan, type PoolSide, type PoolState,
 } from '../../core/pool/plan.ts';
@@ -608,7 +608,8 @@ export class PoolController {
     try {
       this.d.session.send(p, r.call.callHex, account, {
         beforeWallet: () => {
-          if (this.stopped || this.account?.address !== account.address) refusal = APPROVAL_ACCOUNT;
+          if (this.stopped) refusal = APPROVAL_INVALID;
+          else if (this.account?.address !== account.address || this.account.source !== account.source) refusal = APPROVAL_ACCOUNT;
           else if (p.kind === 'add' && !this.d.statusAllowsAdd()) refusal = statusRefusal(this.d.hasRecentStatus);
           if (refusal) throw new Error('Cancelled before wallet approval');
         },
