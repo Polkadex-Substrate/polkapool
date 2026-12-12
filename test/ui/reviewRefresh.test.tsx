@@ -328,3 +328,15 @@ test.each(modes)('%s cancelled Confirm cannot displace the balance read of a new
   expect(ctl.getSnapshot().review).not.toBeNull();
   expect(f.sent).toHaveLength(0);
 });
+
+test.each(modes)('%s cancelling during the final balance read leaves the sheet closed', async mode => {
+  const { ctl, f } = await isolated(mode);
+  ctl.openReview();
+  const healthy = await f.session.balances(M6_ACCOUNT);
+  let release!: () => void;
+  vi.spyOn(f.session, 'balances').mockReturnValueOnce(new Promise(resolve => { release = () => resolve(healthy); }));
+  const confirming = ctl.confirm(); await flush();
+  ctl.cancelReview(); release(); await confirming;
+  expect(ctl.getSnapshot().review).toBeNull();
+  expect(f.sent).toHaveLength(0);
+});
