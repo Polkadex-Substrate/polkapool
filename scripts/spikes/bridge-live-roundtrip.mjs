@@ -935,10 +935,26 @@ export function realDeps() {
     },
     async sepolia(bridge, url, checksOnly) {
       const { EvmBridge, publicRpc } = await import('../../src/bridge/evm.ts');
+      if (checksOnly) {
+        // A burst of historical reads can exhaust the public gateway's limit.
+        // Space their starts and leave the single retry to the daily runner.
+        const read = publicRpc(url);
+        const methods = new Set(['eth_chainId', 'eth_getCode', 'eth_call', 'eth_getBlockByNumber', 'eth_getLogs', 'eth_getTransactionByHash']);
+        let next = 0;
+        /** @type {Rpc} */
+        const rpc = async (method, params) => {
+          if (!methods.has(method)) throw new Error('The daily Sepolia check is read-only');
+          const now = Date.now(), start = Math.max(now, next);
+          next = start + 2000;
+          if (start > now) await sleep(start - now);
+          return read(method, params);
+        };
+        return { evm: new EvmBridge(bridge, rpc), rpc };
+      }
       // A public node's rate limit (HTTP 429) on a read is tried again 4 times, after its Retry-After or 1, 2, 4 and 8 s (issue #188).
       // A send is never tried again (review of #190). Each wait is one printed line, without the node's address.
       const rpc = publicRpc(url, {
-        retries: checksOnly ? 0 : 4, // The daily check owns its one retry and reports it.
+        retries: 4,
         wait: (ms, method, tried) => {
           console.log(`The Sepolia node is rate limiting (HTTP 429): waiting ${ms / 1000} s before trying ${method} again (try ${tried + 1} of 5).`);
           return sleep(ms);

@@ -705,7 +705,9 @@ sequence, even on a fresh runner. A valid signed halt passes verification.
 The round-trip tool's `--checks-only` dry run checks both networks, runtime,
 contracts, the tUSDT route, signed status and the relayer in both directions.
 It uses the public Sepolia gateway and a 336-hour history and freshness
-window. It skips funded account checks, signatures and transfers. The check
+window. Its Sepolia client accepts only the six read methods needed here
+and spaces requests two seconds apart to avoid bursts at the public node.
+It skips funded account checks, signatures and transfers. The check
 reads the live commit again at the end to catch a release change mid-run.
 
 Read the UTC date, live commit and PASS or FAIL on #157. A failure includes
