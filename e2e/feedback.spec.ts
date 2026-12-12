@@ -4,6 +4,7 @@
 // emulates a phone's text setting). The site's Worker is not running under
 // vite preview, so the test answers POST /api/feedback itself; nothing leaves
 // the machine.
+import { enlarge } from './support/enlarge.ts';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, Request } from '@playwright/test';
 import { TESTNET } from '../src/config/networks.ts';
@@ -213,3 +214,32 @@ test('a real video frame is previewed in the tray and sent with the page in one 
   expect(seen[0]!.postDataJSON()).toMatchObject({ screenshot: src, report: { route: '/pool', message: MESSAGE } });
   expect(await cspViolations(page)).toEqual([]);
 });
+
+for (const width of [320, 390, 521, 860, 861, 1280]) {
+  test(`Feedback leaves the wallet note and guide controls clear while scrolling at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    if (width < 400) await enlarge(page, 2, false, true);
+    await open(page, '/pool', COPY['nav.pool']);
+    const tab = page.getByRole('button', { name: 'Feedback' });
+    for (const screen of ['Pool', 'Across networks']) {
+      if (screen === 'Across networks') {
+        await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
+        await page.getByRole('button', { name: COPY['move.across'] }).click();
+      }
+      const note = page.getByText(COPY['trade.walletControl'], { exact: true });
+      await expect(note).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await expect(tab).toBeVisible();
+      const edge = (await tab.boundingBox())!;
+      await note.evaluate((el, y) => window.scrollBy({ top: el.getBoundingClientRect().top - y, behavior: 'instant' }), edge.y);
+      // These elements scroll past a fixed tab. Reserve the full focus outline on both controls.
+      for (const part of [note, page.locator('.getting-started summary'), page.locator('.trade-next')]) {
+        await expect(part).toBeVisible();
+        const box = (await part.boundingBox())!;
+        expect.soft(box.x + box.width + (part === note ? 0 : 4), screen).toBeLessThanOrEqual(edge.x);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (width === 320) await info.attach(screen, { body: await page.screenshot(), contentType: 'image/png' });
+    }
+  });
+}
