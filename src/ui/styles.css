@@ -503,9 +503,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .local-token .token-identity { min-width: 0; }
 .local-token select:focus-visible + .token-chip { outline: 2px solid var(--focus); outline-offset: 2px; }
 .local-token select:disabled { cursor: default; }
-.local-token select:disabled + .token-chip { color: var(--text-2); }
+.local-token select:disabled + .token-chip { color: var(--text-2); border-color: var(--disabled); }
 .local-token select:disabled + .token-chip .chev { display: none; }
-.swap-workspace .flip[aria-disabled="true"] { color: var(--text-3); }
+.swap-workspace .flip[aria-disabled="true"] { color: var(--text-3); border-color: var(--disabled); }
 .panel-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .panel-balance { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
