@@ -314,10 +314,20 @@ by default, `--pdex 5` for the other side) and a withdrawal (25% by default,
 amounts, call data, paymentInfo fee and the app's pre-flight verdict. All
 four are read-only: nothing is approved or sent.
 
-## Release pipeline
+## Contributions
 
 The [Polkapool Backlog](https://github.com/orgs/Polkadex-Substrate/projects/50/views/3) tracks delivery.
 Record acceptance criteria, dependencies and handoffs on the linked issues.
+
+[Decision #247](https://github.com/Polkadex-Substrate/polkapool/issues/247)
+authorizes the Polkapool workstream to push tested branches, open pull requests
+and merge them in this repository. Follow the
+[review process](docs/cto/DEVELOPMENT-PROCESS.md#4-review-matched-to-risk)
+and [main branch rules](https://github.com/Polkadex-Substrate/polkapool/rules/26564134).
+Resolve review conversations and confirm `ci-ok` passed on the current head
+before merging. Releases and deployments require separate authorization.
+
+## Release pipeline
 
 The release path is written down step by step in `docs/RELEASE.md`: the
 reproducible build (`npm run release:build`, `bash scripts/release/repro-check.sh`),

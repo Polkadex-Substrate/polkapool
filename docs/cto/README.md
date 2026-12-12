@@ -19,7 +19,7 @@ blockers, owner and next action at each handoff. Verify its project fields. Use 
 Comment on the issue concerned, or open a new issue in the Project: what you need, from whom, by when. Do not wait for the end of the block. Nothing sensitive goes into an issue: the repository is public.
 
 ## Hard rules
-1. Use the authorization for this run. A standing repository merge authorization does not authorize releases, deployments, publishing status files, live messages or signing.
+1. [Decision #247](https://github.com/Polkadex-Substrate/polkapool/issues/247) authorizes this workstream to push tested branches, open PRs and merge them in Polkapool only. Complete the [review matched to risk](DEVELOPMENT-PROCESS.md#4-review-matched-to-risk), resolve review conversations and verify `ci-ok` on the current head under the [main branch rules](https://github.com/Polkadex-Substrate/polkapool/rules/26564134). Releases, deployments, signing, status file publication, infrastructure, account changes and external messages need separate authorization.
 2. No credentials, keys, tokens, seed phrases or connection strings in any file, issue, comment or pull request. Say where a secret lives, never what it is.
 3. Tests first, as AGENTS.md requires: write the test, see it fail for the intended reason, then implement. Run `npm run check` (Node 22). Keep coverage at 100% and add no ignore hints beyond the two AGENTS.md names. Tests never send real funds.
 4. Plain hyphens only. No em or en dashes (a guard fails the build). Do not name an AI tool, model or reviewer in any repository file (a guard fails the build): write "the reviewer".

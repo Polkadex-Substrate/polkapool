@@ -10,18 +10,19 @@ If this file and one of those disagree, those win; fix this file.
 
 | Role | Does | Never does |
 |---|---|---|
-| CEO | Decides. Pushes branches, opens and merges pull requests, approves deploys, signs status files, sets live amounts. | |
-| Maintainers (the CEO and the second maintainer) | Review and merge pull requests; own the UI issues assigned to them. | Merge their own unreviewed money-path change. |
-| Lead | Plans each iteration, writes briefs, reviews every result against the code, keeps the Project and its issues current, reports to the CEO. | Pushes, merges, deploys or signs. |
+| CEO | Decides product policy, approves deployments, signs status files and sets live amounts. | |
+| Maintainers | Review and merge eligible pull requests and own assigned issues. | Merge an unreviewed money-path change or bypass protection. |
+| Lead | Plans iterations, reviews results, keeps Project items current and reports to the CEO. | Counts self-review as independent review or uses merge authority for deployments or signing. |
 | Engineer | Builds one issue on one branch, test first. | Acts as the independent checker of its own work; settles a design or spend decision. |
 | Checker | Independent review of work it did not write: reads the diff, runs the tests, tries to break the safety gates. | Fixes silently. |
 | UX reviewer | Reviews screens against the written design spec and screenshots. | |
 | Group CTO | Sets cross-project priorities; owns infrastructure (hosts, DNS, servers). Infrastructure changes go through it. | |
 
-The CEO may delegate repository actions for a run. With explicit merge
-authority, a maintainer can push tested branches, open PRs and merge under
-the repository protections. A blocked push leaves a committed branch and
-the exact blocker on the project issue. Deployment authority stays separate.
+Under [decision #247](https://github.com/Polkadex-Substrate/polkapool/issues/247),
+the Polkapool workstream can push tested branches, open PRs and merge them
+in this repository. This authority is specific to Polkapool. Releases,
+deployments, signing, publishing status files, infrastructure, account
+changes and external messages require separate authorization.
 
 ## 2. The backlog: GitHub Project "Polkapool Backlog"
 
@@ -84,10 +85,17 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
    dashes or names, decision numbers unique, the branch diff matches the
    brief.
 10. **Status:** update the project issue with evidence and the next owner.
-11. **Authorized maintainer:** pushes, opens the pull request, waits for CI and merges with a merge
-    commit. Never squash; never the hosting site's "Update branch" or
-    "Resolve conflicts" buttons (MAINTAINER-GUIDE 8.11). Conflicts are merged
-    locally, checked with `npm run check`, then pushed.
+11. **Merge.** Push the tested branch and open a PR against `main`. Follow the
+    [active rules](https://github.com/Polkadex-Substrate/polkapool/rules/26564134)
+    and complete the review in section 4 even when GitHub requires no approvals.
+    Resolve all review conversations and verify `ci-ok` passed for the current head.
+    Check the workflow scope before accepting skipped jobs. After any new
+    commit, recheck the diff, reviews and CI. Use a merge commit with the
+    expected head SHA and verify the merge on `main`. Do not squash or use
+    the site's "Update branch" or "Resolve conflicts" buttons. Resolve conflicts
+    locally, rerun `npm run check` and push the result (Maintainer Guide 8.11).
+    Never bypass protection, force push or delete `main`. If blocked, record
+    the missing requirement and next owner on the issue and continue other work.
 12. **Release and deploy** only when separately authorized. The operator follows
     `docs/RELEASE.md` and verifies the live site. Close the issue when its own
     acceptance evidence is complete.
