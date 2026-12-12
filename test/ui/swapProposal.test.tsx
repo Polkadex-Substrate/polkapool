@@ -1,45 +1,41 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { COPY } from '../../src/copy/en.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
-import { swapProposal } from '../../e2e/support/swapProposal.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-test('the empty Swap proposal keeps the form, safety notices and a single clear next step', async () => {
+test('empty Swap keeps the task, settings, network actions and amount instructions discoverable', async () => {
   const m = mountApp({ polkadexWallet: false }); await settle(m);
-  const source = document.body;
-  const before = source.innerHTML;
-  const preview = swapProposal({ source, copy: COPY });
-  expect(source.innerHTML).toBe(before);
-  const form = preview.querySelector('form')!;
+  const form = document.querySelector('.swap-form')!;
   const action = form.querySelector<HTMLButtonElement>('.btn-cta')!;
   expect(action.disabled).toBe(true);
   expect(action.textContent).toBe(COPY['nav.swap']);
   expect(form.querySelector('#' + action.getAttribute('aria-describedby'))?.textContent).toBe(COPY['swap.cta.enterAmount']);
-  expect(preview.querySelector('header .wallet-menu button')!.textContent).toContain(COPY['wallet.connectWallet']);
-  expect(preview.textContent).not.toContain(COPY['wallet.get']);
-  expect(preview.textContent).not.toContain(COPY['swap.subtitle']);
-  expect(within(form).getAllByRole('textbox')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: COPY['wallet.connectWallet'] }).closest('header')).toBeTruthy();
+  for (const key of ['wallet.get','swap.subtitle','trade.swapGuide','trade.poolLink'] as const) expect(screen.queryByText(COPY[key])).toBeNull();
+  expect(form.querySelector('.panel-balance')).toBeNull();
   expect(form.querySelector('#swap-issue')!.getAttribute('aria-live')).toBe('polite');
-  expect(preview.querySelector('.settings-button')).toBeTruthy();
-  expect(preview.querySelector('details .route-entries')!.textContent).toContain(COPY['route.buy']);
-  expect(form.querySelector('details')!.textContent).toContain(COPY['swap.amountHint']);
+  expect(screen.getByRole('button', { name: COPY['swap.settings'] })).toBeTruthy();
+  expect(screen.getByText(COPY['route.group']).closest('details')!.open).toBe(false);
+  expect(screen.getByText(COPY['swap.amountHint']).closest('details')!.open).toBe(false);
+  expect(screen.getByText(COPY['quote.singleSource.main']).closest('details')!.open).toBe(false);
+  expect(form.querySelectorAll('input[aria-describedby*="swap-amount-hint"]')).toHaveLength(2);
 });
 
-test('the comparison cannot conceal a warning or an existing connection notice', async () => {
-  const m = mountApp({ polkadexWallet: false }); await settle(m);
-  const source = document.body;
-  const issue = source.querySelector('#swap-issue')!;
-  issue.textContent = COPY['swap.keepMinWarn'];
-  const chip = document.createElement('p');
-  chip.className = 'info-chip';
-  chip.textContent = COPY['quote.singleSource.main'];
-  issue.before(chip);
-  const preview = swapProposal({ source, copy: COPY });
-  expect(preview.querySelector('#swap-issue')!.textContent).toBe(issue.textContent);
-  expect(preview.querySelector('#swap-issue')!.closest('details')).toBeNull();
-  expect(preview.querySelector('.info-chip')!.closest('details')).toBeTruthy();
-  expect(preview.querySelector('.info-chip')!.textContent).toBe(chip.textContent);
+test('an invalid amount stays visible outside Details and entering a valid one opens the header picker without losing it', async () => {
+  const m = mountApp({ polkadexWallet: false }), user = userEvent.setup(); await settle(m);
+  const field = screen.getByLabelText(/You pay/) as HTMLInputElement;
+  await user.type(field, '0');
+  expect(document.querySelector<HTMLButtonElement>('.btn-cta')!.disabled).toBe(true);
+  const warning = document.getElementById('swap-issue')!;
+  expect(warning.textContent).toBeTruthy(); expect(warning.closest('details')).toBeNull();
+  await user.clear(field); await user.type(field, '10');
+  const connect = within(screen.getByRole('main')).getByRole('button', { name: COPY['wallet.connectWallet'] });
+  connect.focus(); await user.keyboard('{Enter}');
+  expect(screen.getByText(COPY['wallet.get'])).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(field.value).toBe('10'); expect(screen.queryByText(COPY['wallet.get'])).toBeNull();
 });

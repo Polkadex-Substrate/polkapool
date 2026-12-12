@@ -16,9 +16,15 @@ const block = (code: PreflightIssue['code'], vars: PreflightIssue['vars'] = {}):
 const ready: CtaInput = { wallet: 'connected', hasAccount: true, text: '10', issues: [], impactLevel: 'none' };
 
 describe('swapCta: the primary button', () => {
-  test('no wallet in this browser: "Get a wallet", enabled, opens the wallet menu', () => {
-    for (const text of ['', '10']) {
-      expect(swapCta({ ...ready, wallet: 'none', hasAccount: false, text })).toMatchObject({ key: 'swap.cta.getWallet', action: 'getWallet', disabled: false });
+  test('the empty form is about the swap in every wallet state', () => {
+    for (const wallet of ['none', 'loading', 'disconnected', 'connected'] as const) {
+      expect(swapCta({ ...ready, wallet, text: '' })).toMatchObject({ key: 'nav.swap', disabled: true, action: 'none' });
+    }
+    expect(swapCta({ ...ready, wallet: 'none', hasAccount: false })).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
+  });
+  test('an invalid amount cannot ask for a wallet', () => {
+    for (const code of ['grammar', 'zero', 'tooManyDecimals', 'overflow', 'amountOutTooHigh'] as const) {
+      expect(swapCta({ ...ready, wallet: 'none', hasAccount: false, issues: [block(code)] })).toMatchObject({ key: 'nav.swap', disabled: true });
     }
   });
   test('wallets installed but none connected (or still loading, or no account chosen): "Connect wallet", enabled', () => {
@@ -27,9 +33,9 @@ describe('swapCta: the primary button', () => {
     }
     expect(swapCta({ ...ready, hasAccount: false })).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
   });
-  test('connected with no amount: "Enter an amount", enabled, focuses the field', () => {
+  test('an empty or whitespace-only input keeps Swap disabled', () => {
     for (const text of ['', '   ']) {
-      expect(swapCta({ ...ready, text, issues: [idle('empty')] })).toMatchObject({ key: 'swap.cta.enterAmount', action: 'focusAmount', disabled: false });
+      expect(swapCta({ ...ready, text, issues: [idle('empty')] })).toMatchObject({ key: 'nav.swap', action: 'none', disabled: true });
     }
   });
   test('short of the token: "Insufficient X", disabled, naming the token that is short', () => {

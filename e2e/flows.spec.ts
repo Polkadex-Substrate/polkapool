@@ -67,7 +67,9 @@ test.describe('wallet', () => {
     const a = node.account(wallet.publicKey);
     await expect(balanceLine(page, pdex(a.free))).toBeVisible();
     await expect(balanceLine(page, usdt(a.usdt))).toBeVisible();
-    await expect(page.getByRole('button', { name: COPY['swap.cta.enterAmount'] })).toBeVisible();
+    const empty = page.getByRole('button', { name: COPY['nav.swap'], exact: true });
+    await expect(empty).toBeDisabled();
+    await expect(empty).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
     expect(watch.pageErrors).toEqual([]);
     expect(watch.consoleErrors).toEqual([]);
     expect(node.unknownCalls).toEqual([]);

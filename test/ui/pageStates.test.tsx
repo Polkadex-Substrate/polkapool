@@ -56,10 +56,12 @@ test('history never assigns pool amounts from another pair when USDT is unconfig
   render(<ActivityPage />); await act(async () => { await flush(); });
   expect(m.svc.activity.getSnapshot()[0]?.state).toBe('finalized'); expect(m.svc.activity.getSnapshot()[0]?.amounts.pdexActual).toBeUndefined();
 });
-test('exact-output entry focuses the receiving amount; Enter before a quote does not submit', async () => {
+test('empty exact-output entry keeps Swap disabled; Enter before a quote does not submit', async () => {
   const m = await setup(), user = userEvent.setup(); m.swap.setKind('exactOut'); m.swap.setText('');
   render(<MemoryRouter><SwapPage /></MemoryRouter>);
-  await user.click(screen.getByRole('button', { name: t('swap.cta.enterAmount') })); expect(document.activeElement).toBe(screen.getByLabelText(/You receive/));
+  const action = screen.getByRole('button', { name: t('nav.swap'), exact: true }) as HTMLButtonElement;
+  expect(action.disabled).toBe(true);
+  await user.click(action);
   fireEvent.submit(document.querySelector('form')!); expect(m.f.sent).toHaveLength(0);
 });
 test('the swap screen can return from a rejected approval to an empty form', async () => {

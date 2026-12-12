@@ -31,7 +31,7 @@ function setup(ethereum = false, routed = false) {
   const router = routed ? createHashRouter([{ path: '*', element }]) : null;
   if (router) routers.push(router);
   const view = render(router ? <RouterProvider router={router} /> : element);
-  fireEvent.click(screen.getByRole('button', { name: 'Get a wallet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Connect wallet' }));
   return { wallet, storage, request, view, router };
 }
 afterEach(() => { cleanup(); routers.splice(0).forEach((router) => router.dispose()); vi.restoreAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', initial); });
@@ -81,7 +81,7 @@ test.each(['success', 'fallback'] as const)('browser history navigation clears p
 test.each(['resolve', 'reject'] as const)('closing the wallet menu discards late %s and reopening starts fresh', async (outcome) => {
   const p = setup(), d = deferred(); clipboard(d.write); fireEvent.click(copy());
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  const trigger = screen.getByRole('button', { name: 'Get a wallet' }); expect(document.activeElement).toBe(trigger);
+  const trigger = screen.getByRole('button', { name: 'Connect wallet' }); expect(document.activeElement).toBe(trigger);
   await d.finish(outcome); expect(document.activeElement).toBe(trigger); expect(screen.queryByRole('textbox')).toBeNull();
   fireEvent.click(trigger); expect(status().textContent).toBe(''); expect(copy().getAttribute('aria-disabled')).toBe('false');
   expect(p.request).not.toHaveBeenCalled(); expect(p.wallet.getSnapshot().selected).toBeNull();

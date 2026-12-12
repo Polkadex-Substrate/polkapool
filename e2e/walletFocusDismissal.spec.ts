@@ -16,7 +16,7 @@ for (const fail of [false, true]) {
     await page.goto('/#/help');
     await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'] })).toBeVisible();
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.getWallet'] });
+    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] });
     const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
     const close = menu.getByRole('button', { name: COPY['wallet.close'] });
     const copy = menu.getByRole('button', { name: COPY['wallet.copyLink'] });
