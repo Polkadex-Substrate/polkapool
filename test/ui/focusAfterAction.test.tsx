@@ -9,6 +9,7 @@ import type { VerifyResult } from '../../src/chain/verifyTx.ts';
 import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { replaceMoveScreen } from '../../src/features/swap/SwapPage.tsx';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { t } from '../../src/copy/en.ts';
@@ -183,12 +184,20 @@ test('4c: a rejected reference keeps focus on the input', async () => {
 test('4b: a recovery reference saved for a staged swap puts focus on Check previous swap', async () => {
   const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
     checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  // Exercise a first visit where the Move screen resolves after the mode click (#98).
+  replaceMoveScreen();
+  const load = loaders.screen;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  vi.spyOn(loaders, 'screen').mockImplementationOnce(async () => { await gate; return load(); });
   const localSwap = vi.fn(async () => ({ state: 'pending' as const }));
   const m = mountApp({ storage, chain: { localSwap, locate: vi.fn(async () => true) } as never }); const user = userEvent.setup();
   await act(async () => { await flush(); });
   await user.click(within(screen.getByRole('banner')).getByRole('button', { name: t('wallet.connectWallet') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
+  expect(screen.getByText(t('move.loading'))).toBeTruthy();
+  release();
   await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().checkpoint!.hash).toBe(TX_HASH);
