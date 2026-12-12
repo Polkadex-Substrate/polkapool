@@ -9,7 +9,7 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const) {
   test(`local balances follow keyboard selection at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false);
@@ -39,6 +39,11 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       }
       const panel = field.locator('xpath=ancestor::div[contains(@class,"token-panel")]');
       await panel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      if (width < 700 && scale === 1) {
+        const amount = await panel.locator('input').boundingBox(), token = await field.boundingBox();
+        expect(token!.x).toBeGreaterThan(amount!.x + amount!.width);
+        expect(Math.abs(amount!.y + amount!.height / 2 - token!.y - token!.height / 2)).toBeLessThan(1);
+      }
       if (width === 320 && side === 'from') {
         const box = await field.boundingBox(), flip = await page.locator('.flip').boundingBox();
         expect(box!.y + box!.height + 4, 'leave the focus outline clear of the flip button').toBeLessThan(flip!.y);
