@@ -222,8 +222,8 @@ test.describe('help states', () => {
   });
   test('22 help: runtime not capable', async ({ page }) => {
     await open(page, '/help', COPY['nav.help']); await connected(page);
-    await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName })).first()).toBeAttached();
     await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+    await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName }), { exact: true }).first()).toBeVisible();
     await shoot(page, 22, 'help', 'runtime-not-capable');
   });
 });
@@ -246,7 +246,10 @@ test('24 swap: paused by the status file', async ({ page, statusHost }) => {
 test('25 swap: no wallet found', async ({ page }) => {
   await page.addInitScript(() => { delete (window as unknown as { injectedWeb3?: unknown }).injectedWeb3; });
   await open(page, '/', COPY['nav.swap']); await connected(page);
-  await expect(page.getByText(COPY['wallet.get']).first()).toBeVisible();
+  await expect(page.locator('.swap-form .btn-cta')).toBeDisabled();
+  const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+  await expect(menu.getByText(COPY['wallet.none'], { exact: true })).toBeVisible();
+  await expect(menu.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
   await shoot(page, 25, 'swap', 'no-wallet');
 });
 
