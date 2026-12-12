@@ -16,7 +16,8 @@ revision after merge, and whenever the candidate changes.
 
 The normal browser run skips 25 Sprint 4 and 27 Sprint 5 cases. The inventory
 runs both suites with simulated wallets and networks. It requires the 45
-runnable cases and at least 198 PNGs, including desktop and phone pairs,
+runnable cases and the 198 PNGs in the [capture list](../scripts/ci/release-screens.json),
+including desktop and phone pairs,
 viewport and full-page views, and the two close-ups. The index lists the
 SHA-256 of each image. Review viewport images for focus and obscured controls
 and record findings on the issue. Full-page captures can repeat sticky bars.

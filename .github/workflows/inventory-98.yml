@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/inventory-98.yml'
       - 'scripts/ci/release-screens.mjs'
+      - 'scripts/ci/release-screens.json'
       - 'test/guards/releaseScreens.test.ts'
 permissions:
   contents: read
