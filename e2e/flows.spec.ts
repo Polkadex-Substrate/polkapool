@@ -48,12 +48,17 @@ test.describe('wallet', () => {
     });
     await page.setViewportSize({ width: 320, height: 600 });
     await startConnected(page, wallet);
+    // Move any testnet notice above the sticky header before measuring.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const trigger = page.locator('.chip-button');
     await trigger.click();
     const panel = page.getByRole('region', { name: 'Balances' });
     await expect(panel).toContainText('Worth now');
     await expect(panel).toContainText('tUSDT');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
+    const picker = page.locator('.wallet-panel');
+    await picker.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(picker.getByRole('button', { name: COPY['wallet.disconnect'], exact: true })).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(panel).toHaveCount(0);
