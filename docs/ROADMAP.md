@@ -184,28 +184,13 @@ the earlier PR 80 pass does not cover these follow-ups.
 
 ### Sprint 6 runtime-fixture preparation
 
-`test/s6-runtime-fixture-selection` remains unmerged. `loadFixture(root, 394)`
-selects the committed 394 capture while the browser default stays 393.
-RPC runtime reads/subscriptions now match the selected fixture. Metadata
-negotiation advertises available versions, returns the requested bytes,
-answers None for unsupported versions and rejects malformed requests.
-The fake ledger and test wallet can initialize from the 394 v14 capture.
-Corrected red `1fae466` independently failed nine cases; source-only green
-`2ce4f80` passed 32 runtime/fake-ledger/recovery tests. Six additional
-existing real-client connection tests pass. These are Node 26 results;
-typecheck remains blocked by the missing metadata-hash dependency.
+The initial 394 capture had v14 only. Four transaction cases then failed
+because the client lacked the AssetConversionApi argument types. #197
+added the complete metadata at the same finalized block. #101 moves the
+browser default to 394 and keeps 393 available for the upgrade-note check
+and the independent mode 1 signing reference.
 
-The full 394 transaction experiment is **not passing**: 37 of 41 cases
-passed; four failed because the v14-only fixture leaves AssetConversionApi
-using the client's built-in `StagingXcmV3MultiLocation` argument type.
-The capture lacks newer metadata carrying the runtime API types. This
-does not establish a live-app defect. The experiment was not made the
-default test configuration. The recovery-only fixture's v16 assumption is
-resolved in the follow-up below. The transaction API mismatch still blocks
-S6-9's default-browser migration.
-
-A read-only attempt to refresh the capture failed to connect to the RPC.
-On a machine with access, collect into a separate directory for review:
+To repeat the capture for review, use a separate directory.
 
 ```sh
 node --experimental-strip-types scripts/spikes/fetch-metadata-393.mjs --at-block 149531 --blocks 0 --out /tmp/polkapool-runtime-capture
@@ -218,24 +203,21 @@ the committed fixture; do not invent newer metadata or patch guessed types.
 2026-12-10 (issue #101): the testnet RPC served block 149531 again. The
 command above without `--blocks 0` and `--out` wrote
 `test/fixtures/metadata-394.json` with metadata v14, v15 and v16, its v14
-bytes unchanged, and `npm run test:runtime-fixture -- 394` passed all 30
-transaction tests on it. S6-9 is still open: the browser default stays 393.
+bytes unchanged. On Node 22 the real-client transaction matrix passes all
+30 tests for each capture. Repeat for either spec with the matching path.
+
+```sh
+npm run test:runtime-fixture -- 394 test/fixtures/metadata-394.json
+npm run test:runtime-fixture -- 393 test/fixtures/metadata-393.json
+```
 
 ### Sprint 6 recovery-fixture compatibility
 
-`test/s6-recovery-fixture-compatibility` remains unmerged above the runtime
-selection branch. The helper now preserves a complete bridge schema without
-changing metadata bytes or its version map. Preparing a fixture twice no
-longer duplicates storage declarations. The existing synthetic additions
-for 393 remain limited to recovery tests; no bridge transfer is authorized.
-
-Red `37fde44` reproduced four failures and one pass. Source-only green
-`8cf249e` passes all five recovery tests, including real-client connection
-and refusal of an unfunded bridge route for both fixtures. The combined
-recovery, runtime and fake-node suites pass 36 tests on Node 26. This fixes
-the helper limitation only; it is not browser evidence or a solution to
-the separate 394 AssetConversionApi mismatch. Required Node 22 and complete
-dependency validation remain blocked as recorded above.
+The recovery helper preserves the 394 bridge schema and metadata bytes.
+Only legacy recovery tests add synthetic storage declarations to 393.
+Both fixtures still refuse an unavailable route. The browser recovery test
+simulates a new version announcement against 394 metadata to exercise the
+timeout and reload paths. It makes no claim about a future runtime.
 
 ## Before Sprint 6: land what is built
 
@@ -275,7 +257,7 @@ so it is cheaper before the ceremony than after.
 | S6-6 | **Docs that drifted.** README guard table lacks `no-secrets`; README "Release pipeline" predates RELEASE.md and still says the status file hosting is not deployed; README layout names only the 393 fixture; RELEASE.md section 8 should say that records saved with the `expiryCheck` note are set aside (not lost) by a build older than Sprint 5. | `README.md`, `docs/RELEASE.md` |
 | S6-7 | **Sprint 5 fidelity nits N4 to N8.** N4: give the copy status line in `CopyDetails` a one-line minimum height so rows do not jump when "Copied." clears. N5: no change. N6: a short Activity badge wording for the `expiryCheck` state (today it shows only `tx.expiryCheck` in the progress tone and can read as final); design owner writes the wording first. N7: the `fixme` title of screen 1 says typed "main a", the design says "ma in"; fix it when the fixture lands (S6-8). N8: no change (full-page shots draw the sticky button; read the viewport file). With them, if the design owner has specs ready: O1 shorter `activity.searchHint` (cut off at 1280 and 320 px), O2 spacing of the Activity note stack, O3 the sticky primary covering the pay row at 320 px. | `src/features/activity/CopyDetails.tsx`, `src/ui/styles.css`, `src/copy/en.ts`, `src/features/bridge/MoveRecords.tsx`, `e2e/sprint5-screens.spec.ts`, tests in `test/ui/` |
 | S6-8 | **Fixtures for the screens the fake chain can serve.** Replace `test.fixme` in `e2e/sprint5-screens.spec.ts` for: 12 and 13 (status scenarios in `e2e/support/status.ts`: an unknown message key; a file that expires while the page is open), 1 (a wallet fixture announcing "Main account"), 20 (a hand-checked row the fake reports completed), 21 (the fake node accepts a signed swap; ring on the tracker heading after Confirm by Enter), 23 and 24 (a funded account below the minimum; an account holding pool shares so it has consumers). Recapture 3, 10, 18, 19. Close Sprint 4 open items S1 (kept row) and S2 (focus rings on Keep record, next row, tracker heading). | `e2e/support/fakeNode.ts`, `e2e/support/status.ts`, `e2e/support/wallet.ts`, `e2e/sprint5-screens.spec.ts`, `test/e2eSupport/*` |
-| S6-9 | *(stretch)* **Move the e2e fake node to the 394 metadata** (`test/fixtures/metadata-394.json`; its extension list is the same as 393's), so browser runs sign against the runtime that is live. | `e2e/support/fakeChain.ts`, `e2e/support/fakeNode.ts`, `e2e/support/globalSetup.ts`, `test/e2eSupport/*` |
+| S6-9 | **Runtime 394 browser fixtures (#101).** Default on the migration branch. Check both browser wallet modes in CI before sign-off. Keep the 393 upgrade-note and mode 1 reference cases. | `e2e/support/fakeChain.ts`, `e2e/flows.spec.ts`, `test/e2eSupport/` |
 
 **Acceptance criteria and tests.**
 

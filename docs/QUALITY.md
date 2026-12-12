@@ -34,7 +34,7 @@ How it works:
   touched and the test keys never reach a release. It then serves the build
   with `vite preview` on port 4173.
 - The Polkadex chain is `e2e/support/fakeChain.ts`, a JSON-RPC responder built
-  on `test/fixtures/metadata-393.json`, attached with `page.routeWebSocket`.
+  on `test/fixtures/metadata-394.json` by default, attached with `page.routeWebSocket`.
   Anything it does not serve is a JSON-RPC error, which the app shows as
   unavailable. The status host and every other HTTP request are intercepted
   with `page.route`: the status file is answered per scenario, any other host
@@ -162,10 +162,10 @@ rows through download, reload and reimport. They check file contents,
 all-account scope despite filters, named feedback, 320 px layout and axe.
 See [M29 validation](TESTING-M29.md) for TDD evidence and execution limits.
 That sprint also corrects PR #32's ambiguous Import selectors and empty-region
-waits. M27 recovery-save scenarios opt into synthetic metadata declarations
-that allow the recovery UI to open without supplying a usable bridge route.
-This fixture is validated through the real client and is not release 394 data;
-normal spec 393 readiness checks and production gates remain unchanged.
+waits. M27 recovery-save scenarios use the 394 storage
+declarations. The recovery helper only adds synthetic declarations on 393.
+Empty route data still blocks a transfer. The normal 393 control leaves
+Across disabled and shows the upgrade note.
 
 M30 adds two browser scenarios for Activity detail copying: real clipboard
 writes by keyboard and selected manual text after denied or missing clipboard
