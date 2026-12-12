@@ -687,6 +687,38 @@ check (like every release script and guard) prints one line saying so and uses
 one `FAIL` line that names `TMPDIR`. `TMPDIR=/tmp bash scripts/release/verify-live.sh testnet`
 works around a broken setting for one run.
 
+### Daily testnet check (#228)
+
+The GitHub Actions workflow `daily-testnet-check` runs at 06:17 UTC each day.
+For an extra check choose Actions, daily-testnet-check, Run workflow on
+`main`. To run the same reads locally after `npm ci --ignore-scripts`, use
+`node scripts/ci/daily-testnet-check.mjs`. Only the workflow's reporting job
+can post to [the gate issue](https://github.com/Polkadex-Substrate/polkapool/issues/157).
+
+The check reads the live commit from version.json and builds that exact
+first-parent revision of main in a temporary worktree. It runs
+`bash scripts/release/verify-live.sh testnet --daily <release-directory>`.
+In this mode the served status bytes must pass the deployed release's
+`status-verify.mjs` with its configured keys, quorum, network and minimum
+sequence, even on a fresh runner. A valid signed halt passes verification.
+
+The round-trip tool's `--checks-only` dry run checks both networks, runtime,
+contracts, the tUSDT route, signed status and the relayer in both directions.
+It uses the public Sepolia gateway and a 336-hour history and freshness
+window. Its Sepolia client accepts only the six read methods needed here
+and spaces requests two seconds apart to avoid bursts at the public node.
+It skips funded account checks, signatures and transfers. The check
+reads the live commit again at the end to catch a release change mid-run.
+
+Read the UTC date, live commit and PASS or FAIL on #157. A failure includes
+the first failing line. A transient read failure gets one extra attempt at
+that step, marked "retried" even on recovery. For an unknown commit or an
+incomplete job inspect the Actions run. Count consecutive UTC dates with a
+PASS on the same release candidate, at most one day per date. A missing day,
+a failed day or a new release breaks the streak. #228 needs two days of PASS
+comments. #157 requires seven days plus its other launch criteria. The gate
+applies to mainnet launch. Development can continue while evidence accrues.
+
 ## 6a. Tag the release
 
 Make the release tag BEFORE the deploy, on your Mac, from the clean checkout

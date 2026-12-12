@@ -34,7 +34,7 @@ import type { AnyPlan } from '../../src/chain/liquidityTx.ts';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // Only the dedicated matrix command sets these in its Vitest child process.
 const matrixSpec = process.env.POLKAPOOL_MATRIX_SPEC;
-const FIX = loadFixture(REPO, matrixSpec === '394' ? 394 : 393, process.env.POLKAPOOL_MATRIX_CAPTURE);
+const FIX = loadFixture(REPO, matrixSpec === '393' ? 393 : 394, process.env.POLKAPOOL_MATRIX_CAPTURE);
 const PAIR: [typeof TESTNET.assets.PDEX.kind, { WithId: string }] = ['Native', { WithId: '777001' }];
 const hash512 = (d: Uint8Array) => blake2AsU8a(d, 512);
 

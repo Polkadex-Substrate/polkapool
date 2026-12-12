@@ -42,15 +42,19 @@ describe('the fake chain, driven by the real connection code', () => {
   beforeAll(() => { vi.stubGlobal('WebSocket', MemorySocket); });
   afterAll(() => { vi.unstubAllGlobals(); });
 
-  test('brings the real client up on spec 393 with the swap capability found', async () => {
+  test('brings the real client up on spec 394 with swaps and bridge storage, without inventing a usable route', async () => {
     mode = { wrongGenesis: false };
     const { connectPolkadex, browserDeps } = await import('../../src/chain/client.ts');
     const client = await connectPolkadex(TESTNET, browserDeps());
     try {
       expect(client.state()).toBe('connected');
       expect(client.api().genesisHash.toHex()).toBe(TESTNET.genesisHash);
-      expect(client.capabilities().specVersion).toBe(393);
+      expect(client.capabilities().specVersion).toBe(394);
       expect(client.capabilities().swap.ok).toBe(true);
+      const { createBridgeChain } = await import('../../src/bridge/polkadex.ts');
+      const bridge = createBridgeChain(client);
+      expect(bridge.ready()).toBe(true);
+      await expect(bridge.route('USDT')).rejects.toThrow();
     } finally { await client.close(); }
   });
 

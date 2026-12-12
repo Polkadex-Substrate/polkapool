@@ -4,7 +4,7 @@
 // Chromium (preinstalled in the CI image; locally: npx playwright install chromium).
 // The app under test is a production build served by `vite preview`
 // (e2e/support/globalSetup.ts) and the chain is an in-memory fake built on the
-// committed spec 393 metadata, so no test needs a live chain or the internet.
+// committed spec 394 metadata by default, with a 393 upgrade-note control.
 import { defineConfig } from '@playwright/test';
 import { E2E_PORT } from './e2e/support/constants.ts';
 import type { FlowOptions } from './e2e/support/flowFixtures.ts';

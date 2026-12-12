@@ -10,7 +10,9 @@ for (const recovery of ['late metadata', 'reload'] as const) {
     const raw = loadFixture(fileURLToPath(new URL('../', import.meta.url)));
     const fixture = { ...raw, metadata: raw.metadataAtVersion['16']! };
     const requests: string[] = [];
-    let spec = 393, holding = true;
+    // Simulate an upgrade notice using the same metadata, without claiming a 395 capture.
+    expect(raw.specVersion).toBe(394);
+    let spec = raw.specVersion, holding = true;
     let announce!: () => void, release!: () => void;
     chain.attach = (send) => {
       const rpc = createRpcHandler(fixture);
@@ -25,7 +27,7 @@ for (const recovery of ['late metadata', 'reload'] as const) {
             if (request.method === 'state_getRuntimeVersion') message.result.specVersion = spec;
             if (message.method === 'state_runtimeVersion') {
               message.params.result.specVersion = spec;
-              announce = () => { spec = 394; send(JSON.stringify({ ...message, params: { ...message.params, result: { ...message.params.result, specVersion: spec } } })); };
+              announce = () => { spec = raw.specVersion + 1; send(JSON.stringify({ ...message, params: { ...message.params, result: { ...message.params.result, specVersion: spec } } })); };
             }
             send(JSON.stringify(message));
           }

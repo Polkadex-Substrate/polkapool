@@ -879,7 +879,7 @@ export function assertTestnetChain(api, net) {
  *   keys: () => Promise<Keys>,
  *   readiness: (endpoint: string, net: Net) => Promise<{ ok: boolean, lines: string[] }>,
  *   connect: (net: Net) => Promise<{ api: any, session: any }>,
- *   sepolia: (bridge: BridgeConfig, url: string) => Promise<{ evm: any, rpc: Rpc }>,
+ *   sepolia: (bridge: BridgeConfig, url: string, checksOnly?: boolean) => Promise<{ evm: any, rpc: Rpc }>,
  *   histories: (endpoint: string, api: any, evm: any, bridge: BridgeConfig) => Promise<{ polkadex: import('./lib/relayer.ts').PolkadexHistory, sepolia: import('./lib/relayer.ts').SepoliaHistory, close: () => void }>,
  *   fetchStatus: (url: string) => Promise<string>,
  *   statusVerifier: () => Promise<import('../../src/core/status/statusFile.ts').SigVerifier>,
@@ -933,8 +933,24 @@ export function realDeps() {
       });
       return { api: client.api(), session };
     },
-    async sepolia(bridge, url) {
+    async sepolia(bridge, url, checksOnly) {
       const { EvmBridge, publicRpc } = await import('../../src/bridge/evm.ts');
+      if (checksOnly) {
+        // A burst of historical reads can exhaust the public gateway's limit.
+        // Space their starts and leave the single retry to the daily runner.
+        const read = publicRpc(url);
+        const methods = new Set(['eth_chainId', 'eth_getCode', 'eth_call', 'eth_getBlockByNumber', 'eth_getLogs', 'eth_getTransactionByHash']);
+        let next = 0;
+        /** @type {Rpc} */
+        const rpc = async (method, params) => {
+          if (!methods.has(method)) throw new Error('The daily Sepolia check is read-only');
+          const now = Date.now(), start = Math.max(now, next);
+          next = start + 2000;
+          if (start > now) await sleep(start - now);
+          return read(method, params);
+        };
+        return { evm: new EvmBridge(bridge, rpc), rpc };
+      }
       // A public node's rate limit (HTTP 429) on a read is tried again 4 times, after its Retry-After or 1, 2, 4 and 8 s (issue #188).
       // A send is never tried again (review of #190). Each wait is one printed line, without the node's address.
       const rpc = publicRpc(url, {
@@ -988,7 +1004,7 @@ export async function main(argv, d = realDeps()) {
   if (cap.length) { for (const c of cap) d.printError(`refused: ${c}`); d.printError('Nothing was read, signed or sent.'); return 1; }
   d.print(d.liveCap.perLeg === null ? 'live cap: not set, so a live run is refused (DECISIONS 274)' : `live cap: ${d.liveCap.perLeg} ${usdt.symbol} per leg`);
 
-  const keys = await d.keys();
+  const keys = opts.checksOnly ? null : await d.keys();
   /** @type {string[]} */
   let secrets = [];
   /** @type {import('./lib/roundtrip.ts').Checks['keys']} */
@@ -998,7 +1014,7 @@ export async function main(argv, d = realDeps()) {
   /** @type {ReturnType<Keys['sepolia']> | null} */
   let sepoliaKey = null;
   let polkadexAddress = opts.polkadexAddress ?? '', sepoliaAddress = opts.sepoliaAddress ?? '';
-  if (opts.send || !opts.polkadexAddress || !opts.sepoliaAddress) {
+  if (keys && (opts.send || !opts.polkadexAddress || !opts.sepoliaAddress)) {
     const read = await readSecrets(d.env, d.askHidden);
     keySource = read.keys;
     const key = core.evmKeyProblem(read.sepolia);
@@ -1011,8 +1027,8 @@ export async function main(argv, d = realDeps()) {
     if (opts.sepoliaAddress && opts.sepoliaAddress !== sepoliaKey.address) { d.printError(`the Sepolia key is for ${sepoliaKey.address}, not --sepolia-address ${opts.sepoliaAddress}`); return 2; }
     polkadexAddress = polkadexKey.address; sepoliaAddress = sepoliaKey.address;
   }
-  if (!checkSs58(polkadexAddress, keys.hash, net.ss58Prefix).ok) { d.printError(`${polkadexAddress} is not a ${net.label} address (SS58 prefix ${net.ss58Prefix})`); return 2; }
-  d.print(`Polkadex account ${polkadexAddress}\n${bridge.chainName} account ${sepoliaAddress}\nsecrets: ${keySource === 'none' ? 'none read (dry run with addresses)' : `from ${keySource}`}`);
+  if (keys && !checkSs58(polkadexAddress, keys.hash, net.ss58Prefix).ok) { d.printError(`${polkadexAddress} is not a ${net.label} address (SS58 prefix ${net.ss58Prefix})`); return 2; }
+  if (keys) d.print(`Polkadex account ${polkadexAddress}\n${bridge.chainName} account ${sepoliaAddress}\nsecrets: ${keySource === 'none' ? 'none read (dry run with addresses)' : `from ${keySource}`}`);
 
   /** @type {{ ok: boolean, lines: string[] }} */
   let ready;
@@ -1036,7 +1052,7 @@ export async function main(argv, d = realDeps()) {
     const self = await session.selfCheck();
     problems.push(...self.map((/** @type {string} */ p) => `self-check: ${p}`));
     if (!ready.ok) problems.push('the readiness check did not say READY');
-    const { evm, rpc: evmRpc } = await d.sepolia(bridge, opts.sepoliaRpc);
+    const { evm, rpc: evmRpc } = await d.sepolia(bridge, opts.sepoliaRpc, opts.checksOnly);
     try { await evm.identity(); lines.push(`${bridge.chainName} chain id ${BigInt(await evmRpc('eth_chainId', []))} (as configured)`); }
     catch (e) { problems.push(`${bridge.chainName} chain id: ${message(e)} (expected ${bridge.chainId})`); }
     const contracts = await contractCheck(evm, bridge).catch((e) => ({ lines: [], problems: [`contract check failed: ${message(e)}`] }));
@@ -1045,9 +1061,15 @@ export async function main(argv, d = realDeps()) {
     const verify = await d.statusVerifier();
     // One reader, so one floor, for every read of this run: this first one and the one before each signing call (DECISIONS 288).
     const statusFile = statusReader(net, { fetchText: d.fetchStatus, verify, now: d.now });
-    const status = statusView(await statusFile.read(), opts.directions);
+    const state = await statusFile.read();
+    const status = statusView(state, opts.directions);
     lines.push(status.line);
     liveOnly.push(...status.refusals);
+    if (opts.checksOnly) {
+      if (state.kind !== 'verified') problems.push(status.line);
+      try { await evm.checkRoute(await session.bridge.route('USDT')); }
+      catch (e) { problems.push(`tUSDT route check failed: ${message(e)}`); }
+    }
     const h = hist = await d.histories(opts.rpc, api, evm, bridge);
     const rel = await relayerCheck(h.polkadex, h.sepolia, {
       directions: opts.directions, hours: opts.relayerHours, maxAgeHours: opts.relayerMaxAgeHours, polkadexBlockMs: net.limits.blockTimeMs, chainId: bridge.chainId, now: d.now,
@@ -1057,6 +1079,8 @@ export async function main(argv, d = realDeps()) {
     liveOnly.push(...cap);
     for (const l of lines) d.print(core.redactUrls(l));
     for (const p of problems) d.print(`problem: ${core.redactUrls(p)}`);
+    // Daily monitoring ends before constructing a wallet, prompting or preparing a transfer.
+    if (!keys) return problems.length ? 1 : 0;
     const confirmation = core.confirmPhrase(opts, usdt);
     const checked = core.checks({ lines, problems, liveOnly, confirmation, relayer: rel.reports, keys: keySource });
 

@@ -37,7 +37,8 @@ import { defaultSeed, FakeNode, PDEX_UNIT, USDT_UNIT } from '../../e2e/support/f
 import { e2eWallet, EXTENSION_KEY, injectWallet, SIGN_BRIDGE, type E2eWallet } from '../../e2e/support/wallet.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const FIX = loadFixture(REPO);
+// The mode 1 node uses the independently pinned 393 hash. Never pair it with a later runtime.
+const FIX = loadFixture(REPO, 393);
 const RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-393.json'), 'utf8')) as { metadata: string; metadataAtVersion: Record<string, string> };
 const MAINNET_RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-mainnet-394.json'), 'utf8')) as typeof RAW;
 const TESTNET_394_RAW = JSON.parse(readFileSync(join(REPO, 'test/fixtures/metadata-394.json'), 'utf8')) as typeof RAW;
