@@ -10,7 +10,7 @@ import { StatusClient } from '../../src/chain/statusClient.ts';
 import { t } from '../../src/copy/en.ts';
 import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
-import { ALICE, COMMITMENT, ETH } from '../helpers/moveSetup.ts';
+import { ALICE, COMMITMENT, ETH, moveSetup } from '../helpers/moveSetup.ts';
 import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
 
 beforeEach(() => {
@@ -110,6 +110,32 @@ test.each(['buy', 'sell'] as const)('a pending %s swap retains its tracker when 
     expect(move.getSnapshot().history.some(row => row.state === 'delivered')).toBe(true);
   }
   expect(m.f.sent).toHaveLength(1);
+});
+
+test.each(['fresh', 'older tab'])('completed incoming receipt survives reload in Activity only (%s)', async tab => {
+  const { m, user, dialog } = await stageReview('buy');
+  const storage = m.storage;
+  const older = moveSetup({ storage }).c;
+  const receipt = older.getSnapshot().record!;
+  expect(receipt.state).toBe('delivered');
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  const h = m.f.sent[0]!.h;
+  await act(async () => {
+    h.onSentBlock?.(10); h.onTxHash?.(TX_HASH);
+    h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } });
+    await flush();
+  });
+  await user.click(button(t('route.sell')));
+  if (tab === 'older tab') expect(older.retrySaveHistory()).toBe(true);
+  older.stop(); cleanup();
+  const next = mountApp({ storage }); await settle(next);
+  await act(async () => { await next.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(button(t('route.buy')));
+  await screen.findByRole('heading', { name: t('route.buy') });
+  expect(next.services().move!.getSnapshot().history).toContainEqual(expect.objectContaining({ id: receipt.id, state: 'delivered' }));
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  expect(next.f.sent).toHaveLength(0);
 });
 
 test('a rejected staged swap releases the route choice', async () => {
