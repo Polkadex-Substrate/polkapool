@@ -23,10 +23,29 @@ function neverSent(f: ReturnType<typeof moveSetup>) {
 }
 
 test.each([false, true])('refuse the next unit over the shared remainder before review, sell=%s', async sell => {
-  const f = setup(sell); f.read.mockResolvedValue(999_999n);
+  const f = setup(sell); f.read.mockResolvedValue(sell ? 1_769_630n : 999_999n);
   await f.c.review();
-  expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.dailyExceeded', errorVars: { left: '0.999999 tUSDT' } });
+  expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.dailyExceeded', errorVars: { left: sell ? '1.76963 tUSDT' : '0.999999 tUSDT' } });
   neverSent(f); f.c.stop();
+});
+
+// The sale quotes 1,778,625 units. Price protection and delivery costs
+// reduce the destination payout to 1,769,631. Only the payout uses capacity.
+test.each([0n, 1n])('check the protected sale payout at review and again with a %s unit shortfall', async shortfall => {
+  const f = setup(true);
+  f.read.mockResolvedValueOnce(1_769_631n).mockResolvedValueOnce(1_769_631n - shortfall);
+  await f.c.review();
+  expect(f.c.getSnapshot().review).toMatchObject({ received: 1_769_631n, dailyLeft: 1_769_631n });
+  f.c.confirmRecipient(true); await f.c.confirm();
+  expect(f.read).toHaveBeenCalledTimes(2);
+  if (shortfall) {
+    expect(f.c.getSnapshot()).toMatchObject({ error: 'move.dailyExceeded', review: null });
+    neverSent(f);
+  } else {
+    expect(f.chain.sendSell).toHaveBeenCalledOnce();
+    expect(f.chain.send).not.toHaveBeenCalled();
+  }
+  f.c.stop();
 });
 
 test.each([false, true])('recheck after fresh route checks and refuse a depleted cap, sell=%s', async sell => {
