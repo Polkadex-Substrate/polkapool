@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
+import { Component, lazy, Suspense, useReducer, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
@@ -17,6 +17,7 @@ import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { loaders } from '../bridge/loaders.ts';
+import { planPair } from '../bridge/tokenPair.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { BridgeProps } from '../bridge/BridgeSwap.tsx';
 import type { MoveController } from '../bridge/controller.ts';
@@ -29,6 +30,13 @@ type InputChange = ChangeEvent<HTMLInputElement>;
 
 type SwapMode = 'local' | 'across' | RouteKind;
 const noMove = () => null;
+const localPdex = { network: 'local', asset: 'PDEX' } as const;
+const remoteUsdt = { network: 'remote', asset: 'USDT' } as const;
+
+function guidedChoice(svc: AppServicesValue, route: RouteKind) {
+  const gates = { ...svc.moveGate, swap: svc.net.features.swap && svc.capabilities?.swap.ok === true && svc.statusAllows() };
+  return route === 'buy' ? planPair(remoteUsdt, localPdex, gates) : planPair(localPdex, remoteUsdt, gates);
+}
 
 export function SwapPage() {
   const svc = useAppServices();
@@ -47,17 +55,27 @@ export function SwapPage() {
   const mode: SwapMode = !capable || chosen === 'local' ? 'local'
     : move && !move.canChooseRoute(requested) ? retained : chosen;
   useEffect(() => { if (mode !== 'local' && mode !== chosen) setMode(mode); }, [mode, chosen]);
-  const blockBuy = !!move && !move.canChooseRoute('buy');
-  const blockSell = !!move && !move.canChooseRoute('sell');
   const heldId = useId();
   const describedBy = upgrade ? noteId : undefined;
-  // A route switched off by its own flag or the status file is closed here too, not only at its later leg.
-  const signingReady = svc?.capabilities?.signing.ok === true;
-  const buyOpen = !!svc?.moveGate.allowsRoute('in'), sellOpen = !!svc?.moveGate.allowsRoute('out');
+  const [, refreshChoices] = useReducer((revision: number) => revision + 1, 0);
+  const choices = svc?.net.bridge ? (['buy', 'sell'] as const)
+    .filter(route => route === 'buy' ? svc.net.features.routeBuy : svc.net.features.routeSell)
+    .map(route => {
+      const plan = guidedChoice(svc, route);
+      const held = !!move && !move.canChooseRoute(route);
+      const reason = 'blocked' in plan ? plan.blocked : null;
+      const choose = () => {
+        // A signed switch can close between rendering and keyboard activation.
+        const current = guidedChoice(svc, route);
+        if ('blocked' in current || (move && !move.canChooseRoute(route))) refreshChoices();
+        else setMode(route);
+      };
+      return { route, held, reason, choose };
+    }) : [];
   // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
   const loadMove = svc?.loadMove;
   useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
-  const routePaused = capable && ((!!svc?.net.features.routeBuy && !buyOpen) || (!!svc?.net.features.routeSell && !sellOpen));
+  const routePaused = capable && choices.some(choice => choice.reason);
   return (
     <div className="trade-workspace swap-workspace">
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
@@ -66,13 +84,17 @@ export function SwapPage() {
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
-      {svc?.net.bridge && (svc.net.features.routeBuy || svc.net.features.routeSell) && <details className="guided-routes">
+      {choices.length > 0 && <details className="guided-routes">
         <summary>{t('route.group')}<ChevronIcon className="chev" /></summary>
         <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-          {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady || blockBuy} aria-describedby={capable && blockBuy ? heldId : describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-          {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady || blockSell} aria-describedby={capable && blockSell ? heldId : describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
+          {choices.map(({ route, held, reason, choose }) => <button key={route} type="button" className="btn btn-secondary"
+            aria-pressed={mode === route} disabled={!capable || !!reason || svc?.capabilities?.signing.ok !== true || held}
+            aria-describedby={!capable ? describedBy : held ? heldId : reason ? `${noteId}-${route}` : undefined}
+            onClick={choose}>{t(`route.${route}`)}</button>)}
         </div>
-        {capable && (blockBuy || blockSell) && <p className="muted small" id={heldId}>{t('route.current')}</p>}
+        {capable && choices.some(choice => choice.held) && <p className="muted small" id={heldId}>{t('route.current')}</p>}
+        {capable && choices.map(({ route, reason, held }) => !held && reason &&
+          <p key={route} className="muted small" id={`${noteId}-${route}`}>{t(`route.${route}`)}. {t(`route.blocked.${reason}`)}</p>)}
       </details>}
       {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
