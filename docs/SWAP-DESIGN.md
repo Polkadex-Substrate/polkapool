@@ -82,3 +82,50 @@ Ethereum picker, pasted-recipient check and token-approval step.
 4. Repeat the design comparison, approval and test-first implementation
    on Pool, then Move. Include pool risk, exact shares, both move directions
    and the wrong network. Keep both issues open until all screens pass.
+
+## Pool and Move comparison for review
+
+The following proposal is separate from the approved Swap change. The
+Playwright report contains the **Pool and Move design** cases. At 320 and
+1280 px each case captures the disconnected app and a static preview of
+the same form with no working event handlers. The fixture uses a simulated
+network. To recreate it, run
+`npm run test:e2e -- e2e/layoutProposal.spec.ts --reporter=html`.
+
+| Case | First action and hint | Keep visible |
+| --- | --- | --- |
+| Deposit | Add liquidity, Enter an amount | Pair, both amounts, settings, risk and fee explanation |
+| Withdrawal | Withdraw, Choose an amount | Percentage choices and exact shares |
+| Incoming | Review move, Enter an amount | Source and destination networks, token, address alternative and both wallet controls |
+| Outgoing | Review move, Enter an amount | Networks, token, recipient, optional swap and both wallet controls |
+
+Each case has a `before` and a `proposal` image, for example
+`withdrawal-320-before.png` and `withdrawal-320-proposal.png`.
+
+### What changes
+
+- Pool keeps the pair and removes the introductory sentence. For a
+  disconnected wallet, put the position prompt and single-source note
+  in Pool overview. Show balances, Max and the position when connected.
+  Keep the single-source notice in review as well.
+- Move removes the repeated introduction. Keep the steps, separate
+  approval warning, connection choices, chain switch and pasted-address
+  guidance in view. Keep delivery limits, daily allowance, fees, approval
+  and risk acknowledgement visible whenever they apply.
+- Put first-use guidance in Help. Leave wallet installation guidance in
+  the picker. Remove the extra links after the form. Keep navigation and
+  the header wallet control available.
+
+### What to verify after approval
+
+A disabled action must explain the next step. After valid input, a missing
+wallet opens the picker for the required network. A receiving address does
+not have to own a connected wallet when the route accepts a pasted address.
+A closed route, invalid input or missing protection must keep its real
+warning. Keep account, network, balance, quote, fee and limit checks.
+
+Test both pool tabs and both transfer directions with a keyboard, normal
+and double text, a screen reader and a 320 px viewport. Verify exact shares,
+wrong network, stale quotes, account changes and picker dismissal. Check
+that the ready action still leads to review and that review rechecks the
+transaction. These static comparisons do not prove those behaviors.
