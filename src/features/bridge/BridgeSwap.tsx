@@ -313,6 +313,9 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       <div><dt>{t('move.expiryLabel')}</dt><dd>{noDeadline ? t('move.expiryNone') : windowText(r.timeoutSeconds)}</dd></div>
     </dl>
     {r.typed !== r.amount && <p className="note">{t('move.roundedFrom', { typed: fmt(r.typed) })}</p>}
+    {r.dailyLeft !== undefined && <p className="note">{t('move.dailyRemaining', {
+      left: `${toDecimalString(r.dailyLeft, r.route.evmDecimals)} ${symbol}`,
+    })}</p>}
     {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
     <p className="note">{t(noDeadline ? 'move.expiryNoteNone' : 'move.expiryNote')}</p>
     <p className="note">{t(sale ? 'move.sell.note' : r.evm?.approval ? 'move.approvalNote' : noDeadline ? 'move.reviewNoteNoDeadline' : 'move.reviewNote')}</p>

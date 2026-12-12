@@ -90,6 +90,22 @@ export class EvmBridge {
     if (!validWord(pdex) || !validWord(usdt) || typeof gas !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i.test(gas)) throw new Error('move.rpc');
     return { pdex: uint(pdex), usdt: uint(usdt), gas: BigInt(gas) };
   }
+  /** Read both counters from the same block on the configured HFT proxy.
+   * The USDT underlying token does not own the bridge's payout limit. */
+  async dailyRemaining(route: Route): Promise<bigint> {
+    if (route.contract !== this.config.tokens[route.asset].toLowerCase()) throw new Error('move.routeMismatch');
+    await this.identity();
+    const block = await this.rpc('eth_blockNumber', []);
+    if (typeof block !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i.test(block)) throw new Error('move.rpc');
+    const counter = async (name: string) => {
+      const data = await this.read(route.contract, call(name), undefined, block);
+      if (typeof data !== 'string' || !/^0x[0-9a-f]{64}$/i.test(data)) throw new Error('move.rpc');
+      return uint(data);
+    };
+    const [cap, used] = await Promise.all([counter('dailyCap()'), counter('usedToday()')]);
+    // A reduced limit can be below what the contract has already paid.
+    return used < cap ? cap - used : 0n;
+  }
   async checkRoute(route: Route): Promise<string> {
     await this.identity();
     if (await this.rpc('eth_getCode', [route.contract, 'latest']) === '0x') throw new Error('move.routeMismatch');

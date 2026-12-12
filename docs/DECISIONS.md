@@ -4209,3 +4209,22 @@ the same date. Each entry says what differs, why, and what follows from it.
     delivery. Never attribute another recipient's funds to the user or
     look up balances from saved history. The PDEX total in the result
     includes the wallet minimum, which the spendable figure excludes.
+
+300. **Read shared payout capacity before an outbound move (#160, #182).**
+    The flag stays off on Sepolia. Enable it only after the deployed
+    proxies implement the views in Polkadex-Substrate/polkadex-node#44.
+    Check the pinned proxy, including the USDT wrapper. The underlying
+    token does not own the daily limit.
+
+    Use dailyCap() and usedToday() from one block on the checked chain.
+    The remaining amount is zero if the cap was reduced below today's
+    usage. Compare in destination units, including decimal conversion and
+    the protected amount of a combined sale. Keep the per-move limit
+    separate. Show the remainder and the 00:00 UTC reset on review. Read
+    again before starting the wallet flow, and refuse a failed read or an
+    amount above the remainder. A later price or fee review must display
+    its own snapshot. Never carry a capacity reading over from history.
+
+    Capacity can change while the wallet is open or delivery is pending.
+    No reading reserves a payout. End-to-end retry after the reset still
+    needs operator evidence on #160 before enabling the feature.
