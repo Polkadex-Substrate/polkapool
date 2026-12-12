@@ -5,7 +5,8 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: none
 
 concurrency:
   group: daily-testnet-check

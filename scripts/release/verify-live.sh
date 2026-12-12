@@ -64,6 +64,7 @@ sha_of() { $SHA "$1" | cut -d' ' -f1; }
 CURL_RC=0; CURL_CODE=000
 fetch() {
   CURL_RC=0
+  if [ "$DAILY" -eq 1 ]; then set -- --max-time 20 "$@"; fi
   CURL_CODE="$(curl -sS "$@" -w '%{http_code}' 2>"$TMP/curl.err")" || CURL_RC=$?
   case "$CURL_CODE" in [0-9][0-9][0-9]) ;; *) CURL_CODE=000 ;; esac
   return "$CURL_RC"

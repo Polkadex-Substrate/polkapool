@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 
 const site = 'https://swap-testnet.polkadex.ee';
 const report = { commit: 'unknown', result: 'FAIL', retried: 'no', failure: '' };
-const transient = /curl (?:exit |\()(?:5|6|7|18|28|35|52|55|56|92)\b|\bHTTP (?:408|429|5\d\d)\b|returned error: (?:408|429|5\d\d)|timed? ?out|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|does not resolve|move\.rpc|unreachable|\bUNREADABLE\b/i;
+const transient = /curl (?:exit |\()(?:5|6|7|18|28|35|52|55|56|92)\b|\bHTTP (?:408|429|5\d\d)\b|returned error: (?:408|429|5\d\d)|timed? ?out|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|does not resolve|could not connect to|connection closed|websocket (?:error|closed)|move\.rpc|unreachable|\bUNREADABLE\b/i;
 
 function run(command, args, cwd = process.cwd()) {
   const r = spawnSync(command, args, {
@@ -17,7 +17,7 @@ function run(command, args, cwd = process.cwd()) {
   });
   if (r.status === 0) return r.stdout;
   const lines = (r.stdout + '\n' + r.stderr).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-  const first = lines.find(line => /^(FAIL\b|FAILED:|problem:|ERROR:|curl:|npm error)/i.test(line));
+  const first = lines.find(line => /^(FAIL\b|FAILED:|readiness check failed:|problem:|ERROR:|curl:|npm error)/i.test(line));
   throw new Error(first ?? r.error?.message ?? lines.at(-1) ?? command + ' failed');
 }
 
