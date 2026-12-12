@@ -602,9 +602,10 @@ describe('a report with one optional screenshot (#221)', () => {
   const token = 'test-only';
   const channel = 'C123ABC456';
   const image = new Uint8Array([255, 216, 255, 1, 255, 217]);
+  const jpeg = { 'Content-Type': 'image/jpeg' };
   const meta = { format: 'image/jpeg', width: 1920, height: 1080 };
   const setup = () => {
-    const output = vi.fn(async () => ({ response: () => new Response(image) }));
+    const output = vi.fn(async () => ({ response: () => new Response(image, { headers: jpeg }) }));
     const info = vi.fn(async (_stream: ReadableStream) => meta);
     const input = vi.fn((_stream: ReadableStream) => ({ output }));
     return { ...env(), FEEDBACK_SLACK_BOT_TOKEN: token, FEEDBACK_SLACK_CHANNEL_ID: channel, IMAGES: { info, input } };
@@ -690,6 +691,28 @@ describe('a report with one optional screenshot (#221)', () => {
     noPrivate();
   });
 
+  test.each([
+    ['failed conversion', new Response(image, { status: 500, headers: jpeg })],
+    ['partial response', new Response(image, { status: 206, headers: jpeg })],
+    ['missing format', new Response(image)],
+    ['wrong format', new Response(image, { headers: { 'Content-Type': 'image/png' } })],
+    ['unexpected bytes', new Response('not an image', { headers: jpeg })],
+    ['markers only', new Response(new Uint8Array([255, 216, 255, 217]), { headers: jpeg })],
+    ['bad end marker', new Response(new Uint8Array([255, 216, 255, 1, 0, 217]), { headers: jpeg })],
+    ['wrong start', new Response(new Uint8Array([255, 1, 255, 1, 255, 217]), { headers: jpeg })],
+    ['missing marker', new Response(new Uint8Array([255, 216, 1, 1, 255, 217]), { headers: jpeg })],
+    ['truncated data', new Response(image.slice(0, -1), { headers: jpeg })],
+    ['wrong end', new Response(new Uint8Array([255, 216, 255, 1, 255, 0]), { headers: jpeg })],
+  ] as const)('stops before delivery when the image service returns %s', async (_, result) => {
+    const e = setup();
+    answers(Response.json(ready), new Response('ok'), Response.json(done));
+    e.IMAGES.input(new ReadableStream()).output.mockResolvedValueOnce({ response: () => result });
+    const response = await worker.fetch(ask(), e);
+    expect(sent).toHaveLength(0);
+    expect(response.status).toBe(400);
+    noPrivate();
+  });
+
   test('the binding must decode a real, bounded image and emit a bounded file', async () => {
     answers();
     const e = setup();
@@ -703,7 +726,7 @@ describe('a report with one optional screenshot (#221)', () => {
     output.mockRejectedValueOnce(new Error('corrupt'));
     expect((await worker.fetch(ask(), e)).status).toBe(400);
     for (const size of [0, 2097153]) {
-      output.mockResolvedValueOnce({ response: () => new Response(new Uint8Array(size)) });
+      output.mockResolvedValueOnce({ response: () => new Response(new Uint8Array(size), { headers: jpeg }) });
       expect((await worker.fetch(ask(), e)).status).toBe(413);
     }
     expect(sent).toHaveLength(0);
