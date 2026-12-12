@@ -140,3 +140,22 @@ steps end at delivery. The introduction explains the optional swap.
 Recipient and wallet choices remain visible where applicable.
 Approval of the layout, a working implementation, connected and staged
 states, device testing and screen reader verification remain open.
+
+### Connected outgoing comparison
+
+Run `npm run test:e2e -- e2e/connectedTransferProposal.spec.ts --reporter=html`.
+Open **Connected transfer card** to compare the current form with a static
+copy at 1280px, 320px and 320px with doubled text. Both examples use a
+simulated Polkadex wallet, 12.50 tUSDT and a synthetic Sepolia recipient.
+Neither example opens a review or requests a signature.
+
+- A direct transfer keeps tUSDT on both sides. Review move is the next
+  action. The move fee is in tUSDT.
+- With First swap selected, the local swap spends tUSDT and the transfer
+  sends PDEX. Continue to swap comes first. The two reviews have separate
+  fees. The move fee is in PDEX. Only confirmed proceeds can fund the
+  later transfer.
+
+Both examples leave unquoted amounts unknown. The delivery estimate is
+for the transfer alone. These images do not cover the one-approval sale
+or approve any change to Pool, Move or navigation.
