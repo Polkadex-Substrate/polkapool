@@ -286,6 +286,7 @@ export const COPY = Object.freeze({
   'move.sell.moveTooLater': 'You can move it once this move is delivered.',
   'move.sell.swapBack': 'Swap it back to PDEX',
   'route.group': 'Guided routes',
+  'route.reasonLabel': '{name}.',
   'route.blocked.same': 'Choose a different token or network.',
   'route.blocked.remote': 'Swaps are only available on Polkadex.',
   'route.blocked.move': 'Transfers in this direction are unavailable.',

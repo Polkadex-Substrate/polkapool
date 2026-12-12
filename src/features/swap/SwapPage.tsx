@@ -75,6 +75,7 @@ export function SwapPage() {
   // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
   const loadMove = svc?.loadMove;
   useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
+  const routeHeld = capable && choices.some(choice => choice.held);
   const routePaused = capable && choices.some(choice => choice.reason);
   return (
     <div className="trade-workspace swap-workspace">
@@ -92,9 +93,12 @@ export function SwapPage() {
             aria-describedby={!capable ? describedBy : held ? heldId : reason ? `${noteId}-${route}` : undefined}
             onClick={choose}>{t(`route.${route}`)}</button>)}
         </div>
-        {capable && choices.some(choice => choice.held) && <p className="muted small" id={heldId}>{t('route.current')}</p>}
+        {routeHeld && <p className="muted small" id={heldId}>{t('route.current')}</p>}
         {capable && choices.map(({ route, reason, held }) => !held && reason &&
-          <p key={route} className="muted small" id={`${noteId}-${route}`}>{t(`route.${route}`)}. {t(`route.blocked.${reason}`)}</p>)}
+          <p key={route} className="muted small">
+            {t('route.reasonLabel', { name: t(`route.${route}`) })}{' '}
+            <span id={`${noteId}-${route}`}>{t(`route.blocked.${reason}`)}</span>
+          </p>)}
       </details>}
       {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
