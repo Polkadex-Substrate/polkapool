@@ -4,7 +4,9 @@ import { expectUncovered } from './support/screenVisibility.ts';
 import { enlarge } from './support/enlarge.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, expect, open } from './support/fixtures.ts';
-import { test } from './support/flowFixtures.ts';
+import { NET, test } from './support/flowFixtures.ts';
+import { movesKey } from '../src/features/bridge/shared.ts';
+import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
@@ -144,6 +146,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       const display = page.locator('.move-direction-value');
       await expect(display).toHaveText(text);
       await expect(display).toBeVisible();
+      await expect(display.locator('svg')).toBeVisible();
       expect(await display.evaluate(el => {
         const style = getComputedStyle(el);
         return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
@@ -158,3 +161,24 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
 }
+
+test('a saved transfer shows its locked direction without an active menu arrow', async ({ page, wallet, node, watch }, info) => {
+  const record = bridgeAddressFixture('out', wallet.address);
+  await page.addInitScript(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await enlarge(page, 2, false);
+  await open(page, '/', COPY['nav.swap']);
+  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await page.getByRole('button', { name: COPY['move.across'] }).click();
+  const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+  await expect(networks).toBeDisabled();
+  await expect(networks).toHaveValue('out');
+  const display = page.locator('.move-direction-value');
+  await expect(display).toHaveText('Polkadex testnet to Sepolia');
+  expect(await display.locator('svg').isVisible()).toBe(false);
+  await networks.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expectUncovered(networks);
+  await info.attach('networks-locked.png', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+  expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
+});
