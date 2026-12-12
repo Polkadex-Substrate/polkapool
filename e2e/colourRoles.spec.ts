@@ -1,6 +1,7 @@
 // Same viewports and synthetic data on both sides of #255. Reuse the
 // official-origin local preview so Feedback shows its actual form.
 import { COPY } from '../src/copy/en.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { openOfficial } from './support/officialPreview.ts';
 import { connection, open } from './support/fixtures.ts';
 import { expect, test } from './support/flowFixtures.ts';
@@ -24,6 +25,11 @@ for (const [view, path, heading] of [
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await info.attach(`${view}-${width}.png`, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+      if (view === 'Pool' && width === 320) {
+        await expectUncovered(page.locator('#pool-add-PDEX'));
+        await expectUncovered(page.locator('#pool-add-USDT'));
+        await info.attach('Pool-320-amounts.png', { body: await page.screenshot(), contentType: 'image/png' });
+      }
     }
     expect(watch.pageErrors).toEqual([]);
   });
