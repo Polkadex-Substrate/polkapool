@@ -309,7 +309,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
           className={cta.tone === 'danger' ? 'btn btn-cta btn-danger' : 'btn btn-cta'}
           disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined}
           aria-describedby={empty ? 'swap-next-step' : text ? 'swap-issue' : undefined}
-          onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget) : undefined}
+          onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget, () => c.routeReady(routeAllows)) : undefined}
         >
           {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>

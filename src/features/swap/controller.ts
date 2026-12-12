@@ -90,6 +90,8 @@ export interface ReviewState {
 }
 
 export interface TxView {
+  /** Only a swap reviewed as a journey step may write a recovery checkpoint. */
+  staged: boolean;
   state: TxState;
   retracted: boolean;
   record: ActivityRecord;
@@ -295,7 +297,7 @@ export class SwapController {
   dismissNotice(): void { this.notice = null; this.emit(); }
 
   // ---- review and approval -----------------------------------------------
-  private routeReady(check: RouteCheck): boolean {
+  routeReady(check: RouteCheck): boolean {
     if (!check || check()) return true;
     this.queuedForm = null;
     this.review = null;
@@ -686,7 +688,7 @@ export class SwapController {
       state: 'built', legs: [{ chain: 'polkadex', kind: 'swap', state: 'built' }], amounts,
       pair: { from: this.form.from, to: other(this.form.from), kind: r.plan.kind }, appCommit: this.d.appCommit, supportCode: supportCodeOf(undefined, id),
     };
-    this.tx = { state: initialTx(), retracted: false, record, plan: r.plan, from: this.form.from, to: other(this.form.from), result: null, feePaid: null };
+    this.tx = { staged: r.routeAllows !== null, state: initialTx(), retracted: false, record, plan: r.plan, from: this.form.from, to: other(this.form.from), result: null, feePaid: null };
     this.review = null;
     this.firstOfSession = false;
     this.save(this.tx.record);

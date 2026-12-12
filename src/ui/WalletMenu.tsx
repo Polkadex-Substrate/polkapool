@@ -41,7 +41,8 @@ export function walletPhase(s: WalletSnapshot | null): WalletPhase {
 interface MenuState {
   open: boolean;
   opener?: HTMLButtonElement | undefined;
-  setOpen(v: boolean, opener?: HTMLButtonElement): void;
+  setOpen(v: boolean, opener?: HTMLButtonElement, allowed?: () => boolean): void;
+  canConnect?(): boolean;
   onMove: boolean;
   setOnMove(v: boolean): void;
 }
@@ -51,12 +52,17 @@ const MenuCtx = createContext<MenuState>({ open: false, setOpen: ignore, onMove:
 export function WalletMenuProvider({ children }: { children: ReactNode }) {
   const [open, setVisible] = useState(false);
   const [opener, setOpener] = useState<HTMLButtonElement>();
-  const setOpen = useCallback((visible: boolean, button?: HTMLButtonElement) => {
+  // A form may open the header picker. Recheck that specific form before
+  // requesting extension access. Opening from the header clears the check.
+  const check = useRef<(() => boolean) | undefined>(undefined);
+  const setOpen = useCallback((visible: boolean, button?: HTMLButtonElement, allowed?: () => boolean) => {
+    if (visible && allowed && !allowed()) return;
+    check.current = allowed;
     setOpener(button);
     setVisible(visible);
   }, []);
   const [onMove, setOnMove] = useState(false);
-  return <MenuCtx.Provider value={{ open, opener, setOpen, onMove, setOnMove }}>{children}</MenuCtx.Provider>;
+  return <MenuCtx.Provider value={{ open, opener, setOpen, onMove, setOnMove, canConnect: () => check.current?.() ?? true }}>{children}</MenuCtx.Provider>;
 }
 
 export function useWalletMenu(): MenuState {
@@ -98,6 +104,7 @@ function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): str
  */
 export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
   const svc = useAppServices();
+  const menu = useWalletMenu();
   if (!wallet || !snapshot) {
     // The wallet-crypto chunk failed (UI-6): a wallet can never appear without Try again or a reload.
     if (svc?.hashLoadFailed) return <div className="connect-options">
@@ -133,7 +140,10 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
           <section key={k} className="wallet-group" aria-label={label}>
             <h3 className="wallet-group-title">{label}</h3>
             {!s.enabled.includes(k) ? (
-              <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => { void wallet.connect(k); }}>
+              <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => {
+                if (menu.canConnect?.() === false) { menu.setOpen(false); menu.opener?.focus(); return; }
+                void wallet.connect(k);
+              }}>
                 <WalletIcon className="option-icon" />
                 <span>{t('wallet.connectWith', { name: label })}</span>
               </button>

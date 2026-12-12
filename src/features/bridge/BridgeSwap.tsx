@@ -73,11 +73,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const other: AssetKey = s.form.asset === 'PDEX' ? 'USDT' : 'PDEX';
   const pending = c.pending();
   const r = s.record;
-  const restoring = s.checkpoint !== null && local.tx?.record.id !== s.checkpoint.id;
+  const journeyTx = local.tx?.staged ? local.tx : null;
+  const restoring = s.checkpoint !== null && journeyTx?.record.id !== s.checkpoint.id;
   const proceeds = restoring
     ? s.checkpoint?.account === s.account && s.recovered !== null ? { asset: s.checkpoint.to, amount: s.recovered, account: s.checkpoint.account } : null
-    : local.tx?.state.name === 'finalized' && local.tx.result?.kind === 'amounts' && local.tx.to === outAsset && local.tx.record.account === s.account
-      ? { asset: local.tx.to, amount: local.tx.result.received, account: local.tx.record.account } : null;
+    : journeyTx?.state.name === 'finalized' && journeyTx.result?.kind === 'amounts' && journeyTx.to === outAsset && journeyTx.record.account === s.account
+      ? { asset: journeyTx.to, amount: journeyTx.result.received, account: journeyTx.record.account } : null;
   const prefillSwap = (asset: AssetKey, amount: string) => {
     if (local.tx && local.tx.state.name !== 'finalized' && !['failed', 'rejected', 'invalid', 'dropped'].includes(local.tx.state.name)) {
       c.setError('move.swapPending'); return false;
@@ -141,6 +142,15 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     if (discoveryTimer.current !== null) clearTimeout(discoveryTimer.current);
     discoveryTimer.current = null;
   }, [store]);
+  const connectPolkadex = (trigger: HTMLButtonElement) => {
+    c.clearError();
+    const allowed = c.walletCheck();
+    menu.setOpen(true, trigger, () => {
+      if (pending || allowed()) return true;
+      c.setError('move.paused');
+      return false;
+    });
+  };
   const connectEvm = () => {
     if (discoveryTimer.current !== null) return;
     c.clearError();
@@ -180,7 +190,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', { chain }) : t('move.intro', names)}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
         {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
-          swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: local.tx?.record.id ?? null, txState: local.tx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
+          swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
           .map((leg) => <li key={leg.key} aria-current={leg.state === 'active' ? 'step' : undefined}>{t(`route.leg.${leg.key}`, { chain })}<span className={`route-leg route-leg-${leg.state}`}>{t(`route.state.${leg.state}`)}</span></li>)}
       </ol> : <ol className="move-steps" aria-label={t('move.steps')}>
         {sellMode ? <li>{t('move.stepSellOne')}</li> : <>
@@ -213,7 +223,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           {s.form.direction === 'out' && <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
         </fieldset>
         <div className="move-wallets">
-          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => { c.clearError(); menu.setOpen(true); }}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
+          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
           <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={picking ? pickerId : undefined} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>

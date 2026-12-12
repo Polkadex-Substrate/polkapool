@@ -318,7 +318,7 @@ export class MoveController {
     this.market = { head: swap.head ?? null, protectionBps: swap.protectionError === null && Number.isInteger(swap.protectionBps) ? swap.protectionBps : null, crossCheck: swap.crossCheck ?? null };
     const tx = swap.tx, old = this.s.checkpoint;
     const incoming = this.s.workspace.stage === 'localIn';
-    if (!tx || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
+    if (!tx?.staged || (old?.id !== tx.record.id && (this.s.workspace.stage === 'move'
       || (incoming ? tx.from !== this.s.record?.form.asset : tx.to !== this.s.workspace.outAsset)))) return;
     // Audit UI-1: a swap cancelled in the wallet, or refused with no reference,
     // never reached the network. It holds nothing to check: its checkpoint is
@@ -653,6 +653,20 @@ export class MoveController {
     } catch { /* Declined or unsupported. The contract remains available for manual import. */ }
   }
 
+  /** Bind the originating journey, even while the wallet chooser is open. */
+  walletCheck(): () => boolean {
+    const { direction } = this.s.form;
+    const routed = !!this.s.workspace.route || (direction === 'out' && this.s.workspace.swapFirst);
+    return () => this.d.allowed(direction) && (!routed || this.d.routeAllowed(direction));
+  }
+  /** ensureChain calls this before each network switch or addition. */
+  private walletStep(current: () => boolean, allowed: () => boolean): () => boolean {
+    return () => {
+      if (!current()) return false;
+      if (!allowed()) throw new Error('move.paused');
+      return true;
+    };
+  }
   /**
    * Connects one Ethereum wallet (chosen in the EIP-6963 picker): access, then
    * the configured chain (switch, or add when the wallet does not know it),
@@ -660,9 +674,7 @@ export class MoveController {
    */
   async connect(provider: Eip1193 | null, name = ''): Promise<void> {
     if (this.connecting || this.s.busy || this.stopped) return;
-    const { direction } = this.s.form;
-    const routed = !!this.s.workspace.route || (direction === 'out' && this.s.workspace.swapFirst);
-    const allowed = () => this.d.allowed(direction) && (!routed || this.d.routeAllowed(direction));
+    const allowed = this.walletCheck();
     if (!allowed()) { this.update({ error: 'move.paused' }); return; }
     if (!provider) { this.update({ error: 'move.noEvmWallet' }); return; }
     this.connecting = true;
@@ -670,12 +682,7 @@ export class MoveController {
     this.offWallet?.(); this.offWallet = null; this.provider = null;
     this.update({ busy: true, evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error: null });
     const current = () => !this.stopped && version === this.version;
-    // ensureChain also calls this before asking to switch or add a network.
-    const valid = () => {
-      if (!current()) return false;
-      if (!allowed()) throw new Error('move.paused');
-      return true;
-    };
+    const valid = this.walletStep(current, allowed);
     try {
       await provider.request({ method: 'eth_requestAccounts' });
       if (!valid()) return;
@@ -723,12 +730,16 @@ export class MoveController {
   async switchEvmChain(): Promise<void> {
     const provider = this.provider;
     if (!provider || this.s.busy || this.stopped) return;
+    const allowed = this.walletCheck();
+    if (!allowed()) { this.update({ error: 'move.paused' }); return; }
     const version = ++this.version;
+    const valid = this.walletStep(() => version === this.version && !this.stopped, allowed);
     this.update({ busy: true, error: null });
     try {
-      await ensureChain(provider, this.chainParams(), () => version === this.version && !this.stopped);
+      await ensureChain(provider, this.chainParams(), valid);
+      if (!valid()) return;
       const accounts = await provider.request({ method: 'eth_accounts' });
-      if (version !== this.version || this.stopped) return;
+      if (!valid()) return;
       this.update({ evmWrongChain: false, evmAccount: walletAccount(accounts), review: null, error: null });
     } catch (e) {
       if (version !== this.version || this.stopped) return;
