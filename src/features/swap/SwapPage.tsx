@@ -4,7 +4,7 @@ import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
-import { decimalsOf, type RouteCheck, type SwapController, type SwapSnapshot } from './controller.ts';
+import { decimalsOf, pairBlocked, type RouteCheck, type SwapController, type SwapSnapshot } from './controller.ts';
 import { amountText, issueText, limitVars, percentText, symbolOf } from './format.ts';
 import { fieldTexts, rateBase, swapCta, switchForInput, type Field } from './view.ts';
 import { ReviewSheet } from './ReviewSheet.tsx';
@@ -118,7 +118,7 @@ export function SwapPage() {
             <span id={`${noteId}-${route}`}>{t(pairReasons[reason])}</span>
           </p>)}
       </details>}
-      {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
+      {(routePaused || (mode === 'local' && svc && !svc.statusAllows())) && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {!routePaused && mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       {mode !== 'local' && <TradeSupport kind="swap" />}
@@ -309,6 +309,13 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
     if (next) c.setKind(next);
     c.setText(e.target.value);
   };
+  // A staged swap belongs to its journey. Only the standalone form offers local selectors.
+  const blocked = !routeAllows && pairBlocked(s.preflight);
+  const pair = {
+    disabled: blocked || !!s.review,
+    describedBy: blocked ? 'swap-issue' : 'swap-linked',
+    choose: (asset: SwapAsset) => c.selectLocal(asset),
+  };
   const empty = cta.key === 'nav.swap' && !s.form.text.trim();
   const instructions = <>
     <p id="swap-amount-hint" className="amount-hint small muted">{t('swap.amountHint')}</p>
@@ -319,8 +326,10 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
 
   return (
     <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(routeAllows); }} noValidate>
+      {!routeAllows && <span className="sr-only" id="swap-linked">{t('move.linked')}</span>}
       <div className="panels">
         <TokenPanel
+          picker={routeAllows ? null : { ...pair, side: 'from' }}
           id="swap-pay" name="pay" label={t('swap.pay')} asset={from} net={net} inputRef={payRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.pay} computed={fields.computed === 'pay'} tag={fields.computed === 'pay' ? estimateTag : null}
           updating={fields.computed === 'pay' && s.quoteView === 'updating'}
@@ -328,11 +337,13 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
           max={exactIn ? { disabled: s.preflight.max === null, onClick: () => c.useMax() } : null}
         />
         <div className="flip-wrap">
-          <button type="button" className="flip" onClick={() => c.flip()} aria-label={t('swap.flip')}>
+          <button type="button" className="flip" disabled={pair.disabled} aria-describedby={blocked ? 'swap-issue' : undefined}
+            onClick={() => routeAllows ? c.flip() : c.selectLocal(to)} aria-label={t('swap.flip')}>
             <FlipIcon />
           </button>
         </div>
         <TokenPanel
+          picker={routeAllows ? null : { ...pair, side: 'to' }}
           id="swap-receive" name="receive" label={t('swap.receive')} asset={to} net={net} inputRef={receiveRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.receive} computed={fields.computed === 'receive'} tag={fields.computed === 'receive' ? estimateTag : null}
           updating={fields.computed === 'receive' && s.quoteView === 'updating'}
