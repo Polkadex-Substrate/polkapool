@@ -296,7 +296,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .popover-title { font-size: 15px; font-weight: 600; }
 
 @media (max-width: 520px) {
-  .wallet-panel { position: fixed; left: 16px; right: 16px; top: 56px; width: auto; max-width: none; }
+  /* Keep the popover anchored below the rightmost button, even when the header wraps. */
+  .wallet-panel { width: calc(100vw - 32px); }
   /* The settings panel spans the card's width instead of hanging off its gear. */
   .settings-anchor { position: static; }
   .settings-panel { left: 0; right: 0; width: auto; max-width: none; }
