@@ -21,7 +21,7 @@ async function answerReports(page: Page, status = 204): Promise<Request[]> {
 
 // Only the URL is official. Serve the built page and its assets from the
 // local preview. The existing status and report routes remain fully mocked.
-async function openOfficial(page: Page, hash: string, heading: string, k = 1): Promise<void> {
+async function openOfficial(page: Page, hash: string, heading: string, k = 1, scaleRoot = false): Promise<void> {
   await page.route(TESTNET.siteUrl + '**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/status.json' || url.pathname === '/api/feedback') return route.fallback();
@@ -29,7 +29,8 @@ async function openOfficial(page: Page, hash: string, heading: string, k = 1): P
     const response = await page.request.get(`http://127.0.0.1:${E2E_PORT}${url.pathname}${url.search}`, { maxRedirects: 0 });
     if (k === 1 || !url.pathname.endsWith('.css')) return route.fulfill({ response });
     const css = await response.text();
-    await route.fulfill({ response, body: css.replace(/font-size:\s*([\d.]+)px/g, (_, px: string) => `font-size: ${Number(px) * k}px`) });
+    await route.fulfill({ response, body: css.replace(/font-size:\s*([\d.]+)px/g, (_, px: string) => `font-size: ${Number(px) * k}px`)
+      + (scaleRoot ? `html { font-size: ${k * 100}% }` : '') });
   });
   await page.goto(TESTNET.siteUrl + '#' + hash);
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
@@ -151,12 +152,18 @@ test.describe('Report a problem', () => {
   }
 });
 
-for (const width of [320, 390, 1280]) {
-  test(`feedback stays at the right edge and the keyboard opens and closes the tray at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await openOfficial(page, '/pool', COPY['nav.pool'], width < 400 ? 2 : 1);
+for (const [width, height] of [[320, 568], [320, 600], [320, 800], [390, 800], [1280, 800]] as const) {
+  test(`feedback stays at the right edge and the keyboard opens and closes the tray at ${width}x${height}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    await openOfficial(page, '/pool', COPY['nav.pool'], width < 400 ? 2 : 1, true);
+    await page.evaluate(() => document.fonts.ready);
     const tab = page.getByRole('button', { name: 'Feedback' });
     const b = (await tab.boundingBox())!;
+    // The wrapped sticky header can hide the icon and the first letters even
+    // when the centre of the tab can still be clicked.
+    expect(b.y).toBeGreaterThanOrEqual(await page.getByRole('banner').evaluate(e => e.getBoundingClientRect().bottom));
+    expect(b.y + b.height).toBeLessThanOrEqual(height);
+    await info.attach('feedback-tab', { body: await page.screenshot(), contentType: 'image/png' });
     expect(Math.round(b.x + b.width)).toBe(width);
     expect(await tab.evaluate(e => getComputedStyle(e).position)).toBe('fixed');
     expect(await page.locator('main button').evaluateAll((buttons, r) => buttons.some(button => {
