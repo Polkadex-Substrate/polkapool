@@ -184,6 +184,9 @@ describe('Pool screen', () => {
     expect(document.querySelector('.tracker-title')!.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id);
     expect(screen.getByText(COPY['tx.waitingWallet'])).toBeTruthy();
 
+    const cancellation = screen.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.');
+    expect(cancellation.previousElementSibling?.textContent).toBe(COPY['tx.waitingWallet']);
+    expect(cancellation.closest('.tracker-status[aria-live="polite"]')).toBeTruthy();
     const h = m.f.sent[0]!.h;
     m.f.setHeld(23_622_779_938n);
     await act(async () => {
@@ -193,6 +196,7 @@ describe('Pool screen', () => {
       h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: true } });
       await flush();
     });
+    expect(cancellation.isConnected).toBe(false);
     expect(screen.getByText(figure(t('pool.result.added', { pdex: '55.804711 PDEX', usdt: '9.999999 tUSDT' })))).toBeTruthy();
     expect(screen.getByText(t('pool.result.sharesReceived', { shares: '23,622,779,938' })).classList.contains('positive-figure')).toBe(true);
     expect(document.querySelectorAll('.result .positive-figure')).toHaveLength(1);

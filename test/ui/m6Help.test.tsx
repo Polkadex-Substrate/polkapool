@@ -68,3 +68,11 @@ test('the Help page definition lists are valid markup (axe definition-list)', as
   expect(document.querySelectorAll('dl').length).toBeGreaterThan(0);
   expect(definitionListBreaches(document)).toEqual([]);
 });
+
+test('Help explains cancellation before review approval, in the wallet and after approval', () => {
+  render(<HelpPage net={TESTNET} />);
+  const item = screen.getByText('Can I cancel a swap?').closest('details')!;
+  expect(item.textContent).toContain('Back');
+  expect(item.textContent).toContain('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.');
+  expect(item.textContent).toContain('Once you approve a swap, you cannot reverse it.');
+});
