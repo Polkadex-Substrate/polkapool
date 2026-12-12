@@ -391,6 +391,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   padding-block: 6px; overflow-wrap: anywhere;
 }
 .move-direction select:focus-visible + .move-direction-value { outline: 2px solid var(--focus); outline-offset: 1px; }
+.move-direction select:disabled + .move-direction-value { color: var(--text-2); border-color: var(--border); }
+.move-direction select:disabled + .move-direction-value .chev { display: none; }
 .move-steps { display: flex; flex-wrap: wrap; gap: 12px 32px; padding-left: 20px; }
 .move-address { overflow-wrap: anywhere; word-break: break-word; }
 .address-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
