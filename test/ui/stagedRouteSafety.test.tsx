@@ -198,6 +198,23 @@ test('leaving a paused Sell for a standalone swap cannot create a journey checkp
   expect(m.services().move!.getSnapshot().checkpoint).toBeNull();
 });
 
+test('restoring a saved swap through Buy shows its actual recovery controls, without relabeling it', async () => {
+  const storage = memoryStorage();
+  const key = 'polkapool:v1:polkadex-testnet:journey';
+  const checkpoint = { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 };
+  storage.setItem(key, JSON.stringify({ network: TESTNET.genesisHash, checkpoint, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
+  const m = mountApp({ storage }), user = userEvent.setup();
+  await settle(m);
+  await user.click(button(t('route.buy')));
+  expect(await screen.findByText(t('move.restoreSwap'))).toBeTruthy();
+  expect(screen.getByRole('heading', { name: t('move.title') })).toBeTruthy();
+  expect(screen.queryByRole('list', { name: t('route.tracker') })).toBeNull();
+  expect(button(t('move.across')).getAttribute('aria-pressed')).toBe('true');
+  expect(m.services().move!.getSnapshot().checkpoint).toEqual(checkpoint);
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+});
+
 test('a standalone swap after reload preserves the stored reference of the same asset pair', async () => {
   const storage = memoryStorage();
   const key = 'polkapool:v1:polkadex-testnet:journey';
