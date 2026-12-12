@@ -88,7 +88,7 @@ export function SwapPage() {
   useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
   const routeHeld = capable && choices.some(choice => choice.held);
   // A choice can detect expiry before the next status notification.
-  const checkPause = () => svc?.statusAllows() === false;
+  const checkPause = () => !!svc?.swap && !svc.statusAllows();
   const swapPaused = useSyncExternalStore(svc?.swap?.subscribe ?? noSub, checkPause, checkPause);
   const routePaused = capable && choices.some(choice => choice.reason);
   return (
@@ -313,6 +313,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
     c.setText(e.target.value);
   };
   // A staged swap belongs to its journey. Only the standalone form offers local selectors.
+  const localPicker = !routeAllows && !!net.assets.USDT;
   const blocked = !routeAllows && pairBlocked(s.preflight);
   const pair = {
     disabled: blocked || !!s.review,
@@ -329,10 +330,10 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
 
   return (
     <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(routeAllows); }} noValidate>
-      {!routeAllows && <span className="sr-only" id="swap-linked">{t('move.linked')}</span>}
+      {localPicker && <span className="sr-only" id="swap-linked">{t('move.linked')}</span>}
       <div className="panels">
         <TokenPanel
-          picker={routeAllows ? null : { ...pair, side: 'from' }}
+          picker={localPicker ? { ...pair, side: 'from' } : null}
           id="swap-pay" name="pay" label={t('swap.pay')} asset={from} net={net} inputRef={payRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.pay} computed={fields.computed === 'pay'} tag={fields.computed === 'pay' ? estimateTag : null}
           updating={fields.computed === 'pay' && s.quoteView === 'updating'}
@@ -350,7 +351,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
           </button>
         </div>
         <TokenPanel
-          picker={routeAllows ? null : { ...pair, side: 'to' }}
+          picker={localPicker ? { ...pair, side: 'to' } : null}
           id="swap-receive" name="receive" label={t('swap.receive')} asset={to} net={net} inputRef={receiveRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.receive} computed={fields.computed === 'receive'} tag={fields.computed === 'receive' ? estimateTag : null}
           updating={fields.computed === 'receive' && s.quoteView === 'updating'}

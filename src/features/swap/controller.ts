@@ -835,7 +835,7 @@ export class SwapController {
     const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
     const signing = this.d.session.capabilities().signing;
     return preflightSwap({
-      configOk: this.d.configOk && selfOk,
+      configOk: this.d.configOk && selfOk && !!usdt,
       approvalsAllowed: this.d.approvalsAllowed,
       signingIssue: signing.ok ? null : signing.reason,
       swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
