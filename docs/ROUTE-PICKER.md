@@ -135,7 +135,8 @@ token. Delivery and network fees use the sending network's currency.
 The tracker’s usual delivery time and the warning about transfers with
 no deadline are separate. A delay can exceed the estimate.
 
-This preview covers a direct move with no amount entered. The optional
-swap, recipient and wallet choices remain visible where applicable.
+This preview covers a direct move with no amount entered. The two numbered
+steps end at delivery. The introduction explains the optional swap.
+Recipient and wallet choices remain visible where applicable.
 Approval of the layout, a working implementation, connected and staged
 states, device testing and screen reader verification remain open.

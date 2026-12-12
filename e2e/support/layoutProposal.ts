@@ -37,11 +37,15 @@ export function layoutProposal({ source, state, copy, transferCard }: {
     form.querySelectorAll('select').forEach((field, index) => {
       field.value = source.querySelectorAll<HTMLSelectElement>('form select')[index]!.value;
     });
-    preview.querySelector('#move-title + p')!.remove();
+    if (!transferCard) preview.querySelector('#move-title + p')!.remove();
     action.after(reason);
 
     // Separate #225 comparison. The original #258 pictures keep their own layout.
     if (transferCard) {
+      // Keep the introduction explaining the optional swap, outside the numbered direct move.
+      for (const step of preview.querySelectorAll('.move-steps li')) {
+        if (step.textContent === copy['move.stepSwap']) step.remove();
+      }
       const fields = form.querySelector('.move-fields')!;
       const amount = fields.querySelector('input[inputmode="decimal"]')!.closest('label')!;
       const panels = Array.from(fields.querySelectorAll<HTMLSelectElement>('label > select'), select => {
