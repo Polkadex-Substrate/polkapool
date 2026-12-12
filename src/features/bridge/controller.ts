@@ -935,6 +935,7 @@ export class MoveController {
     const review = this.s.review;
     if (!review || this.s.busy || this.pending()) return;
     if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: confirmKey(review) }); return; }
+    let refusal: UserError | undefined;
     const version = this.version, routed = this.s.workspace.route !== null; this.update({ busy: true, error: null });
     try {
       const fresh = await this.prepare(review);
@@ -969,7 +970,6 @@ export class MoveController {
         sell: fresh.sell ? { amountIn: fresh.sell.amountIn.toString(), minOut: fresh.sell.minOut.toString(), quoteOut: fresh.sell.quoteOut.toString(),
           tokenFee: fresh.tokenFee.toString(), actualOut: null, leftover: null } : null };
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
-      let refusal: UserError | undefined;
       const beforeWallet = () => {
         if (this.stopped || version !== this.version) {
           refusal = APPROVAL_ACCOUNT;
@@ -1018,7 +1018,8 @@ export class MoveController {
     } catch (e) {
       const r = this.s.record;
       if (r?.state === 'unknown' && (e instanceof SubmissionNotStarted || (e as { code?: number })?.code === 4001)) this.record({ ...r, state: 'failed' });
-      this.update({ error: failure(e), errorVars: failureVars(e) });
+      const error = e instanceof SubmissionNotStarted && refusal ? refusal.main : failure(e);
+      this.update({ error, errorVars: failureVars(e) });
     } finally { this.update({ busy: false }); }
   }
   async poll(id?: string): Promise<MoveCheckResult> {
