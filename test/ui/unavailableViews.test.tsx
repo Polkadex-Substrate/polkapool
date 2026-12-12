@@ -21,6 +21,7 @@ test('pages without services render a useful initial state, including server ren
 });
 test.each(['offline', 'reconnecting', 'wrong-network'] as const)('uninitialized trade screens explain %s', (conn) => {
   vi.spyOn(services, 'useAppServices').mockReturnValue({ conn, net: TESTNET, swap: null, pool: null, loadMove: () => {}, moveGate: { allows: () => true, allowsRoute: () => true } } as unknown as services.AppServicesValue);
+  expect(renderToString(<MemoryRouter><SwapPage /></MemoryRouter>)).toContain(t(conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.offline'));
   render(<MemoryRouter><SwapPage /><PoolPage /></MemoryRouter>);
   expect(screen.getAllByText(t(conn === 'wrong-network' ? 'conn.wrongNetwork' : 'conn.offline'))).toHaveLength(2);
 });
