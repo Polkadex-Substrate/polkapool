@@ -622,6 +622,17 @@ describe('a wallet that hands back its own signed transaction', () => {
     wrapped.update(7);
     expect(seen).toEqual([['ext', 'raw'], ['ext', 7]]);
     expect(Object.keys(checkedSigner({ signPayload: extension.signPayload }, chain, () => {}, () => {}) as object)).toEqual(['signPayload']);
-    expect(checkedSigner(null, chain, () => {}, () => {})).toBeNull();
+  });
+  test.each([null, {}, { signPayload: 'no', signRaw: 3 }])('a signer without either method refuses inside the guard (%j)', async signer => {
+    const check = vi.fn(), requested = vi.fn();
+    const wrapped = checkedSigner(signer, chain, () => {}, () => {}, undefined, { check, requested }) as {
+      signPayload(): Promise<unknown>; signRaw(): Promise<unknown>;
+    };
+    expect(wrapped).toMatchObject({ signPayload: expect.any(Function), signRaw: expect.any(Function) });
+    await expect(wrapped.signPayload()).rejects.toThrow('No wallet signing method');
+    check.mockImplementation(() => { throw new Error('paused'); });
+    await expect(wrapped.signRaw()).rejects.toThrow('paused');
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(requested).not.toHaveBeenCalled();
   });
 });
