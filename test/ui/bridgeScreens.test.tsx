@@ -297,7 +297,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
     h.onIncluded?.({ blockHash, finalized: false, events: [{ event: { section: 'assetConversion', method: 'SwapExecuted', data: [aliceId, aliceId, 10n * P, 1700000n, [['Native', 1], [{ WithId: '777001' }, 2]]] } }] });
     h.emit({ type: 'inBlock', blockHash, outcome: { ok: true } });
   });
-  expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Continue to move' }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => { h.emit({ type: 'finalized', blockHash, outcome: { ok: true } }); });
   await act(async () => { await m.router.navigate('/activity'); });
   expect(await screen.findByRole('heading', { name: t('nav.activity') })).toBeTruthy();
