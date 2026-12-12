@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { submit, type AskedPayload, type ResultLike } from '../../src/chain/submit.ts';
 import type { SendHandlers } from '../../src/chain/swapSession.ts';
-import { SubmissionNotStarted } from '../../src/bridge/evm.ts';
+import { EvmBridge, SubmissionNotStarted } from '../../src/bridge/evm.ts';
 import { txLine } from '../../src/core/swap/txView.ts';
 import { tKey } from '../../src/copy/en.ts';
 import { StatusClient, STATUS_REFRESH_MS } from '../../src/chain/statusClient.ts';
@@ -20,7 +20,7 @@ import { TESTNET } from '../../src/config/networks.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { LP_SUPPLY, TX_HASH, fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 import { sharedFloor } from '../helpers/floorStore.ts';
-import { moveSetup } from '../helpers/moveSetup.ts';
+import { ETH, moveSetup } from '../helpers/moveSetup.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE = encodeSs58(new Uint8Array(32).fill(7), hash), BOB = encodeSs58(new Uint8Array(32).fill(8), hash);
@@ -283,4 +283,58 @@ test('a genuine rejection in the wallet still says approval was cancelled', asyn
   const tx = s.ctl.getSnapshot().tx!;
   expect(tKey(txLine(tx.state, tx.retracted).copyKey)).toBe('Approval cancelled. Nothing was sent.');
   s.ctl.stop();
+});
+
+const invalidated = 'The review is no longer valid. Nothing was sent. Review the details again.';
+
+for (const kind of ['swap', 'deposit'] as const) {
+  test.each(['stop', 'extension'] as const)(`${kind} with the same address after a %s change cannot prompt the original wallet`, async change => {
+    const s = kind === 'swap' ? await swapScreen() : await poolScreen('add');
+    if (change === 'stop') s.ctl.stop();
+    else s.ctl.setAccount({ address: ALICE, source: 'other', signer: { signPayload: vi.fn() } });
+    s.lib.release(); await flush();
+    expect(s.extension).not.toHaveBeenCalled();
+    const record = s.activity.getSnapshot()[0]!;
+    expect(record.state).toBe('rejected');
+    expect(tKey(record.legs[0]!.error!.copyKey)).toBe(change === 'stop' ? invalidated : expected['an account change']);
+    s.ctl.stop();
+  });
+}
+
+test('a runtime upgrade invalidates the Move review without blaming the account', async () => {
+  const m = moveSetup();
+  m.c.setForm({ direction: 'out' }); await m.c.review(); m.c.confirmRecipient(true);
+  const before = m.c.getSnapshot().account;
+  vi.mocked(m.chain.send).mockImplementationOnce((_p, _hex, _a, h) => {
+    m.f.upgrade(395); h.beforeWallet!(); throw new Error('expected a refusal');
+  });
+  await m.c.confirm();
+  expect(m.c.getSnapshot().account).toBe(before);
+  expect(m.c.getSnapshot().record).toMatchObject({ state: 'failed', hash: null });
+  expect(tKey(m.c.getSnapshot().error!)).toBe(invalidated);
+  m.c.stop();
+});
+
+test.each(['account', 'network'] as const)('a sending wallet %s change during the real Move simulation prevents the request', async change => {
+  const m = moveSetup();
+  await m.c.connect(m.provider); await m.c.review(); m.c.confirmRecipient(true);
+  let simulated = false;
+  const evm = new EvmBridge(m.net.bridge!, async method => {
+    if (method === 'eth_chainId') return '0xaa36a7';
+    if (method === 'eth_estimateGas') { simulated = true; return '0xf4240'; }
+    throw new Error('Unexpected RPC ' + method);
+  });
+  vi.mocked(m.evm.send).mockImplementationOnce(evm.send.bind(evm));
+  m.provider.request.mockImplementation(async ({ method }) => {
+    if (method === 'eth_chainId') return simulated && change === 'network' ? '0x1' : '0xaa36a7';
+    if (method === 'eth_accounts') return [simulated && change === 'account' ? '0x' + '22'.repeat(20) : ETH];
+    throw new Error('Unexpected wallet request');
+  });
+  await m.c.confirm();
+  expect(simulated).toBe(true);
+  expect(m.provider.request.mock.calls.map(([p]) => p.method)).not.toContain('eth_sendTransaction');
+  expect(m.c.getSnapshot().record).toMatchObject({ state: 'failed', hash: null });
+  const message = tKey(m.c.getSnapshot().error!, { chain: 'Sepolia' });
+  expect(message).toBe(change === 'account' ? expected['an account change'] : 'Switch your Ethereum wallet to Sepolia and connect again. Nothing was sent.');
+  m.c.stop();
 });
