@@ -1,0 +1,67 @@
+// #225. Compare a detached direct transfer card with the existing local Swap and Move screens.
+import type { ElementHandle } from '@playwright/test';
+import { TESTNET } from '../src/config/networks.ts';
+import { COPY } from '../src/copy/en.ts';
+import { test } from './support/disconnected.ts';
+import { enlarge } from './support/enlarge.ts';
+import { connection, expect, open } from './support/fixtures.ts';
+import { layoutProposal } from './support/layoutProposal.ts';
+
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+  for (const state of ['incoming', 'outgoing'] as const) {
+    test(`Direct transfer card, ${state}, ${width}px, ${scale}x`, async ({ page, watch }, info) => {
+      const incoming = state === 'incoming';
+      const bridge = TESTNET.bridge!;
+      expect(bridge.timeoutSeconds).toBe(0);
+      const sourceName = incoming ? bridge.chainName : TESTNET.label;
+      const destination = incoming ? TESTNET.label : bridge.chainName;
+      const fees = incoming ? 'ETH' : 'PDEX';
+      await page.setViewportSize({ width, height: 900 });
+      if (scale > 1) await enlarge(page, scale, false);
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      const capture = async (label: string) => {
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await info.attach(label + '.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+      };
+      await expect(page.locator('.swap-form .local-token')).toHaveCount(2);
+      if (incoming) await capture('local-swap');
+      await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption(incoming ? 'in' : 'out');
+      await page.getByRole('combobox', { name: 'From ' + sourceName, exact: true }).selectOption('USDT');
+      await expect(page.getByRole('combobox', { name: 'To ' + destination, exact: true })).toHaveValue('USDT');
+      await capture('current');
+      const source = await page.locator('body').elementHandle() as ElementHandle<HTMLElement>;
+      const options = { source, state, copy: COPY, transferCard: {
+        native: incoming ? bridge.nativeCurrency.symbol : TESTNET.assets.PDEX.symbol,
+      } };
+      const proposal = await page.evaluateHandle(layoutProposal, options);
+      await proposal.evaluate(preview => document.body.replaceWith(preview));
+      const panels = page.locator('.move-card .token-panel');
+      expect(await panels.count()).toBe(2);
+      await expect(panels.first().getByRole('combobox', { name: 'From ' + sourceName, exact: true })).toHaveValue('USDT');
+      await expect(panels.first().getByLabel('Amount of tUSDT')).toHaveValue('');
+      await expect(panels.last().getByRole('combobox', { name: 'To ' + destination, exact: true })).toHaveValue('USDT');
+      await expect(panels.last().getByRole('status', { name: COPY['move.receiveAmount'] })).toHaveText(COPY['value.unknown']);
+      const summary = page.locator('.move-card .quote-summary');
+      for (const [label, unit] of [[COPY['move.tokenFee'], 'tUSDT'], [COPY['move.deliveryFee'], fees], [COPY['wallet.gas'], fees]] as const) {
+        const row = summary.locator('dl > div').filter({ hasText: label });
+        await expect(row.locator('dt')).toHaveText(label + ' (' + unit + ')');
+        await expect(row.locator('dd')).toHaveText(COPY['value.unknown']);
+      }
+      await expect(summary.getByText(COPY[incoming ? 'move.waitIn' : 'move.waitOut'])).toBeVisible();
+      await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
+      await expect(page.getByText(COPY['move.separate'], { exact: true })).toBeVisible();
+      await expect(page.getByLabel(incoming ? COPY['move.pasteRecipient'] : 'Receiving address on Sepolia')).toBeVisible();
+      await expect(page.locator('.move-wallets button')).toHaveCount(2);
+      const action = page.locator('.move-card .btn-cta');
+      await expect(action).toHaveCount(1);
+      await expect(action).toBeDisabled();
+      await expect(action).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await capture('proposal');
+      expect(watch.strayRequests).toEqual([]);
+      expect(watch.pageErrors).toEqual([]);
+    });
+  }
+}
