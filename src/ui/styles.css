@@ -382,6 +382,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .move-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; margin: 20px 0; min-width: 0; }
 .move-fields label { display: grid; gap: 8px; min-width: 0; }
 .move-fields label.check { display: flex; grid-column: 1 / -1; }
+.move-fields .move-wide { grid-column: 1 / -1; margin: 0; }
 .move-fields .input { width: 100%; min-width: 0; }
 .move-steps [aria-current="step"] { border-left: 2px solid; border-color: var(--violet); padding-left: 8px; font-weight: 600; }
 /* After the local swap, continuing the transfer takes priority over starting again. */

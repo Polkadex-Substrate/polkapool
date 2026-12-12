@@ -75,7 +75,7 @@ export const BANNED_WORDS_EXACT_CASE: readonly string[] = Object.freeze([
 // COPY-BEGIN
 export const COPY = Object.freeze({
   'move.title': 'Swap across networks',
-  'move.intro': 'Move tokens between {chain} and {network}, then swap on Polkadex.',
+  'move.intro': 'Move tokens between {chain} and {network}. You can include a swap on Polkadex.',
   'move.mode': 'Swap network mode',
   'move.local': 'On Polkadex',
   'move.across': 'Across networks',
@@ -90,7 +90,10 @@ export const COPY = Object.freeze({
   'move.direction': 'Networks',
   'move.in': '{chain} to {network}',
   'move.out': '{network} to {chain}',
-  'move.token': 'Token to move',
+  'move.from': 'From {network}',
+  'move.to': 'To {network}',
+  'move.linked': 'Changing either token updates the other and clears the amount.',
+  'move.closed': '{direction} is unavailable.',
   'move.swapFirst': 'First swap {asset} on Polkadex',
   'move.amount': 'Amount of {asset}',
   'move.recipient': 'Receiving address on {chain}',

@@ -87,3 +87,40 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
 }
+
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+  test(`transfer balances follow keyboard selection at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await page.getByRole('button', { name: COPY['move.across'] }).click();
+    const field = (name: string) => page.getByRole('combobox', { name, exact: true });
+    await field('From Sepolia').focus();
+    await page.keyboard.press('End');
+    await expect(field('To Polkadex testnet')).toHaveValue('USDT');
+    await field('Networks').selectOption('out');
+    const from = field('From Polkadex testnet'), to = field('To Sepolia');
+    await expect(from).toHaveValue('USDT');
+    await expect(to).toHaveValue('USDT');
+    await to.focus(); await page.keyboard.press('Tab');
+    const first = page.getByRole('checkbox', { name: /First swap/ });
+    await expect(first).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(from).toHaveValue('PDEX');
+    await expect(to).toHaveValue('USDT');
+    await expect(page.getByLabel('Amount of PDEX')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(first).toBeChecked();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [index, control] of [from, to, first].entries()) {
+      const label = control.locator('..');
+      await label.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(label);
+      await info.attach(`transfer-${index}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
+  });
+}

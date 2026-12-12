@@ -632,9 +632,11 @@ export class MoveController {
     if (a?.address === this.account?.address && a?.source === this.account?.source) { this.account = a; return; }
     this.account = a; this.version++; this.update({ account: a?.address ?? null, review: null, recovered: null, checkpointFailed: false });
   }
-  setForm(p: Partial<MoveForm>): void {
+  setForm(p: Partial<MoveForm>, swapFirst = this.s.workspace.swapFirst): void {
     if (this.s.busy || this.pending()) return;
-    this.version++; this.update({ form: { ...this.s.form, ...p }, review: null, error: null, recipientConfirmed: false });
+    this.version++;
+    this.update({ form: { ...this.s.form, ...p }, workspace: { ...this.s.workspace, swapFirst },
+      review: null, error: null, recipientConfirmed: false });
     if (this.s.checkpoint) {
       if (this.s.form.direction === this.checkpointForm!.direction && this.s.form.asset === this.checkpointForm!.asset) this.checkpointForm = this.s.form;
       this.saveJourney();

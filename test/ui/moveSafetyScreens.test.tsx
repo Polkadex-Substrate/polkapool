@@ -18,7 +18,7 @@ test('an outbound review shows the rounded amount, what it was rounded from, and
   m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 18n, status: 'Liquid' } });
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1.0000001');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
@@ -33,7 +33,7 @@ test('an amount too small to arrive names the smallest amount on screen', async 
   vi.mocked(m.chain.route).mockResolvedValue({ ...screenRoute, localDecimals: 12, evmDecimals: 6 });
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '0.0000001');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
@@ -45,7 +45,7 @@ test('a token that offers the issuer check shows the answer in the review', asyn
   const m = mountApp({ net }), user = userEvent.setup(); await settle(m);
   const list = vi.spyOn(EvmBridge.prototype, 'blockList').mockResolvedValue('clear');
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
@@ -58,7 +58,7 @@ test('the advisory cap is stated in the review and named when an amount is above
   m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 15n, status: 'Liquid' } });
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '2501');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
