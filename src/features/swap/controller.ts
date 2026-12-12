@@ -338,6 +338,7 @@ export class SwapController {
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
       await this.runCrossCheck(true);
+      if (!stillThisReview()) return; // A cancelled check must not claim the next balance read.
       const balancesRead = await this.refreshBalances(true);
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
       // A read that could not be made keeps the review open and says so; Confirm reads everything again.
@@ -440,7 +441,6 @@ export class SwapController {
 
   /** Finish a click once the current read has settled. Never build from the previous snapshot. */
   private finishRead(ok: boolean): void {
-    if (ok && this.notice === 'review.readFailed') this.notice = null;
     if (this.queuedForm) {
       if (!ok) this.notice = 'review.readFailed';
       else if (this.readingHead || this.debounce !== null || this.quotingInput !== null) return;
@@ -454,7 +454,8 @@ export class SwapController {
   private async refreshAtHead(h: Head): Promise<void> {
     const r = await this.d.session.reserves(h).catch(() => null);
     if (this.stopped || this.head !== h) return;
-    if (r === 'none') { this.reserves = null; this.pool = 'none'; }
+    if (r === null) this.reserves = null;
+    else if (r === 'none') { this.reserves = null; this.pool = 'none'; }
     else if (r) { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
     this.emit();
     // A new edit can replace this quote without waiting for the old one.
@@ -464,6 +465,7 @@ export class SwapController {
     const balances = await this.refreshBalances();
     if (this.stopped || this.readingHead !== h) return;
     this.readingHead = null;
+    if (balances && r !== null && this.notice === 'review.readFailed') this.notice = null;
     this.finishRead(balances && r !== null);
   }
 

@@ -297,7 +297,7 @@ export class PoolController {
     if (on === this.active) return;
     this.active = on;
     if (!on) this.cancelQueuedReview();
-    if (on && this.head) void this.refreshAtHead(this.head);
+    if (on && this.head) { void this.refreshAtHead(this.head); this.emit(); }
   }
 
   // ---- review and approval -----------------------------------------------
@@ -349,6 +349,7 @@ export class PoolController {
       const own = await this.readPool(pinned).catch(() => false);
       const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);
       await this.runCrossCheck(true);
+      if (!stillThisReview()) return; // A cancelled check must not claim the next balance read.
       const balancesRead = await this.refreshBalances(true);
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
       // Nothing is sent on a guess. A read that could not be made keeps the
