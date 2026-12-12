@@ -179,10 +179,10 @@ live on testnet (v0.9.0-testnet and later). #157, the 7 green days, gates the
 issue in the Project's "Prioritized backlog" view (Priority, then Rank),
 including the Mainnet release milestone's preparation work, one issue per
 branch. Skip an item only when something specific blocks it, and write that
-reason on the issue. The daily check for #157 is PR #234. Decisions 291
-to 295 belong to PRs #234 to #238. The Activity import change (#209) takes
-296. Reconcile the decision reservations as each branch lands and keep
-the earlier handoffs. Check Project 50 before starting #212.
+reason on the issue. The daily testnet check (#228, decision 291) merged
+in #234. Check for two UTC days of PASS comments on #157 before closing
+#228. See RELEASE.md section 6. The #106 rehearsal needs both #206 and
+#208. Keep working down the backlog during the seven-day observation.
 
 The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 

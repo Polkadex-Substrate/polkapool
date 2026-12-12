@@ -398,6 +398,8 @@ export const COPY = Object.freeze({
   'help.feedback': 'Something not working as it should?',
   'help.feedbackLink': 'Report a problem',
   'feedback.intro': 'Tell us what went wrong. Your report goes straight to the Polkapool team.',
+  'feedback.officialOnly': 'For your privacy, you can only send reports from the official Polkapool site. The form opens in a new tab.',
+  'feedback.officialLink': 'Open the official feedback form',
   'feedback.noSecrets': 'Never write your secret phrase or a private key here. We will never ask for them.',
   'feedback.message': 'What happened?',
   'feedback.messageHint': 'Between 10 and 2,000 characters.',

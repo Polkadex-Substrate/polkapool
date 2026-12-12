@@ -8,6 +8,8 @@
 // (swap) and TESTING-M3.md (pool).
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { loadFixture } from './support/fakeChain.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import { TESTNET } from '../src/config/networks.ts';
 import { sharesOf } from '../src/features/pool/view.ts';
@@ -99,11 +101,28 @@ test.describe('swap', () => {
     expect(node.unknownCalls).toEqual([]);
   });
 
-  test('the lazy Move screen: the Across tab stays closed with the upgrade note while the chain has no fee settings, and the swap form is untouched', async ({ page, wallet, node, watch }) => {
+  test.describe('legacy runtime 393', () => {
+    test.use({ chainFixture: loadFixture(fileURLToPath(new URL('../', import.meta.url)), 393) });
+    test('Across stays closed with the upgrade note when fee settings are absent', async ({ page, wallet, node, watch }) => {
+      await startConnected(page, wallet);
+      const tabs = page.getByRole('group', { name: COPY['move.mode'] });
+      await expect(tabs.getByRole('button', { name: COPY['move.across'] })).toBeDisabled();
+      await expect(tabs.getByText(COPY['move.upgradeNote'])).toBeVisible();
+      await expect(tabs.getByRole('button', { name: COPY['move.local'] })).toHaveAttribute('aria-pressed', 'true');
+      await page.waitForLoadState('networkidle');
+      await expect(payBox(page, 'PDEX')).toBeVisible();
+      expect(watch.pageErrors).toEqual([]);
+      expect(watch.consoleErrors).toEqual([]);
+      expect(node.unknownCalls).toEqual([]);
+    });
+  });
+
+  test('runtime 394 enables Across without changing the selected local swap', async ({ page, wallet, node, watch, chainFixture }) => {
+    expect(chainFixture.specVersion).toBe(394);
     await startConnected(page, wallet);
     const tabs = page.getByRole('group', { name: COPY['move.mode'] });
-    await expect(tabs.getByRole('button', { name: COPY['move.across'] })).toBeDisabled();
-    await expect(tabs.getByText(COPY['move.upgradeNote'])).toBeVisible();
+    await expect(tabs.getByRole('button', { name: COPY['move.across'] })).toBeEnabled();
+    await expect(tabs.getByText(COPY['move.upgradeNote'])).toHaveCount(0);
     await expect(tabs.getByRole('button', { name: COPY['move.local'] })).toHaveAttribute('aria-pressed', 'true');
     await page.waitForLoadState('networkidle');
     await expect(payBox(page, 'PDEX')).toBeVisible();

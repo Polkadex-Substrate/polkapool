@@ -4106,6 +4106,52 @@ the same date. Each entry says what differs, why, and what follows from it.
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
 
+291. **Daily testnet evidence follows the deployed release (#228, #157).**
+    A new change on main need not be deployed. Resolve the live stamp in the
+    workflow commit's first-parent history, build it in a disposable checkout,
+    verify served files and headers, and verify the exact status response
+    with the deployed release's verifier. Check the stamp again at the end.
+    The round-trip tool gains a checks-only dry run. It needs neither an
+    account nor a balance, checks both relayer directions over 336 hours and
+    refuses a send flag. The daily runner owns one extra attempt for a
+    transient read failure. A separate job with only issue write permission
+    posts the UTC result to #157. A valid signed halt is a valid status.
+    Tests: test/guards/dailyTestnet.test.ts, test/guards/verifyLive.test.ts,
+    test/chain/bridgeLiveRoundtrip.test.ts and test/unit/roundtripCore.test.ts.
+
+292. **Test the browser flows against runtime 394 (#101, PR #235).**
+    Use the testnet 394 metadata by default for the fake node and browser
+    flows. Retain the runtime 393 controls to cover older transactions.
+    See test/e2eSupport/runtimeFixture.test.ts and e2e/runtimeRecovery.spec.ts.
+
+293. **Publish the signed status bytes approved at the prompt (#206).**
+    Take a private copy before verification. The source path identifies the
+    input to the operator. Only the copy supplies the bytes for verification,
+    sequence and digest checks, KV, site comparisons and history. Require a
+    digest before asking for confirmation and remove the copy on exit.
+    The guards against concurrent remote writes in decision 272 still apply.
+    Test: test/guards/statusPublish.test.ts replaces the source while the
+    publisher waits for an answer and checks both KV and the history log.
+
+294. **Check signed status on a clean monitor (#208, 2026-12-12).**
+    A monitor may have no publication history. Check the exact response once
+    with the release verifier, using the selected network's configured keys,
+    quorum and sequence floor. A valid signed halt is a successful check.
+    Local history adds byte equality. Keep the Worker header checks too.
+    Only an HTTP 404 before key provisioning and without history is allowed.
+    A network failure gives no evidence about the file. A signatures field
+    alone proves neither quorum nor the network. Tests in verifyLive.test.ts
+    use disposable keys and a fake site, including invalid but identical bytes.
+
+295. **Limit reports to the official site for the network (#207, 2026-12-12).**
+    A relative POST on a gateway would give the gateway the report. Check the
+    page origin against the network's configured site URL when rendering the
+    form and immediately before sending. Keep the same-origin POST and
+    redirect refusal. Elsewhere, offer only a link to the official form in
+    a new tab. Send no referrer and carry over no report or wallet data.
+    Unit and UI tests cover the official sites and copies. The browser test
+    serves the official URL from a local preview and mocks report delivery.
+
 296. **Keep local outcomes when importing Activity (#209, 2026-12-12).**
     A file's timestamps do not establish what happened on chain. Keep local
     records by ID and transaction hash and fill only free slots. Count every

@@ -1,6 +1,6 @@
 // A stateful in-memory Polkadex testnet for the e2e flows: one ledger (PDEX,
 // tUSDT 777001, the PDEX/tUSDT pool and its share token 256008), real blocks
-// with real hashes, storage encoded with the committed spec 393 metadata,
+// with real hashes, storage encoded with the selected runtime metadata,
 // the AssetConversion runtime API, and signed extrinsics that are decoded,
 // signature-checked, applied with the pallet's maths (./amm.ts, an independent
 // reference implementation) and reported with the events the chain emits.
@@ -29,7 +29,7 @@ import * as amm from './amm.ts';
 
 export const PDEX_UNIT = 10n ** 12n;
 export const USDT_UNIT = 10n ** 6n;
-/** Existential deposit, 1 PDEX (balances.existentialDeposit in the 393 metadata). */
+/** Existential deposit, 1 PDEX (balances.existentialDeposit in both fixtures). */
 export const ED = PDEX_UNIT;
 /** tUSDT min_balance. */
 export const USDT_MIN = 1n;
