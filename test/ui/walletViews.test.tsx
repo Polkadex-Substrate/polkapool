@@ -13,7 +13,7 @@ test('account menu switches, closes by Escape or outside click, and disconnects 
   const user = userEvent.setup();
   const a = { address: 'firstAddress', source: 'custom', signer: {} }, b = { ...a, address: 'otherAddress', name: 'Bob' };
   const snap: WalletSnapshot = { status: 'connected', error: null, extensions: ['custom'], selected: a, accounts: [a, b],
-    enabled: ['custom'], pending: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {} };
+    enabled: ['custom'], pending: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {}, hiddenNetworks: {} };
   const wallet = { getSnapshot: () => snap, subscribe: () => () => {}, select: vi.fn(), disconnect: vi.fn() } as unknown as WalletController;
   render(<WalletMenuProvider><WalletButton wallet={wallet} /></WalletMenuProvider>);
   await user.click(screen.getByRole('button', { name: /firstAddress/ }));
@@ -29,7 +29,7 @@ test('account menu switches, closes by Escape or outside click, and disconnects 
 test('connecting, rejected, and account-choice states have usable wallet copy', () => {
   const wallet = { connect: vi.fn() } as unknown as WalletController;
   const snap: WalletSnapshot = { status: 'connecting', error: 'rejected', extensions: ['talisman'], selected: null, accounts: [],
-    enabled: [], pending: 'talisman', errorSource: 'talisman', missing: false, env: DESKTOP, otherNetwork: {} };
+    enabled: [], pending: 'talisman', errorSource: 'talisman', missing: false, env: DESKTOP, otherNetwork: {}, hiddenNetworks: {} };
   render(<WalletConnectOptions wallet={wallet} snapshot={snap} />);
   expect(screen.getByText(t('wallet.connecting'))).toBeTruthy(); expect(screen.getByText(t('wallet.error.rejected'))).toBeTruthy(); expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
 });

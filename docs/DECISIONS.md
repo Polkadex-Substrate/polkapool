@@ -3033,7 +3033,13 @@ the same date. Each entry says what differs, why, and what follows from it.
     inside its transaction (sr25519 signs differently each time) made the app record a hash that
     is never on chain. Now the live tracker reads no events for it and says it is checking, and
     the by-hash check settles it with the hash of the bytes sent.
-    The CheckMetadataHash mode and hash are outside this comparison (decision 258). The hash on record still finds such a transaction. Which real wallets return a
+    The original comparison omitted the CheckMetadataHash mode and hash (decision 258).
+    Update for #210. Compare the mode byte in the returned extrinsic with the requested mode
+    captured before calling the wallet. The metadata hash itself is additional signed data
+    and cannot be read back from the extrinsic. Both mode 1 wallet lists stay empty pending
+    qualification in #109. `test/chain/signingExtensions.test.ts` covers both matching modes
+    and refusal in both directions before submission to the fake node.
+    Which real wallets return a
     signed transaction, and with what era or tip, is not known yet (gap row 22). The Move screen
     shows its general failure text for this code.
     Rejected: asking for a signature only (`withSignedTransaction: false`), because wallets that
@@ -4228,3 +4234,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     Capacity can change while the wallet is open or delivery is pending.
     No reading reserves a payout. End-to-end retry after the reset still
     needs operator evidence on #160 before enabling the feature.
+
+### Route selection
+
+301. **Choose an existing journey by token and network (#225).**
+    The two fixed buttons hide which balance a person spends and which
+    network receives the result. The [route picker design](ROUTE-PICKER.md)
+    maps each supported pair to the existing swap, direct transfer or
+    staged journey. Each leg keeps its own switches, review and wallet
+    checks. A token symbol alone cannot identify an asset on another
+    network. Changing the selection cannot repurpose an active transfer
+    or recovery record.
+
+    Preserve the share address from decision 285. This decision covers
+    route selection only. Product naming and site navigation remain
+    open under #226. Implementation and screen acceptance remain on #225.

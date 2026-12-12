@@ -40,6 +40,19 @@ test('starts closed, verifies the fetched file, publishes status and caches only
   expect(f.c.allows('swap')).toBe(true); expect(JSON.parse(f.storage.getItem(key)!)).toEqual(file());
   expect(listener).toHaveBeenCalled(); off(); listener.mockClear(); await f.c.refresh(); expect(listener).not.toHaveBeenCalled();
 });
+test('a status refresh over the byte budget closes a previously verified swap gate', async () => {
+  const f = setup();
+  f.c.start(); await f.c.refresh();
+  expect(f.c.allows('swap')).toBe(true);
+  const next = JSON.stringify(file({ seq: 6 })).padEnd(32_769);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(next)));
+  f.load.mockImplementation(fetchStatusFile);
+  await f.c.refresh();
+  expect(f.c.getSnapshot()).toEqual({ kind: 'unverified', reason: 'unreachable' });
+  expect(f.c.allows('swap')).toBe(false);
+  expect(JSON.parse(f.storage.getItem(key)!)).toEqual(file());
+});
+
 test('no configured keys never fetches or silently enables production', async () => {
   const f = setup(); const c = new StatusClient({ ...f.deps, net: { ...TESTNET, status: { ...TESTNET.status, publicKeys: null } } }); clients.push(c);
   vi.stubEnv('DEV', false); c.start(); await c.refresh(); expect(c.allows('swap')).toBe(false);

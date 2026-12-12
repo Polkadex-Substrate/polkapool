@@ -6,7 +6,7 @@ import type { SwapController, SwapSnapshot } from './controller.ts';
 import { amountText, issueText, limitVars, percentText, shortAddress, symbolOf } from './format.ts';
 import { ArrowDownIcon, ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
-import { wholeTokens } from '../../ui/wholeTokens.tsx';
+import { reviewFigures } from '../../ui/wholeTokens.tsx';
 import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
 
 /**
@@ -55,7 +55,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             <TokenIcon asset={m.pay.asset} size={36} />
             <div className="hero-text">
               <p className="hero-label">{t(exactIn ? 'swap.youPay' : 'swap.youPayAbout')}</p>
-              <p className="hero-amount">{wholeTokens(fmt(m.pay))}</p>
+              <p className="hero-amount">{reviewFigures(fmt(m.pay))}</p>
             </div>
           </div>
           <div className="hero-arrow" aria-hidden="true"><ArrowDownIcon /></div>
@@ -63,29 +63,29 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             <TokenIcon asset={m.receive.asset} size={36} />
             <div className="hero-text">
               <p className="hero-label">{t(exactIn ? 'swap.youReceiveAbout' : 'swap.youReceive')}</p>
-              <p className="hero-amount">{wholeTokens(fmt(m.receive))}</p>
+              <p className="hero-amount">{reviewFigures(fmt(m.receive))}</p>
             </div>
           </div>
         </div>
 
         <dl className="kv summary">
-          {m.minReceive && (<div><dt>{t('swap.minimumReceived')}</dt><dd>{wholeTokens(fmt(m.minReceive))}</dd></div>)}
-          {m.maxPay && (<div><dt>{t('swap.maximumSold')}</dt><dd>{wholeTokens(fmt(m.maxPay))}</dd></div>)}
+          {m.minReceive && (<div><dt>{t('swap.minimumReceived')}</dt><dd>{reviewFigures(fmt(m.minReceive))}</dd></div>)}
+          {m.maxPay && (<div><dt>{t('swap.maximumSold')}</dt><dd>{reviewFigures(fmt(m.maxPay))}</dd></div>)}
           <div><dt>{t('swap.protection')}</dt><dd>{t('swap.percent', { x: percentText(m.protectionBps) })}</dd></div>
           <div><dt>{t('swap.priceChange')}</dt><dd className={`sev sev-${m.impactLevel}`}>{t('swap.percent', { x })}</dd></div>
           <div>
             <dt>{t('swap.poolFeeLabel')}</dt>
-            <dd>{wholeTokens(t('swap.poolFee', { ...limitVars(net), amount: fmt(m.poolFee) }))} <span className="dd-note">{t('swap.poolFeeNote')}</span></dd>
+            <dd>{reviewFigures(t('swap.poolFee', { ...limitVars(net), amount: fmt(m.poolFee) }))} <span className="dd-note">{t('swap.poolFeeNote')}</span></dd>
           </div>
           <div>
             <dt>{t('swap.networkFeeLabel')}</dt>
-            <dd>{m.networkFee ? wholeTokens(t('swap.networkFee', { fee: fmt(m.networkFee) })) : t('value.unknown')} <span className="dd-note">{t('swap.networkFeeNote')}</span></dd>
+            <dd>{m.networkFee ? reviewFigures(t('swap.networkFee', { fee: fmt(m.networkFee) })) : t('value.unknown')} <span className="dd-note">{t('swap.networkFeeNote')}</span></dd>
           </div>
           {m.leftAfter.map((l) => (
             <div key={l.asset}>
               <dt>{t('swap.leftAfterOf', { asset: symbolOf(net, l.asset) })}</dt>
-              <dd>{l.amount === null ? t('value.unknown') : wholeTokens(amountText(net, l.amount, l.asset, 'down'))}
-                {l.removed !== undefined && <> <span className="dd-note">{wholeTokens(t('swap.leftAfterRemoved', { amount: amountText(net, l.removed, l.asset, 'down') }))}</span></>}</dd>
+              <dd>{l.amount === null ? t('value.unknown') : reviewFigures(amountText(net, l.amount, l.asset, 'down'))}
+                {l.removed !== undefined && <> <span className="dd-note">{reviewFigures(t('swap.leftAfterRemoved', { amount: amountText(net, l.removed, l.asset, 'down') }))}</span></>}</dd>
             </div>
           ))}
           <div>
@@ -95,7 +95,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
         </dl>
 
         {!m.keepAlive && (removed !== undefined
-          ? <p className="note note-warn">{t('swap.review.removedWarn', { ...limitVars(net), amount: amountText(net, removed, 'PDEX', 'down') })}</p>
+          ? <p className="note note-warn">{reviewFigures(t('swap.review.removedWarn', { ...limitVars(net), amount: amountText(net, removed, 'PDEX', 'down') }))}</p>
           : <p className="note note-warn">{t('swap.keepMinWarn', limitVars(net))}</p>)}
         {r.singleSource && <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>}
 
@@ -108,7 +108,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             </label>
             {m.impactLevel === 'confirm' && (
               <label className="field">
-                <span>{t('swap.impactRetype', { amount: r.typedText })}</span>
+                <span>{reviewFigures(t('swap.impactRetype', { amount: r.typedText }))}</span>
                 <input className="input" inputMode="decimal" autoComplete="off" value={r.retyped} onChange={(e) => c.setRetyped(e.target.value)} />
               </label>
             )}

@@ -107,10 +107,11 @@ kv_get() {
   wrangler_kv get status.json > "$1" 2> "$2"
 }
 
-step "2/5 the file, with the app's rules"
+step "2/5 the proposed status file, with the app's rules"
 check=0
-release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "$FILE" || check=$?
+NEW_SEQ="$(release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --print-sequence "$FILE")" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $SOURCE (reason above); nothing was published"
+echo "OK   $FILE: the app accepts this status file for $NETWORK"
 # The rules above are this checkout's (status keys, file format, message keys).
 # The live build may be another commit with other rules (review S3 L6): say so.
 LIVE_VERSION="$WORK/$ENV_NAME-live-version.json"
@@ -162,18 +163,19 @@ else
     exit 0
   fi
   check=0
-  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$CURRENT" --strict-previous "$FILE" > /dev/null || check=$?
+  echo "Current source: STATUS KV" >&2
+  KV_SEQ="$(release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --current --previous "$CURRENT" --strict-previous --print-sequence "$FILE")" || check=$?
   [ "$check" -eq 0 ] || die "refused against the value in KV (reason above); nothing was published"
 fi
 LIVE="$(release_child bash scripts/release/previous-status.sh "$ENV_NAME" "$HOST" .deploy)"
 if [ -f "$LIVE" ]; then
   check=0
-  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$LIVE" "$FILE" > /dev/null || check=$?
+  source_args=()
+  if [ "$LIVE" = ".deploy/live-status.json" ]; then source_args=(--current); fi
+  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "${source_args[@]}" --previous "$LIVE" "$FILE" > /dev/null || check=$?
   [ "$check" -eq 0 ] || die "refused against the file the site serves or this Mac last published, $LIVE (reason above); nothing was published"
 fi
-seq_of() { sed -n 's/.*\\"seq\\":\([0-9]*\).*/\1/p' "$1" | head -1; }
-NEW_SEQ="$(seq_of "$FILE")"
-if [ -f "$CURRENT" ]; then echo "sequence $(seq_of "$CURRENT") in KV, publishing $NEW_SEQ"; else echo "sequence: KV empty, publishing $NEW_SEQ"; fi
+if [ -f "$CURRENT" ]; then echo "sequence $KV_SEQ in KV, publishing $NEW_SEQ"; else echo "sequence: KV empty, publishing $NEW_SEQ"; fi
 
 step "4/5 confirm"
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi

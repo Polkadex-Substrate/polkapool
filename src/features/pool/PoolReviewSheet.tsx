@@ -5,7 +5,7 @@ import type { PolkadexAccount } from '../../wallets/injected.ts';
 import { amountText, issueText, percentText, shortAddress } from '../swap/format.ts';
 import { ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { useModalDialog } from '../../ui/useModalDialog.ts';
-import { wholeTokens } from '../../ui/wholeTokens.tsx';
+import { reviewFigures } from '../../ui/wholeTokens.tsx';
 import type { PoolController, PoolSnapshot } from './controller.ts';
 import { sharesOf } from './view.ts';
 import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
@@ -60,10 +60,10 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
           <>
             <div className="review-hero">
               <p className="hero-label">{t('pool.review.youAdd')}</p>
-              <div className="hero-row"><TokenIcon asset="PDEX" size={28} /><p className="hero-amount">{wholeTokens(pdex(p.expectedPdex, 'up'))}</p></div>
-              <div className="hero-row"><TokenIcon asset="USDT" size={28} /><p className="hero-amount">{wholeTokens(usdt(p.expectedUsdt, 'up'))}</p></div>
+              <div className="hero-row"><TokenIcon asset="PDEX" size={28} /><p className="hero-amount">{reviewFigures(pdex(p.expectedPdex, 'up'))}</p></div>
+              <div className="hero-row"><TokenIcon asset="USDT" size={28} /><p className="hero-amount">{reviewFigures(usdt(p.expectedUsdt, 'up'))}</p></div>
               <p className="hero-label">{t('pool.review.youGet')}</p>
-              <p className="hero-amount">{t('pool.shares', { shares: sharesOf(p.expectedShares) })}</p>
+              <p className="hero-amount">{reviewFigures(t('pool.shares', { shares: sharesOf(p.expectedShares) }))}</p>
             </div>
             <dl className="kv summary">
               {r.shareAfterBps !== null && (
@@ -72,12 +72,12 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
               <div><dt>{t('swap.protection')}</dt><dd>{t('swap.percent', { x: percentText(r.protectionBps) })}</dd></div>
               <div>
                 <dt>{t('pool.review.minAdded')}</dt>
-                <dd>{wholeTokens(t('pool.both', { pdex: pdex(p.pdexMin, 'down'), usdt: usdt(p.usdtMin, 'down') }))} <span className="dd-note">{t('pool.review.minAddedNote')}</span></dd>
+                <dd>{reviewFigures(t('pool.both', { pdex: pdex(p.pdexMin, 'down'), usdt: usdt(p.usdtMin, 'down') }))} <span className="dd-note">{t('pool.review.minAddedNote')}</span></dd>
               </div>
-              <div><dt>{t('pool.review.maxAdded')}</dt><dd>{wholeTokens(t('pool.both', { pdex: pdex(p.pdexDesired, 'up'), usdt: usdt(p.usdtDesired, 'up') }))}</dd></div>
+              <div><dt>{t('pool.review.maxAdded')}</dt><dd>{reviewFigures(t('pool.both', { pdex: pdex(p.pdexDesired, 'up'), usdt: usdt(p.usdtDesired, 'up') }))}</dd></div>
               <div>
                 <dt>{t('swap.networkFeeLabel')}</dt>
-                <dd>{wholeTokens(fee)} <span className="dd-note">{t('pool.networkFeeNote')}</span></dd>
+                <dd>{reviewFigures(fee)} <span className="dd-note">{t('pool.networkFeeNote')}</span></dd>
               </div>
               <div><dt>{t('pool.review.sharesTo')}</dt><dd>{who}</dd></div>
             </dl>
@@ -87,21 +87,21 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
           <>
             <div className="review-hero">
               <p className="hero-label">{t('pool.review.youGiveBack')}</p>
-              <p className="hero-amount">{t('pool.shares', { shares: sharesOf(p.shares) })}</p>
+              <p className="hero-amount">{reviewFigures(t('pool.shares', { shares: sharesOf(p.shares) }))}</p>
               <p className="hero-label">{t('pool.review.youReceive')}</p>
-              <div className="hero-row"><TokenIcon asset="PDEX" size={28} /><p className="hero-amount">{wholeTokens(pdex(p.expectedPdex, 'down'))}</p></div>
-              <div className="hero-row"><TokenIcon asset="USDT" size={28} /><p className="hero-amount">{wholeTokens(usdt(p.expectedUsdt, 'down'))}</p></div>
+              <div className="hero-row"><TokenIcon asset="PDEX" size={28} /><p className="hero-amount">{reviewFigures(pdex(p.expectedPdex, 'down'))}</p></div>
+              <div className="hero-row"><TokenIcon asset="USDT" size={28} /><p className="hero-amount">{reviewFigures(usdt(p.expectedUsdt, 'down'))}</p></div>
             </div>
             <dl className="kv summary">
               <div>
                 <dt>{t('swap.minimumReceived')}</dt>
-                <dd>{wholeTokens(t('pool.both', { pdex: pdex(p.pdexMin, 'down'), usdt: usdt(p.usdtMin, 'down') }))} <span className="dd-note">{t('pool.review.minReceivedNote')}</span></dd>
+                <dd>{reviewFigures(t('pool.both', { pdex: pdex(p.pdexMin, 'down'), usdt: usdt(p.usdtMin, 'down') }))} <span className="dd-note">{t('pool.review.minReceivedNote')}</span></dd>
               </div>
               <div><dt>{t('swap.protection')}</dt><dd>{t('swap.percent', { x: percentText(r.protectionBps) })}</dd></div>
-              <div><dt>{t('pool.review.sharesLeft')}</dt><dd>{sharesOf(r.held >= p.shares ? r.held - p.shares : 0n)}</dd></div>
+              <div><dt>{t('pool.review.sharesLeft')}</dt><dd>{reviewFigures(sharesOf(r.held >= p.shares ? r.held - p.shares : 0n))}</dd></div>
               <div>
                 <dt>{t('swap.networkFeeLabel')}</dt>
-                <dd>{wholeTokens(fee)} <span className="dd-note">{t('pool.networkFeeNote')}</span></dd>
+                <dd>{reviewFigures(fee)} <span className="dd-note">{t('pool.networkFeeNote')}</span></dd>
               </div>
               <div><dt>{t('swap.recipient')}</dt><dd>{who}</dd></div>
             </dl>

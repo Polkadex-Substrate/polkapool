@@ -16,7 +16,7 @@ import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
 import type { Head, SendHandlers } from '../../chain/swapSession.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
 import { planSwap, type SwapPlan } from '../../chain/swapTx.ts';
-import { UNKNOWN_EXTENSION } from '../../core/errors/polkadexErrors.ts';
+import { APPROVAL_ACCOUNT, APPROVAL_INVALID, statusRefusal, UNKNOWN_EXTENSION, type UserError } from '../../core/errors/polkadexErrors.ts';
 import { planSell, sellLeftover } from '../../core/bridge/sell.ts';
 import { minReceived } from '../../core/amm/protection.ts';
 import { integrityVerdict, quoteDeviationBps, toPoolOrder } from '../../core/quotes/integrity.ts';
@@ -164,6 +164,7 @@ export interface MoveDeps {
   net: Readonly<PolkadexNetworkConfig>; session: ChainSession; evm: EvmBridge; hash: Blake2b512;
   storage: StorageLike | null; now(): number; randomId(): string;
   allowed(direction: Direction): boolean;
+  hasRecentStatus?(): boolean;
   refreshStatus?(direction: Direction): Promise<boolean>;
   routeAllowed(direction: Direction): boolean;
   setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void;
@@ -934,6 +935,8 @@ export class MoveController {
     const review = this.s.review;
     if (!review || this.s.busy || this.pending()) return;
     if (review.pasted && !this.s.recipientConfirmed) { this.update({ error: confirmKey(review) }); return; }
+    const account = this.account, evmAccount = this.s.evmAccount;
+    let refusal: UserError | undefined;
     const version = this.version, routed = this.s.workspace.route !== null; this.update({ busy: true, error: null });
     try {
       const fresh = await this.prepare(review);
@@ -969,8 +972,15 @@ export class MoveController {
           tokenFee: fresh.tokenFee.toString(), actualOut: null, leftover: null } : null };
       this.record(r); this.update({ review: null, checkpoint: null, recovered: null }); this.saveJourney();
       const beforeWallet = () => {
-        if (this.stopped || version !== this.version) throw new Error('move.cancelled');
-        if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) throw new Error('move.paused');
+        if (this.stopped || version !== this.version) {
+          const changed = this.account?.address !== account?.address || this.account?.source !== account?.source || this.s.evmAccount !== evmAccount;
+          refusal = changed ? APPROVAL_ACCOUNT : APPROVAL_INVALID;
+          throw new Error('move.cancelled');
+        }
+        if (!this.d.allowed(fresh.form.direction) || ((fresh.sell || routed) && !this.d.routeAllowed(fresh.form.direction))) {
+          refusal = statusRefusal(this.d.hasRecentStatus);
+          throw new Error('move.paused');
+        }
       };
       if (fresh.form.direction === 'in') {
         const hash = await this.d.evm.send(this.provider!, r.evmTx!, beforeWallet);
@@ -988,7 +998,9 @@ export class MoveController {
               if (this.s.record?.id !== r.id) return;
               // Never call an interrupted broadcast a failure. Keep its hash for rechecking.
               if (e.type === 'walletRejected' || (e.type === 'thrown' && !walletRequested)) {
-                this.record({ ...this.s.record!, state: 'failed' }); this.update({ error: e.type === 'walletRejected' ? 'move.walletCancelled' : e.failure.code === UNKNOWN_EXTENSION.code ? UNKNOWN_EXTENSION.main : 'move.failed' });
+                this.record({ ...this.s.record!, state: 'failed' });
+                const fallback = e.type === 'walletRejected' ? 'move.walletCancelled' : e.failure.code === UNKNOWN_EXTENSION.code ? UNKNOWN_EXTENSION.main : 'move.failed';
+                this.update({ error: refusal && !walletRequested ? refusal.main : fallback });
               } else if (e.type === 'thrown') {
                 // Audit MON-9: the node refused it after the wallet request. An approved
                 // transaction has its reference and the sending window decides it; with
@@ -1008,7 +1020,13 @@ export class MoveController {
     } catch (e) {
       const r = this.s.record;
       if (r?.state === 'unknown' && (e instanceof SubmissionNotStarted || (e as { code?: number })?.code === 4001)) this.record({ ...r, state: 'failed' });
-      this.update({ error: failure(e), errorVars: failureVars(e) });
+      let error = failure(e);
+      if (e instanceof SubmissionNotStarted) {
+        if (refusal) error = refusal.main;
+        else if (error === 'move.accountChanged') error = APPROVAL_ACCOUNT.main;
+        else if (error === 'move.wrongNetwork') error = 'move.approvalNetwork';
+      }
+      this.update({ error, errorVars: failureVars(e) });
     } finally { this.update({ busy: false }); }
   }
   async poll(id?: string): Promise<MoveCheckResult> {

@@ -16,6 +16,7 @@ import type { InjectedAccountLike, InjectedWindowLike } from '../../src/wallets/
 import { t } from '../../src/copy/en.ts';
 import { shortAddress } from '../../src/features/swap/format.ts';
 import { TESTNET } from '../../src/config/networks.ts';
+import * as networks from '../../src/config/networks.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
@@ -83,10 +84,12 @@ test('polkadot.js shares only accounts set to another network: the picker says h
   const user = userEvent.setup();
   const { wallet } = mount({ injectedWeb3: { 'polkadot-js': ext([{ address: A, name: 'Alice', genesisHash: MAINNET }, { address: B, genesisHash: MAINNET }]) } }, memory(), TESTNET.genesisHash);
   const pjs = await connectGroup(user, 'polkadot.js');
-  expect(within(pjs).getByText('polkadot.js shares 2 accounts set to another network, so they are not listed. Open polkadot.js, click the three dots by each account and pick Allow use on any chain.')).toBeTruthy();
+  expect(within(pjs).getByText('polkadot.js shares 2 accounts set to Polkadex mainnet, so they are not listed. Open polkadot.js, click the three dots by each account and pick Allow use on any chain.')).toBeTruthy();
   expect(within(pjs).queryByText(t('wallet.groupEmpty', { name: 'polkadot.js' }))).toBeNull();
   expect(within(pjs).queryByRole('option')).toBeNull(); // still left out: nothing set to another network can be picked
   expect(wallet.getSnapshot().accounts).toEqual([]);
+  expect(screen.queryByText(t('wallet.notListed'))).toBeNull();
+  expect(screen.getByRole('button', { name: t('wallet.refresh') })).toBeTruthy();
 });
 
 test('beside the accounts it lists, the picker counts the one set to another network, and lists it once it is allowed on any chain (#154)', async () => {
@@ -95,17 +98,18 @@ test('beside the accounts it lists, the picker counts the one set to another net
   mount({ injectedWeb3: { 'polkadot-js': pjs.e } }, memory(), TESTNET.genesisHash);
   const group = await connectGroup(user, 'polkadot.js');
   expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Alice'), expect.stringContaining('Bob')]);
-  expect(within(group).getByText('polkadot.js shares one account set to another network, so it is not listed. Open polkadot.js, click the three dots by the account and pick Allow use on any chain.')).toBeTruthy();
+  expect(within(group).getByText('polkadot.js shares one account set to Polkadex mainnet, so it is not listed. Open polkadot.js, click the three dots by the account and pick Allow use on any chain.')).toBeTruthy();
+  expect(screen.getByText(t('wallet.notListed'))).toBeTruthy();
   act(() => { pjs.push([{ address: A, name: 'Alice' }, { address: B, name: 'Bob' }, { address: C, name: 'Carol' }]); });
   expect(within(group).getAllByRole('option')).toHaveLength(3);
-  expect(within(group).queryByText(/set to another network/)).toBeNull();
+  expect(within(group).queryByText(/set to Polkadex mainnet/)).toBeNull();
 });
 
 test('another wallet gets the count and the reason, without the polkadot.js steps (#154)', async () => {
   const user = userEvent.setup();
   mount({ injectedWeb3: { 'some-wallet': ext([{ address: A, genesisHash: MAINNET }]) } }, memory(), TESTNET.genesisHash);
   const group = await connectGroup(user, 'some-wallet');
-  expect(within(group).getByText('some-wallet shares one account set to another network, so it is not listed.')).toBeTruthy();
+  expect(within(group).getByText('some-wallet shares one account set to Polkadex mainnet, so it is not listed.')).toBeTruthy();
   expect(within(group).queryByText(/three dots/)).toBeNull();
 });
 
@@ -215,4 +219,34 @@ test('composition Escape leaves the Polkadex wallet menu open; ordinary Escape c
   fireEvent.keyDown(panel, { key: 'Escape', isComposing: true });
   expect(screen.queryByRole('group')).toBe(panel); expect(document.activeElement).toBe(focused);
   await user.keyboard('{Escape}'); expect(screen.queryByRole('group')).toBeNull(); expect(document.activeElement).toBe(trigger);
+});
+
+test('on mainnet the picker names testnet, separates unknown networks and updates on network changes (#179)', async () => {
+  const user = userEvent.setup();
+  const unknown = '0x' + '22'.repeat(32);
+  const pjs = changing([
+    { address: A, genesisHash: TESTNET.genesisHash!.toUpperCase() }, { address: A, genesisHash: TESTNET.genesisHash },
+    { address: B, genesisHash: unknown },
+  ]);
+  mount({ injectedWeb3: { 'polkadot-js': pjs.e, talisman: ext([]) } }, memory(), MAINNET);
+  const group = await connectGroup(user, 'polkadot.js');
+  expect(group.textContent).toContain('one account set to Polkadex testnet');
+  expect(group.textContent).toContain('one account set to another network');
+  expect(group.textContent?.match(/Allow use on any chain/g)).toHaveLength(1);
+  expect(group.textContent).not.toContain(unknown);
+  expect(screen.queryByText(t('wallet.notListed'))).toBeNull();
+  act(() => pjs.push([{ address: A, genesisHash: TESTNET.genesisHash }, { address: A, genesisHash: unknown }]));
+  expect(group.textContent).not.toContain('Polkadex testnet');
+  expect(group.textContent).toContain('one account set to another network');
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'Talisman' }) }));
+  expect(await screen.findByText(t('wallet.groupEmpty', { name: 'Talisman' }))).toBeTruthy();
+  expect(screen.getByText(t('wallet.notListed'))).toBeTruthy();
+});
+
+test('the picker uses the configured test network label for its restriction (#179, UI-14)', async () => {
+  const user = userEvent.setup();
+  vi.spyOn(networks, 'TESTNET', 'get').mockReturnValue({ ...TESTNET, label: 'Polkadex staging' });
+  mount({ injectedWeb3: { talisman: ext([{ address: A, genesisHash: TESTNET.genesisHash }]) } }, memory(), MAINNET);
+  const group = await connectGroup(user, 'Talisman');
+  expect(group.textContent).toContain('one account set to Polkadex staging');
 });

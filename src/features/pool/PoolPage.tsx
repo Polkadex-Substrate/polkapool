@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { Link } from 'react-router-dom';
 import { useFocusTrackerAfterReview } from '../../ui/focusHooks.ts';
 import { SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { t, tKey } from '../../copy/en.ts';
@@ -213,6 +214,7 @@ function PoolForms({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: P
           </label>
         ))}
       </div>
+      {tab === 'add' && <Link className="link pool-shares-link" to="/help?topic=pool-shares">{t('pool.sharesLink')}</Link>}
       {tab === 'add' ? <AddForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} /> : <RemoveForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} />}
     </div>
   );
@@ -221,7 +223,7 @@ function PoolForms({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: P
 function useCta(s: PoolSnapshot, w: WalletSnapshot | null, hasAmount: boolean) {
   const phase = walletPhase(w);
   const issues = s.form.tab === 'add' ? s.add.issues : s.remove.issues;
-  return { phase, cta: poolCta({ tab: s.form.tab, wallet: phase, hasAccount: !!w?.selected, hasAmount, issues }), issues };
+  return { phase, cta: poolCta({ tab: s.form.tab, wallet: phase, hasAccount: !!w?.selected, hasAmount, issues: s.reviewWait ? [] : issues }), issues };
 }
 
 function IssueAndCta({ svc, s, c, view, settingsOpen, focus }: {
@@ -245,13 +247,14 @@ function IssueAndCta({ svc, s, c, view, settingsOpen, focus }: {
       )}
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{text.main}</p>}
+        {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
       {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       <div className="cta-bar">
-        <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} onClick={cta.action === 'review' ? undefined : onCta}>
-          {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
+        <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined} onClick={cta.action === 'review' ? undefined : onCta}>
+          {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
         {phase === 'none' && cta.action === 'getWallet' && (
           <div className="muted small center">

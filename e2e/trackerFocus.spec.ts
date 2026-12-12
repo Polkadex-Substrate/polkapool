@@ -17,6 +17,11 @@ for (const scenario of KEYBOARD_TRANSACTIONS) {
       await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
       const heading = page.getByRole('heading', { name: scenario.title, exact: true });
       await expect(heading).toBeFocused();
+      // Check before any screenshot scrolling. Focus can land behind the sticky banner.
+      const banner = await page.getByRole('banner').boundingBox();
+      const title = await heading.boundingBox();
+      expect(title!.y).toBeGreaterThan(banner!.y + banner!.height);
+      expect(title!.y + title!.height).toBeLessThan(800);
       await expect(heading).toHaveAttribute('tabindex', '-1');
       expect(await heading.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
       await expect(page.locator('.tracker-status')).toHaveAttribute('aria-live', 'polite');

@@ -114,7 +114,7 @@ if [ -f "$FAKE/live" ]; then SRC="$FAKE/live"; elif [ -f "$FAKE/kv" ]; then SRC=
 cp "$SRC" "$OUT"; exit 0
 `;
 
-interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; staleReads?: number; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string; minSeq?: number }
+interface Run { env?: Record<string, string>; kv?: string; live?: string; history?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; staleReads?: number; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string; minSeq?: number }
 let n = 0;
 function prepare(file: string, o: Run) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
@@ -151,6 +151,10 @@ if [ "$3" = scripts/release/status-verify.mjs ]; then
 fi
 { printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\n{ printf 'node|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/hostile"\nexec "${process.execPath}" "$@"\n`);
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
+  if (o.history !== undefined) {
+    mkdirSync(join(repo, '.deploy/history'), { recursive: true });
+    writeFileSync(join(repo, '.deploy/history/testnet-status.json'), o.history);
+  }
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
   if (o.fake?.includes('digest-fails')) put('sha256sum', '#!/bin/sh\nexit 1\n');
@@ -295,6 +299,59 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
     for (const a of r.wrangler) expect(a).toMatch(/^--no-install wrangler kv key (get|put) status\.json /);
     const src = readFileSync(join(REPO, 'scripts/release/status-publish.sh'), 'utf8');
     expect(src).not.toMatch(/wrangler (deploy|rollback|versions)|npm (run|test|ci)|repro-check|build\.sh/);
+  });
+  describe('publication summary (#243)', () => {
+    const inspect = (o: Run) => {
+      const r = publish(files.s7!, { kv: files.s5!, answer: 'NO', ...o });
+      expect(r.code).toBe(1);
+      expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+      return r.out;
+    };
+    test('distinguishes KV, live and proposed values, even when local history differs', () => {
+      const out = inspect({ live: files.s6!, history: body(files.s7!) });
+      expect(out).toContain('FAIL status-publish: not published');
+      expect(out).toMatch(/Current source: STATUS KV\nCurrent sequence: 5\nProposed status file\n  network: +polkadex-testnet\n  sequence: +7/);
+      expect(out).toMatch(/Current source: the live status\.json[^\n]*\nCurrent sequence: 6\nProposed status file\n  network: +polkadex-testnet\n  sequence: +7/);
+      expect(out).not.toContain('Current sequence: 7');
+    });
+    test('JSON escapes in both envelopes keep the final sequence summary consistent', () => {
+      const escaped = (name: string) => {
+        const file = join(TMP, name + '-escaped.json');
+        const original = body(files[name]!);
+        const encoded = original.replace('seq', '\\u0073eq');
+        expect(encoded).not.toBe(original);
+        expect(JSON.parse(encoded)).toEqual(JSON.parse(original));
+        writeFileSync(file, encoded);
+        return file;
+      };
+      const r = publish(escaped('s7'), { kv: escaped('s5'), answer: 'NO' });
+      expect(r.out).toContain('FAIL status-publish: not published');
+      expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+      expect(r.out).toContain('sequence 5 in KV, publishing 7');
+    });
+    test('names local history as fallback without calling it live', () => {
+      const out = inspect({ history: body(files.s6!), fake: ['live'] });
+      expect(out).toMatch(/could not read the live status\.json[^\n]*\nFallback source: local history[^\n]*\nPrevious sequence: 6\nProposed status file/);
+      expect(out).not.toContain('Current sequence: 6');
+      expect(out).toContain('FAIL status-publish: not published');
+    });
+    test('reports no site evidence when both sources are unavailable', () => {
+      const out = inspect({ fake: ['live'] });
+      expect(out).toContain('Site sequence unavailable. No local history.');
+      expect(out).toContain('FAIL status-publish: not published');
+    });
+    test('an unreadable body supplies no sequence, even with a plausible outer value', () => {
+      const out = inspect({ fake: ['live'], history: '{"body":"{}","seq":6,"sigs":[]}' });
+      expect(out).toContain('Previous sequence: unavailable');
+      expect(out).not.toContain('Previous sequence: 6');
+      expect(out).toContain('FAIL status-publish: not published');
+    });
+    test('malformed local JSON still refuses before confirmation', () => {
+      const out = inspect({ fake: ['live'], history: '{' });
+      expect(out).toContain('Fallback source: local history');
+      expect(out).toContain('is not valid JSON');
+      expect(out).not.toContain('Type PUBLISH');
+    });
   });
   test('a sequence not above the one in KV is refused and KV is not written', () => {
     for (const f of [files.s6!, files.s5!]) {

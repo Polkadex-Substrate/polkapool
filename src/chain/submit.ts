@@ -5,7 +5,7 @@
 // - withSignedTransaction: true lets wallets that compute the metadata hash
 //   (Nova) return a signed transaction; allowCallDataAlteration: false makes
 //   the library refuse one whose call differs from what we built, and
-//   checkedSigner refuses one with another account, era, tip, nonce or fee asset too.
+//   checkedSigner refuses one with another account, era, tip, nonce, fee asset or metadata mode too.
 // - An explicit mortal era makes "dropped" decidable, counted from the first
 //   block of the era the library signed with, not from the app's own read.
 // - Natives (timers, head subscriptions) are injected and called unbound.
@@ -52,7 +52,7 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHa
 }
 
 /** What the wallet was asked to sign: the library's SignerPayloadJSON (hex fields; assetId null for PDEX). */
-export interface AskedPayload { version: number; address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; method: string }
+export interface AskedPayload { version: number; address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; mode?: number; method: string }
 
 interface OptionLike { isSome: boolean; toHex(): string }
 
@@ -63,6 +63,7 @@ export interface SignedFields {
   tip: { toString(): string };
   nonce: { toString(): string };
   assetId?: OptionLike; // absent on a runtime without ChargeAssetTxPayment
+  mode: { toNumber(): number };
   method: { toHex(): string };
   hash: { toHex(): string };
 }
@@ -82,6 +83,8 @@ export function walletChanges(registry: Decoder, asked: AskedPayload, tx: Signed
     ['tip', BigInt(tx.tip.toString()) === BigInt(asked.tip)],
     ['nonce', BigInt(tx.nonce.toString()) === BigInt(asked.nonce)],
     ['fee asset', fee === asked.assetId],
+    // CheckMetadataHash encodes the mode in the extrinsic. The hash is additional signed data.
+    ['metadata mode', tx.mode.toNumber() === asked.mode],
     ['call', tx.method.toHex() === asked.method],
   ];
   return same.filter(([, kept]) => !kept).map(([field]) => field);
@@ -95,7 +98,7 @@ export function eraStart(registry: Decoder, p: AskedPayload | undefined): number
 }
 
 interface WalletSigner {
-  signPayload?(p: AskedPayload): Promise<{ signedTransaction?: string | Uint8Array }>;
+  signPayload?(p: AskedPayload): Promise<SignerResult>;
   signRaw?(p: SignerPayloadRaw): Promise<SignerResult>;
   update?(id: number, status: unknown): void;
 }
@@ -113,7 +116,7 @@ export interface ExtensionHooks {
 
 /**
  * The wallet's signer with one rule added (DECISIONS 260): a signed transaction
- * it hands back must keep the era, tip, nonce, fee asset and call it was asked
+ * it hands back must keep the account, era, tip, nonce, fee asset, metadata mode and call it was asked
  * for, or signing throws, so the library sends nothing, and `onChanged` gets the
  * fields. One that keeps them gives `onKept` the hash of the bytes the library sends.
  * Before the wallet is asked, `onEraStart` gets the first block of the era it signs.
@@ -124,7 +127,13 @@ export function checkedSigner(
   hooks: ExtensionHooks = {},
 ): unknown {
   const s = signer as WalletSigner | null;
-  if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) return signer;
+  if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) {
+    const refuse = async (): Promise<never> => {
+      hooks.check?.();
+      throw new Error('No wallet signing method');
+    };
+    return { signPayload: refuse, signRaw: refuse };
+  }
   return {
     async signPayload(asked: AskedPayload) {
       hooks.check?.();
@@ -140,17 +149,19 @@ export function checkedSigner(
         return { id, signature };
       }
       hooks.requested?.();
-      const r = await s.signPayload(asked);
-      if (!r.signedTransaction) return r; // empty or null is a signature only, as the library reads it
+      // The SDK reads the result again. Hand it the same immutable bytes we check here.
+      const { id, signature, signedTransaction: raw } = await s.signPayload(asked);
+      if (!raw) return { id, signature }; // empty or null is a signature only
+      const signedTransaction = typeof raw === 'string' ? raw : u8aToHex(raw);
       let changed: string[], hash = '';
       try {
-        const tx = (registry as Decoder).createType('Extrinsic', r.signedTransaction) as SignedFields;
+        const tx = (registry as Decoder).createType('Extrinsic', signedTransaction) as SignedFields;
         changed = walletChanges(registry as Decoder, reviewed, tx);
         hash = tx.hash.toHex();
       } catch { changed = ['transaction']; } // bytes that do not decode are not the reviewed transaction
       if (changed.length) { onChanged(changed); throw new Error(`the wallet changed the transaction: ${changed.join(', ')}`); }
       onKept(hash);
-      return r;
+      return { id, signature, signedTransaction };
     },
     ...(s.signRaw ? { async signRaw(p: SignerPayloadRaw) { hooks.check?.(); hooks.requested?.(); return s.signRaw!(p); } } : {}),
     ...(s.update ? { update: s.update.bind(s) } : {}),

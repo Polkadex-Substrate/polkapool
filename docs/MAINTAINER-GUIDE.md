@@ -756,11 +756,21 @@ proves the fakes in the normal suite. See [QUALITY.md](QUALITY.md).
 ### 8.9 Screenshot specs
 
 `e2e/sprint4-screens.spec.ts` and `e2e/sprint5-screens.spec.ts` save PNGs at
-1280 and 390 px (Sprint 4) or 1280 and 320 px (Sprint 5). The standard browser suite skips these captures. To run a full set locally:
+1280 and 390 px (Sprint 4) or 1280 and 320 px (Sprint 5). The standard browser
+suite skips these captures. Run both suites in a fresh directory for each
+revision so stale images cannot hide a missing state.
 
 ```
-SPRINT5_SCREENS=1 SCREENS_DIR=/tmp/screens npx playwright test e2e/sprint5-screens.spec.ts
+screens=$(mktemp -d)
+echo "$screens"
+SPRINT4_SCREENS=1 SPRINT5_SCREENS=1 SCREENS_DIR="$screens" \
+  npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium
 ```
+
+Keep the original views alongside the two extra phone screenshots. Sprint 4
+screen 24 shows the pause notice after scrolling, and Sprint 5 screen 23
+shows the full wallet-minimum warning in the review dialog. The regular
+tracker focus tests check heading placement before any capture scrolling.
 
 For the signed-status review, run `gh workflow run status-screens.yml --ref main`.
 The same workflow runs when the capture specs, signed-status fixture or workflow
@@ -768,8 +778,11 @@ change in a PR or on main. Its artifact contains 14 PNGs for Sprint 4 screen 23
 and Sprint 5 screens 12 and 13. Record the run URL and commit in the release issue
 after reviewing the desktop and phone layouts.
 
-States the fake chain cannot serve are `test.fixme` with the reason; do not
-delete a `fixme`, replace it with a fixture.
+With both suites enabled, seven cases still use `test.fixme`. Sprint 4 screens
+7, 8, 10 and 29 need live route or state changes, error handling or a custom
+review window. Sprint 5 screens 11, 14 and 15 need a live route or a saved
+checkpoint from another account. Track these separately until verified.
+Replace a `fixme` only when a fixture can exercise the intended state.
 
 ### 8.10 Live, read-only scripts
 

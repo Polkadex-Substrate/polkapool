@@ -13,9 +13,11 @@ import { activityKey } from '../src/core/activity/activity.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { limitVars } from '../src/features/swap/format.ts';
 import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
+import { test as disconnected } from './support/disconnected.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { recoveryFixture } from './support/recoveryFixture.ts';
 
 const ENABLED = process.env.SPRINT4_SCREENS === '1';
@@ -33,6 +35,9 @@ test.beforeAll(() => {
 async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
   for (const [width, suffix] of [[1280, ''], [390, '-phone']] as const) {
     await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    expect(await page.evaluate(() => window.scrollY), 'Start full-page captures above the sticky header').toBe(0);
+    if (state === 'after-confirm') expect(await page.getByText(COPY['tx.done'], { exact: true }).isVisible()).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}${suffix}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -164,6 +169,7 @@ test('15 swap: just after Confirm', async ({ page, wallet }) => {
   await page.getByRole('button', { name: COPY['swap.review'] }).click();
   await page.getByRole('dialog', { name: COPY['swap.reviewTitle'] }).getByRole('button', { name: COPY['swap.confirm'] }).click();
   await expect(page.locator('.tracker-title')).toBeFocused();
+  await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
   await shoot(page, 15, 'swap', 'after-confirm');
 });
 
@@ -173,6 +179,7 @@ test('16 pool: just after Confirm', async ({ page, wallet }) => {
   await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }).click();
   await page.getByRole('dialog', { name: COPY['pool.review.addTitle'] }).getByRole('button', { name: COPY['pool.confirmAdd'] }).click();
   await expect(page.locator('.tracker-title')).toBeFocused();
+  await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
   await shoot(page, 16, 'pool', 'after-confirm');
 });
 
@@ -220,11 +227,14 @@ test.describe('help states', () => {
       await shoot(page, 21, 'help', 'moves-out-paused');
     });
   });
-  test('22 help: runtime not capable', async ({ page }) => {
-    await open(page, '/help', COPY['nav.help']); await connected(page);
-    await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName })).first()).toBeAttached();
-    await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
-    await shoot(page, 22, 'help', 'runtime-not-capable');
+  test.describe('legacy runtime 393', () => {
+    test.use({ chainFixture: loadFixture(fileURLToPath(new URL('../', import.meta.url)), 393) });
+    test('22 help: runtime not capable', async ({ page }) => {
+      await open(page, '/help', COPY['nav.help']); await connected(page);
+      await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+      await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName }), { exact: true }).first()).toBeVisible();
+      await shoot(page, 22, 'help', 'runtime-not-capable');
+    });
   });
 });
 
@@ -241,12 +251,20 @@ test('24 swap: paused by the status file', async ({ page, statusHost }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
   await expect(page.getByText(COPY['status.paused.second']).first()).toBeVisible();
   await shoot(page, 24, 'swap', 'paused');
+  await page.setViewportSize({ width: 390, height: 800 });
+  const notice = page.locator('#swap-issue');
+  await notice.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await expectUncovered(notice);
+  await page.screenshot({ path: join(DIR, '24-swap-paused-notice-phone.png') });
 });
 
-test('25 swap: no wallet found', async ({ page }) => {
-  await page.addInitScript(() => { delete (window as unknown as { injectedWeb3?: unknown }).injectedWeb3; });
+disconnected('25 swap: no wallet found', async ({ page }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
-  await expect(page.getByText(COPY['wallet.get']).first()).toBeVisible();
+  await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
+  await expect(page.locator('.swap-form .btn-cta')).toBeDisabled();
+  const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+  await expect(menu.getByText(COPY['wallet.none'], { exact: true })).toBeVisible();
+  await expect(menu.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
   await shoot(page, 25, 'swap', 'no-wallet');
 });
 

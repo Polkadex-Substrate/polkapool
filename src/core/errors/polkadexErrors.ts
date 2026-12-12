@@ -215,6 +215,16 @@ export function classifyPoolRejection(message: string): PoolRejection {
   return 'Other';
 }
 
+export const APPROVAL_INVALID: UserError = Object.freeze({ main: 'err.approvalInvalid.main', spent: 'nothing', code: 'sign.ReviewInvalid' });
+export const APPROVAL_ACCOUNT: UserError = Object.freeze({ main: 'err.approvalAccount.main', spent: 'nothing', code: 'sign.AccountChanged' });
+const APPROVAL_PAUSED: UserError = Object.freeze({ main: 'err.approvalPaused.main', spent: 'nothing', code: 'sign.Paused' });
+const APPROVAL_STATUS: UserError = Object.freeze({ main: 'err.approvalStatus.main', spent: 'nothing', code: 'sign.StatusUnavailable' });
+
+/** Called only after the existing authorization check has refused the request. */
+export function statusRefusal(hasRecentStatus?: () => boolean): UserError {
+  return hasRecentStatus?.() ? APPROVAL_PAUSED : APPROVAL_STATUS;
+}
+
 export const WALLET_REJECTED: UserError = Object.freeze({ main: 'err.walletRejected.main', spent: 'nothing', code: 'wallet.Rejected' });
 export const DROPPED: UserError = Object.freeze({ main: 'err.dropped.main', second: 'err.dropped.second', spent: 'nothing', action: 'retry', code: 'pool.Dropped' });
 /** Included in a block that the network then dropped, and never included again (audit MON-13). */
@@ -242,6 +252,10 @@ const POOL_REJECTIONS: readonly PoolRejection[] = ['Payment', 'BadProof', 'Stale
  * wallet.Rejected, <section>.<Name>, token.<Name>, arithmetic.<Name>.
  */
 export function mapFailureCode(code: string): UserError {
+  if (code === APPROVAL_INVALID.code) return APPROVAL_INVALID;
+  if (code === APPROVAL_ACCOUNT.code) return APPROVAL_ACCOUNT;
+  if (code === APPROVAL_PAUSED.code) return APPROVAL_PAUSED;
+  if (code === APPROVAL_STATUS.code) return APPROVAL_STATUS;
   if (code === 'wallet.Rejected') return WALLET_REJECTED;
   if (code === 'pool.Dropped' || code === 'era.Expired') return DROPPED;
   if (code === REMOVED.code) return REMOVED;
@@ -266,6 +280,6 @@ export function allErrorCopyKeys(): string[] {
   const add = (u: { main: string; second?: string }): void => { keys.add(u.main); if (u.second) keys.add(u.second); };
   Object.values(DISPATCH_ERROR_TABLE).forEach(add);
   (['Payment', 'BadProof', 'Stale', 'Future', 'ExhaustsResources', 'Other'] as PoolRejection[]).forEach((r) => add(mapPoolRejection(r)));
-  [WALLET_REJECTED, DROPPED, REMOVED, REPLACED, UNEXPECTED, SEND_UNKNOWN, UNKNOWN_EXTENSION, WALLET_CHANGED].forEach(add);
+  [APPROVAL_INVALID, APPROVAL_ACCOUNT, APPROVAL_PAUSED, APPROVAL_STATUS, WALLET_REJECTED, DROPPED, REMOVED, REPLACED, UNEXPECTED, SEND_UNKNOWN, UNKNOWN_EXTENSION, WALLET_CHANGED].forEach(add);
   return [...keys].sort();
 }
