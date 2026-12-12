@@ -95,6 +95,9 @@ test('swap review exposes the changed price, exact-output limit and explicit ris
   model.impactLevel = 'confirm'; model.leftAfter = [{ asset: 'PDEX', amount: null }];
   const s: any = { confirmEnabled: true, preflight: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { model, notice: 'priceChanged', deviationBps: 10, singleSource: false, checking: true, acknowledged: false, retyped: '', typedText: '20', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
   const view = render(<ReviewSheet svc={svc} s={s} c={c} account={null} />);
+  expect(view.container.querySelectorAll('.review-hero .review-number')).toHaveLength(2);
+  expect(view.container.querySelector('.kv .review-number')).toBeTruthy();
+
   expect(screen.getByText(t('swap.priceChanged'))).toBeTruthy(); expect(screen.getByText(t('swap.maximumSold'))).toBeTruthy(); expect(screen.getByText(t('swap.checkingPrice'))).toBeTruthy();
   await user.click(screen.getByRole('checkbox')); expect(c.setAcknowledged).toHaveBeenCalledWith(true);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '20' } }); expect(c.setRetyped).toHaveBeenCalledWith('20');
@@ -107,7 +110,10 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
   const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn() };
   const p = { kind, pdexDesired: 100n, usdtDesired: 10n, expectedPdex: 100n, expectedUsdt: 10n, pdexMin: 99n, usdtMin: 9n, expectedShares: 10n, shares: 10n, mintTo: 'owner', withdrawTo: 'owner' };
   const s: any = { confirmEnabled: true, add: { issues: [{ severity: 'warn' }, { severity: 'block', copyKey: 'move.paused', vars: {} }] }, remove: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { plan: p, held: 0n, fee: null, shareAfterBps: null, protectionBps: 50, checking: true, notice: 'wouldFail', deviationBps: 10, singleSource: false, call: { section: 'assetConversion', method: kind, args: {}, callHex: '0x2e00' } } };
-  const view = render(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.getByText(t('pool.review.wouldFail'))).toBeTruthy(); expect(screen.getByText(t('move.paused'))).toBeTruthy();
+  const view = render(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />);
+  expect(view.container.querySelectorAll('.review-hero .review-number')).toHaveLength(3);
+  expect(view.container.querySelector('.kv .review-number')).toBeTruthy();
+  expect(screen.getByText(t('pool.review.wouldFail'))).toBeTruthy(); expect(screen.getByText(t('move.paused'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t(kind === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove') })); expect(c.confirm).toHaveBeenCalledOnce();
   s.review.notice = 'changed'; view.rerender(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.getByText(t('pool.review.changed'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(c.cancelReview).toHaveBeenCalledOnce();

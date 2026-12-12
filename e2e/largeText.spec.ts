@@ -216,3 +216,39 @@ test.describe('the tracker', () => {
     });
   }
 });
+
+// iPhone-sized CSS viewports. The CSS multiplier simulates large text in Chromium.
+// Physical Safari text zoom and the system accessibility setting are separate manual checks.
+const phoneZoom = [
+  [320, 568, 2], [375, 667, 1.5], [390, 844, 2], [430, 932, 1.25],
+] as const;
+for (const [width, height, zoom] of phoneZoom) {
+  test(`review figures at ${width}x${height} with ${zoom * 100}% text`, async ({ page, wallet }, info) => {
+    await enlarge(page, zoom, false);
+    await page.setViewportSize({ width, height });
+    await open(page, '/', COPY['nav.swap']);
+    await connectWallet(page, wallet);
+    await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill('10.123456');
+    await expect(page.getByRole('button', { name: COPY['swap.review'], exact: true })).toBeEnabled();
+    if (height < 900) {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(page.locator('.topbar')).not.toBeInViewport();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    for (const [name, go] of states) {
+      await go(page);
+      if (!name.endsWith('review')) continue;
+      const dialog = page.getByRole('dialog');
+      const figures = dialog.locator('.review-number');
+      expect(await figures.count()).toBeGreaterThan(2);
+      expect(await figures.evaluateAll(nodes => nodes.filter(el => {
+        const r = document.createRange(); r.selectNodeContents(el);
+        return new Set(Array.from(r.getClientRects(), b => Math.round(b.top))).size !== 1 ||
+          (el.scrollWidth > el.clientWidth + 1 && (el as HTMLElement).tabIndex !== 0);
+      }).map(el => el.textContent))).toEqual([]);
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await info.attach(`${name}-${width}.png`, { body: await dialog.screenshot(), contentType: 'image/png' });
+    }
+    expect(wallet.signed).toHaveLength(0);
+  });
+}
