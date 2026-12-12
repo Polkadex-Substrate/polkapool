@@ -317,6 +317,11 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .account-address { font-size: 11px; color: var(--text-3); word-break: break-all; }
 .connect-none p, .connect-options p { margin: 4px 0; }
 /* M4 picker: one group per extension; long lists scroll inside the panel, never the page (360 px phones). */
+.wallet-balances { margin: 12px 0; padding-bottom: 4px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.wallet-balances .kv > div { flex-wrap: wrap; gap: 2px 12px; }
+.wallet-balances .kv dd { margin-left: auto; }
+.wallet-balances .kv a { text-decoration: underline; }
+.wallet-now { overflow-wrap: anywhere; }
 .wallet-panel { max-height: calc(100vh - 80px); overflow-y: auto; overflow-x: hidden; }
 .wallet-group { margin: 10px 0 4px; min-width: 0; }
 .wallet-group-title { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; overflow-wrap: anywhere; }

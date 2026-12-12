@@ -40,6 +40,28 @@ const payBox = (page: Page, symbol: string) => page.getByRole('textbox', { name:
 const receiveBox = (page: Page, symbol: string) => page.getByRole('textbox', { name: `${COPY['swap.receive']} ${symbol}` });
 
 test.describe('wallet', () => {
+  test('header balances at 320 px and double text size fit and dismiss by keyboard', async ({ page, wallet, node, watch }) => {
+    await page.route('**/*.css', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/font-size:\s*([\d.]+)px/g, (_, px: string) => `font-size: ${Number(px) * 2}px`);
+      await route.fulfill({ response, body });
+    });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await startConnected(page, wallet);
+    const trigger = page.locator('.chip-button');
+    await trigger.click();
+    const panel = page.getByRole('region', { name: 'Balances' });
+    await expect(panel).toContainText('Worth now');
+    await expect(panel).toContainText('tUSDT');
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(panel).toHaveCount(0);
+    expect(watch.pageErrors).toEqual([]);
+    expect(watch.consoleErrors).toEqual([]);
+    expect(node.unknownCalls).toEqual([]);
+  });
+
   test('connect: the injected wallet shares its account, the header shows it, both balances come from the chain', async ({ page, wallet, node, watch }) => {
     await startConnected(page, wallet);
     const a = node.account(wallet.publicKey);

@@ -39,6 +39,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   useEffect(() => { c.startRoute(route); }, [c, route]);
   const local = useSyncExternalStore(swap.subscribe, swap.getSnapshot, swap.getSnapshot);
   const menu = useWalletMenu();
+  const { setOnMove } = menu;
+  useEffect(() => {
+    setOnMove(true);
+    return () => setOnMove(false);
+  }, [setOnMove]);
   const { stage, outAsset, swapFirst } = s.workspace;
   const setStage = (stage: typeof s.workspace.stage) => c.setWorkspace({ stage });
   const setOutAsset = (outAsset: AssetKey | null) => c.setWorkspace({ outAsset });

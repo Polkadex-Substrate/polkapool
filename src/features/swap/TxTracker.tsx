@@ -1,6 +1,7 @@
 import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { txSucceeded } from '../../core/swap/txView.ts';
+import { NowInWallet } from '../../ui/WalletBalances.tsx';
 import { TxProgress } from '../../ui/TxProgress.tsx';
 import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { SwapSnapshot } from './controller.ts';
@@ -35,6 +36,8 @@ export function TxTracker({ svc, snap, onAgain, titleLevel }: { svc: AppServices
         </div>
       )}
       {succeeded && r?.kind === 'unreadable' && <p>{t('swap.result.unreadable')}</p>}
+      {tx.state.name === 'finalized' && snap.account === tx.record.account && svc.session &&
+        <NowInWallet key={tx.record.id} svc={svc} address={tx.record.account} />}
     </>
   );
   return (

@@ -633,6 +633,7 @@ export class MoveController {
     await this.d.evm.checkRoute(route);
     return route;
   }
+  walletBalances(who: string) { return this.d.evm.walletBalances(who); }
   private chainParams() {
     const b = this.d.evm.config;
     return { chainId: b.chainId, chainName: b.chainName, rpcUrl: b.rpcUrl, explorerUrl: b.explorerUrl, nativeCurrency: b.nativeCurrency };

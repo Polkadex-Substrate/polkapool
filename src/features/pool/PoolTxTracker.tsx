@@ -2,6 +2,7 @@ import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import { txSucceeded } from '../../core/swap/txView.ts';
 import { smallestAdd } from '../../core/pool/plan.ts';
+import { NowInWallet } from '../../ui/WalletBalances.tsx';
 import { TxProgress } from '../../ui/TxProgress.tsx';
 import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import { amountText, percentText } from '../swap/format.ts';
@@ -53,6 +54,8 @@ export function PoolTxTracker({ svc, snap, onAgain }: { svc: AppServicesValue; s
       )}
       {succeeded && r?.kind === 'unreadable' && <p>{t('pool.result.unreadable')}</p>}
       {succeeded && !r && <p>{t('pool.result.settled')}</p>}
+      {tx.state.name === 'finalized' && snap.account === tx.record.account && svc.session &&
+        <NowInWallet key={tx.record.id} svc={svc} address={tx.record.account} />}
     </>
   );
   return (
