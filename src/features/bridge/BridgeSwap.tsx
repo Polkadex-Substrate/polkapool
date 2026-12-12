@@ -229,7 +229,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       </ol>}
       <p className="note">{t('move.separate')}</p>
       {stage === 'move' && <>
-        <form noValidate onSubmit={(e) => { e.preventDefault(); if (pending || s.busy || checking || !svc.approvalsAllowed || (!route && !c.walletCheck()())) return; void (reviewable ? c.review() : startOut()); }}>
+        <form noValidate onSubmit={(e) => {
+          e.preventDefault();
+          if (pending || s.busy || checking || !svc.approvalsAllowed) return;
+          // Re-render the current availability notes if the switch changed since the last render.
+          if (!route && !c.walletCheck()()) { c.clearError(); return; }
+          void (reviewable ? c.review() : startOut());
+        }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
           {!route && <>
             <label className="move-wide">{t('move.direction')}<select className="input" value={direction}
