@@ -379,7 +379,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
         <div><dt>{t('move.totalToken')}</dt><dd>{fmt(r.amount + r.tokenFee)}</dd></div>
       </>}
       <div><dt>{t('move.deliveryFee')}</dt><dd>{native(r.deliveryFee)}</dd></div>
-      <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
+      <div><dt>{t('move.networkFeeLabel', { network: incoming ? chain : svc.net.label })}</dt><dd>{native(r.networkFee)}</dd></div>
       {!sale && <div><dt>{t('move.receiveAmount')}</dt><dd>{arrives}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={explorer} /></dd></div>
       {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>
