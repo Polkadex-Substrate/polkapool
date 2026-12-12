@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { savedJourney } from '../helpers/swapRecovery.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
@@ -103,6 +104,10 @@ test.each(['buy', 'sell'] as const)('a pending %s swap retains its tracker when 
     await user.click(button(other));
     expect(move.getSnapshot().workspace.route).toBe('sell');
     expect(move.getSnapshot().checkpoint).toBeNull();
+    await user.click(button(t('route.buy')));
+    expect(move.getSnapshot().workspace.route).toBe('buy');
+    expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+    expect(move.getSnapshot().history.some(row => row.state === 'delivered')).toBe(true);
   }
   expect(m.f.sent).toHaveLength(1);
 });
@@ -116,7 +121,7 @@ test('a rejected staged swap releases the route choice', async () => {
   expect(disabled(t('route.buy'))).toBe(false);
 });
 
-test.each(['buy', 'local', 'edit', 'late failure'])('ignore a superseded Sell lookup after %s', async next => {
+test.each(['buy', 'local', 'edit', 'account', 'late failure'])('ignore a superseded Sell lookup after %s', async next => {
   const { m, user } = await select('sell');
   const move = m.services().move!;
   let release!: () => void;
@@ -132,15 +137,48 @@ test.each(['buy', 'local', 'edit', 'late failure'])('ignore a superseded Sell lo
   if (next === 'local') {
     await user.click(button(t('move.local')));
     await user.type(screen.getByLabelText(/You pay/), '22');
-  } else if (next === 'edit') act(() => move.setForm({ text: '2' }));
+  } else if (next === 'account') act(() => move.setAccount(null));
+  else if (next === 'edit') act(() => move.setForm({ text: '2' }));
   else await user.click(button(t('route.buy')));
   await act(async () => { release(); await flush(); });
   expect(move.getSnapshot().workspace.stage).toBe('move');
-  expect(move.getSnapshot().error).toBeNull();
+  expect(move.getSnapshot().error).toBe(next === 'account' ? 'move.accountChanged' : null);
   if (next === 'local') expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('22');
+  else if (next === 'account') expect(move.getSnapshot().account).toBeNull();
   else if (next === 'edit') expect(move.getSnapshot().form.text).toBe('2');
   else expect(move.getSnapshot()).toMatchObject({ workspace: { route: 'buy' }, form: { direction: 'in' } });
   expect(m.f.sent).toHaveLength(0);
+});
+
+test.each(['resolve', 'reject'])('Back invalidates a pending continuation even on %s', async outcome => {
+  const storage = memoryStorage(), key = 'polkapool:v1:polkadex-testnet:journey';
+  storage.setItem(key, JSON.stringify(savedJourney()));
+  const m = mountApp({ storage, chain: { localSwap: vi.fn(async () => ({ state: 'complete' as const, received: 2000000n })) } });
+  const user = userEvent.setup(); await settle(m);
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(button(t('move.across')));
+  const move = m.services().move!;
+  await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
+  await act(async () => { await flush(); });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => {
+    await held;
+    if (outcome === 'reject') throw new Error('move.notRegistered');
+    return screenRoute;
+  });
+  await user.click(button(t('move.continueMove')));
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  await user.click(button(t('move.back')));
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'in');
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'PDEX');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '22');
+  const form = move.getSnapshot().form;
+  expect(form).toMatchObject({ direction: 'in', asset: 'PDEX', text: '22' });
+  await act(async () => { release(); await flush(); });
+  expect(move.getSnapshot().form).toBe(form);
+  expect(move.getSnapshot().error).toBeNull();
+  expect(m.chain.send).not.toHaveBeenCalled();
 });
 
 test('verifying a completed incoming swap releases future routes', async () => {
