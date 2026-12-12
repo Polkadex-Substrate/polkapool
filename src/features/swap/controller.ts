@@ -130,6 +130,15 @@ export interface SwapSnapshot {
   selfCheckProblems: string[] | null;
 }
 
+// Only pair-wide restrictions prevent changing direction. The current amount,
+// wallet and quote may be unusable precisely because the user needs to switch.
+export function pairBlocked(check: PreflightResult): boolean {
+  return check.issues.some(i => [
+    'config', 'approvalsOff', 'connecting', 'offline', 'wrongNetwork', 'signing',
+    'capability', 'status', 'poolUnknown', 'noPool',
+  ].includes(i.code));
+}
+
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
 /** The plan's exact side, to find its own SwapExecuted among the extrinsic's events (audit MON-17). */
@@ -274,10 +283,20 @@ export class SwapController {
     this.emit();
   }
 
+  selectLocal(from: SwapAsset): void {
+    if (from === this.form.from || this.review || this.tx) return;
+    // The status file or runtime can change before the next render.
+    if (pairBlocked(this.preflightFor(null, false, null))) { this.emit(); return; }
+    this.flip();
+  }
+
   flip(): void {
     const from = other(this.form.from);
     this.form = { ...this.form, from, text: '', keepAlive: true };
     this.review = null;
+    // A round trip can restore the exact same quote key before the new debounce fires.
+    this.quoteSeq++;
+    this.quoteFailedKey = null;
     this.quote = null;
     this.fee = null;
     this.emit();
@@ -816,7 +835,7 @@ export class SwapController {
     const selfOk = this.selfCheckProblems === null || this.selfCheckProblems.length === 0;
     const signing = this.d.session.capabilities().signing;
     return preflightSwap({
-      configOk: this.d.configOk && selfOk,
+      configOk: this.d.configOk && selfOk && !!usdt,
       approvalsAllowed: this.d.approvalsAllowed,
       signingIssue: signing.ok ? null : signing.reason,
       swapCapability: this.d.session.capabilities().swap.ok && net.features.swap,
