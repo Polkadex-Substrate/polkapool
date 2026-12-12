@@ -103,6 +103,8 @@ test('state, guidance, current selection and secondary controls use distinct rol
     ['.tone-neutral .step-error .step-label', 'color', 'text-2'], ['.sev-confirm', 'color', 'warning'],
     ['.tone-success .positive-figure', 'color', 'success-figure'],
     ['.btn-cta', 'background', 'accent'], ['.seg input:checked + span', 'background', 'violet-soft'],
+    ['.route-entries input', 'accent-color', 'violet'], ['.route-entries label:has(:checked)', 'background', 'violet-soft'],
+    ['.route-entries label:has(:checked)', 'border-color', 'violet-border'],
     ['.move-tabs [aria-pressed="true"]', 'border-color', 'violet-border'], ['.step-active .step-dot', 'border-color', 'violet'],
     ['.move-steps [aria-current="step"]', 'border-color', 'violet'], ['.badge-tone.tone-progress', 'color', 'warning'],
     ['.amount-input.updating', 'color', 'warning'], ['.note', 'background', 'blue-soft'], ['.feedback-tab', 'background', 'surface-2'],
