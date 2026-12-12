@@ -314,6 +314,21 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
       expect(out).toMatch(/Current source: the live status\.json[^\n]*\nCurrent sequence: 6\nProposed status file\n  network: +polkadex-testnet\n  sequence: +7/);
       expect(out).not.toContain('Current sequence: 7');
     });
+    test('JSON escapes in both envelopes keep the final sequence summary consistent', () => {
+      const escaped = (name: string) => {
+        const file = join(TMP, name + '-escaped.json');
+        const original = body(files[name]!);
+        const encoded = original.replace('seq', '\\u0073eq');
+        expect(encoded).not.toBe(original);
+        expect(JSON.parse(encoded)).toEqual(JSON.parse(original));
+        writeFileSync(file, encoded);
+        return file;
+      };
+      const r = publish(escaped('s7'), { kv: escaped('s5'), answer: 'NO' });
+      expect(r.out).toContain('FAIL status-publish: not published');
+      expect(r.wrangler.some((a) => a.includes('kv key put'))).toBe(false);
+      expect(r.out).toContain('sequence 5 in KV, publishing 7');
+    });
     test('names local history as fallback without calling it live', () => {
       const out = inspect({ history: body(files.s6!), fake: ['live'] });
       expect(out).toMatch(/could not read the live status\.json[^\n]*\nFallback source: local history[^\n]*\nPrevious sequence: 6\nProposed status file/);
