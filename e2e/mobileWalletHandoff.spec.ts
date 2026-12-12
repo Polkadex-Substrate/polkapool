@@ -20,7 +20,7 @@ for (const ethereumOnly of [false, true]) {
     await expect(page.getByRole('heading', { level: 1, name: COPY['nav.pool'] })).toBeVisible();
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     if (!ethereumOnly) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
-    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.getWallet'] }); await trigger.click();
+    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }); await trigger.click();
     const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
     const copy = menu.getByRole('button', { name: COPY['wallet.copyLink'] });
     const status = menu.getByRole('status', { name: COPY['wallet.linkCopyStatus'] });

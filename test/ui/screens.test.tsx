@@ -180,11 +180,10 @@ describe('Swap screen', () => {
     const user = userEvent.setup();
     mount({ extension: false });
     await settle();
-    expect(await screen.findByText(COPY['wallet.none'])).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
-    // "Get a wallet" performs the next step: the menu that says what to install (UX rule 5.8).
-    expect(screen.queryByRole('group', { name: COPY['wallet.chooseWallet'] })).toBeNull();
-    await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.getWallet'] }));
+    expect(screen.queryByText(COPY['wallet.none'])).toBeNull();
+    expect(screen.queryByText(COPY['wallet.get'])).toBeNull();
+    expect(screen.queryAllByRole('button', { name: COPY['wallet.connectWallet'] })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: COPY['wallet.connectWallet'] }));
     const menu = screen.getByRole('group', { name: COPY['wallet.chooseWallet'] });
     expect(within(menu).getByText(COPY['wallet.get'])).toBeTruthy();
   });
@@ -310,19 +309,15 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     const m = mount();
     await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    // Not connected: "Connect wallet" opens the top bar menu with the installed wallets.
+    expect((cta(COPY['nav.swap']) as HTMLButtonElement).disabled).toBe(true);
+    await user.type(screen.getByLabelText(/You pay/), '10');
+    await settle(m.timers);
     await user.click(cta(COPY['swap.cta.connect']));
     const menu = screen.getByRole('group', { name: COPY['wallet.chooseWallet'] });
     await user.click(within(menu).getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
     await settle();
     expect(screen.queryByRole('group', { name: COPY['wallet.chooseWallet'] })).toBeNull(); // closes once connected
-    // Connected, nothing typed: "Enter an amount" focuses the amount.
-    const enter = cta(COPY['swap.cta.enterAmount']);
-    expect((enter as HTMLButtonElement).disabled).toBe(false);
-    await user.click(enter);
-    expect(document.activeElement).toBe(screen.getByLabelText(/You pay/));
-    // Ready: "Review swap" opens the review.
-    await user.keyboard('10');
+    expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('10');
     await settle(m.timers);
     await user.click(cta(COPY['swap.review']));
     expect(screen.getByRole('dialog', { name: COPY['swap.reviewTitle'] })).toBeTruthy();

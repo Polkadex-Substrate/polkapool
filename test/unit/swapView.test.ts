@@ -13,12 +13,18 @@ import { COPY } from '../../src/copy/en.ts';
 
 const idle = (code: PreflightIssue['code']): PreflightIssue => ({ code, severity: 'idle', copyKey: 'swap.quoting', vars: {} });
 const block = (code: PreflightIssue['code'], vars: PreflightIssue['vars'] = {}): PreflightIssue => ({ code, severity: 'block', copyKey: 'err.unexpected.main', vars });
-const ready: CtaInput = { wallet: 'connected', hasAccount: true, text: '10', issues: [], impactLevel: 'none' };
+const ready: CtaInput = { wallet: 'connected', hasAccount: true, amountValid: true, text: '10', issues: [], impactLevel: 'none' };
 
 describe('swapCta: the primary button', () => {
-  test('no wallet in this browser: "Get a wallet", enabled, opens the wallet menu', () => {
-    for (const text of ['', '10']) {
-      expect(swapCta({ ...ready, wallet: 'none', hasAccount: false, text })).toMatchObject({ key: 'swap.cta.getWallet', action: 'getWallet', disabled: false });
+  test('the empty form is about the swap in every wallet state', () => {
+    for (const wallet of ['none', 'loading', 'disconnected', 'connected'] as const) {
+      expect(swapCta({ ...ready, wallet, text: '' })).toMatchObject({ key: 'nav.swap', disabled: true, action: 'none' });
+    }
+    expect(swapCta({ ...ready, wallet: 'none', hasAccount: false })).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
+  });
+  test('an invalid amount cannot ask for a wallet', () => {
+    for (const code of ['grammar', 'zero', 'tooManyDecimals', 'overflow', 'amountOutTooHigh'] as const) {
+      expect(swapCta({ ...ready, wallet: 'none', hasAccount: false, issues: [block(code)] })).toMatchObject({ key: 'nav.swap', disabled: true });
     }
   });
   test('wallets installed but none connected (or still loading, or no account chosen): "Connect wallet", enabled', () => {
@@ -27,9 +33,9 @@ describe('swapCta: the primary button', () => {
     }
     expect(swapCta({ ...ready, hasAccount: false })).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
   });
-  test('connected with no amount: "Enter an amount", enabled, focuses the field', () => {
+  test('an empty or whitespace-only input keeps Swap disabled', () => {
     for (const text of ['', '   ']) {
-      expect(swapCta({ ...ready, text, issues: [idle('empty')] })).toMatchObject({ key: 'swap.cta.enterAmount', action: 'focusAmount', disabled: false });
+      expect(swapCta({ ...ready, text, issues: [idle('empty')] })).toMatchObject({ key: 'nav.swap', action: 'none', disabled: true });
     }
   });
   test('short of the token: "Insufficient X", disabled, naming the token that is short', () => {
@@ -39,7 +45,7 @@ describe('swapCta: the primary button', () => {
     expect(swapCta({ ...ready, issues: [block('feeShort')] })).toMatchObject({ key: 'swap.cta.insufficient', asset: 'PDEX', disabled: true });
   });
   test('any other blocking issue: "Review swap", disabled (the reason is on screen beside it)', () => {
-    for (const code of ['keepMin', 'overflow', 'grammar', 'status', 'noPool', 'mismatch', 'singleSourceCap'] as const) {
+    for (const code of ['keepMin', 'status', 'noPool', 'mismatch', 'singleSourceCap'] as const) {
       expect(swapCta({ ...ready, issues: [block(code)] })).toMatchObject({ key: 'swap.review', disabled: true, action: 'none' });
     }
     // A notEnough issue whose token cannot be read is not guessed at.
@@ -67,14 +73,18 @@ describe('swapCta: the primary button', () => {
       { wallet: 'disconnected', hasAccount: false }, { wallet: 'connected', hasAccount: false },
       { wallet: 'connected', hasAccount: true },
     ];
-    for (const code of ['config', 'approvalsOff', 'capability', 'status', 'noPool'] as const) {
+    for (const code of ['config', 'approvalsOff', 'capability', 'status', 'noPool', 'signing', 'protection'] as const) {
       for (const p of phases) {
-        for (const text of ['', '10']) {
+        for (const text of ['', '0', '10']) {
           expect(swapCta({ ...ready, ...p, text, issues: [block(code)] }), `${code} ${p.wallet} ${p.hasAccount} "${text}"`)
             .toMatchObject({ key: 'swap.review', action: 'none', disabled: true });
         }
       }
     }
+  });
+  test('a connection delay cannot mask an invalid amount and offer the wallet', () => {
+    expect(swapCta({ ...ready, text: '0', amountValid: false, wallet: 'disconnected', hasAccount: false, issues: [idle('offline')] }))
+      .toMatchObject({ key: 'nav.swap', disabled: true, action: 'none' });
   });
   test('an idle connection state is not an environment block: the wallet steps still run', () => {
     for (const code of ['connecting', 'offline', 'wrongNetwork', 'poolUnknown'] as const) {

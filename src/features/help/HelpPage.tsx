@@ -16,6 +16,7 @@ import { windowText } from '../bridge/windowText.ts';
 const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.realApp', 'help.realApp'],
   ['help.q.wallets', 'help.wallets'],
+  ['trade.swapGuide', 'trade.walletControl'],
   ['help.q.fees', 'help.fees'],
   ['help.q.times', 'help.times'],
   ['help.q.protection', 'swap.protection.help'],
@@ -56,6 +57,7 @@ function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; ma
  */
 function paragraphs(q: CopyKey, a: CopyKey, net: Readonly<PolkadexNetworkConfig> | undefined, stateKey: CopyKey): CopyKey[] {
   const bridge = !!net?.bridge;
+  if (q === 'trade.swapGuide') return [a, 'trade.guide.amount', 'trade.guide.review', 'trade.guide.approve'];
   if (q === 'help.q.wallets') return bridge ? [a, 'help.walletsMove'] : [a];
   if (q === 'help.q.usdtLeft') return [a, stateKey];
   if (q === 'help.q.usdtBack') return bridge ? [a, stateKey, ...(stateKey === 'help.moveOut.open' ? [] : ['help.usdtStays' as const])] : ['help.moveOut.none'];

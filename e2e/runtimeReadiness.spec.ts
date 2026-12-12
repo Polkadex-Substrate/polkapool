@@ -23,6 +23,7 @@ test('unsupported runtime stays connected, explains approvals, and recovers afte
   const notice = page.getByRole('alert', { name: COPY['runtime.approvals'] });
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   await expect(notice).toContainText(COPY['runtime.approvalsUnavailable']);
+  await page.getByText(COPY['route.group'], { exact: true }).click();
   await expect(page.getByRole('button', { name: COPY['route.buy'], exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: COPY['route.sell'], exact: true })).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

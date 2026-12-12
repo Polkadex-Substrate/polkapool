@@ -1,12 +1,12 @@
-// Temporary review evidence for #223 and #224. Retire with the approved UI.
+// The approved Swap design (#223 and #224) against the real form.
 // Use the production bundle and a fake network. No wallet is injected.
 import { fileURLToPath } from 'node:url';
 import { loadFixture } from './support/fakeChain.ts';
 import { defaultSeed, FakeNode } from './support/fakeNode.ts';
-import type { ElementHandle } from '@playwright/test';
 import { COPY } from '../src/copy/en.ts';
 import { connection, expect, open, test as base } from './support/fixtures.ts';
-import { swapProposal } from './support/swapProposal.ts';
+import { enlarge } from './support/enlarge.ts';
+import { captureSwap } from './support/swapProposal.ts';
 
 // Unlike the empty storage fixture, this pool has a real quote. Do not
 // inject the wallet used by the transaction tests into the disconnected view.
@@ -20,28 +20,37 @@ const test = base.extend<{ node: FakeNode }>({
   }, { auto: true }],
 });
 
-for (const width of [320, 1280]) {
-  test(`Swap design, no wallet, ${width}px`, async ({ page, watch }, info) => {
+for (const width of [320, 1280]) for (const size of [1, 2]) {
+  test(`Swap design, no wallet, ${width}px, ${size * 100}% text`, async ({ page, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
+    if (size === 2) await enlarge(page, size, false);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     const primary = page.locator('.swap-form .btn-cta');
-    await expect(primary).toHaveText(COPY['swap.cta.getWallet']);
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const capture = async (stage: string) => {
-      const body = await page.screenshot({ fullPage: true, animations: 'disabled' });
-      await info.attach(`swap-${width}-${stage}.png`, { body, contentType: 'image/png' });
-    };
-    await capture('before');
-    const source = await page.locator('body').elementHandle() as ElementHandle<HTMLElement>;
-    const copy = await page.evaluateHandle(swapProposal, { source, copy: COPY });
-    await copy.evaluate(preview => document.body.replaceWith(preview));
     await expect(primary).toHaveText(COPY['nav.swap']);
     await expect(primary).toBeDisabled();
     await expect(primary).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
     await expect(page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await capture('proposal');
+    await expect(page.locator('#swap-amount-hint')).toBeHidden();
+    for (const field of ['#swap-pay', '#swap-receive']) {
+      await expect(page.locator(field)).toHaveAccessibleDescription(/Enter either amount/);
+    }
+    await captureSwap(page, info, width, `empty-${size}x`);
+    const routes = page.getByText(COPY['route.group'], { exact: true });
+    const buy = page.getByRole('button', { name: COPY['route.buy'] });
+    await expect(buy).toBeHidden();
+    await routes.focus(); await page.keyboard.press('Enter'); await expect(buy).toBeVisible();
+    await page.keyboard.press('Enter'); await expect(buy).toBeHidden();
+    await page.locator('#swap-pay').fill('10');
+    await expect(primary).toHaveText(COPY['wallet.connectWallet']);
+    await primary.focus(); await page.keyboard.press('Enter');
+    await expect(page.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#swap-pay')).toHaveValue('10');
+    await expect(primary).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await captureSwap(page, info, width, `disconnected-${size}x`);
     expect(watch.pageErrors).toEqual([]);
   });
 }

@@ -1,10 +1,9 @@
-// The wallet control in the top bar: "Connect wallet" (or "Get a wallet"
-// when this browser has none, UX rule 7.2) opening a small menu of the
+// The wallet control in the top bar opens a menu of the
 // installed wallets; once connected, an account chip whose menu switches
 // account and disconnects. The Swap card's primary button opens the same
 // menu (UX rule 5.8), so the open state lives in a context.
 
-import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../copy/en.ts';
 import type { WalletController, WalletSnapshot } from '../wallets/walletController.ts';
 import { shortAddress } from '../features/swap/format.ts';
@@ -37,14 +36,25 @@ export function walletPhase(s: WalletSnapshot | null): WalletPhase {
   return 'disconnected';
 }
 
-interface MenuState { open: boolean; setOpen(v: boolean): void; onMove: boolean; setOnMove(v: boolean): void }
+interface MenuState {
+  open: boolean;
+  opener?: HTMLButtonElement | undefined;
+  setOpen(v: boolean, opener?: HTMLButtonElement): void;
+  onMove: boolean;
+  setOnMove(v: boolean): void;
+}
 const ignore = () => {};
 const MenuCtx = createContext<MenuState>({ open: false, setOpen: ignore, onMove: false, setOnMove: ignore });
 
 export function WalletMenuProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [open, setVisible] = useState(false);
+  const [opener, setOpener] = useState<HTMLButtonElement>();
+  const setOpen = useCallback((visible: boolean, button?: HTMLButtonElement) => {
+    setOpener(button);
+    setVisible(visible);
+  }, []);
   const [onMove, setOnMove] = useState(false);
-  return <MenuCtx.Provider value={{ open, setOpen, onMove, setOnMove }}>{children}</MenuCtx.Provider>;
+  return <MenuCtx.Provider value={{ open, opener, setOpen, onMove, setOnMove }}>{children}</MenuCtx.Provider>;
 }
 
 export function useWalletMenu(): MenuState {
@@ -165,7 +175,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
 
 export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   const s = useWalletSnapshot(wallet);
-  const { open, setOpen, onMove } = useWalletMenu();
+  const { open, opener, setOpen, onMove } = useWalletMenu();
   const svc = useAppServices();
   const phase = walletPhase(s);
   const wrap = useRef<HTMLDivElement>(null);
@@ -182,6 +192,12 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     wasInUse.current = inUse;
   }, [inUse, setOpen]);
 
+  const dismiss = useCallback(() => {
+    setOpen(false);
+    // The form can open the header picker without moving the user's task.
+    (opener?.isConnected && !opener.disabled ? opener : trigger.current)?.focus();
+  }, [opener, setOpen]);
+
   // This is a non-modal panel: focus may leave naturally. Dismiss without
   // returning focus when the user moves to another control outside the wrapper.
   useEffect(() => {
@@ -190,7 +206,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     // the account list (the connected account, else the first) when there is one.
     if (!focusListbox(panel.current!)) panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
     const onKey = (e: KeyboardEvent): void => {
-      if (!e.isComposing && e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
+      if (!e.isComposing && e.key === 'Escape') dismiss();
     };
     const onOutside = (e: Event): void => {
       if (wrap.current && e.target instanceof Node && !wrap.current.contains(e.target)) setOpen(false);
@@ -203,7 +219,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
       document.removeEventListener('pointerdown', onOutside);
       document.removeEventListener('focusin', onOutside);
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, dismiss]);
 
   const selected = s?.selected ?? null;
   return (
@@ -217,14 +233,14 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
       ) : (
         <button type="button" ref={trigger} className="btn btn-ghost btn-sm" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
           <WalletIcon />
-          <span>{t(phase === 'none' ? 'wallet.getWallet' : 'wallet.connectWallet')}</span>
+          <span>{t('wallet.connectWallet')}</span>
         </button>
       )}
       {open && (
         <div className="popover wallet-panel" id={panelId} ref={panel} role="group" aria-labelledby={titleId} tabIndex={-1}>
           <div className="popover-head">
             <h2 id={titleId} className="popover-title">{t(phase === 'connected' ? 'wallet.yourAccounts' : 'wallet.chooseWallet')}</h2>
-            <button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={() => { setOpen(false); trigger.current?.focus(); }}>
+            <button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={dismiss}>
               <CloseIcon />
             </button>
           </div>
