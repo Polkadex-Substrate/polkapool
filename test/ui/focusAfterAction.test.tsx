@@ -198,7 +198,7 @@ test('4b: a recovery reference saved for a staged swap puts focus on Check previ
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect(screen.getByText(t('move.loading'))).toBeTruthy();
   release();
-  await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
+  await user.type(await screen.findByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().checkpoint!.hash).toBe(TX_HASH);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: t('move.checkSwap') }));
@@ -217,7 +217,7 @@ async function stagedSwapWithSlowCheck(failSave: boolean) {
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   if (failSave) vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-  await user.type(screen.getByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
+  await user.type(await screen.findByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().checkpoint!.hash).toBe(TX_HASH);
   expect(screen.getByRole('button', { name: t('move.checkSwap') }).matches(':disabled')).toBe(true);
