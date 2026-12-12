@@ -194,6 +194,7 @@ export const COPY = Object.freeze({
   'move.tokenFee': 'Move fee',
   'move.totalToken': 'Total tokens spent',
   'move.deliveryFee': 'Delivery fee',
+  'move.networkFeeLabel': 'Network fee on {network}',
   'move.receiveAmount': 'Tokens received after delivery',
   'move.approvalNote': 'This grants token permission only. It does not move your tokens. After confirmation, review the sending fee separately. The amount allowed is limited to this move and its fee.',
   'move.resetApproval': 'The existing permission must first be set to zero. Review again after this confirmation to allow the exact amount.',

@@ -213,6 +213,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     };
   }, [picking]);
   const canContinueSwap = r?.state === 'delivered' && !r.swapCompleted && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id;
+  const continuationPaused = canContinueSwap && !c.allowsRoute('in');
+  const continuationId = useId();
   const actionError = s.error && !s.review && <>
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
@@ -307,7 +309,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
-        {!pending && <button type="submit" className={canContinueSwap && r.recipient === s.account ? 'btn btn-secondary' : 'btn btn-cta'} disabled={blocked || s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {!pending && <button type="submit" className={canContinueSwap && !continuationPaused && r.recipient === s.account ? 'btn btn-secondary' : 'btn btn-cta'} disabled={blocked || s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}
@@ -316,7 +318,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           <button type="button" className="btn btn-secondary" disabled={s.busy || checking} onClick={() => swapBack(leftover)}>{t('move.sell.swapBack')}</button>
           {pending && <p className="small muted">{t('move.sell.moveTooLater')}</p>}
         </div>}
-        {canContinueSwap && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
+        {continuationPaused && <p id={continuationId} className="note">{t('route.blocked.route')}</p>}
+        {canContinueSwap && <button type="button" className="btn btn-cta" disabled={continuationPaused || r.recipient !== s.account || s.busy}
+          aria-describedby={continuationPaused ? continuationId : undefined} onClick={() => {
           // Only what the arrival can spend: the wallet minimum and the fee reserve stay.
           const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
           c.clearError();
@@ -380,7 +384,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
         <div><dt>{t('move.totalToken')}</dt><dd>{fmt(r.amount + r.tokenFee)}</dd></div>
       </>}
       <div><dt>{t('move.deliveryFee')}</dt><dd>{native(r.deliveryFee)}</dd></div>
-      <div><dt>{t('swap.networkFeeLabel')}</dt><dd>{native(r.networkFee)}</dd></div>
+      <div><dt>{t('move.networkFeeLabel', { network: incoming ? chain : svc.net.label })}</dt><dd>{native(r.networkFee)}</dd></div>
       {!sale && <div><dt>{t('move.receiveAmount')}</dt><dd>{arrives}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine address={r.recipient} explorer={explorer} /></dd></div>
       {r.pasted ? <div><dt>{t('move.pastedLabel')}</dt><dd><label className="check"><input type="checkbox" checked={s.recipientConfirmed} onChange={(e) => c.confirmRecipient(e.target.checked)} />{incoming ? t('move.confirmAddressCheck') : t('move.confirmEvmAddressCheck', { chain })}</label></dd></div>

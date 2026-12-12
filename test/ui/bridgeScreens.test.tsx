@@ -513,3 +513,31 @@ test('UI-24: switching between the two modes shows "Loading the Move screen" at 
   expect(screen.queryByText(t('move.loading'))).toBeNull(); expect(screen.getByRole('button', { name: t('move.connectPolkadex') })).toBeTruthy();
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 });
+
+test.each([
+  ['permission', 'Fixture EVM', '0.000000000000002 ETH'],
+  ['incoming', 'Fixture EVM', '0.000000000000001 ETH'],
+  ['outgoing', 'Polkadex testnet', '0.000000001 PDEX'],
+] as const)('the %s review names the sending network beside its native fee', async (step, network, expected) => {
+  const m = mount(memoryStorage(), true, { ...TESTNET, bridge: { ...SEPOLIA, chainName: 'Fixture EVM' } });
+  const user = userEvent.setup();
+  await ready(m, user);
+  if (step === 'outgoing') {
+    await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+    await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Fixture EVM' })), ETH);
+  } else {
+    await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+    if (step === 'permission') {
+      const quote = await EvmBridge.prototype.quote({} as Route, ETH, ETH, 1n);
+      vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, approval: quote.send, approvalGasFee: 2000n, allowance: 0n });
+    }
+  }
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t(step === 'permission' ? 'move.approvalTitle' : 'move.reviewTitle') });
+  const label = within(dialog).getByText('Network fee on ' + network, { selector: 'dt' });
+  expect(label.nextElementSibling?.textContent).toBe(expected);
+  expect(within(dialog).queryByText(t('swap.networkFeeLabel'))).toBeNull();
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});

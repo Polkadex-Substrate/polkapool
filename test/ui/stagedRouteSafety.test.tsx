@@ -462,3 +462,30 @@ test('Refresh from an open Buy picker cannot request extension access after a pa
   expect(enable).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(trigger);
 });
+
+test.each(['across', 'buy'] as const)('a paused continuation explains the stop after %s delivery and reopens without resending', async mode => {
+  const { m, user, pause } = await stage(mode);
+  if (mode === 'buy') await user.click(button(t('move.back')));
+  const move = m.services().move!, id = move.getSnapshot().record!.id;
+  const next = () => button(t('move.continueSwap')) as HTMLButtonElement;
+  for (const feature of ['moveIn', 'routeBuy', 'swap']) {
+    await pause(feature);
+    expect(next().disabled).toBe(true);
+    const reason = document.getElementById(next().getAttribute('aria-describedby')!);
+    expect(reason?.textContent).toBe(t('route.blocked.route'));
+    expect(screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
+    await user.click(next());
+    expect(move.getSnapshot().workspace.stage).toBe('move');
+    expect(move.getSnapshot().record).toMatchObject({ id, state: 'delivered' });
+    await pause('');
+    expect(next().disabled).toBe(false);
+    expect(next().hasAttribute('aria-describedby')).toBe(false);
+    expect(reason?.isConnected).toBe(false);
+  }
+  next().focus();
+  await user.keyboard('{Enter}');
+  expect(move.getSnapshot().workspace.stage).toBe('localIn');
+  expect(m.send).toHaveBeenCalledOnce();
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+});
