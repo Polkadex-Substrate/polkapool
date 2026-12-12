@@ -63,3 +63,18 @@ test('automatic selection of a manual copy field stays inside the open panel', a
   expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(window.location.href);
   await user.tab(); expect(menu()).toBeNull(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After wallet' }));
 });
+
+test.each(['relative', 'sticky'])('opening in a %s header keeps the trigger above the wallet panel', async position => {
+  const user = userEvent.setup();
+  const { container } = setup();
+  container.className = 'topbar';
+  container.style.position = position;
+  const align = vi.fn();
+  container.scrollIntoView = align;
+  await user.click(trigger());
+  if (position === 'relative') expect(align).toHaveBeenCalledWith({ block: 'start' });
+  else expect(align).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+  await user.click(trigger());
+  expect(menu()).toBeNull();
+});

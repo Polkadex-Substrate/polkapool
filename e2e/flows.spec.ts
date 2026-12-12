@@ -58,6 +58,8 @@ test.describe('wallet', () => {
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
     const picker = page.locator('.wallet-panel');
     await expect(picker).toBeInViewport({ ratio: 1 });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    expect((await picker.boundingBox())!.y).toBeGreaterThanOrEqual(await trigger.evaluate(el => el.getBoundingClientRect().bottom));
     await picker.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(picker.getByRole('button', { name: COPY['wallet.disconnect'], exact: true })).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');
