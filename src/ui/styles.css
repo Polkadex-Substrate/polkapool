@@ -296,8 +296,16 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .popover-title { font-size: 15px; font-weight: 600; }
 
 @media (max-width: 520px) {
-  /* Keep the popover anchored below the rightmost button, even when the header wraps. */
-  .wallet-panel { width: calc(100vw - 32px); }
+  /* The network badge and wallet trigger can wrap onto two lines. Use
+     their full height for both placement and scroll space. Allow 8px
+     each for header padding, the popover gap and bottom clearance. */
+  .topbar-end { position: relative; }
+  .topbar-end .wallet-menu { position: static; }
+  .topbar-end .wallet-panel {
+    width: calc(100vw - 32px);
+    max-height: calc(100vh - 100% - 24px);
+    max-height: calc(100dvh - 100% - 24px);
+  }
   /* The settings panel spans the card's width instead of hanging off its gear. */
   .settings-anchor { position: static; }
   .settings-panel { left: 0; right: 0; width: auto; max-width: none; }
