@@ -601,6 +601,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .note-warn { background: var(--warning-soft); color: var(--warning); border: 1px solid var(--warning-border); }
 .impact { margin: 12px 0; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--warning-border); background: var(--warning-soft); }
 .impact-danger { border-color: var(--danger-border); background: var(--danger-soft); }
+.impact .field { grid-template-columns: minmax(0, 1fr); }
+.impact .field .input { min-width: 0; }
+.impact .field > span, .sheet .note-warn { container-type: inline-size; }
 .impact .warn { font-weight: 600; }
 .impact-danger .warn { color: var(--danger); }
 .field { display: grid; gap: 6px; margin-top: 8px; font-size: 14px; }

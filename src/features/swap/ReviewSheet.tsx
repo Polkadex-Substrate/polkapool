@@ -95,7 +95,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
         </dl>
 
         {!m.keepAlive && (removed !== undefined
-          ? <p className="note note-warn">{t('swap.review.removedWarn', { ...limitVars(net), amount: amountText(net, removed, 'PDEX', 'down') })}</p>
+          ? <p className="note note-warn">{reviewFigures(t('swap.review.removedWarn', { ...limitVars(net), amount: amountText(net, removed, 'PDEX', 'down') }))}</p>
           : <p className="note note-warn">{t('swap.keepMinWarn', limitVars(net))}</p>)}
         {r.singleSource && <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>}
 
@@ -108,7 +108,7 @@ export function ReviewSheet({ svc, s, c, account }: { svc: AppServicesValue; s: 
             </label>
             {m.impactLevel === 'confirm' && (
               <label className="field">
-                <span>{t('swap.impactRetype', { amount: r.typedText })}</span>
+                <span>{reviewFigures(t('swap.impactRetype', { amount: r.typedText }))}</span>
                 <input className="input" inputMode="decimal" autoComplete="off" value={r.retyped} onChange={(e) => c.setRetyped(e.target.value)} />
               </label>
             )}
