@@ -875,6 +875,32 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
 });
 
 describe('the Sepolia node\'s rate limit (issue #188)', () => {
+  test('daily Sepolia reads are paced and a 429 goes straight to the daily runner for its one retry', async () => {
+    const at: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async () => { at.push(Date.now()); return { ok: false, status: 429, headers: new Headers() }; }));
+    try {
+      const { rpc, evm } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example', true);
+      vi.useFakeTimers();
+      const requests = Promise.all([rpc('eth_getLogs', []), evm.rpc('eth_call', [])].map(p => p.catch((e: Error) => e.message)));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await requests).toEqual(['move.rpc', 'move.rpc']);
+      expect(at).toHaveLength(2);
+      expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(1000);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
+  test('daily transport refuses writes and unknown methods before contacting Sepolia', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ id: 1, result: '0x' }) }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const { rpc } = await realDeps().sepolia(SEPOLIA, 'https://rpc.example', true);
+      for (const method of ['eth_sendRawTransaction', 'eth_sendTransaction', 'unknown']) {
+        await expect(rpc(method, [])).rejects.toThrow('read-only');
+      }
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test('the script\'s Sepolia client tries an HTTP 429 again after 1, 2, 4 and 8 s, then fails with move.rpc', async () => {
     const at: number[] = [];
     vi.stubGlobal('fetch', vi.fn(async () => { at.push(Date.now()); return { ok: false, status: 429, headers: new Headers() }; }));
@@ -1010,6 +1036,56 @@ describe('main(): every gate before a send, end to end', () => {
     nothingSent(t);
     expect(r.evidence).toMatchObject({ mode: 'dryRun', ok: true, checks: { keys: 'none' } });
     expect(r.out).toContain('A live run (--send) would send the legs above after you type: SEND 2 tUSDT');
+  });
+
+  const daily = ['--checks-only', '--sepolia-rpc', 'https://sepolia.gateway.tenderly.co',
+    '--relayer-hours', '336', '--relayer-max-age-hours', '336'];
+  test('the daily dry run checks the route, signed status and both relayer directions without a wallet', async () => {
+    const t = setup();
+    const r = await t.run(daily);
+    expect(r.code, r.err).toBe(0);
+    expect(t.deps.keys).not.toHaveBeenCalled();
+    expect(t.deps.askHidden).not.toHaveBeenCalled();
+    expect(t.deps.askLine).not.toHaveBeenCalled();
+    expect(t.deps.fetchStatus).toHaveBeenCalledOnce();
+    expect(t.evm.checkRoute).toHaveBeenCalledWith(ROUTE);
+    expect(r.out.match(/RUNNING: .*within the last 336 h/g)).toHaveLength(2);
+    expect(t.session.balances).not.toHaveBeenCalled();
+    expect(t.written).toHaveLength(0);
+    expect(t.hist.close).toHaveBeenCalledOnce();
+    expect(t.session.close).toHaveBeenCalledOnce();
+    nothingSent(t);
+  });
+
+  test.each([['--send'], ['--direction', 'out']])('checks-only refuses %s before reading accounts or connecting', async (...flags) => {
+    const t = setup();
+    const r = await t.run([...daily, ...flags]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('--checks-only requires a dry run in both directions');
+    expect(t.deps.keys).not.toHaveBeenCalled();
+    expect(t.deps.connect).not.toHaveBeenCalled();
+    nothingSent(t);
+  });
+
+  test.each([
+    [{ statuses: ['{}'] }, /not verified/],
+    [{ outDelivered: false }, /relayer check/],
+    [{ spec: 395 }, /runtime/],
+  ] as const)('daily checks fail closed on %j', async (o, why) => {
+    const t = setup('statuses' in o ? { statuses: [...o.statuses] } : o);
+    const r = await t.run(daily);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why);
+    nothingSent(t);
+  });
+
+  test('a failed route check fails the daily dry run even with contract code present', async () => {
+    const t = setup();
+    t.evm.checkRoute.mockRejectedValue(new Error('move.routeMismatch'));
+    const r = await t.run(daily);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('move.routeMismatch');
+    nothingSent(t);
   });
 
   test('gate 1, the live cap: none set, or an amount over it (the shipped 5 tUSDT per leg among them), stops --send before any secret, network or file', async () => {

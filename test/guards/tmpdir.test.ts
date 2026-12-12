@@ -79,7 +79,7 @@ describe('every release and guard script takes its temporary files from tmp.sh',
     expect(raw).toEqual([]);
     expect(unsourced).toEqual([]);
     expect(readFileSync(join(REPO, 'scripts/guards/lib.sh'), 'utf8')).toMatch(/\.\.\/release\/lib\/tmp\.sh/);
-    for (const s of ['verify-live', 'ipfs-pack', 'pin-actions', 'tag-release']) expect(readFileSync(join(REPO, `scripts/release/${s}.sh`), 'utf8'), s).toMatch(/make_tmp \w+ [\w-]+ dir /);
+    for (const s of ['verify-live', 'status-publish', 'ipfs-pack', 'pin-actions', 'tag-release']) expect(readFileSync(join(REPO, `scripts/release/${s}.sh`), 'utf8'), s).toMatch(/make_tmp \w+ [\w-]+ dir /);
   });
   test('tmp.sh is plain bash 3.2 shell (no local -n, no mapfile, no printf -v, no associative arrays)', () => {
     const text = readFileSync(LIB, 'utf8');

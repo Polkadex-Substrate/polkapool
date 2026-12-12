@@ -13,11 +13,12 @@
 // with a fake wrangler (npx) that keeps the KV value in a file, a fake curl
 // that plays the site, and a node wrapper that records its environment.
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { statSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { childEnv } from './childEnv.ts';
 import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
 import { fileURLToPath } from 'node:url';
@@ -115,7 +116,7 @@ cp "$SRC" "$OUT"; exit 0
 
 interface Run { env?: Record<string, string>; kv?: string; live?: string; input?: string; token?: string; answer?: string; keychain?: string; fake?: string[]; kvId?: string; mainKvId?: string; target?: 'testnet' | 'mainnet'; plant?: string[]; plantAfterFirst?: string; staleReads?: number; kvAtCall?: Record<number, string>; liveCommit?: string; git?: boolean; wranglerText?: (t: string) => string; minSeq?: number }
 let n = 0;
-function publish(file: string, o: Run = {}) {
+function prepare(file: string, o: Run) {
   const dir = join(TMP, `p${++n}`), repo = join(dir, 'repo'), bin = join(dir, 'bin'), fake = join(dir, 'fake');
   for (const d of [repo, bin, fake]) mkdirSync(d, { recursive: true });
   for (const d of ['scripts', 'src']) cpSync(join(REPO, d), join(repo, d), { recursive: true });
@@ -143,10 +144,17 @@ function publish(file: string, o: Run = {}) {
   // Review M1: what the children started through release_child see. node (status-verify.mjs) and previous-status.sh (through a bash shim that
   // only records when the script is previous-status.sh) log the names of any TOKEN_FROM_KEYCHAIN, CLOUDFLARE_*, CF_*, WRANGLER_* variable to $FAKE/hostile.
   put('bash', `#!/bin/bash\ncase "$1" in *previous-status.sh) { printf 'bash-previous-status|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/hostile" ;; esac\nexec /bin/bash "$@"\n`);
-  put('node', `#!/usr/bin/env bash\n{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\n{ printf 'node|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/hostile"\nexec "${process.execPath}" "$@"\n`);
+  put('node', `#!/usr/bin/env bash
+if [ "$3" = scripts/release/status-verify.mjs ]; then
+  for last; do :; done
+  printf '%s\\n' "$last" >> "${fake}/verified"
+fi
+{ printf 'node|%s|' "$1 $2 $3"; { env; [ -r /proc/$PPID/environ ] && tr '\\0' '\\n' < /proc/$PPID/environ | sed 's/^/parent:/'; } | grep -e '-SECRET$' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/calls"\n{ printf 'node|'; env | grep -oE '^(TOKEN_FROM_KEYCHAIN|CLOUDFLARE_[A-Za-z_]*|CF_[A-Za-z_]*|WRANGLER_[A-Za-z_]*)=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '; echo; } >> "$FAKE/hostile"\nexec "${process.execPath}" "$@"\n`);
   if (o.kv !== undefined) writeFileSync(join(fake, 'kv'), readFileSync(o.kv));
   if (o.live !== undefined) writeFileSync(join(fake, 'live'), readFileSync(o.live));
   for (const f of o.fake ?? []) writeFileSync(join(fake, f), '');
+  if (o.fake?.includes('digest-fails')) put('sha256sum', '#!/bin/sh\nexit 1\n');
+  if (o.fake?.includes('temp-fails')) put('mktemp', '#!/bin/sh\nexit 1\n');
   if (o.staleReads !== undefined) writeFileSync(join(fake, 'kv-stale-reads'), String(o.staleReads));
   copyFileSync(join(REPO, '.env.example'), join(repo, '.env.example'));
   for (const f of o.plant ?? []) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), 'CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9\n'); }
@@ -157,8 +165,13 @@ function publish(file: string, o: Run = {}) {
   if (o.liveCommit !== undefined) writeFileSync(join(fake, 'version'), JSON.stringify({ name: 'polkapool', version: '0.1.0', commit: o.liveCommit === 'HEAD' ? spawnSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim() : o.liveCommit, network: 'polkadex-testnet' }));
   for (const [k, f] of Object.entries(o.kvAtCall ?? {})) writeFileSync(join(fake, `kv-at-call-${k}`), readFileSync(f));
   if (o.plantAfterFirst) writeFileSync(join(fake, 'plant-after-first'), join(repo, o.plantAfterFirst));
-  const r = spawnSync('bash', [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file], { cwd: dir, encoding: 'utf8', input: o.input ?? `${o.token ?? T_STATUS}\n${o.answer ?? 'PUBLISH'}\n`,
-    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env } });
+  const args = [join(repo, 'scripts/release/status-publish.sh'), o.target ?? 'testnet', file];
+  const env = { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE: fake, STATUS_PUBLISH_RETRY_SLEEP: '0', CLOUDFLARE_ACCOUNT_ID: 'acc123', ...o.env };
+  return { dir, repo, fake, args, env };
+}
+function publish(file: string, o: Run = {}) {
+  const { dir, repo, fake, args, env } = prepare(file, o);
+  const r = spawnSync('bash', args, { cwd: dir, encoding: 'utf8', env, input: o.input ?? `${o.token ?? T_STATUS}\n${o.answer ?? 'PUBLISH'}\n` });
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : [];
   const kv = existsSync(join(fake, 'kv')) ? readFileSync(join(fake, 'kv'), 'utf8') : null;
   const wenv: string[][] = [];
@@ -168,13 +181,95 @@ function publish(file: string, o: Run = {}) {
 }
 const body = (f: string) => readFileSync(f, 'utf8');
 
+describe('operator approval binds the signed bytes (#206)', () => {
+  test.each(['publish', 'cancel', 'failed write'] as const)('%s after replacing the original at the actual prompt', async (outcome) => {
+    const file = join(TMP, `operator input ${outcome}.json`);
+    const approved = body(files.s7!) + '\n';
+    const digest = createHash('sha256').update(approved).digest('hex');
+    writeFileSync(file, approved);
+    const { dir, repo, fake, args, env } = prepare(file, { kv: files.s6!, fake: outcome === 'failed write' ? ['kv-put-fails'] : [] });
+    const child = spawn('bash', args, { cwd: dir, env, timeout: 20_000 });
+    const closed = once(child, 'close');
+    let out = '', answered = false, snapshot = '', mode = 0;
+    child.stderr.on('data', chunk => { out += String(chunk); });
+    child.stdin.write(T_STATUS + '\n');
+    for await (const chunk of child.stdout) {
+      out += String(chunk);
+      if (!answered && out.includes('Type PUBLISH to continue:')) {
+        answered = true;
+        snapshot = resolve(repo, body(join(fake, 'verified')).split('\n')[0]!);
+        mode = statSync(snapshot).mode & 0o777;
+        copyFileSync(files.s8!, file);
+        child.stdin.end(outcome === 'cancel' ? 'NO\n' : 'PUBLISH\n');
+      }
+    }
+    const [code] = await closed;
+    expect(answered, out).toBe(true);
+    expect(out).toContain('sha256:       ' + digest);
+    expect(out).toContain('File:         ' + file);
+    const history = join(repo, '.deploy/history/testnet-status.json');
+    if (outcome === 'publish') {
+      expect(code, out).toBe(0);
+      expect(body(join(fake, 'kv'))).toBe(approved);
+      expect(body(history)).toBe(approved);
+      expect(body(join(repo, '.deploy/history/testnet-status.log'))).toContain(' 7 ' + digest);
+      expect(out).toContain('sha256 ' + digest + ' verified in KV (sequence 7)');
+    } else {
+      expect(code, out).toBe(1);
+      expect(body(join(fake, 'kv'))).toBe(body(files.s6!));
+      expect(existsSync(history)).toBe(false);
+      expect(body(join(fake, 'calls')).includes('kv key put')).toBe(outcome === 'failed write');
+    }
+    expect(body(file)).toBe(body(files.s8!));
+    expect(snapshot).not.toBe(file);
+    expect(mode & 0o077).toBe(0);
+    expect(existsSync(snapshot)).toBe(false);
+    expect(existsSync(dirname(snapshot))).toBe(false);
+  });
+
+  test('a missing approval digest stops before confirmation and cleans up', () => {
+    const r = publish(files.s7!, { kv: files.s6!, fake: ['digest-fails'] });
+    expect(r.code).toBe(1);
+    expect(r.out).not.toContain('Type PUBLISH');
+    expect(r.wrangler.some(line => line.includes('kv key put'))).toBe(false);
+    expect(r.kv).toBe(body(files.s6!));
+    expect(existsSync(resolve(r.repo, body(join(r.repo, '../fake/verified')).split('\n')[0]!))).toBe(false);
+  });
+
+  test('a rejected signature leaves no private copy and never calls KV', () => {
+    const bad = join(TMP, 'invalid-input.json');
+    writeFileSync(bad, '{}');
+    const r = publish(bad);
+    expect(r.code).toBe(1);
+    expect(r.wrangler).toEqual([]);
+    const snapshot = resolve(r.repo, body(join(r.repo, '../fake/verified')).trim());
+    expect(snapshot).not.toBe(bad);
+    expect(existsSync(snapshot)).toBe(false);
+    expect(body(bad)).toBe('{}');
+  });
+
+  test('snapshot creation failure stops before the publisher token and reports TMPDIR', () => {
+    const r = publish(files.s7!, { fake: ['temp-fails'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL status-publish: could not create a temporary dir under .*TMPDIR/);
+    expect(r.out).not.toContain('publisher token');
+    expect(r.wrangler).toEqual([]);
+  });
+});
+
 describe('status-publish.sh: a new status file goes to KV, nothing else', () => {
   test('a higher sequence is checked, confirmed and written; only wrangler gets the publisher token; the KV value is read back', () => {
     const r = publish(files.s7!, { kv: files.s6! });
     expect(r.code, r.out).toBe(0);
     expect(r.kv).toBe(body(files.s7!));
     const get = '--no-install wrangler kv key get status.json --binding STATUS --env testnet --remote';
-    expect(r.wrangler).toEqual([get, get, `--no-install wrangler kv key put status.json --path ${files.s7} --binding STATUS --env testnet --remote`, get, get]);
+    const verified = body(join(r.repo, '../fake/verified')).trim().split('\n');
+    const snapshot = verified[0]!;
+    expect(verified.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(verified)).toEqual(new Set([snapshot]));
+    expect(snapshot).not.toBe(files.s7);
+    expect(existsSync(resolve(r.repo, snapshot))).toBe(false);
+    expect(r.wrangler).toEqual([get, get, `--no-install wrangler kv key put status.json --path ${snapshot} --binding STATUS --env testnet --remote`, get, get]);
     for (const line of r.calls) {
       const [name, , env] = line.split('|');
       expect(env!.trim(), line).toBe(name === 'npx' ? `CLOUDFLARE_API_TOKEN=${T_STATUS}` : '');
