@@ -1,13 +1,13 @@
 # Swap and the main action
 
-Design proposal for [#223](https://github.com/Polkadex-Substrate/polkapool/issues/223)
+Swap design approved 12 Dec 2026 for [#223](https://github.com/Polkadex-Substrate/polkapool/issues/223)
 and [#224](https://github.com/Polkadex-Substrate/polkapool/issues/224).
-Review the empty Swap screen first. Approval and implementation are tracked
-on the issues. This proposal changes no production behavior.
+The approval covers Swap. Pool and Move remain separate design steps.
+Track implementation and acceptance on the linked issues.
 
 ## Compare the two screens
 
-Open the **Swap design, no wallet** cases in the PR's Playwright report.
+Open the **Swap design, no wallet** cases in the [original Playwright report](https://github.com/Polkadex-Substrate/polkapool/actions/runs/48942737520/artifacts/16603004989).
 Each includes a full-page capture of the built app and a proposed layout
 made from a detached copy of that same page. The proposal is a static
 preview. It cannot connect a wallet or submit a trade.
@@ -17,10 +17,11 @@ preview. It cannot connect a wallet or submit a trade.
 | 320 px | `swap-320-before.png` | `swap-320-proposal.png` |
 | 1280 px | `swap-1280-before.png` | `swap-1280-proposal.png` |
 
-To regenerate both pairs in the repository's browser test environment, run
-`npm run test:e2e -- e2e/swapProposal.spec.ts --reporter=html`. The fixture
-uses a simulated pool. No wallet, account access or live service is needed.
-Retire the comparison fixture once the approved screen has replaced it.
+GitHub retains the report for seven days. The comparison can be regenerated
+from the [design revision](https://github.com/Polkadex-Substrate/polkapool/commit/b9dd761f6a5fca5db416fb6781bc9af4ac339196)
+using `npm run test:e2e -- e2e/swapProposal.spec.ts --reporter=html`.
+On the implementation revision the same command captures the actual empty
+and disconnected form at both sizes. It uses a simulated pool.
 
 ## What should stay in view
 

@@ -55,11 +55,11 @@ export function SwapPage() {
       {svc?.net.bridge && (svc.net.features.routeBuy || svc.net.features.routeSell) && <details className="guided-routes">
         <summary>{t('route.group')}<ChevronIcon className="chev" /></summary>
         <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-        {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
-        {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
-        {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
+          {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
+          {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
         </div>
       </details>}
+      {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} headingLevel={2} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       {mode !== 'local' && <TradeSupport kind="swap" />}
