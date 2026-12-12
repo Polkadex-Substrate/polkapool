@@ -1,0 +1,30 @@
+// Same viewports and synthetic data on both sides of #255. Reuse the
+// official-origin local preview so Feedback shows its actual form.
+import { COPY } from '../src/copy/en.ts';
+import { openOfficial } from './support/officialPreview.ts';
+import { connection, open } from './support/fixtures.ts';
+import { expect, test } from './support/flowFixtures.ts';
+
+for (const [view, path, heading] of [
+  ['Swap', '/', 'nav.swap'], ['Pool', '/pool', 'nav.pool'], ['Move', '/', 'nav.swap'],
+  ['Activity', '/activity', 'nav.activity'], ['Faucet', '/faucet', 'nav.faucet'], ['Feedback', '/feedback', 'nav.feedback'],
+] as const) {
+  test(`colour roles, ${view}`, async ({ page, watch }, info) => {
+    if (view === 'Feedback') {
+      await openOfficial(page, path, COPY[heading]);
+      await expect(page.locator('.feedback-form')).toBeVisible();
+    } else await open(page, path, COPY[heading]);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    if (view === 'Move') {
+      await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+      await expect(page.locator('.move-card')).toBeVisible();
+    }
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await info.attach(`${view}-${width}.png`, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+    }
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
