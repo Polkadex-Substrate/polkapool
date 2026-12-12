@@ -25,7 +25,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await page.keyboard.press('Tab');
     const status = page.getByRole('link', { name: COPY['move.statusLink'] });
     await expect(status).toBeFocused();
-    await expect(status).toHaveAttribute('href', '/status');
+    await expect(status).toHaveAttribute('href', '#/status');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await info.attach('paused-pairs.png', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
