@@ -263,14 +263,14 @@ export function ActivityPage() {
       <p id="activity-export-recovery" className="muted small">{t('activity.exportRecovery')}</p>
       <div role="status" aria-live="polite" aria-label={t('activity.importStatus')}>
         {reading ? <p className="note">{t('activity.importReading')}</p>
-          : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-warn' : 'note'}>{line}</p>)}
+          : importMessage?.split('\n').map((line) => <p key={`${importAttempt}:${line}`} className={importFailed ? 'note note-error' : 'note'}>{line}</p>)}
       </div>
       {reading && <button ref={cancelImport} type="button" className="btn btn-secondary btn-sm" onClick={() => {
         importVersion.current++; endRead(); setImportMessage(t('activity.importCancelled'));
       }}>{t('activity.cancelImport')}</button>}
       {account && <p className="muted small">{t('activity.forAccount', { address: shortAddress(account) })}</p>}
       {movesPending && (svc.moveLoadFailed
-        ? <div className="note note-warn"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} className="btn btn-secondary btn-sm" /><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
+        ? <div className="note note-error"><p role="alert">{t('activity.movesLoadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} className="btn btn-secondary btn-sm" /><ReloadPageButton className="btn btn-secondary btn-sm" /></div></div>
         : <p className="muted small" role="status">{t(!svc.session ? 'activity.movesConnecting' : 'activity.movesLoading')}</p>)}
       {asideCount !== null && asideCount > 0 && <p className="note note-warn" role="alert">{t('activity.unreadable', { n: String(asideCount) })}</p>}
       {asideCount === null && <p className="note note-warn" role="alert">{t('activity.historyIncomplete')}</p>}

@@ -287,8 +287,8 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
 
       {exactIn && s.account && s.balances && <>
         <div id="swap-fee-note" className="muted small" role="status" aria-live="polite">
-          {s.fee === 'failed' && <p>{!(issue?.code === 'feeFailed' && text) && t('preflight.feeFailed')}</p>}
-          {s.fee === null && s.pool === 'ok' && <p>{t('swap.feeWorking')}</p>}
+          {s.fee === 'failed' && <p className="text-danger">{!(issue?.code === 'feeFailed' && text) && t('preflight.feeFailed')}</p>}
+          {s.fee === null && s.pool === 'ok' && <p className="text-warning">{t('swap.feeWorking')}</p>}
         </div>
         {s.fee === 'failed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       </>}

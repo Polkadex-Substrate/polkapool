@@ -50,13 +50,13 @@ export function FaucetPage({ net }: PageProps) {
 
   return <section className="card page-card" aria-labelledby="faucet-title">
     <h1 id="faucet-title" className="card-title" tabIndex={-1}>{t('nav.faucet')}</h1>
-    <p className="muted">{t('faucet.intro')}</p>
+    <p className="faucet-intro">{t('faucet.intro')}</p>
     {available && (mismatch ? <p role="alert">{t('faucet.mismatch')}</p> : <div>
       <p>{t('faucet.amounts', { pdex: String(stats.pdex), tusdt: String(stats.tusdt) })}</p>
       <p className="muted small">{t('faucet.limits', { address: String(stats.perAddress), ip: String(stats.perIp), total: String(stats.total) })}</p>
     </div>)}
-    {stats === 'offline' && <p className="muted">{t('faucet.noStatus')}</p>}
-    {!base && <p className="muted">{t('faucet.unavailable')}</p>}
+    {stats === 'offline' && <p className="text-warning">{t('faucet.noStatus')}</p>}
+    {!base && <p className="text-danger">{t('faucet.unavailable')}</p>}
     <form className="faucet-form" onSubmit={claim}>
       <label htmlFor="faucet-address">{t('faucet.address')}</label>
       <input id="faucet-address" className="input" value={address} maxLength={64}
