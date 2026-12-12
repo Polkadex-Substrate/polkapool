@@ -78,7 +78,10 @@ for (const [mode, feature] of [
     await act(async () => { await flush(); });
     if (timing === 'confirm') {
       expect(m.f.sent).toHaveLength(0);
-      expect(m.services().swap!.getSnapshot().review).toBeNull();
+      // A paused standalone swap already disables Confirm. Route-only pauses
+      // are checked after refreshing the status document during confirmation.
+      if (feature === 'swap') expect(m.services().swap!.getSnapshot().confirmEnabled).toBe(false);
+      else expect(m.services().swap!.getSnapshot().review).toBeNull();
     } else {
       expect(m.f.sent).toHaveLength(1);
       await pause(feature);

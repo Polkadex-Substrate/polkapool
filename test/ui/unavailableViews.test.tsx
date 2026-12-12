@@ -14,7 +14,7 @@ import { t } from '../../src/copy/en.ts';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 test('pages without services render a useful initial state, including server rendering', () => {
   vi.spyOn(services, 'useAppServices').mockReturnValue(null);
-  render(<MemoryRouter><SwapPage /><PoolPage /><ActivityPage /><BridgeSwap svc={null} localSwap={null} onLocal={() => {}} /></MemoryRouter>);
+  render(<MemoryRouter><SwapPage /><PoolPage /><ActivityPage /><BridgeSwap svc={null} localSwap={() => null} onLocal={() => {}} /></MemoryRouter>);
   expect(screen.getAllByText(t('conn.connecting'))).toHaveLength(3);
   expect(screen.getByText(t('activity.localOnly'))).toBeTruthy();
   expect(renderToString(<ActivityPage />)).toContain(t('activity.localOnly'));
