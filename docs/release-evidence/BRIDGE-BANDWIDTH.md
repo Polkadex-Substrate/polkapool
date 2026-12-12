@@ -44,7 +44,8 @@ Copy [the illustrative input](bandwidth.example.json) outside the repository.
 Replace every row with reviewed inputs. Use plain decimal strings for positive
 whole days, period cost and paying transfer count. The net retained fee may be
 zero. A zero or unknown paying count cannot establish coverage. Use the JSON
-number 0 for `timeoutSeconds`.
+literal 0 for `timeoutSeconds`. Use exactly the seven fields shown, each once.
+Use plain ASCII names and values without escape sequences or embedded spaces.
 
 ```sh
 node --experimental-strip-types scripts/release/bandwidth.mjs < /path/to/reviewed-input.json
@@ -66,7 +67,7 @@ earns only 100, leaving a shortfall of 1. These figures only exercise the math.
    [#134](https://github.com/Polkadex-Substrate/polkapool/issues/134) and #110.
    Require capacity and fee evidence for every sender before purchase.
 2. Check that both directions use a token transfer timeout of 0. Delivery
-   estimates are separate. A stuck transfer has no automatic timeout refund.
+   estimates are separate. A transfer cannot expire or be refunded by proof of expiry.
    Confirm support and escalation arrangements before launch.
 3. The owner buys bandwidth under [#169](https://github.com/Polkadex-Substrate/polkapool/issues/169)
    immediately before the first mainnet transfer. The paid period starts

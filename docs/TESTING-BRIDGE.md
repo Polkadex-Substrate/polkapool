@@ -593,8 +593,7 @@ than the displayed move fee and small enough to test comfortably.
   Ethereum call carries timeout 0 too (moves in). Each record keeps the window
   it was reviewed with, so a saved 0 stays "no timeout" after a reload, an
   export and import, and in Activity.
-- A record saved with a positive window (a network configured with 1 to 24
-  hours; 0 is refused on mainnet until decided, or an older record) shows
+- A historical or rehearsal record saved with a positive window shows
   delayed after one hour. Once its saved reviewed window has elapsed since the
   request was started, it shows a clock-based estimate and links to Help,
   "Transfer expired: how to recover". Changing the setting does not alter
@@ -621,9 +620,9 @@ Not possible on testnet: its sends use timeout 0, so a transfer cannot
 expire and there is no timeout to prove. A testnet transfer that is never
 delivered stays in flight; take its transfer reference, delivery reference
 and support code from Activity to the chain team, who check the relayer and
-the destination's consensus client. What follows applies only to a network
-configured with a delivery window (none today; the mainnet window is a
-decision still to make, DECISIONS 187).
+the destination's consensus client. The planned mainnet token transfers
+also use timeout 0 (decision 302). The drill below applies only to an
+older or rehearsal transfer with a recorded positive timeout.
 
 The sending side has already taken the tokens (escrowed for PDEX, burnt or
 escrowed for a wrapped token) when the source transaction succeeds. If the

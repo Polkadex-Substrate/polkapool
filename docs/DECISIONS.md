@@ -4253,7 +4253,7 @@ the same date. Each entry says what differs, why, and what follows from it.
 302. **Check bandwidth by sender and use timeout 0 for launch transfers (#245).**
     The bridge team's recommendation recorded in #245 extends the testnet
     timeout policy in decision 187 to the planned mainnet token transfers.
-    Zero means there is no automatic refund on expiry. Retain the recorded
+    Zero means no expiry or timeout refund. Retain the recorded
     window for historical moves. The separate Sepolia-only gate remains in
     place. Route qualification, delivery estimates and support are separate
     launch checks.
