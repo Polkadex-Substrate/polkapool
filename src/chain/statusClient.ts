@@ -2,6 +2,7 @@ import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { STATUS_MESSAGE_KEYS } from '../copy/en.ts';
 import { verifyStatus, type Feature, type SigVerifier, type StatusFile, type StatusState, type VerifyParams } from '../core/status/statusFile.ts';
 import type { StorageLike } from '../core/activity/activity.ts';
+import { boundedText } from './boundedText.ts';
 import type { FloorStore } from './statusFloor.ts';
 import { currentStatusState, statusGate } from './statusGate.ts';
 
@@ -10,15 +11,15 @@ export const STATUS_REFRESH_MS = 30_000;
 /** The next read starts this long after the request of the last verified answer, or after a read that failed, so it ends
  * inside STATUS_REFRESH_MS and swaps never read as paused while it is on the way (issue 153, DECISIONS 275). */
 const STATUS_POLL_MS = 20_000;
+const MAX_STATUS_BYTES = 32_768;
+// Persisted status records retain their existing character limits.
 const MAX_FILE_CHARS = 32_768;
 const MAX_FLOOR_CHARS = 2 * MAX_FILE_CHARS + ',"conflict":'.length;
 
 export async function fetchStatusFile(url: string, signal: AbortSignal): Promise<unknown> {
   const r = await fetch(url, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
   if (!r.ok) throw new Error('status unavailable');
-  const text = await r.text();
-  if (text.length > MAX_FILE_CHARS) throw new Error('status too large');
-  return JSON.parse(text);
+  return JSON.parse(await boundedText(r, MAX_STATUS_BYTES, 'status'));
 }
 
 export interface StatusClientDeps {
