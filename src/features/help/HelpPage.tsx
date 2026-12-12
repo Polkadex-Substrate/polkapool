@@ -9,6 +9,7 @@ import { useAppServices } from '../../ui/AppServices.tsx';
 import { moveDirection } from '../status/direction.ts';
 import { helpMoveOutKey } from '../../core/status/view.ts';
 import { limitVars } from '../swap/format.ts';
+import { SEPOLIA } from '../../config/bridge.ts';
 import { windowText } from '../bridge/windowText.ts';
 
 /** Short answers, each a native details element (UX rule 5.4). */
@@ -78,6 +79,10 @@ export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexN
             {paragraphs(q, a, net, stateKey).map((key) => <p key={key}>{t(key, vars)}</p>)}
           </details>
         ))}
+        {net?.isTestnet && net.bridge?.chainId === SEPOLIA.chainId && <details className="faq-item">
+          <summary>{t('help.q.missingToken')}<ChevronIcon className="chev" /></summary>
+          <p>{t('help.missingToken', vars)}</p>
+        </details>}
       </div>
       <p className="help-feedback">{t('help.feedback')} <FeedbackLink /></p>
     </section>

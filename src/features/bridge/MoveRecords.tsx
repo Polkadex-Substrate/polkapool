@@ -14,6 +14,7 @@ import { deliveryWindowElapsed } from './shared.ts';
 import { windowText } from './windowText.ts';
 import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
 import { noDeliveryDeadline } from '../../config/networks.ts';
+import { SEPOLIA } from '../../config/bridge.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
@@ -92,6 +93,22 @@ function MoveCheck({ c, id, hasReference, buttonRef, onChecked, onLost }: { c: M
   </>;
 }
 
+function WalletImport({ c, asset }: { c: MoveController | null; asset: MoveRecord['form']['asset'] }) {
+  const [pending, setPending] = useState(false);
+  const ready = () => {
+    const state = c?.getSnapshot();
+    return !!state?.evmAccount && !state.evmWrongChain && !state.busy;
+  };
+  const connected = useSyncExternalStore(c ? c.subscribe : noSub, ready, ready);
+  return <div>
+    <button type="button" className="pill-button" disabled={!connected || pending} onClick={async () => {
+      setPending(true);
+      try { await c!.watchSepoliaToken(asset); } finally { setPending(false); }
+    }}>{t('move.addToWallet')}</button>
+    {!connected && <p className="muted small">{t('move.importManually', { chain: SEPOLIA.chainName })}</p>}
+  </div>;
+}
+
 /**
  * One move. On the Move screen (no `record`) it follows the controller. A history row is given its
  * record and whether it is "not checked yet" and never subscribes, so it re-renders only when its own
@@ -163,6 +180,15 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       {r.form.direction === 'out' && <div><dt>{t('move.polkadexAccount')}</dt><dd><AddressLine key={identity} address={r.sender} explorer={null} /></dd></div>}
       {!r.approval && !noDeadline && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine key={identity} address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
+      {r.state === 'delivered' && r.form.direction === 'out' && !r.approval && !foreign && !unchecked
+        && r.network === svc.net.genesisHash && svc.net.isTestnet && svc.net.bridge?.chainId === SEPOLIA.chainId
+        && svc.net.bridge.tokens[r.form.asset] === SEPOLIA.tokens[r.form.asset] && <div>
+        <dt>{t('move.walletToken', { chain: SEPOLIA.chainName, symbol: symbolOf(svc.net, r.form.asset) })}</dt>
+        <dd>
+          <AddressLine address={SEPOLIA.tokens[r.form.asset]} explorer={{ url: SEPOLIA.explorerUrl, name: SEPOLIA.explorerName }} />
+          <WalletImport key={identity} c={c} asset={r.form.asset} />
+        </dd>
+      </div>}
       <div><dt>{t('move.reference')}</dt><dd>{r.hash ? <ReferenceCopy identity={identity} value={r.hash} label={t('move.reference')} /> : t('value.unknown')}</dd></div>
       {r.state === 'unreadable' && r.sourceBlock !== undefined && <div><dt>{t('move.sourcePosition')}</dt><dd>{t('move.sourcePositionValue', { number: String(r.sourceBlock) })}</dd></div>}
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}

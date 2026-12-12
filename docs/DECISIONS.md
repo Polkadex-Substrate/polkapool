@@ -4179,3 +4179,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     axis. The Worker uses its Images binding to decode and re-encode untrusted input. The Slack bot
     uploads and shares the screenshot with the report as plain text blocks, without public storage.
     The bot credential stays in Worker secrets. See docs/FEEDBACK.md for setup and privacy limits.
+
+298. **Offer token import after a delivered move to Sepolia (#212).**
+    Show the configured token contract, copy control and explorer link only
+    for a matching delivered outbound move. Manual import remains available
+    without a wallet. Add to wallet asks the selected browser wallet to
+    watch the ERC-20 token only after a click and a fresh chain check.
+    A refusal or unsupported request leaves the move unchanged.
+
+    The release pins the address, symbol and decimals. As recorded in
+    TESTING-BRIDGE.md, PDEX has 18 decimals on Sepolia and 12 on Polkadex.
+    tUSDT has 6 on both. Never take wallet metadata from a saved record,
+    page text or an RPC response. The request uses the connected provider.
+    It adds no browser connection, script or image origin and needs no CSP
+    change. It never requests a signature or starts a transfer.
