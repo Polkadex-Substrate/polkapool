@@ -1,3 +1,5 @@
+import { enlarge } from './support/enlarge.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import AxeBuilder from '@axe-core/playwright';
 import { fileURLToPath } from 'node:url';
 import { COPY, t } from '../src/copy/en.ts';
@@ -67,3 +69,36 @@ for (const destination of ['swap', 'activity'] as const) {
     expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
   });
 }
+
+test('an outgoing pause explains the disabled transfer without hiding the saved swap at 320px', async ({ page, wallet, node, watch, statusHost }, info) => {
+  statusHost.scenario = 'halt';
+  const placed = node.placeForeign(wallet.address, false);
+  const journey = { network: NET.genesisHash,
+    checkpoint: { id: 'recovery1', account: wallet.address, from: 'PDEX', to: 'USDT', callHex: placed.callHex, hash: placed.hash, firstBlock: placed.block },
+    form: { direction: 'out', asset: 'USDT', text: '1', recipient: '' } };
+  await page.addInitScript(({ key, journey }) => localStorage.setItem(key, JSON.stringify(journey)), { key: journeyKey(NET.id), journey });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await enlarge(page, 2, false);
+  await open(page, '/', COPY['nav.swap']);
+  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await connectWallet(page, wallet);
+  await page.getByRole('button', { name: COPY['move.across'] }).click();
+  const check = page.getByRole('button', { name: COPY['move.checkSwap'] });
+  await expect(check).toBeEnabled();
+  await check.focus();
+  await expect(check).toBeFocused();
+  const next = page.getByRole('button', { name: COPY['move.continueMove'] });
+  await expect(next).toBeDisabled();
+  await expect(next).toHaveAccessibleDescription(COPY['route.blocked.move']);
+  const reason = page.locator('.move-card').getByText(COPY['route.blocked.move'], { exact: true });
+  await page.evaluate(() => document.fonts.ready);
+  await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expectUncovered(reason);
+  await expectUncovered(next);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await info.attach('paused-outgoing.png', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(wallet.signed).toHaveLength(0);
+  expect(node.included).toHaveLength(0);
+  expect(watch.pageErrors).toEqual([]);
+  expect(watch.strayRequests).toEqual([]);
+});

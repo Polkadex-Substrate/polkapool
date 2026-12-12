@@ -69,6 +69,14 @@ test('the leftover from the events offers "Move it too" (after delivery) and "Sw
   vi.mocked(m.chain.delivered).mockResolvedValue(true);
   m.evmDelivered.mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  const move = m.services().move!;
+  const gate = vi.spyOn(move, 'allows').mockImplementation(direction => direction !== 'out');
+  act(() => move.clearError());
+  expect(moveToo.disabled).toBe(true);
+  expect(document.getElementById(moveToo.getAttribute('aria-describedby')!)?.textContent).toBe(t('route.blocked.move'));
+  gate.mockRestore();
+  act(() => move.clearError());
+  expect(moveToo.disabled).toBe(false);
   await user.click(screen.getByRole('button', { name: t('move.sell.moveToo') }));
   expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe(toDecimalString(leftover - 100000n - 1n, 6));
   expect((screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }) as HTMLInputElement).checked).toBe(false);
