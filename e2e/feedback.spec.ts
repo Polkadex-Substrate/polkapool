@@ -152,7 +152,7 @@ test.describe('Report a problem', () => {
   }
 });
 
-for (const [width, height] of [[320, 600], [320, 800], [390, 800], [1280, 800]] as const) {
+for (const [width, height] of [[320, 568], [320, 600], [320, 800], [390, 800], [1280, 800]] as const) {
   test(`feedback stays at the right edge and the keyboard opens and closes the tray at ${width}x${height}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     await openOfficial(page, '/pool', COPY['nav.pool'], width < 400 ? 2 : 1, true);
