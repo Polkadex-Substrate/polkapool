@@ -76,11 +76,16 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const { direction, asset } = s.form;
   const incoming = direction === 'in', mixed = !incoming && swapFirst;
   const spend = mixed ? other : asset;
-  const inOpen = c.allows('in'), outOpen = c.allows('out'), swapOpen = c.allowsRoute('out');
-  const blocked = !route && (!c.allows(direction) || (mixed && !swapOpen));
+  // Only outgoing transfers need the local signer. Recheck on activation as well as render.
+  const canTransfer = (next: typeof direction) => c.allows(next) && (next === 'in' || svc.session!.capabilities().signing.ok);
+  const canChoose = (next: typeof direction, first: boolean) => canTransfer(next) && (!first || c.allowsRoute(next));
+  const inOpen = canTransfer('in'), outOpen = canTransfer('out'), swapOpen = c.allowsRoute('out');
   const closedId = useId(), linkedId = useId(), swapId = useId();
+  const directionOpen = incoming ? inOpen : outOpen;
+  const blocked = !route && (!directionOpen || (mixed && !swapOpen));
+  const tokenHint = !directionOpen ? closedId : blocked ? swapId : linkedId;
   const choose = (next: typeof direction, token: AssetKey, first: boolean) => {
-    if (!c.allows(next) || (first && !c.allowsRoute(next))) { c.setError('move.paused'); return; }
+    if (!canChoose(next, first)) { c.clearError(); return; }
     c.setForm({ direction: next, asset: token, text: '' }, first);
   };
   const tokens = <>
@@ -233,7 +238,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           e.preventDefault();
           if (pending || s.busy || checking || !svc.approvalsAllowed) return;
           // Re-render the current availability notes if the switch changed since the last render.
-          if (!route && !c.walletCheck()()) { c.clearError(); return; }
+          if (!route && !canChoose(direction, mixed)) { c.clearError(); return; }
           void (reviewable ? c.review() : startOut());
         }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
@@ -249,13 +254,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {!outOpen && t('move.closed', { direction: t('move.out', names) })}
             </p>}
             <label>{t('move.from', { network: incoming ? chain : names.network })}
-              <select className="input" aria-describedby={linkedId} value={spend} disabled={blocked} onChange={(e) => {
+              <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
                 const from = e.target.value as AssetKey;
                 choose(direction, mixed ? opposite(from) : from, mixed);
               }}>{tokens}</select>
             </label>
             <label>{t('move.to', { network: incoming ? names.network : chain })}
-              <select className="input" aria-describedby={linkedId} value={asset} disabled={blocked}
+              <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
                 onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
             </label>
             <p id={linkedId} className="move-wide note">{t('move.linked')}</p>
