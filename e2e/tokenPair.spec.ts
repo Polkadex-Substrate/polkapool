@@ -124,3 +124,37 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
 }
+
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+  test(`network direction stays readable at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await page.getByRole('button', { name: COPY['move.across'] }).click();
+    const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+    await networks.focus();
+    await page.evaluate(() => document.fonts.ready);
+    for (const [key, value, text] of [['End', 'out', 'Polkadex testnet to Sepolia'], ['Home', 'in', 'Sepolia to Polkadex testnet']] as const) {
+      await page.keyboard.press(key);
+      await expect(networks).toHaveValue(value);
+      await expect(networks).toBeFocused();
+      await networks.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(networks);
+      const display = page.locator('.move-direction-value');
+      await expect(display).toHaveText(text);
+      await expect(display).toBeVisible();
+      expect(await display.evaluate(el => {
+        const style = getComputedStyle(el);
+        return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+          && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+      })).toBe(true);
+      await info.attach(`networks-${value}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    }
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
+  });
+}

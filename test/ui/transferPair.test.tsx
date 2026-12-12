@@ -203,3 +203,18 @@ test('outgoing review rechecks runtime signing at submit and preserves the selec
   expect(select('To Sepolia').value).toBe('USDT');
   expect(first().disabled).toBe(true);
 });
+
+test('the wrapping direction text tracks configured choices and cannot replace the native label', async () => {
+  const { user, refresh } = await openMove({ ...TESTNET, label: 'Home', bridge: { ...TESTNET.bridge!, chainName: 'Peer' } });
+  const value = () => document.querySelector('.move-direction-value');
+  expect(value()?.getAttribute('aria-hidden')).toBe('true');
+  expect(value()?.textContent).toBe('Peer to Home');
+  expect(screen.getByLabelText('Networks')).toBe(direction());
+  await user.selectOptions(direction(), 'out');
+  expect(value()?.textContent).toBe('Home to Peer');
+  await refresh('moveIn');
+  expect(direction().options[0]!.disabled).toBe(true);
+  await user.selectOptions(direction(), 'in');
+  expect(value()?.textContent).toBe('Home to Peer');
+  expect(direction().value).toBe('out');
+});
