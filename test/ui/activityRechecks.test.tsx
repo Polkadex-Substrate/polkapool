@@ -184,6 +184,17 @@ test('a backup with no transaction has a visible warning and no lookup (#209)', 
   expect(m.verify).not.toHaveBeenCalled();
 });
 
+test('a finalized exact-out swap needs its own matching call, pair and receipt (#209)', async () => {
+  const r = record('swap', { pair: { kind: 'exactOut', from: 'PDEX', to: 'USDT' }, amounts: { out: '1000000' } });
+  const answer = { ...verifiedSwap, call: { ...signedSwap, method: 'swapTokensForExactTokens' } };
+  const m = await imported(r, { ...answer, swap: { ...found.swap!, pathLast: 'Native' } });
+  expect(screen.getByText(unverifiedText)).toBeTruthy();
+  m.verify.mockResolvedValue(answer);
+  await act(async () => { fireEvent.click(button()); await flush(); });
+  expect(m.store.getSnapshot()[0]).toMatchObject({ state: 'finalized', amounts: { outActual: '1000000' } });
+  expect(screen.queryByText(unverifiedText)).toBeNull();
+});
+
 test.each([
   ['swap', verifiedSwap, 'finalized'],
   ['poolAdd', verifiedPool, 'finalized'],

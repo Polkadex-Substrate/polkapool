@@ -119,11 +119,13 @@ describe('verify a swap by its hash (LLD 3.9 reload rule)', () => {
       ] } } }),
     };
     const s = apiBlockSource(api);
+    expect(s.callAt?.(H(4), 0)).toBeUndefined();
     expect(await s.bestNumber()).toBe(20);
     expect(await s.finalizedNumber()).toBe(20);
     expect(await s.blockHash(3)).toBeNull();
     expect(await s.blockHash(4)).toBe(H(4));
     expect(await s.extrinsicHashes(H(4))).toEqual(['0xaa']);
+    expect(s.callAt?.(H(5), 0)).toBeUndefined();
     expect((await s.events(H(4))).map((e) => e.index)).toEqual([0, null]);
   });
 });
