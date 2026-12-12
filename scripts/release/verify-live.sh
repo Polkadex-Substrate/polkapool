@@ -41,6 +41,13 @@ case "${1:-}" in
   mainnet) HOST="swap.polkadex.ee" ;;
   *) echo "usage: bash scripts/release/verify-live.sh testnet|mainnet"; exit 1 ;;
 esac
+# The daily monitor builds the deployed commit in a detached checkout. Its
+# version of this verifier checks that build, with the release's own status keys.
+DAILY=0
+if [ "${2:-}" = --daily ]; then
+  [ "$1" = testnet ] && [ -n "${3:-}" ] && cd "$3" || { echo "FAIL verify-live: expected the testnet release directory"; exit 1; }
+  DAILY=1
+fi
 if command -v sha256sum >/dev/null 2>&1; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 BASE="https://$HOST"
 . scripts/release/lib/tmp.sh
@@ -57,6 +64,7 @@ sha_of() { $SHA "$1" | cut -d' ' -f1; }
 CURL_RC=0; CURL_CODE=000
 fetch() {
   CURL_RC=0
+  if [ "$DAILY" -eq 1 ]; then set -- --max-time 20 "$@"; fi
   CURL_CODE="$(curl -sS "$@" -w '%{http_code}' 2>"$TMP/curl.err")" || CURL_RC=$?
   case "$CURL_CODE" in [0-9][0-9][0-9]) ;; *) CURL_CODE=000 ;; esac
   return "$CURL_RC"
@@ -99,6 +107,7 @@ else
 fi
 
 RETRY_MAX=6
+[ "$DAILY" -eq 1 ] && RETRY_MAX=1 # The daily job retries network errors once.
 # backoff N: the pause after try N (N x VERIFY_LIVE_RETRY_SLEEP seconds).
 backoff() { sleep $(( ${VERIFY_LIVE_RETRY_SLEEP:-10} * $1 )); }
 tries=0
@@ -115,7 +124,7 @@ while :; do
       echo "FAIL verify-live: live release $LIVE_COMMIT, this checkout built $DIST_COMMIT: the deploy did not happen, another release is live, or it has not propagated yet: run \`bash scripts/release/verify-live.sh <env>\` again in a minute"
       exit 1
     fi
-    bad "$BASE/version.json does not match dist/version.json after 6 tries ($(why))"
+    bad "$BASE/version.json does not match dist/version.json after $RETRY_MAX tries ($(why))"
     break
   fi
   backoff "$tries"
@@ -328,6 +337,13 @@ else bad "/api/feedback answered HTTP $FB_CODE, want 405 (the Worker refuses a G
 # this Mac last published (status-publish.sh keeps it in .deploy/history).
 PUBLISHED=".deploy/history/$1-status.json"
 if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" && grep -q '"sigs"' "$TMP/status.json"; then
+  if [ "$DAILY" -eq 1 ]; then
+    if answer="$(node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network polkadex-testnet "$TMP/status.json" 2>&1)"; then
+      ok "status.json: $answer"
+    else
+      bad "status.json rejected by the release verifier: $answer"
+    fi
+  fi
   if [ -f "$PUBLISHED" ] && ! cmp -s "$TMP/status.json" "$PUBLISHED"; then
     bad "status.json served differs from $PUBLISHED, the file this Mac last published (if someone published since, copy theirs to that path)"
   else
@@ -336,6 +352,8 @@ if fetch -f "$BASE/status.json" -o "$TMP/status.json" -D "$TMP/status.headers" &
   grep -qi '^cache-control:.*no-store' "$TMP/status.headers" || bad "status.json is not served with Cache-Control no-store (the Worker, worker/index.ts, sets it)"
   grep -qi '^access-control-allow-origin: *\*' "$TMP/status.headers" || bad "status.json is not readable cross-origin"
   grep -qi '^content-type: *application/json' "$TMP/status.headers" || bad "status.json is not served as application/json"
+elif [ "$DAILY" -eq 1 ]; then
+  bad "status.json missing or malformed ($(why))"
 elif [ -f "$PUBLISHED" ]; then
   bad "status.json was published from this Mac ($PUBLISHED) but is not served with its signatures ($(why))"
 else
