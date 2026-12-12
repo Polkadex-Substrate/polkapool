@@ -1,0 +1,96 @@
+# Choosing tokens and networks
+
+Proposal for [#225](https://github.com/Polkadex-Substrate/polkapool/issues/225).
+Decision [301](DECISIONS.md#route-selection) limits implementation to existing
+journeys. This note does not change the released interface. The
+[approved Swap layout](SWAP-DESIGN.md) remains the starting point.
+[Product navigation](https://github.com/Polkadex-Substrate/polkapool/issues/226)
+is still open.
+
+## From the user's side
+
+A person with tUSDT on Sepolia who wants PDEX on Polkadex should be able
+to choose those two balances directly. They should see that the first step
+delivers tUSDT and that a second review will set the swap price. Leaving
+after delivery keeps the tUSDT in the receiving wallet.
+
+Proposed mode labels are **Swap** and **Cross-chain**. Start with the
+existing local Swap. Keep the share address `/swap` and the hash router's
+current entry point. Neither the URL nor a link preview carries a wallet,
+an amount, an address or a selected route. Keep the rest of the navigation
+unchanged while #226 is open.
+
+| Position | Swap | Cross-chain |
+| --- | --- | --- |
+| From | Editable amount and token on Polkadex | Editable amount, token and sending network |
+| To | Quoted token and amount on Polkadex | Token, receiving network and amount for this step |
+| Cost | Pool fee and network fee | Fees by step and asset, including delivery when applicable |
+| Timing | Local confirmation estimate when available | Delivery estimate when available, with a separate deadline or no-deadline warning |
+| Main action | Review swap | Review the first step, then the next required action |
+
+Use the same card, field order, settings and visible warning area at both
+widths. Keep exact-output swaps available. A step with no quote yet says
+when the amount will be known. Never display zero for an unknown fee or
+use a deadline as an arrival estimate. Keep the receiving address, wallet
+requirements, protection and payout warnings visible before review.
+Name the network on both selectors, even for identical ticker symbols.
+Use configured names, token identities and decimals for the active build.
+
+## Which combinations work
+
+This table uses testnet names. Each row also requires a usable configuration,
+runtime support, and the relevant build and signed status switches.
+
+| From | To | Existing journey | Required features |
+| --- | --- | --- | --- |
+| PDEX on Polkadex | tUSDT on Polkadex, or the reverse | Local swap | swap |
+| PDEX or tUSDT on Sepolia | Same token on Polkadex | Move in | moveIn |
+| PDEX or tUSDT on Polkadex | Same token on Sepolia | Move out | moveOut |
+| tUSDT on Sepolia | PDEX on Polkadex | Buy, move first then swap | moveIn, routeBuy, swap |
+| PDEX on Polkadex | tUSDT on Sepolia | Sell, swap first then move | swap, routeSell, moveOut |
+
+For the two other mixed-token journeys, preserve the existing optional
+steps. An incoming PDEX transfer can offer a separate swap after delivery.
+A tUSDT holder on Polkadex can review a local swap to PDEX before moving
+PDEX out. Show the two steps explicitly and check the corresponding
+direction, route and swap switches. Never pass these pairs to
+`startRoute('buy')` or `startRoute('sell')`, which set the move asset
+to USDT. Keep the single-approval sell limited to its current eligibility
+checks. No automatic second step.
+
+## Selection and changes
+
+1. Derive the choices from asset keys and network identities. Give each
+   From and To control a visible label. Show unavailable combinations
+   with a readable explanation alongside the control. Include same-asset
+   same-network pairs, unsupported swaps on the other network, and paused
+   directions. Provide the Status link for a pause or stale answer.
+2. Apply the existing checks in AppServices, the swap controller and the
+   move controller. A direct move needs its own direction, even when a
+   guided route is closed. A route needs every step. The picker must
+   react to status changes without waiting for a new amount.
+3. On a changed pair or reversal, recheck the reversed combination, clear
+   stale quotes, recipient confirmations and reviews, and disregard late
+   results. Never silently choose an alternative route. For a route that
+   closes mid-entry, retain the person's selection, show the reason and
+   stop the action. Keep tracking and recovery accessible.
+4. Switching modes cannot retarget a pending request or a saved checkpoint.
+   Preserve the account, direction and reference of any work in progress.
+   Review and the last wallet check retain authority over balances, fees,
+   identity, token registration, contract pauses and capacity.
+
+## Acceptance checks for the implementation
+
+- Write failing tests for each table row and optional continuation, reversal,
+  missing capabilities, each closed switch, stale status, account changes,
+  delayed quotes, rejection, reload and a pending submission. A refused
+  choice cannot start a wallet request.
+- Capture the local and cross-chain cards at 320 and 1280 pixels, with
+  enlarged text on the phone. Verify keyboard selection, Escape, visible
+  focus and announcement of disabled reasons with the controls.
+- Check the mode names in Help, Activity, token import guidance, titles
+  and share previews. Preserve existing activity records and the
+  `/swap` address. Keep every user-facing string in `src/copy/en.ts`.
+- Use simulated networks and wallets. Verify one tracker per journey,
+  separate reviews for staged steps, the eligible single-approval path
+  and the ability to resume after a partial result.
