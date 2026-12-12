@@ -21,7 +21,7 @@ test('daily payout design, simulated review and two refusals', async ({ page, re
       const markup = readFileSync(join(dir, state + '.html'), 'utf8');
       const path = '/payout-design-' + state;
       await page.route('**' + path, route => route.fulfill({ contentType: 'text/html',
-        body: `<!doctype html><html lang="en"><head><meta charset="utf-8">${styles!.join('')}</head><body><main class="main"><div class="trade-workspace">${markup}</div></main></body></html>`,
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8">${styles!.join('')}</head><body><main class="main">${markup}</main></body></html>`,
       }));
       await page.goto(path);
       const message = state === 'review' ? t('move.dailyRemaining', { left: '1.2 tUSDT' })
