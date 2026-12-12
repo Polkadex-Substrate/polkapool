@@ -168,7 +168,7 @@ describe('trackerSteps', () => {
 
 describe('walletPhase', () => {
   const base = { extensions: ['polkadot-js'], status: 'idle' as const, error: null, accounts: [], selected: null,
-    enabled: [], pending: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {} };
+    enabled: [], pending: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {}, hiddenNetworks: {} };
   const acct = { address: '5x', name: 'A', source: 'polkadot-js', signer: {} } as never;
   test('loading, none, disconnected, connected', () => {
     expect(walletPhase(null)).toBe('loading');

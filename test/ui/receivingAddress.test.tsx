@@ -16,7 +16,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function panel() {
   const account = { address: ALICE, source: 'custom', signer: {} };
   const snapshot: WalletSnapshot = { status: 'connected', error: null, extensions: ['custom'], selected: account, accounts: [account],
-    enabled: ['custom'], pending: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {} };
+    enabled: ['custom'], pending: null, errorSource: null, missing: false, env: DESKTOP, otherNetwork: {}, hiddenNetworks: {} };
   const wallet = { select: vi.fn(), disconnect: vi.fn() } as unknown as WalletController;
   const content = () => <StrictMode><WalletConnectOptions wallet={wallet} snapshot={{ ...snapshot }} /></StrictMode>;
   const view = render(content());
