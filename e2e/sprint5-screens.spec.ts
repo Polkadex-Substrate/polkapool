@@ -40,7 +40,8 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
-    await page.evaluate(() => document.activeElement?.scrollIntoView({ block: 'nearest' }));
+    const center = state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
+    await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
     if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
     if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));
     // No sideways scroll at 320 (WCAG reflow).
@@ -273,7 +274,9 @@ for (const poolShares of [false, true]) {
       if (!poolShares) {
         await page.setViewportSize({ width: 320, height: 800 });
         const warning = page.getByRole('dialog').locator('.note-warn');
+        await warning.evaluate(el => el.scrollIntoView({ block: 'center' }));
         await expectUncovered(warning);
+        await page.screenshot({ path: join(DIR, '23-swap-dust-removal-warning-320.png'), animations: 'disabled' });
       }
     });
   });

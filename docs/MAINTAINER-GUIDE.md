@@ -767,6 +767,11 @@ SPRINT4_SCREENS=1 SPRINT5_SCREENS=1 SCREENS_DIR="$screens" \
   npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium
 ```
 
+Keep the original views alongside the two extra phone screenshots. Sprint 4
+screen 24 shows the pause notice after scrolling, and Sprint 5 screen 23
+shows the full wallet-minimum warning in the review dialog. The regular
+tracker focus tests check heading placement before any capture scrolling.
+
 For the signed-status review, run `gh workflow run status-screens.yml --ref main`.
 The same workflow runs when the capture specs, signed-status fixture or workflow
 change in a PR or on main. Its artifact contains 14 PNGs for Sprint 4 screen 23

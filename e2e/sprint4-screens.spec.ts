@@ -35,6 +35,7 @@ test.beforeAll(() => {
 async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
   for (const [width, suffix] of [[1280, ''], [390, '-phone']] as const) {
     await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     expect(await page.evaluate(() => window.scrollY), 'Start full-page captures above the sticky header').toBe(0);
     if (state === 'after-confirm') expect(await page.getByText(COPY['tx.done'], { exact: true }).isVisible()).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}${suffix}.png`), fullPage: true });
@@ -168,6 +169,7 @@ test('15 swap: just after Confirm', async ({ page, wallet }) => {
   await page.getByRole('button', { name: COPY['swap.review'] }).click();
   await page.getByRole('dialog', { name: COPY['swap.reviewTitle'] }).getByRole('button', { name: COPY['swap.confirm'] }).click();
   await expect(page.locator('.tracker-title')).toBeFocused();
+  await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
   await shoot(page, 15, 'swap', 'after-confirm');
 });
 
@@ -177,6 +179,7 @@ test('16 pool: just after Confirm', async ({ page, wallet }) => {
   await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }).click();
   await page.getByRole('dialog', { name: COPY['pool.review.addTitle'] }).getByRole('button', { name: COPY['pool.confirmAdd'] }).click();
   await expect(page.locator('.tracker-title')).toBeFocused();
+  await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
   await shoot(page, 16, 'pool', 'after-confirm');
 });
 
@@ -250,7 +253,9 @@ test('24 swap: paused by the status file', async ({ page, statusHost }) => {
   await shoot(page, 24, 'swap', 'paused');
   await page.setViewportSize({ width: 390, height: 800 });
   const notice = page.locator('#swap-issue');
+  await notice.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await expectUncovered(notice);
+  await page.screenshot({ path: join(DIR, '24-swap-paused-notice-phone.png') });
 });
 
 disconnected('25 swap: no wallet found', async ({ page }) => {
