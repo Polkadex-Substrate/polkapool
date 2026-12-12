@@ -327,6 +327,9 @@ such. Deviations from the design document are recorded in `docs/DECISIONS.md`.
 
 ## Licence
 
-TODO: Licence: to be chosen before the repo is public.
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). The Inter
+font files keep their own SIL Open Font License, which sits next to them.
 
-Not chosen yet; `package.json` says UNLICENSED until then.
+The licence covers the code and the docs. It does not grant any right to the
+names Polkadex or Polkapool, or to their logos (section 6 of the licence): a
+copy of this app must not present itself as the Polkadex app or as Polkapool.

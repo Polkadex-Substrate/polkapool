@@ -147,8 +147,9 @@ A pull request from a maintainer gets the same review as any other.
 - `docs/cto/STATUS.md`: updated at the end of every working block, newest
   first, under 40 lines.
 - `docs/cto/FROM-CTO.md`: standing instructions; read first each day.
-- Issue #145: day-to-day notes and urgent questions, so nobody waits for the
-  end of a block.
+- Day-to-day notes and urgent questions: a comment on the issue concerned,
+  or a new issue in the Project, so nobody waits for the end of a block
+  (issue #145 was closed on 12 Dec).
 - Findings about something outside this repository (a chain setting, a
   contract, infrastructure) go as a comment on the matching issue, with the
   evidence, and to its owner.
@@ -167,7 +168,7 @@ Before stopping:
 5. Section 10 below is updated.
 
 To resume: read `docs/cto/README.md`, then this file, then FROM-CTO,
-STATUS and issue #145, then open the Current iteration view and continue
+and STATUS, then open the Prioritized backlog view and continue
 with the highest priority item that is not blocked.
 
 ## 10. Where we left off (update on every hand-off)
