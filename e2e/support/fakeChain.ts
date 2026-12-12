@@ -1,5 +1,5 @@
 // An in-memory Polkadex testnet for the e2e suite: a JSON-RPC responder built
-// on the committed spec 393 metadata fixture, so no test needs a live chain.
+// on the committed spec 394 metadata by default, with 393 for legacy cases.
 // It knows what the app's connection start-up needs (genesis, runtime
 // version, metadata, runtime-version subscription) and answers storage reads
 // and storage subscriptions from an empty storage; every other method is
@@ -18,7 +18,7 @@ export interface ChainFixture {
   specVersion: number;
 }
 
-export function loadFixture(root: string, spec: 393 | 394 = 393, capturePath?: string): ChainFixture {
+export function loadFixture(root: string, spec: 393 | 394 = 394, capturePath?: string): ChainFixture {
   const reference = JSON.parse(readFileSync(`${root}/test/fixtures/metadata-${spec}.json`, 'utf8')) as RuntimeCapture;
   let raw = reference;
   if (capturePath !== undefined) {
@@ -33,8 +33,9 @@ export function loadFixture(root: string, spec: 393 | 394 = 393, capturePath?: s
 }
 
 const RUNTIME = {
-  specName: 'node', implName: 'node', specVersion: 393, implVersion: 1,
-  authoringVersion: 1, transactionVersion: 3, stateVersion: 1,
+  // System.Version in both captures. Only advertise APIs the fake implements.
+  specName: 'node', implName: 'polkadex-official',
+  authoringVersion: 10, transactionVersion: 3, stateVersion: 0,
   apis: [['0x37e397fc7c91f5e4', 2], ['0x8a8047a53a8277ec', 1]],
 };
 const METHODS = ['chain_getBlockHash', 'state_getRuntimeVersion', 'system_chain', 'system_properties',
@@ -58,7 +59,7 @@ export interface HandlerOptions {
 
 /** One request text in, the messages to send back (responses and notifications) out. */
 export function createRpcHandler(fx: ChainFixture, opts: HandlerOptions = {}): (request: string) => string[] {
-  const runtime = { ...RUNTIME, specVersion: fx.specVersion };
+  const runtime = { ...RUNTIME, specVersion: fx.specVersion, implVersion: fx.specVersion === 393 ? 1 : 0 };
   return (request) => {
     const { id, method, params } = JSON.parse(request) as { id: number; method: string; params?: unknown[] };
     const p = params ?? [];

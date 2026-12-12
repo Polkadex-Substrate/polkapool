@@ -4106,6 +4106,33 @@ the same date. Each entry says what differs, why, and what follows from it.
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
 
+291. **Daily testnet evidence follows the deployed release (#228, #157).**
+    A new change on main need not be deployed. Resolve the live stamp in the
+    workflow commit's first-parent history, build it in a disposable checkout,
+    verify served files and headers, and verify the exact status response
+    with the deployed release's verifier. Check the stamp again at the end.
+    The round-trip tool gains a checks-only dry run. It needs neither an
+    account nor a balance, checks both relayer directions over 336 hours and
+    refuses a send flag. The daily runner owns one extra attempt for a
+    transient read failure. A separate job with only issue write permission
+    posts the UTC result to #157. A valid signed halt is a valid status.
+    Tests: test/guards/dailyTestnet.test.ts, test/guards/verifyLive.test.ts,
+    test/chain/bridgeLiveRoundtrip.test.ts and test/unit/roundtripCore.test.ts.
+
+292. **Test the browser flows against runtime 394 (#101, PR #235).**
+    Use the testnet 394 metadata by default for the fake node and browser
+    flows. Retain the runtime 393 controls to cover older transactions.
+    See test/e2eSupport/runtimeFixture.test.ts and e2e/runtimeRecovery.spec.ts.
+
+293. **Publish the signed status bytes approved at the prompt (#206).**
+    Take a private copy before verification. The source path identifies the
+    input to the operator. Only the copy supplies the bytes for verification,
+    sequence and digest checks, KV, site comparisons and history. Require a
+    digest before asking for confirmation and remove the copy on exit.
+    The guards against concurrent remote writes in decision 272 still apply.
+    Test: test/guards/statusPublish.test.ts replaces the source while the
+    publisher waits for an answer and checks both KV and the history log.
+
 294. **Check signed status on a clean monitor (#208, 2026-12-12).**
     A monitor may have no publication history. Check the exact response once
     with the release verifier, using the selected network's configured keys,

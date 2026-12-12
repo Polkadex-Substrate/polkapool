@@ -17,6 +17,7 @@ export const DEFAULT_AMOUNT: Readonly<Record<Direction, string>> = Object.freeze
 export interface Options {
   directions: Direction[];
   send: boolean;
+  checksOnly: boolean;
   runs: number;
   amount: Record<Direction, string>;
   rpc: string;
@@ -40,6 +41,7 @@ export const USAGE = [
   '  [--polkadex-address <ss58>] [--sepolia-address <0x address>] [--relayer-hours <1-720>] [--relayer-max-age-hours <1-720>]',
   '  [--direction out|in|both] [--amount <tUSDT>] [--amount-out <tUSDT>] [--amount-in <tUSDT>]',
   '  [--runs <1-20>] [--watch-minutes <1-1440>] [--rpc <wss url>] [--sepolia-rpc <https url>] [--send]',
+  '  [--checks-only]  public checks in both directions, without wallets or transfer legs',
   'Without --send it is a dry run: it reads and checks everything and sends nothing.',
   'A dry run given both addresses reads no secret. Otherwise, and always with --send, the two',
   `secrets are asked for at a hidden prompt; as a fallback they may come from ${SECRET_ENV.polkadex}`,
@@ -57,7 +59,7 @@ const wholeIn = (text: string, low: number, high: number): number | null => {
 /** The command line. Never reads a secret: those come from the hidden prompt. */
 export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepoliaRpc: string }): Options {
   const o: Options = {
-    directions: ['out', 'in'], send: false, runs: 1, amount: { ...DEFAULT_AMOUNT }, rpc: defaults.rpc,
+    directions: ['out', 'in'], send: false, checksOnly: false, runs: 1, amount: { ...DEFAULT_AMOUNT }, rpc: defaults.rpc,
     sepoliaRpc: defaults.sepoliaRpc, watchMinutes: LIMITS.watchMinutes, polkadexAddress: null, sepoliaAddress: null,
     relayerHours: LIMITS.relayerHours, relayerMaxAgeHours: LIMITS.relayerMaxAgeHours, help: false, errors: [],
   };
@@ -70,6 +72,7 @@ export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepo
       return v;
     };
     if (a === '--send') o.send = true;
+    else if (a === '--checks-only') o.checksOnly = true;
     else if (a === '--help' || a === '-h') o.help = true;
     else if (a === '--direction') {
       const v = value();
@@ -111,6 +114,7 @@ export function parseArgs(argv: readonly string[], defaults: { rpc: string; sepo
     // The value is never repeated: a secret pasted as an argument must not reach the screen.
     else o.errors.push(`unexpected argument at position ${i + 1} (not shown); the secrets are never arguments, they are asked for`);
   }
+  if (o.checksOnly && (o.send || o.directions.length !== 2)) o.errors.push('--checks-only requires a dry run in both directions');
   return o;
 }
 

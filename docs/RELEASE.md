@@ -643,18 +643,17 @@ exactly the root's, and `no-cache`, that `/<tab>/` redirects to it, that the
 preview image every page names (`og:image`, `https://<host>/og/<tab>.png`, the
 root's is the Swap image) answers 200 as `image/png` with `no-cache`, and on
 mainnet that `/faucet` answers 404; the pages and images themselves are compared with
-the manifest like every other file (`pool.html` is fetched at `/pool`).
-Run the monitor from the built release checkout with its dependencies and Node 22.
-It checks the downloaded status with `status-verify.mjs` against that network's
-keys, signature threshold and minimum sequence. Both a signed open status and a
-signed halt pass. A successful check during a halt confirms the halt. It does
-not mean swaps are open. Missing, malformed or rejected status fails even on a
-clean machine. Only an HTTP 404 with all three key slots empty and no local
-publication history is informational before the key ceremony.
-
-When `.deploy/history/testnet-status.json` exists, the served bytes must also
-match that file exactly. For this additional comparison on a monitor, copy
-the approved public file there after each publication.
+the manifest like every other file (`pool.html` is fetched at `/pool`). When this Mac has published a status file
+(`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
+served file must be identical to it and not serving it is a `FAIL`; before
+the first publish it is an info line. Every line must say `OK`. This is also
+the version monitor: run it on a schedule from a machine that has the release
+checked out and built. On a monitor machine that did not publish,
+`.deploy/history/testnet-status.json` does not exist, so a status file the
+host stopped serving is only an info line there, not a `FAIL`. Copy the
+published file to the same path on that machine (it is public) so the
+monitor fails when the live status file goes missing or differs; copy it
+again after every publish.
 
 It starts with a block that says which addresses the host resolves to on your
 machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is
@@ -687,6 +686,38 @@ check (like every release script and guard) prints one line saying so and uses
 `/tmp` instead; if it cannot make a temporary directory at all it stops with
 one `FAIL` line that names `TMPDIR`. `TMPDIR=/tmp bash scripts/release/verify-live.sh testnet`
 works around a broken setting for one run.
+
+### Daily testnet check (#228)
+
+The GitHub Actions workflow `daily-testnet-check` runs at 06:17 UTC each day.
+For an extra check choose Actions, daily-testnet-check, Run workflow on
+`main`. To run the same reads locally after `npm ci --ignore-scripts`, use
+`node scripts/ci/daily-testnet-check.mjs`. Only the workflow's reporting job
+can post to [the gate issue](https://github.com/Polkadex-Substrate/polkapool/issues/157).
+
+The check reads the live commit from version.json and builds that exact
+first-parent revision of main in a temporary worktree. It runs
+`bash scripts/release/verify-live.sh testnet --daily <release-directory>`.
+In this mode the served status bytes must pass the deployed release's
+`status-verify.mjs` with its configured keys, quorum, network and minimum
+sequence, even on a fresh runner. A valid signed halt passes verification.
+
+The round-trip tool's `--checks-only` dry run checks both networks, runtime,
+contracts, the tUSDT route, signed status and the relayer in both directions.
+It uses the public Sepolia gateway and a 336-hour history and freshness
+window. Its Sepolia client accepts only the six read methods needed here
+and spaces requests two seconds apart to avoid bursts at the public node.
+It skips funded account checks, signatures and transfers. The check
+reads the live commit again at the end to catch a release change mid-run.
+
+Read the UTC date, live commit and PASS or FAIL on #157. A failure includes
+the first failing line. A transient read failure gets one extra attempt at
+that step, marked "retried" even on recovery. For an unknown commit or an
+incomplete job inspect the Actions run. Count consecutive UTC dates with a
+PASS on the same release candidate, at most one day per date. A missing day,
+a failed day or a new release breaks the streak. #228 needs two days of PASS
+comments. #157 requires seven days plus its other launch criteria. The gate
+applies to mainnet launch. Development can continue while evidence accrues.
 
 ## 6a. Tag the release
 
@@ -788,7 +819,15 @@ the deploy, it refuses a token in the environment and every file or variable
 wrangler would read beyond its command line (section 5), before every
 wrangler call.
 
-The script checks the file with the app's own rules (signatures of the
+Before checking signatures, the script takes a private copy of the input
+for this run. The path on the confirmation screen identifies the source.
+The displayed sha256 identifies the exact bytes that will be published.
+Check it against the signed file you approved. If the source changes while
+you wait, cancel and start again to use the replacement. Verification,
+sequence checks, the write, read-back comparisons and local history all
+use the private copy. The script removes it on exit, including cancellation.
+
+The script checks the copy with the app's own rules (signatures of the
 configured keys, network, not dated in the future), reads the value in KV and
 refuses a sequence that is not higher than it (an unreadable value stops it;
 it is never skipped), also refuses one not higher than the file the site
@@ -807,7 +846,8 @@ read back that equals the file records it in `.deploy/history/` (decision
 272). If it still lags after the 8 reads, the run ends with a `FAIL` that says
 the write may have landed: do not publish that sequence again. Run
 `bash scripts/release/verify-live.sh testnet`; once the site serves exactly
-your file (the sha256 the `FAIL` names), record it by hand:
+the approved bytes (the sha256 the `FAIL` names), check that the local file
+still has that sha256 too. Only then record it by hand:
 
 ```
 cp ~/polkapool-status.json .deploy/history/testnet-status.json

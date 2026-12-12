@@ -1,0 +1,65 @@
+name: daily-testnet-check
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: daily-testnet-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.daily.outputs.commit }}
+      result: ${{ steps.daily.outputs.result }}
+      failure: ${{ steps.daily.outputs.failure }}
+      retried: ${{ steps.daily.outputs.retried }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '>=22.12.0 <23'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify deployed testnet release and bridge
+        id: daily
+        run: node scripts/ci/daily-testnet-check.mjs
+
+  report:
+    if: always() && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Record the result on the testnet gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_STATE: ${{ needs.check.result }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+          RESULT: ${{ needs.check.outputs.result }}
+          FAILURE: ${{ needs.check.outputs.failure }}
+          RETRIED: ${{ needs.check.outputs.retried }}
+        run: |
+          day="$(date -u +%F)"
+          if [ "$CHECK_STATE" = success ] && [ "$RESULT" = PASS ]; then
+            verdict=PASS
+          else
+            verdict="FAIL - ${FAILURE:-Check did not complete. See the Actions run.}"
+          fi
+          if [ "$RETRIED" = yes ]; then verdict="$verdict (retried)"; fi
+          gh issue comment 157 --repo "$GITHUB_REPOSITORY" --body "$day UTC | live commit ${COMMIT:-unknown} | $verdict"

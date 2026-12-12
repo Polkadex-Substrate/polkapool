@@ -41,7 +41,7 @@ test('self check is clean, the runtime quote equals the local formula both ways 
   const r = await smoke(['--network', 'polkadex-testnet', '--rpc', url, '--cross-check', url]);
   expect(r.code, r.out).toBe(0);
   for (const ok of [
-    `genesis: config ${TESTNET.genesisHash}, chain ${TESTNET.genesisHash}`, 'runtime 393, the config needs at least 393',
+    `genesis: config ${TESTNET.genesisHash}, chain ${TESTNET.genesisHash}`, 'runtime 394, the config needs at least 393',
     'transaction extensions: CheckNonZeroSender, CheckSpecVersion, CheckTxVersion, CheckGenesis, CheckMortality, CheckNonce, CheckWeight, ChargeAssetTxPayment, CheckMetadataHash, WeightReclaim',
     'pool maths constants', 'start-up self-check', `fee estimate for the swap: ${FEE}`, 'the built call decodes to the reviewed arguments: assetConversion.swapExactTokensForTokens',
     'cross-check at a shared final block: match, 1 of 1 endpoint(s) agree',
@@ -56,7 +56,7 @@ test('with the mainnet config as it is: NOT READY, each null named, what the cha
   const r = await smoke(['--network', 'polkadex', '--rpc', url]);
   expect(r.code).toBe(1);
   expect(r.out).toContain(`NOT SET genesis: the config is null, the chain says ${FIX.genesisHash}`);
-  expect(r.out).toContain('NOT SET minimum spec: the config is null, the chain runs 393');
+  expect(r.out).toContain('NOT SET minimum spec: the config is null, the chain runs 394');
   for (const m of ['assets.USDT', 'pool.lpTokenId', 'status.publicKeys', 'rpc.crossCheck or limits.singleSourceSwapCapUsdt']) expect(r.out).toContain(`NOT SET config ${m} is null`);
   expect(r.out).toContain('NOT SET the session checks (self-check, quotes, fee, call, cross-check) wait for the values above');
   expect(r.out).toMatch(/^NOT READY$/m);
@@ -65,8 +65,8 @@ test('with the mainnet config as it is: NOT READY, each null named, what the cha
 test('--write saves the capture the mainnet fixture tests read, with the v14, v15 and v16 metadata', async () => {
   const r = await smoke(['--network', 'polkadex-testnet', '--rpc', url, '--write', '--out', out]);
   expect(r.code, r.out).toBe(0);
-  const written = JSON.parse(readFileSync(join(out, 'metadata-testnet-393.json'), 'utf8')) as Record<string, unknown> & { metadataAtVersion: Record<string, string> };
-  expect(written).toMatchObject({ network: 'testnet', specVersion: 393, genesisHash: FIX.genesisHash, metadata: FIX.metadata, metadataVersions: [14, 15, 16] });
+  const written = JSON.parse(readFileSync(join(out, 'metadata-testnet-394.json'), 'utf8')) as Record<string, unknown> & { metadataAtVersion: Record<string, string> };
+  expect(written).toMatchObject({ network: 'testnet', specVersion: 394, genesisHash: FIX.genesisHash, metadata: FIX.metadata, metadataVersions: [14, 15, 16] });
   expect(written.metadataAtVersion['16']).toBe(FIX.metadataAtVersion['16']);
   // The chain facts the config tests pin against: the fake node holds tUSDT 777001 and the PDEX and tUSDT pool.
   expect(written.assets).toEqual([{ id: '777001', symbol: 'tUSDT', decimals: 6, minBalance: '1', isSufficient: true, status: 'Live' }]);

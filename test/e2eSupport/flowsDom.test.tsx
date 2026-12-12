@@ -116,6 +116,10 @@ test('the flows of the e2e spec, step by step, on the real app and the fake node
   await user.click(await enabled(COPY['wallet.connectWallet'], screen.getByRole('banner')));
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }, T));
   await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, T);
+  const modes = screen.getByRole('group', { name: COPY['move.mode'] });
+  expect((within(modes).getByRole('button', { name: COPY['move.across'] }) as HTMLButtonElement).disabled).toBe(false);
+  expect(within(modes).queryByText(COPY['move.upgradeNote'])).toBeNull();
+  expect(within(modes).getByRole('button', { name: COPY['move.local'] }).getAttribute('aria-pressed')).toBe('true');
   let a = node.account(wallet.publicKey);
   await screen.findByText(figure(t('swap.balance', { amount: pdex(a.free) })), {}, T);
   await screen.findByText(figure(t('swap.balance', { amount: usdt(a.usdt) })), {}, T);

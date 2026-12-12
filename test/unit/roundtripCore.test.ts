@@ -26,13 +26,13 @@ test('the module is import-free', () => {
 
 describe('parseArgs', () => {
   test('defaults: both directions, 2 tUSDT out, 1 tUSDT in, one run, dry run, the configured endpoints', () => {
-    expect(core.parseArgs([], D)).toEqual({ directions: ['out', 'in'], send: false, runs: 1, amount: { out: '2', in: '1' }, rpc: D.rpc,
+    expect(core.parseArgs([], D)).toEqual({ directions: ['out', 'in'], send: false, checksOnly: false, runs: 1, amount: { out: '2', in: '1' }, rpc: D.rpc,
       sepoliaRpc: D.sepoliaRpc, watchMinutes: 90, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, relayerMaxAgeHours: 24, help: false, errors: [] });
   });
   test('every option', () => {
     const o = core.parseArgs(['--direction', 'in', '--amount', '3', '--amount-out', '4.5', '--runs', '10', '--watch-minutes', '30',
       '--rpc', 'ws://local', '--sepolia-rpc', 'https://free.example/rpc', '--send', '-h'], D);
-    expect(o).toEqual({ directions: ['in'], send: true, runs: 10, amount: { out: '4.5', in: '3' }, rpc: 'ws://local',
+    expect(o).toEqual({ directions: ['in'], send: true, checksOnly: false, runs: 10, amount: { out: '4.5', in: '3' }, rpc: 'ws://local',
       sepoliaRpc: 'https://free.example/rpc', watchMinutes: 30, polkadexAddress: null, sepoliaAddress: null, relayerHours: 72, relayerMaxAgeHours: 24, help: true, errors: [] });
     expect(core.parseArgs(['--direction', 'out', '--amount-in', '.5', '--help'], D)).toMatchObject({ directions: ['out'], amount: { out: '2', in: '.5' }, help: true });
     expect(core.parseArgs(['--direction', 'both'], D).directions).toEqual(['out', 'in']);

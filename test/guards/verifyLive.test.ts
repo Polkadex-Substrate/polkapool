@@ -147,7 +147,7 @@ function releaseSource(mode: KeySetup) {
   }
   return src;
 }
-interface Setup { keys?: KeySetup; mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string; feedbackCode?: string }
+interface Setup { daily?: boolean; keys?: KeySetup; mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string; feedbackCode?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -158,7 +158,13 @@ function run(setup: Setup = {}) {
   for (const t of TOOLS) { const p = sh(t); if (p) symlinkSync(p, join(bin, t)); }
   const put = (name: string, body: string) => { writeFileSync(join(bin, name), body); chmodSync(join(bin, name), 0o755); };
   put('curl', FAKE_CURL);
-  symlinkSync(process.execPath, join(bin, 'node'));
+  if (setup.daily) put('node', `#!${BASH}
+[ "$1 $2 $3 $4 $5" = "--no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network polkadex-testnet" ] || exit 2
+cmp "$6" "$FAKE/site/status.json" || exit 2
+grep -q 'verified fixture' "$6" || { echo "ERROR: signature rejected" >&2; exit 1; }
+echo "release verifier read served bytes"
+`);
+  else symlinkSync(process.execPath, join(bin, 'node'));
   symlinkSync(releaseSource(setup.keys ?? 'configured'), join(repo, 'src'));
   copyFileSync(join(REPO, 'scripts/release/status-verify.mjs'), join(repo, 'scripts/release/status-verify.mjs'));
   if (setup.brokenMktemp) { rmSync(join(bin, 'mktemp')); put('mktemp', 'echo "mktemp: mkstemp failed: Permission denied" >&2; exit 1'); }
@@ -200,7 +206,7 @@ function run(setup: Setup = {}) {
   if (setup.flaky) writeFileSync(join(fake, 'flaky'), setup.flaky);
   for (const [f, body] of Object.entries(setup.stale ?? {})) writeFileSync(join(fake, f), body);
   if (setup.sleepSeconds) { rmSync(join(bin, 'sleep')); put('sleep', `#!${BASH}\necho "$1" >> "$FAKE/sleeps"\n`); }
-  const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), setup.mainnet ? 'mainnet' : 'testnet'], {
+  const r = spawnSync(BASH, [join(repo, 'scripts/release/verify-live.sh'), setup.mainnet ? 'mainnet' : 'testnet', ...(setup.daily ? ['--daily', repo] : [])], {
     encoding: 'utf8', env: { PATH: bin, FAKE: fake, HOST: host, TMPDIR: setup.tmpdir ?? dir, VERIFY_LIVE_RETRY_SLEEP: setup.sleepSeconds ?? '0', ...(setup.proxy ? { https_proxy: setup.proxy } : {}) },
   });
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls: existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8') : '',
@@ -623,5 +629,31 @@ describe('verify-live.sh: share pages and preview images', () => {
     const r = run({ resolvers: DIG_OK, share: true, slash404: true });
     expect(r.code).toBe(1);
     expect(r.out).toContain('FAIL verify-live: /pool/ answered HTTP 404, want a redirect to /pool (wrangler.jsonc assets.html_handling "auto-trailing-slash")');
+  });
+});
+
+describe('daily testnet verification from a clean runner (#228)', () => {
+  test('checks the exact response with the release verifier and keeps the header checks', () => {
+    const statusBody = '{"body":"verified fixture","sigs":[]}';
+    const r = run({ daily: true, statusBody });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('release verifier read served bytes');
+    for (const args of r.args.split('\n').filter(line => line.includes('https://'))) expect(args).toContain('--max-time 20');
+    expect(r.calls.split('\n').filter((l) => l.endsWith('/status.json'))).toHaveLength(1);
+    expect(run({ daily: true, statusBody, statusHeaders: 'HTTP/2 200' }).code).toBe(1);
+  });
+  test('a missing, malformed or rejected status fails even without local history', () => {
+    for (const setup of [{ noStatus: true }, { statusBody: 'invalid' }, { statusBody: '{"sigs":[]}' }]) {
+      const r = run({ ...setup, daily: true });
+      expect(r.code, r.out).toBe(1);
+      expect(r.out).toContain('FAIL verify-live: status.json');
+    }
+  });
+  test('the daily runner owns the retry budget for content and version reads', () => {
+    for (const path of ['version.json', 'release-manifest.json']) {
+      const r = run({ daily: true, fail: `${path}|28|curl: (28) timed out\n` });
+      expect(r.code).toBe(1);
+      expect(r.calls.split('\n').filter((l) => l.endsWith('/' + path))).toHaveLength(1);
+    }
   });
 });
