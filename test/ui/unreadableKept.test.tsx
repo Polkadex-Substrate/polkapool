@@ -14,6 +14,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
+import { pageLoaders } from '../../src/ui/pageLoaders.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { MoveController } from '../../src/features/bridge/controller.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
@@ -145,6 +146,23 @@ async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
   await screen.findByRole('heading', { name: t('nav.activity') });
 }
+
+test('the Activity check waits for the page even when the loading heading already matches', async () => {
+  const load = pageLoaders.activity;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(pageLoaders, 'activity').mockImplementationOnce(async () => { await held; return load(); });
+  const m = mountApp({ storage: storageWithUnreadable() });
+  let ready = false;
+  const opened = openActivity(m).then(() => { ready = true; });
+  await screen.findByText(t('page.loading', { page: t('nav.activity') }));
+  await flush();
+  const premature = ready;
+  release();
+  await opened;
+  expect(premature).toBe(false);
+  expect(screen.getByLabelText(t('activity.import'))).toBeTruthy();
+});
 
 test('Activity counts the rows set aside after the poll and on a later visit, Export carries them raw, and Import takes them back without loss', async () => {
   const storage = storageWithUnreadable(); storage.setItem(JOURNEY, 'junk');
