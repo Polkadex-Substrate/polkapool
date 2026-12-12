@@ -251,7 +251,7 @@ describe('operator approval binds the signed bytes (#206)', () => {
   test('snapshot creation failure stops before the publisher token and reports TMPDIR', () => {
     const r = publish(files.s7!, { fake: ['temp-fails'] });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL status-publish: could not create a temporary directory .*TMPDIR/);
+    expect(r.out).toMatch(/FAIL status-publish: could not create a temporary dir under .*TMPDIR/);
     expect(r.out).not.toContain('publisher token');
     expect(r.wrangler).toEqual([]);
   });
