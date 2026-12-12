@@ -660,13 +660,22 @@ export class MoveController {
    */
   async connect(provider: Eip1193 | null, name = ''): Promise<void> {
     if (this.connecting || this.s.busy || this.stopped) return;
-    if (!this.d.allowed(this.s.form.direction)) { this.update({ error: 'move.paused' }); return; }
+    const { direction } = this.s.form;
+    const routed = !!this.s.workspace.route || (direction === 'out' && this.s.workspace.swapFirst);
+    const allowed = () => this.d.allowed(direction) && (!routed || this.d.routeAllowed(direction));
+    if (!allowed()) { this.update({ error: 'move.paused' }); return; }
     if (!provider) { this.update({ error: 'move.noEvmWallet' }); return; }
     this.connecting = true;
     const version = ++this.version;
     this.offWallet?.(); this.offWallet = null; this.provider = null;
     this.update({ busy: true, evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error: null });
-    const valid = () => !this.stopped && version === this.version;
+    const current = () => !this.stopped && version === this.version;
+    // ensureChain also calls this before asking to switch or add a network.
+    const valid = () => {
+      if (!current()) return false;
+      if (!allowed()) throw new Error('move.paused');
+      return true;
+    };
     try {
       await provider.request({ method: 'eth_requestAccounts' });
       if (!valid()) return;
@@ -682,7 +691,7 @@ export class MoveController {
       this.offWallet = () => { provider.removeListener?.('accountsChanged', onAccounts); provider.removeListener?.('chainChanged', onChain); };
       this.update({ evmAccount: selected, evmWallet: name, review: null, error: null });
     } catch (e) {
-      if (valid()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) });
+      if (current()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) });
     }
     finally { this.connecting = false; this.update({ busy: false }); }
   }

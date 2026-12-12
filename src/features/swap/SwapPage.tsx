@@ -4,7 +4,7 @@ import { RetryLoadButton, ReloadPageButton, SessionLoadFailed, AppPartLoadFailed
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
 import { leastOutOf, spendOf, type SwapAsset } from '../../core/swap/preflight.ts';
 import { impactLevelOf } from '../../core/swap/review.ts';
-import { decimalsOf, type SwapController, type SwapSnapshot } from './controller.ts';
+import { decimalsOf, type RouteCheck, type SwapController, type SwapSnapshot } from './controller.ts';
 import { amountText, issueText, limitVars, percentText, symbolOf } from './format.ts';
 import { fieldTexts, rateBase, swapCta, switchForInput, type Field } from './view.ts';
 import { ReviewSheet } from './ReviewSheet.tsx';
@@ -18,6 +18,7 @@ import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { loaders } from '../bridge/loaders.ts';
 import type { RouteKind } from '../bridge/route.ts';
+import type { BridgeProps } from '../bridge/BridgeSwap.tsx';
 import type { MoveController } from '../bridge/controller.ts';
 import { Link } from 'react-router-dom';
 import { useFocusTrackerAfterReview } from '../../ui/focusHooks.ts';
@@ -60,7 +61,7 @@ export function SwapPage() {
         </div>
       </details>}
       {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
-      {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} headingLevel={2} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
+      {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
       {mode !== 'local' && <TradeSupport kind="swap" />}
     </div>
@@ -89,7 +90,7 @@ let MoveScreenView = makeMoveScreen();
 export function replaceMoveScreen(): void { MoveScreenView = makeMoveScreen(); }
 
 /** The Move and route screen, fetched when first opened (FR-W2). */
-function MoveScreen(props: { svc: AppServicesValue | null; route: RouteKind | null; localSwap: ReactNode; onLocal: () => void }) {
+function MoveScreen(props: BridgeProps) {
   const [, setAttempt] = useState(0);
   const Screen = MoveScreenView;
   return <ChunkBoundary onRetry={() => { replaceMoveScreen(); setAttempt((n) => n + 1); }}>
@@ -113,7 +114,7 @@ function MoveStatusLink({ move, route }: { move: MoveController; route: boolean 
 }
 
 /** `headingLevel` is 2 when the card sits under the Move card of a staged route, so a page has one h1 (UI-24). */
-function SwapContent({ svc, headingLevel = 1 }: { svc: AppServicesValue | null; headingLevel?: 1 | 2 }) {
+function SwapContent({ svc, headingLevel = 1, routeAllows = null }: { svc: AppServicesValue | null; headingLevel?: 1 | 2; routeAllows?: RouteCheck }) {
   if (svc?.sessionLoadFailed && !svc.session) return <SessionLoadFailed title={t('nav.swap')} onRetry={svc.retryConnection} />;
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('nav.swap')} onRetry={svc.retryHash} />;
   if (!svc || !svc.swap) {
@@ -136,10 +137,10 @@ function SwapContent({ svc, headingLevel = 1 }: { svc: AppServicesValue | null; 
       </section>
     );
   }
-  return <SwapScreen svc={svc} controller={svc.swap} headingLevel={headingLevel} />;
+  return <SwapScreen svc={svc} routeAllows={routeAllows} controller={svc.swap} headingLevel={headingLevel} />;
 }
 
-function SwapScreen({ svc, controller, headingLevel }: { svc: AppServicesValue; controller: SwapController; headingLevel: 1 | 2 }) {
+function SwapScreen({ svc, controller, headingLevel, routeAllows }: { routeAllows: RouteCheck; svc: AppServicesValue; controller: SwapController; headingLevel: 1 | 2 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const w = useWalletSnapshot(svc.wallet);
   const selected = w?.selected ?? null;
@@ -175,7 +176,7 @@ function SwapScreen({ svc, controller, headingLevel }: { svc: AppServicesValue; 
       </div>
       {s.tx
         ? <TxTracker svc={svc} snap={s} onAgain={() => controller.resetTx()} {...(headingLevel === 2 ? { titleLevel: 3 as const } : {})} />
-        : <SwapForm svc={svc} s={s} c={controller} w={w} settingsOpen={settingsOpen} onOpenSettings={() => setSettingsOpen(true)} />}
+        : <SwapForm svc={svc} routeAllows={routeAllows} s={s} c={controller} w={w} settingsOpen={settingsOpen} onOpenSettings={() => setSettingsOpen(true)} />}
       {s.review && !s.tx && <ReviewSheet svc={svc} s={s} c={controller} account={selected} />}
     </section>
   );
@@ -212,7 +213,8 @@ function CardTitle({ id, level, children }: { id: string; level: 1 | 2; children
   return level === 1 ? <h1 id={id} className="card-title">{children}</h1> : <h2 id={id} className="card-title">{children}</h2>;
 }
 
-function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
+function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
+  routeAllows: RouteCheck;
   svc: AppServicesValue; s: SwapSnapshot; c: SwapController; w: WalletSnapshot | null; settingsOpen: boolean; onOpenSettings: () => void;
 }) {
   const net = svc.net;
@@ -258,7 +260,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
   </>;
 
   return (
-    <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(); }} noValidate>
+    <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(routeAllows); }} noValidate>
       <div className="panels">
         <TokenPanel
           id="swap-pay" name="pay" label={t('swap.pay')} asset={from} net={net} inputRef={payRef} issueId="swap-issue" hintId="swap-amount-hint"

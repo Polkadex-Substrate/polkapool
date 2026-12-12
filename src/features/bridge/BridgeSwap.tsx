@@ -25,7 +25,7 @@ import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 import { CloseIcon } from '../../ui/icons.tsx';
 
-interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }
+export interface BridgeProps { svc: AppServicesValue | null; localSwap: (routeAllows: () => boolean) => ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('move.title')} onRetry={svc.retryHash} />;
   if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} /><ReloadPageButton /></div></section>;
@@ -34,7 +34,7 @@ export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProp
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 
-function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: ReactNode; onLocal: () => void; route: RouteKind | null }) {
+function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: BridgeProps['localSwap']; onLocal: () => void; route: RouteKind | null }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
   useEffect(() => { c.startRoute(route); }, [c, route]);
   const local = useSyncExternalStore(swap.subscribe, swap.getSnapshot, swap.getSnapshot);
@@ -267,7 +267,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       <SwapRecoverySaveStatus c={c} />
       {!s.unreadableKept && s.error !== 'move.unreadableNotKept' && <p role="alert">{t('move.unreadableNotKept')}</p>}
     </section>
-    {stage !== 'move' && !restoring && localSwap}
+    {stage !== 'move' && !restoring && localSwap(() => c.allowsRoute(stage === 'localIn' ? 'in' : 'out'))}
     {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}
   </>;
 }
