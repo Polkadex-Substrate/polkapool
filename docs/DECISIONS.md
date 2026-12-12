@@ -4118,3 +4118,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     posts the UTC result to #157. A valid signed halt is a valid status.
     Tests: test/guards/dailyTestnet.test.ts, test/guards/verifyLive.test.ts,
     test/chain/bridgeLiveRoundtrip.test.ts and test/unit/roundtripCore.test.ts.
+
+292. **Test the browser flows against runtime 394 (#101, PR #235).**
+    Use the testnet 394 metadata by default for the fake node and browser
+    flows. Retain the runtime 393 controls to cover older transactions.
+    See test/e2eSupport/runtimeFixture.test.ts and e2e/runtimeRecovery.spec.ts.
+
+293. **Publish the signed status bytes approved at the prompt (#206).**
+    Take a private copy before verification. The source path identifies the
+    input to the operator. Only the copy supplies the bytes for verification,
+    sequence and digest checks, KV, site comparisons and history. Require a
+    digest before asking for confirmation and remove the copy on exit.
+    The guards against concurrent remote writes in decision 272 still apply.
+    Test: test/guards/statusPublish.test.ts replaces the source while the
+    publisher waits for an answer and checks both KV and the history log.

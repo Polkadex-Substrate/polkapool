@@ -819,7 +819,15 @@ the deploy, it refuses a token in the environment and every file or variable
 wrangler would read beyond its command line (section 5), before every
 wrangler call.
 
-The script checks the file with the app's own rules (signatures of the
+Before checking signatures, the script takes a private copy of the input
+for this run. The path on the confirmation screen identifies the source.
+The displayed sha256 identifies the exact bytes that will be published.
+Check it against the signed file you approved. If the source changes while
+you wait, cancel and start again to use the replacement. Verification,
+sequence checks, the write, read-back comparisons and local history all
+use the private copy. The script removes it on exit, including cancellation.
+
+The script checks the copy with the app's own rules (signatures of the
 configured keys, network, not dated in the future), reads the value in KV and
 refuses a sequence that is not higher than it (an unreadable value stops it;
 it is never skipped), also refuses one not higher than the file the site
@@ -838,7 +846,8 @@ read back that equals the file records it in `.deploy/history/` (decision
 272). If it still lags after the 8 reads, the run ends with a `FAIL` that says
 the write may have landed: do not publish that sequence again. Run
 `bash scripts/release/verify-live.sh testnet`; once the site serves exactly
-your file (the sha256 the `FAIL` names), record it by hand:
+the approved bytes (the sha256 the `FAIL` names), check that the local file
+still has that sha256 too. Only then record it by hand:
 
 ```
 cp ~/polkapool-status.json .deploy/history/testnet-status.json

@@ -179,10 +179,10 @@ live on testnet (v0.9.0-testnet and later). #157, the 7 green days, gates the
 issue in the Project's "Prioritized backlog" view (Priority, then Rank),
 including the Mainnet release milestone's preparation work, one issue per
 branch. Skip an item only when something specific blocks it, and write that
-reason on the issue. The daily testnet check (#228, DECISIONS 291) is on
-`ci/daily-testnet-check`. After review and merge, look for two UTC days of
-PASS comments on #157 before closing #228. See RELEASE.md section 6.
-Keep working down the ranked backlog during the seven-day observation.
+reason on the issue. The daily testnet check (#228, decision 291) merged
+in #234. Check for two UTC days of PASS comments on #157 before closing
+#228. See RELEASE.md section 6. The #106 rehearsal needs both #206 and
+#208. Keep working down the backlog during the seven-day observation.
 
 The following is the 9 Dec hand-off. Subsequent updates are in STATUS.md.
 
