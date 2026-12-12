@@ -80,6 +80,7 @@ test('an unavailable reverse direction is explained and cannot replace the selec
   block('moveOut');
   await user.selectOptions(direction(), 'out');
   expect(move.getSnapshot().form).toBe(original);
+  expect(move.getSnapshot().error).toBeNull();
   expect(direction().options[1]!.disabled).toBe(true);
   expect(document.getElementById(direction().getAttribute('aria-describedby')!)!.textContent).toContain('Polkadex testnet to Sepolia');
   expect(primary().disabled).toBe(false);
@@ -103,6 +104,10 @@ test.each(['swap', 'routeSell'])('a %s pause freezes a mixed pair but still lets
   expect(first().checked).toBe(true);
   expect(first().disabled).toBe(false);
   expect(document.getElementById(first().getAttribute('aria-describedby')!)!.textContent).toContain('unavailable');
+  for (const name of ['From Polkadex testnet', 'To Sepolia']) {
+    expect(select(name).disabled).toBe(true);
+    expect(select(name).getAttribute('aria-describedby')).toBe(first().getAttribute('aria-describedby'));
+  }
   expect(move.getSnapshot().form.text).toBe('5');
   await user.click(first());
   expect(move.getSnapshot().form.text).toBe('');
@@ -118,6 +123,8 @@ test('a stale optional step and stale token edits are refused before changing th
   block('routeSell'); await user.click(first());
   expect(first().checked).toBe(false);
   expect(first().disabled).toBe(true);
+  expect(move.getSnapshot().error).toBeNull();
+  expect(primary().disabled).toBe(false);
   block('moveOut'); await user.selectOptions(select('To Sepolia'), 'USDT');
   expect(move.getSnapshot().form).toBe(original);
   expect(primary().disabled).toBe(true);
@@ -151,4 +158,48 @@ test('a pause between render and submit explains the refusal without starting a 
 test('the transfer introduction does not promise a swap after every move', async () => {
   await openMove();
   expect(screen.getByText('Move tokens between Sepolia and Polkadex testnet. You can include a swap on Polkadex.')).toBeTruthy();
+});
+
+test('a full transfer pause locks even a checked swap until the direction reopens', async () => {
+  const { user, move, refresh } = await openMove();
+  await user.selectOptions(direction(), 'out');
+  await user.click(first());
+  await user.type(screen.getByLabelText('Amount of tUSDT'), '7');
+  await refresh('moveOut');
+  expect(first().disabled).toBe(true);
+  expect(first().checked).toBe(true);
+  expect(primary().disabled).toBe(true);
+  for (const name of ['From Polkadex testnet', 'To Sepolia']) {
+    expect(select(name).disabled).toBe(true);
+    expect(select(name).getAttribute('aria-describedby')).toBe(direction().getAttribute('aria-describedby'));
+  }
+  await refresh('');
+  expect(first().disabled).toBe(false);
+  expect(first().checked).toBe(true);
+  expect(primary().disabled).toBe(false);
+  expect(move.getSnapshot().form.text).toBe('7');
+});
+
+test('late signing unavailability blocks the outgoing choice but leaves incoming transfers usable', async () => {
+  const { user, move, m } = await openMove();
+  const session = m.services().session!, caps = session.capabilities();
+  vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } });
+  await user.selectOptions(direction(), 'out');
+  expect(move.getSnapshot().form.direction).toBe('in');
+  expect(direction().options[1]!.disabled).toBe(true);
+  expect(direction().options[0]!.disabled).toBe(false);
+  expect(primary().disabled).toBe(false);
+});
+
+test('outgoing review rechecks runtime signing at submit and preserves the selected token', async () => {
+  const { user, move, m } = await openMove();
+  await user.selectOptions(direction(), 'out');
+  await user.selectOptions(select('To Sepolia'), 'USDT');
+  const review = vi.spyOn(move, 'review'), session = m.services().session!, caps = session.capabilities();
+  vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.checking' } });
+  fireEvent.submit(primary().closest('form')!);
+  expect(review).not.toHaveBeenCalled();
+  expect(primary().disabled).toBe(true);
+  expect(select('To Sepolia').value).toBe('USDT');
+  expect(first().disabled).toBe(true);
 });
