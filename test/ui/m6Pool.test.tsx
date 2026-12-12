@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // FR-P3 on the Pool screen: the depth line in its four states.
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { PoolPage } from '../../src/features/pool/PoolPage.tsx';
 import { DEPTH_BPS } from '../../src/core/pool/depth.ts';
@@ -32,4 +32,14 @@ test.each([
   const m = await setupM6(); vi.spyOn(m.pool, 'getSnapshot').mockReturnValue({ ...m.pool.getSnapshot(), ...patch } as never);
   render(<MemoryRouter><PoolPage /></MemoryRouter>);
   expect(depth()!.textContent).toContain(t(key)); expect(depth()!.querySelector('li')).toBeNull();
+});
+
+test('the benefits link is beside Add, before the inputs and absent on Withdraw (#227)', async () => {
+  await setupM6();
+  render(<MemoryRouter><PoolPage /></MemoryRouter>);
+  const link = screen.getByRole('link', { name: 'What do I get?' });
+  expect(link.getAttribute('href')).toBe('/help?topic=pool-shares');
+  expect(screen.getByRole('radiogroup', { name: t('pool.tabs') }).nextElementSibling).toBe(link);
+  fireEvent.click(screen.getByRole('radio', { name: t('pool.tab.remove') }));
+  expect(screen.queryByRole('link', { name: 'What do I get?' })).toBeNull();
 });

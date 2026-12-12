@@ -2,6 +2,7 @@
 // FR-C1 (Help answers) and FR-C4 (the "Is this the real app?" panel).
 import { afterEach, expect, test } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import { TESTNET, type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import type { ReleaseInfo, ReleaseLoader } from '../../src/core/release/manifest.ts';
@@ -22,6 +23,7 @@ async function show(loaded: ReleaseInfo | null, net: Readonly<PolkadexNetworkCon
 
 const helpVars = { window: t('help.windowNone'), walletMin: '1 PDEX', protectionMax: '5%', poolFee: '0.3%', chain: 'Sepolia', direction: 'Polkadex testnet to Sepolia' };
 test.each([
+  ['help.q.poolShares', 'help.poolShares'],
   ['help.q.wallets', 'help.wallets'], ['help.q.times', 'help.timesNoDeadline'], ['help.q.usdtBack', 'help.usdtBack'], ['help.q.usdtLeft', 'help.usdtLeft'],
 ] as Array<[CopyKey, CopyKey]>)('Help answers %s', (q, a) => {
   render(<HelpPage net={TESTNET} />);
@@ -75,4 +77,43 @@ test('Help explains cancellation before review approval, in the wallet and after
   expect(item.textContent).toContain('Back');
   expect(item.textContent).toContain('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.');
   expect(item.textContent).toContain('Once you approve a swap, you cannot reverse it.');
+});
+
+const shares = 'What do I get for adding to the pool?';
+test('pool shares come immediately before risk and explain fees without promising a return (#227)', () => {
+  render(<HelpPage net={TESTNET} />);
+  const item = screen.getByText(shares).closest('details')!;
+  expect(item.open).toBe(false);
+  expect(item.nextElementSibling?.querySelector('summary')?.textContent).toBe(t('help.q.pool'));
+  const answer = item.querySelector('p')!.textContent!;
+  expect(answer).toContain('pool shares');
+  expect(answer).toContain('0.3%');
+  expect(answer).toMatch(/fee.*stays in the pool/);
+  expect(answer).toMatch(/withdraw.*both tokens/i);
+  expect(answer).toContain('how much people swap');
+  expect(answer).toMatch(/price.*less.*held/i);
+  expect(answer).toContain('No return is guaranteed.');
+  expect(answer).toMatch(/There are no other rewards today\.$/);
+  expect(answer).not.toMatch(/\b(APY|APR|earn|profit)\b|more of both|guaranteed return|\{/i);
+  expect(t('help.poolShares', { poolFee: '0.7%' })).toContain('0.7%');
+  expect(t('help.poolShares', { poolFee: '0.7%' })).not.toContain('0.3%');
+});
+
+test.each(['/help', '/help?topic=other'])('an ordinary Help visit leaves answers closed at %s', (path) => {
+  render(<MemoryRouter initialEntries={[path]}><HelpPage net={TESTNET} /></MemoryRouter>);
+  expect(screen.getByText(shares).closest('details')!.open).toBe(false);
+  expect(document.querySelector('details[open]')).toBeNull();
+});
+test('a direct link opens only the shares answer and focuses its disclosure', () => {
+  render(<MemoryRouter initialEntries={['/help?topic=pool-shares']}><HelpPage net={TESTNET} /></MemoryRouter>);
+  const summary = screen.getByText(shares);
+  expect(document.activeElement).toBe(summary);
+  expect([...document.querySelectorAll('details[open]')]).toEqual([summary.closest('details')]);
+});
+test('if the reader moved focus while Help loaded, opening the answer leaves focus alone', () => {
+  const other = render(<button>Elsewhere</button>);
+  other.getByRole('button').focus();
+  render(<MemoryRouter initialEntries={['/help?topic=pool-shares']}><HelpPage net={TESTNET} /></MemoryRouter>);
+  expect(screen.getByText(shares).closest('details')!.open).toBe(true);
+  expect(document.activeElement).toBe(other.getByRole('button'));
 });
