@@ -10,7 +10,7 @@ import { t } from '../../src/copy/en.ts';
 import { flush, memoryStorage, TX_HASH } from '../helpers/fakeSession.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { ALICE, COMMITMENT, ETH } from '../helpers/moveSetup.ts';
-import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+import { connectPolkadex, mountApp, screenRoute, settle } from '../helpers/mountApp.tsx';
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fixtures only')));
@@ -61,6 +61,118 @@ async function stage(mode: 'buy' | 'sell' | 'across') {
   }
   return { m, user, pause };
 }
+
+const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
+async function stageReview(mode: 'buy' | 'sell') {
+  const { m, user } = await stage(mode);
+  await screen.findByLabelText(/You pay/);
+  await act(async () => { m.timers.runAll(); await flush(); });
+  await user.click(button(t('swap.review')));
+  const dialog = await screen.findByRole('dialog');
+  return { m, user, dialog };
+}
+
+test('a staged review holds its label until dismissed', async () => {
+  const { user } = await stageReview('sell');
+  expect(disabled(t('route.buy'))).toBe(true);
+  await user.keyboard('{Escape}');
+  expect(disabled(t('route.buy'))).toBe(false);
+});
+
+test.each(['buy', 'sell'] as const)('a pending %s swap retains its tracker when returning through Across', async mode => {
+  const { m, user, dialog } = await stageReview(mode);
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  const move = m.services().move!;
+  const h = m.f.sent[0]!.h;
+  await act(async () => { h.onSentBlock?.(10); h.onTxHash?.(TX_HASH); await flush(); });
+  expect(move.getSnapshot().checkpoint?.hash).toBe(TX_HASH);
+  const tracker = () => screen.getByRole('list', { name: t('route.tracker') }).textContent;
+  const initial = tracker();
+  await user.click(button(t('move.local')));
+  await user.click(button(t('move.across')));
+  expect(move.getSnapshot().workspace.route).toBe(mode);
+  expect(tracker()).toBe(initial);
+  expect(move.getSnapshot().checkpoint?.hash).toBe(TX_HASH);
+  const other = t(mode === 'buy' ? 'route.sell' : 'route.buy');
+  expect(disabled(other)).toBe(true);
+  await act(async () => { h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); await flush(); });
+  // A Sell still has a transfer left. Only a Buy has completed both legs.
+  expect(disabled(other)).toBe(mode === 'sell');
+  if (mode === 'buy') {
+    await user.click(button(other));
+    expect(move.getSnapshot().workspace.route).toBe('sell');
+    expect(move.getSnapshot().checkpoint).toBeNull();
+  }
+  expect(m.f.sent).toHaveLength(1);
+});
+
+test('a rejected staged swap releases the route choice', async () => {
+  const { m, user, dialog } = await stageReview('sell');
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  expect(disabled(t('route.buy'))).toBe(true);
+  await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
+  expect(disabled(t('route.buy'))).toBe(false);
+});
+
+test.each(['buy', 'local', 'edit', 'late failure'])('ignore a superseded Sell lookup after %s', async next => {
+  const { m, user } = await select('sell');
+  const move = m.services().move!;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => {
+    await held;
+    if (next === 'late failure') throw new Error('stale');
+    return screenRoute;
+  });
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '1');
+  await user.click(button(t('move.startSwap')));
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  if (next === 'local') {
+    await user.click(button(t('move.local')));
+    await user.type(screen.getByLabelText(/You pay/), '22');
+  } else if (next === 'edit') act(() => move.setForm({ text: '2' }));
+  else await user.click(button(t('route.buy')));
+  await act(async () => { release(); await flush(); });
+  expect(move.getSnapshot().workspace.stage).toBe('move');
+  expect(move.getSnapshot().error).toBeNull();
+  if (next === 'local') expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('22');
+  else if (next === 'edit') expect(move.getSnapshot().form.text).toBe('2');
+  else expect(move.getSnapshot()).toMatchObject({ workspace: { route: 'buy' }, form: { direction: 'in' } });
+  expect(m.f.sent).toHaveLength(0);
+});
+
+test('verifying a completed incoming swap releases future routes', async () => {
+  const storage = memoryStorage(), key = 'polkapool:v1:polkadex-testnet:journey';
+  const checkpoint = { id: 'local1', account: ALICE, from: 'USDT', to: 'PDEX', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10, sourceMoveId: 'in123' };
+  storage.setItem(key, JSON.stringify({ network: TESTNET.genesisHash, checkpoint, form: { direction: 'in', asset: 'USDT', text: '10', recipient: '' } }));
+  const m = mountApp({ storage, chain: { localSwap: vi.fn(async () => ({ state: 'complete' as const, received: 10000000000000n })) } });
+  const user = userEvent.setup(); await settle(m);
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(button(t('move.across')));
+  expect(disabled(t('route.sell'))).toBe(true);
+  await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
+  await act(async () => { await flush(); });
+  expect(m.services().move!.getSnapshot().recovered).toBe(10000000000000n);
+  expect(disabled(t('route.sell'))).toBe(false);
+  await user.click(button(t('route.sell')));
+  expect(storage.getItem(key)).toBe('');
+});
+
+test('leaving recovery and editing the transfer cannot change the saved swap on reload', async () => {
+  const storage = memoryStorage(), key = 'polkapool:v1:polkadex-testnet:journey';
+  const checkpoint = { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 };
+  storage.setItem(key, JSON.stringify({ network: TESTNET.genesisHash, checkpoint, form: { direction: 'out', asset: 'USDT', text: '10', recipient: '' } }));
+  const m = mountApp({ storage }), user = userEvent.setup(); await settle(m);
+  await user.click(button(t('move.across')));
+  await user.click(await screen.findByRole('button', { name: t('move.back') }));
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'in');
+  await user.selectOptions(screen.getByLabelText(t('move.token')), 'PDEX');
+  cleanup();
+  const next = mountApp({ storage }); await settle(next);
+  expect(next.services().move!.getSnapshot()).toMatchObject({ checkpoint, form: { direction: 'out', asset: 'USDT', text: '10' } });
+});
 
 test('a swap pause permits a direct transfer and a later transfer pause permits recovery', async () => {
   await stage('across');
