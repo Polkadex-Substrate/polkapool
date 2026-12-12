@@ -134,7 +134,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   useLayoutEffect(() => {
     setChecking(false);
     return () => { lookup.current++; };
-  }, [c, route, s.workspace, s.form, proceedsStop]);
+  }, [c, route, s.workspace, s.form, proceedsStop, s.recovered]);
   const startOut = async () => {
     const request = ++lookup.current;
     setChecking(true); c.clearError();
@@ -155,7 +155,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       const route = await c.checkRoute(proceeds.asset);
       if (request !== lookup.current) return;
       if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
-      if (!canContinueOut()) return;
+      if (!canContinueOut() || c.getSnapshot().recovered !== s.recovered) return;
       const fee = route.collector === s.account ? 0n : route.tokenFee;
       const keep = proceeds.asset === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
       const amount = proceeds.amount - fee - keep;
