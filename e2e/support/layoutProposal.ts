@@ -84,6 +84,11 @@ export function layoutProposal({ source, state, copy, transferCard }: {
           const row = doc.createElement('div'), name = doc.createElement('dt'), value = doc.createElement('dd');
           name.textContent = label + ' (' + unit + ')';
           value.textContent = copy['value.unknown'];
+          if (filled) {
+            row.style.flexWrap = 'wrap';
+            row.style.rowGap = '4px';
+            value.style.marginInlineStart = 'auto';
+          }
           row.append(name, value);
           fees.append(row);
         }
