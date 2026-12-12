@@ -8,6 +8,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { submit, type AskedPayload, type ResultLike } from '../../src/chain/submit.ts';
 import type { SendHandlers } from '../../src/chain/swapSession.ts';
+import { txLine } from '../../src/core/swap/txView.ts';
+import { tKey } from '../../src/copy/en.ts';
 import { StatusClient, STATUS_REFRESH_MS } from '../../src/chain/statusClient.ts';
 import type { StatusFile } from '../../src/core/status/statusFile.ts';
 import { SwapController } from '../../src/features/swap/controller.ts';
@@ -81,6 +83,22 @@ function realSend(lib: ReturnType<typeof library>, account: { address: string; s
 
 const extensionFor = () => vi.fn(async () => ({ id: 1, signature: '0x00' }));
 type Change = 'a halt' | 'a status timeout' | 'an account change';
+const expected = {
+  'a halt': 'This action is paused. Nothing was sent.',
+  'a status timeout': 'The latest service status could not be confirmed. Nothing was sent.',
+  'an account change': 'Your account changed. Nothing was sent.',
+};
+
+test('a recent verified halt and an expired status give different reasons for refusing approval', async () => {
+  const st = await signedStatus();
+  await st.halt();
+  expect(st.c.allows('swap')).toBe(false);
+  expect(st.c.hasRecentStatus()).toBe(true);
+  st.expire();
+  expect(st.c.allows('swap')).toBe(false);
+  expect(st.c.hasRecentStatus()).toBe(false);
+});
+
 const CHANGES: Change[] = ['a halt', 'a status timeout', 'an account change'];
 
 // ---- Swap ------------------------------------------------------------------------------------------------------
@@ -89,7 +107,7 @@ async function swapScreen() {
   const activity = new ActivityStore(storage, 'polkadex-testnet'), lib = library(), extension = extensionFor();
   let n = 0;
   const ctl = new SwapController({
-    session: f.session, net: TESTNET, configOk: true, approvalsAllowed: true, statusAllows: () => st.c.allows('swap'), activity, storage,
+    session: f.session, net: TESTNET, configOk: true, approvalsAllowed: true, statusAllows: () => st.c.allows('swap'), hasRecentStatus: () => st.c.hasRecentStatus(), activity, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => 1_000, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
   });
   vi.spyOn(f.session, 'send').mockImplementation((_plan, _hex, account, h) => realSend(lib, account, h));
@@ -120,6 +138,9 @@ describe('a swap', () => {
     const record = s.activity.getSnapshot()[0]!;
     expect(record).toMatchObject({ state: 'rejected', legs: [{ state: 'rejected' }] });
     expect(record.legs[0]!.txHash).toBeUndefined();
+    const tx = s.ctl.getSnapshot().tx!;
+    expect(tKey(txLine(tx.state, tx.retracted).copyKey)).toBe(expected[what]);
+    expect(tKey(record.legs[0]!.error!.copyKey)).toBe(expected[what]);
     s.ctl.stop();
   });
 });
@@ -130,7 +151,7 @@ async function poolScreen(kind: 'add' | 'remove') {
   const activity = new ActivityStore(storage, 'polkadex-testnet'), lib = library(), extension = extensionFor();
   let n = 0;
   const ctl = new PoolController({
-    session: f.session, net: TESTNET, configOk: true, approvalsAllowed: true, statusAllowsAdd: () => st.c.allows('poolAdd'), activity,
+    session: f.session, net: TESTNET, configOk: true, approvalsAllowed: true, statusAllowsAdd: () => st.c.allows('poolAdd'), hasRecentStatus: () => st.c.hasRecentStatus(), activity,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, now: () => 1_000, randomId: () => `${(++n).toString(16).padStart(8, '0')}cafe`, appCommit: 'abc123', hash,
   });
   vi.spyOn(f.session, 'send').mockImplementation((_plan, _hex, account, h) => realSend(lib, account, h));
@@ -163,6 +184,9 @@ describe('a pool deposit', () => {
     const record = s.activity.getSnapshot()[0]!;
     expect(record).toMatchObject({ kind: 'poolAdd', state: 'rejected', legs: [{ state: 'rejected' }] });
     expect(record.legs[0]!.txHash).toBeUndefined();
+    const tx = s.ctl.getSnapshot().tx!;
+    expect(tKey(txLine(tx.state, tx.retracted).copyKey)).toBe(expected[what]);
+    expect(tKey(record.legs[0]!.error!.copyKey)).toBe(expected[what]);
     s.ctl.stop();
   });
 });
@@ -187,6 +211,7 @@ describe('a pool withdrawal keeps its own policy: a halt never stops it (PRD App
 // ---- Bridge, Polkadex to Ethereum ------------------------------------------------------------------------------
 async function moveOut() {
   const st = await signedStatus(), m = moveSetup(), lib = library(), extension = extensionFor();
+  m.deps.hasRecentStatus = () => st.c.hasRecentStatus();
   m.deps.allowed = (direction) => st.c.allows(direction === 'in' ? 'moveIn' : 'moveOut');
   vi.mocked(m.chain.send).mockImplementation((_p, _hex, account, h) => realSend(lib, account, h));
   m.c.setAccount({ address: ALICE, signer: { signPayload: extension } });
@@ -218,6 +243,7 @@ describe('a move from Polkadex', () => {
     expect(record.ended).toBeUndefined();
     expect(s.c.getSnapshot().history[0]).toEqual(record);
     expect(s.c.pending()).toBe(false);
+    expect(tKey(s.c.getSnapshot().error!)).toBe(expected[what]);
     s.c.stop();
   });
 });
