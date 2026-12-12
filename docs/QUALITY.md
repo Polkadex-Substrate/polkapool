@@ -2,8 +2,31 @@
 
 Test counts quoted in docs/TESTING-*.md, docs/TDD-REVIEW.md and
 docs/EXPLORER-INTEGRATION.md are snapshots from the day each note was written
-(some mention "two existing skips"). The suite today has no skipped test; run
-`npm test` for the current count.
+(some mention "two existing skips"). Use `npm test` for current unit counts.
+The browser suite also has opt-in visual cases. Classify them separately.
+
+## Release screen inventory
+
+Run [Inventory release captures for issue 98](https://github.com/Polkadex-Substrate/polkapool/actions/workflows/inventory-98.yml)
+from the release branch or tag. Match the full commit in the artifact name
+and `index.json` to the candidate before recording evidence on
+[#98](https://github.com/Polkadex-Substrate/polkapool/issues/98). A pull
+request run exercises the proposed merge. Repeat on the selected release
+revision after merge, and whenever the candidate changes.
+
+The normal browser run skips 25 Sprint 4 and 27 Sprint 5 cases. The inventory
+runs both suites with simulated wallets and networks. It requires the 45
+runnable cases and at least 198 PNGs, including desktop and phone pairs,
+viewport and full-page views, and the two close-ups. The index lists the
+SHA-256 of each image. Review viewport images for focus and obscured controls
+and record findings on the issue. Full-page captures can repeat sticky bars.
+
+Seven cases remain in the index for separate live or staged evidence. Sprint 4
+screens 7, 8, 10 and 29 cover review errors, failed route reads, changing
+transfers and the review window. Sprint 5 screens 11, 14 and 15 cover keyboard
+review, reference recovery and the Buy heading outline. Capture those states
+under the corresponding operator plan. A passing inventory alone cannot
+complete release or design approval.
 
 ## Browser tests (`npm run test:e2e`)
 
