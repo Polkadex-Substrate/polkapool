@@ -8,12 +8,13 @@ import { readWorkflow } from '../helpers/workflowYaml.ts';
 
 const workflow = '.github/workflows/inventory-98.yml';
 const script = 'scripts/ci/release-screens.mjs';
+const list = 'scripts/ci/release-screens.json';
 const sha = '1234abcd'.repeat(5);
 const live = ['4/7', '4/8', '4/10', '4/29', '5/11', '5/14', '5/15'];
 
 test('the release screen workflow captures its own revision and retains only the reviewed output directory', () => {
   const w = readWorkflow(workflow);
-  expect(w.on).toEqual({ workflow_dispatch: null, pull_request: { paths: [workflow, script, 'test/guards/releaseScreens.test.ts'] } });
+  expect(w.on).toEqual({ workflow_dispatch: null, pull_request: { paths: [workflow, script, list, 'test/guards/releaseScreens.test.ts'] } });
   const image = (path: string) => readFileSync(path, 'utf8').match(/^\s+image: (\S+)$/m)?.[1];
   expect(image(workflow)).toBe(image('.github/workflows/status-screens.yml'));
   expect(w.permissions).toEqual({ contents: 'read' });
@@ -36,16 +37,23 @@ const fixture = (kind: string) => {
   try {
     const dir = join(cwd, 'release-inventory');
     mkdirSync(dir);
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64');
-    const names = ['24-swap-paused-notice-phone.png', '23-swap-dust-removal-warning-320.png'];
-    for (let i = 0; i < 30; i++) names.push(i + '-swap.png', i + '-swap-phone.png');
-    for (let i = 0; i < 34; i++) for (const width of [320, 1280]) names.push(i + '-swap-' + width + '.png', i + '-swap-' + width + '-full.png');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+    const { sprint4, sprint5, details } = JSON.parse(readFileSync(list, 'utf8'));
+    const names: string[] = [...details];
+    for (const stem of sprint4) names.push(stem + '.png', stem + '-phone.png');
+    for (const stem of sprint5) for (const width of [320, 1280]) names.push(stem + '-' + width + '.png', stem + '-' + width + '-full.png');
+    expect(new Set(names).size).toBe(198);
+    if (kind === 'wrong pair' || kind === 'wrong quartet') {
+      const from = kind === 'wrong pair' ? '17-pool-arrived-from-nav-1' : '21-withdrawal-keyboard-tracker';
+      names.forEach((file, i) => { names[i] = file.replace(from, '999-other'); });
+    }
     if (kind === 'missing') names.pop();
     if (kind === 'missing phone') names[3] = 'extra.png';
     if (kind === 'missing full') names[names.length - 1] = 'extra.png';
     if (kind === 'missing warning') names[1] = 'extra.png';
     for (const [i, file] of names.entries()) {
-      const bytes = !i && kind === 'truncated' ? png.subarray(0, 8) : png;
+      const bytes = !i && kind === 'truncated' ? png.subarray(0, 8)
+        : !i && kind === 'hollow' ? Buffer.concat([png.subarray(0, 8), png.subarray(-12)]) : png;
       writeFileSync(join(dir, file), !i && kind === 'empty' ? '' : bytes);
     }
     const pending = live.map((id, i) => {
@@ -53,8 +61,11 @@ const fixture = (kind: string) => {
       return { file: 'sprint' + sprint + '-screens.spec.ts', title: (!i && kind === 'wrong skip' ? '99' : n) + ' across: staged',
         tests: [{ results: [{ status: 'skipped' }] }] };
     });
+    const passed = Array.from({ length: 45 }, (_, i) => ({
+      tests: [{ results: [{ status: !i && kind === 'contradiction' ? 'failed' : 'passed' }] }],
+    }));
     const stats = { expected: kind === 'partial' ? 44 : 45, unexpected: kind === 'failed' ? 1 : 0, skipped: 7, flaky: 0 };
-    writeFileSync(join(cwd, 'screen-results.json'), JSON.stringify({ stats, suites: [{ specs: [], suites: [{ specs: pending }] }] }));
+    writeFileSync(join(cwd, 'screen-results.json'), JSON.stringify({ stats, suites: [{ specs: passed, suites: [{ specs: pending }] }] }));
     const r = spawnSync(process.execPath, [resolve(script)], { cwd, encoding: 'utf8', env: { GITHUB_SHA: kind === 'no commit' ? '' : sha } });
     const index = () => JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
     if (kind === 'complete') {
@@ -71,4 +82,5 @@ const fixture = (kind: string) => {
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 };
 
-test.each(['complete', 'partial', 'wrong skip', 'failed', 'missing', 'empty', 'no commit', 'missing phone', 'missing full', 'missing warning', 'truncated'])('capture evidence, %s', fixture);
+test.each(['complete', 'partial', 'wrong skip', 'failed', 'missing', 'empty', 'no commit', 'missing phone', 'missing full', 'missing warning', 'truncated',
+  'wrong pair', 'wrong quartet', 'hollow', 'contradiction'])('capture evidence, %s', fixture);
