@@ -4228,3 +4228,18 @@ the same date. Each entry says what differs, why, and what follows from it.
     Capacity can change while the wallet is open or delivery is pending.
     No reading reserves a payout. End-to-end retry after the reset still
     needs operator evidence on #160 before enabling the feature.
+
+### Route selection
+
+301. **Choose an existing journey by token and network (#225).**
+    The two fixed buttons hide which balance a person spends and which
+    network receives the result. The [route picker design](ROUTE-PICKER.md)
+    maps each supported pair to the existing swap, direct transfer or
+    staged journey. Each leg keeps its own switches, review and wallet
+    checks. A token symbol alone cannot identify an asset on another
+    network. Changing the selection cannot repurpose an active transfer
+    or recovery record.
+
+    Preserve the share address from decision 285. This decision covers
+    route selection only. Product naming and site navigation remain
+    open under #226. Implementation and screen acceptance remain on #225.
