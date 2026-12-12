@@ -34,6 +34,6 @@ Blocked, and on whom:
 - PB-007 fee in tUSDT (mainnet side): decisions in #166 (CEO) and #167 (chain team). The tUSDT faucet and funded test wallets are done.
 - Mainnet (chain check 2026-11-25): runtime 394 is live. The Ismp, IsmpGrandpa, HyperFungibleToken and IsmpParams pallets are present, but their storage is empty (nothing bridged or configured). There is no bridged USDT and no PDEX/USDT pool; the existing USDT asset has 12 decimals. Needed: asset and route registration, then pool seeding (chain team, Council). Testnet config matches the chain.
 Decisions waiting on the CEO:
-- MON-19: price source and swap cap (mainnet gate); five PRD amendments; mainnet bridge timeout; PDEX bridge moves on or off; who leads development from Sprint 7.
+- MON-19: price source and swap cap (mainnet gate); five PRD amendments; mainnet bridge timeout; PDEX bridge moves on or off.
 For other workstreams:
 - Polkapool signs CheckMetadataHash mode 0; Nova over WalletConnect reportedly needs mode 1.

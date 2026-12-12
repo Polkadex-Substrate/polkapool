@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Static web app to swap PDEX and USDT on the Polkadex chain pool. Testnet only for now.",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22.12.0 <23",
