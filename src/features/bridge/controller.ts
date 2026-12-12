@@ -944,7 +944,7 @@ export class MoveController {
     let left: bigint;
     try { left = await this.d.evm.dailyRemaining(r.route); }
     catch { throw new Error('move.dailyUnavailable'); }
-    if (r.received > left) throw new MoveError('move.dailyExceeded', {
+    if (r.received > left) throw new MoveError(left === 0n ? 'move.dailyExhausted' : 'move.dailyExceeded', {
       left: `${toDecimalString(left, r.route.evmDecimals)} ${symbolOf(this.d.net, r.form.asset)}`,
     });
     r.dailyLeft = left;

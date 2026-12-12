@@ -263,6 +263,7 @@ export const COPY = Object.freeze({
   'move.contractListed': 'Moves to {chain} are paused: the token issuer does not allow the receiving contract. Nothing was sent.',
   'move.blockListUnavailable': 'Could not check whether the token issuer allows this address. Nothing was sent. Check again in a moment.',
   'move.dailyRemaining': 'The shared daily limit has {left} left. It resets at 00:00 UTC. Other moves can use this amount before yours arrives.',
+  'move.dailyExhausted': '{left} remains in the shared daily limit. Wait until it resets at 00:00 UTC. Nothing was sent.',
   'move.dailyExceeded': 'Only {left} is left in the shared daily limit. Move less or wait until it resets at 00:00 UTC. Nothing was sent.',
   'move.dailyUnavailable': 'The remaining daily limit could not be checked. Try again later. Nothing was sent.',
   'move.capExceeded': 'This app limits each move to {cap} during launch. The network itself does not set this limit. Move a smaller amount.',

@@ -58,7 +58,7 @@ test.each([false, true])('recheck after fresh route checks and refuse a depleted
   f.c.confirmRecipient(true); await f.c.confirm();
   expect(f.read).toHaveBeenCalledTimes(2);
   expect(f.read.mock.invocationCallOrder[1]).toBeGreaterThan(vi.mocked(f.chain.head).mock.invocationCallOrder[0]!);
-  expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.dailyExceeded', errorVars: { left: '0 tUSDT' } });
+  expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.dailyExhausted', errorVars: { left: '0 tUSDT' } });
   neverSent(f); f.c.stop();
 });
 
@@ -112,12 +112,12 @@ test('a halt during the final read still refuses the send', async () => {
 });
 
 // Only the Playwright capture run requests files, in a fresh test output directory.
-test.each(['review', 'exceeded', 'unavailable'] as const)('visible daily limit and reset time, %s', async state => {
+test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible daily limit and reset time, %s', async state => {
   const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, ...bridge } };
   const m = mountApp({ net }), user = userEvent.setup(); await settle(m);
   const read = vi.spyOn(EvmBridge.prototype, 'dailyRemaining');
   if (state === 'unavailable') read.mockRejectedValue(new Error('offline'));
-  else read.mockResolvedValue(state === 'review' ? 1_200_000n : 500_000n);
+  else read.mockResolvedValue(state === 'review' ? 1_200_000n : state === 'exhausted' ? 0n : 500_000n);
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
@@ -132,8 +132,11 @@ test.each(['review', 'exceeded', 'unavailable'] as const)('visible daily limit a
     expect(sheet.getByText(/2500 tUSDT/)).toBeTruthy();
     source = dialog.closest<HTMLElement>('.sheet-backdrop')!;
   } else {
-    const reason = state === 'exceeded' ? t('move.dailyExceeded', { left: '0.5 tUSDT' }) : t('move.dailyUnavailable');
+    const reason = state === 'exceeded' ? t('move.dailyExceeded', { left: '0.5 tUSDT' })
+      : state === 'exhausted' ? /0 tUSDT.*00:00 UTC.*Nothing was sent/ : t('move.dailyUnavailable');
     const error = await screen.findByText(reason);
+    if (state === 'exhausted') expect(error.textContent).not.toMatch(/move less/i);
+    if (state === 'exceeded') expect(error.textContent).toMatch(/move less/i);
     expect(screen.queryByRole('dialog')).toBeNull();
     source = error.closest<HTMLElement>('.move-card')!;
   }
