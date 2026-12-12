@@ -14,6 +14,7 @@ import { DESKTOP } from '../../src/wallets/environment.ts';
 import { shortAddress } from '../../src/features/swap/format.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
+import { waitForActivityPage } from '../helpers/activityPage.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { ALICE, BOB, hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
@@ -24,7 +25,7 @@ const empty = () => screen.queryByRole('heading', { name: t('activity.emptyTitle
 async function open(m: ReturnType<typeof mountApp>) {
   await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: t('nav.activity') });
+  await waitForActivityPage();
 }
 
 test('an account with only a bridge transfer is not told it has no activity', async () => {
