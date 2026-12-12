@@ -36,6 +36,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     const reasons = page.locator('.guided-routes p');
     await expect(reasons).toHaveCount(2);
     for (const [index, reason] of (await reasons.all()).entries()) {
+      await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(reason);
       await info.attach(`paused-pair-${index}.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
