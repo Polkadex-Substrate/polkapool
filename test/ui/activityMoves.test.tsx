@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
+import { waitForActivityPage } from '../helpers/activityPage.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { parseMoves } from '../../src/features/bridge/history.ts';
@@ -47,9 +48,7 @@ const bundle = (moves: unknown[]) => JSON.stringify({ v: 2, network: TESTNET.id,
 async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await settle(m);
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: t('nav.activity') });
-  // The page is a lazy chunk whose loading fallback has the same heading: wait for the page itself.
-  await screen.findByLabelText(t('activity.import'));
+  await waitForActivityPage();
 }
 
 test('the saved record used here is one the Move controller accepts', () => {
@@ -216,7 +215,7 @@ test('N2: with no connection the page says it is connecting, not that move histo
   vi.spyOn(loaders, 'controller').mockImplementation(() => new Promise(() => {}));
   const m = mountApp({ storage: storageWithMove(), connect: () => new Promise(() => {}) });
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: t('nav.activity') });
+  await waitForActivityPage();
   expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
   expect(screen.getByText(t('activity.movesConnecting'))).toBeTruthy();
 });

@@ -10,6 +10,7 @@ import { appRoutes } from '../../src/App.tsx';
 import { type PolkadexNetworkConfig } from '../../src/config/networks.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { t } from '../../src/copy/en.ts';
+import { waitForActivityPage } from '../helpers/activityPage.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import type { BridgeChain, Route } from '../../src/bridge/polkadex.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
@@ -254,7 +255,7 @@ test('Activity exports moves with local history and imports them for read-only s
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); await m.router.navigate('/activity'); });
-  await screen.findByRole('heading', { name: t('nav.activity') });
+  await waitForActivityPage();
   const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   let blob!: Blob;
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:test'; });
