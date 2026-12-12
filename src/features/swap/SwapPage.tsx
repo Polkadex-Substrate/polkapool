@@ -337,8 +337,12 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
           max={exactIn ? { disabled: s.preflight.max === null, onClick: () => c.useMax() } : null}
         />
         <div className="flip-wrap">
-          <button type="button" className="flip" disabled={pair.disabled} aria-describedby={blocked ? 'swap-issue' : undefined}
-            onClick={() => routeAllows ? c.flip() : c.selectLocal(to)} aria-label={t('swap.flip')}>
+          <button type="button" className="flip" aria-disabled={pair.disabled || undefined} aria-describedby={blocked ? 'swap-issue' : undefined}
+            onClick={() => {
+              if (pair.disabled) return;
+              if (routeAllows) c.flip();
+              else c.selectLocal(to);
+            }} aria-label={t('swap.flip')}>
             <FlipIcon />
           </button>
         </div>
