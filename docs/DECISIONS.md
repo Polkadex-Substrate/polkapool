@@ -4105,3 +4105,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     Tests: `test/guards/ciDocsOnly.test.ts` (the decision on a real git repo, the workflow wiring,
     and that every test outside test/guards that reads a doc is in docs-check.sh) and
     `test/guards/browserCi.test.ts` (four Ubuntu 24.04 jobs, eight pinned actions).
+
+295. **Limit reports to the official site for the network (#207, 2026-12-12).**
+    A relative POST on a gateway would give the gateway the report. Check the
+    page origin against the network's configured site URL when rendering the
+    form and immediately before sending. Keep the same-origin POST and
+    redirect refusal. Elsewhere, offer only a link to the official form in
+    a new tab. Send no referrer and carry over no report or wallet data.
+    Unit and UI tests cover the official sites and copies. The browser test
+    serves the official URL from a local preview and mocks report delivery.

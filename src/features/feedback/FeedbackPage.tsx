@@ -9,7 +9,7 @@ import { readStoredMoves } from '../bridge/shared.ts';
 import { shortAddress } from '../swap/format.ts';
 import type { PageProps } from '../../ui/pageLoaders.ts';
 import {
-  buildPayload, CONTACT_MAX, contactProblem, feedbackRoute, latestSupportCode, MESSAGE_MAX, messageProblem, sendFeedback,
+  buildPayload, canSendFeedback, CONTACT_MAX, contactProblem, feedbackRoute, latestSupportCode, MESSAGE_MAX, messageProblem, sendFeedback,
   userAgentText, type FeedbackOutcome,
 } from './feedback.ts';
 
@@ -27,6 +27,17 @@ function failureText(outcome: Exclude<FeedbackOutcome, { kind: 'sent' }>): strin
  * account never sends another.
  */
 export function FeedbackPage({ net, build }: PageProps) {
+  if (!canSendFeedback(net.id)) {
+    return <section className="card page-card" aria-labelledby="feedback-title">
+      <h1 id="feedback-title" className="card-title" tabIndex={-1}>{t('nav.feedback')}</h1>
+      <p className="muted">{t('feedback.officialOnly')}</p>
+      <a href={new URL('#/feedback', net.siteUrl).href} target="_blank" rel="noopener noreferrer">{t('feedback.officialLink')}</a>
+    </section>;
+  }
+  return <FeedbackForm net={net} build={build} />;
+}
+
+function FeedbackForm({ net, build }: PageProps) {
   const svc = useAppServices()!; // Every page is inside AppServicesProvider.
   const wallet = useWalletSnapshot(svc.wallet);
   const address = wallet?.selected?.address ?? null;
