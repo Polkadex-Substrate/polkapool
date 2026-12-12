@@ -57,6 +57,6 @@ test('a different chain or route contract never gets a cap query', async () => {
 
 test('a checksummed configuration matches the lower-case contract from the chain adapter', async () => {
   const { rpc } = fixture(encoded(43n), encoded(31n));
-  const evm = new EvmBridge({ ...capped, tokens: { ...capped.tokens, USDT: '0x' + usdtRoute.contract.slice(2).toUpperCase() } }, rpc);
+  const evm = new EvmBridge({ ...capped, tokens: { ...capped.tokens, USDT: `0x${usdtRoute.contract.slice(2).toUpperCase()}` } }, rpc);
   expect(await evm.dailyRemaining(usdtRoute)).toBe(12n);
 });

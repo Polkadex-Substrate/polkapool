@@ -77,7 +77,8 @@ test('uncapped networks, incoming moves and over-limit amounts make no daily rea
 });
 
 test('an account change during the final read cannot send', async () => {
-  const f = setup(); await f.c.review(); f.c.confirmRecipient(true);
+  const f = setup(); await f.c.connect(f.provider); await f.c.review();
+  expect(f.c.getSnapshot().review?.pasted).toBe(false);
   f.read.mockImplementationOnce(async () => { f.c.setAccount({ address: BOB, signer: {} }); return 50_000_000n; });
   await f.c.confirm(); neverSent(f); f.c.stop();
 });
