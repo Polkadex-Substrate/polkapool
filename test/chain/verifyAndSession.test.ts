@@ -342,10 +342,19 @@ describe('ChainSession', () => {
     const s = createChainSession(fakeClient(fakeApi().api).client, deps);
     expect(() => s.send(plan, '0xdifferent', { address: 'esX', signer: {} }, { emit: () => {} })).toThrow(CallChangedError);
   });
+  test('an empty signer refuses before any wallet request or broadcast', async () => {
+    const s = createChainSession(fakeClient(fakeApi().api).client, deps);
+    const seen: string[] = [], onWalletRequest = vi.fn();
+    const h = s.send(plan, '0x2e03aa', { address: 'esX', signer: {} }, { emit: e => seen.push(e.type), onWalletRequest });
+    await h.done;
+    expect(seen).toEqual(['openWallet', 'thrown']);
+    expect(onWalletRequest).not.toHaveBeenCalled();
+    h.cancelWatch();
+  });
   test('send with the reviewed call starts tracking', async () => {
     const s = createChainSession(fakeClient(fakeApi().api).client, deps);
     const seen: string[] = [];
-    const h = s.send(plan, '0x2e03aa', { address: 'esX', signer: {} }, { emit: (e) => seen.push(e.type), onSentBlock: (n) => seen.push(`sent${n}`), onTxHash: () => {}, onIncluded: () => {} });
+    const h = s.send(plan, '0x2e03aa', { address: 'esX', signer: { signPayload: async () => ({ id: 1, signature: '0x00' }) } }, { emit: (e) => seen.push(e.type), onSentBlock: (n) => seen.push(`sent${n}`), onTxHash: () => {}, onIncluded: () => {} });
     await h.done;
     await new Promise((r) => setTimeout(r, 0));
     expect(seen).toEqual(['openWallet', 'sent50', 'pool']);
