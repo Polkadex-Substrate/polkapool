@@ -233,6 +233,7 @@ Escape used during input-method composition keeps settings, wallet choosers
 and transaction reviews open. [M45 validation](docs/TESTING-M45.md) covers
 composition events and ordinary Escape behavior.
 
+See the [documentation index](docs/README.md) and [design system](docs/DESIGN.md) for colour roles and contrast checks.
 See [UX blend](docs/UX-BLEND.md) for the legacy/current UI comparison,
 presentation changes and validation checklist.
 See [the TDD review](docs/TDD-REVIEW.md) for current findings, coverage and
