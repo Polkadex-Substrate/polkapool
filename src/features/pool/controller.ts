@@ -156,13 +156,15 @@ export class PoolController {
   private form: PoolForm;
   private account: SwapAccount | null = null;
   private read: PoolReadAt | null = null;
+  // Only the newest read may publish a balance, including the read made by Confirm.
+  private balanceSeq = 0;
   private balances: { address: string; v: { native: NativeBalance; usdt: AssetBalance } } | null = null;
   private fee: { key: string; v: bigint | 'failed' } | null = null;
   private feeInFlight: string | null = null;
   private crossCheck: CrossCheckRun | null = null;
   private crossCheckAt = -Infinity;
   private crossCheckInFlight: Promise<void> | null = null;
-  private readingHead: Head | null = null;
+  private readingHead: object | null = null;
   private queuedForm: PoolForm | null = null;
   private reviewSeq = 0;
   private review: PoolReviewState | null = null;
@@ -237,6 +239,7 @@ export class PoolController {
       this.queuedForm = null;
       this.review = null;
       this.fee = null;
+      this.balanceSeq++;
       this.balances = null;
       if (this.head) void this.refreshAtHead(this.head);
     }
@@ -346,7 +349,7 @@ export class PoolController {
       const own = await this.readPool(pinned).catch(() => false);
       const read = own || (!!this.read && this.read.address === account.address && this.read.head.number > pinned.number);
       await this.runCrossCheck(true);
-      const balancesRead = await this.refreshBalances();
+      const balancesRead = await this.refreshBalances(true);
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
       // Nothing is sent on a guess. A read that could not be made keeps the
       // review open and says so; Confirm reads everything again.
@@ -418,11 +421,11 @@ export class PoolController {
     this.settleOnHead(h.number);
     if (this.active) void this.refreshAtHead(h);
     this.emit(); // the shown figures may now be one block old: "Updating"
-
   }
 
   /** Finish a click once the current read has settled. Never build from the previous snapshot. */
   private finishRead(ok: boolean): void {
+    if (ok && this.notice === 'review.readFailed') this.notice = null;
     if (this.queuedForm) {
       if (!ok) this.notice = 'review.readFailed';
       this.queuedForm = null;
@@ -433,9 +436,11 @@ export class PoolController {
   }
 
   private async refreshAtHead(h: Head): Promise<void> {
-    this.readingHead = h;
-    const [read, balances] = await Promise.all([this.readPool(h).catch(() => false), this.refreshBalances(), this.maybeCrossCheck()]);
-    if (this.stopped || this.readingHead !== h) return;
+    // Leaving and returning to Pool can start a second read at the very same head.
+    const request = this.readingHead = {};
+    void this.maybeCrossCheck();
+    const [read, balances] = await Promise.all([this.readPool(h, request).catch(() => false), this.refreshBalances()]);
+    if (this.stopped || this.readingHead !== request) return;
     this.readingHead = null;
     this.finishRead(read && balances);
     void this.maybeEstimateFee();
@@ -445,10 +450,10 @@ export class PoolController {
    * Pool, supply and the account's shares at one head. Kept unless a read of
    * a later head already landed, or the account changed meanwhile; true when kept.
    */
-  private async readPool(h: Head): Promise<boolean> {
+  private async readPool(h: Head, request?: object): Promise<boolean> {
     const address = this.account?.address ?? null;
     const r = await this.d.session.poolState(h, address);
-    if (this.stopped || (this.account?.address ?? null) !== address) return false;
+    if (this.stopped || (request && this.readingHead !== request) || (this.account?.address ?? null) !== address) return false;
     if (this.read && this.read.address === address && this.read.head.number > h.number) return false;
     let pool: PoolReadAt['pool'];
     let state: PoolState | null = null;
@@ -476,11 +481,15 @@ export class PoolController {
     return !!t && (t.state.name === 'inBlock' || t.state.name === 'finalized' || (t.state.name === 'unconfirmed' && t.state.note === undefined));
   }
 
-  private async refreshBalances(): Promise<boolean> {
+  private async refreshBalances(confirming = false): Promise<boolean> {
+    // Confirm owns its read. A later block must not displace it or force endless retries.
+    if (!confirming && this.review?.checking) return false;
     const a = this.account;
     if (!a) return false;
+    const seq = ++this.balanceSeq;
     const v = await this.d.session.balances(a.address).catch(() => null);
-    if (this.stopped || !v || this.account?.address !== a.address) return false;
+    if (this.stopped || seq !== this.balanceSeq || this.account?.address !== a.address) return false;
+    if (!v) { if (!confirming) this.balances = null; return false; }
     this.balances = { address: a.address, v };
     this.emit();
     return true;
@@ -735,7 +744,7 @@ export class PoolController {
     const state = read?.state ?? null;
     const pool: PoolSnapshot['pool'] = read ? read.pool : 'unknown';
     // Fresh: read at the current head, or (while confirm runs) at the head it pinned or later.
-    const fresh = !!read && !!this.head && (read.head.hash === this.head.hash || (this.confirmAt !== null && read.head.number >= this.confirmAt.number));
+    const fresh = !!read && !!this.head && (!this.readingHead || !!this.review) && (read.head.hash === this.head.hash || (this.confirmAt !== null && read.head.number >= this.confirmAt.number));
     const balances = this.currentBalances();
     const fee = this.currentFee();
     const integrity = this.integrityFor(state, read?.head ?? null);

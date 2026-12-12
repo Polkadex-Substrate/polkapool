@@ -246,7 +246,8 @@ function IssueAndCta({ svc, s, c, view, settingsOpen, focus }: {
         <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>
       )}
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
-        {s.reviewWait === 'checking' ? <p>{t('review.checkingPrice')}</p> : text && <p>{text.main}</p>}
+        {text && <p>{text.main}</p>}
+        {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>

@@ -159,7 +159,9 @@ export class SwapController {
   private quote: { key: string; q: Quote } | null = null;
   private quoteFailedKey: string | null = null;
   private quoteSeq = 0;
-  private quotingInput = 0;
+  private quotingInput: object | null = null;
+  // Only the newest read may publish a balance, including the read made by Confirm.
+  private balanceSeq = 0;
   private balances: { address: string; v: { native: NativeBalance; usdt: AssetBalance } } | null = null;
   private fee: { key: string; v: bigint | 'failed' } | null = null;
   private feeInFlight: string | null = null;
@@ -241,6 +243,7 @@ export class SwapController {
       this.queuedForm = null;
       this.review = null;
       this.fee = null;
+      this.balanceSeq++;
       this.balances = null;
       void this.refreshBalances();
       void this.maybeEstimateFee();
@@ -335,7 +338,7 @@ export class SwapController {
       // The cross-check and the balances are read again for every re-quote,
       // whatever their age: nothing is sent on figures from before the review.
       await this.runCrossCheck(true);
-      const balancesRead = await this.refreshBalances();
+      const balancesRead = await this.refreshBalances(true);
       if (!stillThisReview()) return; // cancelled meanwhile, or another review is open now
       // A read that could not be made keeps the review open and says so; Confirm reads everything again.
       if (out === 'error' || !balancesRead) { this.review = { ...r, checking: false, notice: confirmFailure(out !== 'error', balancesRead) }; this.emit(); return; }
@@ -415,10 +418,10 @@ export class SwapController {
   }
 
   private async refreshInput(h: Head): Promise<void> {
-    const seq = ++this.quotingInput;
+    const request = this.quotingInput = {};
     await this.requote(h);
-    if (seq !== this.quotingInput) return;
-    this.quotingInput = 0;
+    if (request !== this.quotingInput) return;
+    this.quotingInput = null;
     this.finishRead(true);
   }
 
@@ -426,6 +429,9 @@ export class SwapController {
     if (this.head && h.number < this.head.number) return;
     this.head = h;
     this.readingHead = h;
+    this.quotingInput = null;
+    // This block will quote the current input, replacing its outstanding timer.
+    if (this.debounce !== null) { this.d.clearTimeout(this.debounce); this.debounce = null; }
     this.headAtMs = this.monoNow();
     this.settleOnHead(h.number);
     this.emit(); // the displayed quote may now be one block old: "Updating"
@@ -434,9 +440,10 @@ export class SwapController {
 
   /** Finish a click once the current read has settled. Never build from the previous snapshot. */
   private finishRead(ok: boolean): void {
+    if (ok && this.notice === 'review.readFailed') this.notice = null;
     if (this.queuedForm) {
       if (!ok) this.notice = 'review.readFailed';
-      else if (this.readingHead || this.debounce !== null || this.quotingInput !== 0) return;
+      else if (this.readingHead || this.debounce !== null || this.quotingInput !== null) return;
       this.queuedForm = null;
       this.snap = this.derive();
       if (ok && this.snap.preflight.issues.length === 0) { this.openReview(); return; }
@@ -450,7 +457,11 @@ export class SwapController {
     if (r === 'none') { this.reserves = null; this.pool = 'none'; }
     else if (r) { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
     this.emit();
-    const [, balances] = await Promise.all([this.requote(h), this.refreshBalances(), this.maybeCrossCheck(), this.maybeEstimateFee()]);
+    // A new edit can replace this quote without waiting for the old one.
+    void this.refreshInput(h);
+    void this.maybeCrossCheck();
+    void this.maybeEstimateFee();
+    const balances = await this.refreshBalances();
     if (this.stopped || this.readingHead !== h) return;
     this.readingHead = null;
     this.finishRead(balances && r !== null);
@@ -475,11 +486,15 @@ export class SwapController {
   }
 
   /** Reads the account's balances; true when they were read for the account still connected. */
-  private async refreshBalances(): Promise<boolean> {
+  private async refreshBalances(confirming = false): Promise<boolean> {
+    // Confirm owns its read. A later block must not displace it or force endless retries.
+    if (!confirming && this.review?.checking) return false;
     const a = this.account;
     if (!a) return false;
+    const seq = ++this.balanceSeq;
     const v = await this.d.session.balances(a.address).catch(() => null);
-    if (this.stopped || !v || this.account?.address !== a.address) return false;
+    if (this.stopped || seq !== this.balanceSeq || this.account?.address !== a.address) return false;
+    if (!v) { if (!confirming) this.balances = null; return false; }
     this.balances = { address: a.address, v };
     this.emit();
     return true;
@@ -817,7 +832,10 @@ export class SwapController {
     const key = this.keyFor(f);
     const q = this.quote && this.quote.key === key ? this.quote.q : null;
     const nowMs = this.d.now();
-    const view = q && this.head ? q.at.hash !== this.head.hash ? 'updating' : quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head.number, nowMs, net.limits) : 'none';
+    const updating = this.readingHead && !this.review;
+    const view = q && this.head
+      ? updating || q.at.hash !== this.head.hash ? 'updating' : quoteView({ atBlock: q.at.number, fetchedAtMs: q.fetchedAtMs }, this.head.number, nowMs, net.limits)
+      : 'none';
     const fresh = view === 'fresh';
     const balances = this.balances && this.account && this.balances.address === this.account.address ? this.balances.v : null;
     const feeKey = this.feeKey();
@@ -833,7 +851,7 @@ export class SwapController {
     // that alone must not disable the button, because confirm() reads a fresh
     // quote at the current head before anything is sent.
     const waitingOnly = preflight.issues.every((i) => i.code === 'updating' || i.code === 'quoting');
-    const canWait = !this.stopped && !r && !!this.account && !!this.quote && waitingOnly && (this.readingHead !== null || this.debounce !== null || this.quotingInput !== 0);
+    const canWait = !this.stopped && !r && !!this.account && !!this.quote && waitingOnly && (this.readingHead !== null || this.debounce !== null || this.quotingInput !== null);
     const reviewWait = canWait ? (this.queuedForm === f ? 'checking' : 'available') : null;
     const confirmEnabled = !!r && !r.checking && waitingOnly
       && confirmAllowed(r.model.impactLevel, r.acknowledged, r.retyped, r.typedText);
