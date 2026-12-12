@@ -456,7 +456,7 @@ export class SwapController {
     if (this.stopped || this.head !== h) return;
     if (r === null) this.reserves = null;
     else if (r === 'none') { this.reserves = null; this.pool = 'none'; }
-    else if (r) { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
+    else { this.reserves = r; this.pool = r[0] === 0n || r[1] === 0n ? 'empty' : 'ok'; }
     this.emit();
     // A new edit can replace this quote without waiting for the old one.
     void this.refreshInput(h);
