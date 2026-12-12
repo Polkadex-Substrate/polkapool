@@ -63,6 +63,17 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       labels.push('Delivery fee (PDEX)', 'Network fees (PDEX)');
       expect.soft(await summary.locator('dt').allTextContents()).toEqual(labels);
       expect.soft(await summary.locator('dd').allTextContents()).toEqual(labels.map(() => COPY['value.unknown']));
+      // A short fee value may wrap between words but must never split one.
+      const broken = await summary.locator('dd').evaluateAll(values => values.flatMap(value => {
+        const text = value.firstChild!;
+        const range = document.createRange();
+        return [...text.textContent!.matchAll(/\S+/g)].flatMap(match => {
+          range.setStart(text, match.index);
+          range.setEnd(text, match.index + match[0].length);
+          return range.getClientRects().length > 1 ? [match[0]] : [];
+        });
+      }));
+      expect(broken).toEqual([]);
       await expect(panels.last().getByRole('status', { name: COPY['move.receiveAmount'] })).toHaveText(COPY['value.unknown']);
       await expect(summary.getByText(COPY['move.waitOut'])).toBeVisible();
       await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
