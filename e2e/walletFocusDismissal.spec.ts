@@ -22,6 +22,11 @@ for (const fail of [false, true]) {
     const copy = menu.getByRole('button', { name: COPY['wallet.copyLink'] });
     const status = menu.getByRole('status', { name: COPY['wallet.linkCopyStatus'] });
     await trigger.click(); await expect(close).toBeFocused();
+    // When the header wraps, the panel must still start below its own trigger.
+    const triggerBox = (await trigger.boundingBox())!, panelBox = (await menu.boundingBox())!;
+    expect(panelBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
+    expect(panelBox.x).toBeGreaterThanOrEqual(0);
+    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(320);
     await page.keyboard.press('Tab'); await expect(copy).toBeFocused();
     await page.keyboard.press('Enter'); await expect(status).toHaveText(COPY['wallet.copyingLink']);
     await page.keyboard.press('Tab'); await expect(menu).toHaveCount(0); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
