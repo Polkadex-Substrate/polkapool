@@ -4193,3 +4193,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     page text or an RPC response. The request uses the connected provider.
     It adds no browser connection, script or image origin and needs no CSP
     change. It never requests a signature or starts a transfer.
+
+299. **Open balances from the connected wallet in the header (#215).**
+    The product decision keeps the current tabs and share links. The menu
+    shows spendable PDEX, the wallet minimum, the configured pool asset,
+    shares and withdrawal value. On Move it also shows the connected
+    Ethereum wallet's tokens and fee balance with explorer links. Use the
+    same node, chain check, configured token contracts and precision as
+    decision 298. These reads never ask the wallet to approve or send.
+
+    Read on opening, on a new block while open and after a confirmed
+    transaction. Mark failed refreshes with the time of the last good
+    read. Discard old replies when accounts change or the menu closes.
+    The result line reads the receiving wallet after finalization or
+    delivery. Never attribute another recipient's funds to the user or
+    look up balances from saved history. The PDEX total in the result
+    includes the wallet minimum, which the spendable figure excludes.

@@ -86,7 +86,8 @@ export class EvmBridge {
       this.read(this.config.tokens.USDT, query),
       this.rpc('eth_getBalance', [who, 'latest']),
     ]);
-    if (typeof gas !== 'string' || !/^0x[0-9a-f]+$/i.test(gas)) throw new Error('move.rpc');
+    const validWord = (v: unknown) => typeof v === 'string' && /^0x[0-9a-f]{64}$/i.test(v);
+    if (!validWord(pdex) || !validWord(usdt) || typeof gas !== 'string' || !/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i.test(gas)) throw new Error('move.rpc');
     return { pdex: uint(pdex), usdt: uint(usdt), gas: BigInt(gas) };
   }
   async checkRoute(route: Route): Promise<string> {

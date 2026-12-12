@@ -38,7 +38,8 @@ export function walletPhase(s: WalletSnapshot | null): WalletPhase {
 }
 
 interface MenuState { open: boolean; setOpen(v: boolean): void; onMove: boolean; setOnMove(v: boolean): void }
-const MenuCtx = createContext<MenuState>({ open: false, setOpen: () => {}, onMove: false, setOnMove: () => {} });
+const ignore = () => {};
+const MenuCtx = createContext<MenuState>({ open: false, setOpen: ignore, onMove: false, setOnMove: ignore });
 
 export function WalletMenuProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -227,7 +228,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
               <CloseIcon />
             </button>
           </div>
-          {selected && svc && <WalletBalances key={`${svc.net.id}:${selected.address}`} svc={svc} address={selected.address} onMove={onMove} />}
+          {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
         </div>
       )}

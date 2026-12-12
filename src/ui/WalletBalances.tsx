@@ -8,11 +8,13 @@ import { positionOf } from '../core/pool/position.ts';
 import { t } from '../copy/en.ts';
 import type { MoveController } from '../features/bridge/controller.ts';
 import type { AppServicesValue } from './AppServices.tsx';
+import { wholeTokens } from './wholeTokens.tsx';
+import type { Head } from '../chain/swapSession.ts';
 import { noSub } from './noSub.ts';
 
 type Account = { svc: AppServicesValue; address: string };
 type Asset = { symbol: string; decimals: number };
-const amount = (value: bigint, asset: Asset) => `${toDecimalString(value, asset.decimals)} ${asset.symbol}`;
+const amount = (value: bigint, asset: Asset) => `${toDecimalString(value, asset.decimals)}\u00a0${asset.symbol}`;
 type ReadState<T> = { phase: 'reading' | 'failed' | 'ready'; last?: { data: T; at: Date } };
 
 function useRead<T>(read: () => Promise<T>, now: () => number, refresh = '') {
@@ -45,7 +47,7 @@ function EthereumBalances({ svc, move, address, refresh }: Account & { move: Mov
   const link = (value: bigint, asset: Asset & { address?: string }) => {
     const url = asset.address ? `${explorerUrl}/token/${asset.address}?a=${address}` : `${explorerUrl}/address/${address}`;
     return <a href={url} rel="noopener noreferrer" target="_blank" title={t('wallet.explorer', { symbol: asset.symbol, explorer: explorerName })}>
-      {amount(value, asset)} <span className="sr-only">{explorerName}</span>
+      {wholeTokens(amount(value, asset))} <span className="sr-only">{explorerName}</span>
     </a>;
   };
   return <>
@@ -62,14 +64,8 @@ function EthereumBalances({ svc, move, address, refresh }: Account & { move: Mov
 type Tx = { state: { name: string }; record: { id: string } } | null;
 const finalized = (tx: Tx) => tx?.state.name === 'finalized' ? tx.record.id : '';
 
-export function WalletBalances({ svc, address, onMove }: Account & { onMove: boolean }) {
-  const { swap, pool, move, net, session } = svc;
-  const local = useSyncExternalStore(swap?.subscribe ?? noSub, () => swap?.getSnapshot());
-  const poolId = useSyncExternalStore(pool?.subscribe ?? noSub, () => pool && finalized(pool.getSnapshot().tx));
-  const remote = useSyncExternalStore(move?.subscribe ?? noSub, () => move?.getSnapshot());
-  const head = local?.head;
-  const delivered = remote?.record?.state === 'delivered' ? remote.record.id : '';
-  const refresh = `${head?.hash}:${local && finalized(local.tx)}:${poolId}:${delivered}`;
+function PolkadexBalances({ svc, address, head, refresh }: Account & { head: Head | null | undefined; refresh: string }) {
+  const { session, net } = svc;
   const read = useCallback(async () => {
     if (!head || !session) throw new Error('No block');
     const [b, p] = await Promise.all([session.balances(address), session.poolState(head, address)]);
@@ -80,21 +76,35 @@ export function WalletBalances({ svc, address, onMove }: Account & { onMove: boo
   const state = useRead(read, svc.factories.now, refresh);
   const data = state.last?.data;
   const { PDEX, USDT } = net.assets;
-  return <section aria-label={t('wallet.balances')} className="wallet-balances">
-    <h3 className="popover-title">{t('wallet.balances')}</h3>
+  return <>
     <h4 className="wallet-group-title">{net.label}</h4>
     <ReadNotice {...state} />
     {data && <dl className="kv">
-      <div><dt>{t('wallet.spendable')}</dt><dd>{amount(data.spendable, PDEX)}</dd></div>
-      <div><dt>{t('wallet.minimum')}</dt><dd>{amount(PDEX.minBalance, PDEX)}</dd></div>
-      {USDT && <div><dt>{USDT.symbol}</dt><dd>{amount(data.usdt, USDT)}</dd></div>}
+      <div><dt>{t('wallet.spendable')}</dt><dd>{wholeTokens(amount(data.spendable, PDEX))}</dd></div>
+      <div><dt>{t('wallet.minimum')}</dt><dd>{wholeTokens(amount(PDEX.minBalance, PDEX))}</dd></div>
+      {USDT && <div><dt>{USDT.symbol}</dt><dd>{wholeTokens(amount(data.usdt, USDT))}</dd></div>}
       <div><dt>{t('pool.yourShares')}</dt><dd>{data.shares?.toString() ?? t('value.unknown')}</dd></div>
-      <div><dt>{t('pool.yourValue')}</dt><dd>{data.position && USDT ? t('pool.both', {
+      <div><dt>{t('pool.yourValue')}</dt><dd>{data.position && USDT ? wholeTokens(t('pool.both', {
         pdex: amount(data.position.pdex, PDEX), usdt: amount(data.position.usdt, USDT),
-      }) : t('value.unknown')}</dd></div>
+      })) : t('value.unknown')}</dd></div>
     </dl>}
-    {onMove && move && remote?.evmAccount && !remote.evmWrongChain &&
-      <EthereumBalances key={remote.evmAccount} svc={svc} address={remote.evmAccount} move={move} refresh={refresh} />}
+  </>;
+}
+
+export function WalletBalances({ svc, address, onMove }: { svc: AppServicesValue; address: string | null; onMove: boolean }) {
+  const { swap, pool, move } = svc;
+  const local = useSyncExternalStore(swap?.subscribe ?? noSub, () => swap?.getSnapshot());
+  const poolId = useSyncExternalStore(pool?.subscribe ?? noSub, () => pool && finalized(pool.getSnapshot().tx));
+  const remote = useSyncExternalStore(move?.subscribe ?? noSub, () => move?.getSnapshot());
+  const head = local?.head;
+  const delivered = remote?.record?.state === 'delivered' ? remote.record.id : '';
+  const refresh = `${head?.hash}:${local && finalized(local.tx)}:${poolId}:${delivered}`;
+  const eth = onMove && remote && !remote.evmWrongChain && remote.evmAccount;
+  if (!address && !eth) return null;
+  return <section aria-label={t('wallet.balances')} className="wallet-balances">
+    <h3 className="popover-title">{t('wallet.balances')}</h3>
+    {address && <PolkadexBalances svc={svc} address={address} head={head} refresh={refresh} />}
+    {eth && move && <EthereumBalances key={eth} svc={svc} address={eth} move={move} refresh={refresh} />}
   </section>;
 }
 
@@ -110,5 +120,5 @@ export function NowInWallet({ svc, address, move }: Account & { move?: MoveContr
     return { pdex: amount(b.native.free, net.assets.PDEX), usdt: amount(b.usdt.balance, net.assets.USDT!) };
   }, [session, net, move, address]);
   const state = useRead(read, svc.factories.now);
-  return state.last ? <p className="wallet-now">{t('wallet.now', state.last.data)}</p> : <ReadNotice {...state} />;
+  return state.last ? <p className="wallet-now">{wholeTokens(t('wallet.now', state.last.data))}</p> : <ReadNotice {...state} />;
 }
