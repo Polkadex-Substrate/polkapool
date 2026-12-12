@@ -355,7 +355,7 @@ elif [ "$CURL_RC" = 22 ] && [ "$CURL_CODE" = 404 ] && node --no-warnings --exper
 ' "$NETWORK"; then
   echo "     verify-live: no signed status.json is served; new swaps stay off until one is published to KV (status-publish.sh); expected before the key ceremony"
 else
-  bad "status.json unavailable ($(why))"
+  bad "status.json check failed: no signed status.json is served to this runner ($(why))"
 fi
 
 if [ "$FAILS" -gt 0 ]; then echo "FAIL verify-live: $FAILS problem(s) on $HOST"; exit 1; fi
