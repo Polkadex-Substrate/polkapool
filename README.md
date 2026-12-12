@@ -1,5 +1,7 @@
 # Polkapool
 
+[Start here for development and handoffs](STARTUP.md) | [Polkapool Backlog](https://github.com/orgs/Polkadex-Substrate/projects/50/views/3)
+
 A static web app for swapping PDEX and USDT on the Polkadex chain's built-in
 pool (pallet-asset-conversion), and for adding to and withdrawing from that
 pool, from the user's own wallet. No server of ours holds funds or sits
@@ -314,9 +316,8 @@ four are read-only: nothing is approved or sent.
 
 ## Release pipeline
 
-The [prioritized product backlog](docs/PRODUCT-BACKLOG.md) tracks the remaining
-sprints, dependencies, acceptance criteria and completed work. Update it as
-each sprint progresses.
+The [Polkapool Backlog](https://github.com/orgs/Polkadex-Substrate/projects/50/views/3) tracks delivery.
+Record acceptance criteria, dependencies and handoffs on the linked issues.
 
 The release path is written down step by step in `docs/RELEASE.md`: the
 reproducible build (`npm run release:build`, `bash scripts/release/repro-check.sh`),

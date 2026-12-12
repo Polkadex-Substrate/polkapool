@@ -1,6 +1,6 @@
 # Roadmap: sprints from the end of the audit backlog
 
-For current priorities and sprint status, see [PRODUCT-BACKLOG.md](PRODUCT-BACKLOG.md).
+For current priorities and sprint status, see [Polkapool Backlog](https://github.com/orgs/Polkadex-Substrate/projects/50/views/3).
 The dated reconciliation sections below retain historical evidence.
 
 Starting point: commit `175c1af` (branch `fix/s5-sprint`), 2026-11-18. Audit

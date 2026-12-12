@@ -1,5 +1,7 @@
 # Required development workflow
 
+Start with [the workstream startup guide](STARTUP.md) on each handoff.
+
 The user requires strict test-driven development.
 
 1. For every behavior change or bug fix, write the acceptance or regression
@@ -21,11 +23,10 @@ The user requires strict test-driven development.
    recovery when changing transaction flows. Tests must never send real funds.
 6. Report environment-blocked checks accurately. Keep socket integration
    tests enabled in the normal check command even when a sandbox cannot run them.
-7. Use docs/PRODUCT-BACKLOG.md to select and track sprint work. Update affected
-   items in the same commit/PR as implementation, fixes or acceptance work.
-   Record status, dependencies and evidence; mark Done only when the item's
-   acceptance criteria are met. At sprint close, preserve completed IDs,
-   reconcile roadmap/acceptance notes and identify the next unblocked priority.
+7. Use the [Polkapool project](https://github.com/orgs/Polkadex-Substrate/projects/50)
+   for priority, status, iteration and rank. Use its linked issues for sprint
+   evidence, dependencies, blockers and the next action. Check the saved
+   fields and keep unfinished acceptance work open. Preserve completed IDs.
 
 8. Before every pull request, the author reviews the full diff against the
    intended base and checks it against the issue's acceptance criteria.
@@ -40,7 +41,8 @@ See [the latest review](docs/TDD-REVIEW.md) and
 
 ## CTO coordination (read first each working day)
 
-Priorities, standing instructions, decisions and status for this repository live in `docs/cto/`. Read `docs/cto/README.md` once, then each day read `docs/cto/FROM-CTO.md`, `docs/cto/DECISIONS.md`, and new comments on issue #145 ("CTO notes").
-The backlog is the GitHub Project https://github.com/orgs/Polkadex-Substrate/projects/50: file every item there with a priority. `docs/PRODUCT-BACKLOG.md` (rule 7) keeps sprint evidence.
-At the end of each working block update `docs/cto/STATUS.md` in the same pull request as the work.
-Nothing is merged, deployed, signed or published without the CEO. No credentials anywhere.
+Read [the coordination guide](docs/cto/README.md), the standing instructions
+and the decisions it links. Read the latest comments on each active issue.
+Update that issue and its project card at the end of the block. Keep private
+information out of the public repository. Follow the authorization for the
+current run. Merge permission does not grant release or signing permission.
