@@ -894,3 +894,42 @@ test('an upgrade while the confirmation quote is loading cancels that approval',
   expect(s.f.sent).toHaveLength(0); expect(s.ctl.getSnapshot().review).toBeNull();
   expect(s.ctl.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.checking');
 });
+
+test('a quote started before a round trip cannot match the retyped amount', async () => {
+  s = await ready();
+  const release = s.f.holdQuotes(), calls = s.f.counts.quote;
+  await typeAndQuote(s, '8');
+  expect(s.f.counts.quote).toBeGreaterThan(calls);
+  s.ctl.selectLocal('USDT');
+  s.ctl.selectLocal('PDEX');
+  s.ctl.setText('8');
+  release(); await flush();
+  expect(s.ctl.getSnapshot().quote).toBeNull();
+  s.timers.runAll(); await flush();
+  expect(s.ctl.getSnapshot().quote).toBeTruthy();
+});
+
+test('a fresh reversal does not inherit the failure of an earlier quote', async () => {
+  s = await ready();
+  vi.spyOn(s.f.session, 'quote').mockResolvedValueOnce('no-quote');
+  await typeAndQuote(s, '8');
+  expect(s.ctl.getSnapshot().quoteFailed).toBe(true);
+  s.ctl.selectLocal('USDT');
+  s.ctl.selectLocal('PDEX');
+  s.ctl.setText('8');
+  expect(s.ctl.getSnapshot().quoteFailed).toBe(false);
+});
+
+test('local pair selection cannot retarget a review or pending submission', async () => {
+  s = await ready(); s.ctl.openReview();
+  const reviewed = s.ctl.getSnapshot();
+  expect(reviewed.review).toBeTruthy();
+  s.ctl.selectLocal('USDT');
+  expect(s.ctl.getSnapshot()).toBe(reviewed);
+  await s.ctl.confirm();
+  const pending = s.ctl.getSnapshot();
+  expect(pending.tx).toBeTruthy();
+  s.ctl.selectLocal('USDT');
+  expect(s.ctl.getSnapshot()).toBe(pending);
+  expect(s.f.sent).toHaveLength(1);
+});

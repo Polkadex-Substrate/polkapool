@@ -68,11 +68,21 @@ async function stage(mode: 'buy' | 'sell' | 'across') {
 async function stageReview(mode: 'buy' | 'sell') {
   const { m, user } = await stage(mode);
   await screen.findByLabelText(/You pay/);
+  expect(document.querySelector('.swap-form select')).toBeNull();
   await act(async () => { m.timers.runAll(); await flush(); });
   await user.click(button(t('swap.review')));
   const dialog = await screen.findByRole('dialog');
   return { m, user, dialog };
 }
+
+test('the existing staged flip remains independent of the local selectors', async () => {
+  const { user, m } = await stage('sell');
+  await screen.findByLabelText(/You pay PDEX/);
+  expect(document.querySelector('.swap-form select')).toBeNull();
+  await user.click(button(t('swap.flip')));
+  expect(m.services().swap!.getSnapshot().form).toMatchObject({ from: 'USDT', text: '' });
+  expect(m.f.sent).toHaveLength(0);
+});
 
 test('a staged review holds its label until dismissed', async () => {
   const { user } = await stageReview('sell');

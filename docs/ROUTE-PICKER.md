@@ -20,8 +20,13 @@ Changing direction clears that choice. A pause keeps the selected pair
 visible. If only the swap is paused, clear First swap to choose a direct
 transfer. Incoming swaps still require a separate choice after arrival.
 
-The local swap has its own controls. Unifying the cards and accepting
-the screens remain open.
+On the local Swap card, choosing either token sets the other token on
+the configured Polkadex network. Changing direction clears the amount
+and quote while keeping the exact side. The direction button offers
+the same reversal. A pause keeps both selections and the amount visible.
+Pool and staged swaps keep their existing token labels.
+
+Unifying the cards and accepting the screens remain open.
 
 ## From the user's side
 

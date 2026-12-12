@@ -103,3 +103,15 @@ test.each(['swap', 'pool'] as const)('%s settings ignore targetless events and c
   await user.click(gear); fireEvent.pointerDown(gear); expect(screen.getByRole('heading', { name: t('swap.settingsTitle') })).toBeTruthy();
   fireEvent.pointerDown(document.body); expect(screen.queryByRole('heading', { name: t('swap.settingsTitle') })).toBeNull();
 });
+
+test('a missing local asset cannot offer a token choice or reverse into an unconfigured pair', async () => {
+  const m = await setup({ ...TESTNET, assets: { ...TESTNET.assets, USDT: null } });
+  render(<MemoryRouter><SwapPage /></MemoryRouter>);
+  expect(document.querySelector('.swap-form select')).toBeNull();
+  expect(screen.getByText(t('swap.token.testUsdt'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('swap.flip') }).getAttribute('aria-disabled')).toBe('true');
+  act(() => m.swap.selectLocal('USDT'));
+  expect(m.swap.getSnapshot().form.from).toBe('PDEX');
+  expect(m.swap.getSnapshot().preflight.issues[0]?.code).toBe('config');
+  expect(m.f.sent).toHaveLength(0);
+});
