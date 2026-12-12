@@ -18,13 +18,27 @@ const legacy = { ...raw, metadataAtVersion: { '14': raw.metadata } };
 const request = (fixture: ChainFixture, method: string, params: unknown[] = []) =>
   createRpcHandler(fixture)(JSON.stringify({ id: 1, method, params })).map((line) => JSON.parse(line));
 
-test('394 is selectable while the default remains the existing 393 fixture', () => {
-  expect(loadFixture(root).specVersion).toBe(393);
-  const fx = loadFixture(root, 394);
+test('the default browser fixture uses the complete testnet 394 capture and keeps 393 selectable', () => {
+  const fx = loadFixture(root);
   expect(fx.specVersion).toBe(394);
+  expect(fx).toEqual(loadFixture(root, 394));
+  expect(loadFixture(root, 393).specVersion).toBe(393);
   expect(fx.genesisHash).toBe(raw.genesisHash);
   expect(Object.keys(fx.metadataAtVersion)).toEqual(['14', '15', '16']);
-  expect(fx.metadataAtVersion['14']).toBe(raw.metadata);
+  expect(fx.metadataAtVersion).toEqual(raw.metadataAtVersion);
+  expect(fx.metadata).toBe(raw.metadata);
+});
+test.each([393, 394] as const)('spec %s RPC identity matches System.Version on reads and subscriptions', (spec) => {
+  const fx = loadFixture(root, spec);
+  const registry = new TypeRegistry();
+  const md = new Metadata(registry, fx.metadataAtVersion['16']! as `0x${string}`);
+  registry.setMetadata(md);
+  const system = md.asLatest.pallets.find(p => p.name.toString() === 'System')!;
+  const version = system.constants.find(c => c.name.toString() === 'Version')!;
+  const { apis, ...identity } = registry.createType<RuntimeVersion>('RuntimeVersion', version.value.toU8a(true)).toJSON() as Record<string, unknown>;
+  expect(identity).toMatchObject({ specVersion: spec, specName: 'node', implName: 'polkadex-official', transactionVersion: 3 });
+  expect(request(fx, 'state_getRuntimeVersion')[0].result).toMatchObject(identity);
+  expect(request(fx, 'state_subscribeRuntimeVersion')[1].params.result).toMatchObject(identity);
 });
 test('runtime reads and subscriptions report the supplied fixture version', () => {
   expect(request(legacy, 'state_getRuntimeVersion')[0].result.specVersion).toBe(394);
