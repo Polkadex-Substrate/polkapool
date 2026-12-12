@@ -4165,3 +4165,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     as the matched hash. No extra block fetch or wallet request is needed.
     Tests cover conflicting copies, repeated imports, unavailable evidence,
     save retry, exact-in and exact-out swaps, deposits and withdrawals.
+
+297. **The right-edge Feedback tab opens the report over the current page and supports one optional screenshot (#221, #207).**
+    The existing footer and Help links remain. The tray uses the same deferred form and a native modal
+    dialog. Screen capture needs a click and the browser's picker. Only the app origin gets permission
+    to request it. The tray hides during capture, the video stops after one frame and the person can
+    remove the preview. A local PNG or JPEG works without a picker. The page never loads a third-party
+    script. The transport checks the network's canonical origin and offers only a clean official link
+    from gateways. No CSP changes are needed.
+
+    Text alone keeps decision 280's webhook and 8 KiB limit. Both submission paths use the same
+    rate limits. An image is limited to 2 MiB and normalized to a JPEG at most 1920 pixels on each
+    axis. The Worker uses its Images binding to decode and re-encode untrusted input. The Slack bot
+    uploads and shares the screenshot with the report as plain text blocks, without public storage.
+    The bot credential stays in Worker secrets. See docs/FEEDBACK.md for setup and privacy limits.

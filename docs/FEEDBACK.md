@@ -1,58 +1,55 @@
 # Problem reports ("Report a problem")
 
-Issue #200, DECISIONS 280. The app has its own form instead of a third-party
-widget: a widget would run another company's script on every page of an app
-that moves money. The form posts to the site's own Worker, which forwards a
-plain-text message to the team's Slack channel.
+Issues #200, #207 and #221, DECISIONS 280, 295 and 297. The app has its own form.
+Only the site's Worker contacts Slack.
 
 ## How it works
 
-1. **Report a problem** is in the footer of every page and at the end of Help.
-   It opens the page `#/feedback`. The form is available only on the
-   official origin for the build's network (`siteUrl` in `src/config/networks.ts`).
-   A copy on a gateway, a partner site or the other network shows a link
-   to the official form instead. It opens a new tab without a referrer,
-   query parameters, contact information, message or wallet details.
-2. The person writes what happened (10 to 2,000 characters) and may add an
-   email address or a Telegram handle (at most 100 characters). When a wallet
-   is connected, a box (unticked) lets them add its address; its label shows
-   the address shortened as elsewhere in the app (first 6 and last 4
-   characters). The box is unticked again whenever the connected address
-   changes or the wallet disconnects.
-3. The app checks the page origin again before sending. If it differs or
-   the network is unknown, no request is made. On the official site the
-   app sends `POST /api/feedback` to its own origin with a JSON body of
-   exactly these fields (`src/features/feedback/feedback.ts`): `message`,
-   `contact`, `website` (a hidden trap field, empty for people), `version`,
-   `commit`, `network`, `route` (the page the form was opened from),
-   `supportCode` (of the newest swap, pool change or move in this browser, or
-   null), `userAgent`, `time` (UTC) and `address` (null unless the box was
-   ticked). The CSP needs no change: `connect-src` already has `'self'`.
-4. The Worker (`worker/index.ts`, first for `/api/feedback` through
-   `run_worker_first`) checks, in this order: POST only (else 405); the
-   `Origin` header is the site itself, `https://swap-testnet.polkadex.ee` or
-   `https://swap.polkadex.ee`, compared exactly, so a longer host, a prefix,
-   a port or another scheme is refused (else 403);
-   `Content-Type: application/json` (else 400); the secret and both rate limit
-   bindings are there (else 503); a usable client IP (else 503); the body is
-   at most 8 KB (else 413); every field, its type and its length, the network
-   matching the site, and no other field (else 400). Only then are the limits
-   asked, so a refused report (400, 413) never spends a slot: first the
-   per-client limit (`FEEDBACK_LIMIT`, else 429 with `Retry-After: 60`); then a
-   filled honeypot field gets the same 204 as a sent report and nothing is
-   sent; then the limit for the whole network (`FEEDBACK_GLOBAL_LIMIT`, else
-   429 with `Retry-After: 60`).
-5. It then posts the message to the webhook with a 5 second limit, following
-   no redirect (a redirect answer counts as a failure), and answers 204 when
-   Slack accepts it, else 503.
+1. **Feedback** on the right edge opens a modal tray over the current page.
+   Escape or Close discards the draft and returns focus to the tab. The
+   footer and Help still open the full form at `#/feedback`. On a gateway or
+   other origin both entry points offer a clean link to the official form.
+   The request code independently checks the network's official origin.
+2. Describe what happened in 10 to 2,000 characters. An email or Telegram
+   handle of up to 100 characters is optional. The wallet checkbox starts
+   unticked and resets when the connected account changes or disconnects.
+3. **Take a screenshot** opens the browser's picker. Choose the current tab
+   to capture the page behind the tray. The app hides the form, draws one
+   frame without audio and stops sharing, including on error or timeout.
+   Only the app itself can request display capture under Permissions-Policy.
+   **Attach an image** selects a PNG or JPEG up to 2 MiB, including on a
+   phone with no picker. Both paths produce a JPEG preview up to 1920 pixels
+   on its longer side. The preview can show balances, addresses, references
+   or other private information even with the wallet checkbox unticked.
+   Remove it if necessary. Nothing is uploaded until **Send**.
+4. The app posts to `/api/feedback` on its own origin. A text report uses
+   `application/json` and the existing 8 KiB budget. Its fields are `message`,
+   `contact`, `website` (empty honeypot), `version`, `commit`, `network`, `route`
+   (page path only), `supportCode` (latest saved operation, if any),
+   `userAgent`, `time` (UTC) and `address` (null unless selected). An image
+   report uses `application/vnd.polkapool.feedback+json` with exactly
+   `report` (same fields and budget) and `screenshot` (JPEG data URL).
+5. The Worker allows POST only (405 otherwise). It checks the exact Origin
+   against the site and network (403), content type (400), webhook and rate
+   limit configuration and client IP (503), declared and streamed size (413)
+   and the report fields (400). Only image requests get extra space for a
+   base64 image of up to 2 MiB and 64 bytes of envelope. After the client
+   limit, the honeypot returns 204 without forwarding. The shared limit
+   follows. Both return 429 with `Retry-After: 60` when exceeded.
+6. Text alone uses the incoming webhook with a five-second timeout. With
+   an image, Cloudflare Images checks the format and dimensions, decodes
+   the image and produces a fresh JPEG under the same size limit. Bad input
+   or output (400 or 413) here spends a slot because decoding runs after
+   both limits. The Worker requests `files.getUploadURLExternal`, sends
+   only the re-encoded bytes to the Slack upload host and shares the file
+   with plain text blocks using `files.completeUploadExternal`. No redirect
+   is followed. The three Slack requests share a 15-second deadline. The
+   Worker returns 204 only on confirmation of the file ID. A failed transfer
+   returns 503 without silently posting a second, text-only report.
 
-Answers the app shows: 204 sent; 429 "try again in N seconds"; 400 and 413
-"not accepted, check what you wrote"; anything else (503, 404, no network)
-"could not be sent, check your connection and try again in a minute". What
-was typed stays in the form. A 503 from Slack comes after the per-client
-slot was spent and Cloudflare's binding has no way to give it back, so the
-copy says to wait a minute rather than promise that an immediate retry
-works.
+The form retains the draft and preview on failure. After an uncertain
+response, check for a duplicate before retrying. Wait at least one minute
+after an upstream failure. Removing the screenshot restores text-only delivery.
 
 ## The Slack message
 
@@ -89,7 +86,7 @@ What happened:
 | on at most 30 lines, each after "| ".
 ```
 
-## The secret, once per Worker
+## The webhook, once per Worker
 
 Each Worker needs the Slack incoming webhook URL as the secret
 `FEEDBACK_SLACK_WEBHOOK`. It must start with `https://hooks.slack.com/`;
@@ -117,10 +114,25 @@ For mainnet the same with the mainnet deploy token and
 channel (or at least a different webhook) per network if you want to revoke
 one without the other. Setting or changing the secret needs no release.
 
+## Screenshot setup, once per Worker
+
+Use a Slack app with the bot scope `files:write`. Install or reinstall it
+after changing scopes and invite the bot to the same private channel as
+the webhook for that network. In the Worker's Variables and Secrets, set
+`FEEDBACK_SLACK_BOT_TOKEN` to the bot token and `FEEDBACK_SLACK_CHANNEL_ID`
+to the channel ID, one value per secret. Keep both out of browser builds.
+The existing webhook is still required.
+
+Check that Cloudflare Images transformations are enabled for the account
+and review usage limits before release. Each environment in `wrangler.jsonc`
+declares the `IMAGES` binding. No image bucket or public file URL is needed.
+Missing upload settings give `image_not_configured`. Existing text reports
+continue to work.
+
 ## The rate limits
 
 `wrangler.jsonc` gives each network two bindings. Both answer 429 with
-`Retry-After: 60` and are asked only for a report that passed every check.
+`Retry-After: 60` and are asked after report validation and before image decoding.
 
 - `FEEDBACK_LIMIT`, per client: 1 report per 60 seconds, testnet in namespace
   9702 and mainnet in 9703. The key comes from `CF-Connecting-IP`: an IPv4
@@ -147,20 +159,23 @@ used the client's slot for that minute.
 - Unit tests: `test/unit/feedbackWorker.test.ts` (every answer, the origin
   check, the honeypot, the size limit, the removed characters, escaping,
   defanging, the 30 lines, the secret, both limits with the IPv6 /64 key and
-  the logs), `test/unit/feedback.test.ts`, `test/ui/feedback.test.tsx`, and
-  the browser test `e2e/feedback.spec.ts`.
+  the logs), `test/unit/feedback.test.ts`, `test/ui/feedback.test.tsx`,
+  `test/ui/feedbackTray.test.tsx` and the browser test `e2e/feedback.spec.ts`.
 - After a deploy, `bash scripts/release/verify-live.sh testnet` checks that a
   GET of `/api/feedback` answers 405. It never sends a report.
 - One real report after setting the secret: open the site, Report a problem,
   write a test line, Send, and check the channel. Then a second one within a
   minute must say to try again in 60 seconds.
+- After the window resets, use a test screen with no sensitive data. Capture
+  the current tab, inspect the preview and remove it. Repeat, send and
+  confirm the image and report appear together once in the same channel.
 
 ## What is never sent, and what is never logged
 
-- Never sent: balances, amounts, browser storage, wallet names, the wallet
-  address without the ticked box, cookies (the request omits credentials) or
-  the referrer.
-- Never logged by the Worker: the webhook URL, the message, the contact, the
+- The report never includes browser storage, cookies or the referrer. The
+  app adds no balance or wallet name and includes an address field only by
+  consent. Anything visible in a screenshot or typed into the form is shared.
+- Never logged by the Worker: the image, token, upload URL, webhook URL, message, contact,
   wallet address, the user agent and the client IP. Each refusal or failure
   writes one line `feedback {"reason": ...}` with a fixed code and at most a
   field name, an HTTP status or an error name. Codes: `method_not_allowed`,
@@ -168,6 +183,7 @@ used the client's slot for that minute.
   missing or invalid), `no_client_ip`, `too_large`, `body_read_error`,
   `bad_json`, `invalid_field` (with the field name), `rate_limited`,
   `honeypot`, `global_rate_limited`, `limiter_error` (either binding),
+  `bad_attachment`, `image_not_configured`, `invalid_image`, `upload_failed`,
   `slack_http` (with Slack's status), `slack_timeout` and `slack_fetch_error`.
   On mainnet only these console lines are kept; Cloudflare's invocation logs
   stay off (DECISIONS 270).

@@ -53,6 +53,7 @@
   "env": {
     "testnet": {
       "name": "polkapool-testnet",
+      "images": { "binding": "IMAGES" },
       // Problem reports (DECISIONS 280). FEEDBACK_LIMIT: per client, keyed by
       // the IPv4 address or the IPv6 /64. Cloudflare counts per location over
       // 10 or 60 seconds only; one a minute is the nearest to the 3 per 10
@@ -74,6 +75,7 @@
     },
     "mainnet": {
       "name": "polkapool-mainnet",
+      "images": { "binding": "IMAGES" },
       // Problem reports, the same two limits as on testnet, in their own namespaces (DECISIONS 280).
       "ratelimits": [
         { "name": "FEEDBACK_LIMIT", "namespace_id": "9703", "simple": { "limit": 1, "period": 60 } },

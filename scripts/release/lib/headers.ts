@@ -25,7 +25,7 @@ import { shareTabs } from '../../../src/ui/shareLinks.ts';
 export const HEADERS_FILE = '_headers';
 
 export const PERMISSIONS_POLICY = [
-  'accelerometer=()', 'autoplay=()', 'camera=()', 'display-capture=()', 'geolocation=()', 'gyroscope=()', 'hid=()',
+  'accelerometer=()', 'autoplay=()', 'camera=()', 'display-capture=(self)', 'geolocation=()', 'gyroscope=()', 'hid=()',
   'magnetometer=()', 'microphone=()', 'midi=()', 'payment=()', 'serial=()', 'usb=()', 'browsing-topics=()',
 ].join(', ');
 
