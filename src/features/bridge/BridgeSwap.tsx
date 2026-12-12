@@ -123,13 +123,18 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const reviewable = !pending && !(swapFirst && s.form.direction === 'out' && !sellMode);
   // The exact leftover of this account's one-approval sale, once read from the events.
   const leftover = r?.sell?.leftover && r.sender === s.account && BigInt(r.sell.leftover) !== 0n ? BigInt(r.sell.leftover) : null;
+  // A completed swap can be transferred directly. Only a guided Sell still needs the whole route.
+  const proceedsId = useId();
+  const proceedsStop = !outOpen ? 'route.blocked.move' : route === 'sell' && !swapOpen ? 'route.blocked.route' : null;
+  const proceedsNote = proceedsStop && <p id={proceedsId} className="note">{t(proceedsStop)}</p>;
+  const canContinueOut = () => canChoose('out', route === 'sell');
   // A slow lookup can finish after switching to Buy or back to a local
   // swap. Neither its prefill nor its error belongs to that new form.
   const lookup = useRef(0);
   useLayoutEffect(() => {
     setChecking(false);
     return () => { lookup.current++; };
-  }, [c, route, s.workspace, s.form]);
+  }, [c, route, s.workspace, s.form, proceedsStop]);
   const startOut = async () => {
     const request = ++lookup.current;
     setChecking(true); c.clearError();
@@ -143,12 +148,14 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   };
   const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
     const request = ++lookup.current;
+    if (!canContinueOut()) { c.clearError(); return; }
     const tx = swap.getSnapshot().tx;
     setChecking(true); c.clearError();
     try {
       const route = await c.checkRoute(proceeds.asset);
       if (request !== lookup.current) return;
       if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
+      if (!canContinueOut()) return;
       const fee = route.collector === s.account ? 0n : route.tokenFee;
       const keep = proceeds.asset === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
       const amount = proceeds.amount - fee - keep;
@@ -314,7 +321,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         </form>
         {r && <MoveProgress svc={svc} c={c} />}
         {leftover !== null && <div className="move-leftover">
-          <button type="button" className="btn btn-secondary" disabled={pending || s.busy || checking} onClick={() => void continueOut({ asset: 'USDT', amount: leftover, account: r!.sender })}>{t('move.sell.moveToo')}</button>
+          {proceedsNote}
+          <button type="button" className="btn btn-secondary" disabled={pending || s.busy || checking || !!proceedsStop}
+            aria-describedby={proceedsStop ? proceedsId : undefined} onClick={() => void continueOut({ asset: 'USDT', amount: leftover, account: r!.sender })}>{t('move.sell.moveToo')}</button>
           <button type="button" className="btn btn-secondary" disabled={s.busy || checking} onClick={() => swapBack(leftover)}>{t('move.sell.swapBack')}</button>
           {pending && <p className="small muted">{t('move.sell.moveTooLater')}</p>}
         </div>}
@@ -340,7 +349,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {restoring && !s.checkpoint?.hash && <RecoveryReferenceForm key={`${svc.net.id}:${s.checkpoint?.account}:${s.checkpoint?.id}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint?.account !== s.account} />}
         {/* A typed-in swap reference can be changed until the swap result is known (audit UI-2). */}
         {restoring && s.checkpoint?.hash && s.checkpoint.entered && s.recovered === null && !s.checkpointFailed && <ChangeReference key={`${svc.net.id}:${s.checkpoint.account}:${s.checkpoint.id}:${s.checkpoint.hash}`} onRecover={recoverSwap} disabled={s.busy || s.checkpoint.account !== s.account} />}
-        {stage === 'localOut' && <button type="button" className="btn btn-cta" disabled={checking || !proceeds} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>}
+        {stage === 'localOut' && <>
+          {proceedsNote}
+          <button type="button" className="btn btn-cta" disabled={checking || !proceeds || !!proceedsStop}
+            aria-describedby={proceedsStop ? proceedsId : undefined} onClick={() => void continueOut(proceeds!)}>{t('move.continueMove')}</button>
+        </>}
         {actionError}
       </>}
       {!s.historySaved && <p role="alert">{t('move.notSaved')}</p>}
