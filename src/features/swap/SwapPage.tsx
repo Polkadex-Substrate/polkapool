@@ -150,6 +150,7 @@ function SwapScreen({ svc, controller, headingLevel }: { svc: AppServicesValue; 
   // Settings never come back by themselves: a review or a tracker closes them (without moving focus) and only
   // the Settings button or the price protection link opens them (UI-25).
   useEffect(() => { if (s.review || s.tx) setSettingsOpen(false); }, [s.review, s.tx]);
+  useEffect(() => () => controller.cancelQueuedReview(), [controller]);
   useFocusTrackerAfterReview(!!s.review, !!s.tx);
   return (
     <section className="card swap-card" aria-labelledby="swap-title">
@@ -224,7 +225,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
   const phase = walletPhase(w);
   const q = s.quote;
   const impactLevel = q ? impactLevelOf(q.impactBps, net.limits) : null;
-  const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, amountValid: s.amount.ok, issues: s.preflight.issues, impactLevel });
+  const cta = swapCta({ wallet: phase, hasAccount: !!w?.selected, text: s.form.text, amountValid: s.amount.ok, issues: s.reviewWait ? [] : s.preflight.issues, impactLevel });
   const fields = fieldTexts({ kind: s.form.kind, text: s.form.text, quote: q, decimalsIn: decimalsOf(net, from), decimalsOut: decimalsOf(net, to) });
 
   const issue = s.preflight.issues[0] ?? null;
@@ -294,7 +295,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
       </>}
 
       <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
-        {text && <p>{text.main}</p>}
+        {s.reviewWait === 'checking' ? <p>{t('review.checkingPrice')}</p> : text && <p>{text.main}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
@@ -303,11 +304,11 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
         <button
           type={cta.action === 'review' ? 'submit' : 'button'}
           className={cta.tone === 'danger' ? 'btn btn-cta btn-danger' : 'btn btn-cta'}
-          disabled={cta.disabled}
+          disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined}
           aria-describedby={empty ? 'swap-next-step' : text ? 'swap-issue' : undefined}
           onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget) : undefined}
         >
-          {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
+          {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
         {cta.key === 'swap.cta.impactHigh' && <p className="muted small center">{t('swap.cta.impactHighHint')}</p>}
         {empty && <p className="muted small center" id="swap-next-step">{t('swap.cta.enterAmount')}</p>}
