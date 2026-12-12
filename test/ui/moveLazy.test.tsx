@@ -3,6 +3,7 @@
 // separate chunks, loaded when a screen needs them. The Swap screen alone
 // loads none of it; a saved move or journey (reload recovery) loads it at
 // start, so an in-flight transfer is still tracked.
+import { guided } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -18,13 +19,13 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 // The screen is created once per page load; each test starts as a page that has not loaded it.
 beforeEach(() => { replaceMoveScreen(); });
 
-test('on the Swap screen nothing Ethereum is loaded, and the route buttons already follow the gates without the controller', async () => {
+test('on the Swap screen nothing Ethereum is loaded, and the guided balances already follow the gates without the controller', async () => {
   const screenLoad = vi.spyOn(loaders, 'screen'), controllerLoad = vi.spyOn(loaders, 'controller');
   const m = mountApp(); await settle(m); await act(async () => { await flush(); });
   expect(screenLoad).not.toHaveBeenCalled(); expect(controllerLoad).not.toHaveBeenCalled();
   expect(m.services().move).toBeNull();
-  expect((screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement).disabled).toBe(false);
-  expect((screen.getByRole('button', { name: t('route.sell') }) as HTMLButtonElement).disabled).toBe(false);
+  expect(guided('buy').disabled).toBe(false);
+  expect(guided('sell').disabled).toBe(false);
 });
 
 test('opening Across networks loads the screen and the controller, once', async () => {

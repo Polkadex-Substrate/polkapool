@@ -2,10 +2,18 @@
 
 Proposal for [#225](https://github.com/Polkadex-Substrate/polkapool/issues/225).
 Decision [301](DECISIONS.md#route-selection) limits implementation to existing
-journeys. This note does not change the released interface. The
-[approved Swap layout](SWAP-DESIGN.md) remains the starting point.
+journeys. The [approved Swap layout](SWAP-DESIGN.md) remains the starting point.
 [Product navigation](https://github.com/Polkadex-Substrate/polkapool/issues/226)
 is still open.
+
+## Current implementation
+
+Under **Guided routes**, the From and To groups cover the two existing
+guided journeys. Choosing either balance sets its counterpart. Changing
+direction starts a fresh amount. A paused direction remains visible with
+its reason. An active review, transfer or saved swap keeps its tracker.
+The local swap, direct transfers and optional PDEX steps still use their
+own controls. Unifying those controls and the card layout remains open.
 
 ## From the user's side
 

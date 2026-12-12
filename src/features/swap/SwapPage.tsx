@@ -33,9 +33,16 @@ const noMove = () => null;
 const localPdex = { network: 'local', asset: 'PDEX' } as const;
 const remoteUsdt = { network: 'remote', asset: 'USDT' } as const;
 
-function guidedChoice(svc: AppServicesValue, route: RouteKind) {
+// The two guided journeys are reversals. Keep their displayed balances
+// and the pairs checked at activation on the same identities.
+const guidedPairs = [
+  { route: 'buy', from: remoteUsdt, to: localPdex },
+  { route: 'sell', from: localPdex, to: remoteUsdt },
+] as const;
+
+function guidedChoice(svc: AppServicesValue, pair: typeof guidedPairs[number]) {
   const gates = { ...svc.moveGate, swap: svc.net.features.swap && svc.capabilities?.swap.ok === true && svc.statusAllows() };
-  return route === 'buy' ? planPair(remoteUsdt, localPdex, gates) : planPair(localPdex, remoteUsdt, gates);
+  return planPair(pair.from, pair.to, gates);
 }
 
 export function SwapPage() {
@@ -58,20 +65,24 @@ export function SwapPage() {
   const heldId = useId();
   const describedBy = upgrade ? noteId : undefined;
   const [, refreshChoices] = useReducer((revision: number) => revision + 1, 0);
-  const choices = svc?.net.bridge ? (['buy', 'sell'] as const)
-    .filter(route => route === 'buy' ? svc.net.features.routeBuy : svc.net.features.routeSell)
-    .map(route => {
-      const plan = guidedChoice(svc, route);
-      const held = !!move && !move.canChooseRoute(route);
-      const reason = 'blocked' in plan ? plan.blocked : null;
-      const choose = () => {
-        // A signed switch can close between rendering and keyboard activation.
-        const current = guidedChoice(svc, route);
-        if ('blocked' in current || (move && !move.canChooseRoute(route))) refreshChoices();
-        else setMode(route);
-      };
-      return { route, held, reason, choose };
-    }) : [];
+  const bridge = svc?.net.bridge;
+  const choices = svc && bridge ? guidedPairs.map(pair => {
+    const { route } = pair;
+    const label = (balance: typeof localPdex | typeof remoteUsdt) => t('route.balance', {
+      token: symbolOf(svc.net, balance.asset),
+      network: balance.network === 'local' ? svc.net.label : bridge.chainName,
+    });
+    const plan = guidedChoice(svc, pair);
+    const held = !!move && !move.canChooseRoute(route);
+    const reason = 'blocked' in plan ? plan.blocked : null;
+    const choose = () => {
+      // A signed switch can close between rendering and keyboard activation.
+      const current = guidedChoice(svc, pair);
+      if ('blocked' in current || (move && !move.canChooseRoute(route))) refreshChoices();
+      else setMode(route);
+    };
+    return { route, from: label(pair.from), to: label(pair.to), held, reason, choose };
+  }) : [];
   // FR-W2: the Move screen, its controller and the Ethereum code load only when this screen is opened.
   const loadMove = svc?.loadMove;
   useEffect(() => { if (mode !== 'local') loadMove?.(); }, [mode, loadMove]);
@@ -87,16 +98,23 @@ export function SwapPage() {
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
       {choices.length > 0 && <details className="guided-routes">
         <summary>{t('route.group')}<ChevronIcon className="chev" /></summary>
-        <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
-          {choices.map(({ route, held, reason, choose }) => <button key={route} type="button" className="btn btn-secondary"
-            aria-pressed={mode === route} disabled={!capable || !!reason || svc?.capabilities?.signing.ok !== true || held}
-            aria-describedby={!capable ? describedBy : held ? heldId : reason ? `${noteId}-${route}` : undefined}
-            onClick={choose}>{t(`route.${route}`)}</button>)}
+        <div className="small muted" id={`${noteId}-hint`}>{t('route.linked')}</div>
+        <div className="route-entries">
+          {(['from', 'to'] as const).map(side => <fieldset key={side} aria-describedby={`${noteId}-hint`}>
+            <legend>{t(side === 'from' ? 'route.from' : 'route.to')}</legend>
+            {choices.map(choice => <label key={choice.route}>
+              <input type="radio" name={`${noteId}-${side}`} value={choice.route} checked={mode === choice.route}
+                disabled={!capable || !!choice.reason || svc?.capabilities?.signing.ok !== true || choice.held}
+                aria-describedby={!capable ? describedBy : choice.held ? heldId : choice.reason ? `${noteId}-${choice.route}` : undefined}
+                onChange={choice.choose} />
+              {choice[side]}
+            </label>)}
+          </fieldset>)}
         </div>
         {routeHeld && <p className="muted small" id={heldId}>{t('route.current')}</p>}
-        {capable && choices.map(({ route, reason, held }) => !held && reason &&
+        {capable && choices.map(({ route, reason, held, from, to }) => !held && reason &&
           <p key={route} className="muted small">
-            {t('route.reasonLabel', { name: t(`route.${route}`) })}{' '}
+            {t('route.reasonLabel', { from, to })}{' '}
             <span id={`${noteId}-${route}`}>{t(pairReasons[reason])}</span>
           </p>)}
       </details>}
