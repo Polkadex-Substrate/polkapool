@@ -148,7 +148,7 @@ test.each([
 ] as const)('%s: phone guidance with a copy-link button instead of install advice', async (_n, extra, copy) => {
   const user = userEvent.setup();
   mount({ navigator: { userAgent: IPHONE, maxTouchPoints: 5 }, ...extra });
-  await user.click(screen.getByRole('button', { name: t('wallet.getWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
   expect(screen.getByText(t(copy))).toBeTruthy();
   expect(screen.queryByText(t('wallet.get'))).toBeNull();
   const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
@@ -160,7 +160,7 @@ test.each([
 test('a clipboard that refuses leaves no false "copied" message', async () => {
   const user = userEvent.setup();
   mount({ navigator: { userAgent: IPHONE, maxTouchPoints: 5 } });
-  await user.click(screen.getByRole('button', { name: t('wallet.getWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
   await user.click(screen.getByRole('button', { name: t('wallet.copyLink') }));
   await act(async () => { await Promise.resolve(); });
@@ -170,7 +170,7 @@ test('a clipboard that refuses leaves no false "copied" message', async () => {
 test('a computer with no wallet still gets the install advice', async () => {
   const user = userEvent.setup();
   mount({});
-  await user.click(screen.getByRole('button', { name: t('wallet.getWallet') }));
+  await user.click(screen.getByRole('button', { name: t('wallet.connectWallet') }));
   expect(screen.getByText(t('wallet.get'))).toBeTruthy();
 });
 
@@ -210,7 +210,7 @@ test('with nobody connected yet, the first account is the tab stop and takes foc
 
 test('composition Escape leaves the Polkadex wallet menu open; ordinary Escape closes it', async () => {
   const user = userEvent.setup(); mount({});
-  const trigger = screen.getByRole('button', { name: t('wallet.getWallet') }); await user.click(trigger);
+  const trigger = screen.getByRole('button', { name: t('wallet.connectWallet') }); await user.click(trigger);
   const panel = screen.getByRole('group'); const focused = document.activeElement;
   fireEvent.keyDown(panel, { key: 'Escape', isComposing: true });
   expect(screen.queryByRole('group')).toBe(panel); expect(document.activeElement).toBe(focused);

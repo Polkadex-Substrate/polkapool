@@ -296,7 +296,16 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .popover-title { font-size: 15px; font-weight: 600; }
 
 @media (max-width: 520px) {
-  .wallet-panel { position: fixed; left: 16px; right: 16px; top: 56px; width: auto; max-width: none; }
+  /* The network badge and wallet trigger can wrap onto two lines. Use
+     their full height for both placement and scroll space. Allow 8px
+     each for header padding, the popover gap and bottom clearance. */
+  .topbar-end { position: relative; }
+  .topbar-end .wallet-menu { position: static; }
+  .topbar-end .wallet-panel {
+    width: calc(100vw - 32px);
+    max-height: calc(100vh - 100% - 24px);
+    max-height: calc(100dvh - 100% - 24px);
+  }
   /* The settings panel spans the card's width instead of hanging off its gear. */
   .settings-anchor { position: static; }
   .settings-panel { left: 0; right: 0; width: auto; max-width: none; }
@@ -345,6 +354,10 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
    vertical flow on phones. All values still come from the same controller. */
 .trade-workspace { width: 100%; min-width: 0; }
 .move-tabs, .move-wallets { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.guided-routes { margin: -4px 0 16px; }
+.guided-routes summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--accent-text); font-size: 14px; cursor: pointer; }
+.guided-routes .move-tabs { margin: 6px 0 0; }
+.guided-routes[open] > summary .chev { transform: rotate(180deg); }
 .move-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 .move-tabs > p { flex-basis: 100%; margin: 0; }
 .move-card { margin-bottom: 18px; max-width: none; }

@@ -5,6 +5,7 @@
 // label stays inside its pill, and a balance or a figure keeps its token name whole: on Swap and Pool, in the
 // price protection settings, in both review dialogs and in the progress and result of a swap, a deposit and a
 // withdrawal. At the default size the look stays as it was.
+import { enlarge } from './support/enlarge.ts';
 import type { Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
 import { balanceLine, BLOCK_MS, connectWallet, expect, pdex, test } from './support/flowFixtures.ts';
@@ -14,15 +15,6 @@ import type { E2eWallet } from './support/wallet.ts';
 
 // No block arrives unless a test makes one, so a new head never disables a review button mid-click.
 test.use({ blockTimeMs: 0 });
-
-async function enlarge(page: Page, k: number, navOnly: boolean): Promise<void> {
-  await page.route('**/*.css', async (route) => {
-    const response = await route.fetch(), css = await response.text();
-    const body = navOnly ? `${css}\n.tabs a { font-size: ${13 * k}px !important; }`
-      : css.replace(/font-size:\s*([\d.]+)px/g, (_, px: string) => `font-size: ${Number(px) * k}px`);
-    await route.fulfill({ response, body });
-  });
-}
 
 /** Each button's label as the page lays it out: its text, how many lines it takes (a line is a run of text boxes at one
  * height, within 2 px), the button's height and the room between the label and the button's top and bottom edges. Text

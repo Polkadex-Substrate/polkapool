@@ -8,7 +8,7 @@ import { hash } from '../helpers/moveSetup.ts';
 import { memoryStorage } from '../helpers/fakeSession.ts';
 
 const menu = () => screen.queryByRole('group', { name: 'Choose a wallet' });
-const trigger = () => screen.getByRole('button', { name: 'Get a wallet' });
+const trigger = () => screen.getByRole('button', { name: 'Connect wallet' });
 function setup() {
   const win = { injectedWeb3: {}, navigator: { userAgent: 'iPhone Mobile' } };
   const wallet = new WalletController({ win, hash, storage: memoryStorage(), genesisHash: null, setTimeout: () => 0 });

@@ -16,12 +16,17 @@ for (const fail of [false, true]) {
     await page.goto('/#/help');
     await expect(page.getByRole('heading', { level: 1, name: COPY['nav.help'] })).toBeVisible();
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.getWallet'] });
+    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] });
     const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
     const close = menu.getByRole('button', { name: COPY['wallet.close'] });
     const copy = menu.getByRole('button', { name: COPY['wallet.copyLink'] });
     const status = menu.getByRole('status', { name: COPY['wallet.linkCopyStatus'] });
     await trigger.click(); await expect(close).toBeFocused();
+    // When the header wraps, the panel must still start below its own trigger.
+    const triggerBox = (await trigger.boundingBox())!, panelBox = (await menu.boundingBox())!;
+    expect(panelBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
+    expect(panelBox.x).toBeGreaterThanOrEqual(0);
+    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(320);
     await page.keyboard.press('Tab'); await expect(copy).toBeFocused();
     await page.keyboard.press('Enter'); await expect(status).toHaveText(COPY['wallet.copyingLink']);
     await page.keyboard.press('Tab'); await expect(menu).toHaveCount(0); await expect(trigger).toHaveAttribute('aria-expanded', 'false');
