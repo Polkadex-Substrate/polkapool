@@ -92,7 +92,7 @@ test('pool shares come immediately before risk and explain fees without promisin
   expect(answer).toMatch(/withdraw.*both tokens/i);
   expect(answer).toContain('how much people swap');
   expect(answer).toMatch(/price.*less.*held/i);
-  expect(answer).toContain('No return is guaranteed.');
+  expect(answer).toContain('You may get back less than you put in.');
   expect(answer).toMatch(/There are no other rewards today\.$/);
   expect(answer).not.toMatch(/\b(APY|APR|earn|profit)\b|more of both|guaranteed return|\{/i);
   expect(t('help.poolShares', { poolFee: '0.7%' })).toContain('0.7%');
