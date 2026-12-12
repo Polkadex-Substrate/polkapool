@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { savedJourney } from '../helpers/swapRecovery.ts';
+import { movesKey } from '../../src/features/bridge/shared.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
@@ -134,6 +135,27 @@ test.each(['fresh', 'older tab'])('completed incoming receipt survives reload in
   await user.click(button(t('route.buy')));
   await screen.findByRole('heading', { name: t('route.buy') });
   expect(next.services().move!.getSnapshot().history).toContainEqual(expect.objectContaining({ id: receipt.id, state: 'delivered' }));
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  expect(next.f.sent).toHaveLength(0);
+});
+
+test('an unfinished delivery remains resumable until this tab sees completion in saved history', async () => {
+  const { m } = await stage('buy');
+  const storage = m.storage;
+  cleanup();
+  const next = mountApp({ storage }), user = userEvent.setup(); await settle(next);
+  await act(async () => { await next.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(button(t('move.across')));
+  const move = next.services().move!;
+  expect((await screen.findByRole('button', { name: t('move.continueSwap') }) as HTMLButtonElement).disabled).toBe(false);
+  const key = movesKey(TESTNET.id);
+  const rows = JSON.parse(storage.getItem(key)!);
+  rows[0].swapCompleted = true;
+  storage.setItem(key, JSON.stringify(rows));
+  act(() => { expect(move.retrySaveHistory()).toBe(true); });
+  expect(move.getSnapshot().history[0]?.swapCompleted).toBe(true);
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  await user.click(button(t('route.buy')));
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   expect(next.f.sent).toHaveLength(0);
 });
