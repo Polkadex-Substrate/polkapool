@@ -73,6 +73,7 @@ export function TxProgress(p: {
       </ol>
       <div id={statusId} role="status" aria-live="polite" className="tracker-status">
         <p className="tracker-main">{wholeTokens(tKey(key(line.copyKey), vars))}</p>
+        {p.state.name === 'signing' && !p.txHash && <p>{t('tx.cancelInWallet')}</p>}
         {line.secondKey && <p>{wholeTokens(tKey(key(line.secondKey), vars))}</p>}
         {p.result}
       </div>
