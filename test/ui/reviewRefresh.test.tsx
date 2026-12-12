@@ -42,6 +42,7 @@ test.each(modes)('%s keeps Review usable, announces the wait, and opens exactly 
   button.focus();
   fireEvent.click(button);
   expect(button.textContent).toBe('Checking the price');
+  expect(screen.getAllByText(t('value.updating')).length).toBeGreaterThan(0);
   expect(button.getAttribute('aria-disabled')).toBe('true');
   expect(document.activeElement).toBe(button);
   expect(document.querySelector(mode === 'swap' ? '#swap-issue' : '#pool-issue')!.textContent).toContain('Checking the price');
@@ -140,4 +141,124 @@ test('a rejected pool state read reports failure and releases the request', asyn
   expect(pool.getSnapshot().notice).toBe('review.readFailed');
   expect(pool.getSnapshot().reviewWait).toBeNull();
   expect(pool.getSnapshot().review).toBeNull();
+});
+
+async function isolated(mode: typeof modes[number]) {
+  const m = await ready(mode);
+  if (mode === 'swap') m.pool.setActive(false); else m.swap.stop();
+  return m;
+}
+
+test.each(modes)('%s a second press after a failed balance read cannot use the old balance', async mode => {
+  const { ctl, f } = await isolated(mode);
+  vi.spyOn(f.session, 'balances').mockRejectedValueOnce(new Error('offline'));
+  f.emitHead(12); ctl.openReview(); await flush();
+  expect(ctl.getSnapshot().notice).toBe('review.readFailed');
+  ctl.openReview();
+  expect(ctl.getSnapshot().review).toBeNull();
+  f.emitHead(13); await flush();
+  expect(ctl.getSnapshot().notice).toBeNull();
+  ctl.openReview();
+  expect(ctl.getSnapshot().review).not.toBeNull();
+});
+
+test.each(modes)('%s ignores an old balance response during the next block read', async mode => {
+  const { ctl, f, hold, issues } = await isolated(mode);
+  const good = await f.session.balances(M6_ACCOUNT);
+  let release!: () => void;
+  const old = new Promise<typeof good>(resolve => { release = () => resolve(good); });
+  vi.spyOn(f.session, 'balances').mockReturnValueOnce(old);
+  f.emitHead(12); await flush(); ctl.openReview();
+  const latest = hold();
+  f.setBalances({ native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'Liquid' } });
+  f.emitHead(13); await flush();
+  expect(ctl.getSnapshot().balances!.native.free).toBe(0n);
+  release(); await flush(); latest(); await flush();
+  expect(ctl.getSnapshot().review).toBeNull();
+  expect(ctl.getSnapshot().balances!.native.free).toBe(0n);
+  expect(issues()[0]?.severity).toBe('block');
+});
+
+test('a new head replaces a slow quote for an edited amount', async () => {
+  const { swap, f, timers } = await isolated('swap');
+  const quote = f.session.quote;
+  let release!: () => void;
+  vi.spyOn(f.session, 'quote').mockImplementationOnce((req, h) => new Promise(resolve => { release = () => resolve(quote(req, h)); }));
+  swap.setText('11'); timers.runAll(); await flush(); swap.openReview();
+  expect(swap.getSnapshot().reviewWait).toBe('checking');
+  f.emitHead(12); await flush();
+  expect(swap.getSnapshot().review?.quote.at.number).toBe(12);
+  release(); await flush();
+  expect(swap.getSnapshot().review?.id).toBe(1);
+});
+
+test.each(['add', 'remove'] as const)('%s leaving and returning in the same block starts a new read', async mode => {
+  const { f, hold, pool } = await isolated(mode);
+  const old = hold(); f.emitHead(12); await flush(); pool.openReview();
+  pool.setActive(false);
+  const latest = hold(); pool.setActive(true); pool.openReview(); await flush();
+  expect(pool.getSnapshot().reviewWait).toBe('checking');
+  old(); await flush(); expect(pool.getSnapshot().review).toBeNull();
+  f.setHeld(LP_SUPPLY / 7n); latest(); await flush();
+  expect(pool.getSnapshot().review?.held).toBe(LP_SUPPLY / 7n);
+});
+
+const poor = { native: { free: 0n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status: 'Liquid' as const } };
+test.each(modes)('%s a late block balance cannot replace the zero balance just read by Confirm', async mode => {
+  const { ctl, f } = await isolated(mode);
+  ctl.openReview();
+  const healthy = await f.session.balances(M6_ACCOUNT);
+  let releaseOld!: () => void, releaseNew!: () => void;
+  const old = new Promise<typeof healthy>(resolve => { releaseOld = () => resolve(healthy); });
+  const current = new Promise<typeof healthy>(resolve => { releaseNew = () => resolve(poor); });
+  const balances = vi.spyOn(f.session, 'balances').mockReturnValueOnce(old).mockReturnValueOnce(current);
+  f.emitHead(12); await flush();
+  const confirming = ctl.confirm(); await flush();
+  expect(balances).toHaveBeenCalledTimes(2);
+  releaseNew(); releaseOld(); await confirming;
+  expect(f.sent).toHaveLength(0);
+  expect(ctl.getSnapshot().balances?.native.free).toBe(0n);
+});
+
+test.each(modes)('%s keeps the request until both price and balance arrive', async mode => {
+  const { ctl, f, hold, issues } = await isolated(mode);
+  const healthy = await f.session.balances(M6_ACCOUNT);
+  const balances = vi.spyOn(f.session, 'balances').mockResolvedValueOnce(poor);
+  f.emitHead(12); await flush(); expect(issues()[0]?.severity).toBe('block');
+  let release!: () => void;
+  balances.mockReturnValueOnce(new Promise(resolve => { release = () => resolve(healthy); }));
+  const price = hold(); f.emitHead(13); await flush(); ctl.openReview();
+  expect(ctl.getSnapshot().reviewWait).toBe('checking');
+  price(); await flush(); expect(ctl.getSnapshot().review).toBeNull();
+  release(); await flush(); expect(issues()).toEqual([]);
+  expect(ctl.getSnapshot().review).not.toBeNull();
+});
+
+test('an older input completion cannot cancel the third edit', async () => {
+  const { swap, f, timers } = await isolated('swap');
+  const edit = (text: string) => { const release = f.holdQuotes(); swap.setText(text); timers.runAll(); return release; };
+  const old = edit('11'); await flush();
+  const second = edit('12'); second(); await flush();
+  const current = edit('13'); await flush(); swap.openReview();
+  old(); await flush(); current(); await flush();
+  expect(swap.getSnapshot().review?.typedText).toBe('13');
+});
+
+test('the latest input need not wait for a superseded block quote', async () => {
+  const { swap, f, timers } = await isolated('swap');
+  const old = f.holdQuotes(); f.emitHead(12); await flush();
+  const latest = f.holdQuotes(); swap.setText('12'); timers.runAll(); await flush();
+  swap.openReview(); latest(); await flush();
+  expect(swap.getSnapshot().review?.typedText).toBe('12');
+  old(); await flush(); expect(swap.getSnapshot().review?.id).toBe(1);
+});
+
+test.each(['add', 'remove'] as const)('%s ignores late pool data from a replaced block at the same height', async mode => {
+  const { pool, f } = await isolated(mode);
+  const old = f.holdPool(); f.emitHead(12, '0x01'); await flush();
+  const latest = f.holdPool(); f.emitHead(12, '0x02'); await flush();
+  f.setHeld(LP_SUPPLY / 5n); latest(); await flush();
+  f.setHeld(LP_SUPPLY / 8n); old(); await flush();
+  expect(pool.getSnapshot().fresh).toBe(true);
+  expect(pool.getSnapshot().held).toBe(LP_SUPPLY / 5n);
 });

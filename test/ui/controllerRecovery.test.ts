@@ -42,6 +42,19 @@ test.each(['error', 'no-block', 'no-pool'] as const)('a successful deposit toler
   } finally { ctl.stop(); }
 });
 for (const kind of ['swap', 'pool'] as const) {
+  test(`${kind}: a separate background cross-check cannot stall a fresh review`, async () => {
+    const { f, ctl, clock } = await setup(kind, false);
+    let release!: () => void;
+    const original = f.session.crossCheck;
+    vi.spyOn(f.session, 'crossCheck').mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { release = resolve; }); return original();
+    });
+    try {
+      clock.now = 8000; f.emitHead(12); ctl.openReview(); await flush();
+      expect(ctl.getSnapshot().review).not.toBeNull();
+      expect(f.sent).toHaveLength(0);
+    } finally { release(); ctl.stop(); }
+  });
   test(`${kind}: a cancelled review awaiting cross-check cannot send after a newer review opens`, async () => {
     const { f, ctl, clock } = await setup(kind, false);
     try {
