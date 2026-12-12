@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { loaders } from '../../src/features/bridge/loaders.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
 import { t } from '../../src/copy/en.ts';
@@ -198,14 +199,25 @@ test('leaving a paused Sell for a standalone swap cannot create a journey checkp
   expect(m.services().move!.getSnapshot().checkpoint).toBeNull();
 });
 
-test('restoring a saved swap through Buy shows its actual recovery controls, without relabeling it', async () => {
+test.each(['loaded', 'delayed'])('a %s saved swap keeps its actual recovery controls and cannot be relabeled', async timing => {
+  const load = loaders.controller;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  if (timing === 'delayed') vi.spyOn(loaders, 'controller').mockImplementation(async () => { await held; return load(); });
   const storage = memoryStorage();
   const key = 'polkapool:v1:polkadex-testnet:journey';
   const checkpoint = { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 };
   storage.setItem(key, JSON.stringify({ network: TESTNET.genesisHash, checkpoint, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
   const m = mountApp({ storage }), user = userEvent.setup();
   await settle(m);
-  await user.click(button(t('route.buy')));
+  if (timing === 'delayed') {
+    await user.click(button(t('route.buy')));
+    expect(m.services().move).toBeNull();
+    await act(async () => { release(); await flush(); });
+  } else {
+    expect((button(t('route.buy')) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(button(t('move.across')));
+  }
   expect(await screen.findByText(t('move.restoreSwap'))).toBeTruthy();
   expect(screen.getByRole('heading', { name: t('move.title') })).toBeTruthy();
   expect(screen.queryByRole('list', { name: t('route.tracker') })).toBeNull();
