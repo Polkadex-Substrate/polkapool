@@ -84,10 +84,13 @@ issues. Never paste credentials into any record.
 1. Before writing code, recheck the issue's timeline, linked branches, open
    PRs and recent merges. Look for the issue number and the affected feature.
    A PR can arrive before the project card changes.
-2. When starting work, set the current iteration and **In progress** on the
-   project. Leave one short note on the issue with the branch, the acceptance
-   criteria being handled and the next check. Read it back alongside any
-   concurrent updates. Preserve the existing assignee.
+2. Before starting a branch, leave one public-safe note on the issue with
+   the proposed branch, acceptance criteria and next check. Read it back
+   alongside any concurrent updates. Resolve overlapping claims before
+   coding. Preserve the active branch, assignee and review status. Review
+   existing work or take only uncovered criteria. For an unclaimed item,
+   set the current iteration and **In progress** on the project and verify
+   both fields.
 3. Recheck the timeline before opening a PR and again before merging. If
    someone else covered the same criteria, verify their change on the latest
    main or review their PR. Keep only uncovered cases in a follow-up. Link
