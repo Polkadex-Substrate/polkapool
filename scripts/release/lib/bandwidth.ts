@@ -12,8 +12,9 @@ function units(value: unknown, field: string, allowZero = false): bigint {
 export function assessBandwidth(input: unknown) {
   if (!Array.isArray(input) || input.length !== SENDERS.length) throw new Error('Expected one row for each of the four senders.');
   const remaining = new Set(SENDERS);
-  return input.map((row: unknown) => {
+  return Array.from(input, (row: unknown) => {
     if (!row || typeof row !== 'object') throw new Error('Expected a sender row.');
+    if (Object.keys(row).length !== 7) throw new Error('Expected exactly the seven sender fields.');
     const { sender, unit, periodDays, cost, transfers, retainedFee, timeoutSeconds } = row as Record<string, unknown>;
     if (typeof sender !== 'string' || !remaining.delete(sender)) throw new Error('Unknown or duplicate sender.');
     if (typeof unit !== 'string' || !/^[A-Za-z][A-Za-z0-9._-]{0,31}$/.test(unit)) throw new Error(`Invalid unit for ${sender}.`);
