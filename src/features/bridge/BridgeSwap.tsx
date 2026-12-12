@@ -170,6 +170,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       document.removeEventListener('pointerdown', outside);
     };
   }, [picking]);
+  const canContinueSwap = r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id;
   const actionError = s.error && !s.review && <>
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
@@ -231,7 +232,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
-        {!pending && <button type="submit" className="btn btn-cta" disabled={s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {!pending && <button type="submit" className={canContinueSwap ? 'btn btn-secondary' : 'btn btn-cta'} disabled={s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
         {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}
@@ -240,7 +241,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           <button type="button" className="btn btn-secondary" disabled={s.busy || checking} onClick={() => swapBack(leftover)}>{t('move.sell.swapBack')}</button>
           {pending && <p className="small muted">{t('move.sell.moveTooLater')}</p>}
         </div>}
-        {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
+        {canContinueSwap && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
           // Only what the arrival can spend: the wallet minimum and the fee reserve stay.
           const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
           c.clearError();

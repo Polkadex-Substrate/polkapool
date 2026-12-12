@@ -1,36 +1,61 @@
 # Polkapool design system
 
-Polkapool uses flat colours on a dark surface. Give each view one pink
-primary action. Use the same meaning for a colour on Swap, Pool, Move,
-Activity, Faucet and Feedback. Keep labels, icons and live status text
-so every state is understandable without colour.
+Use the [Polkadex media kit](https://polkadex.ee/mediaKit) for Brand Colors,
+BrandGuidelines.md and the logo pack. The [Explorer brand page](https://explorer.polkadex.ee/brand)
+shows the roles in use. Polkapool follows the 12 December 2026 media kit
+decision for state green and uses flat fills throughout. The Explorer's
+lighter text tints and its website gradient stay out of Polkapool.
 
-| Role | Base | Text on dark | Use | Avoid |
-| --- | --- | --- | --- | --- |
-| Pink | `--accent` #E6007A | `--accent-text` #FF5CAD | Primary action, active navigation and keyboard focus | A second filled action, errors or cards |
-| Violet | `--violet` #6745D2 | `--violet-text` #A48FE4 | Current step, selected tab, secondary control or section marker | Status meaning or raw violet text |
-| Green | `--success` #14F195 | #14F195 or `--success-figure` #00E676 | Connected, delivered, confirmed amounts | Buttons, links or decoration |
-| Amber | `--warning` #FFA500 | #FFA500 | Sent, waiting, updating, pending, cautions and limits | Failure and button fills |
-| Blue | `--blue` #148FE8 | `--blue-text` #4FABEE | Help links, instructions, fees and timing | Actions or raw blue text |
-| Red | `--danger` #FF4D4D | #FF4D4D | Failed, blocked or invalid input | Cautions and voluntary exits |
+## Colour roles
+
+Give each view one primary action. Use the same meaning on Swap, Pool,
+Move, Activity, Faucet and Feedback. Keep labels, icons and live status
+text so every state is understandable without colour.
+
+| Role | Token and value | Use | Avoid |
+| --- | --- | --- | --- |
+| Act | `--accent` #E6007A | Primary action, active navigation and keyboard focus | A second filled action, body text, errors and card fills |
+| Structure | `--violet` #6745D2 | Selected tabs, step markers, 2 px edges, section tiles, progress, secondary actions and chart series | Text or state meaning |
+| Good | `--success` #0CA564 | Connected, in sync, delivered and done on chain | Buttons, links and decoration |
+| Positive figures | `--success-figure` #00E676 | Confirmed receipts and growth | Amounts paid or estimates |
+| Attention | `--warning` #FFA500 | Sent, waiting, pending, updating, below a limit and cautions | Failures and buttons |
+| Guidance | `--blue` #148FE8 | Guides, help links, fees, timing notes and info chips | Actions or blue text on a tinted background |
+| Disabled | `--disabled` #77777D | Disabled control borders | Text |
+| Failure | `--danger` #FF4D4D | Failed, blocked, invalid input and losses | Calm exits and cautions |
+
+The failure colour comes from the Explorer kit because the media kit
+has no error colour. Use only the six role hues in charts. Keep the
+existing neutral surfaces and text. Use blue text only on a plain
+surface and neutral labels on blue washes. Violet and disabled grey
+have too little contrast for text.
 
 ## Applying the tokens
 
 Use [the root tokens](../src/ui/styles.css) directly. The focus ring uses
-`--focus` #FF5CAD. The primary label uses `--on-accent` #FFFFFF. Hover
-keeps the flat fill and adds an inset line. Avoid a pink and violet
-gradient. The Feedback tab is a secondary control. Sending the report is
-the form's primary action.
+`--focus` #E6007A with a `--glow` of `rgba(230, 0, 122, 0.2)`. The primary
+label uses `--on-accent` #FFFFFF. Hover keeps the flat fill and adds an
+inset line. The Feedback tab is a secondary control. Sending the report
+is the form's primary action.
 
-The `-soft` tokens use alpha 0.18 for violet, 0.16 for blue and pink,
-and 0.12 for green, amber and red. The `-border` tokens use 0.50 for
-violet, 0.45 for blue and red, and 0.40 for amber. Use only the same
-base hues for new tints, with 0.06 to 0.08 for panel washes.
+Extend a colour only by adjusting its alpha. The `-soft` tokens use 0.18
+for violet, 0.16 for blue and pink, and 0.12 for green, amber and red.
+Use 0.35 to 0.55 for lines and 0.06 to 0.08 for panel washes.
 
 Move and Activity distinguish delivery in progress from confirmed receipt.
 An unchecked saved record keeps a waiting label until checked. A cancelled
-or unsent move keeps a neutral label. Preserve the exact transaction text,
-fees, minimums and risk prompts.
+or unsent move keeps a neutral label. Preserve transaction text, fees,
+minimums and risk prompts. A high-impact warning stays amber and the
+action keeps its ordinary colour.
+
+## Logo and voice
+
+Choose the logo pack variant for the surface, light or dark. Display the
+mark at least 32 px wide with one mark height of clear space on each side.
+Keep its original colour and proportions. Avoid skew, stretch, shadows,
+unnecessary animation and imagery that obscures the mark.
+
+Lead with the verb, as in “Connect your wallet”. State limitations plainly.
+Give the actual number, such as the fee or time remaining.
 
 ## Reviewing a change
 

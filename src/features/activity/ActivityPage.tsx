@@ -435,7 +435,7 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
           <TokenIcon asset={to} size={24} className="pair-second" />
         </span>
         <span className="activity-title">{title}</span>
-        <span className={`badge-tone tone-${line.tone}`}>{tKey(lineKey, { ...limitVars(net), fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
+        <span className={`badge-tone tone-${r.unverified ? 'progress' : line.tone}`}>{tKey(lineKey, { ...limitVars(net), fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
       </div>
       <p className="activity-amounts">{summary}</p>
       <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
