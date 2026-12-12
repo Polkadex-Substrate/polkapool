@@ -261,6 +261,17 @@ describe('Swap screen', () => {
     expect(screen.getByLabelText(/You pay tUSDT/)).toBeTruthy();
   });
 
+  test('a network fee still being estimated has a pending label', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    vi.spyOn(m.f.session, 'estimateFee').mockImplementation(() => new Promise(() => {}));
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await settle(m.timers);
+    expect(screen.getByText(COPY['swap.feeWorking']).classList.contains('text-warning')).toBe(true);
+  });
+
   test('Max is enabled on an empty field once connected, and while the fee is unknown the card says why, with a retry', async () => {
     const user = userEvent.setup();
     const m = mount();
@@ -273,7 +284,7 @@ describe('Swap screen', () => {
     expect(max.disabled).toBe(true);
     const note = document.getElementById('swap-fee-note')!;
     expect(note.getAttribute('role')).toBe('status'); expect(note.getAttribute('aria-live')).toBe('polite');
-    expect(within(note).getByText(COPY['preflight.feeFailed'])).toBeTruthy();
+    expect(within(note).getByText(COPY['preflight.feeFailed']).classList.contains('text-danger')).toBe(true);
     expect(screen.getAllByText(/Try again/i)).toHaveLength(1); // the button only: the sentence does not say it too
     est.mockResolvedValue(19_000_000_000n);
     await user.click(screen.getByRole('button', { name: COPY['swap.feeRetry'] }));

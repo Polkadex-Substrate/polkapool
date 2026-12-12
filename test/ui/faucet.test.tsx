@@ -69,11 +69,11 @@ test('shows live amounts and quotas from the faucet host before a claim, and sta
   expect(calls[0]![1]).toMatchObject({method:'GET',mode:'cors',credentials:'omit',cache:'no-store'});
   cleanup();
   mockApi(vi.fn(), async()=>new Response(null,{status:503})); await mount();
-  expect(await screen.findByText(/current amounts and limits are unavailable/)).toBeTruthy();
+  expect((await screen.findByText(/current amounts and limits are unavailable/)).classList.contains('text-warning')).toBe(true);
   expect(screen.getByRole('button',{name:'Request test tokens'})).toHaveProperty('disabled',false);
   cleanup();
   mockApi(vi.fn(), async()=>Response.json({...live,drip:{pdex:10}})); await mount();
-  expect(await screen.findByText(/current amounts and limits are unavailable/)).toBeTruthy();
+  expect((await screen.findByText(/current amounts and limits are unavailable/)).classList.contains('text-warning')).toBe(true);
 });
 test('leaving the form during a status read ignores its late result', async () => {
   let finish!: (r: Response)=>void;
@@ -101,7 +101,7 @@ test('a different faucet asset disables the pool claim form', async () => {
 test('a network with no faucet base calls nothing and says the faucet is unavailable', async () => {
   const send=vi.fn(); mockApi(send);
   await mount({...TESTNET, faucetUrl: null});
-  expect(screen.getByText(/faucet is unavailable/)).toBeTruthy();
+  expect(screen.getByText(/faucet is unavailable/).classList.contains('text-danger')).toBe(true);
   const button=screen.getByRole('button',{name:'Request test tokens'});
   expect(button).toHaveProperty('disabled',true);
   fireEvent.change(screen.getByLabelText('Public Polkadex address'),{target:{value:address}});

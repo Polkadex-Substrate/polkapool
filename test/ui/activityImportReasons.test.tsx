@@ -35,19 +35,19 @@ const json = (v: unknown) => new File([JSON.stringify(v)], 'a.json', { type: 'ap
 function untouched(f: ReturnType<typeof setup>) {
   for (const k of [activityKey(TESTNET.id), movesKey(TESTNET.id), unreadableKey(TESTNET.id)]) expect(f.storage.getItem(k)).toBeNull();
 }
-const warn = () => status().querySelector('p.note.note-warn');
+const errorNote = () => status().querySelector('p.note.note-error');
 
-test('1: a file over the limit says so, with the limit written as 2 MB, in the warning style', async () => {
+test('1: a file over the limit says so, with the limit written as 2 MB, in the error style', async () => {
   const f = setup();
   const big = new File(['x'], 'a.json'); Object.defineProperty(big, 'size', { value: 2_000_001 });
   await pick(big);
   expect(status().textContent).toBe(t('activity.import.tooLarge', { size: '2 MB' }));
-  expect(status().textContent).toContain('2 MB'); expect(warn()).toBeTruthy(); untouched(f);
+  expect(status().textContent).toContain('2 MB'); expect(errorNote()).toBeTruthy(); untouched(f);
 });
 test('2: a file the browser cannot read is unreadable', async () => {
   const f = setup(); const file = new File(['{}'], 'a.json'); vi.spyOn(file, 'text').mockRejectedValue(new Error('denied'));
   await pick(file);
-  expect(status().textContent).toBe(t('activity.import.unreadable')); expect(warn()).toBeTruthy(); untouched(f);
+  expect(status().textContent).toBe(t('activity.import.unreadable')); expect(errorNote()).toBeTruthy(); untouched(f);
 });
 test('3: text that is not JSON is unreadable and never reaches the legacy parser', async () => {
   const f = setup(); await pick(new File(['not json at all'], 'a.json'));
@@ -56,7 +56,7 @@ test('3: text that is not JSON is unreadable and never reaches the legacy parser
 test('4: a JSON array is an old export and goes to the legacy parser', async () => {
   setup(); await pick(json([]));
   expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' }));
-  expect(warn()).toBeNull();
+  expect(errorNote()).toBeNull();
 });
 test('5: JSON that is neither an object nor an array is unreadable', async () => {
   for (const v of [null, 5, 'text', true]) {
@@ -80,7 +80,7 @@ test('8: an object whose activity or moves is not a list is unreadable', async (
 });
 test('9: a good file still imports and its result line is not a warning', async () => {
   setup(); await pick(json({ v: 2, network: TESTNET.id, activity: [], moves: [] }));
-  expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' })); expect(warn()).toBeNull();
+  expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' })); expect(errorNote()).toBeNull();
 });
 test('the region says "Reading" first so a repeat of the same failure is announced again', async () => {
   setup();

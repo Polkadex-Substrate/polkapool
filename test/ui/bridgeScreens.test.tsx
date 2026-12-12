@@ -332,6 +332,11 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  const move = m.services().move!;
+  act(() => move.setAccount(null));
+  expect((screen.getByRole('button', { name: t('move.continueSwap') }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-cta')).toBe(true);
+  act(() => move.setAccount({ address: ALICE, signer: {} }));
   // Delivered: a finished move offers no further check (audit UI-13).
   expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   const native = { free: 1000n * P, reserved: 0n, frozen: 0n };

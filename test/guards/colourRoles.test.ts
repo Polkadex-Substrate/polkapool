@@ -93,8 +93,11 @@ test.each(['color:#6745d2', 'color:var(--disabled)', 'color:var(--accent)', 'col
 
 test('state, guidance, current selection and secondary controls use distinct roles', () => {
   expect(css).toMatch(/\.move-steps \[aria-current="step"\] \{[^}]*border-left: 2px solid/);
+  expect(css).toMatch(/\.note-warn \{[^}]*box-shadow: none/);
+  expect(css).not.toContain('#swap-fee-note');
   const parsed = postcss.parse(css);
   for (const [selector, property, token] of [
+    ['.text-warning', 'color', 'warning'], ['.note-error', 'color', 'danger'], ['.note-warn', 'color', 'warning'],
     ['.btn-accent:disabled', 'border-color', 'disabled'], ['.btn-cta:disabled', 'border-color', 'disabled'],
     ['.tone-neutral .step-error .step-dot', 'background', 'panel'], ['.tone-neutral .step-error .step-dot', 'border-color', 'border-strong'],
     ['.tone-neutral .step-error .step-label', 'color', 'text-2'], ['.sev-confirm', 'color', 'warning'],
