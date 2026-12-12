@@ -423,6 +423,20 @@ describe('review, approval and the result', () => {
     ] });
     expect(s.ctl.getSnapshot().tx!.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_388n });
   });
+  test('a fresh price review keeps the original route check', async () => {
+    s = await ready();
+    let allowed = true;
+    s.ctl.openReview(() => allowed);
+    s.f.setReserves([R_PDEX, (R_USDT * 99n) / 100n]);
+    s.f.emitHead(11);
+    await flush();
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review?.notice).toBe('priceChanged');
+    allowed = false;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot()).toMatchObject({ notice: 'move.paused', review: null });
+  });
   test('the price moved more than 0.1% before the wallet: the review re-opens with "The price changed"', async () => {
     s = await ready();
     s.ctl.openReview();

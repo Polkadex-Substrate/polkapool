@@ -343,3 +343,17 @@ test.each(modes)('%s cancelling during the final balance read leaves the sheet c
   expect(ctl.getSnapshot().review).toBeNull();
   expect(f.sent).toHaveLength(0);
 });
+
+test('a staged swap still requires its route when the queued quote arrives', async () => {
+  const { swap, f, hold } = await ready('swap');
+  let allowed = true;
+  const release = hold();
+  f.emitHead(12); await flush();
+  swap.openReview(() => allowed);
+  expect(swap.getSnapshot().reviewWait).toBe('checking');
+  allowed = false;
+  release(); await flush();
+  expect(swap.getSnapshot()).toMatchObject({ review: null, reviewWait: null, notice: 'move.paused' });
+  swap.openReview();
+  expect(swap.getSnapshot().review).not.toBeNull();
+});

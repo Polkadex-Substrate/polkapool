@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
@@ -8,8 +8,10 @@ import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import { COMMITMENT, hash } from '../helpers/moveSetup.ts';
 import { flush } from '../helpers/fakeSession.ts';
 import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
+import { EvmBridge } from '../../src/bridge/evm.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
 
+beforeEach(() => { vi.spyOn(EvmBridge.prototype, 'nonce').mockResolvedValue(null); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const PASTED = encodeSs58(new Uint8Array(32).fill(9), hash);
 const tracker = () => within(screen.getByRole('list', { name: t('route.tracker') })).getAllByRole('listitem').map((li) => li.textContent);
