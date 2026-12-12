@@ -45,7 +45,10 @@ test.each(modes)('%s keeps Review usable, announces the wait, and opens exactly 
   expect(screen.getAllByText(t('value.updating')).length).toBeGreaterThan(0);
   expect(button.getAttribute('aria-disabled')).toBe('true');
   expect(document.activeElement).toBe(button);
-  expect(document.querySelector(mode === 'swap' ? '#swap-issue' : '#pool-issue')!.textContent).toContain('Checking the price');
+  const live = document.querySelector(mode === 'swap' ? '#swap-issue' : '#pool-issue')!;
+  expect(live.getAttribute('aria-live')).toBe('polite');
+  expect(live.textContent).toContain(t('value.updating'));
+  expect(live.textContent).toContain('Checking the price');
   fireEvent.click(button);
   expect(ctl.getSnapshot().review).toBeNull();
   await act(async () => { release(); await flush(); });
