@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { expandMetadata, GenericExtrinsic, Metadata, TypeRegistry } from '@polkadot/types';
 import type { SignerPayloadJSON } from '@polkadot/types/types';
 import { Keyring } from '@polkadot/keyring';
+import { hexToU8a } from '@polkadot/util';
 import { decodeAddress, encodeAddress } from '@polkadot/util-crypto';
 import { checkedSigner, eraExpired, eventForThrow, eventsForResult, signAndSendOptions, submit, type AskedPayload, type ResultLike } from '../../src/chain/submit.ts';
 import { outcomeFromEvents, readSwapExecuted, toDispatchErrorInput } from '../../src/chain/events.ts';
@@ -539,6 +540,32 @@ describe('a wallet that hands back its own signed transaction', () => {
     expect(later.state()).toEqual({ name: 'unconfirmed', note: 'expiryCheck' });
     // An immortal payload (a chain at its first block) has no era to count from: the app's own read stays.
     expect((await watch({ ...asked, era: '0x00' })).sent).toEqual([100]);
+  });
+
+  test('the SDK receives a snapshot of the checked transaction even if the wallet reuses its buffer', async () => {
+    const made = wallet.signTransaction(asked);
+    const hex = String(made.signedTransaction);
+    const bytes = hexToU8a(hex);
+    const read = vi.fn(() => bytes);
+    const result = { id: made.id, signature: made.signature, get signedTransaction() { return read(); } };
+    const kept = vi.fn();
+    const signer = checkedSigner({ signPayload: async () => result }, chain, kept, vi.fn()) as {
+      signPayload(p: SignerPayloadJSON): Promise<unknown>;
+    };
+    const snapshot = await signer.signPayload(asked);
+    bytes.fill(0);
+    expect(snapshot).toEqual({ id: made.id, signature: made.signature, signedTransaction: hex });
+    expect(read).toHaveBeenCalledOnce();
+    expect(kept).toHaveBeenCalledExactlyOnceWith(chain.createType('Extrinsic', hex).hash.toHex());
+  });
+
+  test('a signature-only snapshot stays signature-only when the wallet reuses its result object', async () => {
+    const signature = wallet.signPayload(asked);
+    const result = { ...signature };
+    const r = await sendWith(() => result);
+    result.signedTransaction = '0x00';
+    expect(r.sent).toEqual([signature]);
+    expect(r.hashes).toEqual([]);
   });
 
   test('a wallet that answers with an empty signed transaction is a signature-only wallet, as the library reads it', async () => {

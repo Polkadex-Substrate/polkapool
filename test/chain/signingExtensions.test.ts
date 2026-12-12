@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { Metadata, TypeRegistry, GenericExtrinsic } from '@polkadot/types';
+import type { SignerPayloadJSON } from '@polkadot/types/types';
 import { compactToU8a, u8aConcat, u8aToHex } from '@polkadot/util';
 import { blake2AsU8a } from '@polkadot/util-crypto';
 import { TESTNET } from '../../src/config/networks.ts';
@@ -108,7 +109,7 @@ class NodeSocket {
   close() { this.readyState = 3; this.served.close(); queueMicrotask(() => this.onclose?.({ code: 1000, reason: '' })); }
   send(body: string) {
     const { method, params } = JSON.parse(body) as { method: string; params?: unknown[] };
-    if (method === 'author_submitAndWatchExtrinsic') submitted.push(String(params![0]));
+    if (method === 'author_submitAndWatchExtrinsic' || method === 'author_submitExtrinsic') submitted.push(String(params![0]));
     this.served.message(body);
   }
 }
@@ -271,6 +272,47 @@ describe('FR-W5: every extrinsic the app sends is signed with CheckMetadataHash 
     const plan = swapPlan({ kind: 'exactIn', amountIn: 2n * PDEX_UNIT, amountOut: 1n, amountOutMin: 1n });
     expectMetadataHashEnabled(await sent((emit) => { session1.send(plan, session1.describe(plan).callHex, mode1Account(), { emit }); }), 'assetConversion.swapExactTokensForTokens');
   });
+
+  for (const mode of [0, 1] as const) {
+    const source = mode === 1 ? MODE1 : EXTENSION_KEY;
+    test(`wallet-built swap keeps metadata mode ${mode} and reaches the fake node unchanged`, async () => {
+      const plan = swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: 1n, amountOutMin: 1n });
+      const signer = { signPayload: async (p: SignerPayloadJSON) => wallet.signTransaction(p) };
+      const r = await sent(emit => {
+        session1.send(plan, session1.describe(plan).callHex, { ...account, source, signer }, { emit });
+      });
+      const check = mode === 1 ? expectMetadataHashEnabled : expectMetadataHashDisabled;
+      check(r, 'assetConversion.swapExactTokensForTokens');
+    });
+
+    test(`wallet-built swap changing metadata mode ${mode} is refused before either submission RPC`, async () => {
+      const plan = swapPlan({ kind: 'exactIn', amountIn: PDEX_UNIT, amountOut: 1n, amountOutMin: 1n });
+      const before = submitted.length;
+      const events: TxEvent[] = [], hashes: string[] = [];
+      let requested: number | undefined;
+      const signer = { signPayload: async (p: SignerPayloadJSON) => {
+        requested = p.mode;
+        // Exercise both a new payload and an extension mutating its argument in place.
+        if (mode === 0) return wallet.signTransaction(p, { mode: 1, metadataHash: RUNTIME_393_HASH });
+        p.mode = 0;
+        delete p.metadataHash;
+        return wallet.signTransaction(p);
+      } };
+      await new Promise<void>(resolve => {
+        session1.send(plan, session1.describe(plan).callHex, { ...account, source, signer }, {
+          emit: e => {
+            events.push(e);
+            if (e.type === 'inBlock' || e.type === 'thrown' || e.type === 'walletRejected') resolve();
+          },
+          onTxHash: h => hashes.push(h),
+        });
+      });
+      expect(requested).toBe(mode);
+      expect(submitted).toHaveLength(before);
+      expect(hashes).toEqual([]);
+      expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'sign.WalletChanged' } });
+    });
+  }
 
   test('S9-2: the pool add, the bridge send and the sell batch go out with mode 1 for that wallet too', async () => {
     const [rP, rU] = node.reserves()!;
