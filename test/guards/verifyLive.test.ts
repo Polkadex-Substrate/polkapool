@@ -327,7 +327,7 @@ describe('verify-live.sh: every failure says what curl said', () => {
       expect(l, `${what}\n${r.out}`).toBeDefined();
       expect(l).toMatch(/curl exit 35, HTTP 000: curl: \(35\) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to swap-testnet\.polkadex\.ee:443/);
     }
-    expect(r.out).toMatch(/no signed status\.json is served.*curl exit 35, HTTP 000/);
+    expect(lines.find(line => line.startsWith('FAIL verify-live: status.json'))).toMatch(/no signed status\.json is served.*curl exit 35, HTTP 000/);
     expect(r.out).not.toMatch(/answered 000/);
   });
   test('an HTTP error says the status code as well as the exit code', () => {
