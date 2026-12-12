@@ -77,7 +77,8 @@ mkdir -p "$WORK" .deploy/history || die "could not create the publication direct
 # The operator can edit or replace the input while we wait for PUBLISH.
 # Take one private copy before the first verifier or KV read. The original
 # name remains useful to the operator but is never reopened (issue #206).
-APPROVAL_DIR="$(mktemp -d "$WORK/approved.XXXXXX")" || die "could not create the private status directory"
+. scripts/release/lib/tmp.sh
+make_tmp APPROVAL_DIR status-publish dir polkapool-approved || exit 1
 FILE="$APPROVAL_DIR/status.json"
 trap 'rm -f "$FILE"; rmdir "$APPROVAL_DIR"' EXIT
 trap 'exit 1' HUP INT TERM
