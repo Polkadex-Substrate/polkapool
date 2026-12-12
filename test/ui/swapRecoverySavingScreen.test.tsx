@@ -7,6 +7,7 @@ import { MoveController } from '../../src/features/bridge/controller.ts';
 import { journeyKey, movesKey } from '../../src/features/bridge/shared.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
+import { waitForActivityPage } from '../helpers/activityPage.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { memoryStorage, flush } from '../helpers/fakeSession.ts';
 import { ALICE, BOB, TX, moveSetup } from '../helpers/moveSetup.ts';
@@ -24,7 +25,7 @@ async function open(page: 'activity' | 'swap', readFailure = false) {
   const m = mountApp({ storage }); await settle(m); act(() => { m.services().loadMove(); });
   await waitFor(() => expect(m.services().move).not.toBeNull()); read.mockRestore();
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); m.services().wallet!.select(ALICE, 'polkadot-js'); await flush(); });
-  if (page === 'activity') { await act(async () => { await m.router.navigate('/activity'); }); await screen.findByRole('heading', { name: t('nav.activity') }); }
+  if (page === 'activity') { await act(async () => { await m.router.navigate('/activity'); }); await waitForActivityPage(); }
   else fireEvent.click(screen.getByRole('button', { name: t('move.across') }));
   const write = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
   return { ...m, write, c: m.services().move! };

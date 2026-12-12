@@ -24,6 +24,7 @@ try {
   const chain = createBridgeChain(client);
   const evm = new EvmBridge(bridge, publicRpc(bridge.rpcUrl));
   await evm.identity();
+  console.log(`Sepolia chain ID: ${bridge.chainId}`);
   for (const asset of /** @type {const} */ (['PDEX', 'USDT'])) {
     try {
       const r = await chain.route(asset), token = await evm.checkRoute(r);

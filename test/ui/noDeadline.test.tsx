@@ -3,7 +3,7 @@
 // 0 means no timeout: a transfer cannot expire and is never refunded by
 // timeout. The app says so honestly: no expiry detection, no "expired" state,
 // no refund-by-timeout path, and Help and support for a transfer that has not
-// arrived. Mainnet keeps an explicit window; 0 is refused there until decided.
+// arrived. The launch requirement is 0 for token transfers (#245).
 // Issue 159: that text names the Ethereum daily limit only for a transfer to Ethereum where the Ethereum contracts have the daily payout cap.
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -35,9 +35,12 @@ describe('configuration', () => {
   test('Sepolia has no daily payout cap on its Ethereum contracts yet, so the flag is off there (issue 159)', () => {
     expect(SEPOLIA.hasDailyPayoutCap).toBe(false); expect(TESTNET.bridge!.hasDailyPayoutCap).toBe(false);
   });
-  test('0 is testnet only; any other value stays inside the 1 to 24 hour window', () => {
+  test('the launch timeout is zero while the mainnet route remains disabled', () => {
     const at = (timeoutSeconds: number, isTestnet = true) => validateConfig({ ...TESTNET, isTestnet, bridge: { ...TESTNET.bridge!, timeoutSeconds } }).join(';');
-    expect(at(0, false)).toMatch(/timeoutSeconds 0 \(no timeout\) is allowed on a testnet only/);
+    expect(at(0, false)).not.toMatch(/timeoutSeconds/);
+    expect(at(0, false)).toContain('only Sepolia testnet routes are configured');
+    expect(at(3600, false)).toContain('bridge.timeoutSeconds must be 0');
+    expect(at(86400, false)).toContain('bridge.timeoutSeconds must be 0');
     expect(at(-1)).toMatch(/timeoutSeconds out of range/); expect(at(1)).toMatch(/timeoutSeconds out of range/);
     expect(at(3600)).not.toMatch(/timeoutSeconds/); expect(at(86400)).not.toMatch(/timeoutSeconds/);
   });

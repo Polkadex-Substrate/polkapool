@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { activityKey, type ActivityRecord } from '../../src/core/activity/activity.ts';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
+import { waitForActivityPage } from '../helpers/activityPage.ts';
+import { pageLoaders } from '../../src/ui/pageLoaders.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
@@ -38,8 +40,11 @@ const setType = (value: string) => fireEvent.change(type(), { target: { value } 
 const noMatches = () => screen.queryByRole('heading', { name: 'No matching activity' });
 
 async function open(options: { pending?: boolean; unreadable?: boolean; moves?: ReturnType<typeof savedMove>[] } = {}) {
-  let releaseMoves = () => {};
+  let releaseMoves = () => {}, releasePage = () => {};
   if (options.pending) {
+    // Render the loading heading before Activity. Its Move history loads separately.
+    const page = pageLoaders.activity, held = new Promise<void>(resolve => { releasePage = resolve; });
+    vi.spyOn(pageLoaders, 'activity').mockImplementationOnce(async () => { await held; return page(); });
     const real = loaders.controller, gate = new Promise<void>((resolve) => { releaseMoves = resolve; });
     vi.spyOn(loaders, 'controller').mockImplementation(async () => { await gate; return real(); });
   }
@@ -47,7 +52,11 @@ async function open(options: { pending?: boolean; unreadable?: boolean; moves?: 
   storage.setItem(movesKey(TESTNET.id), encodeMoves(options.unreadable ? [usdt, pdex, other, { future: true } as any] : options.moves ?? [usdt, pdex, other]));
   const m = mountApp({ storage }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: 'Activity' });
+  if (options.pending) {
+    expect(screen.getByText(t('page.loading', { page: t('nav.activity') }))).toBeTruthy();
+    releasePage();
+  }
+  await waitForActivityPage();
   if (!options.pending) await screen.findByRole('region', { name: t('move.historyTitle') });
   return { ...m, releaseMoves };
 }

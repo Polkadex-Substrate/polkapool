@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, AppPartLoadFailed } from '../../ui/reload.tsx';
@@ -25,7 +25,7 @@ import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
 import { CloseIcon } from '../../ui/icons.tsx';
 
-interface BridgeProps { svc: AppServicesValue | null; localSwap: ReactNode; onLocal: () => void; route?: RouteKind | null }
+export interface BridgeProps { svc: AppServicesValue | null; localSwap: (routeAllows: () => boolean) => ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('move.title')} onRetry={svc.retryHash} />;
   if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} /><ReloadPageButton /></div></section>;
@@ -34,7 +34,7 @@ export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProp
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 
-function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: ReactNode; onLocal: () => void; route: RouteKind | null }) {
+function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: BridgeProps['localSwap']; onLocal: () => void; route: RouteKind | null }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
   useEffect(() => { c.startRoute(route); }, [c, route]);
   const local = useSyncExternalStore(swap.subscribe, swap.getSnapshot, swap.getSnapshot);
@@ -73,11 +73,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const other: AssetKey = s.form.asset === 'PDEX' ? 'USDT' : 'PDEX';
   const pending = c.pending();
   const r = s.record;
-  const restoring = s.checkpoint !== null && local.tx?.record.id !== s.checkpoint.id;
+  const journeyTx = local.tx?.staged ? local.tx : null;
+  const restoring = s.checkpoint !== null && journeyTx?.record.id !== s.checkpoint.id;
   const proceeds = restoring
     ? s.checkpoint?.account === s.account && s.recovered !== null ? { asset: s.checkpoint.to, amount: s.recovered, account: s.checkpoint.account } : null
-    : local.tx?.state.name === 'finalized' && local.tx.result?.kind === 'amounts' && local.tx.to === outAsset && local.tx.record.account === s.account
-      ? { asset: local.tx.to, amount: local.tx.result.received, account: local.tx.record.account } : null;
+    : journeyTx?.state.name === 'finalized' && journeyTx.result?.kind === 'amounts' && journeyTx.to === outAsset && journeyTx.record.account === s.account
+      ? { asset: journeyTx.to, amount: journeyTx.result.received, account: journeyTx.record.account } : null;
   const prefillSwap = (asset: AssetKey, amount: string) => {
     if (local.tx && local.tx.state.name !== 'finalized' && !['failed', 'rejected', 'invalid', 'dropped'].includes(local.tx.state.name)) {
       c.setError('move.swapPending'); return false;
@@ -102,19 +103,31 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const reviewable = !pending && !(swapFirst && s.form.direction === 'out' && !sellMode);
   // The exact leftover of this account's one-approval sale, once read from the events.
   const leftover = r?.sell?.leftover && r.sender === s.account && BigInt(r.sell.leftover) !== 0n ? BigInt(r.sell.leftover) : null;
+  // A slow lookup can finish after switching to Buy or back to a local
+  // swap. Neither its prefill nor its error belongs to that new form.
+  const lookup = useRef(0);
+  useLayoutEffect(() => {
+    setChecking(false);
+    return () => { lookup.current++; };
+  }, [c, route, s.workspace, s.form]);
   const startOut = async () => {
+    const request = ++lookup.current;
     setChecking(true); c.clearError();
     try {
       await c.checkRoute(s.form.asset, true);
+      if (request !== lookup.current) return;
+      if (c.getSnapshot().account !== s.account) throw new Error('move.accountChanged');
       if (beginSwap(other, s.form.text)) { setOutAsset(s.form.asset); setStage('localOut'); }
-    } catch (e) { c.failRoute(e); }
-    finally { setChecking(false); }
+    } catch (e) { if (request === lookup.current) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
   };
   const continueOut = async (proceeds: { asset: AssetKey; amount: bigint; account: string }) => {
+    const request = ++lookup.current;
     const tx = swap.getSnapshot().tx;
     setChecking(true); c.clearError();
     try {
       const route = await c.checkRoute(proceeds.asset);
+      if (request !== lookup.current) return;
       if (c.getSnapshot().account !== proceeds.account || swap.getSnapshot().tx !== tx || c.getSnapshot().checkpoint !== s.checkpoint) throw new Error('move.accountChanged');
       const fee = route.collector === s.account ? 0n : route.tokenFee;
       const keep = proceeds.asset === 'USDT' ? svc.net.assets.USDT!.minBalance : 0n;
@@ -122,8 +135,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       if (amount <= 0n) throw new Error('move.smallProceeds');
       c.setForm({ direction: 'out', asset: proceeds.asset, text: toDecimalString(amount, route.localDecimals) });
       setSwapFirst(false); setStage('move');
-    } catch (e) { c.failRoute(e); }
-    finally { setChecking(false); }
+    } catch (e) { if (request === lookup.current) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
   };
   // EIP-6963 discovery runs only while this screen is open (FR-W2).
   const factories = svc.factories;
@@ -141,6 +154,15 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     if (discoveryTimer.current !== null) clearTimeout(discoveryTimer.current);
     discoveryTimer.current = null;
   }, [store]);
+  const connectPolkadex = (trigger: HTMLButtonElement) => {
+    c.clearError();
+    const allowed = c.walletCheck();
+    menu.setOpen(true, trigger, () => {
+      if (pending || allowed()) return true;
+      c.setError('move.paused');
+      return false;
+    });
+  };
   const connectEvm = () => {
     if (discoveryTimer.current !== null) return;
     c.clearError();
@@ -170,7 +192,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       document.removeEventListener('pointerdown', outside);
     };
   }, [picking]);
-  const canContinueSwap = r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id;
+  const canContinueSwap = r?.state === 'delivered' && !r.swapCompleted && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id;
   const actionError = s.error && !s.review && <>
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
@@ -181,7 +203,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', { chain }) : t('move.intro', names)}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
         {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
-          swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: local.tx?.record.id ?? null, txState: local.tx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
+          swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
           .map((leg) => <li key={leg.key} aria-current={leg.state === 'active' ? 'step' : undefined}>{t(`route.leg.${leg.key}`, { chain })}<span className={`route-leg route-leg-${leg.state}`}>{t(`route.state.${leg.state}`)}</span></li>)}
       </ol> : <ol className="move-steps" aria-label={t('move.steps')}>
         {sellMode ? <li>{t('move.stepSellOne')}</li> : <>
@@ -214,7 +236,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           {s.form.direction === 'out' && <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
         </fieldset>
         <div className="move-wallets">
-          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={() => { c.clearError(); menu.setOpen(true); }}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
+          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
           <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={picking ? pickerId : undefined} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
@@ -268,7 +290,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       <SwapRecoverySaveStatus c={c} />
       {!s.unreadableKept && s.error !== 'move.unreadableNotKept' && <p role="alert">{t('move.unreadableNotKept')}</p>}
     </section>
-    {stage !== 'move' && !restoring && localSwap}
+    {stage !== 'move' && !restoring && localSwap(() => c.allowsRoute(stage === 'localIn' ? 'in' : 'out'))}
     {s.review && <MoveReviewSheet c={c} review={s.review} svc={svc} />}
   </>;
 }

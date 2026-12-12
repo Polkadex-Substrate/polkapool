@@ -423,6 +423,20 @@ describe('review, approval and the result', () => {
     ] });
     expect(s.ctl.getSnapshot().tx!.result).toEqual({ kind: 'amounts', paid: 100n * P, received: 17_100_388n });
   });
+  test('a fresh price review keeps the original route check', async () => {
+    s = await ready();
+    let allowed = true;
+    s.ctl.openReview(() => allowed);
+    s.f.setReserves([R_PDEX, (R_USDT * 99n) / 100n]);
+    s.f.emitHead(11);
+    await flush();
+    await s.ctl.confirm();
+    expect(s.ctl.getSnapshot().review?.notice).toBe('priceChanged');
+    allowed = false;
+    await s.ctl.confirm();
+    expect(s.f.sent).toHaveLength(0);
+    expect(s.ctl.getSnapshot()).toMatchObject({ notice: 'move.paused', review: null });
+  });
   test('the price moved more than 0.1% before the wallet: the review re-opens with "The price changed"', async () => {
     s = await ready();
     s.ctl.openReview();
@@ -441,7 +455,8 @@ describe('review, approval and the result', () => {
   test('exact-out: a cheaper fresh quote does not hide that the balance must cover the signed most-you-pay; the review re-opens (audit MON-16)', async () => {
     s = await ready();
     s.ctl.setKind('exactOut'); await typeAndQuote(s, '1');
-    s.ctl.openReview();
+    const routeAllows = () => true;
+    s.ctl.openReview(routeAllows);
     const reviewed = s.ctl.getSnapshot().review!;
     const signedMax = reviewed.plan.amountInMax;
     // Cheaper now: the fresh most-you-pay is about 1% lower than the one in the reviewed call.
@@ -451,6 +466,7 @@ describe('review, approval and the result', () => {
     await s.ctl.confirm();
     expect(s.f.sent).toHaveLength(0);
     const r = s.ctl.getSnapshot().review!;
+    expect(r.routeAllows).toBe(routeAllows);
     expect(r.id).not.toBe(reviewed.id);
     expect(r.notice).toBe('priceChanged');
     expect(r.plan.amountInMax < signedMax).toBe(true);

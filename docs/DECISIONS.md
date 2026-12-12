@@ -4249,3 +4249,17 @@ the same date. Each entry says what differs, why, and what follows from it.
     Preserve the share address from decision 285. This decision covers
     route selection only. Product naming and site navigation remain
     open under #226. Implementation and screen acceptance remain on #225.
+
+302. **Check bandwidth by sender and use timeout 0 for launch transfers (#245).**
+    The bridge team's recommendation recorded in #245 extends the testnet
+    timeout policy in decision 187 to the planned mainnet token transfers.
+    Zero means no expiry or timeout refund. Retain the recorded
+    window for historical moves. The separate Sepolia-only gate remains in
+    place. Route qualification, delivery estimates and support are separate
+    launch checks.
+
+    Compare the net fee retained on each sending chain and token to the
+    cost of its bandwidth at the expected paying volume. The
+    [launch evidence](release-evidence/BRIDGE-BANDWIDTH.md) lists the four
+    sender entries and the calculation. Prices and volumes still need
+    evidence. Buy last under #169 because the period starts at credit.

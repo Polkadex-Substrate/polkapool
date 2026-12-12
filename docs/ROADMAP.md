@@ -439,7 +439,7 @@ launch wait on the app.
 |---|---|---|
 | S10-1 | **MON-19: price source and cap.** Mainnet must have independent cross-check endpoints (validator-run, PRD D16) or a per-swap cap in single-source mode; `requiredNulls` refuses mainnet until one exists. Fill `rpc.crossCheck` and/or `limits.singleSourceSwapCapUsdt` (a per-network limit, so `MAINNET` gets its own `limits`). | `src/config/networks.ts`, `src/config/limits.ts`, tests in `test/unit/config.test.ts` |
 | S10-2 | **Mainnet config nulls**: genesis (read once from chain, committed with a test), `minSpecVersion` (first runtime with `Ismp` and `HyperFungibleToken`), USDT asset (id, decimals, minimum, sufficient), pool share token and account after seeding, explorer templates, release links. | `src/config/networks.ts`, tests, a refreshed metadata fixture |
-| S10-3 | **Mainnet bridge config and timeout window.** A `BridgeConfig` for Ethereum mainnet (chain id, host, token contracts pinned from the registry after the governance registration, state machine id, native asset id, relayer fee, advisory caps, `blockListCheck` true for a token that exposes `isBlackListed`). `validate.ts` accepts only Sepolia routes and refuses timeout 0 outside a testnet: both need a code change. Choose the window: 0 has no refund path; a window makes stuck transfers recoverable only after the manual recovery in TESTING-BRIDGE.md is proved and in-app recovery (FR-B6) exists. | `src/config/bridge.ts`, `src/config/validate.ts`, `src/config/contracts.ts`, `src/config/csp.ts`, tests |
+| S10-3 | **Mainnet bridge config and timeout window.** A `BridgeConfig` for Ethereum mainnet (chain id, host, token contracts pinned from the registry after the governance registration, state machine id, native asset id, relayer fee, advisory caps, `blockListCheck` true for a token that exposes `isBlackListed`). Decision 302 supersedes the earlier open timeout question. Token transfers use 0 and have no timeout refund. The separate Sepolia-only gate remains. See [bandwidth evidence](release-evidence/BRIDGE-BANDWIDTH.md). | `src/config/bridge.ts`, `src/config/validate.ts`, `src/config/contracts.ts`, `src/config/csp.ts`, tests |
 | S10-4 | **Mainnet key ceremony and status file**: three holders, scrypt key files (never the old format), the `polkadex` slots, first mainnet status file, halt drill. | `src/config/statusKeys.ts` |
 | S10-5 | **Mainnet hosting**: KV namespace, deploy and status tokens (consider a separate Cloudflare account for mainnet, DECISIONS 213), signed tag before the deploy, `check-tag.sh mainnet`. | `wrangler.jsonc`, `scripts/release/allowed-signers` |
 | S10-6 | **PRD amendments** A1 to A5 (dark theme only, delivery window, Workers instead of IPFS and DNSLink, network fixed per origin, no RPC chooser) decided and the PRD or the build changed to match. A2 is superseded by the S10-3 decision. | depends on the decisions |
@@ -457,7 +457,7 @@ filed.
 **Dependencies and decisions.** Chain team and governance: mainnet runtime
 with Hyperbridge, the USDT asset registered with the bridge, the seeded pool,
 validator-run public RPC endpoints. Product owner: **MON-19** (second source
-or cap, and the cap value), **mainnet bridge timeout window**, **relayer fee
+or cap, and the cap value), **relayer fee
 policy** (PRD D7), **PRD amendments**, **PDEX on Ethereum** (PRD Q8, phase 2),
 legal gate, licence. Status key holders for mainnet.
 
@@ -494,7 +494,6 @@ the same rules. None is started.
 | Decision | Who decides | Blocks |
 |---|---|---|
 | MON-19: second price source, per-swap cap and its value | product owner | Sprint 10, mainnet |
-| Mainnet bridge timeout window (0 or 1 to 24 hours) | product owner, with chain team | S10-3, P-4 |
 | Relayer fee policy on mainnet (PRD D7) | product owner | S10-3 |
 | First-fee approach for USDT-only buyers (PRD D8, Q4) | product owner, chain team | Sprint 8 on mainnet |
 | PDEX moves on testnet until a tUSDT round trip works; PDEX on Ethereum for mainnet (PRD Q8) | product owner | S7-6, S10-3 |

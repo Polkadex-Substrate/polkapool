@@ -14,6 +14,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
+import { waitForActivityPage } from '../helpers/activityPage.ts';
+import { pageLoaders } from '../../src/ui/pageLoaders.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { MoveController } from '../../src/features/bridge/controller.ts';
 import { ActivityStore } from '../../src/features/activity/store.ts';
@@ -78,7 +80,7 @@ test('an unreadable journey (swap checkpoint) is kept verbatim before the next j
   const f = moveSetup({ storage });
   f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
   vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-  f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
+  f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
   expect(JSON.parse(storage.getItem(JOURNEY)!).checkpoint.id).toBe('local1');
   expect(kept(storage)).toEqual([{ key: JOURNEY, raw: journey, reason: 'otherChain', firstSeen: 1000 }]);
   f.c.stop();
@@ -98,7 +100,7 @@ test('quota error while setting rows aside: it is shown, and neither the moves n
   expect(storage.getItem(MOVES)).toBe(storeText);
   f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
   vi.spyOn(f.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-  f.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
+  f.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX_HASH }] } } } as never);
   expect(storage.getItem(JOURNEY)).toBe('junk');
   expect(f.c.getSnapshot().saved).toBe(false);
   f.c.stop();
@@ -143,8 +145,27 @@ function captureExport() {
 async function openActivity(m: ReturnType<typeof mountApp>): Promise<void> {
   await settle(m);
   await act(async () => { await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: t('nav.activity') });
+  await waitForActivityPage();
 }
+
+test('the Activity check waits for the page even when the loading heading already matches', async () => {
+  const load = pageLoaders.activity;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(pageLoaders, 'activity').mockImplementationOnce(async () => { await held; return load(); });
+  const m = mountApp({ storage: storageWithUnreadable() });
+  await settle(m);
+  await act(async () => { await m.router.navigate('/activity'); await flush(); });
+  expect(screen.getByText(t('page.loading', { page: t('nav.activity') }))).toBeTruthy();
+  let ready = false;
+  const opened = waitForActivityPage().then(() => { ready = true; });
+  await flush();
+  const premature = ready;
+  release();
+  await opened;
+  expect(premature).toBe(false);
+  expect(screen.getByLabelText(t('activity.import'))).toBeTruthy();
+});
 
 test('Activity counts the rows set aside after the poll and on a later visit, Export carries them raw, and Import takes them back without loss', async () => {
   const storage = storageWithUnreadable(); storage.setItem(JOURNEY, 'junk');

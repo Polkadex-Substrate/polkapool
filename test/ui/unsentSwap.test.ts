@@ -11,7 +11,7 @@ import { ALICE, BOB, moveSetup, TX } from '../helpers/moveSetup.ts';
 import { savedJourney } from '../helpers/swapRecovery.ts';
 
 const KEY = journeyKey(TESTNET.id);
-const swapTx = (state: string, hash: string | null, id = 'local1') => ({ head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, state: { name: state },
+const swapTx = (state: string, hash: string | null, id = 'local1') => ({ head: { number: 10 }, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, state: { name: state },
   record: { id, account: ALICE, legs: [{ ...(hash ? { txHash: hash } : {}), sentBlock: 10 }] } } } as unknown as SwapSnapshot);
 function staged() {
   const f = moveSetup(); f.c.setForm({ direction: 'out' }); f.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });

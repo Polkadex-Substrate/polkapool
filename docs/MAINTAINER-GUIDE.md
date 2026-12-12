@@ -127,10 +127,9 @@ bridge). Null means off: `validateNetwork` refuses to run new operations,
 - A second price source or a per-swap cap (MON-19): `requiredNulls` in
   `src/config/validate.ts` already refuses mainnet while
   `rpc.crossCheck` is empty and `limits.singleSourceSwapCapUsdt` is null.
-- A mainnet bridge timeout window: `validate.ts` accepts timeout 0 on a
-  testnet only, and refuses any bridge whose chain is not Sepolia
-  (`only Sepolia testnet routes are configured`), so a mainnet bridge needs a
-  code change there, not only config.
+- [Bridge bandwidth evidence](release-evidence/BRIDGE-BANDWIDTH.md) and
+  timeout 0 for token transfers (#245). The separate Sepolia-only route
+  gate still blocks a mainnet bridge, even with the required timeout.
 - A mainnet key ceremony, a mainnet status file, a signed release tag
   (`scripts/release/check-tag.sh`).
 - Product decisions still open: see ROADMAP.md, "Open decisions".
@@ -584,7 +583,7 @@ issue #101) and from `src/config`:
 | Block time | 12 s; read from BABE, clamped to 3 to 48 s | `limits.blockTimeMs`, `queries.ts readBlockTimeMs`, DECISIONS 250 |
 | Mortality | 64 blocks (about 12.8 minutes) | `limits.mortalityBlocks` |
 | Bridge send | `hyperFungibleToken.send(SendParams)`: asset id, destination `{ Evm: 11155111 }`, recipient `Bytes` (not length-checked on chain), amount, timeout, relayer fee, call data | `bridge/polkadex.ts`, DECISIONS 186 |
-| Timeout | 0 on testnet (no timeout in Hyperbridge; no expiry, no refund by timeout) | `SEPOLIA.timeoutSeconds`, `validate.ts`, DECISIONS 187 |
+| Timeout | 0 for testnet and planned mainnet transfers (no expiry or timeout refund) | `SEPOLIA.timeoutSeconds`, `validate.ts`, decisions 187 and 302 |
 | Bridge fees | `IsmpParams.BridgeFees`: tUSDT 1 tUSDT, PDEX 6 PDEX, in the moved asset, to `FeeCollector` | read live at every review |
 | HFT registrations | tUSDT 777001 <-> `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`, PDEX 0 <-> `0x9c02d7ee15a9f5fcf0a50c2c19e6bb81e1c00ec9`; precisions 6 and 18 | pinned in `SEPOLIA.tokens`, DECISIONS 191 |
 | Sepolia host | `0x9AA003594d59C62EE17A73A569Fd7B1DbdBd71E1` (Hyperbridge's own Sepolia host, the one both Sepolia token contracts name, issue #102), state machine `SUBSTRATE-PDEX` | `SEPOLIA.host`, `config/contracts.ts` |
@@ -888,9 +887,9 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 - **Bridge fee on top or out of the amount is unproven** (DECISIONS 193); the
   review assumes on top. `sellAsOneApproval` stays off until the live run
   settles it (DECISIONS 104).
-- **Timeout 0** means a stuck testnet transfer never refunds by timeout; the
-  app says so. A mainnet window is a decision, and `validate.ts` refuses 0
-  outside a testnet (DECISIONS 187).
+- **Timeout 0** means a transfer cannot expire or receive a timeout
+  refund. This applies to current testnet and planned mainnet sends.
+  Earlier moves keep the window they were sent with (decisions 187 and 302).
 - **A re-registration of a bridge token** needs a config change and a
   release (DECISIONS 191). By design.
 - **Mainnet bridge needs code**, not only config: `validate.ts` accepts only

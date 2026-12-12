@@ -9,7 +9,7 @@ export const savedJourney = (hash: string | null = TX) => ({ network: TESTNET.ge
 
 export function observeCheckpoint(c: MoveController, hash: string | null = TX) {
   c.setWorkspace({ stage: 'localOut', outAsset: 'USDT' });
-  c.observeSwap({ head: { number: 10 }, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: {
+  c.observeSwap({ head: { number: 10 }, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: {
     id: 'local1', account: ALICE, legs: [{ ...(hash ? { txHash: hash } : {}), sentBlock: 10 }],
   } } } as unknown as SwapSnapshot);
 }

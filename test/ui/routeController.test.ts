@@ -16,13 +16,36 @@ describe('guided routes preset the staged journey (FR-R1)', () => {
     expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out', asset: 'USDT', text: '' }, workspace: { swapFirst: true, route: 'sell' } });
     f.c.startRoute(null); expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { route: null, swapFirst: true } }); f.c.stop();
   });
+  test('an active route cannot change during a read or an open review, then cancellation permits a new choice', async () => {
+    const f = moveSetup();
+    await f.c.connect(f.provider);
+    f.c.startRoute('buy'); f.c.setForm({ text: '1' });
+    const reading = f.c.review();
+    expect(f.c.getSnapshot().busy).toBe(true);
+    f.c.startRoute('sell');
+    expect(f.c.getSnapshot().workspace.route).toBe('buy');
+    await reading;
+    const review = f.c.getSnapshot().review;
+    expect(review).not.toBeNull();
+    f.c.startRoute(null);
+    expect(f.c.getSnapshot().workspace.route).toBe('buy');
+    expect(f.c.getSnapshot().review).toBe(review);
+    f.c.closeReview(); f.c.startRoute('sell');
+    expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out', text: '' }, workspace: { route: 'sell' } });
+    f.c.stop();
+  });
   test('a move in flight or a saved swap is never replaced by a route preset', async () => {
     const f = moveSetup(); f.c.setForm({ direction: 'out' }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
-    f.c.startRoute('buy'); expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { route: 'buy' } });
+    const record = f.c.getSnapshot().record;
+    expect(f.c.pending()).toBe(true);
+    f.c.startRoute('buy'); expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { route: null } });
+    expect(f.c.getSnapshot().record).toBe(record);
     const g = moveSetup(); g.c.setForm({ direction: 'out' }); g.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT', swapFirst: true });
     vi.spyOn(g.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-    g.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as never);
-    g.c.startRoute('buy'); expect(g.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { stage: 'localOut' } });
+    g.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as never);
+    g.c.startRoute('buy'); expect(g.c.getSnapshot()).toMatchObject({
+      form: { direction: 'out' }, workspace: { stage: 'localOut', route: null }, checkpoint: { id: 'local1', hash: TX },
+    });
     f.c.stop(); g.c.stop();
   });
 });
