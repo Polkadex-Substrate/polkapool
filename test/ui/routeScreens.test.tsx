@@ -114,3 +114,66 @@ test('a route paused by its own switch is disabled and points to Status; the oth
   expect(status.getAttribute('href')).toBe('/status');
   expect(status.closest('details')).toBeNull();
 });
+
+// #225. The route and each of its steps are controlled independently.
+const stepCases = [
+  ['swap', false, false, true, true],
+  ['moveIn', false, true, false, true],
+  ['moveOut', true, false, true, false],
+  ['routeBuy', false, true, true, true],
+  ['routeSell', true, false, true, true],
+] as const;
+for (const origin of ['build', 'status'] as const) {
+  test.each(stepCases)(`a closed ${origin} %s switch blocks only dependent routes`, async (feature, buy, sell, incoming, outgoing) => {
+    if (origin === 'status') vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== feature);
+    const net = origin === 'status' ? TESTNET : { ...TESTNET, features: { ...TESTNET.features, [feature]: false } };
+    const m = mountApp({ net }); await settle(m);
+    const { moveGate } = m.services();
+    expect([moveGate.allowsRoute('in'), moveGate.allowsRoute('out')]).toEqual([buy, sell]);
+    expect([moveGate.allows('in'), moveGate.allows('out')]).toEqual([incoming, outgoing]);
+    const user = userEvent.setup();
+    for (const [name, open, enabled] of [[t('route.buy'), buy, net.features.routeBuy], [t('route.sell'), sell, net.features.routeSell]] as const) {
+      if (!enabled) continue;
+      const button = screen.getByRole('button', { name }) as HTMLButtonElement;
+      expect(button.disabled).toBe(!open);
+      if (!open) await user.click(button);
+    }
+    expect(m.services().move).toBeNull();
+    expect(m.send).not.toHaveBeenCalled();
+    expect(m.chain.send).not.toHaveBeenCalled();
+  });
+}
+
+test('a missing swap runtime capability disables both combined journeys while preserving direct moves', async () => {
+  const m = mountApp({ capabilities: { swap: { ok: false, reason: 'missing' } } }); await settle(m);
+  const { moveGate } = m.services();
+  for (const direction of ['in', 'out'] as const) {
+    expect(moveGate.allowsRoute(direction)).toBe(false);
+    expect(moveGate.allows(direction)).toBe(true);
+  }
+  expect(screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
+});
+
+test('a route already selected reads a new pause on either leg through the same controller', async () => {
+  let paused = '';
+  vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== paused);
+  const m = mountApp(); await settle(m);
+  await userEvent.setup().click(screen.getByRole('button', { name: t('route.buy') }));
+  await screen.findByRole('heading', { name: t('route.buy') });
+  const move = m.services().move!;
+  expect(move.allowsRoute('in')).toBe(true);
+  for (paused of ['swap', 'moveIn', 'routeBuy']) expect(move.allowsRoute('in')).toBe(false);
+  paused = '';
+  expect(move.allowsRoute('in')).toBe(true);
+  expect(m.services().move).toBe(move);
+  expect(m.send).not.toHaveBeenCalled();
+});
+
+test.each([
+  { capable: false },
+  { capabilities: { signing: { ok: false as const, reason: 'runtime.approvalsUnavailable' } } },
+])('the controller gate also refuses unavailable runtime support %#', async options => {
+  const m = mountApp(options); await settle(m);
+  expect(m.services().moveGate.allowsRoute('in')).toBe(false);
+  expect(m.services().moveGate.allowsRoute('out')).toBe(false);
+});
