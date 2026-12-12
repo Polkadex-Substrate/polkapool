@@ -54,3 +54,20 @@ describe('per-sender bridge bandwidth evidence (#245)', () => {
     expect(run('[]').status).toBe(2);
   });
 });
+
+test('a hole cannot skip a required sender and unknown fields are refused', () => {
+  const rows = sample();
+  expect(() => assessBandwidth(new Array(4))).toThrow();
+  delete rows[1];
+  expect(() => assessBandwidth(rows)).toThrow();
+  const extra = sample();
+  extra[1].extraFee = '999';
+  expect(() => assessBandwidth(extra)).toThrow();
+});
+
+test('ambiguous JSON cannot overwrite a cost or round a nonzero timeout to zero', () => {
+  const raw = JSON.stringify(sample());
+  expect(run(raw.replace('"cost":"101"', '"cost":"700","cost":"101"')).status).toBe(2);
+  expect(run(raw.replace('"timeoutSeconds":0', '"timeoutSeconds":1e-400')).status).toBe(2);
+  expect(run(JSON.stringify(sample(), null, 2) + '\n').status).toBe(0);
+});
