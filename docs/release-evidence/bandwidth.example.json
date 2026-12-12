@@ -1,0 +1,6 @@
+[
+  { "sender": "Polkadex/PDEX", "periodDays": "30", "unit": "demo", "cost": "101", "transfers": "25", "retainedFee": "5", "timeoutSeconds": 0 },
+  { "sender": "Polkadex/USDT", "periodDays": "30", "unit": "demo", "cost": "200", "transfers": "50", "retainedFee": "4", "timeoutSeconds": 0 },
+  { "sender": "Ethereum/PDEX", "periodDays": "60", "unit": "demo", "cost": "350", "transfers": "70", "retainedFee": "5", "timeoutSeconds": 0 },
+  { "sender": "Ethereum/USDT", "periodDays": "60", "unit": "demo", "cost": "400", "transfers": "100", "retainedFee": "4", "timeoutSeconds": 0 }
+]
