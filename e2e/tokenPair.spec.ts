@@ -73,7 +73,12 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.evaluate(() => document.fonts.ready);
     for (const [side, field] of [['from', from], ['to', to]] as const) {
-      await field.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      // Centre the whole group in the space below the sticky header.
+      const header = await page.getByRole('banner').evaluate(el => el.getBoundingClientRect().height);
+      await field.evaluate((el, height) => {
+        const rect = el.getBoundingClientRect();
+        window.scrollBy({ top: rect.top + (rect.height - innerHeight - height) / 2, behavior: 'instant' });
+      }, header);
       await expectUncovered(field.locator('legend'));
       for (const label of await field.locator('label').all()) await expectUncovered(label);
       await info.attach(`guided-${side}.png`, { body: await page.screenshot(), contentType: 'image/png' });
