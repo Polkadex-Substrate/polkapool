@@ -1,9 +1,24 @@
 // Temporary review evidence for #223 and #224. Retire with the approved UI.
 // Use the production bundle and a fake network. No wallet is injected.
+import { fileURLToPath } from 'node:url';
+import { loadFixture } from './support/fakeChain.ts';
+import { defaultSeed, FakeNode } from './support/fakeNode.ts';
 import type { ElementHandle } from '@playwright/test';
 import { COPY } from '../src/copy/en.ts';
-import { connection, expect, open, test } from './support/fixtures.ts';
+import { connection, expect, open, test as base } from './support/fixtures.ts';
 import { swapProposal } from './support/swapProposal.ts';
+
+// Unlike the empty storage fixture, this pool has a real quote. Do not
+// inject the wallet used by the transaction tests into the disconnected view.
+const test = base.extend<{ node: FakeNode }>({
+  node: [async ({ chain }, use) => {
+    const fx = loadFixture(fileURLToPath(new URL('../', import.meta.url)));
+    const seed = defaultSeed('0x' + '11'.repeat(32));
+    const node = new FakeNode(fx, { seed, blockTimeMs: 0 });
+    chain.attach = send => node.connect(send);
+    try { await use(node); } finally { node.stop(); }
+  }, { auto: true }],
+});
 
 for (const width of [320, 1280]) {
   test(`Swap design, no wallet, ${width}px`, async ({ page, watch }, info) => {
