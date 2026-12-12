@@ -1,8 +1,12 @@
 name: Inventory release captures for issue 98
 on:
-  push:
-    branches: [evidence/138-status-screens]
-    paths: ['.github/workflows/inventory-98.yml']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/inventory-98.yml'
+      - 'scripts/ci/release-screens.mjs'
+      - 'scripts/ci/release-screens.json'
+      - 'test/guards/releaseScreens.test.ts'
 permissions:
   contents: read
 jobs:
@@ -17,7 +21,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 976d02c1dcfc796dbe029f3875ab9c1f1da15457
 
       - name: Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -26,29 +29,23 @@ jobs:
           cache: npm
 
       - name: Install (exact lockfile, no install scripts)
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Exercise the two opt-in suites against the signed and in-memory fixtures
         env:
           SPRINT4_SCREENS: '1'
           SPRINT5_SCREENS: '1'
           SCREENS_DIR: release-inventory
-        run: npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium --workers=3 --reporter=list
+          PLAYWRIGHT_JSON_OUTPUT_FILE: screen-results.json
+        run: npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium --workers=3 --reporter=list,json
 
-      - name: Count the captured PNGs
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          find release-inventory -type f -name '*.png' | LC_ALL=C sort | tee release-inventory.txt
-          wc -l release-inventory.txt
+      - name: Check the seven pending cases and index the captured images
+        run: node scripts/ci/release-screens.mjs
 
-      - name: Keep the available captures and test failure context
-        if: ${{ !cancelled() }}
+      - name: Keep the capture inventory for the tested revision
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: "release-screen-inventory-976d02c1"
-          path: |
-            release-inventory/
-            release-inventory.txt
-            test-results/**/error-context.md
+          name: release-screen-inventory-${{ github.sha }}
+          path: release-inventory/
+          if-no-files-found: error
           retention-days: 90
