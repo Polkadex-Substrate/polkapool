@@ -79,6 +79,27 @@ issues. Never paste credentials into any record.
 | In review | Linked PR under review or a result awaiting verification |
 | Done | All criteria met, including required rollout and live evidence |
 
+### Coordinate overlapping work
+
+1. Before writing code, recheck the issue's timeline, linked branches, open
+   PRs and recent merges. Look for the issue number and the affected feature.
+   A PR can arrive before the project card changes.
+2. Before starting a branch, leave one public-safe note on the issue with
+   the proposed branch, acceptance criteria and next check. Read it back
+   alongside any concurrent updates. Resolve overlapping claims before
+   coding. Preserve the active branch, assignee and review status. Review
+   existing work or take only uncovered criteria. For an unclaimed item,
+   set the current iteration and **In progress** on the project and verify
+   both fields.
+3. Recheck the timeline before opening a PR and again before merging. If
+   someone else covered the same criteria, verify their change on the latest
+   main or review their PR. Keep only uncovered cases in a follow-up. Link
+   the two PRs and state which must merge first.
+4. When a PR lands during verification, test the combined result. If any
+   required evidence is missing, keep the issue open, record the remaining
+   checks and put the card in the matching status. Replace the branch note
+   with the handoff in section 5 when possible.
+
 Use one branch per issue from current main. For a dependency, state the
 base and merge order on both issues. Keep old product identifiers searchable
 via the [issue map](https://github.com/Polkadex-Substrate/polkapool/issues/240).
