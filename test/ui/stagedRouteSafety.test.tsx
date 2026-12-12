@@ -606,3 +606,27 @@ test('outgoing proceeds need a new action if a transfer closes and reopens durin
   expect(move.getSnapshot().workspace.stage).toBe('move');
   expect(m.chain.send).not.toHaveBeenCalled();
 });
+
+test.each(['pending', 'complete', 'unchanged'])('outgoing proceeds ignore a route lookup when a second swap check is %s', async timing => {
+  const { m, move, next, user } = await restoredProceeds();
+  const form = move.getSnapshot().form;
+  let routeReady!: () => void, swapReady!: () => void;
+  const route = new Promise<void>(resolve => { routeReady = resolve; });
+  const swap = new Promise<void>(resolve => { swapReady = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await route; return screenRoute; });
+  vi.mocked(m.chain.localSwap).mockImplementationOnce(async () => { await swap; return { state: 'complete', received: timing === 'unchanged' ? 2000000n : 3000000n }; });
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  await user.click(button(t('move.checkSwap')));
+  expect(move.getSnapshot()).toMatchObject({ busy: true, recovered: null });
+  if (timing !== 'pending') await act(async () => { swapReady(); await flush(); });
+  await act(async () => { routeReady(); await flush(); });
+  expect(move.getSnapshot().workspace.stage).toBe('localOut');
+  expect(move.getSnapshot().form).toBe(form);
+  if (timing === 'pending') await act(async () => { swapReady(); await flush(); });
+  expect(next.disabled).toBe(false);
+  await user.click(next);
+  expect(move.getSnapshot().form.text).toBe(timing === 'unchanged' ? '1.899999' : '2.899999');
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+});
