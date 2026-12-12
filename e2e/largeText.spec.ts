@@ -5,6 +5,7 @@
 // label stays inside its pill, and a balance or a figure keeps its token name whole: on Swap and Pool, in the
 // price protection settings, in both review dialogs and in the progress and result of a swap, a deposit and a
 // withdrawal. At the default size the look stays as it was.
+import { PDEX_UNIT } from './support/fakeNode.ts';
 import { enlarge } from './support/enlarge.ts';
 import type { Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
@@ -224,7 +225,7 @@ const phoneZoom = [
 ] as const;
 for (const [width, height, zoom] of phoneZoom) {
   test(`review figures at ${width}x${height} with ${zoom * 100}% text`, async ({ page, wallet }, info) => {
-    await enlarge(page, zoom, false);
+    await enlarge(page, zoom, false, true);
     await page.setViewportSize({ width, height });
     await open(page, '/', COPY['nav.swap']);
     await connectWallet(page, wallet);
@@ -252,3 +253,27 @@ for (const [width, height, zoom] of phoneZoom) {
     expect(wallet.signed).toHaveLength(0);
   });
 }
+
+test.describe('high-impact review on a short phone', () => {
+  test.use({ funds: { free: 500_000n * PDEX_UNIT } });
+  test('the exact decimal in the retype prompt scrolls by keyboard at 200%', async ({ page, wallet }, info) => {
+    await enlarge(page, 2, false, true);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, '/', COPY['nav.swap']);
+    await connectWallet(page, wallet);
+    const amount = '00000000450000.123456789012';
+    await page.getByRole('textbox', { name: `${COPY['swap.pay']} PDEX` }).fill(amount);
+    await openDialog(page, COPY['swap.cta.impactHigh'], COPY['swap.reviewTitle']);
+    const dialog = page.getByRole('dialog');
+    const digits = dialog.locator('.impact .field .review-number');
+    await expect(digits).toHaveText(amount);
+    await expect(digits).toHaveAttribute('tabindex', '0');
+    await digits.focus();
+    await digits.press('ArrowRight');
+    await expect.poll(() => digits.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(dialog.getByRole('button', { name: COPY['swap.impactConfirm'] })).toBeDisabled();
+    await info.attach('retype-320.png', { body: await dialog.screenshot(), contentType: 'image/png' });
+    expect(wallet.signed).toHaveLength(0);
+  });
+});

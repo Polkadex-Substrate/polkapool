@@ -93,8 +93,9 @@ test('swap review exposes the changed price, exact-output limit and explicit ris
   const user = userEvent.setup(), c: any = { cancelReview: vi.fn(), confirm: vi.fn(), setAcknowledged: vi.fn(), setRetyped: vi.fn() };
   const model = buildReview({ kind: 'exactOut', from: 'USDT', to: 'PDEX', quote: { amountIn: 100n, amountOut: 20n, reserveIn: 1000n, reserveOut: 1000n }, protectionBps: 50, fee: null, balances: null, keepAlive: false, minBalancePdex: 10n ** 12n, limits: TESTNET.limits });
   model.impactLevel = 'confirm'; model.leftAfter = [{ asset: 'PDEX', amount: null }];
-  const s: any = { confirmEnabled: true, preflight: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { model, notice: 'priceChanged', deviationBps: 10, singleSource: false, checking: true, acknowledged: false, retyped: '', typedText: '20', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
+  const s: any = { confirmEnabled: true, preflight: { issues: [{ severity: 'block', copyKey: 'move.paused', vars: {} }] }, review: { model, notice: 'priceChanged', deviationBps: 10, singleSource: false, checking: true, acknowledged: false, retyped: '', typedText: '00000000450.123456789012', plan: { sendTo: 'short' }, call: { section: 'assetConversion', method: 'swap', args: {}, callHex: '0x2e00' } } };
   const view = render(<ReviewSheet svc={svc} s={s} c={c} account={null} />);
+  expect(view.container.querySelector('.impact .field .review-number')?.textContent).toBe('00000000450.123456789012');
   expect(view.container.querySelectorAll('.review-hero .review-number')).toHaveLength(2);
   expect(view.container.querySelector('.kv .review-number')).toBeTruthy();
 
