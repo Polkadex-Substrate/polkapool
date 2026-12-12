@@ -162,11 +162,13 @@ describe('accounts set to another network (#154)', () => {
     expect(w.getSnapshot()).toMatchObject({ accounts: [], otherNetwork: { 'polkadot-js': 2 }, error: 'noAccounts', errorSource: 'polkadot-js' });
     await w.connect('talisman');
     expect(w.getSnapshot().otherNetwork).toEqual({ 'polkadot-js': 2, talisman: 0 });
+    expect(w.getSnapshot().hiddenNetworks['polkadot-js']).toEqual({ mainnet: 2, testnet: 0, other: 0 });
     pjs.push([{ address: A }, { address: B, genesisHash: MAINNET }]); // A now allowed on any chain
     expect(w.getSnapshot().otherNetwork).toEqual({ 'polkadot-js': 1, talisman: 0 });
     expect(w.getSnapshot().accounts.map((a) => a.address)).toEqual([A, C]);
     w.disconnect();
     expect(w.getSnapshot().otherNetwork).toEqual({});
+    expect(w.getSnapshot().hiddenNetworks).toEqual({});
   });
   test('a disconnect in another tab forgets them too', async () => {
     const store = sharedStorage(), t1 = store.tab(), t2 = store.tab();
@@ -178,6 +180,7 @@ describe('accounts set to another network (#154)', () => {
     w1.disconnect();
     expect(w2.getSnapshot()).toMatchObject({ status: 'idle', enabled: [] });
     expect(w2.getSnapshot().otherNetwork).toEqual({});
+    expect(w2.getSnapshot().hiddenNetworks).toEqual({});
   });
 });
 

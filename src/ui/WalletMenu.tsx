@@ -5,6 +5,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { t, tKey } from '../copy/en.ts';
+import { TESTNET } from '../config/networks.ts';
+import type { HiddenNetworks } from '../wallets/injected.ts';
 import type { WalletController, WalletSnapshot } from '../wallets/walletController.ts';
 import { shortAddress } from '../features/swap/format.ts';
 import type { WalletPhase } from '../features/swap/view.ts';
@@ -75,11 +77,17 @@ function PhoneGuidance({ kind }: { kind: 'openInApp' | 'evmOnly' }) {
  * #154: how many accounts an extension shares only for another network, which the picker leaves out. Only the
  * wallet shown as polkadot.js gets steps, because the three dots and Allow use on any chain are its own.
  */
-function otherNetworkNote(label: string, n: number): string {
-  const one = n === 1;
-  const why = t(one ? 'wallet.otherNetworkOne' : 'wallet.otherNetworkMany', { name: label, n: String(n) });
+function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): string {
+  const groups = [
+    [counts.mainnet, t('wallet.restrictedMainnet')],
+    [counts.testnet, TESTNET.label],
+    [counts.other, t('wallet.restrictedOther')],
+  ] as const;
+  const why = groups.filter(([count]) => count > 0).map(([count, network]) =>
+    t(count === 1 ? 'wallet.otherNetworkOne' : 'wallet.otherNetworkMany', { name: label, n: String(count), network }),
+  ).join(' ');
   if (label !== extensionLabel('polkadot-js')) return why;
-  return `${why} ${t(one ? 'wallet.otherNetworkFixOne' : 'wallet.otherNetworkFixMany', { name: label })}`;
+  return `${why} ${t(n === 1 ? 'wallet.otherNetworkFixOne' : 'wallet.otherNetworkFixMany', { name: label })}`;
 }
 
 /**
@@ -120,7 +128,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
         const label = extensionLabel(k, s.env);
         const list = s.accounts.filter((a) => a.source === k);
         const elsewhere = s.otherNetwork[k] ?? 0;
-        const note = elsewhere > 0 ? <p className="muted small">{otherNetworkNote(label, elsewhere)}</p> : null;
+        const note = elsewhere > 0 ? <p className="muted small">{otherNetworkNote(label, elsewhere, s.hiddenNetworks[k]!)}</p> : null;
         return (
           <section key={k} className="wallet-group" aria-label={label}>
             <h3 className="wallet-group-title">{label}</h3>
@@ -160,7 +168,9 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
       </div>
       {s.enabled.length > 0 && (
         <div className="wallet-help">
-          <p className="muted small">{t('wallet.notListed')}</p>
+          {(s.accounts.length > 0 || s.enabled.some((key) => !s.otherNetwork[key])) && (
+            <p className="muted small">{t('wallet.notListed')}</p>
+          )}
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => wallet.refresh()}>{t('wallet.refresh')}</button>
         </div>
       )}
