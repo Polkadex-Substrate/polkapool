@@ -26,7 +26,7 @@ function sellChain() {
 async function openSell(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
   // The connected Ethereum wallet receives, so no "this is my address" tick is asked (J2 step 3).

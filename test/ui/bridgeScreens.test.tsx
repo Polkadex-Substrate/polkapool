@@ -103,7 +103,7 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
   await user.click(await screen.findByRole('button', { name: t('move.connectPolkadex') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
   await act(async () => { await flush(); });
-  await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
 }
 test('UI-22 Move: Enter does what "Continue to swap" does, the same function the click calls', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
