@@ -634,3 +634,21 @@ test.each(['pending', 'complete', 'unchanged'])('outgoing proceeds ignore a rout
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.f.sent).toHaveLength(0);
 });
+
+test.each(['disconnect', 'source'])('outgoing proceeds stay in recovery after a wallet change (%s) during lookup', async change => {
+  const { m, move, next, user } = await restoredProceeds();
+  const form = move.getSnapshot().form;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await held; return screenRoute; });
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  act(() => move.setAccount(change === 'disconnect' ? null : { address: ALICE, source: 'another-wallet', signer: {} }));
+  await act(async () => { release(); await flush(); });
+  expect(move.getSnapshot().workspace.stage).toBe('localOut');
+  expect(move.getSnapshot().form).toBe(form);
+  expect(move.getSnapshot().recovered).toBeNull();
+  expect(next.disabled).toBe(true);
+  if (change === 'disconnect') expect(screen.getByText(t('move.accountChanged'))).toBeTruthy();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
