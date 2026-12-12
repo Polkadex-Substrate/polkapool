@@ -8,14 +8,20 @@ plain-text message to the team's Slack channel.
 ## How it works
 
 1. **Report a problem** is in the footer of every page and at the end of Help.
-   It opens the page `#/feedback`.
+   It opens the page `#/feedback`. The form is available only on the
+   official origin for the build's network (`siteUrl` in `src/config/networks.ts`).
+   A copy on a gateway, a partner site or the other network shows a link
+   to the official form instead. It opens a new tab without a referrer,
+   query parameters, contact information, message or wallet details.
 2. The person writes what happened (10 to 2,000 characters) and may add an
    email address or a Telegram handle (at most 100 characters). When a wallet
    is connected, a box (unticked) lets them add its address; its label shows
    the address shortened as elsewhere in the app (first 6 and last 4
    characters). The box is unticked again whenever the connected address
    changes or the wallet disconnects.
-3. The app sends `POST /api/feedback` to its own origin with a JSON body of
+3. The app checks the page origin again before sending. If it differs or
+   the network is unknown, no request is made. On the official site the
+   app sends `POST /api/feedback` to its own origin with a JSON body of
    exactly these fields (`src/features/feedback/feedback.ts`): `message`,
    `contact`, `website` (a hidden trap field, empty for people), `version`,
    `commit`, `network`, `route` (the page the form was opened from),

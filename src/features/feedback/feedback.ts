@@ -1,5 +1,5 @@
 // "Report a problem" (issue #200, DECISIONS 280): the rules of the form and
-// the one request it makes. The app posts the report to its own origin,
+// the one request it makes. Only the network's official site can post to
 // POST /api/feedback, where the site's Worker checks it again and forwards it
 // to the team's Slack (worker/index.ts, docs/FEEDBACK.md). No third-party
 // script or host is involved, and the Content-Security-Policy is unchanged
@@ -11,7 +11,7 @@
 // the newest swap, pool change or move in this browser, the browser's user
 // agent, the time in UTC, and the connected wallet address only when the
 // person ticks the box. Nothing else: no balances, no storage contents.
-// Imports nothing, so it is tested without a DOM.
+import { NETWORKS, parseNetworkId } from '../../config/networks.ts';
 
 export const MESSAGE_MIN = 10;
 export const MESSAGE_MAX = 2000;
@@ -103,8 +103,15 @@ export function feedbackOutcome(status: number, retryAfter: string | null): Feed
   return status === 400 || status === 413 ? { kind: 'invalid' } : { kind: 'failed' };
 }
 
+/** A relative POST on a copy of the app would give the report to the host of that copy. */
+export function canSendFeedback(network: string): boolean {
+  const id = parseNetworkId(network);
+  return id !== null && globalThis.location?.origin === new URL(NETWORKS[id].siteUrl).origin;
+}
+
 /** Posts the report to the site's own Worker. A network failure or the time limit is "not sent", never an exception. */
 export async function sendFeedback(payload: FeedbackPayload): Promise<FeedbackOutcome> {
+  if (!canSendFeedback(payload.network)) return { kind: 'failed' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FEEDBACK_TIMEOUT_MS);
   try {

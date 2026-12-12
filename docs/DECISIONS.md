@@ -4142,3 +4142,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     A network failure gives no evidence about the file. A signatures field
     alone proves neither quorum nor the network. Tests in verifyLive.test.ts
     use disposable keys and a fake site, including invalid but identical bytes.
+
+295. **Limit reports to the official site for the network (#207, 2026-12-12).**
+    A relative POST on a gateway would give the gateway the report. Check the
+    page origin against the network's configured site URL when rendering the
+    form and immediately before sending. Keep the same-origin POST and
+    redirect refusal. Elsewhere, offer only a link to the official form in
+    a new tab. Send no referrer and carry over no report or wallet data.
+    Unit and UI tests cover the official sites and copies. The browser test
+    serves the official URL from a local preview and mocks report delivery.
