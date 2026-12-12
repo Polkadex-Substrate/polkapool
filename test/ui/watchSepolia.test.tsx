@@ -64,6 +64,7 @@ test.each(['decline', 'unsupported', 'denied'] as const)('a wallet %s leaves the
 test('manual import stays available while disconnected or on the wrong chain', async () => {
   const f = moveSetup();
   const view = show(f, record());
+  expect(screen.getByText(/Connect your Ethereum wallet/).textContent).toContain('Across networks');
   expect(button()!.disabled).toBe(true);
   await act(async () => f.c.connect(f.provider));
   expect(button()!.disabled).toBe(false);
@@ -106,6 +107,8 @@ test('Help explains manual import only where the Sepolia action exists', () => {
   const q = 'I moved tokens to Ethereum but my wallet does not show them';
   const view = render(<HelpPage net={TESTNET} />);
   const answer = screen.getByText(q).closest('details')!.textContent;
+  expect(answer).toContain('Received');
+  expect(answer).toContain('Sepolia');
   expect(answer).toContain('Add to wallet');
   expect(answer).toContain('contract address');
   view.rerender(<HelpPage net={MAINNET} />);
