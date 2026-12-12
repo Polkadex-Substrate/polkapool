@@ -13,6 +13,7 @@ import { activityKey } from '../src/core/activity/activity.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { limitVars } from '../src/features/swap/format.ts';
 import { bridgeAddressFixture } from './support/bridgeAddressFixture.ts';
+import { test as disconnected } from './support/disconnected.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
@@ -220,11 +221,14 @@ test.describe('help states', () => {
       await shoot(page, 21, 'help', 'moves-out-paused');
     });
   });
-  test('22 help: runtime not capable', async ({ page }) => {
-    await open(page, '/help', COPY['nav.help']); await connected(page);
-    await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
-    await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName }), { exact: true }).first()).toBeVisible();
-    await shoot(page, 22, 'help', 'runtime-not-capable');
+  test.describe('legacy runtime 393', () => {
+    test.use({ chainFixture: loadFixture(fileURLToPath(new URL('../', import.meta.url)), 393) });
+    test('22 help: runtime not capable', async ({ page }) => {
+      await open(page, '/help', COPY['nav.help']); await connected(page);
+      await page.locator('details.faq-item').evaluateAll((all) => all.forEach((d) => d.setAttribute('open', '')));
+      await expect(page.getByText(t('help.moveOut.upgrade', { chain: NET.bridge!.chainName }), { exact: true }).first()).toBeVisible();
+      await shoot(page, 22, 'help', 'runtime-not-capable');
+    });
   });
 });
 
@@ -243,9 +247,9 @@ test('24 swap: paused by the status file', async ({ page, statusHost }) => {
   await shoot(page, 24, 'swap', 'paused');
 });
 
-test('25 swap: no wallet found', async ({ page }) => {
-  await page.addInitScript(() => { delete (window as unknown as { injectedWeb3?: unknown }).injectedWeb3; });
+disconnected('25 swap: no wallet found', async ({ page }) => {
   await open(page, '/', COPY['nav.swap']); await connected(page);
+  await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
   await expect(page.locator('.swap-form .btn-cta')).toBeDisabled();
   const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
   await expect(menu.getByText(COPY['wallet.none'], { exact: true })).toBeVisible();
