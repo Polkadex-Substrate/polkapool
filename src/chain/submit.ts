@@ -5,7 +5,7 @@
 // - withSignedTransaction: true lets wallets that compute the metadata hash
 //   (Nova) return a signed transaction; allowCallDataAlteration: false makes
 //   the library refuse one whose call differs from what we built, and
-//   checkedSigner refuses one with another account, era, tip, nonce or fee asset too.
+//   checkedSigner refuses one with another account, era, tip, nonce, fee asset or metadata mode too.
 // - An explicit mortal era makes "dropped" decidable, counted from the first
 //   block of the era the library signed with, not from the app's own read.
 // - Natives (timers, head subscriptions) are injected and called unbound.
@@ -52,7 +52,7 @@ export function signAndSendOptions(signer: unknown, o: SubmitOptions, metadataHa
 }
 
 /** What the wallet was asked to sign: the library's SignerPayloadJSON (hex fields; assetId null for PDEX). */
-export interface AskedPayload { version: number; address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; method: string }
+export interface AskedPayload { version: number; address: string; blockNumber: string; era: string; tip: string; nonce: string; assetId: string | null; mode?: number; method: string }
 
 interface OptionLike { isSome: boolean; toHex(): string }
 
@@ -63,6 +63,7 @@ export interface SignedFields {
   tip: { toString(): string };
   nonce: { toString(): string };
   assetId?: OptionLike; // absent on a runtime without ChargeAssetTxPayment
+  mode: { toNumber(): number };
   method: { toHex(): string };
   hash: { toHex(): string };
 }
@@ -82,6 +83,8 @@ export function walletChanges(registry: Decoder, asked: AskedPayload, tx: Signed
     ['tip', BigInt(tx.tip.toString()) === BigInt(asked.tip)],
     ['nonce', BigInt(tx.nonce.toString()) === BigInt(asked.nonce)],
     ['fee asset', fee === asked.assetId],
+    // CheckMetadataHash encodes the mode in the extrinsic. The hash is additional signed data.
+    ['metadata mode', tx.mode.toNumber() === asked.mode],
     ['call', tx.method.toHex() === asked.method],
   ];
   return same.filter(([, kept]) => !kept).map(([field]) => field);
@@ -113,7 +116,7 @@ export interface ExtensionHooks {
 
 /**
  * The wallet's signer with one rule added (DECISIONS 260): a signed transaction
- * it hands back must keep the era, tip, nonce, fee asset and call it was asked
+ * it hands back must keep the account, era, tip, nonce, fee asset, metadata mode and call it was asked
  * for, or signing throws, so the library sends nothing, and `onChanged` gets the
  * fields. One that keeps them gives `onKept` the hash of the bytes the library sends.
  * Before the wallet is asked, `onEraStart` gets the first block of the era it signs.
