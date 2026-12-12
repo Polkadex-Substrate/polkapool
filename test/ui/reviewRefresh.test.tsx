@@ -262,3 +262,69 @@ test.each(['add', 'remove'] as const)('%s ignores late pool data from a replaced
   expect(pool.getSnapshot().fresh).toBe(true);
   expect(pool.getSnapshot().held).toBe(LP_SUPPLY / 5n);
 });
+
+test('a new block consumes a pending debounce and quotes the current amount only once', async () => {
+  const { swap, f, timers } = await isolated('swap');
+  const before = f.counts.quote;
+  swap.setText('12'); swap.openReview();
+  f.emitHead(12); await flush(); timers.runAll(); await flush();
+  expect(f.counts.quote - before).toBe(1);
+  expect(swap.getSnapshot().review?.typedText).toBe('12');
+});
+
+test('a late pool read for Confirm cannot replace a later block', async () => {
+  const { pool, f } = await isolated('add');
+  pool.openReview();
+  const old = f.holdPool();
+  const confirming = pool.confirm(); await flush();
+  const current = f.holdPool(); f.emitHead(12); f.setHeld(LP_SUPPLY / 5n);
+  current(); await flush();
+  f.setHeld(LP_SUPPLY / 8n); old(); await confirming;
+  expect(pool.getSnapshot().held).toBe(LP_SUPPLY / 5n);
+});
+
+test('Swap retains the failed balance warning when a delayed quote finally arrives', async () => {
+  const { swap, f } = await isolated('swap');
+  const release = f.holdQuotes();
+  vi.spyOn(f.session, 'balances').mockRejectedValueOnce(new Error('offline'));
+  f.emitHead(12); swap.openReview(); await flush();
+  release(); await flush();
+  expect(swap.getSnapshot().notice).toBe('review.readFailed');
+  swap.openReview(); expect(swap.getSnapshot().review).toBeNull();
+});
+
+test('failed reserve reads cannot create a review against the previous reserves', async () => {
+  const { swap, f } = await isolated('swap');
+  vi.spyOn(f.session, 'reserves').mockRejectedValueOnce(new Error('offline'));
+  f.emitHead(12); swap.openReview(); await flush();
+  expect(swap.getSnapshot().notice).toBe('review.readFailed');
+  swap.openReview(); expect(swap.getSnapshot().review).toBeNull();
+  f.emitHead(13); await flush(); swap.openReview();
+  expect(swap.getSnapshot().review?.quote.at.number).toBe(13);
+});
+
+test.each(['add', 'remove'] as const)('%s coming back to a fresh form must wait for the new read', async mode => {
+  const { pool, f } = await isolated(mode);
+  pool.setActive(false);
+  const release = f.holdPool();
+  pool.setActive(true); pool.openReview();
+  expect(pool.getSnapshot().review).toBeNull();
+  release(); await flush();
+  expect(pool.getSnapshot().review).not.toBeNull();
+});
+
+test.each(modes)('%s cancelled Confirm cannot displace the balance read of a new request', async mode => {
+  const { ctl, f } = await isolated(mode);
+  ctl.openReview();
+  const original = f.session.crossCheck;
+  let release!: () => void, balance!: () => void;
+  vi.spyOn(f.session, 'crossCheck').mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(original()); }));
+  const old = ctl.confirm(); await flush(); ctl.cancelReview();
+  const healthy = await f.session.balances(M6_ACCOUNT);
+  vi.spyOn(f.session, 'balances').mockReturnValueOnce(new Promise(resolve => { balance = () => resolve(healthy); }));
+  f.emitHead(12); ctl.openReview(); await flush();
+  expect(ctl.getSnapshot().reviewWait).toBe('checking');
+  release(); await old; balance(); await flush();
+  expect(ctl.getSnapshot().review).not.toBeNull();
+  expect(f.sent).toHaveLength(0);
+});
