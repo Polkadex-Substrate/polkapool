@@ -209,3 +209,54 @@ test.each([
   expect(m.services().moveGate.allowsRoute('in')).toBe(false);
   expect(m.services().moveGate.allowsRoute('out')).toBe(false);
 });
+
+test.each([
+  ['moveIn', 'buy', 'Transfers in this direction are unavailable.'],
+  ['routeSell', 'sell', 'This combination of a transfer and a swap is unavailable.'],
+  ['swap', 'buy', 'Swaps on Polkadex are unavailable.'],
+] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
+  vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== feature);
+  const m = mountApp(); await settle(m);
+  const button = screen.getByRole('button', { name: t(`route.${route}`) });
+  expect(button.hasAttribute('disabled')).toBe(true);
+  const id = button.getAttribute('aria-describedby');
+  expect(id).toBeTruthy();
+  expect(document.getElementById(id!)!.textContent).toBe(reason);
+  if (feature !== 'swap') {
+    const other = screen.getByRole('button', { name: t(route === 'buy' ? 'route.sell' : 'route.buy') });
+    expect(other.hasAttribute('aria-describedby')).toBe(false);
+  }
+});
+
+test('a pause after render prevents starting a stale route by keyboard', async () => {
+  let paused = false;
+  vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => !paused || op !== 'routeBuy');
+  const m = mountApp(); await settle(m);
+  const buy = screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement;
+  expect(buy.disabled).toBe(false);
+  buy.focus(); paused = true;
+  await userEvent.setup().keyboard('{Enter}');
+  expect(buy.getAttribute('aria-pressed')).toBe('false');
+  expect(buy.disabled).toBe(true);
+  expect(m.services().move).toBeNull();
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('a journey held after render keeps the current local form on activation', async () => {
+  const m = mountApp(), user = userEvent.setup(); await settle(m);
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await screen.findByLabelText(t('move.direction'));
+  const local = screen.getByRole('button', { name: t('move.local') });
+  await user.click(local);
+  const buy = screen.getByRole('button', { name: t('route.buy') }) as HTMLButtonElement;
+  expect(buy.disabled).toBe(false);
+  vi.spyOn(m.services().move!, 'canChooseRoute').mockImplementation(route => route !== 'buy');
+  await user.click(buy);
+  expect(local.getAttribute('aria-pressed')).toBe('true');
+  expect(buy.disabled).toBe(true);
+  expect(document.getElementById(buy.getAttribute('aria-describedby')!)!.textContent).toBe(t('route.current'));
+  expect(m.services().move!.getSnapshot().workspace.route).toBeNull();
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
