@@ -15,7 +15,7 @@
 //                sequence floor is read, never skipped; status-publish.sh uses
 //                it for the value in KV)
 import { parseArgs } from 'node:util';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { statusVerifier } from '../../src/chain/statusVerify.ts';
 import { checkForPublish, describeBody } from './lib/status.ts';
 import { parseStatusBody } from '../../src/core/status/statusFile.ts';
@@ -41,14 +41,21 @@ if (values['min-commit']) {
 }
 /** @type {any} */
 let previous = null;
+const previousLabel = values.current ? 'Current' : 'Previous';
 if (values.previous && existsSync(values.previous)) {
-  try { previous = JSON.parse(readText(values.previous, 'the previous status file')); } catch { die(`${values.previous} is not valid JSON`); }
+  try {
+    previous = JSON.parse(readFileSync(values.previous, 'utf8'));
+  } catch (error) {
+    note(`${previousLabel} sequence: unavailable`);
+    if (error instanceof SyntaxError) die(`${values.previous} is not valid JSON`);
+    die(`cannot read the previous status file at ${values.previous}`);
+  }
 }
 const prevBody = previous && typeof previous.body === 'string' ? parseStatusBody(previous.body) : null;
 if (values.previous) {
   // This is the same-network floor from the body, not an assertion about its signatures.
   const sequence = prevBody && prevBody.network === network ? prevBody.seq : 'unavailable';
-  note(`${values.current ? 'Current' : 'Previous'} sequence: ${sequence}`);
+  note(`${previousLabel} sequence: ${sequence}`);
 }
 let strictSequence;
 if (values['strict-previous']) {

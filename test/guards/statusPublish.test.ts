@@ -346,9 +346,21 @@ describe('status-publish.sh: a new status file goes to KV, nothing else', () => 
       expect(out).not.toContain('Previous sequence: 6');
       expect(out).toContain('FAIL status-publish: not published');
     });
+    test('filesystem read errors identify the affected sequence and still refuse', () => {
+      // A directory exists but cannot be read as a status file on macOS or Linux.
+      const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types',
+        join(REPO, 'scripts/release/status-verify.mjs'), '--network', 'polkadex-testnet',
+        '--keys', pubs.join(','), '--previous', TMP, files.s7!],
+      { encoding: 'utf8', env: cleanEnv() });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('Previous sequence: unavailable');
+      expect(r.stderr).toContain('cannot read the previous status file');
+      expect(r.stdout).toBe('');
+    });
     test('malformed local JSON still refuses before confirmation', () => {
       const out = inspect({ fake: ['live'], history: '{' });
       expect(out).toContain('Fallback source: local history');
+      expect(out).toContain('Previous sequence: unavailable');
       expect(out).toContain('is not valid JSON');
       expect(out).not.toContain('Type PUBLISH');
     });
@@ -471,7 +483,15 @@ describe('status-publish.sh: tokens and setup', () => {
     const r = publish(files.s7!, { kv: files.s6! });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/OK   .*the app accepts this status file[\s\S]*Paste the testnet status publisher token \(polkapool-status-testnet; input hidden\): [\s\S]*== 3\/5 sequence floor/);
-    const bad = publish(files.short8!, { kv: files.s7! });
+    const invalid = join(TMP, 'invalid-approval-signatures.json');
+    const envelope = JSON.parse(body(files.s8!));
+    envelope.sigs = JSON.parse(body(files.s7!)).sigs;
+    writeFileSync(invalid, JSON.stringify(envelope));
+    const bad = publish(invalid, { kv: files.s7! });
+    expect(bad.out).toContain('fewer than the required number of valid signatures');
+    expect(bad.out).not.toContain('the app accepts this status file');
+    expect(bad.out).not.toContain('Proposed status file');
+    expect(bad.wrangler).toEqual([]);
     expect(bad.out).not.toMatch(/Paste the/);
   });
   test('no token typed: nothing is read or written (review S3 M2)', () => {
