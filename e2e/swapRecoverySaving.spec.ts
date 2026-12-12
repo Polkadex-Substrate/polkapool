@@ -63,7 +63,7 @@ for (const destination of ['swap', 'activity'] as const) {
     }
     await page.getByRole('button', { name: COPY['move.across'] }).click();
     await expect(page.getByText(COPY['move.restoreSwap'], { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: COPY['move.continueMove'] })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Continue to move', exact: true })).toBeDisabled();
     await expect(retry).toHaveCount(0); await expect(feedback).toHaveCount(0);
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
@@ -87,7 +87,7 @@ test('an outgoing pause explains the disabled transfer without hiding the saved 
   await expect(check).toBeEnabled();
   await check.focus();
   await expect(check).toBeFocused();
-  const next = page.getByRole('button', { name: COPY['move.continueMove'] });
+  const next = page.getByRole('button', { name: 'Continue to move', exact: true });
   await expect(next).toBeDisabled();
   await expect(next).toHaveAccessibleDescription(COPY['route.blocked.move']);
   const reason = page.locator('.move-card').getByText(COPY['route.blocked.move'], { exact: true });

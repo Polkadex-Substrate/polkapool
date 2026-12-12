@@ -74,7 +74,7 @@ test.each(['swap', 'activity'] as const)('%s recovery saves a late hash through 
   cleanup(); mount(); await waitFor(() => expect(across().disabled).toBe(false), timeout);
   await within(screen.getByRole('banner')).findByText(shortAddress(wallet.address), {}, timeout);
   await user.click(across()); await screen.findByText(COPY['move.restoreSwap'], {}, timeout);
-  expect((screen.getByRole('button', { name: COPY['move.continueMove'] }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Continue to move', exact: true }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole('button', { name: COPY['move.recovery.retry'] })).toBeNull();
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0); expect(node.calls).not.toContain('author_submitAndWatchExtrinsic');
 }, 30_000);

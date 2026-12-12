@@ -504,6 +504,7 @@ async function restoredProceeds() {
   await act(async () => { await flush(); });
   const next = button(t('move.continueMove')) as HTMLButtonElement;
   expect(next.disabled).toBe(false);
+  expect(next.textContent).toBe('Swap complete. Continue to move');
   const block = (feature: string) => { blocked = feature; };
   const refresh = async (feature: string) => {
     block(feature);
@@ -578,8 +579,11 @@ test('guided outgoing proceeds keep their Sell gate after the swap has finalized
   const next = button(t('move.continueMove')) as HTMLButtonElement;
   expect(next.disabled).toBe(false);
   const move = m.services().move!;
+  expect(next.textContent).toBe('Swap complete. Continue to move');
+  vi.mocked(m.chain.route).mockClear();
   vi.mocked(StatusClient.prototype.allows).mockImplementation(op => op !== 'routeSell');
-  act(() => move.clearError());
+  await user.click(next);
+  expect(m.chain.route).not.toHaveBeenCalled();
   expect(next.disabled).toBe(true);
   expect(document.getElementById(next.getAttribute('aria-describedby')!)?.textContent).toBe(t('route.blocked.route'));
   expect(move.getSnapshot().workspace).toMatchObject({ route: 'sell', stage: 'localOut' });
