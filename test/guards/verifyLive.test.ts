@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { legacyBody } from '../helpers/legacyStatus.ts';
+import { generateKeyPair } from '../../scripts/release/lib/status.ts';
+import { patchStatusKeys } from '../../e2e/support/buildVariant.ts';
+import { fixtureSeq, statusResponse, type StatusScenario } from '../../e2e/support/status.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(join(tmpdir(), 'polkapool-vl-'));
@@ -117,7 +119,35 @@ const entry = (path: string, body: string) => `    {\n      "path": "${path}",\n
 const manifestFor = (site: Record<string, string>) => `{\n  "filesDigest": "0123abcd",\n  "workerFiles": [\n${entry('worker/index.ts', 'w')}\n  ],\n  "workerDigest": "feed5678",\n  "files": [\n${Object.entries(site).sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, b]) => entry(p, b)).join(',\n')}\n  ]\n}\n`;
 const GOOD_INDEX_HEADERS = ["HTTP/2 200", "content-security-policy: default-src 'self'; frame-ancestors 'none'", 'x-frame-options: DENY', 'x-content-type-options: nosniff', 'referrer-policy: no-referrer', 'permissions-policy: camera=()', 'strict-transport-security: max-age=31536000', 'cache-control: no-cache', ''].join('\r\n');
 
-interface Setup { daily?: boolean; mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string; feedbackCode?: string }
+// Exercise the same verifier as a clean release checkout. Only the public
+// slots of these disposable copies receive the throwaway verification keys.
+const pairs = [generateKeyPair(null), generateKeyPair(null), generateKeyPair(null)];
+const signed = (scenario: StatusScenario, network: 'polkadex-testnet' | 'polkadex' = 'polkadex-testnet') => {
+  const r = statusResponse(scenario, pairs.map(p => p.pem), network, Math.floor(Date.now() / 1000));
+  if (r.kind !== 'file') throw new Error('expected a signed fixture');
+  return r.text;
+};
+const valid = signed('valid');
+type KeySetup = 'configured' | 'empty' | 'partial' | 'higherFloor';
+symlinkSync(join(REPO, 'node_modules'), join(TMP, 'node_modules'));
+copyFileSync(join(REPO, 'package.json'), join(TMP, 'package.json'));
+function releaseSource(mode: KeySetup) {
+  const src = join(TMP, mode);
+  if (existsSync(src)) return src;
+  cpSync(join(REPO, 'src'), src, { recursive: true });
+  const slots = join(src, 'config/statusKeys.ts');
+  const keys = pairs.map(p => p.publicKey);
+  const configured = mode === 'empty' ? ['', '', ''] : mode === 'partial' ? [keys[0]!, '', ''] : keys;
+  const text = patchStatusKeys(readFileSync(slots, 'utf8'), configured);
+  writeFileSync(slots, text.replace(/^  polkadex: Object\.freeze\(\[.*?\] as const\),/m,
+    `  polkadex: Object.freeze(['${configured.join("', '")}'] as const),`));
+  if (mode === 'higherFloor') {
+    const path = join(src, 'config/networks.ts');
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/minSeq: \d+,/, 'minSeq: ' + (fixtureSeq('polkadex-testnet') + 1) + ','));
+  }
+  return src;
+}
+interface Setup { daily?: boolean; keys?: KeySetup; mainnet?: boolean; share?: boolean; sharePage?: string; shareHeaders?: string; ogHeaders?: string; slash404?: boolean; site?: Record<string, string>; deployedStatus?: string; statusBody?: string; manifest?: string; missHeaders?: string; tmpdir?: string; brokenMktemp?: boolean; proxy?: string; resolvers?: Record<string, string>; fail?: string; noStatus?: boolean; remove?: string[]; noEntry?: boolean; liveVersion?: string; statusHeaders?: string; oldSiteStatus?: string; flaky?: string; stale?: Record<string, string>; sleepSeconds?: string; feedbackCode?: string }
 let n = 0;
 function run(setup: Setup = {}) {
   const dir = join(TMP, `r${++n}`);
@@ -134,6 +164,9 @@ cmp "$6" "$FAKE/site/status.json" || exit 2
 grep -q 'verified fixture' "$6" || { echo "ERROR: signature rejected" >&2; exit 1; }
 echo "release verifier read served bytes"
 `);
+  else symlinkSync(process.execPath, join(bin, 'node'));
+  symlinkSync(releaseSource(setup.keys ?? 'configured'), join(repo, 'src'));
+  copyFileSync(join(REPO, 'scripts/release/status-verify.mjs'), join(repo, 'scripts/release/status-verify.mjs'));
   if (setup.brokenMktemp) { rmSync(join(bin, 'mktemp')); put('mktemp', 'echo "mktemp: mkstemp failed: Permission denied" >&2; exit 1'); }
   for (const [name, body] of Object.entries(setup.resolvers ?? {})) put(name, `#!${BASH}\n${body}\n`);
   // A mainnet run (bash verify-live.sh mainnet) serves the same files from swap.polkadex.ee.
@@ -166,7 +199,7 @@ echo "release verifier read served bytes"
   if (setup.slash404) writeFileSync(join(fake, 'slash-404'), '');
   writeFileSync(join(fake, 'h-miss'), setup.missHeaders ?? 'HTTP/2 404\r\ncache-control: no-store, max-age=0\r\ncontent-type: text/plain; charset=utf-8\r\n');
   writeFileSync(join(fake, 'h-status'), setup.statusHeaders ?? 'HTTP/2 200\r\naccess-control-allow-origin: *\r\ncache-control: no-store, max-age=0\r\ncontent-type: application/json\r\n');
-  if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? '{"body":"{}","sigs":[]}');
+  if (!setup.noStatus) writeFileSync(join(fake, 'site/status.json'), setup.statusBody ?? (setup.mainnet ? signed('valid', 'polkadex') : valid));
   for (const f of setup.remove ?? []) rmSync(join(fake, 'site', f));
   if (setup.fail) writeFileSync(join(fake, 'fail'), setup.fail);
   if (setup.feedbackCode) writeFileSync(join(fake, 'feedback-code'), setup.feedbackCode);
@@ -300,7 +333,7 @@ describe('verify-live.sh: every failure says what curl said', () => {
       expect(l, `${what}\n${r.out}`).toBeDefined();
       expect(l).toMatch(/curl exit 35, HTTP 000: curl: \(35\) LibreSSL SSL_connect: SSL_ERROR_SYSCALL in connection to swap-testnet\.polkadex\.ee:443/);
     }
-    expect(r.out).toMatch(/no signed status\.json is served.*curl exit 35, HTTP 000/);
+    expect(lines.find(line => line.startsWith('FAIL verify-live: status.json'))).toMatch(/no signed status\.json is served.*curl exit 35, HTTP 000/);
     expect(r.out).not.toMatch(/answered 000/);
   });
   test('an HTTP error says the status code as well as the exit code', () => {
@@ -399,7 +432,7 @@ describe('verify-live.sh: the status file comes from KV through the site (audit 
   // The Worker serves /status.json from the STATUS KV namespace. The file this
   // Mac last published (status-publish.sh keeps it in .deploy/history) is what
   // the site must serve; a deploy no longer uploads one (.deploy/site is ignored).
-  const STATUS = '{"body":"{}","sigs":[]}';
+  const STATUS = valid;
   test('published from this Mac (.deploy/history/testnet-status.json) but not served: FAIL, never an info line', () => {
     const r = run({ resolvers: DIG_OK, deployedStatus: STATUS, noStatus: true });
     expect(r.code).toBe(1);
@@ -415,10 +448,9 @@ describe('verify-live.sh: the status file comes from KV through the site (audit 
     const r = run({ resolvers: DIG_OK, deployedStatus: STATUS });
     expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served from KV, identical to the file this Mac last published/);
   });
-  // DECISIONS 262: verify-live compares the bytes and never reads the body, so a file signed before the change, its
-  // body with expiresAt, is checked like any other (this pins it, and it passed before the change too).
+  // The verifier accepts the old signed format, including expiresAt.
   test('a file signed before the change (its body has expiresAt), published and served identical: OK', () => {
-    const legacy = `${JSON.stringify({ body: legacyBody({ seq: 2 }), sigs: [{ key: `0x${'11'.repeat(32)}`, sig: `0x${'22'.repeat(64)}` }] }, null, 2)}\n`;
+    const legacy = signed('legacyExpired');
     const r = run({ resolvers: DIG_OK, deployedStatus: legacy, statusBody: legacy });
     expect(r.code, r.out).toBe(0); expect(r.out).toMatch(/OK   verify-live: status\.json served from KV, identical to the file this Mac last published/);
   });
@@ -439,10 +471,38 @@ describe('verify-live.sh: the status file comes from KV through the site (audit 
     expect(r.out).toMatch(/FAIL verify-live: status\.json is not readable cross-origin/);
     expect(r.out).toMatch(/FAIL verify-live: status\.json is not served as application\/json/);
   });
-  test('nothing published from this Mac and nothing served: the info line (before the first publish), and it passes', () => {
-    const r = run({ resolvers: DIG_OK, noStatus: true });
+  test('an unprovisioned release without a published status permits a missing file', () => {
+    const r = run({ resolvers: DIG_OK, keys: 'empty', noStatus: true });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/no signed status\.json is served; new swaps stay off until one is published to KV \(status-publish\.sh\)/);
+  });
+});
+
+describe('clean-runner status verification (#208)', () => {
+  test.each(['valid', 'halt'] as const)('accepts a signed %s and checks the exact response once', scenario => {
+    const r = run({ resolvers: DIG_OK, statusBody: signed(scenario) });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('the app accepts this status file for polkadex-testnet');
+    expect(r.calls.split('\n').filter(url => url.endsWith('/status.json'))).toHaveLength(1);
+  });
+  test.each([
+    ['missing', { noStatus: true }],
+    ['invalid JSON', { statusBody: '{"sigs":' }],
+    ['unsigned', { statusBody: '{"body":"{}","sigs":[]}' }],
+    ['one signature', { statusBody: signed('oneSignature') }],
+    ['invalid signatures', { statusBody: signed('badSignature') }],
+    ['wrong network', { statusBody: signed('wrongNetwork') }],
+    ['below release floor', { keys: 'higherFloor' }],
+    ['partially configured keys', { keys: 'partial', noStatus: true }],
+    ['network failure before ceremony', { keys: 'empty', fail: 'status.json|28|curl: (28) timeout\n' }],
+    ['malformed status before ceremony', { keys: 'empty', statusBody: 'not a file' }],
+    ['testnet response on mainnet', { mainnet: true, statusBody: valid }],
+    ['invalid but identical to history', { statusBody: '{"sigs":[]}', deployedStatus: '{"sigs":[]}' }],
+  ] as const)('rejects %s', (_name, setup) => {
+    const r = run({ resolvers: DIG_OK, ...setup });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAIL verify-live: status.json');
+    expect(r.out).not.toContain('serves this release unchanged');
   });
 });
 

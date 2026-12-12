@@ -4132,3 +4132,13 @@ the same date. Each entry says what differs, why, and what follows from it.
     The guards against concurrent remote writes in decision 272 still apply.
     Test: test/guards/statusPublish.test.ts replaces the source while the
     publisher waits for an answer and checks both KV and the history log.
+
+294. **Check signed status on a clean monitor (#208, 2026-12-12).**
+    A monitor may have no publication history. Check the exact response once
+    with the release verifier, using the selected network's configured keys,
+    quorum and sequence floor. A valid signed halt is a successful check.
+    Local history adds byte equality. Keep the Worker header checks too.
+    Only an HTTP 404 before key provisioning and without history is allowed.
+    A network failure gives no evidence about the file. A signatures field
+    alone proves neither quorum nor the network. Tests in verifyLive.test.ts
+    use disposable keys and a fake site, including invalid but identical bytes.
