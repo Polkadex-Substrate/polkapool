@@ -13,7 +13,7 @@ import { COPY } from '../../src/copy/en.ts';
 
 const idle = (code: PreflightIssue['code']): PreflightIssue => ({ code, severity: 'idle', copyKey: 'swap.quoting', vars: {} });
 const block = (code: PreflightIssue['code'], vars: PreflightIssue['vars'] = {}): PreflightIssue => ({ code, severity: 'block', copyKey: 'err.unexpected.main', vars });
-const ready: CtaInput = { wallet: 'connected', hasAccount: true, text: '10', issues: [], impactLevel: 'none' };
+const ready: CtaInput = { wallet: 'connected', hasAccount: true, amountValid: true, text: '10', issues: [], impactLevel: 'none' };
 
 describe('swapCta: the primary button', () => {
   test('the empty form is about the swap in every wallet state', () => {
@@ -73,14 +73,18 @@ describe('swapCta: the primary button', () => {
       { wallet: 'disconnected', hasAccount: false }, { wallet: 'connected', hasAccount: false },
       { wallet: 'connected', hasAccount: true },
     ];
-    for (const code of ['config', 'approvalsOff', 'capability', 'status', 'noPool'] as const) {
+    for (const code of ['config', 'approvalsOff', 'capability', 'status', 'noPool', 'signing', 'protection'] as const) {
       for (const p of phases) {
-        for (const text of ['', '10']) {
+        for (const text of ['', '0', '10']) {
           expect(swapCta({ ...ready, ...p, text, issues: [block(code)] }), `${code} ${p.wallet} ${p.hasAccount} "${text}"`)
             .toMatchObject({ key: 'swap.review', action: 'none', disabled: true });
         }
       }
     }
+  });
+  test('a connection delay cannot mask an invalid amount and offer the wallet', () => {
+    expect(swapCta({ ...ready, text: '0', amountValid: false, wallet: 'disconnected', hasAccount: false, issues: [idle('offline')] }))
+      .toMatchObject({ key: 'nav.swap', disabled: true, action: 'none' });
   });
   test('an idle connection state is not an environment block: the wallet steps still run', () => {
     for (const code of ['connecting', 'offline', 'wrongNetwork', 'poolUnknown'] as const) {

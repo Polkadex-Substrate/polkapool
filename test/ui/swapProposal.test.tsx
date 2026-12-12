@@ -37,5 +37,18 @@ test('an invalid amount stays visible outside Details and entering a valid one o
   connect.focus(); await user.keyboard('{Enter}');
   expect(screen.getByText(COPY['wallet.get'])).toBeTruthy();
   await user.keyboard('{Escape}');
+  expect(document.activeElement === connect).toBe(true);
+  await user.click(connect);
+  await user.click(screen.getByRole('button', { name: COPY['wallet.close'] }));
+  expect(document.activeElement === connect).toBe(true);
   expect(field.value).toBe('10'); expect(screen.queryByText(COPY['wallet.get'])).toBeNull();
+});
+
+test('Help keeps first-use instructions and the custody reminder together', async () => {
+  const m = mountApp({ path: '/help' }); await settle(m);
+  const guide = (await screen.findByText(COPY['trade.swapGuide'])).closest('details')!;
+  expect(guide.open).toBe(false);
+  for (const key of ['trade.walletControl', 'trade.guide.amount', 'trade.guide.review', 'trade.guide.approve'] as const) {
+    expect(within(guide).getByText(COPY[key])).toBeTruthy();
+  }
 });

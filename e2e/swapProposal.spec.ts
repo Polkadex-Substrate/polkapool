@@ -5,6 +5,7 @@ import { loadFixture } from './support/fakeChain.ts';
 import { defaultSeed, FakeNode } from './support/fakeNode.ts';
 import { COPY } from '../src/copy/en.ts';
 import { connection, expect, open, test as base } from './support/fixtures.ts';
+import { enlarge } from './support/enlarge.ts';
 import { captureSwap } from './support/swapProposal.ts';
 
 // Unlike the empty storage fixture, this pool has a real quote. Do not
@@ -19,9 +20,10 @@ const test = base.extend<{ node: FakeNode }>({
   }, { auto: true }],
 });
 
-for (const width of [320, 1280]) {
-  test(`Swap design, no wallet, ${width}px`, async ({ page, watch }, info) => {
+for (const width of [320, 1280]) for (const size of [1, 2]) {
+  test(`Swap design, no wallet, ${width}px, ${size * 100}% text`, async ({ page, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
+    if (size === 2) await enlarge(page, size, false);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     const primary = page.locator('.swap-form .btn-cta');
@@ -30,7 +32,11 @@ for (const width of [320, 1280]) {
     await expect(primary).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
     await expect(page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await captureSwap(page, info, width, 'empty');
+    await expect(page.locator('#swap-amount-hint')).toBeHidden();
+    for (const field of ['#swap-pay', '#swap-receive']) {
+      await expect(page.locator(field)).toHaveAccessibleDescription(/Enter either amount/);
+    }
+    await captureSwap(page, info, width, `empty-${size}x`);
     const routes = page.getByText(COPY['route.group'], { exact: true });
     const buy = page.getByRole('button', { name: COPY['route.buy'] });
     await expect(buy).toBeHidden();
@@ -42,7 +48,9 @@ for (const width of [320, 1280]) {
     await expect(page.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#swap-pay')).toHaveValue('10');
-    await captureSwap(page, info, width, 'disconnected');
+    await expect(primary).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await captureSwap(page, info, width, `disconnected-${size}x`);
     expect(watch.pageErrors).toEqual([]);
   });
 }
