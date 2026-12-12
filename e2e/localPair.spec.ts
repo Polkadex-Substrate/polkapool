@@ -28,7 +28,15 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(from).toBeFocused();
     await page.evaluate(() => document.fonts.ready);
     for (const [side, field] of [['from', from], ['to', to]] as const) {
-      await field.focus();
+      if (side === 'to') {
+        await page.keyboard.press('Tab');
+        await expect(page.locator('.flip')).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#swap-receive')).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(to).toBeFocused();
+        await expectUncovered(to);
+      }
       const panel = field.locator('xpath=ancestor::div[contains(@class,"token-panel")]');
       await panel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       if (width === 320 && side === 'from') {
