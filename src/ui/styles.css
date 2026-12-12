@@ -658,6 +658,7 @@ pre.call {
 .pool-overview .pool-stats { margin-bottom: 12px; }
 .pool-forms { display: grid; gap: 12px; }
 /* With large text the pool tabs and the shares to withdraw take more rows, so each label fits its pill. */
+.pool-shares-link { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; }
 .pool-tabs { margin-bottom: 2px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7em), 1fr)); }
 .pool-percents { margin: 6px 0 4px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.25em), 1fr)); }
 .pool-line { margin-top: 8px; }
