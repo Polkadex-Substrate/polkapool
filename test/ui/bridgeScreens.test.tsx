@@ -356,6 +356,14 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   expect((screen.getByRole('button', { name: t('move.continueSwap') }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-cta')).toBe(true);
   act(() => move.setAccount({ address: ALICE, signer: {} }));
+  const gate = vi.spyOn(move, 'allowsRoute').mockImplementation(direction => direction !== 'in');
+  act(() => move.clearError());
+  const review = screen.getByRole('button', { name: t('move.review') }) as HTMLButtonElement;
+  expect(review.disabled).toBe(false);
+  expect(review.classList.contains('btn-cta')).toBe(true);
+  gate.mockRestore();
+  act(() => move.clearError());
+  expect(review.classList.contains('btn-secondary')).toBe(true);
   // Delivered: a finished move offers no further check (audit UI-13).
   expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   const native = { free: 1000n * P, reserved: 0n, frozen: 0n };
