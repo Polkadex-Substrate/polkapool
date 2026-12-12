@@ -4,11 +4,11 @@ import { expect, test } from 'vitest';
 
 const css = readFileSync(new URL('../../src/ui/styles.css', import.meta.url), 'utf8');
 const tokens = {
-  accent: '#e6007a', 'accent-text': '#ff5cad', focus: '#ff5cad',
-  violet: '#6745d2', 'violet-text': '#a48fe4', 'violet-soft': 'rgba(103,69,210,0.18)', 'violet-border': 'rgba(103,69,210,0.5)',
-  success: '#14f195', 'success-figure': '#00e676', 'success-soft': 'rgba(20,241,149,0.12)',
+  accent: '#e6007a', focus: '#e6007a', glow: 'rgba(230,0,122,0.2)', disabled: '#77777d',
+  violet: '#6745d2', 'violet-soft': 'rgba(103,69,210,0.18)', 'violet-border': 'rgba(103,69,210,0.5)',
+  success: '#0ca564', 'success-figure': '#00e676', 'success-soft': 'rgba(12,165,100,0.12)',
   warning: '#ffa500', 'warning-soft': 'rgba(255,165,0,0.12)', 'warning-border': 'rgba(255,165,0,0.4)',
-  blue: '#148fe8', 'blue-text': '#4fabee', 'blue-soft': 'rgba(20,143,232,0.16)', 'blue-border': 'rgba(20,143,232,0.45)',
+  blue: '#148fe8', 'blue-soft': 'rgba(20,143,232,0.16)', 'blue-border': 'rgba(20,143,232,0.45)',
   danger: '#ff4d4d', 'danger-soft': 'rgba(255,77,77,0.12)', 'danger-border': 'rgba(255,77,77,0.45)',
 };
 const neutrals = ['#08080c', '#12121a', '#1b1b26', '#191923', '#23232f', '#a1a8b5', '#8a92a0', '#ffffff', '#040408', '#000000'];
@@ -33,9 +33,10 @@ function luminance(hex: string) {
 function violations(text: string) {
   const values = rootTokens(text), bad: string[] = [];
   postcss.parse(text).walkDecls(d => {
+    if (d.prop.startsWith('--') && !(d.parent?.type === 'rule' && d.parent.selector === ':root')) bad.push('local override');
     let value = d.value.toLowerCase();
     for (let depth = 0; depth < values.size && value.includes('var('); depth++) {
-      const next = value.replace(/var\((--[\w-]+)\)/g, (_, key: string) => values.get(key) ?? '');
+      const next = value.replace(/var\((--[\w-]+)\)/g, (_, key: string) => values.get(key) ?? 'unknown');
       if (next === value) break;
       value = next;
     }
@@ -48,13 +49,20 @@ function violations(text: string) {
       return '';
     });
     if (/\b(?:hsla?|hwb|oklch|oklab|lab|lch|color|color-mix)\(/.test(value)) bad.push(value);
-    if (/^(?:color|background(?:-color)?|fill|stroke|(?:border|outline)(?:-[\w-]+)?|(?:box|text)-shadow)$/.test(d.prop)) {
+    if (/^(?:color|background(?:-color|-image)?|caret-color|accent-color|text-decoration-color|fill|stroke|(?:border|outline)(?:-[\w-]+)?|(?:box|text)-shadow)$/.test(d.prop)) {
       const unknown = rest.replace(/-?\b[.\d]+(?:px|rem|em|%|vh|vw)?|\b(?:none|inherit|inset|solid|dashed|dotted|transparent|currentcolor|auto|initial|unset|calc|var)\b/g, '');
       if (/[a-z]/.test(unknown)) bad.push(d.toString());
     }
-    if (/(?:linear|radial)-gradient\(/.test(value) && paints.some(c => c === tokens.accent || c === tokens['accent-text'])
-      && paints.some(c => c === tokens.violet || c === tokens['violet-text'])) bad.push('brand gradient');
-    if (['color', '-webkit-text-fill-color'].includes(d.prop) && paints.some(c => c === tokens.violet || c === tokens.blue)) bad.push('raw text');
+    if (/gradient\(/.test(value) && paints.includes(tokens.accent) && paints.includes(tokens.violet)) bad.push('brand gradient');
+    if (['color', '-webkit-text-fill-color'].includes(d.prop)) {
+      const icon = d.parent?.type === 'rule' && ['.step-done .step-dot', '.step-error .step-dot'].includes(d.parent.selector);
+      const audited = /^var\(--(text|text-2|text-3|on-accent|success|success-figure|warning|blue|danger)\)$/;
+      if (!['inherit', 'currentcolor'].includes(value) && !(icon && d.value === 'var(--bg)') && !audited.test(d.value)) bad.push(d.toString());
+      if (paints.some(c => c === tokens.violet || c === tokens.disabled || c === tokens.accent)) bad.push('unsafe text');
+      if (paints.includes(tokens.blue) && d.parent?.type === 'rule') {
+        d.parent.walkDecls(/^background/, bg => { if (bg.value.includes('blue-soft')) bad.push('blue on tint'); });
+      }
+    }
   });
   return bad;
 }
@@ -64,31 +72,38 @@ test('all six colour roles and their text, washes and borders are exact root tok
 });
 
 test('every text token meets 4.5:1 against the surface', () => {
-  for (const name of ['text', 'text-2', 'text-3', 'accent-text', 'violet-text', 'success', 'success-figure', 'warning', 'blue-text', 'danger']) {
+  for (const name of ['text', 'text-2', 'text-3', 'on-accent', 'success', 'success-figure', 'warning', 'blue', 'danger']) {
     const ratio = (luminance(root.get('--' + name) ?? '') + 0.05) / (luminance(root.get('--surface')!) + 0.05);
     expect(ratio, name).toBeGreaterThanOrEqual(4.5);
   }
 });
 
-test('all paints use the palette without brand gradients or raw violet and blue text', () => {
+test('all paints use the palette without brand gradients or unsafe text colours', () => {
   expect(violations(css)).toEqual([]);
 });
 
-test.each(['color:#6745d2', 'color:var(--blue)', 'color:var(--alias)', 'background:tomato', 'color:hsl(10 40% 70%)',
+test.each(['color:#6745d2', 'color:var(--disabled)', 'color:var(--accent)', 'color:var(--panel)', 'color:rgba(255,255,255,0.05)',
+  'color:var(--blue);background:var(--blue-soft)', 'background-image:linear-gradient(red,lime)', 'caret-color:gold',
+  '--text:#6745d2', 'color:var(--missing)', 'color:#a48fe4', 'color:var(--alias)', 'background:tomato', 'color:hsl(10 40% 70%)',
   'box-shadow:0 0 1px rgba(9,9,231,0.1)', 'background-image:linear-gradient(var(--accent),var(--violet))'])(
   'reject a planted violation, %s', decl => {
-    expect(violations(':root { --blue:#148fe8; --alias:var(--blue); --accent:#e6007a; --violet:#6745d2 } a{' + decl + '}')).not.toEqual([]);
+    expect(violations(':root { --blue:#148fe8; --blue-soft:rgba(20,143,232,0.16); --disabled:#77777d; --alias:var(--violet); --accent:#e6007a; --violet:#6745d2 } a{' + decl + '}')).not.toEqual([]);
   },
 );
 
 test('state, guidance, current selection and secondary controls use distinct roles', () => {
+  expect(css).toMatch(/\.move-steps \[aria-current="step"\] \{[^}]*border-left: 2px solid/);
   const parsed = postcss.parse(css);
   for (const [selector, property, token] of [
+    ['.btn-accent:disabled', 'border-color', 'disabled'], ['.btn-cta:disabled', 'border-color', 'disabled'],
+    ['.tone-neutral .step-error .step-dot', 'background', 'panel'], ['.tone-neutral .step-error .step-dot', 'border-color', 'border-strong'],
+    ['.tone-neutral .step-error .step-label', 'color', 'text-2'], ['.sev-confirm', 'color', 'warning'],
+    ['.tone-success .positive-figure', 'color', 'success-figure'],
     ['.btn-cta', 'background', 'accent'], ['.seg input:checked + span', 'background', 'violet-soft'],
-    ['.move-tabs [aria-pressed="true"]', 'border-color', 'violet-border'], ['.step-active .step-dot', 'border-color', 'violet-text'],
-    ['.move-steps li::marker', 'color', 'violet-text'], ['.badge-tone.tone-progress', 'color', 'warning'],
-    ['.amount-input.updating', 'color', 'warning'], ['.note', 'color', 'blue-text'], ['.feedback-tab', 'background', 'surface-2'],
-    ['.feedback-field .muted', 'color', 'blue-text'], ['.faucet-receipt', 'color', 'warning'],
+    ['.move-tabs [aria-pressed="true"]', 'border-color', 'violet-border'], ['.step-active .step-dot', 'border-color', 'violet'],
+    ['.move-steps [aria-current="step"]', 'border-color', 'violet'], ['.badge-tone.tone-progress', 'color', 'warning'],
+    ['.amount-input.updating', 'color', 'warning'], ['.note', 'background', 'blue-soft'], ['.feedback-tab', 'background', 'surface-2'],
+    ['.feedback-field .muted', 'color', 'blue'], ['.faucet-receipt', 'color', 'warning'],
     ['.move-state[data-state="delivered"]', 'color', 'success'], ['.move-state[data-state="failed"]', 'color', 'danger'],
   ] as const) {
     let value: string | undefined;

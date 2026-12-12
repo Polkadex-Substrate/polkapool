@@ -204,6 +204,8 @@ test('move in requires an explicit review, waits for destination delivery, then 
   vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
   vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValueOnce(false);
+  expect(screen.getByRole('button', { name: t('move.continueSwap') }).classList.contains('btn-cta')).toBe(true);
+  expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-secondary')).toBe(true);
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') })); expect(screen.getByText(t('move.paused'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');

@@ -172,7 +172,7 @@ test.each([
 ] as const)('the imported outcome is unverified for %s (#209)', async (reason, answer) => {
   const m = await imported(record(reason === 'wrong pool' || reason === 'no liquidity event' ? 'poolAdd' : 'swap'), answer);
   expect(m.verify).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(unverifiedText)).toBeTruthy();
+  expect(screen.getByText(unverifiedText).classList.contains('tone-progress')).toBe(true);
   expect(m.store.getSnapshot()[0]).toMatchObject({ state: 'unconfirmed', unverified: true });
   expect(m.store.getSnapshot()[0]?.amounts.feePaid).toBeUndefined();
   expect(m.f.sent).toHaveLength(0);

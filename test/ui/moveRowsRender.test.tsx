@@ -5,6 +5,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MoveHistory } from '../../src/features/bridge/MoveRecords.tsx';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { COPY } from '../../src/copy/en.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { moveSetup, hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
@@ -47,6 +48,6 @@ test.each(['source', 'delivery', 'delivered', 'failed', 'cancelled', 'notSent', 
     const view = render(<MemoryRouter><MoveProgress svc={svc} c={null} record={record} unchecked={state === 'unchecked'} inHistory /></MemoryRouter>);
     const line = view.container.querySelector('.move-state[role="status"]')!;
     expect(line.getAttribute('data-state')).toBe(state);
-    expect(line.textContent).toBeTruthy();
+    expect(line.textContent).toContain(COPY[`move.state.${state}`]);
   },
 );
