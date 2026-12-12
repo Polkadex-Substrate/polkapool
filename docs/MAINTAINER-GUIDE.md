@@ -745,7 +745,7 @@ Playwright against a production-shaped build (`e2e/support/globalSetup.ts`
 builds it with throwaway status keys, never touching
 `src/config/statusKeys.ts`). The chain is faked: `e2e/support/fakeChain.ts`
 (start-up responder) and `e2e/support/fakeNode.ts` (a stateful node with real
-blocks, storage encoded with `metadata-393.json`, signed extrinsics decoded,
+blocks, storage encoded with `metadata-394.json` by default, signed extrinsics decoded,
 signature-checked and applied with an independent AMM implementation in
 `e2e/support/amm.ts`). The wallet is `e2e/support/wallet.ts`: an injected
 extension whose key stays in the test process. Status scenarios:
@@ -865,13 +865,13 @@ sprint reviews; `FR-*` and `NFR-*` from the product requirements.
 - **Two coverage ignore pragmas** in `src/core/pool/plan.ts` and
   `src/core/amm/liquidity.ts` contradict AGENTS.md rule 4 (DECISIONS 239).
 - **CLI scripts are not typechecked** (347 strict errors, DECISIONS 237).
-- **The e2e fake chain and `test/chain/signingExtensions.test.ts` run on
-  spec 393 metadata**, while the live testnet is 394. The two fixtures list
-  the same ten transaction extensions (pinned in their v14 and v16 metadata),
-  and the 394 capture passes the transaction suite through
-  `npm run test:runtime-fixture -- 394 test/fixtures/metadata-394.json`, but
-  the browser suite and the end to end signing suite do not run on it yet
-  (ROADMAP S6-9).
+- **Runtime coverage (S6-9, #101).** The browser and fake ledger default to
+  testnet spec 394, transaction version 3. The 393 upgrade-note test covers
+  the older runtime without bridge fee storage. The signing-extension tests
+  check both captures, but the end-to-end mode 1 signing harness explicitly
+  uses 393 until an independent 394 metadata hash is pinned. Never reuse a
+  hash from another runtime. The transaction matrix can be run with
+  `npm run test:runtime-fixture -- 394 test/fixtures/metadata-394.json`.
 - **Bridge fee on top or out of the amount is unproven** (DECISIONS 193); the
   review assumes on top. `sellAsOneApproval` stays off until the live run
   settles it (DECISIONS 104).
