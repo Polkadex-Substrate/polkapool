@@ -97,7 +97,7 @@ test('the region says "Reading" first so a repeat of the same failure is announc
 // records. Every record is accounted for: added, already here, or skipped with the reason.
 const swap = (n: number, network: string = TESTNET.id) => ({
   v: 1, id: n.toString(16).padStart(8, '0'), network, account: 'esnNMVWvaZ7KMRdxEPjwJRmfo1QLQ8rx6gZTjLNaTM5dbifPw', kind: 'swap',
-  createdMs: 1_000 + n, updatedMs: 1_000 + n, state: 'finalized', legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', txHash: `0x${'ab'.repeat(32)}`, sentBlock: 100 }],
+  createdMs: 1_000 + n, updatedMs: 1_000 + n, state: 'finalized', legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', txHash: '0x' + n.toString(16).padStart(64, '0'), sentBlock: 100 }],
   amounts: { in: '10000000000000', outMin: '1777652' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' }, appCommit: 'abc123', supportCode: '0xabababab',
 });
 test("this browser's own export, imported again, names the records already here", async () => {

@@ -100,12 +100,15 @@ test('a successful network check still warns when its new result cannot be saved
 
 test('an import retained only in memory has a save warning and can be saved without reimporting', async () => {
   const m = await open(); m.denied.add(LOCAL); m.denied.add(MOVES);
-  const file = new File([JSON.stringify({ v: 2, network: TESTNET.id, activity: [record('poolRemove', { id: 'bbbb1111' })],
+  const withdrawal = record('poolRemove', { id: 'bbbb1111' });
+  withdrawal.legs[0].txHash = '0x' + 'ef'.repeat(32);
+  const file = new File([JSON.stringify({ v: 2, network: TESTNET.id, activity: [withdrawal],
     moves: JSON.parse(encodeMoves([savedMove({ id: 'second', hash: null, commitment: null, state: 'unknown' })])) })], 'activity.json', { type: 'application/json' });
   await act(async () => { fireEvent.change(screen.getByLabelText(t('activity.import')), { target: { files: [file] } }); await flush(); });
   expect(screen.getByText(localWarning)).toBeTruthy(); expect(screen.getByText(moveWarning)).toBeTruthy();
   m.denied.clear(); fireEvent.click(button()); fireEvent.click(button('moves'));
   expect(JSON.parse(m.storage.getItem(LOCAL)!)).toHaveLength(2); expect(JSON.parse(m.storage.getItem(MOVES)!)).toHaveLength(2);
+  expect(JSON.parse(m.storage.getItem(LOCAL)!)).toContainEqual(expect.objectContaining({ id: withdrawal.id, unverified: true, state: 'unconfirmed' }));
 });
 
 test('retry preserves a removal instead of restoring the old on-disk record', async () => {

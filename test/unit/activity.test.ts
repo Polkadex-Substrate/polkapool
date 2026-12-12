@@ -13,12 +13,13 @@ const HASH = `0x${'ab'.repeat(32)}`;
 
 function rec(o: Partial<ActivityRecord> & { n?: number } = {}): ActivityRecord {
   const n = o.n ?? 1;
+  const txHash = n === 1 ? HASH : '0x' + n.toString(16).padStart(64, '0');
   const { n: _n, ...rest } = o;
   void _n;
   return {
     v: 1, id: n.toString(16).padStart(8, '0'), network: 'polkadex-testnet', account: ACCOUNT, kind: 'swap',
     createdMs: 1_000 + n, updatedMs: 1_000 + n, state: 'finalized',
-    legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', txHash: HASH, sentBlock: 100 }],
+    legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', txHash, sentBlock: 100 }],
     amounts: { in: '10000000000000', outMin: '1777652' }, pair: { from: 'PDEX', to: 'USDT', kind: 'exactIn' },
     appCommit: 'abc123', supportCode: HASH.slice(0, 10), ...rest,
   };
@@ -133,13 +134,13 @@ describe('records stuck before the wallet answered (M2 review)', () => {
 });
 
 describe('import and export (FR-H1, moving records between origins)', () => {
-  test('round trip; unknown ids added, known ids keep the newer copy, other networks refused', () => {
+  test('round trip; unknown ids added, existing evidence held regardless of time, other networks refused', () => {
     const mine = [rec({ n: 1, state: 'broadcast', updatedMs: 10 })];
     const text = exportActivity([rec({ n: 1, state: 'finalized', updatedMs: 20 }), rec({ n: 2 }), rec({ n: 3, network: 'polkadex' })]);
     const m = mergeImport(mine, text, 'polkadex-testnet');
     expect(m.added).toBe(1);
     expect(m.rejected).toBe(1);
-    expect(m.records.find((r) => r.id === '00000001')?.state).toBe('finalized');
+    expect(m.records.find((r) => r.id === '00000001')).toBe(mine[0]);
     const older = mergeImport([rec({ n: 1, updatedMs: 99 })], exportActivity([rec({ n: 1, updatedMs: 5, state: 'failed' })]), 'polkadex-testnet');
     expect(older.records[0]?.updatedMs).toBe(99);
     expect(mergeImport([], 'not json', 'polkadex-testnet')).toMatchObject({ added: 0, rejected: 1 });
@@ -149,6 +150,47 @@ describe('import and export (FR-H1, moving records between origins)', () => {
     const text = JSON.stringify([rec({ n: 1, updatedMs: 20 }), rec({ n: 2 }), rec({ n: 3 }), rec({ n: 4, network: 'polkadex' }), { v: 1, id: 'broken' }]);
     expect(mergeImport(mine, text, 'polkadex-testnet')).toMatchObject({ added: 1, held: 2, rejected: 2, otherNetwork: 1 });
     expect(mergeImport(mine, exportActivity(mine), 'polkadex-testnet')).toMatchObject({ added: 0, held: 2, rejected: 0, otherNetwork: 0 });
+  });
+});
+
+describe('backup evidence (#209)', () => {
+  const net = 'polkadex-testnet';
+  test('a later claim cannot replace or duplicate a local outcome, even under a different id', () => {
+    const local = rec();
+    const conflict = rec({ updatedMs: 99999999, state: 'failed', amounts: { feePaid: '902' } });
+    const renamed = { ...conflict, id: 'cafefeed', legs: [{ ...conflict.legs[0], txHash: '0x' + 'AB'.repeat(32) }] };
+    const m = mergeImport([local], JSON.stringify([conflict, renamed]), net);
+    expect(m).toMatchObject({ held: 2, added: 0, full: 0 });
+    expect(m.records).toEqual([local]);
+    expect(m.records[0]).toBe(local);
+  });
+  test('new claims are unverified across reload and repeat import, without claimed receipts', () => {
+    const r = rec(), original = { ...r, unverified: false, amounts: { ...r.amounts, inActual: '7', outActual: '8', feePaid: '9', sharesActual: '1' },
+      legs: [{ ...r.legs[0], blockNumber: 10, blockHash: HASH, note: 'expiryCheck', error: { code: 'x', copyKey: 'x' } }] };
+    const file = JSON.stringify([original]);
+    const m = mergeImport([], file, net);
+    expect(m.records[0]).toMatchObject({ state: 'unconfirmed', unverified: true });
+    expect(m.records[0]!.amounts).toEqual(r.amounts);
+    expect(m.records[0]!.legs).toEqual([{ ...r.legs[0], state: 'unconfirmed' }]);
+    expect(needsRecheck(m.records[0]!)).toBe(true);
+    const saved = parseActivity(exportActivity(m.records)).records;
+    expect(saved).toEqual(m.records);
+    expect(mergeImport(saved, file, net)).toMatchObject({ records: saved, held: 1, added: 0 });
+    expect(mergeImport(saved, exportActivity(saved), net).records).toEqual(saved);
+  });
+  test('a terminal claim without a usable reference stays unverified and can be dismissed', () => {
+    for (const leg of [{}, { txHash: HASH }, { sentBlock: 10 }]) {
+      const row = rec({ legs: [{ chain: 'polkadex', kind: 'swap', state: 'finalized', ...leg }] });
+      const r = mergeImport([], exportActivity([row]), net).records[0]!;
+      expect(r).toMatchObject({ unverified: true, state: 'unconfirmed' });
+      expect(dismissible(r)).toBe(true);
+      expect(needsRecheck(r)).toBe(false);
+    }
+  });
+  test('an import cannot evict local evidence even when dated far in the future', () => {
+    const r = rec();
+    const fresh = rec({ n: 3, createdMs: 80000000 });
+    expect(mergeImport([r], exportActivity([fresh]), net, 1)).toMatchObject({ records: [r], full: 1, added: 0 });
   });
 });
 
@@ -188,7 +230,7 @@ describe('pool records (M3)', () => {
     const { pair: _p, ...base } = rec();
     void _p;
     return {
-      ...base, kind, legs: [{ chain: 'polkadex', kind, state: 'finalized', txHash: HASH, sentBlock: 100 }],
+      ...base, kind, legs: [{ chain: 'polkadex', kind, state: 'finalized', txHash: '0x' + 'cd'.repeat(32), sentBlock: 100 }],
       amounts: { pdex: '55804710573197', usdt: '9999999', pdexMin: '55525687020332', usdtMin: '9950000', shares: '23622779938', sharesActual: '23622779938' },
       ...o,
     };

@@ -726,6 +726,7 @@ export const COPY = Object.freeze({
   'activity.copied': 'Copied.',
   'activity.verify': 'Check on the network',
   'activity.checking': 'Checking on the network.',
+  'activity.unverified': 'Unverified backup',
   'activity.found': 'Found on the network. Status updated.',
   'activity.notFound': 'Not found on the network yet.',
   'activity.notFoundExpired': 'Not found on the network, and it can no longer be included. Nothing happened.',

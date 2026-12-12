@@ -13,9 +13,10 @@ and session share one request. Different records can still be checked
 independently. A failed read preserves the saved status and allows retry.
 
 The verifier applies a result only if the same record is still current and
-the request has not been replaced. Removing a record, importing a newer
-version, or receiving a live tracking update wins over an older network
-response. A stale check explains that the activity changed and asks for
+the request has not been replaced. Removing a record or receiving a live
+tracking update wins over an older network response. Since #209 an import
+cannot replace an existing ID or transaction hash, so an in-flight read of
+the original record can still finish. A stale check explains that the activity changed and asks for
 another check. An older completion cannot clear a newer request's tracking.
 
 Temporary feedback clears when the session or sending reference changes,

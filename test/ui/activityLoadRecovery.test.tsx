@@ -32,7 +32,8 @@ async function visit(storage: ReturnType<typeof memoryStorage>) {
 }
 async function activity(m: Awaited<ReturnType<typeof visit>>) {
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); m.services().wallet!.select(ALICE, 'polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  await screen.findByRole('heading', { name: t('nav.activity') });
+  // The deferred page has the same heading while the chunk is loading.
+  await screen.findByRole('status', { name: t('activity.importStatus') });
 }
 async function failedLoad(kind: Kind, malformed = false) {
   const storage = memoryStorage(), key = keyOf(kind), original = malformed ? '[{"future":"record"}]' : rawFor(kind);
