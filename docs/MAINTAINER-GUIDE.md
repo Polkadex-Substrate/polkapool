@@ -762,9 +762,9 @@ revision so stale images cannot hide a missing state.
 
 ```
 screens=$(mktemp -d)
+echo "$screens"
 SPRINT4_SCREENS=1 SPRINT5_SCREENS=1 SCREENS_DIR="$screens" \
   npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium
-echo "$screens"
 ```
 
 For the signed-status review, run `gh workflow run status-screens.yml --ref main`.
