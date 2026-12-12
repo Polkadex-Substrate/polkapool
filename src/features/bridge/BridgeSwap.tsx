@@ -262,7 +262,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           <button type="button" className="btn btn-secondary" disabled={s.busy || checking} onClick={() => swapBack(leftover)}>{t('move.sell.swapBack')}</button>
           {pending && <p className="small muted">{t('move.sell.moveTooLater')}</p>}
         </div>}
-        {r?.state === 'delivered' && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
+        {r?.state === 'delivered' && !r.swapCompleted && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id && <button type="button" className="btn btn-cta" disabled={r.recipient !== s.account || s.busy} onClick={() => {
           // Only what the arrival can spend: the wallet minimum and the fee reserve stay.
           const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
           c.clearError();
