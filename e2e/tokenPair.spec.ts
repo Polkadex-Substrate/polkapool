@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { COPY } from '../src/copy/en.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { enlarge } from './support/enlarge.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, expect, open } from './support/fixtures.ts';
@@ -27,7 +28,17 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(status).toBeFocused();
     await expect(status).toHaveAttribute('href', '#/status');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await info.attach('paused-pairs.png', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    // Sticky elements can obscure a full-page capture after Tab scrolls.
+    await page.evaluate(() => document.fonts.ready);
+    expect(await status.evaluate(link => [...link.getClientRects()].every(r =>
+      link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))))).toBe(true);
+    await info.attach('status-focus.png', { body: await page.screenshot(), contentType: 'image/png' });
+    const reasons = page.locator('.guided-routes p');
+    await expect(reasons).toHaveCount(2);
+    for (const [index, reason] of (await reasons.all()).entries()) {
+      await expectUncovered(reason);
+      await info.attach(`paused-pair-${index}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
