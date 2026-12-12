@@ -195,9 +195,12 @@ test('4b: a recovery reference saved for a staged swap puts focus on Check previ
   await act(async () => { await flush(); });
   await user.click(within(screen.getByRole('banner')).getByRole('button', { name: t('wallet.connectWallet') }));
   await user.click(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })); await act(async () => { await flush(); });
-  await user.click(screen.getByRole('button', { name: t('move.across') }));
-  expect(screen.getByText(t('move.loading'))).toBeTruthy();
-  release();
+  try {
+    await user.click(screen.getByRole('button', { name: t('move.across') }));
+    expect(screen.getByText(t('move.loading'))).toBeTruthy();
+  } finally {
+    release();
+  }
   await user.type(await screen.findByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().checkpoint!.hash).toBe(TX_HASH);
