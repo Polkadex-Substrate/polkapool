@@ -699,6 +699,7 @@ describe('a report with one optional screenshot (#221)', () => {
     ['unexpected bytes', new Response('not an image', { headers: jpeg })],
     ['markers only', new Response(new Uint8Array([255, 216, 255, 217]), { headers: jpeg })],
     ['bad end marker', new Response(new Uint8Array([255, 216, 255, 1, 0, 217]), { headers: jpeg })],
+    ['wrong first byte', new Response(new Uint8Array([0, 216, 255, 1, 255, 217]), { headers: jpeg })],
     ['wrong start', new Response(new Uint8Array([255, 1, 255, 1, 255, 217]), { headers: jpeg })],
     ['missing marker', new Response(new Uint8Array([255, 216, 1, 1, 255, 217]), { headers: jpeg })],
     ['truncated data', new Response(image.slice(0, -1), { headers: jpeg })],
@@ -711,6 +712,16 @@ describe('a report with one optional screenshot (#221)', () => {
     expect(sent).toHaveLength(0);
     expect(response.status).toBe(400);
     noPrivate();
+  });
+
+  test('accepts a JPEG media type with mixed case and parameters', async () => {
+    const e = setup();
+    answers(Response.json(ready), new Response('ok'), Response.json(done));
+    e.IMAGES.input(new ReadableStream()).output.mockResolvedValueOnce({
+      response: () => new Response(image, { headers: { 'Content-Type': 'Image/JPEG; quality=90' } }),
+    });
+    expect((await worker.fetch(ask(), e)).status).toBe(204);
+    expect(sent).toHaveLength(3);
   });
 
   test('the binding must decode a real, bounded image and emit a bounded file', async () => {
