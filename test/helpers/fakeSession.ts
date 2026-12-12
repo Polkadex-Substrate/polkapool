@@ -119,7 +119,7 @@ export function fakeSession(o: FakeOptions = {}) {
   };
   return {
     session, sent, counts,
-    emitHead(n?: number) { currentHead = n ?? currentHead + 1; for (const cb of heads) cb(headAt(currentHead)); },
+    emitHead(n?: number, hash?: string) { currentHead = n ?? currentHead + 1; const h = headAt(currentHead); for (const cb of heads) cb(hash ? { ...h, hash } : h); },
     setReserves(r: [bigint, bigint]) { reserves = r; },
     setLpSupply(v: bigint | null) { lpSupply = v; },
     setHeld(v: bigint) { held = v; },

@@ -14,24 +14,10 @@ async function activate(page: Page, target: Locator): Promise<void> {
   await page.keyboard.press('Enter');
 }
 
-/**
- * Opens a review sheet with its button, by keyboard. Each new block makes the
- * page read the pool or the quote again, and the review button is disabled
- * ("updating") until that read is back. With blocks every 1.5 s and slow
- * rendering (200% text on CI), Enter could land in that gap and open nothing,
- * so the next step waited 15 s for a sheet that was never asked for (CI run
- * 48891367565: "element(s) not found"). Press again once the button is
- * enabled, until the sheet is open; it is never pressed while the sheet shows.
- */
+// A single press must survive a new block, even with enlarged text.
 async function openReview(page: Page, button: Locator, sheet: Locator): Promise<void> {
-  await expect(async () => {
-    if (!(await sheet.isVisible())) {
-      await expect(button).toBeEnabled({ timeout: 2_000 });
-      await button.focus();
-      await page.keyboard.press('Enter');
-    }
-    await expect(sheet).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+  await activate(page, button);
+  await expect(sheet).toBeVisible();
 }
 
 /** Existing transaction behavior, through a funded fake wallet only. */

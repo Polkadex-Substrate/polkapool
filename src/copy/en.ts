@@ -463,6 +463,8 @@ export const COPY = Object.freeze({
   'swap.spendAtLeast': 'Spend at least {amount}; a Polkadex wallet must keep at least {walletMin}.',
   'swap.maxAtOnce': 'Swap at most {limit} at a time.',
   'swap.priceChanged': 'The price changed. Review again.',
+  'review.checkingPrice': 'Checking the price',
+  'review.readFailed': 'We could not check the latest price or balances. Nothing was sent. Wait for the next update and try again.',
   'review.notConfirmed': 'The latest prices could not be checked, so nothing was sent. Confirm again to recheck, or go back.',
   'review.notConfirmedBalances': 'Your balances could not be checked, so nothing was sent. Confirm again to recheck, or go back.',
   'review.notConfirmedConnection': 'The network could not be reached to check prices and balances, so nothing was sent. Check your connection, then confirm again, or go back.',
