@@ -105,7 +105,7 @@ function WalletImport({ c, asset }: { c: MoveController | null; asset: MoveRecor
       setPending(true);
       try { await c!.watchSepoliaToken(asset); } finally { setPending(false); }
     }}>{t('move.addToWallet')}</button>
-    {!connected && <p className="muted small">{t('move.importManually', { chain: SEPOLIA.chainName })}</p>}
+    {!connected && <p className="muted small">{t('move.importManually', { chain: SEPOLIA.chainName, mode: t('move.across') })}</p>}
   </div>;
 }
 
