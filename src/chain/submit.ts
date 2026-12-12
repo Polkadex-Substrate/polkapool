@@ -124,7 +124,13 @@ export function checkedSigner(
   hooks: ExtensionHooks = {},
 ): unknown {
   const s = signer as WalletSigner | null;
-  if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) return signer;
+  if (!s || (typeof s.signPayload !== 'function' && typeof s.signRaw !== 'function')) {
+    const refuse = async (): Promise<never> => {
+      hooks.check?.();
+      throw new Error('No wallet signing method');
+    };
+    return { signPayload: refuse, signRaw: refuse };
+  }
   return {
     async signPayload(asked: AskedPayload) {
       hooks.check?.();

@@ -25,7 +25,7 @@ import { preflightSwap, type PreflightContext, type PreflightResult, type SwapAs
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
-import { mapFailureCode } from '../../core/errors/polkadexErrors.ts';
+import { APPROVAL_ACCOUNT, mapFailureCode, statusRefusal, type UserError } from '../../core/errors/polkadexErrors.ts';
 import type { AssetBalance, NativeBalance } from '../../core/amounts/balances.ts';
 import { readFeePaid, readSwapExecuted, type SwapWant } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -49,6 +49,7 @@ export interface ControllerDeps {
   configOk: boolean;
   approvalsAllowed: boolean;
   statusAllows(): boolean;
+  hasRecentStatus?(): boolean;
   /** Calls back on every status answer, so the checks run again at once and never wait for the next block (issue 153). */
   onStatusChange?(cb: () => void): () => void;
   refreshStatus?(): Promise<boolean>;
@@ -624,8 +625,12 @@ export class SwapController {
       // Included but its events could not be read, or sent with no answer: settle it by hash on the network.
       if (this.tx.state.name === 'unconfirmed' && (this.tx.state.note === 'outcomeUnknown' || this.tx.state.note === 'sendUnknown' || this.tx.state.note === 'expiryCheck')) void this.settleByHash(id, update);
     };
+    let refusal: UserError | undefined;
+    let walletRequested = false;
     const event = (e: TxEvent): void => update((t) => {
-      const state = txStep(t.state, e);
+      const next = txStep(t.state, e);
+      const state = refusal && !walletRequested && next.name === 'rejected'
+        ? { ...next, failure: { code: refusal.code } } : next;
       const retracted = t.retracted || (e.type === 'pool' && e.status === 'Retracted');
       const err = state.failure ? { code: state.failure.code, copyKey: mapFailureCode(state.failure.code).main } : null;
       const leg = { ...t.record.legs[0], ...(err ? { error: err } : {}), ...(state.blockHash && isTxReference(state.blockHash) ? { blockHash: state.blockHash } : {}) };
@@ -635,8 +640,11 @@ export class SwapController {
     try {
       this.d.session.send(r.plan, r.call.callHex, account, {
         beforeWallet: () => {
-          if (this.stopped || this.account?.address !== account.address || !this.d.statusAllows()) throw new Error('Cancelled before wallet approval');
+          if (this.stopped || this.account?.address !== account.address) refusal = APPROVAL_ACCOUNT;
+          else if (!this.d.statusAllows()) refusal = statusRefusal(this.d.hasRecentStatus);
+          if (refusal) throw new Error('Cancelled before wallet approval');
         },
+        onWalletRequest: () => { walletRequested = true; },
         emit: event,
         onSentBlock: (n) => update((t) => ({ ...t, record: { ...t.record, legs: [{ ...t.record.legs[0], sentBlock: n }] } })),
         onTxHash: (hash) => update((t) => isTxReference(hash)

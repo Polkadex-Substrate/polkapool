@@ -191,6 +191,7 @@ export function AppServicesProvider(props: {
   );
   const swap = useMemo(() => (session && hash ? new SwapController({
     session, net, configOk, approvalsAllowed, statusAllows, activity, storage: factories.storage,
+    hasRecentStatus: status.hasRecentStatus,
     refreshStatus: () => status.ensure('swap'), onStatusChange: status.subscribe,
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
   }) : null), [session, hash, net, configOk, approvalsAllowed, statusAllows, activity, factories, appCommit]);
@@ -206,6 +207,7 @@ export function AppServicesProvider(props: {
   );
   const pool = useMemo(() => (session && hash ? new PoolController({
     session, net, configOk, approvalsAllowed, statusAllowsAdd, activity,
+    hasRecentStatus: status.hasRecentStatus,
     refreshStatus: () => status.ensure('poolAdd'), onStatusChange: status.subscribe,
     setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout, now: factories.now, ...(factories.mono ? { mono: factories.mono } : {}), randomId: factories.randomId, appCommit, hash,
     startActive: false, // the Pool page shows it while mounted
@@ -242,6 +244,7 @@ export function AppServicesProvider(props: {
       retries: 1, wait: (ms) => new Promise((resolve) => factories.setTimeout(resolve, Math.min(ms, 3000))),
     })),
     now: factories.now, randomId: factories.randomId, setTimeout: factories.setTimeout, clearTimeout: factories.clearTimeout,
+    hasRecentStatus: status.hasRecentStatus,
     refreshStatus: (direction) => status.ensure(direction === 'in' ? 'moveIn' : 'moveOut'),
     allowed: (direction) => moveGate.allows(direction),
     routeAllowed: (direction) => moveGate.allowsRoute(direction),

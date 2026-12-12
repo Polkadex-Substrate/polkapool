@@ -113,10 +113,13 @@ export class StatusClient {
     if (this.timer !== null) this.d.clearTimeout(this.timer);
     this.timer = null;
   }
+  hasRecentStatus = (): boolean => {
+    const now = this.d.now();
+    return !this.stopped && this.state.kind === 'verified' && now >= this.lastRead && now - this.lastRead < STATUS_REFRESH_MS;
+  };
   allows(feature: Feature): boolean {
     if (this.stopped) return false;
-    const now = this.d.now();
-    if (this.state.kind === 'verified' && (now < this.lastRead || now - this.lastRead >= STATUS_REFRESH_MS)) return false;
+    if (this.state.kind === 'verified' && !this.hasRecentStatus()) return false;
     return statusGate(feature, this.state, this.d.net);
   }
   async ensure(feature: Feature): Promise<boolean> { await this.refresh(); return this.allows(feature); }
