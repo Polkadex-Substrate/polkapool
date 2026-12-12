@@ -295,7 +295,8 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
       </>}
 
       <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
-        {s.reviewWait === 'checking' ? <p>{t('review.checkingPrice')}</p> : text && <p>{text.main}</p>}
+        {text && <p>{text.main}</p>}
+        {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
