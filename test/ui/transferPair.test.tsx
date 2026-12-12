@@ -126,3 +126,29 @@ test('a stale optional step and stale token edits are refused before changing th
   expect(review).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();
 });
+
+test('a paused swap keeps a single Status link even when switching to direct', async () => {
+  const { user, refresh } = await openMove();
+  await user.selectOptions(direction(), 'out');
+  await user.click(first());
+  await refresh('swap');
+  const status = () => screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href');
+  expect(status()).toBe('/status');
+  await user.click(first());
+  expect(status()).toBe('/status');
+});
+
+test('a pause between render and submit explains the refusal without starting a review', async () => {
+  const { block, move } = await openMove();
+  const review = vi.spyOn(move, 'review');
+  block('moveIn');
+  fireEvent.submit(primary().closest('form')!);
+  expect(review).not.toHaveBeenCalled();
+  expect(primary().disabled).toBe(true);
+  expect(screen.getByRole('link', { name: t('move.statusLink') })).toBeTruthy();
+});
+
+test('the transfer introduction does not promise a swap after every move', async () => {
+  await openMove();
+  expect(screen.getByText('Move tokens between Sepolia and Polkadex testnet. You can include a swap on Polkadex.')).toBeTruthy();
+});
