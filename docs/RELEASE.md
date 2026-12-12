@@ -643,17 +643,19 @@ exactly the root's, and `no-cache`, that `/<tab>/` redirects to it, that the
 preview image every page names (`og:image`, `https://<host>/og/<tab>.png`, the
 root's is the Swap image) answers 200 as `image/png` with `no-cache`, and on
 mainnet that `/faucet` answers 404; the pages and images themselves are compared with
-the manifest like every other file (`pool.html` is fetched at `/pool`). When this Mac has published a status file
-(`.deploy/history/testnet-status.json`, written by `status-publish.sh`), the
-served file must be identical to it and not serving it is a `FAIL`; before
-the first publish it is an info line. Every line must say `OK`. This is also
-the version monitor: run it on a schedule from a machine that has the release
-checked out and built. On a monitor machine that did not publish,
-`.deploy/history/testnet-status.json` does not exist, so a status file the
-host stopped serving is only an info line there, not a `FAIL`. Copy the
-published file to the same path on that machine (it is public) so the
-monitor fails when the live status file goes missing or differs; copy it
-again after every publish.
+the manifest like every other file (`pool.html` is fetched at `/pool`).
+
+On every machine, including a fresh monitor, `verify-live.sh` checks the
+downloaded `status.json` with the release's `status-verify.mjs`. It checks
+the network, signing keys, quorum and minimum sequence. A valid signed halt
+passes verification. If local publication history exists, the response must
+also match the last published file byte for byte.
+
+A missing or invalid status fails verification. The only exception is an
+HTTP 404 before key provisioning on a machine with no publication history,
+when running the ordinary check. The `--daily` check always requires a valid
+signed status. See [decision 294](DECISIONS.md) and the
+[daily testnet check](#daily-testnet-check-228).
 
 It starts with a block that says which addresses the host resolves to on your
 machine (`dig`, then `dscacheutil` on a Mac, then `getent`) and which curl is
