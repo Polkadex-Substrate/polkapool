@@ -183,6 +183,24 @@ test('a network with a delivery window states it in the review, with the expiry 
   expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
   expect(within(dialog).getByText(t('move.reviewNote'))).toBeTruthy();
 });
+test('a pending Move explains wallet rejection without losing the unknown-outcome warning', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  let approve!: (hash: typeof TX_HASH) => void;
+  m.send.mockImplementationOnce(() => new Promise(resolve => { approve = resolve; }));
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  expect(screen.queryByText(/reject the request in your wallet to cancel/i)).toBeNull();
+  await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
+  await act(async () => { await flush(); });
+  expect(screen.getByText(t('move.state.unknown')).textContent).toContain('Do not send again');
+  expect(screen.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.')).toBeTruthy();
+  await act(async () => { approve(TX_HASH); await flush(); });
+  expect(screen.queryByText(/reject the request in your wallet to cancel/i)).toBeNull();
+  expect(m.send).toHaveBeenCalledTimes(1);
+});
+
 test('move in requires an explicit review, waits for destination delivery, then prefills a separately reviewed swap', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));

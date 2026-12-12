@@ -156,3 +156,12 @@ test('Help answers how to recover an expired transfer', () => {
   render(<HelpPage />);
   expect(screen.getByText(t('help.q.expired'))).toBeTruthy(); expect(screen.getByText(t('help.expired', { window: t('help.windowNone') }))).toBeTruthy();
 });
+
+test('a transaction with a reference no longer offers rejection even before the next status', () => {
+  const props = { net: TESTNET, title: 'Tracking', state: { name: 'signing' as const }, retracted: false,
+    supportCode: 'code', vars: {}, result: null, againLabel: 'Again', onAgain: () => {} };
+  const view = render(<TxProgress {...props} txHash={null} />);
+  expect(screen.getByText(/reject the request in your wallet to cancel/i)).toBeTruthy();
+  view.rerender(<TxProgress {...props} txHash={HASH} />);
+  expect(screen.queryByText(/reject the request in your wallet to cancel/i)).toBeNull();
+});

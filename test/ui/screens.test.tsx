@@ -149,6 +149,9 @@ describe('Swap screen', () => {
     expect(status.closest('[aria-live="polite"]')).toBeTruthy(); // announced through the live region
 
     expect(m.f.sent[0]!.account).toMatchObject({ source: 'polkadot-js', signer: { tag: 'ext-signer' } }); // the app passes the extension source on
+    const cancellation = screen.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.');
+    expect(cancellation.previousElementSibling?.textContent).toBe(COPY['tx.waitingWallet']);
+    expect(cancellation.closest('.tracker-status[aria-live="polite"]')).toBeTruthy();
     const h = m.f.sent[0]!.h;
     await act(async () => {
       h.onSentBlock?.(10);
@@ -157,6 +160,7 @@ describe('Swap screen', () => {
       h.onIncluded?.({ blockHash: `0x${'11'.repeat(32)}`, finalized: false, events: [ev('assetConversion', 'SwapExecuted', [{ toU8a: () => new Uint8Array(32).fill(7) }, { toU8a: () => new Uint8Array(32).fill(7) }, c(100n * P), c(17_100_390n), [['Native', 1], [{ WithId: '777001' }, 2]]])] });
       h.emit({ type: 'inBlock', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } });
     });
+    expect(cancellation.isConnected).toBe(false);
     expect(screen.getByText(COPY['tx.confirmed'])).toBeTruthy();
     expect(screen.getByText(figure(t('swap.result.received', { amount: '17.10039 tUSDT' })))).toBeTruthy();
     expect(screen.getByText(t('activity.supportCode', { code: TX_HASH.slice(0, 10) }))).toBeTruthy();

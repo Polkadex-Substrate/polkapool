@@ -31,7 +31,7 @@ for (const scenario of KEYBOARD_TRANSACTIONS) {
   }
 }
 
-test('a swap result preserves focus moved to navigation while the wallet is pending', async ({ page, wallet, node, watch }) => {
+test('a swap result preserves focus moved to navigation while the wallet is pending', async ({ page, wallet, node, watch }, info) => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   await page.exposeFunction('__waitForTrackerFocus', () => pending);
@@ -54,10 +54,20 @@ test('a swap result preserves focus moved to navigation while the wallet is pend
     await page.getByRole('button', { name: COPY['swap.review'], exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: COPY['swap.confirm'], exact: true }).click();
     await expect(page.getByText(COPY['tx.waitingWallet'], { exact: true })).toBeVisible();
+    const cancellation = page.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.', { exact: true });
+    await expect(cancellation).toBeVisible();
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await info.attach(`wallet-rejection-${width}.png`, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+    }
+    await page.setViewportSize({ width: 320, height: 700 });
     const outside = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true });
     await outside.focus(); await expect(outside).toBeFocused();
     release();
     await expect(page.getByText(COPY['tx.done'], { exact: true })).toBeVisible();
+    await expect(cancellation).toHaveCount(0);
     await expect(outside).toBeFocused();
     await expect(page.locator('.tracker-status')).toHaveAttribute('aria-live', 'polite');
     expect(wallet.signed).toHaveLength(1); expect(node.included).toHaveLength(1);
