@@ -1,5 +1,6 @@
 import { journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
 import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
+import { SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -201,7 +202,12 @@ const fingerprint = (r: MoveReview): string => JSON.stringify({ ...r, created: 0
 export class MoveController {
   private d: MoveDeps;
   private account: SwapAccount | null = null;
-  private provider: Eip1193 | null = null;
+  // Browser wallets accept named ERC-20 parameters. The local round-trip
+  // adapter only handles methods with positional parameters.
+  private provider: Eip1193<{
+    method: 'wallet_watchAsset';
+    params: { type: 'ERC20'; options: { address: string; symbol: string; decimals: number } };
+  }> | null = null;
   private version = 0;
   private listeners = new Set<() => void>();
   private timer: unknown = null;
@@ -631,6 +637,18 @@ export class MoveController {
     const b = this.d.evm.config;
     return { chainId: b.chainId, chainName: b.chainName, rpcUrl: b.rpcUrl, explorerUrl: b.explorerUrl, nativeCurrency: b.nativeCurrency };
   }
+  /** A display preference only. Never switch chains or change the move result. */
+  async watchSepoliaToken(asset: AssetKey): Promise<void> {
+    const p = this.provider, version = this.version, bridge = this.d.net.bridge;
+    if (!p || this.stopped || !this.s.evmAccount || this.s.evmWrongChain || this.s.busy
+      || bridge?.chainId !== SEPOLIA.chainId || bridge.tokens[asset] !== SEPOLIA.tokens[asset]) return;
+    try {
+      const chain = await p.request({ method: 'eth_chainId' });
+      if (BigInt(chain) !== BigInt(SEPOLIA.chainId) || version !== this.version) return;
+      await p.request({ method: 'wallet_watchAsset', params: { type: 'ERC20', options: { ...SEPOLIA_WATCH[asset] } } });
+    } catch { /* Declined or unsupported. The contract remains available for manual import. */ }
+  }
+
   /**
    * Connects one Ethereum wallet (chosen in the EIP-6963 picker): access, then
    * the configured chain (switch, or add when the wallet does not know it),

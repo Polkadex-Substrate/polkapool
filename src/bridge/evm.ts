@@ -2,8 +2,8 @@ import type { BridgeConfig } from '../config/bridge.ts';
 import type { Route } from './polkadex.ts';
 import { address, addressWord, asciiHex, bytesCall, call, hex, returnedAddress, returnedBytes, sendCall, SENT_TOPIC, uint, word, type EvmSend } from './abi.ts';
 
-export interface Eip1193 {
-  request(args: { method: string; params?: unknown[] }): Promise<any>;
+export interface Eip1193<ExtraRequest = never> {
+  request(args: { method: string; params?: unknown[] } | ExtraRequest): Promise<any>;
   on?(event: string, listener: (...args: any[]) => void): void;
   removeListener?(event: string, listener: (...args: any[]) => void): void;
 }

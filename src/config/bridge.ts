@@ -83,3 +83,10 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
   // The Sepolia token contracts do not have the daily payout cap yet (issue 159).
   hasDailyPayoutCap: false,
 });
+
+// Sepolia uses 18 decimals for PDEX, while Polkadex uses 12. The wallet
+// suggestion never takes metadata from a saved record or an RPC response.
+export const SEPOLIA_WATCH = Object.freeze({
+  PDEX: Object.freeze({ address: SEPOLIA.tokens.PDEX, symbol: 'PDEX', decimals: 18 }),
+  USDT: Object.freeze({ address: SEPOLIA.tokens.USDT, symbol: 'tUSDT', decimals: 6 }),
+});
