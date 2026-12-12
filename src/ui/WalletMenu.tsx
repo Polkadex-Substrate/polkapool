@@ -212,6 +212,10 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   // returning focus when the user moves to another control outside the wrapper.
   useEffect(() => {
     if (!open) return undefined;
+    // On a short screen the header scrolls. Align it before focusing
+    // the picker so that the trigger and the last option both fit.
+    const header = panel.current!.closest<HTMLElement>('.topbar');
+    if (header && getComputedStyle(header).position === 'relative') header.scrollIntoView({ block: 'start' });
     // The open panel is mounted before this effect and always has its Close button. Focus goes to
     // the account list (the connected account, else the first) when there is one.
     if (!focusListbox(panel.current!)) panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();

@@ -168,7 +168,7 @@ describe('Pool screen', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe('pool-review-title'));
     expect(d.getByText(figure('55.804711 PDEX'))).toBeTruthy();
     expect(d.getByText(figure('9.999999 tUSDT'))).toBeTruthy();
-    expect(d.getByText(t('pool.shares', { shares: '23,622,779,938' }))).toBeTruthy();
+    expect(d.getByText((_, el) => el?.classList.contains('hero-amount') === true && el.textContent === t('pool.shares', { shares: '23,622,779,938' }))).toBeTruthy();
     expect(d.getByText(t('pool.review.shareAfterValue', { x: '2.44' }))).toBeTruthy();
     expect(d.getByText(figure(t('pool.both', { pdex: '55.525687 PDEX', usdt: '9.95 tUSDT' })))).toBeTruthy(); // at least added
     expect(d.getByText(COPY['pool.review.risk'])).toBeTruthy();
@@ -261,7 +261,7 @@ describe('Pool screen', () => {
     const d = within(screen.getByRole('dialog', { name: COPY['pool.review.removeTitle'] }));
     expect(d.getByText(COPY['pool.review.keepsMinimum'])).toBeTruthy();
     expect(d.getByText(/0x2e02/)).toBeTruthy();
-    expect(d.getByText(t('pool.shares', { shares: '9,428,090,415' }))).toBeTruthy();
+    expect(d.getByText((_, el) => el?.classList.contains('hero-amount') === true && el.textContent === t('pool.shares', { shares: '9,428,090,415' }))).toBeTruthy();
     await user.click(d.getByRole('button', { name: COPY['pool.confirmRemove'] }));
     await settle();
     const h = m.f.sent[0]!.h;
