@@ -48,7 +48,7 @@ test.describe('wallet', () => {
     });
     await page.setViewportSize({ width: 320, height: 600 });
     await startConnected(page, wallet);
-    // Move any testnet notice above the sticky header before measuring.
+    // Open from the end of the page. Bringing the trigger into view should not clip the popup.
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const trigger = page.locator('.chip-button');
     await trigger.click();
@@ -57,6 +57,7 @@ test.describe('wallet', () => {
     await expect(panel).toContainText('tUSDT');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
     const picker = page.locator('.wallet-panel');
+    await expect(picker).toBeInViewport({ ratio: 1 });
     await picker.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(picker.getByRole('button', { name: COPY['wallet.disconnect'], exact: true })).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Escape');

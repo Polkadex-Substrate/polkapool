@@ -97,3 +97,10 @@ test('without ResizeObserver the keyboard fallback follows window resizing', asy
   Object.defineProperty(el, 'clientWidth', { value: 235 });
   window.dispatchEvent(new Event('resize')); expect(el.tabIndex).toBe(0);
 });
+
+test('the scrolled header cannot clip the wallet panel on a short phone', () => {
+  const css = readFileSync('src/ui/styles.css', 'utf8');
+  // A backdrop filter establishes a containing block for fixed children.
+  expect(css).toMatch(/@media [^{]*max-height:[^{]*\{\s*\.topbar\s*\{[^}]*backdrop-filter:\s*none/);
+  expect(css).toMatch(/\.topbar-end \.wallet-panel\s*\{[^}]*position:\s*fixed[^}]*100dvh/);
+});
