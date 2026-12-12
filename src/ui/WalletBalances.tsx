@@ -17,7 +17,7 @@ type Asset = { symbol: string; decimals: number };
 const amount = (value: bigint, asset: Asset) => `${toDecimalString(value, asset.decimals)}\u00a0${asset.symbol}`;
 type ReadState<T> = { phase: 'reading' | 'failed' | 'ready'; last?: { data: T; at: Date } };
 
-function useRead<T>(read: () => Promise<T>, now: () => number, refresh = '') {
+function useRead<T>(read: { (): Promise<T> }, now: () => number, refresh = '') {
   const [state, set] = useState<ReadState<T>>({ phase: 'reading' });
   useEffect(() => {
     let current = true;
