@@ -25,11 +25,12 @@ async function select(mode: 'buy' | 'sell' | 'across') {
   await settle(m);
   await user.click(button(t(mode === 'across' ? 'move.across' : mode === 'buy' ? 'route.buy' : 'route.sell')));
   await connectPolkadex(user);
+  const block = (feature: string) => { paused = feature; };
   const pause = async (feature: string) => {
-    paused = feature;
+    block(feature);
     await act(async () => { await m.services().status!.refresh(); await flush(); });
   };
-  return { m, user, pause };
+  return { m, user, pause, block };
 }
 
 async function stage(mode: 'buy' | 'sell' | 'across') {
@@ -101,9 +102,9 @@ test('Buy refuses account access after its swap pauses', async () => {
 });
 
 test.each(['eth_requestAccounts', 'eth_chainId', 'eth_accounts'])('Buy stops connecting if paused during %s', async pending => {
-  const { m, pause } = await select('buy');
+  const { m, block } = await select('buy');
   const request = vi.fn(async ({ method }: { method: string }) => {
-    if (method === pending) await pause('routeBuy');
+    if (method === pending) block('routeBuy');
     return method === 'eth_chainId' ? (pending === method ? '0x1' : '0xaa36a7') : ['0x' + '11'.repeat(20)];
   });
   await act(async () => { await m.services().move!.connect({ request }); });
@@ -112,20 +113,20 @@ test.each(['eth_requestAccounts', 'eth_chainId', 'eth_accounts'])('Buy stops con
 });
 
 test.each(['before', 'lookup', 'switch', 'accounts'])('pause during network repair at %s stops the next wallet action', async timing => {
-  const { m, user, pause } = await select('buy');
+  const { m, user, pause, block } = await select('buy');
   let chain = '0xaa36a7', repairing = false;
   let onChain!: (data: unknown) => void;
   const request = vi.fn(async ({ method }: { method: string }) => {
     if (method === 'eth_chainId') {
-      if (repairing && timing === 'lookup') await pause('routeBuy');
+      if (repairing && timing === 'lookup') block('routeBuy');
       return chain;
     }
     if (method === 'wallet_switchEthereumChain') {
-      if (timing === 'switch') { await pause('routeBuy'); throw { code: 4902 }; }
+      if (timing === 'switch') { block('routeBuy'); throw { code: 4902 }; }
       chain = '0xaa36a7';
       return null;
     }
-    if (repairing && timing === 'accounts') await pause('routeBuy');
+    if (repairing && timing === 'accounts') block('routeBuy');
     return [ETH];
   });
   const move = m.services().move!;
