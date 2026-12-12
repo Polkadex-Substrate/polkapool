@@ -134,7 +134,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   useLayoutEffect(() => {
     setChecking(false);
     return () => { lookup.current++; };
-  }, [c, route, s.workspace, s.form, proceedsStop, s.recovered]);
+  }, [c, route, s.workspace, s.form, proceedsStop, s.busy]);
   const startOut = async () => {
     const request = ++lookup.current;
     setChecking(true); c.clearError();
