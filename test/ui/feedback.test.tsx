@@ -62,10 +62,11 @@ describe('feedback on a copy of the app (#207)', () => {
     const m = mountApp({ path: '/feedback', net }); await settle(m);
     await screen.findByRole('heading', { name: t('nav.feedback') });
     const main = within(screen.getByRole('main'));
+    // The loading placeholder has the same heading. Wait for the real page.
+    const link = await main.findByRole('link', { name: 'Open the official feedback form' });
     expect(main.queryByRole('textbox')).toBeNull();
     expect(main.queryByRole('button', { name: t('feedback.send') })).toBeNull();
     expect(main.queryByRole('checkbox')).toBeNull();
-    const link = main.getByRole('link', { name: 'Open the official feedback form' });
     expect(link.getAttribute('href')).toBe(net.siteUrl + '#/feedback');
     expect(link.getAttribute('rel')).toContain('noreferrer');
     expect(reports).toEqual([]);

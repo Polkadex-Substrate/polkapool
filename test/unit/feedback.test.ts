@@ -142,6 +142,13 @@ describe('sendFeedback', () => {
     expect(spy).not.toHaveBeenCalled();
     expect(outcome).toEqual({ kind: 'failed' });
   });
+  test('an unavailable page location cannot authorize a report', async () => {
+    vi.stubGlobal('location', undefined);
+    const spy = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', spy);
+    expect(await sendFeedback(payload)).toEqual({ kind: 'failed' });
+    expect(spy).not.toHaveBeenCalled();
+  });
   test('testnet sends only on its own official site', async () => {
     vi.stubGlobal('location', new URL('https://swap-testnet.polkadex.ee/#/feedback'));
     const spy = vi.fn(async () => new Response(null, { status: 204 }));
