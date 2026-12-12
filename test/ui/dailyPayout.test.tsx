@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { payoutPreview } from '../helpers/payoutPreview.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -108,19 +111,46 @@ test('a halt during the final read still refuses the send', async () => {
   await f.c.confirm(); expect(f.c.getSnapshot().error).toBe('move.paused'); neverSent(f); f.c.stop();
 });
 
-test('the visible review distinguishes the shared remainder from the per-move limit and gives the reset time', async () => {
+// Only the Playwright capture run requests files, in a fresh test output directory.
+test.each(['review', 'exceeded', 'unavailable'] as const)('visible daily limit and reset time, %s', async state => {
   const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, ...bridge } };
   const m = mountApp({ net }), user = userEvent.setup(); await settle(m);
-  vi.spyOn(EvmBridge.prototype, 'dailyRemaining').mockResolvedValue(1_200_000n);
+  const read = vi.spyOn(EvmBridge.prototype, 'dailyRemaining');
+  if (state === 'unavailable') read.mockRejectedValue(new Error('offline'));
+  else read.mockResolvedValue(state === 'review' ? 1_200_000n : 500_000n);
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(t('move.token')), 'USDT');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
-  const sheet = within(await screen.findByRole('dialog'));
-  expect(sheet.getByText(/1\.2 tUSDT.*00:00 UTC/)).toBeTruthy();
-  expect(sheet.getByText(/2500 tUSDT/)).toBeTruthy();
+  let source: HTMLElement;
+  if (state === 'review') {
+    const dialog = await screen.findByRole('dialog');
+    const sheet = within(dialog);
+    expect(sheet.getByText(/1\.2 tUSDT.*00:00 UTC/)).toBeTruthy();
+    expect(sheet.getByText(/2500 tUSDT/)).toBeTruthy();
+    source = dialog.closest<HTMLElement>('.sheet-backdrop')!;
+  } else {
+    const reason = state === 'exceeded' ? t('move.dailyExceeded', { left: '0.5 tUSDT' }) : t('move.dailyUnavailable');
+    const error = await screen.findByText(reason);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    source = error.closest<HTMLElement>('.move-card')!;
+  }
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+  const html = payoutPreview(source);
+  const preview = document.createElement('div');
+  preview.innerHTML = html;
+  if (state !== 'review') {
+    const fields = preview.querySelectorAll('select');
+    expect(fields[0]!.value).toBe('out');
+    expect(fields[1]!.value).toBe('USDT');
+    expect(preview.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.value).toBe('1');
+    expect(preview.querySelector<HTMLInputElement>('input[spellcheck="false"]')!.value).toBe(ETH);
+  }
+  const dir = process.env.POLKAPOOL_PAYOUT_PREVIEWS;
+  if (dir) writeFileSync(join(dir, state + '.html'), html, { flag: 'wx' });
 });
 
 test('a rejected read after cancelling the review cannot replace a later notice', async () => {
