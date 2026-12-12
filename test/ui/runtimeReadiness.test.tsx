@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, fireEvent } from '@testing-library/react';
+import { guided } from '../helpers/guided.ts';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush } from '../helpers/fakeSession.ts';
 import { pageReload } from '../../src/ui/reload.tsx';
@@ -63,8 +64,8 @@ test('pending metadata has its own notice and cross-network swaps stay closed un
   expect(screen.getByRole('alert', { name: 'Polkadex approvals' }).textContent).toContain('Checking the network update');
   expect(screen.queryByRole('button', { name: 'Reload page' })).toBeNull();
   expect(m.services().swap!.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.checking');
-  for (const name of [/^Buy PDEX/, /^Sell PDEX/]) expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+  for (const input of [guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')]) expect(input.disabled).toBe(true);
   expect((screen.getByRole('button', { name: 'Across networks' }) as HTMLButtonElement).disabled).toBe(false);
   await act(async () => { caps.signing = { ok: true }; m.f.upgrade(395); await flush(); });
-  for (const name of [/^Buy PDEX/, /^Sell PDEX/]) expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+  for (const input of [guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')]) expect(input.disabled).toBe(false);
 });
