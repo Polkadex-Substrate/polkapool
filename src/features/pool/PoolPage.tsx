@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { Link } from 'react-router-dom';
 import { useFocusTrackerAfterReview } from '../../ui/focusHooks.ts';
 import { SessionLoadFailed, AppPartLoadFailed } from '../../ui/reload.tsx';
 import { t, tKey } from '../../copy/en.ts';
@@ -213,6 +214,7 @@ function PoolForms({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: P
           </label>
         ))}
       </div>
+      {tab === 'add' && <Link className="link pool-shares-link" to="/help?topic=pool-shares">{t('pool.sharesLink')}</Link>}
       {tab === 'add' ? <AddForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} /> : <RemoveForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} />}
     </div>
   );

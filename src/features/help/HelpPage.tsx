@@ -1,4 +1,5 @@
-import { Link, useInRouterContext } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { t, type CopyKey } from '../../copy/en.ts';
 import { ChevronIcon } from '../../ui/icons.tsx';
 import { noDeliveryDeadline, TESTNET, type PolkadexNetworkConfig } from '../../config/networks.ts';
@@ -21,6 +22,7 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.fees', 'help.fees'],
   ['help.q.times', 'help.times'],
   ['help.q.protection', 'swap.protection.help'],
+  ['help.q.poolShares', 'help.poolShares'],
   ['help.q.pool', 'help.pool'],
   ['help.q.usdtLeft', 'help.usdtLeft'],
   ['help.q.usdtBack', 'help.usdtBack'],
@@ -66,7 +68,25 @@ function paragraphs(q: CopyKey, a: CopyKey, net: Readonly<PolkadexNetworkConfig>
   return [a];
 }
 
-export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexNetworkConfig>; build?: BuildInfo; loadRelease?: ReleaseLoader }) {
+type HelpProps = { net?: Readonly<PolkadexNetworkConfig>; build?: BuildInfo; loadRelease?: ReleaseLoader };
+
+export function HelpPage(props: HelpProps) {
+  return useInRouterContext() ? <RoutedHelp {...props} /> : <HelpContent {...props} />;
+}
+
+function RoutedHelp(props: HelpProps) {
+  const [params] = useSearchParams();
+  return <HelpContent {...props} showShares={params.get('topic') === 'pool-shares'} />;
+}
+
+function HelpContent({ net, build, loadRelease, showShares = false }: HelpProps & { showShares?: boolean }) {
+  const shares = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The deferred route focuses its heading first. Respect anyone who has already moved on.
+    if (showShares && (document.activeElement === document.body || document.activeElement === document.getElementById('help-title'))) {
+      shares.current!.focus();
+    }
+  }, [showShares]);
   const svc = useAppServices();
   const stateKey = (net ? helpMoveOutKey(moveDirection(net, svc, 'moveOut')) : 'help.moveOut.none') as CopyKey;
   const base = answerVars(net);
@@ -78,8 +98,8 @@ export function HelpPage({ net, build, loadRelease }: { net?: Readonly<PolkadexN
       {net && build && <RealAppPanel net={net} build={build} loadRelease={loadRelease} />}
       <div className="faq">
         {faqFor(net).map(([q, a]) => (
-          <details key={q} className="faq-item">
-            <summary>{t(q, vars)}<ChevronIcon className="chev" /></summary>
+          <details key={q} className="faq-item" open={showShares && q === 'help.q.poolShares'}>
+            <summary ref={q === 'help.q.poolShares' ? shares : null}>{t(q, vars)}<ChevronIcon className="chev" /></summary>
             {paragraphs(q, a, net, stateKey).map((key) => <p key={key}>{t(key, vars)}</p>)}
           </details>
         ))}
