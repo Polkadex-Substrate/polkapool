@@ -345,6 +345,10 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
    vertical flow on phones. All values still come from the same controller. */
 .trade-workspace { width: 100%; min-width: 0; }
 .move-tabs, .move-wallets { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.guided-routes { margin: -4px 0 16px; }
+.guided-routes summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--accent-text); font-size: 14px; cursor: pointer; }
+.guided-routes .move-tabs { margin: 6px 0 0; }
+.guided-routes[open] > summary .chev { transform: rotate(180deg); }
 .move-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 .move-tabs > p { flex-basis: 100%; margin: 0; }
 .move-card { margin-bottom: 18px; max-width: none; }

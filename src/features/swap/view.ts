@@ -22,7 +22,7 @@ export type WalletPhase = 'loading' | 'none' | 'disconnected' | 'connected';
 export type CtaAction = 'getWallet' | 'connect' | 'focusAmount' | 'review' | 'none';
 
 export type CtaKey =
-  | 'swap.cta.getWallet' | 'swap.cta.connect' | 'swap.cta.enterAmount'
+  | 'nav.swap' | 'swap.cta.connect'
   | 'swap.cta.insufficient' | 'swap.cta.impactHigh' | 'swap.review';
 
 export interface CtaInput {
@@ -66,9 +66,10 @@ export function swapCta(i: CtaInput): Cta {
   // it, so the button is never an enabled "Connect wallet". The reason is on
   // screen beside it.
   if (i.issues.some((x) => x.severity === 'block' && ENVIRONMENT_BLOCKS.has(x.code))) return cta('swap.review', 'none', true);
-  if (i.wallet === 'none') return cta('swap.cta.getWallet', 'getWallet', false);
+  if (!i.text.trim() || i.issues.some(x => ['grammar', 'zero', 'tooManyDecimals', 'overflow', 'amountOutTooHigh'].includes(x.code))) {
+    return cta('nav.swap', 'none', true);
+  }
   if (i.wallet !== 'connected' || !i.hasAccount) return cta('swap.cta.connect', 'connect', false);
-  if (i.text.trim() === '') return cta('swap.cta.enterAmount', 'focusAmount', false);
   const blocking = i.issues.find((x) => x.severity === 'block');
   if (blocking) {
     const short = shortAsset(blocking);

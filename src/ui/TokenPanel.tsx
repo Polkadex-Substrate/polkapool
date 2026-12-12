@@ -14,14 +14,14 @@ export function TokenPanel(p: {
   id: string; name: string; label: string; asset: 'PDEX' | 'USDT';
   net: Readonly<PolkadexNetworkConfig>;
   inputRef: RefObject<HTMLInputElement>;
-  value: string; computed: boolean; tag: string | null; updating: boolean; balance: string;
+  value: string; computed: boolean; tag: string | null; updating: boolean; balance: string | null;
   onChange: (e: ChangeEvent<HTMLInputElement>) => void;
   issueId: string; hintId?: string;
   max: { disabled: boolean; onClick: () => void } | null;
 }) {
   const symbol = symbolOf(p.net, p.asset);
   const tagId = `${p.id}-tag`, balanceId = `${p.id}-balance`;
-  const describedBy = [p.hintId, p.tag ? tagId : null, balanceId, p.issueId].filter(Boolean).join(' ');
+  const describedBy = [p.hintId, p.tag ? tagId : null, p.balance === null ? null : balanceId, p.issueId].filter(Boolean).join(' ');
   return (
     <div className={p.computed ? 'token-panel is-computed' : 'token-panel'}>
       <div className="panel-top">
@@ -45,10 +45,10 @@ export function TokenPanel(p: {
           </span>
         </span>
       </div>
-      <div className="panel-bottom">
+      {p.balance !== null && <div className="panel-bottom">
         <span id={balanceId} className="panel-balance">{wholeTokens(p.balance)}</span>
         {p.max && <button type="button" className="pill-button" onClick={p.max.onClick} disabled={p.max.disabled}>{t('swap.max')}</button>}
-      </div>
+      </div>}
     </div>
   );
 }

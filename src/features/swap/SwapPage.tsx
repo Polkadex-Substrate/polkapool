@@ -52,14 +52,17 @@ export function SwapPage() {
         {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
-      {svc?.net.bridge && <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
+      {svc?.net.bridge && (svc.net.features.routeBuy || svc.net.features.routeSell) && <details className="guided-routes">
+        <summary>{t('route.group')}<ChevronIcon className="chev" /></summary>
+        <div className="move-tabs route-entries" role="group" aria-label={t('route.group')}>
         {svc.net.features.routeBuy && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'buy'} disabled={!capable || !buyOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('buy')}>{t('route.buy')}</button>}
         {svc.net.features.routeSell && <button type="button" className="btn btn-secondary" aria-pressed={mode === 'sell'} disabled={!capable || !sellOpen || !signingReady} aria-describedby={describedBy} onClick={() => setMode('sell')}>{t('route.sell')}</button>}
         {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
-      </div>}
+        </div>
+      </details>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={<SwapContent svc={svc} headingLevel={2} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
-      <TradeSupport kind="swap" />
+      {mode !== 'local' && <TradeSupport kind="swap" />}
     </div>
   );
 }
@@ -120,7 +123,6 @@ function SwapContent({ svc, headingLevel = 1 }: { svc: AppServicesValue | null; 
         <div className="card-head">
           <div>
             <CardTitle id="swap-title" level={headingLevel}>{t('nav.swap')}</CardTitle>
-            <p className="card-subtitle">{t('swap.subtitle')}</p>
           </div>
         </div>
         <div className="swap-loading-panels" aria-hidden="true">
@@ -154,7 +156,6 @@ function SwapScreen({ svc, controller, headingLevel }: { svc: AppServicesValue; 
       <div className="card-head">
         <div>
           <CardTitle id="swap-title" level={headingLevel}>{t('nav.swap')}</CardTitle>
-          <p className="card-subtitle">{t('swap.subtitle')}</p>
         </div>
         {!s.tx && (
           <div className="settings-anchor">
@@ -227,7 +228,7 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
   const fields = fieldTexts({ kind: s.form.kind, text: s.form.text, quote: q, decimalsIn: decimalsOf(net, from), decimalsOut: decimalsOf(net, to) });
 
   const issue = s.preflight.issues[0] ?? null;
-  // The primary button already says "Connect wallet" and "Enter an amount".
+  // A missing amount gets a visible instruction associated with the disabled action.
   // While the settings panel is open its own line carries the protection error: the card does not repeat it (O3).
   const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
   const balanceOf = (a: SwapAsset): string => {
@@ -247,21 +248,22 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
     if (next) c.setKind(next);
     c.setText(e.target.value);
   };
-  const onCta = (): void => {
-    if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
-    else (exactIn ? payRef : receiveRef).current?.focus(); // The only other enabled, non-submit action.
-  };
-  const singleSource = s.crossCheck?.result === 'unavailable';
+  const empty = cta.key === 'nav.swap' && !s.form.text.trim();
+  const instructions = <>
+    <p id="swap-amount-hint" className="amount-hint small muted">{t('swap.amountHint')}</p>
+    {s.crossCheck?.result === 'unavailable' && <p className="info-chip">
+      <InfoIcon /><span>{t('quote.singleSource.main')}</span>
+    </p>}
+  </>;
 
   return (
     <form className="swap-form" onSubmit={(e) => { e.preventDefault(); if (cta.action === 'review') c.openReview(); }} noValidate>
-      <p id="swap-amount-hint" className="amount-hint small muted">{t('swap.amountHint')}</p>
       <div className="panels">
         <TokenPanel
           id="swap-pay" name="pay" label={t('swap.pay')} asset={from} net={net} inputRef={payRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.pay} computed={fields.computed === 'pay'} tag={fields.computed === 'pay' ? estimateTag : null}
           updating={fields.computed === 'pay' && s.quoteView === 'updating'}
-          balance={t('swap.balance', { amount: balanceOf(from) })} onChange={onInput('pay')}
+          balance={s.account ? t('swap.balance', { amount: balanceOf(from) }) : null} onChange={onInput('pay')}
           max={exactIn ? { disabled: s.preflight.max === null, onClick: () => c.useMax() } : null}
         />
         <div className="flip-wrap">
@@ -273,18 +275,15 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
           id="swap-receive" name="receive" label={t('swap.receive')} asset={to} net={net} inputRef={receiveRef} issueId="swap-issue" hintId="swap-amount-hint"
           value={fields.receive} computed={fields.computed === 'receive'} tag={fields.computed === 'receive' ? estimateTag : null}
           updating={fields.computed === 'receive' && s.quoteView === 'updating'}
-          balance={t('swap.balance', { amount: balanceOf(to) })} onChange={onInput('receive')} max={null}
+          balance={s.account ? t('swap.balance', { amount: balanceOf(to) }) : null} onChange={onInput('receive')} max={null}
         />
       </div>
 
-      {q && <SwapDetails svc={svc} s={s} onOpenSettings={onOpenSettings} />}
-
-      {singleSource && (
-        <p className="info-chip">
-          <InfoIcon />
-          <span>{t('quote.singleSource.main')}</span>
-        </p>
-      )}
+      {q ? <SwapDetails svc={svc} s={s} onOpenSettings={onOpenSettings} instructions={instructions} /> :
+        <details className="details-row">
+          <summary>{t('swap.details')}<ChevronIcon className="chev" /></summary>
+          {instructions}
+        </details>}
 
       {exactIn && s.account && s.balances && <>
         <div id="swap-fee-note" className="muted small" role="status" aria-live="polite">
@@ -305,23 +304,19 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings }: {
           type={cta.action === 'review' ? 'submit' : 'button'}
           className={cta.tone === 'danger' ? 'btn btn-cta btn-danger' : 'btn btn-cta'}
           disabled={cta.disabled}
-          onClick={cta.action === 'review' ? undefined : onCta}
+          aria-describedby={empty ? 'swap-next-step' : text ? 'swap-issue' : undefined}
+          onClick={cta.action === 'connect' ? () => menu.setOpen(true) : undefined}
         >
           {t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
         {cta.key === 'swap.cta.impactHigh' && <p className="muted small center">{t('swap.cta.impactHighHint')}</p>}
-        {phase === 'none' && cta.action === 'getWallet' && (
-          <div className="muted small center">
-            <p>{t('wallet.none')}</p>
-            <p>{t('wallet.get')}</p>
-          </div>
-        )}
+        {empty && <p className="muted small center" id="swap-next-step">{t('swap.cta.enterAmount')}</p>}
       </div>
     </form>
   );
 }
 
-function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: SwapSnapshot; onOpenSettings: () => void }) {
+function SwapDetails({ svc, s, onOpenSettings, instructions }: { svc: AppServicesValue; s: SwapSnapshot; onOpenSettings: () => void; instructions: ReactNode }) {
   const net = svc.net;
   const q = s.quote!; // SwapForm renders details only while a quote exists.
   const from = s.form.from;
@@ -367,6 +362,7 @@ function SwapDetails({ svc, s, onOpenSettings }: { svc: AppServicesValue; s: Swa
             <dd>{updating ? t('value.updating') : wholeTokens(t('swap.poolFee', { ...limitVars(net), amount: amountText(net, q.lpFee, from, 'up') }))}</dd>
           </div>
         </dl>
+        {instructions}
         <p className="muted small protection-explainer">{t('swap.protectionSummary')}</p>
       </details>
       <p className="muted small review-hint">{t('swap.reviewHint')}</p>

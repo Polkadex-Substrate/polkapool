@@ -1,5 +1,4 @@
-// The wallet control in the top bar: "Connect wallet" (or "Get a wallet"
-// when this browser has none, UX rule 7.2) opening a small menu of the
+// The wallet control in the top bar opens a menu of the
 // installed wallets; once connected, an account chip whose menu switches
 // account and disconnects. The Swap card's primary button opens the same
 // menu (UX rule 5.8), so the open state lives in a context.
@@ -217,7 +216,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
       ) : (
         <button type="button" ref={trigger} className="btn btn-ghost btn-sm" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
           <WalletIcon />
-          <span>{t(phase === 'none' ? 'wallet.getWallet' : 'wallet.connectWallet')}</span>
+          <span>{t('wallet.connectWallet')}</span>
         </button>
       )}
       {open && (
