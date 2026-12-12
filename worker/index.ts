@@ -220,8 +220,15 @@ async function checkedImage(images: Images, file: Blob): Promise<ArrayBuffer | 4
     const { format, width, height } = await images.info(file.stream());
     if (format !== 'image/jpeg' || !(width > 0 && width <= 1920 && height > 0 && height <= 1920)) return 400;
     const output = await images.input(file.stream()).output({ format: 'image/jpeg', quality: 90 });
-    const bytes = await output.response().arrayBuffer();
-    return bytes.byteLength > 0 && bytes.byteLength <= MAX_IMAGE_BYTES ? bytes : 413;
+    const response = output.response();
+    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'image/jpeg') return 400;
+    const bytes = await response.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength > MAX_IMAGE_BYTES) return 413;
+    // The binding decodes and re-encodes. Check the JPEG markers on its finished response.
+    const data = new Uint8Array(bytes);
+    if (data.length < 5 || data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff
+      || data.at(-2) !== 0xff || data.at(-1) !== 0xd9) return 400;
+    return bytes;
   } catch { return 400; }
 }
 
