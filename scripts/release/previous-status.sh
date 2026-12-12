@@ -17,10 +17,15 @@ rm -f "$LIVE"
 check=0
 curl -fsS --max-time 20 -H 'Cache-Control: no-cache' -o "$LIVE" "https://$HOST/status.json" 2>/dev/null || check=$?
 if [ "$check" -eq 0 ] && grep -q '"sigs"' "$LIVE" 2>/dev/null; then
-  echo "previous status: the live status.json from $HOST" >&2
+  echo "Current source: the live status.json from $HOST" >&2
   echo "$LIVE"
   exit 0
 fi
 rm -f "$LIVE"
-echo "previous status: could not read the live status.json from $HOST (no file yet, or unreachable); using this machine's last deployed file if there is one ($LOCAL)" >&2
+echo "Site: could not read the live status.json from $HOST" >&2
+if [ -f "$LOCAL" ]; then
+  echo "Fallback source: local history ($LOCAL)" >&2
+else
+  echo "Site sequence unavailable. No local history." >&2
+fi
 echo "$LOCAL"

@@ -107,7 +107,7 @@ kv_get() {
   wrangler_kv get status.json > "$1" 2> "$2"
 }
 
-step "2/5 the file, with the app's rules"
+step "2/5 the proposed status file, with the app's rules"
 check=0
 release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "$FILE" || check=$?
 [ "$check" -eq 0 ] || die "the app would not accept $SOURCE (reason above); nothing was published"
@@ -162,13 +162,16 @@ else
     exit 0
   fi
   check=0
-  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$CURRENT" --strict-previous "$FILE" > /dev/null || check=$?
+  echo "Current source: STATUS KV" >&2
+  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --current --previous "$CURRENT" --strict-previous "$FILE" > /dev/null || check=$?
   [ "$check" -eq 0 ] || die "refused against the value in KV (reason above); nothing was published"
 fi
 LIVE="$(release_child bash scripts/release/previous-status.sh "$ENV_NAME" "$HOST" .deploy)"
 if [ -f "$LIVE" ]; then
   check=0
-  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" --previous "$LIVE" "$FILE" > /dev/null || check=$?
+  source_args=()
+  if [ "$LIVE" = ".deploy/live-status.json" ]; then source_args=(--current); fi
+  release_child node --no-warnings --experimental-strip-types scripts/release/status-verify.mjs --network "$NETWORK" "${source_args[@]}" --previous "$LIVE" "$FILE" > /dev/null || check=$?
   [ "$check" -eq 0 ] || die "refused against the file the site serves or this Mac last published, $LIVE (reason above); nothing was published"
 fi
 seq_of() { sed -n 's/.*\\"seq\\":\([0-9]*\).*/\1/p' "$1" | head -1; }
