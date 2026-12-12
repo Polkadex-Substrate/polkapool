@@ -127,10 +127,9 @@ bridge). Null means off: `validateNetwork` refuses to run new operations,
 - A second price source or a per-swap cap (MON-19): `requiredNulls` in
   `src/config/validate.ts` already refuses mainnet while
   `rpc.crossCheck` is empty and `limits.singleSourceSwapCapUsdt` is null.
-- A mainnet bridge timeout window: `validate.ts` accepts timeout 0 on a
-  testnet only, and refuses any bridge whose chain is not Sepolia
-  (`only Sepolia testnet routes are configured`), so a mainnet bridge needs a
-  code change there, not only config.
+- [Bridge bandwidth evidence](release-evidence/BRIDGE-BANDWIDTH.md) and
+  timeout 0 for token transfers (#245). The separate Sepolia-only route
+  gate still blocks a mainnet bridge, even with the required timeout.
 - A mainnet key ceremony, a mainnet status file, a signed release tag
   (`scripts/release/check-tag.sh`).
 - Product decisions still open: see ROADMAP.md, "Open decisions".
