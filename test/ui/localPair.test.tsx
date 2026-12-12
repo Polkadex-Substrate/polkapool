@@ -19,7 +19,7 @@ async function local() {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fixtures only')));
   let paused = false;
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== 'swap' || !paused);
-  const m = mountApp({ net: { ...TESTNET, label: 'Home',
+  const m = mountApp({ capable: false, net: { ...TESTNET, label: 'Home',
     assets: { ...TESTNET.assets, USDT: { ...TESTNET.assets.USDT!, symbol: 'USD' } } } });
   await settle(m);
   const pause = (value: boolean) => { paused = value; };
@@ -50,6 +50,7 @@ test('either local balance reverses the pair and clears the price without losing
   expect(swap.getSnapshot()).toMatchObject({ form: { kind: 'exactIn', from: 'PDEX', text: '' }, quote: null });
   await user.click(flip());
   expect([from().value, to().value]).toEqual(['USDT', 'PDEX']);
+  expect(m.f.sent).toHaveLength(0);
   expect(m.send).not.toHaveBeenCalled();
 });
 
@@ -64,6 +65,7 @@ test('a late pause blocks reversal, explains why and retains the entry through r
     expect(document.getElementById(control.getAttribute('aria-describedby')!)?.textContent).toContain(t('status.paused.main'));
   }
   expect([from().value, to().value]).toEqual(['PDEX', 'USDT']);
+  expect(screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
   expect(flip().getAttribute('aria-disabled')).toBe('true');
   flip().focus();
   expect(document.activeElement).toBe(flip());
