@@ -56,7 +56,7 @@ test('3: text that is not JSON is unreadable and never reaches the legacy parser
 test('4: a JSON array is an old export and goes to the legacy parser', async () => {
   setup(); await pick(json([]));
   expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' }));
-  expect(errorNote()).toBeNull();
+  expect(status().querySelector('p.note-error, p.note-warn')).toBeNull();
 });
 test('5: JSON that is neither an object nor an array is unreadable', async () => {
   for (const v of [null, 5, 'text', true]) {
@@ -80,7 +80,7 @@ test('8: an object whose activity or moves is not a list is unreadable', async (
 });
 test('9: a good file still imports and its result line is not a warning', async () => {
   setup(); await pick(json({ v: 2, network: TESTNET.id, activity: [], moves: [] }));
-  expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' })); expect(errorNote()).toBeNull();
+  expect(status().textContent).toBe(t('activity.imported', { added: '0', skipped: '0' })); expect(status().querySelector('p.note-error, p.note-warn')).toBeNull();
 });
 test('the region says "Reading" first so a repeat of the same failure is announced again', async () => {
   setup();
