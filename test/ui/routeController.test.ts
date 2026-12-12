@@ -21,7 +21,7 @@ describe('guided routes preset the staged journey (FR-R1)', () => {
     f.c.startRoute('buy'); expect(f.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { route: 'buy' } });
     const g = moveSetup(); g.c.setForm({ direction: 'out' }); g.c.setWorkspace({ stage: 'localOut', outAsset: 'USDT', swapFirst: true });
     vi.spyOn(g.deps.session, 'describe').mockReturnValue({ callHex: '0x2e00', section: 'assetConversion', method: 'swap', args: {} });
-    g.c.observeSwap({ head: null, tx: { from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as never);
+    g.c.observeSwap({ head: null, tx: { staged: true, from: 'PDEX', to: 'USDT', plan: {}, record: { id: 'local1', account: ALICE, legs: [{ txHash: TX }] } } } as never);
     g.c.startRoute('buy'); expect(g.c.getSnapshot()).toMatchObject({ form: { direction: 'out' }, workspace: { stage: 'localOut' } });
     f.c.stop(); g.c.stop();
   });

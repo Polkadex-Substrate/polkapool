@@ -431,7 +431,10 @@ test('a staged swap cancelled in the wallet shows the swap form again after "Swa
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
   const { move, swap } = m.services();
-  await act(async () => { swap!.setText('10'); m.timers.runAll(); await flush(); swap!.openReview(); await swap!.confirm(); });
+  await act(async () => { swap!.setText('10'); m.timers.runAll(); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('swap.review') }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
   expect(move!.getSnapshot().checkpoint).toMatchObject({ hash: null });
   await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); await flush(); });
   expect(move!.getSnapshot().checkpoint).toBeNull();

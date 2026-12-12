@@ -67,7 +67,11 @@ export interface ControllerDeps {
 
 export interface FormState { from: SwapAsset; kind: SwapKind; text: string; preset: number | null; custom: string; keepAlive: boolean }
 
+export type RouteCheck = (() => boolean) | null;
+
 export interface ReviewState {
+  /** A staged review keeps its original direction even when the workspace changes. */
+  routeAllows: RouteCheck;
   /** Identity of this review: confirm() acts only on the review it was started for. */
   id: number;
   plan: SwapPlan;
@@ -86,6 +90,8 @@ export interface ReviewState {
 }
 
 export interface TxView {
+  /** Only a swap reviewed as a journey step may write a recovery checkpoint. */
+  staged: boolean;
   state: TxState;
   retracted: boolean;
   record: ActivityRecord;
@@ -96,7 +102,7 @@ export interface TxView {
   feePaid: bigint | null;
 }
 
-export type Notice = null | 'conn.upgraded' | 'swap.noQuote' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved' | 'action.refused' | 'review.readFailed';
+export type Notice = null | 'move.paused' | 'conn.upgraded' | 'swap.noQuote' | 'swap.accountChanged' | 'swap.callChanged' | 'activity.notSaved' | 'action.refused' | 'review.readFailed';
 
 export interface SwapSnapshot {
   conn: ConnState;
@@ -170,7 +176,7 @@ export class SwapController {
   private crossCheckInFlight: Promise<void> | null = null;
   private stored: { number: number; reserves: PoolReserves; savedMs: number } | null = null;
   private readingHead: Head | null = null;
-  private queuedForm: FormState | null = null;
+  private queuedForm: { form: FormState; routeAllows: RouteCheck } | null = null;
   private reviewSeq = 0;
   private verifying: string | null = null;
   /** The transaction in flight: its lifecycle input and its by-hash check (audit MON-7). */
@@ -291,17 +297,27 @@ export class SwapController {
   dismissNotice(): void { this.notice = null; this.emit(); }
 
   // ---- review and approval -----------------------------------------------
-  openReview(): void {
+  routeReady(check: RouteCheck): boolean {
+    if (!check || check()) return true;
+    this.queuedForm = null;
+    this.review = null;
+    this.notice = 'move.paused';
+    this.emit();
+    return false;
+  }
+
+  openReview(routeAllows: RouteCheck = null): void {
+    if (!this.routeReady(routeAllows)) return;
     const s = this.snap;
     if (s.reviewWait) {
-      this.queuedForm = this.form;
+      this.queuedForm = { form: this.form, routeAllows };
       this.notice = null;
       this.emit();
       return;
     }
     if (s.preflight.issues.length > 0 || !s.quote || !this.account) return;
     try {
-      this.review = this.buildReviewState(s.quote, null);
+      this.review = this.buildReviewState(s.quote, null, routeAllows);
       this.notice = null;
     } catch {
       // A missing figure or an unbuildable call: refuse plainly, nothing is sent.
@@ -364,7 +380,7 @@ export class SwapController {
       const check = this.preflightFor(quoted, true, integrity);
       if (check.issues.length > 0) { this.review = null; this.emit(); return; }
       if (decision.action === 'reReview') {
-        this.review = this.buildReviewState(quoted, decision.reason);
+        this.review = this.buildReviewState(quoted, decision.reason, r.routeAllows);
         this.emit();
         return;
       }
@@ -374,7 +390,7 @@ export class SwapController {
       const plan = r.plan;
       const signed = { spend: plan.kind === 'exactIn' ? plan.amountIn : plan.amountInMax, leastOut: plan.kind === 'exactIn' ? plan.amountOutMin : plan.amountOut };
       if (this.preflightFor(quoted, true, integrity, signed).issues.length > 0) {
-        this.review = this.buildReviewState(quoted, 'priceChanged');
+        this.review = this.buildReviewState(quoted, 'priceChanged', r.routeAllows);
         this.emit();
         return;
       }
@@ -382,6 +398,7 @@ export class SwapController {
       const statusReady = this.d.refreshStatus ? await this.d.refreshStatus().catch(() => false) : true;
       if (!stillThisReview()) return;
       if (!statusReady || !this.d.statusAllows()) { this.review = null; this.emit(); return; }
+      if (!this.routeReady(r.routeAllows)) return;
       this.startTx(r, account);
     } catch {
       // An invariant failed (a required figure is missing): refuse, never send on a guess.
@@ -444,9 +461,10 @@ export class SwapController {
     if (this.queuedForm) {
       if (!ok) this.notice = 'review.readFailed';
       else if (this.readingHead || this.debounce !== null || this.quotingInput !== null) return;
+      const { routeAllows } = this.queuedForm;
       this.queuedForm = null;
       this.snap = this.derive();
-      if (ok && this.snap.preflight.issues.length === 0) { this.openReview(); return; }
+      if (ok && this.snap.preflight.issues.length === 0) { this.openReview(routeAllows); return; }
     }
     this.emit();
   }
@@ -639,7 +657,7 @@ export class SwapController {
     return integrityVerdict({ consistency: q.consistency, crossCheck: this.crossCheck.result, deviationBps: dev, storedDeviationBps: storedDev, referenceAgeBlocks }, this.d.net.limits);
   }
 
-  private buildReviewState(q: Quote, notice: ReviewState['notice']): ReviewState {
+  private buildReviewState(q: Quote, notice: ReviewState['notice'], routeAllows: RouteCheck): ReviewState {
     const account = must(this.account, 'account');
     const p = this.protection();
     const plan = planSwap(q, { protectionBps: p.bps, sendTo: account.address, keepAlive: this.form.keepAlive }, this.d.net.limits);
@@ -652,7 +670,7 @@ export class SwapController {
     });
     const integrity = this.integrityFor(q);
     return {
-      id: ++this.reviewSeq, plan, call, model, quote: q, typedText: this.form.text,
+      id: ++this.reviewSeq, routeAllows, plan, call, model, quote: q, typedText: this.form.text,
       deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
       singleSource: !!integrity?.singleSource, acknowledged: false, retyped: '', notice, checking: false,
     };
@@ -670,7 +688,7 @@ export class SwapController {
       state: 'built', legs: [{ chain: 'polkadex', kind: 'swap', state: 'built' }], amounts,
       pair: { from: this.form.from, to: other(this.form.from), kind: r.plan.kind }, appCommit: this.d.appCommit, supportCode: supportCodeOf(undefined, id),
     };
-    this.tx = { state: initialTx(), retracted: false, record, plan: r.plan, from: this.form.from, to: other(this.form.from), result: null, feePaid: null };
+    this.tx = { staged: r.routeAllows !== null, state: initialTx(), retracted: false, record, plan: r.plan, from: this.form.from, to: other(this.form.from), result: null, feePaid: null };
     this.review = null;
     this.firstOfSession = false;
     this.save(this.tx.record);
@@ -702,7 +720,7 @@ export class SwapController {
         beforeWallet: () => {
           if (this.stopped) refusal = APPROVAL_INVALID;
           else if (this.account?.address !== account.address || this.account.source !== account.source) refusal = APPROVAL_ACCOUNT;
-          else if (!this.d.statusAllows()) refusal = statusRefusal(this.d.hasRecentStatus);
+          else if (!this.d.statusAllows() || (r.routeAllows && !r.routeAllows())) refusal = statusRefusal(this.d.hasRecentStatus);
           if (refusal) throw new Error('Cancelled before wallet approval');
         },
         onWalletRequest: () => { walletRequested = true; },
@@ -854,7 +872,7 @@ export class SwapController {
     // quote at the current head before anything is sent.
     const waitingOnly = preflight.issues.every((i) => i.code === 'updating' || i.code === 'quoting');
     const canWait = !this.stopped && !r && !!this.account && !!this.quote && waitingOnly && (this.readingHead !== null || this.debounce !== null || this.quotingInput !== null);
-    const reviewWait = canWait ? (this.queuedForm === f ? 'checking' : 'available') : null;
+    const reviewWait = canWait ? (this.queuedForm?.form === f ? 'checking' : 'available') : null;
     const confirmEnabled = !!r && !r.checking && waitingOnly
       && confirmAllowed(r.model.impactLevel, r.acknowledged, r.retyped, r.typedText);
     return {

@@ -219,12 +219,22 @@ export function AppServicesProvider(props: {
   }, [pool]);
   // The switches a move needs, answered here so the Swap screen can enable its route buttons
   // before (and without) loading the controller.
-  const moveGate = useMemo(() => ({
-    allows: (direction: 'in' | 'out') => configOk && approvalsAllowed && net.features[direction === 'in' ? 'moveIn' : 'moveOut']
-      && status.allows(direction === 'in' ? 'moveIn' : 'moveOut'),
-    allowsRoute: (direction: 'in' | 'out') => configOk && approvalsAllowed && net.features[direction === 'in' ? 'routeBuy' : 'routeSell']
-      && status.allows(direction === 'in' ? 'routeBuy' : 'routeSell'),
-  }), [configOk, approvalsAllowed, net, status]); // reads `status` live; its identity must not change with it (the controller is built from it)
+  const moveGate = useMemo(() => {
+    const allows = (direction: 'in' | 'out') => {
+      const feature = direction === 'in' ? 'moveIn' : 'moveOut';
+      return configOk && approvalsAllowed && net.features[feature] && status.allows(feature);
+    };
+    // Each guided journey needs its direction, the route and a local swap.
+    // Read all three at action time so that a pause reaches a mounted
+    // controller without replacing its tracker or closing direct transfers.
+    const allowsRoute = (direction: 'in' | 'out') => {
+      const route = direction === 'in' ? 'routeBuy' : 'routeSell';
+      if (!allows(direction) || !net.features[route] || !net.features.swap || !session?.bridge?.ready()) return false;
+      const current = session.capabilities();
+      return current.signing.ok && current.swap.ok && status.allows(route) && status.allows('swap');
+    };
+    return { allows, allowsRoute };
+  }, [configOk, approvalsAllowed, net, status, session]);
   const [moveMods, setMoveMods] = useState<MoveModules | null>(null);
   const [moveWanted, setMoveWanted] = useState(false);
   const [moveAttempt, setMoveAttempt] = useState(0);
