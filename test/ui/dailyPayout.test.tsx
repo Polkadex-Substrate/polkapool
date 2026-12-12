@@ -142,6 +142,7 @@ test.each(['review', 'exceeded', 'unavailable'] as const)('visible daily limit a
   const html = payoutPreview(source);
   const preview = document.createElement('div');
   preview.innerHTML = html;
+  expect(preview.querySelector('.trade-workspace.swap-workspace')).toBeTruthy();
   if (state !== 'review') {
     const fields = preview.querySelectorAll('select');
     expect(fields[0]!.value).toBe('out');

@@ -33,6 +33,7 @@ test('daily payout design, simulated review and two refusals', async ({ page, re
         await note.scrollIntoViewIfNeeded();
         await expect(note).toBeInViewport({ ratio: 1 });
         const region = page.locator(state === 'review' ? '.sheet' : '.move-card');
+        if (state !== 'review' && width === 1280) expect((await region.boundingBox())!.width).toBe(760);
         expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         await info.attach(`daily-${state}-${width}.png`, { body: await page.screenshot({ animations: 'disabled', fullPage: true }), contentType: 'image/png' });
       }
