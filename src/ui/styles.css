@@ -381,6 +381,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .move-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; margin: 20px 0; min-width: 0; }
 .move-fields label { display: grid; gap: 8px; min-width: 0; }
 .move-fields label.check { display: flex; grid-column: 1 / -1; }
+.move-fields .move-wide { grid-column: 1 / -1; margin: 0; }
 .move-fields .input { width: 100%; min-width: 0; }
 .move-steps { display: flex; flex-wrap: wrap; gap: 12px 32px; padding-left: 20px; }
 .move-address { overflow-wrap: anywhere; word-break: break-word; }
