@@ -618,7 +618,7 @@ test.each(['pending', 'complete', 'unchanged'])('outgoing proceeds ignore a rout
   const route = new Promise<void>(resolve => { routeReady = resolve; });
   const swap = new Promise<void>(resolve => { swapReady = resolve; });
   vi.mocked(m.chain.route).mockImplementationOnce(async () => { await route; return screenRoute; });
-  vi.mocked(m.chain.localSwap).mockImplementationOnce(async () => { await swap; return { state: 'complete', received: timing === 'unchanged' ? 2000000n : 3000000n }; });
+  vi.mocked(m.chain.localSwap!).mockImplementationOnce(async () => { await swap; return { state: 'complete', received: timing === 'unchanged' ? 2000000n : 3000000n }; });
   await user.click(next);
   expect(m.chain.route).toHaveBeenCalledOnce();
   await user.click(button(t('move.checkSwap')));
