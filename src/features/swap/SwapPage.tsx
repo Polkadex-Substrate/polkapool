@@ -17,7 +17,7 @@ import { wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import { loaders } from '../bridge/loaders.ts';
-import { planPair } from '../bridge/tokenPair.ts';
+import { pairReasons, planPair } from '../bridge/tokenPair.ts';
 import type { RouteKind } from '../bridge/route.ts';
 import type { BridgeProps } from '../bridge/BridgeSwap.tsx';
 import type { MoveController } from '../bridge/controller.ts';
@@ -97,7 +97,7 @@ export function SwapPage() {
         {capable && choices.map(({ route, reason, held }) => !held && reason &&
           <p key={route} className="muted small">
             {t('route.reasonLabel', { name: t(`route.${route}`) })}{' '}
-            <span id={`${noteId}-${route}`}>{t(`route.blocked.${reason}`)}</span>
+            <span id={`${noteId}-${route}`}>{t(pairReasons[reason])}</span>
           </p>)}
       </details>}
       {routePaused && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}

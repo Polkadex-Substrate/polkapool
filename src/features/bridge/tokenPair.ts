@@ -10,8 +10,16 @@ interface Gates {
   allows(direction: Direction): boolean;
   allowsRoute(direction: Direction): boolean;
 }
+export const pairReasons = {
+  same: 'route.blocked.same',
+  remote: 'route.blocked.remote',
+  move: 'route.blocked.move',
+  swap: 'route.blocked.swap',
+  route: 'route.blocked.route',
+} as const;
+
 type Plan =
-  | { blocked: 'same' | 'remote' | 'move' | 'swap' | 'route' }
+  | { blocked: keyof typeof pairReasons }
   | { kind: 'swap'; from: AssetKey }
   | { kind: 'move'; direction: Direction; asset: AssetKey; swap: 'before' | 'after' | null; preset: RouteKind | null };
 
