@@ -105,6 +105,14 @@ function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): str
 export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
   const svc = useAppServices();
   const menu = useWalletMenu();
+  const requestAccess = (request: () => void) => {
+    if (menu.canConnect?.() === false) {
+      menu.setOpen(false);
+      menu.opener?.focus();
+      return;
+    }
+    request();
+  };
   if (!wallet || !snapshot) {
     // The wallet-crypto chunk failed (UI-6): a wallet can never appear without Try again or a reload.
     if (svc?.hashLoadFailed) return <div className="connect-options">
@@ -140,10 +148,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
           <section key={k} className="wallet-group" aria-label={label}>
             <h3 className="wallet-group-title">{label}</h3>
             {!s.enabled.includes(k) ? (
-              <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => {
-                if (menu.canConnect?.() === false) { menu.setOpen(false); menu.opener?.focus(); return; }
-                void wallet.connect(k);
-              }}>
+              <button type="button" className="option" disabled={s.status === 'connecting'} onClick={() => requestAccess(() => wallet.connect(k))}>
                 <WalletIcon className="option-icon" />
                 <span>{t('wallet.connectWith', { name: label })}</span>
               </button>
@@ -181,7 +186,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
           {(s.accounts.length > 0 || s.enabled.some((key) => !s.otherNetwork[key])) && (
             <p className="muted small">{t('wallet.notListed')}</p>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => wallet.refresh()}>{t('wallet.refresh')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => requestAccess(() => wallet.refresh())}>{t('wallet.refresh')}</button>
         </div>
       )}
       {(s.enabled.length > 0 || selected) && (
