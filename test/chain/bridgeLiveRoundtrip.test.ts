@@ -1012,6 +1012,56 @@ describe('main(): every gate before a send, end to end', () => {
     expect(r.out).toContain('A live run (--send) would send the legs above after you type: SEND 2 tUSDT');
   });
 
+  const daily = ['--checks-only', '--sepolia-rpc', 'https://sepolia.gateway.tenderly.co',
+    '--relayer-hours', '336', '--relayer-max-age-hours', '336'];
+  test('the daily dry run checks the route, signed status and both relayer directions without a wallet', async () => {
+    const t = setup();
+    const r = await t.run(daily);
+    expect(r.code, r.err).toBe(0);
+    expect(t.deps.keys).not.toHaveBeenCalled();
+    expect(t.deps.askHidden).not.toHaveBeenCalled();
+    expect(t.deps.askLine).not.toHaveBeenCalled();
+    expect(t.deps.fetchStatus).toHaveBeenCalledOnce();
+    expect(t.evm.checkRoute).toHaveBeenCalledWith(ROUTE);
+    expect(r.out.match(/RUNNING: .*within the last 336 h/g)).toHaveLength(2);
+    expect(t.session.balances).not.toHaveBeenCalled();
+    expect(t.written).toHaveLength(0);
+    expect(t.hist.close).toHaveBeenCalledOnce();
+    expect(t.session.close).toHaveBeenCalledOnce();
+    nothingSent(t);
+  });
+
+  test.each([['--send'], ['--direction', 'out']])('checks-only refuses %s before reading accounts or connecting', async (...flags) => {
+    const t = setup();
+    const r = await t.run([...daily, ...flags]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('--checks-only requires a dry run in both directions');
+    expect(t.deps.keys).not.toHaveBeenCalled();
+    expect(t.deps.connect).not.toHaveBeenCalled();
+    nothingSent(t);
+  });
+
+  test.each([
+    [{ statuses: ['{}'] }, /not verified/],
+    [{ outDelivered: false }, /relayer check/],
+    [{ spec: 395 }, /runtime/],
+  ] as const)('daily checks fail closed on %j', async (o, why) => {
+    const t = setup('statuses' in o ? { statuses: [...o.statuses] } : o);
+    const r = await t.run(daily);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why);
+    nothingSent(t);
+  });
+
+  test('a failed route check fails the daily dry run even with contract code present', async () => {
+    const t = setup();
+    t.evm.checkRoute.mockRejectedValue(new Error('move.routeMismatch'));
+    const r = await t.run(daily);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('move.routeMismatch');
+    nothingSent(t);
+  });
+
   test('gate 1, the live cap: none set, or an amount over it (the shipped 5 tUSDT per leg among them), stops --send before any secret, network or file', async () => {
     for (const [cap, argv, why] of [[null, ['--send'], 'refused: no live cap is set for this script yet (DECISIONS 274): a live run is refused until one is chosen'],
       ['1', ['--send', '--direction', 'out'], 'refused: the out amount 2 tUSDT is over the live cap of 1 tUSDT per leg'],

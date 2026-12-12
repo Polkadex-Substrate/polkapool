@@ -1,0 +1,141 @@
+// Exercise the command a scheduled run uses, with no network, credentials or real repository writes.
+import { afterEach, expect, test } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dirs: string[] = [];
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const sha = 'abcd12345678';
+const version = JSON.stringify({ network: 'polkadex-testnet', commit: sha });
+const workflow = () => readFileSync('.github/workflows/daily-testnet-check.yml', 'utf8');
+
+function run(extra: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'testnet-check-'));
+  dirs.push(dir);
+  const fake = (name: string, body: string) => writeFileSync(join(dir, name),
+    '#!/bin/sh\necho "' + name + ' $*" >> "$LOG"\n' + body + '\n', { mode: 0o755 });
+  fake('curl', 'echo "$VERSION"');
+  fake('git', `case "$1 $2" in
+    "rev-list --first-parent") echo "abcd123456780000000000000000000000000000" ;;
+    "worktree add") mkdir -p "$4" ;;
+    "worktree remove") rmdir "$4" ;;
+    *) exit 2 ;;
+  esac`);
+  fake('npm', 'test "$1" = ci');
+  fake('bash', `case "$1" in
+    scripts/release/build.sh) test "$NETWORK" = "polkadex-testnet" ;;
+    scripts/release/verify-live.sh)
+      test "$2 $3" = "testnet --daily" && test -d "$4" || exit 2
+      if [ -n "$SITE_FAIL" ]; then echo "OK site"; echo "$SITE_FAIL"; echo "FAIL secondary"; exit 1; fi ;;
+    *) exit 2 ;;
+  esac`);
+  fake('node', `if [ -n "$RPC_FAIL" ] && [ ! -f "$TMPDIR/tried" ]; then
+    touch "$TMPDIR/tried"
+    echo "$RPC_FAIL" >&2
+    exit 1
+  fi`);
+  const output = join(dir, 'output'), log = join(dir, 'log');
+  const r = spawnSync(process.execPath, ['scripts/ci/daily-testnet-check.mjs'], {
+    encoding: 'utf8', env: { PATH: dir + ':/usr/bin:/bin', LOG: log, TMPDIR: dir, GITHUB_OUTPUT: output, VERSION: version, ...extra },
+  });
+  const read = (path: string) => existsSync(path) ? readFileSync(path, 'utf8') : '';
+  return { code: r.status, out: read(output), calls: read(log), log: r.stdout + r.stderr };
+}
+
+test('a daily and manual workflow runs on main and isolates issue posting from checkout and build', () => {
+  const yaml = workflow();
+  expect(yaml).toContain('name: daily-testnet-check');
+  expect(yaml).toMatch(/workflow_dispatch:/);
+  expect(yaml.match(/cron: ['"]\d+ \d+ \* \* \*['"]/g)).toHaveLength(1);
+  expect(yaml).toContain('permissions: {}');
+  const [check, post] = yaml.split('\n  report:');
+  expect(check).toContain("github.ref == 'refs/heads/main'");
+  expect(check).toContain('contents: read');
+  expect(check).toContain('fetch-depth: 0');
+  expect(check).toContain('persist-credentials: false');
+  expect(check).toContain('node scripts/ci/daily-testnet-check.mjs');
+  expect(check).not.toMatch(/issues: write|github.token|GH_TOKEN/);
+  expect(post).toContain('issues: write');
+  expect(post).toContain('always()');
+  expect(post).toContain('gh issue comment 157');
+  expect(post).toContain('date -u');
+  expect(post).not.toMatch(/checkout@|contents:|npm |uses:|scripts\//);
+  expect(yaml).not.toMatch(/secrets\.|--send|pull_request|CLOUDFLARE|wallet/i);
+});
+
+test('builds the deployed mainline commit and runs the public checks for both directions', () => {
+  const r = run();
+  expect(r.code, r.log).toBe(0);
+  expect(r.out).toContain('commit=' + sha);
+  expect(r.out).toContain('result=PASS');
+  expect(r.calls).toContain('https://swap-testnet.polkadex.ee/version.json');
+  expect(r.calls).toMatch(/git worktree add --detach .* abcd123456780{28}/);
+  expect(r.calls).toContain('npm ci --ignore-scripts');
+  expect(r.calls).toContain('bash scripts/release/verify-live.sh testnet --daily');
+  expect(r.calls).toContain('scripts/spikes/bridge-live-roundtrip.mjs --checks-only --sepolia-rpc https://sepolia.gateway.tenderly.co --relayer-hours 336 --relayer-max-age-hours 336');
+  expect(r.calls).not.toContain('--send');
+  expect(r.calls).toContain('git worktree remove');
+});
+
+test.each(['{', '{"commit":"abcd12345678","network":"polkadex"}', '{"commit":"HEAD","network":"polkadex-testnet"}',
+  '{"commit":"111111111111","network":"polkadex-testnet"}'])('invalid or foreign live version %s cannot choose a build', (VERSION) => {
+  const r = run({ VERSION });
+  expect(r.code).toBe(1);
+  expect(r.out).toContain('result=FAIL');
+  expect(r.calls).not.toMatch(/worktree add|npm ci/);
+});
+
+test('reports a recovered transient dry-run failure and retries only that step', () => {
+  const r = run({ RPC_FAIL: 'FAILED: connection timed out' });
+  expect(r.code, r.log).toBe(0);
+  expect(r.calls.match(/--checks-only/g)).toHaveLength(2);
+  expect(r.calls.match(/verify-live.sh/g)).toHaveLength(1);
+  expect(r.out).toContain('retried=yes');
+  expect(r.out).toContain('result=PASS');
+});
+
+test('two transient failures stop before the bridge and preserve the first failing line', () => {
+  const r = run({ SITE_FAIL: 'FAIL verify-live: curl exit 22, HTTP 503' });
+  expect(r.code).toBe(1);
+  expect(r.calls.match(/verify-live.sh/g)).toHaveLength(2);
+  expect(r.calls).not.toContain('--checks-only');
+  expect(r.out).toContain('result=FAIL');
+  expect(r.out).toContain('retried=yes');
+  expect(r.out).toContain('failure=FAIL verify-live: curl exit 22, HTTP 503');
+  expect(r.out).not.toContain('secondary');
+  expect(r.calls).toContain('git worktree remove');
+});
+
+test('a bad signature or missing delivery fails at once and the report is safe to post', () => {
+  const bad = run({ SITE_FAIL: 'FAIL verify-live: status.json signature rejected @everyone https://example.org/hidden' });
+  expect(bad.code).toBe(1);
+  expect(bad.calls.match(/verify-live.sh/g)).toHaveLength(1);
+  expect(bad.out).toContain('signature rejected');
+  expect(bad.out).not.toMatch(/@everyone|hidden/);
+  const stale = run({ RPC_FAIL: 'problem: relayer NOT OBSERVED' });
+  expect(stale.code).toBe(1);
+  expect(stale.calls.match(/--checks-only/g)).toHaveLength(1);
+  expect(stale.out).toContain('relayer NOT OBSERVED');
+});
+
+test.each([
+  ['success', 'PASS', '', 'PASS'],
+  ['failure', 'FAIL', 'FAIL verify-live: signature rejected', 'FAIL verify-live: signature rejected'],
+  ['failure', '', '', 'FAIL'],
+])('the reporting job posts a dated result on #157 even after a %s step (%s)', (state, result, failure, expected) => {
+  const step = workflow().split('\n  report:')[1]!.split('run: |\n')[1]!;
+  const body = step.replace(/^          /gm, '');
+  const r = spawnSync('bash', ['-c', 'gh() { printf "%s\\n" "$@"; }\n' + body], {
+    encoding: 'utf8', env: { PATH: '/usr/bin:/bin', GITHUB_REPOSITORY: 'owner/repo', CHECK_STATE: state,
+      RESULT: result, COMMIT: sha, FAILURE: failure, RETRIED: 'yes' },
+  });
+  expect(r.status, r.stderr).toBe(0);
+  expect(r.stdout).toContain('issue\ncomment\n157');
+  expect(r.stdout).toContain(new Date().toISOString().slice(0, 10));
+  expect(r.stdout).toContain(sha);
+  expect(r.stdout).toContain(expected);
+  expect(r.stdout).toMatch(/retried/i);
+  if (state === 'failure') expect(r.stdout).not.toContain('PASS');
+});
