@@ -25,7 +25,7 @@ test('local swaps in either direction never require a bridge', () => {
 });
 
 test.each([[pdex, remotePdex], [usdt, remoteUsdt]] as const)('direct transfers of %o need only their own direction', (local, remote) => {
-  const gates = { swap: false, allows: (direction: string) => direction === 'in', allowsRoute: vi.fn() };
+  const gates = { swap: false, allows: (direction: string): boolean => direction === 'in', allowsRoute: vi.fn() };
   expect(planPair(remote, local, gates)).toEqual({ kind: 'move', direction: 'in', asset: local.asset, swap: null, preset: null });
   expect(planPair(local, remote, gates)).toEqual({ blocked: 'move' });
   gates.allows = direction => direction === 'out';
