@@ -194,7 +194,7 @@ export function ActivityPage() {
     setReading(false);
   };
   const onImport = async (file: File | undefined): Promise<void> => {
-    if (!file) return;
+    if (!file || (router && !matchPath('/activity', router.state.location.pathname))) return;
     const version = ++importVersion.current;
     setReading(true); setImportMessage(null); setImportFailed(false); setImportAttempt(version);
     // Every check runs before anything is stored, so "Nothing was added" is true on each line.
