@@ -92,13 +92,14 @@ test('a failed route read does not open a wallet', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test.each(['pause', 'account', 'edit', 'leave'] as const)('a late wallet check is invalidated by %s', async change => {
+test.each(['pause', 'account', 'edit', 'leave', 'runtime'] as const)('a late wallet check is invalidated by %s', async change => {
   const { m, user, action, c } = await open('out');
   let finish!: () => void;
   vi.mocked(m.chain.route).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(screenRoute); }));
   await user.click(action);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   if (change === 'pause') vi.spyOn(c, 'allows').mockReturnValue(false);
+  if (change === 'runtime') act(() => m.f.upgrade());
   if (change === 'account') await act(async () => { await m.services().wallet!.connect('polkadot-js'); });
   if (change === 'edit') act(() => c.setForm({ text: '' }));
   if (change === 'leave') await user.click(screen.getByRole('button', { name: COPY['move.local'] }));
@@ -128,4 +129,45 @@ test.each(['offline', 'upgradeRequired', 'routeMismatch', 'wrongNetwork'] as con
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe('move.' + reason));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a connection lost with the account picker open stops wallet access', async () => {
+  const { user, action, m } = await open('out');
+  const connect = vi.spyOn(m.services().wallet!, 'connect');
+  await user.click(action);
+  const access = await screen.findByRole('button', { name: extension });
+  vi.spyOn(m.services().session!, 'state').mockReturnValue('offline');
+  await user.click(access);
+  expect(connect).not.toHaveBeenCalled();
+  expect((await screen.findByRole('alert')).textContent).toContain('Connect to Polkadex testnet');
+});
+
+test('a change to the pasted address while checking never opens the sending wallet', async () => {
+  const { user, action, m, c, recipient } = await open('in');
+  const connect = vi.spyOn(c, 'connect');
+  fireEvent.change(recipient, { target: { value: ALICE } });
+  let finish!: () => void;
+  vi.mocked(m.chain.route).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(screenRoute); }));
+  await user.click(action);
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  act(() => c.setPastedRecipient(''));
+  await act(async () => { finish(); await new Promise(resolve => setTimeout(resolve, 20)); });
+  expect(connect).not.toHaveBeenCalled();
+  expect(action.textContent).toBe('Connect Polkadex to receive');
+});
+
+test.each(['runtime', 'pause', 'signing', 'upgrade'] as const)('rechecks %s on wallet access, after the picker opens', async change => {
+  const { user, action, c, m } = await open('out');
+  const connect = vi.spyOn(m.services().wallet!, 'connect');
+  await user.click(action);
+  const access = await screen.findByRole('button', { name: extension });
+  if (change === 'runtime') act(() => m.f.upgrade());
+  if (change === 'pause') vi.spyOn(c, 'allows').mockReturnValue(false);
+  if (change === 'upgrade') vi.spyOn(m.chain, 'ready').mockReturnValue(false);
+  if (change === 'signing') {
+    const session = m.services().session!;
+    vi.spyOn(session, 'capabilities').mockReturnValue({ ...session.capabilities(), signing: { ok: false, reason: 'runtime.checking' } });
+  }
+  await user.click(access);
+  expect(connect).not.toHaveBeenCalled();
 });

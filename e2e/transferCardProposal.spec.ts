@@ -20,6 +20,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await open(page, '/', COPY['nav.swap']);
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
       const capture = async (label: string) => {
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await info.attach(label + '.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
       };

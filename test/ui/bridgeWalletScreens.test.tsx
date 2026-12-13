@@ -295,3 +295,80 @@ test('direct transfer sends the Ethereum picker back to the main action without 
   expect(document.activeElement === action).toBe(true);
   expect(mm.request).not.toHaveBeenCalled(); expect(rabby.request).not.toHaveBeenCalled();
 });
+
+test('editing a direct amount invalidates a pending Ethereum wallet choice', async () => {
+  const mm = evmProvider(ETH), rabby = evmProvider(ETH2);
+  const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  fireEvent.change(await screen.findByLabelText(t('move.pasteRecipient')), { target: { value: ALICE } });
+  const amount = screen.getByLabelText(/^Amount of/);
+  await user.type(amount, '1');
+  const action = screen.getByRole('button', { name: 'Connect Ethereum to send' });
+  await user.click(action);
+  const picker = await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
+  expect(action.getAttribute('aria-controls')).toBe(picker.parentElement!.id);
+  expect(action.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.change(amount, { target: { value: '0' } });
+  await user.click(within(picker).getByRole('option', { name: 'MetaMask' }));
+  expect(mm.request).not.toHaveBeenCalled(); expect(rabby.request).not.toHaveBeenCalled();
+});
+
+test.each(['before', 'during'] as const)('a wrong sender chain %s wallet selection blocks the destination prompt', async when => {
+  const mm = evmProvider(ETH), m = mount({ ethereum: mm });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.click(await screen.findByRole('button', { name: t('move.connectEthereum') }));
+  await screen.findByRole('button', { name: t('move.ethereumConnected') });
+  await user.type(screen.getByLabelText(/^Amount of/), '1');
+  if (when === 'before') act(() => mm.move('0x1'));
+  await user.click(screen.getByRole('button', { name: 'Connect Polkadex to receive' }));
+  if (when === 'during') {
+    const access = await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
+    act(() => mm.move('0x1'));
+    await user.click(access);
+  }
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('move.polkadexConnected') })).toBeNull();
+  expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
+});
+
+test('tabbing from the Ethereum list back to the direct action closes the picker and permits reopening', async () => {
+  const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: evmProvider(ETH) }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: evmProvider(ETH2) }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  fireEvent.change(await screen.findByLabelText(t('move.pasteRecipient')), { target: { value: ALICE } });
+  await user.type(screen.getByLabelText(/^Amount of/), '1');
+  const action = screen.getByRole('button', { name: 'Connect Ethereum to send' });
+  await user.click(action);
+  const list = await screen.findByRole('listbox');
+  await user.tab(); await user.tab();
+  expect(document.activeElement === action).toBe(true);
+  expect(list.isConnected).toBe(false);
+  await user.keyboard('{Enter}');
+  expect((await screen.findByRole('listbox')).contains(document.activeElement)).toBe(true);
+});
+
+test('runtime change during discovery cannot open stale Ethereum options', async () => {
+  const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: evmProvider(ETH) }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: evmProvider(ETH2) }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  fireEvent.change(await screen.findByLabelText(t('move.pasteRecipient')), { target: { value: ALICE } });
+  await user.type(screen.getByLabelText(/^Amount of/), '1');
+  const action = screen.getByRole('button', { name: 'Connect Ethereum to send' });
+  const before = m.requested.length;
+  vi.useFakeTimers();
+  await act(async () => { fireEvent.click(action); });
+  expect(m.requested.length).toBe(before + 1);
+  act(() => m.f.upgrade());
+  await act(async () => { await vi.runAllTimersAsync(); });
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+test('a connected contract cannot be the outgoing destination when requesting a sender', async () => {
+  const m = mount({ ethereum: evmProvider(CONTRACT) });
+  const user = userEvent.setup(); await openMove(m, user);
+  await user.selectOptions(await screen.findByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await screen.findByRole('button', { name: t('move.ethereumConnected') });
+  await user.type(screen.getByLabelText(/^Amount of/), '1');
+  await user.click(screen.getByRole('button', { name: 'Connect Polkadex to send' }));
+  expect(await screen.findByText(t('move.evmRecipientContract'))).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
