@@ -110,7 +110,9 @@ test('state, guidance, current selection and secondary controls use distinct rol
     ['.route-entries label:has(:checked)', 'border-color', 'violet-border'],
     ['.move-tabs [aria-pressed="true"]', 'border-color', 'violet-border'], ['.step-active .step-dot', 'border-color', 'violet'],
     ['.move-steps [aria-current="step"]', 'border-color', 'violet'], ['.badge-tone.tone-progress', 'color', 'warning'],
-    ['.amount-input.updating', 'color', 'warning'], ['.note', 'background', 'blue-soft'], ['.feedback-tab', 'background', 'surface-2'],
+    ['.amount-input.updating', 'color', 'warning'], ['.note', 'background', 'blue-soft'], ['.feedback-tab', 'background', 'violet'],
+    ['.feedback-tab:hover', 'background', 'violet-hover'], ['.feedback-tab:active', 'background', 'violet-pressed'],
+    ['.feedback-tab:focus-visible', 'outline-color', 'on-accent'],
     ['.feedback-field .muted', 'color', 'blue'], ['.faucet-receipt', 'color', 'warning'],
     ['.move-state[data-state="delivered"]', 'color', 'success'], ['.move-state[data-state="failed"]', 'color', 'danger'],
   ] as const) {
