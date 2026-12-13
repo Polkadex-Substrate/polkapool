@@ -103,6 +103,18 @@ test.each(['leave', 'return', 'return on rejection'] as const)('navigation cance
   expect(m.storage.getItem(activityKey(TESTNET.id))).toContain('bbbb2222');
 });
 
+test('a picker returning to the outgoing page cannot start an import after navigation', async () => {
+  const m = mountApp({ path: '/activity' }); await settle(m);
+  await screen.findByLabelText(t('activity.import'));
+  const input = file(); const read = vi.spyOn(input, 'text');
+  await act(async () => {
+    await m.router.navigate('/');
+    choose(input); await flush();
+  });
+  expect(read).not.toHaveBeenCalled();
+  for (const key of [activityKey(TESTNET.id), movesKey(TESTNET.id), unreadableKey(TESTNET.id)]) expect(m.storage.getItem(key)).toBeNull();
+});
+
 test('a query change within Activity keeps the pending file', async () => {
   const m = mountApp({ path: '/activity' }); await settle(m);
   await screen.findByLabelText(t('activity.import'));
