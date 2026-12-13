@@ -169,9 +169,13 @@ test('Ethereum approval shows its separate permission and allowance reset, and c
   const quote = await EvmBridge.prototype.quote({} as Route, ETH, ETH, 1n);
   vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, approval: { ...quote.send, data: '0xaaaa' }, allowance: 1n });
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1'); await user.click(screen.getByRole('button', { name: t('move.review') }));
-  expect(await screen.findByText(t('move.resetApproval'))).toBeTruthy(); expect(screen.getByRole('button', { name: t('move.approve') })).toBeTruthy();
+  const dialog = within(await screen.findByRole('dialog', { name: 'Check the spend limit' }));
+  expect(dialog.getByText(t('move.resetApproval'))).toBeTruthy();
+  expect(dialog.queryByText(t('move.approvalNote'))).toBeNull();
+  expect(dialog.queryByRole('button', { name: t('move.approve') })).toBeNull();
+  const reset = dialog.getByRole('button', { name: 'Set the limit to zero' });
   vi.mocked(m.chain.route).mockResolvedValue({ ...route, tokenFee: 200000n });
-  await user.click(screen.getByRole('button', { name: t('move.approve') })); expect(within(screen.getByRole('dialog')).getByText(t('move.changed'))).toBeTruthy();
+  await user.click(reset); expect(within(screen.getByRole('dialog')).getByText(t('move.changed'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(screen.queryByRole('dialog')).toBeNull(); expect(m.send).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: t('move.local') })); expect(screen.getByLabelText(/You pay/)).toBeTruthy();
 });
@@ -524,6 +528,11 @@ test.each([
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog', { name: t(step === 'permission' ? 'move.approvalTitle' : 'move.reviewTitle') });
+  if (step === 'permission') {
+    expect(within(dialog).getByText(t('move.approvalNote'))).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Set the spend limit' })).toBeTruthy();
+    expect(within(dialog).queryByText(t('move.resetApproval'))).toBeNull();
+  }
   const label = within(dialog).getByText('Network fee on ' + network, { selector: 'dt' });
   expect(label.nextElementSibling?.textContent).toBe(expected);
   expect(within(dialog).queryByText(t('swap.networkFeeLabel'))).toBeNull();
