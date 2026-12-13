@@ -251,7 +251,7 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{amountLimit ? reviewFigures(text.main) : text.main}</p>}
         {empty && issue?.code === 'empty' &&
-          <p>{t(s.form.tab === 'add' ? 'swap.cta.enterAmount' : 'pool.cta.chooseAmount')}</p>}
+          <p>{t(s.form.tab === 'add' ? 'pool.enterAmount' : 'pool.cta.chooseAmount')}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{amountLimit ? reviewFigures(text.second) : text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}

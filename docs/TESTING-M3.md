@@ -100,7 +100,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 
 ## 3. Add, typed in tUSDT
 
-1. "Add liquidity" is disabled with the hint "Enter an amount". Type
+1. "Add liquidity" is disabled with the hint "Type an amount.". Type
    `1` in the tUSDT field ("You add tUSDT").
 2. [ ] The PDEX field fills at once with the amount at the pool price, tagged
       "At the pool price". Check "You get about N pool shares." Before
