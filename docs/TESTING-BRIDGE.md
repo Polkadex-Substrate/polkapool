@@ -145,7 +145,9 @@ Sepolia with a little Sepolia ETH for the return leg.
    shows "Received" only after the destination receipt, never from the
    balance alone. Check that Copy, Add to wallet and both explorer links
    use this ERC-20. The gateway in step 1 handles the transfer. The
-   receiving address is still your Sepolia wallet.
+   receiving address is still your Sepolia wallet. With a test fixture,
+   paste the copied tUSDT address as a PDEX recipient. Confirm the app
+   refuses the contract before it requests a fee or a signature.
 5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Ethereum Sepolia to Polkadex
    testnet", token tUSDT, amount 0.5, receiving address your connected
    Polkadex account. If the review asks for a token permission first,
