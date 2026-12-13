@@ -1,10 +1,9 @@
-// #225. Compare the same entered tUSDT amount with and without a local swap.
-import type { ElementHandle } from '@playwright/test';
+// #225. Exercise the working form with simulated wallets and networks.
 import { COPY, t } from '../src/copy/en.ts';
 import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
-import { layoutProposal } from './support/layoutProposal.ts';
+import { checkMoveCard } from './support/layoutProposal.ts';
 
 for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
   for (const first of [false, true]) {
@@ -35,13 +34,8 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         await page.evaluate(() => { window.scrollTo({ top: 0, behavior: 'instant' }); return document.fonts.ready.then(() => undefined); });
         await info.attach(name, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
       };
-      await capture('current');
-      const source = await page.locator('body').elementHandle() as ElementHandle<HTMLElement>;
-      const preview = await page.evaluateHandle(layoutProposal, {
-        source, state: 'outgoing' as const, copy: COPY, transferCard: { native: NET.assets.PDEX.symbol },
-      });
-      await expect(page.locator('.move-card .token-panel')).toHaveCount(0);
-      await preview.evaluate(body => document.body.replaceWith(body));
+      await checkMoveCard(page);
+      await expect(page.getByText(first ? 'Check what you will get in the move review after the swap.' : 'Check what you will get in the move review.', { exact: true })).toBeVisible();
       const panels = page.locator('.move-card .token-panel');
       await expect(panels).toHaveCount(2);
       await expect(from).toHaveValue('USDT');
@@ -82,7 +76,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(action).toHaveText(COPY[first ? 'move.startSwap' : 'move.review']);
       expect(await action.isEnabled()).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await capture('proposal');
+      await capture('working');
       expect(wallet.signed).toHaveLength(0);
       expect(node.included).toHaveLength(0);
       expect(watch.pageErrors).toEqual([]);

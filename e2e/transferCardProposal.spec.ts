@@ -1,11 +1,10 @@
-// #225. Compare a detached direct transfer card with the existing local Swap and Move screens.
-import type { ElementHandle } from '@playwright/test';
+// #225. Exercise the working form with simulated wallets and networks.
 import { TESTNET } from '../src/config/networks.ts';
 import { COPY } from '../src/copy/en.ts';
 import { test } from './support/disconnected.ts';
 import { enlarge } from './support/enlarge.ts';
 import { connection, expect, open } from './support/fixtures.ts';
-import { layoutProposal } from './support/layoutProposal.ts';
+import { checkMoveCard } from './support/layoutProposal.ts';
 
 for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
   for (const state of ['incoming', 'outgoing'] as const) {
@@ -37,13 +36,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption(incoming ? 'in' : 'out');
       await page.getByRole('combobox', { name: 'From ' + sourceName, exact: true }).selectOption('USDT');
       await expect(page.getByRole('combobox', { name: 'To ' + destination, exact: true })).toHaveValue('USDT');
-      await capture('current');
-      const source = await page.locator('body').elementHandle() as ElementHandle<HTMLElement>;
-      const options = { source, state, copy: COPY, transferCard: {
-        native: incoming ? bridge.nativeCurrency.symbol : TESTNET.assets.PDEX.symbol,
-      } };
-      const proposal = await page.evaluateHandle(layoutProposal, options);
-      await proposal.evaluate(preview => document.body.replaceWith(preview));
+      await checkMoveCard(page);
       const panels = page.locator('.move-card .token-panel');
       expect(await panels.count()).toBe(2);
       await expect(panels.first().getByRole('combobox', { name: 'From ' + sourceName, exact: true })).toHaveValue('USDT');
@@ -71,7 +64,12 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(action).toBeDisabled();
       await expect(action).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await capture('proposal');
+      await capture('working');
+      await panels.first().getByLabel('Amount of tUSDT').fill('2');
+      await expect(action).toBeEnabled();
+      await panels.last().getByRole('combobox').selectOption('PDEX');
+      await expect(action).toBeDisabled();
+      await expect(summary.locator('dt').first()).toHaveText('Move fee (PDEX)');
       expect(watch.strayRequests).toEqual([]);
       expect(watch.pageErrors).toEqual([]);
     });
