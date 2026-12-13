@@ -656,6 +656,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .details.tech { margin-top: 4px; border-top: 1px solid var(--border); font-size: 14px; color: var(--text-2); }
 .details.tech summary { justify-content: space-between; color: var(--text); font-weight: 500; }
 .details.tech p { margin: 4px 0; }
+.sheet .details.tech p { overflow-wrap: anywhere; }
 pre.call {
   margin: 6px 0 10px; padding: 10px; max-height: 220px; overflow: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px;
