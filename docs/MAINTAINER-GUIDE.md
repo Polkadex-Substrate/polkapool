@@ -390,11 +390,13 @@ and the `nav.<tab>` keys, DECISIONS 289), so a share card and the app say the
 same. To change a preview: change the copy key (the page follows). If the
 image shows that text (the tab's name or line, the badge, the host, or the
 picture its alt text names), render the image again with `render.py` in the
-CTO team's `design/polkapool-og/` folder, copy the PNG into `og/`, and update
-its sha256 and text together in `test/helpers/ogImages.ts`:
-`test/unit/shareImages.test.ts` fails while an image and the copy it shows
-are out of step, and `test/unit/shareBuild.test.ts` checks that a build ships
-those bytes. A new tab needs an entry in `shareTabs`, a copy line and an
+CTO team's `design/polkapool-og/` folder and copy the PNG into `og/`.
+Compare the new PNG with the copy visually before updating its sha256 and
+text together in `test/helpers/ogImages.ts`. `test/unit/shareImages.test.ts`
+checks the PNG hash and the copy against separate pins. It does not read
+text from the pixels. Updating only the copy and its text pin can leave an
+old image undetected. `test/unit/shareBuild.test.ts` checks that a build
+ships the pinned bytes. A new tab needs an entry in `shareTabs`, a copy line and an
 image per network.
 
 ---
