@@ -1,5 +1,6 @@
 // #225. Compare the real review sheets on an idle, local fixture chain.
 import { COPY, t } from '../src/copy/en.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, test } from './support/flowFixtures.ts';
@@ -8,7 +9,9 @@ test.use({ blockTimeMs: 0 });
 
 for (const mode of ['swap', 'add', 'remove'] as const) {
   for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
-    test(`${mode} review fees and stalled check at ${width}px, ${scale}x`, async ({ page, wallet, watch }, info) => {
+    test(`${mode} review fees and stalled check at ${width}px, ${scale}x`, async ({ page, wallet, watch, node }, info) => {
+      let requests = 0;
+      wallet.signPayload = () => { requests++; throw new Error('Unexpected wallet request'); };
       const swap = mode === 'swap';
       await page.setViewportSize({ width, height: 850 });
       if (scale !== 1) await enlarge(page, scale, false, true);
@@ -23,7 +26,18 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
         await page.getByRole('textbox', { name: `${label} PDEX` }).fill('10');
       }
       const review = COPY[swap ? 'swap.review' : mode === 'add' ? 'pool.cta.reviewAdd' : 'pool.cta.reviewRemove'];
-      await page.getByRole('button', { name: review, exact: true }).click();
+      const openReview = page.getByRole('button', { name: review, exact: true });
+      await expect(openReview).toBeEnabled();
+      if (!swap) {
+        await page.evaluate(() => document.fonts.ready);
+        await openReview.focus();
+        await openReview.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expectUncovered(openReview);
+        await expect(openReview).toBeFocused();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await info.attach('open-review', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+        await page.keyboard.press('Enter');
+      } else await openReview.click();
       const sheet = page.getByRole('dialog');
       const fee = sheet.getByText(COPY[swap ? 'swap.networkFeeNote' : 'pool.networkFeeNote'], { exact: true });
       const capture = async (name: string) => {
@@ -32,6 +46,11 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
       };
       await expect(fee).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
+      if (!swap) {
+        const title = COPY[mode === 'add' ? 'pool.review.addTitle' : 'pool.review.removeTitle'];
+        await expect(sheet).toHaveAccessibleName(title);
+        await expectUncovered(sheet.getByRole('heading', { name: title, exact: true }));
+      }
       await capture('review');
       await fee.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await capture('fee');
@@ -49,17 +68,28 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
 
       // Move only the monotonic clock beyond the stall limit, with no new blocks.
       const confirm = COPY[swap ? 'swap.confirm' : mode === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove'];
+      const action = sheet.getByRole('button', { name: confirm, exact: true });
+      if (!swap) {
+        await expect(action).toBeEnabled();
+        await action.focus();
+        await action.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expectUncovered(action);
+        await expect(action).toBeFocused();
+        await capture('confirm');
+      }
       await page.evaluate(() => {
         const now = performance.now.bind(performance);
         performance.now = () => now() + 120_000;
       });
-      await sheet.getByRole('button', { name: confirm, exact: true }).click();
+      await action.click();
       const alert = sheet.getByRole('alert').filter({ hasText: COPY['review.notConfirmedStalled'] });
       await expect(alert).toBeVisible();
       await alert.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await capture('stalled');
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
+      expect(requests).toBe(0);
+      expect(node.included).toHaveLength(0);
       expect(wallet.signed).toHaveLength(0);
       expect(watch.pageErrors).toEqual([]);
       expect(watch.consoleErrors).toEqual([]);

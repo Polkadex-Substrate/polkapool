@@ -99,17 +99,17 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       of the pool after."
 3. [ ] The PDEX figure matches the dry run's amount1_desired for `--usdt 1`
       at the same pool state (within one more swap by someone else).
-4. Click "Review deposit".
-5. [ ] A sheet "Review your deposit": "You add about" both amounts, "You
-      receive about N pool shares", "Your share of the pool after: about x%",
-      "Price protection 0.5%", "At least added" (both tokens, each about 0.5%
-      below) with "If the pool price moves more than your price protection
-      before this is included, nothing is added.", "At most added", the
-      network fee with its note, "Pool shares go to" naming your connected
-      wallet, and the pool risk sentence.
+4. Click "Review what you add".
+5. [ ] The sheet "Check your pool deposit" shows both amounts under
+      "You add about", the pool shares under "You get about", your share of
+      the pool after, and 0.5% price protection. Check "At least added" (both
+      tokens, each about 0.5% below) and "At most added". The note explains
+      that nothing is added if the pool price moves past the limit before
+      inclusion. Check the network fee and its note, the connected wallet
+      under "Pool shares go to" and the warning about changes in value.
 6. [ ] Details shows `assetConversion.addLiquidity` and call data starting
       `0x2e01`.
-7. Click "Confirm deposit", approve in the extension.
+7. Click "Add funds", approve in the extension.
 8. [ ] The tracker "Your deposit": Approve in your wallet, Sending to the network, Included,
       Final confirmation; then "You added a PDEX and b tUSDT.", "You received
       N pool shares." and "You now hold x% of the pool." (from the network's
@@ -126,7 +126,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       now the PDEX field follows instead (the field you typed last leads).
 - [ ] Click Max on the tUSDT field: it fills the largest amount both your
       balances cover (1 PDEX always stays in the wallet, plus the network
-      fee); "Review deposit" is enabled.
+      fee); "Review what you add" is enabled.
 - [ ] Type an amount far above your tUSDT: the button reads "Not enough
       tUSDT", disabled, with "Not enough tUSDT for this amount plus fees." and
       "Add at most ..." beside it.
@@ -142,14 +142,14 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 4. [ ] "Pool shares given back", "You receive about" both tokens and "You
       receive at least" (about 0.5% below) appear; "You can withdraw up to N
       pool shares now."
-5. Click "Review withdrawal".
-6. [ ] "Review your withdrawal": "You give back N pool shares", "You receive
-      about" both tokens, "You receive at least" with its note, "Pool shares
-      left after", the network fee, "Arrives in" your connected wallet, and
-      "A pool always keeps a minimum of each token, so it can never be
-      emptied completely." Details: `assetConversion.removeLiquidity`, call
-      data `0x2e02...`.
-7. Confirm and approve.
+5. Click "Review what you withdraw".
+6. [ ] The sheet "Check your pool withdrawal" shows the shares you give
+      back, both token amounts under "You get about", "You receive at least"
+      with its note, the shares left, the network fee and your connected
+      wallet under "Arrives in". Check that the note explains why the pool
+      must keep some of each token. Open Details and check for
+      `assetConversion.removeLiquidity` and call data starting `0x2e02`.
+7. Click "Withdraw funds" and approve in the extension.
 8. [ ] "Your withdrawal" ends with "You received a PDEX and b tUSDT." and "You
       gave back N pool shares."; the position updates; your wallet balances
       rise by those amounts (minus the network fee in PDEX).

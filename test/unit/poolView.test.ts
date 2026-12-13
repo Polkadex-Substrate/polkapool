@@ -9,7 +9,7 @@ const base: PoolCtaInput = { tab: 'add', wallet: 'connected', hasAccount: true, 
 const cta = (o: Partial<PoolCtaInput>) => poolCta({ ...base, ...o });
 
 describe('primary button (UX rule 5.8, like the swap)', () => {
-  test('ready: Review deposit / Review withdrawal', () => {
+  test('ready: review the amount to add or withdraw', () => {
     expect(cta({})).toEqual({ key: 'pool.cta.reviewAdd', asset: null, action: 'review', disabled: false });
     expect(cta({ tab: 'remove' })).toEqual({ key: 'pool.cta.reviewRemove', asset: null, action: 'review', disabled: false });
   });

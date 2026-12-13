@@ -141,7 +141,7 @@ for (const width of [320, 390]) {
 }
 
 // The buttons at the foot of each review keep their labels on one line and their height of 52 px at the default size,
-// as on main, where Confirm withdrawal is the longest.
+// including the longer of the two Pool actions.
 test('320px at the default text size: the buttons at the foot of each review keep their labels on one line and their height', async ({ page, wallet }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   await open(page, '/', COPY['nav.swap']);
