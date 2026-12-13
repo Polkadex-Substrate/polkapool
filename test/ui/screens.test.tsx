@@ -480,7 +480,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     mount({ pathGateway: true });
     await settle();
     expect(within(screen.getByRole('main')).queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
-    expect(within(screen.getByRole('main')).queryByRole('button', { name: COPY['swap.cta.getWallet'] })).toBeNull();
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Get a wallet' })).toBeNull();
     const b = within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.review'] }) as HTMLButtonElement;
     expect(b.disabled).toBe(true);
     await user.click(b);

@@ -114,13 +114,19 @@ function environment(c: PoolContext, statusAllows: boolean | null): Env {
   return { issue: null };
 }
 
-/** Integrity, balances and fee: the shared middle of both checks. */
-function readiness(c: PoolContext): PoolIssue | null {
+/** Price checks apply even before asking a wallet to share its accounts. */
+function priceIssue(c: PoolContext): PoolIssue | null {
   if (!c.fresh) return idle('updating', 'value.updating');
   if (!c.integrity) return idle('updating', 'value.updating');
   if (c.integrity.block === 'mismatch') return block('mismatch', 'quote.mismatch.main', 'quote.mismatch.second');
   if (c.integrity.block === 'deviationRefuse') return block('deviationRefuse', 'quote.deviationRefuse.main', 'quote.deviationRefuse.second');
   if (c.integrity.block === 'referenceStale') return block('referenceStale', 'quote.referenceStale.main', 'quote.referenceStale.second');
+  return null;
+}
+
+function readiness(c: PoolContext): PoolIssue | null {
+  const price = priceIssue(c);
+  if (price) return price;
   if (!c.balances) return idle('balances', 'swap.readingBalances');
   if (c.fee === null) return idle('feeEstimating', 'swap.estimatingFee');
   if (c.fee === 'failed') return block('feeFailed', 'preflight.feeFailed', null);
@@ -191,7 +197,7 @@ export function preflightAdd(c: AddContext): AddPreflight {
   }
   plan = built.plan;
 
-  if (!c.account) return result(idle('connect', 'pool.connectFirst'));
+  if (!c.account) return result(priceIssue(c) ?? idle('connect', 'pool.connectFirst'));
   if (!c.recipientValid) return result(block('badRecipient', 'preflight.badRecipient', null));
   const r = readiness(c);
   if (r) return result(r);
@@ -238,6 +244,27 @@ export interface RemovePreflight {
   maxShares: bigint | null;
 }
 
+// A percentage depends on holdings. Exact shares can already be checked
+// against the pool itself, without assuming what the wallet holds.
+function beforeWithdrawalWallet(c: RemoveContext): PoolIssue {
+  if (!c.state) return idle('reading', 'pool.reading');
+  if (c.request.kind === 'exact') {
+    const a = c.request.amount;
+    if (!a.ok) {
+      if (a.reason === 'empty') return idle('empty', 'pool.enterShares');
+      if (a.reason === 'zero') return block('zero', 'err.zeroAmount.main', null);
+      if (a.reason === 'tooLarge') return block('tooLarge', 'pool.tooLarge', null);
+      return block('grammar', 'pool.sharesGrammar', null);
+    }
+    const min = smallestRemove(c.state) as bigint;
+    if (a.value < min) return block('removeTooSmall', 'pool.removeTooSmall', null, { min: sharesText(min) });
+    const cap = maxRemove(c.state, c.minBalances);
+    if (a.value > cap) return block('reserveLeft', 'err.reserveLeft.main', 'pool.reserveLeft.second', { max: sharesText(cap) });
+    if (removeOverflows(a.value, c.state)) return block('tooLarge', 'pool.tooLarge', null);
+  }
+  return priceIssue(c) ?? idle('connect', 'pool.connectFirstWithdraw');
+}
+
 export function preflightRemove(c: RemoveContext): RemovePreflight {
   let plan: RemovePlan | null = null;
   let shares: bigint | null = null;
@@ -246,7 +273,7 @@ export function preflightRemove(c: RemoveContext): RemovePreflight {
 
   const env = environment(c, null);
   if (env.issue) return result(env.issue);
-  if (!c.account) return result(idle('connect', 'pool.connectFirstWithdraw'));
+  if (!c.account) return result(beforeWithdrawalWallet(c));
   if (!c.recipientValid) return result(block('badRecipient', 'preflight.badRecipient', null));
   if (!c.state || c.held === null) return result(idle('reading', 'pool.reading'));
   const state = c.state;

@@ -246,6 +246,14 @@ export class PoolController {
     this.emit();
   }
 
+  /** Status can expire while the picker is open without a new head. */
+  walletStepReady(tab: PoolTab): boolean {
+    this.emit();
+    const s = this.snap;
+    const issues = tab === 'add' ? s.add.issues : s.remove.issues;
+    return tab === s.form.tab && issues[0]?.code === 'connect';
+  }
+
   setTab(tab: PoolTab): void {
     if (tab === this.form.tab) return;
     this.form = { ...this.form, tab };

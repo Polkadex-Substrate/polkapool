@@ -92,7 +92,8 @@ describe('swapCta: the primary button', () => {
     }
   });
   test('every label exists in the copy file, and the labels the brief names read as named', () => {
-    const keys = ['swap.cta.getWallet', 'swap.cta.connect', 'swap.cta.enterAmount', 'swap.cta.insufficient', 'swap.cta.impactHigh', 'swap.review'] as const;
+    expect(COPY).not.toHaveProperty(['swap.cta.getWallet']);
+    const keys = ['nav.swap', 'swap.cta.connect', 'swap.cta.enterAmount', 'swap.cta.insufficient', 'swap.cta.impactHigh', 'swap.review'] as const;
     for (const k of keys) expect(COPY[k]).toBeTruthy();
     expect(COPY['swap.cta.connect']).toBe('Connect wallet');
     expect(COPY['swap.cta.enterAmount']).toBe('Enter an amount');

@@ -369,6 +369,20 @@ describe('deposit pre-flight', () => {
 const remCtx = (o: Partial<RemoveContext> = {}): RemoveContext => ({ ...base(), held: S / 100n, request: { kind: 'percent', percent: 100 }, ...o });
 const firstRem = (o: Partial<RemoveContext> = {}) => preflightRemove(remCtx(o)).issues[0] ?? null;
 
+test.each(['mismatch', 'referenceStale', 'deviationRefuse'] as const)('disconnected: %s prevents wallet access on both tabs', block => {
+  const patch = { account: null, integrity: { ...OK_INTEGRITY, block } };
+  expect(firstAdd(patch)?.code).toBe(block);
+  expect(firstRem(patch)?.code).toBe(block);
+});
+
+test('check exact shares against the pool before asking for an account', () => {
+  const check = (value: bigint) => firstRem({ account: null, held: null, request: { kind: 'exact', amount: { ok: true, value } } });
+  expect(check(123n)?.code).toBe('removeTooSmall');
+  expect(check(2363n)?.code).toBe('connect');
+  expect(check(S)?.code).toBe('reserveLeft');
+  expect(firstRem({ account: null, state: null })?.code).toBe('reading');
+});
+
 describe('withdrawal pre-flight', () => {
   test('happy path: 100% of a 1% holding', () => {
     const r = preflightRemove(remCtx());
@@ -451,6 +465,10 @@ describe('withdrawal maths overflows where the pallet does (Sprint 5 review, inf
   const MAX = 2n ** 128n - 1n, THIRD = MAX / 3n;
   const HUGE: PoolState = { reservePdex: 10n ** 30n, reserveUsdt: 10n ** 12n, lpSupply: 10n ** 20n };
   const NO_MIN = { PDEX: 0n, USDT: 0n };
+  test('the disconnected form refuses an overflowing burn', () => {
+    expect(firstRem({ account: null, state: HUGE, minBalances: NO_MIN,
+      request: { kind: 'exact', amount: { ok: true, value: HUGE.lpSupply / 2n } } })?.code).toBe('tooLarge');
+  });
   test('shares x reserve above u128 is Overflow on either side, never a smaller number', () => {
     expect(simulateRemove({ shares: 5n * 10n ** 19n, pdexMin: 0n, usdtMin: 0n }, HUGE, NO_MIN)).toEqual({ ok: false, error: 'Overflow' });
     expect(simulateRemove({ shares: 5n * 10n ** 19n, pdexMin: 0n, usdtMin: 0n }, { ...HUGE, reservePdex: 10n ** 12n, reserveUsdt: 10n ** 30n }, NO_MIN)).toEqual({ ok: false, error: 'Overflow' });

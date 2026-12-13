@@ -3,20 +3,18 @@
 // field values. Imports only core modules and types, so every branch is
 // tested in test/unit/poolView.test.ts.
 //
-// The button follows the swap's rules (UX rule 5.8): a step the user must
-// take first stays enabled and performs it (open the wallet menu, focus the
-// amount); a state the user cannot fix from here is disabled with its reason
-// on screen.
+// Ask for input before a wallet. A network or validation problem always
+// takes precedence over a connection prompt.
 
 import { formatAmount } from '../../core/amounts/format.ts';
-import type { PoolCode, PoolIssue } from '../../core/pool/preflight.ts';
+import type { PoolIssue } from '../../core/pool/preflight.ts';
 import type { PoolSide } from '../../core/pool/plan.ts';
 import { FIELD_DECIMALS, type CtaAction, type WalletPhase } from '../swap/view.ts';
 
 export type PoolTab = 'add' | 'remove';
 
 export type PoolCtaKey =
-  | 'swap.cta.getWallet' | 'swap.cta.connect' | 'swap.cta.enterAmount' | 'pool.cta.chooseAmount'
+  | 'pool.cta.add' | 'pool.tab.remove' | 'swap.cta.connect'
   | 'pool.cta.notEnough' | 'pool.cta.noShares' | 'pool.cta.reviewAdd' | 'pool.cta.reviewRemove';
 
 export interface PoolCta {
@@ -36,9 +34,6 @@ export interface PoolCtaInput {
   issues: readonly PoolIssue[];
 }
 
-/** Blocks that come from the environment, not from the wallet or the amount. */
-const ENVIRONMENT_BLOCKS: ReadonlySet<PoolCode> = new Set(['config', 'approvalsOff', 'capability', 'status', 'noPool', 'emptyPool']);
-
 const cta = (key: PoolCtaKey, action: CtaAction, disabled: boolean, asset: PoolSide | null = null): PoolCta => ({ key, asset, action, disabled });
 
 function shortAsset(issue: PoolIssue): PoolSide | null {
@@ -50,18 +45,17 @@ function shortAsset(issue: PoolIssue): PoolSide | null {
 
 export function poolCta(i: PoolCtaInput): PoolCta {
   const review: PoolCtaKey = i.tab === 'add' ? 'pool.cta.reviewAdd' : 'pool.cta.reviewRemove';
-  if (i.issues.some((x) => x.severity === 'block' && ENVIRONMENT_BLOCKS.has(x.code))) return cta(review, 'none', true);
-  if (i.wallet === 'none') return cta('swap.cta.getWallet', 'getWallet', false);
-  if (i.wallet !== 'connected' || !i.hasAccount) return cta('swap.cta.connect', 'connect', false);
-  if (i.tab === 'remove' && i.issues.some((x) => x.code === 'noShares')) return cta('pool.cta.noShares', 'none', true);
-  if (!i.hasAmount) return i.tab === 'add' ? cta('swap.cta.enterAmount', 'focusAmount', false) : cta('pool.cta.chooseAmount', 'focusAmount', false);
+  if (i.tab === 'remove' && i.issues.some(x => x.code === 'noShares')) return cta('pool.cta.noShares', 'none', true);
+  if (!i.hasAmount) return cta(i.tab === 'add' ? 'pool.cta.add' : 'pool.tab.remove', 'none', true);
   const blocking = i.issues.find((x) => x.severity === 'block');
   if (blocking) {
     const short = shortAsset(blocking);
     if (short) return cta('pool.cta.notEnough', 'none', true, short);
     return cta(review, 'none', true);
   }
-  if (i.issues.length > 0) return cta(review, 'none', true); // waiting on a read, balances or the fee
+  if (i.issues.some(x => x.code !== 'connect')) return cta(review, 'none', true);
+  if (i.wallet !== 'connected' || !i.hasAccount) return cta('swap.cta.connect', 'connect', false);
+  if (i.issues.length > 0) return cta(review, 'none', true); // wallet and pool snapshots have not caught up
   return cta(review, 'review', false);
 }
 

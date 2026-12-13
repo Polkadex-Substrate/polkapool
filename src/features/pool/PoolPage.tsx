@@ -14,7 +14,6 @@ import { ChevronIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
 import { TokenPanel } from '../../ui/TokenPanel.tsx';
 import { wholeTokens } from '../../ui/wholeTokens.tsx';
-import { TradeSupport } from '../../ui/TradeSupport.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
 import { addFieldTexts, poolCta, REMOVE_PERCENTS, sharesOf, type PoolTab } from './view.ts';
@@ -36,7 +35,6 @@ export function PoolPage() {
   return (
     <div className="trade-workspace pool-workspace">
       <PoolContent svc={svc} />
-      <TradeSupport kind="pool" />
     </div>
   );
 }
@@ -51,7 +49,6 @@ function PoolContent({ svc }: { svc: AppServicesValue | null }) {
         <div className="card-head">
           <div>
             <h1 id="pool-title" className="card-title">{t('nav.pool')}</h1>
-            <p className="card-subtitle">{t('pool.intro')}</p>
           </div>
         </div>
         <p className="muted small">{t('pool.subtitle')}</p>
@@ -86,7 +83,6 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
       <div className="card-head">
         <div>
           <h1 id="pool-title" className="card-title">{t('nav.pool')}</h1>
-          <p className="card-subtitle">{t('pool.intro')}</p>
         </div>
         {!s.tx && (
           <div className="settings-anchor">
@@ -111,12 +107,14 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
             <Position svc={svc} s={s} />
           </>
         : <>
-            <Position svc={svc} s={s} />
+            {s.account && <Position svc={svc} s={s} />}
             <PoolForms svc={svc} s={s} c={controller} w={w} settingsOpen={settingsOpen} />
           </>}
       <details className="details-row pool-overview">
         <summary><span>{t('pool.overview')}</span><ChevronIcon className="chev" /></summary>
         <PoolStats svc={svc} s={s} />
+        {!s.account && !s.tx && <Position svc={svc} s={s} />}
+        {!s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
       </details>
       {s.review && !s.tx && <PoolReviewSheet svc={svc} s={s} c={controller} account={w?.selected ?? null} />}
     </section>
@@ -220,54 +218,54 @@ function PoolForms({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: P
   );
 }
 
-function useCta(s: PoolSnapshot, w: WalletSnapshot | null, hasAmount: boolean) {
-  const phase = walletPhase(w);
-  const issues = s.form.tab === 'add' ? s.add.issues : s.remove.issues;
-  return { phase, cta: poolCta({ tab: s.form.tab, wallet: phase, hasAccount: !!w?.selected, hasAmount, issues: s.reviewWait ? [] : issues }), issues };
+function SourceNote() {
+  return <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>;
 }
 
-function IssueAndCta({ svc, s, c, view, settingsOpen, focus }: {
-  svc: AppServicesValue; s: PoolSnapshot; c: PoolController; view: CtaView; settingsOpen: boolean; focus: () => void;
+function hasEntry(form: PoolSnapshot['form']) {
+  return form.tab === 'add' ? !!form.text.trim() : form.percent !== null || !!form.sharesText.trim();
+}
+
+function cardView(s: PoolSnapshot, w: WalletSnapshot | null) {
+  const form = s.form;
+  const issues = form.tab === 'add' ? s.add.issues : s.remove.issues;
+  const hasAmount = hasEntry(form);
+  const cta = poolCta({ tab: form.tab, wallet: walletPhase(w), hasAccount: !!w?.selected, hasAmount, issues: s.reviewWait ? [] : issues });
+  return { cta, issues };
+}
+
+function IssueAndCta({ svc, s, c, view, settingsOpen }: {
+  svc: AppServicesValue; s: PoolSnapshot; c: PoolController; view: CtaView; settingsOpen: boolean;
 }) {
   const net = svc.net;
   const menu = useWalletMenu();
-  const { phase, cta, issues } = view;
+  const { cta, issues } = view;
   const issue = issues[0] ?? null;
-  // The primary button already says "Connect wallet", "Enter an amount" and "Choose an amount". While the settings
-  // panel is open its own line carries the protection error: the card does not repeat it (O3).
   const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
-  const onCta = (): void => {
-    if (cta.action === 'connect' || cta.action === 'getWallet') menu.setOpen(true);
-    else focus(); // The only other enabled, non-submit action (the button is disabled for 'none').
-  };
+  const empty = cta.key === 'pool.cta.add' || cta.key === 'pool.tab.remove';
   return (
     <>
-      {s.crossCheck?.result === 'unavailable' && (
-        <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>
-      )}
+      {s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{text.main}</p>}
+        {empty && issue?.code === 'empty' &&
+          <p>{t(s.form.tab === 'add' ? 'swap.cta.enterAmount' : 'pool.cta.chooseAmount')}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
       {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       <div className="cta-bar">
-        <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined} onClick={cta.action === 'review' ? undefined : onCta}>
+        <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined} aria-describedby="pool-issue"
+          onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget, () => c.walletStepReady(s.form.tab)) : undefined}>
           {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
-        {phase === 'none' && cta.action === 'getWallet' && (
-          <div className="muted small center">
-            <p>{t('wallet.none')}</p>
-            <p>{t('wallet.get')}</p>
-          </div>
-        )}
       </div>
     </>
   );
 }
 
-type CtaView = ReturnType<typeof useCta>;
+type CtaView = ReturnType<typeof cardView>;
 
 /** Enter in a field does what the primary does, only when it opens an enabled review (UI-22 5.2). */
 const submitReview = (c: PoolController, view: CtaView) => (e: { preventDefault(): void }): void => {
@@ -277,7 +275,7 @@ const submitReview = (c: PoolController, view: CtaView) => (e: { preventDefault(
 
 function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: PoolSnapshot; c: PoolController; w: WalletSnapshot | null; settingsOpen: boolean }) {
   const net = svc.net;
-  const view = useCta(s, w, s.form.text.trim() !== '');
+  const view = cardView(s, w);
   const pdexRef = useRef<HTMLInputElement>(null);
   const usdtRef = useRef<HTMLInputElement>(null);
   const decimals = { PDEX: net.assets.PDEX.decimals, USDT: net.assets.USDT?.decimals ?? 0 };
@@ -301,8 +299,8 @@ function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: Poo
           <TokenPanel
             key={a} id={`pool-add-${a}`} name={a === 'PDEX' ? 'pdex' : 'usdt'} label={t('pool.add.label')} issueId="pool-issue" asset={a} net={net} inputRef={a === 'PDEX' ? pdexRef : usdtRef}
             value={fields[a]} computed={fields.computed === a} tag={tag(a)} updating={fields.computed === a && !s.fresh}
-            balance={t('swap.balance', { amount: balanceOf(a) })} onChange={onInput(a)}
-            max={{ disabled: s.add.max[a] === null, onClick: () => c.useMax(a) }}
+            balance={s.account ? t('swap.balance', { amount: balanceOf(a) }) : null} onChange={onInput(a)}
+            max={s.account ? { disabled: s.add.max[a] === null, onClick: () => c.useMax(a) } : null}
           />
         ))}
       </div>
@@ -313,7 +311,7 @@ function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: Poo
         <p className="info-chip"><InfoIcon /><span><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</span></p>
         <p className="muted small">{t('pool.fees.body', limitVars(net))}</p>
       </div>
-      <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} focus={() => (s.form.side === 'PDEX' ? pdexRef : usdtRef).current?.focus()} />
+      <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} />
     </form>
   );
 }
@@ -322,18 +320,16 @@ function RemoveForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: 
   const net = svc.net;
   const groupLabel = useId();
   const exactRef = useRef<HTMLInputElement>(null);
-  const firstChip = useRef<HTMLInputElement>(null);
   const plan = s.remove.plan;
-  const hasAmount = s.form.percent !== null || s.form.sharesText.trim() !== '';
-  const view = useCta(s, w, hasAmount);
+  const view = cardView(s, w);
   return (
     <form className="swap-form" onSubmit={submitReview(c, view)} noValidate>
       <p id={groupLabel} className="panel-label">{t('pool.remove.percentLabel')}</p>
       <div className="segmented pool-percents" role="radiogroup" aria-labelledby={groupLabel}>
-        {REMOVE_PERCENTS.map((pc, i) => (
+        {REMOVE_PERCENTS.map(pc => (
           <label key={pc} className="seg">
             <input
-              type="radio" name="pool-percent" ref={i === 0 ? firstChip : undefined} checked={s.form.percent === pc}
+              type="radio" name="pool-percent" aria-describedby="pool-issue" checked={s.form.percent === pc}
               onChange={() => c.setPercent(pc)} aria-label={t('pool.remove.percentOf', { x: String(pc) })}
             />
             <span aria-hidden="true">{t('swap.percent', { x: String(pc) })}</span>
@@ -363,7 +359,7 @@ function RemoveForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: 
           </div>
         </dl>
       )}
-      <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} focus={() => firstChip.current?.focus()} />
+      <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} />
     </form>
   );
 }
