@@ -13,6 +13,7 @@ for (const mode of ['swap', 'pool'] as const) {
       await open(page, mode === 'pool' ? '/pool' : '/', COPY[mode === 'pool' ? 'nav.pool' : 'nav.swap']);
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
+      await expect(page.getByText(COPY['shell.configBlocked'])).toHaveCount(0);
       const gear = page.getByRole('button', { name: COPY['swap.settings'], exact: true });
       const panel = page.getByRole('group', { name: COPY['swap.settingsTitle'], exact: true });
       const capture = async (name: string, target: Locator) => {
