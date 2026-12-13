@@ -105,7 +105,9 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 2. [ ] The PDEX field fills at once with the amount at the pool price, tagged
       "At the pool price". Check "You get about N pool shares." Before
       connecting, the percentage describes those new shares only. Once
-      connected, it includes your existing shares. Compare with the review.
+      connected, it includes your existing shares once known. Compare with
+      the review. If the new wallet's shares cannot be read after a switch,
+      the card names just the new shares and the review says "not known yet".
       For a positive share below 0.01%, both say "less than 0.01% of the pool".
 3. [ ] The PDEX figure matches the dry run's amount1_desired for `--usdt 1`
       at the same pool state (within one more swap by someone else).

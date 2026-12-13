@@ -72,9 +72,7 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
               <p className="hero-amount">{reviewFigures(t('pool.shares', { shares: sharesOf(p.expectedShares) }))}</p>
             </div>
             <dl className="kv summary">
-              {r.shareAfterBps !== null && (
-                <div><dt>{t('pool.review.shareAfter')}</dt><dd>{depositShareText(r.shareAfterBps)}</dd></div>
-              )}
+              <div><dt>{t('pool.review.shareAfter')}</dt><dd>{r.shareAfterBps === null ? t('value.unknown') : depositShareText(r.shareAfterBps)}</dd></div>
               <div><dt>{t('swap.protection')}</dt><dd>{t('swap.percent', { x: percentText(r.protectionBps) })}</dd></div>
               <div>
                 <dt>{t('pool.review.minAdded')}</dt>
