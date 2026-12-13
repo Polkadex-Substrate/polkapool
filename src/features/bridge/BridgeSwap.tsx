@@ -34,6 +34,40 @@ export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProp
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 
+// A transfer has no quote until review. Only a staged swap has a separate
+// local review. The one-approval sale has a single network fee and a minimum.
+function MoveCosts({ svc, incoming, asset, spend, staged, sale }: {
+  svc: AppServicesValue; incoming: boolean; asset: AssetKey; spend: AssetKey; staged: boolean; sale: boolean;
+}) {
+  const { net } = svc;
+  const bridge = net.bridge!;
+  const native = incoming ? bridge.nativeCurrency.symbol : symbolOf(net, 'PDEX');
+  const fee = (label: string, unit: string) => <div>
+    <dt>{t('move.feeUnit', { fee: label, unit })}</dt><dd>{t('value.unknown')}</dd>
+  </div>;
+  return <div className="move-wide quote-summary">
+    {staged && <>
+      <h2>{t('move.stepSwap')}</h2>
+      <dl className="kv quote-essentials">
+        {fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
+        {fee(t('swap.networkFeeLabel'), native)}
+      </dl>
+      <h2>{t('move.reviewTitle')}</h2>
+    </>}
+    <dl className="kv quote-essentials">
+      {fee(t('move.tokenFee'), symbolOf(net, asset))}
+      {fee(t('move.deliveryFee'), native)}
+      {fee(t('wallet.gas'), native)}
+    </dl>
+    <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
+    <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
+    {bridge.timeoutSeconds === 0 ? <p className="note">{t('move.expiryNoteNone')}</p> : <>
+      <p>{t('move.expiryLabel')} {windowText(bridge.timeoutSeconds)}</p>
+      <p className="note">{t('move.expiryNote')}</p>
+    </>}
+  </div>;
+}
+
 function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: AppServicesValue; c: MoveController; swap: SwapController; localSwap: BridgeProps['localSwap']; onLocal: () => void; route: RouteKind | null }) {
   const s = useSyncExternalStore(c.subscribe, c.getSnapshot, c.getSnapshot);
   useEffect(() => { c.startRoute(route); }, [c, route]);
@@ -222,6 +256,11 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const canContinueSwap = r?.state === 'delivered' && !r.swapCompleted && r.form.direction === 'in' && s.form.direction === 'in' && s.checkpoint?.sourceMoveId !== r.id;
   const continuationPaused = canContinueSwap && !c.allowsRoute('in');
   const continuationId = useId();
+  const amountId = useId();
+  const needsAmount = reviewable && !route && !blocked && !s.form.text.trim();
+  const amount = <label>{t('move.amount', { asset: symbolOf(svc.net, spend) })}
+    <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
+  </label>;
   const actionError = s.error && !s.review && <>
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
     {s.error === 'move.noEvmWallet' && phone && <p className="small">{t('move.noEvmWalletPhone')}</p>}
@@ -229,7 +268,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   return <>
     <section className="card move-card" aria-labelledby="move-title">
       <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title', routeNames)}</h1>
-      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro', names)}</p>
+      <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
         {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
           swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
@@ -240,13 +279,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           <li>{t(s.form.direction === 'in' ? 'move.stepIn' : 'move.stepOut', names)}</li>
         </>}
         <li>{t('move.stepDelivery')}</li>
-        {s.form.direction === 'in' && <li>{t('move.stepSwap')}</li>}
+        {stage === 'localIn' && <li>{t('move.stepSwap')}</li>}
       </ol>}
       <p className="note">{t('move.separate')}</p>
       {stage === 'move' && <>
         <form noValidate onSubmit={(e) => {
           e.preventDefault();
-          if (pending || s.busy || checking || !svc.approvalsAllowed) return;
+          if (pending || needsAmount || s.busy || checking || !svc.approvalsAllowed) return;
           // Re-render the current availability notes if the switch changed since the last render.
           if (!route && !canChoose(direction, mixed)) { c.clearError(); return; }
           void (reviewable ? c.review() : startOut());
@@ -270,16 +309,22 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {!inOpen && t('move.closed', { direction: t('move.in', names) })}{' '}
               {!outOpen && t('move.closed', { direction: t('move.out', names) })}
             </p>}
-            <label>{t('move.from', { network: incoming ? chain : names.network })}
-              <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
-                const from = e.target.value as AssetKey;
-                choose(direction, mixed ? opposite(from) : from, mixed);
-              }}>{tokens}</select>
-            </label>
-            <label>{t('move.to', { network: incoming ? names.network : chain })}
-              <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
-                onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
-            </label>
+            <div className="token-panel">
+              <label>{t('move.from', { network: incoming ? chain : names.network })}
+                <select className="input" aria-describedby={tokenHint} value={spend} disabled={blocked} onChange={(e) => {
+                  const from = e.target.value as AssetKey;
+                  choose(direction, mixed ? opposite(from) : from, mixed);
+                }}>{tokens}</select>
+              </label>
+              {amount}
+            </div>
+            <div className="token-panel">
+              <label>{t('move.to', { network: incoming ? names.network : chain })}
+                <select className="input" aria-describedby={tokenHint} value={asset} disabled={blocked}
+                  onChange={(e) => choose(direction, e.target.value as AssetKey, mixed)}>{tokens}</select>
+              </label>
+              <label>{t('move.receiveAmount')}<output className="muted">{t('value.unknown')}</output></label>
+            </div>
             <p id={linkedId} className="move-wide note">{t('move.linked')}</p>
             {!incoming && <>
               <label className="check"><input type="checkbox" checked={swapFirst} disabled={!outOpen || (!swapOpen && !swapFirst)}
@@ -288,14 +333,14 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
               {!swapOpen && <p id={swapId} className="move-wide note">{t('route.blocked.route')}</p>}
             </>}
           </>}
-          <label>{t('move.amount', { asset: symbolOf(svc.net, spend) })}
-            <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
-          </label>
+          {route && amount}
           {s.form.direction === 'in' && !s.account && <>
             <p className="small muted">{t('move.pasteHint')}</p>
             <label>{t('move.pasteRecipient')}<input className="input" spellCheck={false} autoComplete="off" placeholder="es" value={s.pastedRecipient} onChange={(e) => c.setPastedRecipient(e.target.value)} /></label>
           </>}
           {s.form.direction === 'out' && <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
+          {!route && !pending && !s.review && <MoveCosts svc={svc} incoming={incoming} asset={asset} spend={spend}
+            staged={mixed && !sellMode} sale={sellMode} />}
         </fieldset>
         <div className="move-wallets">
           <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
@@ -316,7 +361,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
-        {!pending && <button type="submit" className="btn btn-cta" disabled={blocked || s.busy || checking || !svc.approvalsAllowed}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {!pending && <button type="submit" className="btn btn-cta" disabled={blocked || needsAmount || s.busy || checking || !svc.approvalsAllowed}
+          aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+        {!pending && needsAmount && <p id={amountId} className="muted small center">{t('swap.cta.enterAmount')}</p>}
         {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}

@@ -26,7 +26,7 @@ and quote while keeping the exact side. The direction button offers
 the same reversal. A pause keeps both selections and the amount visible.
 Pool and staged swaps keep their existing token labels.
 
-Unifying the cards and accepting the screens remain open.
+The transfer cards now pair each token with its amount. Final screen acceptance remains open.
 
 ## From the user's side
 
@@ -119,34 +119,32 @@ checks. No automatic second step.
 
 ## Direct transfer comparison for review
 
-For #225, compare the two balance panels on local Swap with a direct
-tUSDT transfer. Run
+For #225, compare the [original previews](https://github.com/Polkadex-Substrate/polkapool/actions/runs/49016511065/artifacts/16635176085)
+with the running forms. Use
 `npm run test:e2e -- e2e/transferCardProposal.spec.ts --reporter=html`
-and open **Direct transfer card**. Each direction has a current and
-proposed image at 1280px, 320px and 320px with doubled text. Incoming
-cases also include the local Swap reference. The comparison uses the
-disconnected testnet fixture and a detached copy of the form. It leaves
-the [Pool and Move comparison](SWAP-DESIGN.md#pool-and-move-comparison-for-review)
-and the running app unchanged.
+and open **Direct transfer card**. Each direction has a working form at
+1280px, 320px and 320px with doubled text. Incoming cases also include
+the local Swap reference. The tests use simulated networks.
 
-The proposal places the amount under the sending token and the expected
-receipt under the receiving token. Both panels name their network. Until
-review, the receipt and fees are unknown. The move fee uses the selected
+The sending panel pairs the amount with the spending token. The receiving
+panel leaves the amount unknown until review. For a direct transfer, the
+move review shows what will arrive. Token permission alone sends nothing.
+For a staged swap, the move review follows a confirmed swap. For a sale
+with one approval, the sale review states the minimum that will arrive.
+The move fee uses the selected
 token. Delivery and network fees use the sending network's currency.
 The tracker’s usual delivery time and the warning about transfers with
 no deadline are separate. A delay can exceed the estimate.
 
-This preview covers a direct move with no amount entered. The two numbered
+An empty direct move asks for an amount. The two numbered
 steps end at delivery. The introduction explains the optional swap.
 Recipient and wallet choices remain visible where applicable.
-Approval of the layout, a working implementation, connected and staged
-states, device testing and screen reader verification remain open.
+Final screenshot approval, device tests and screen reader checks remain open.
 
 ### Connected outgoing comparison
 
 Run `npm run test:e2e -- e2e/connectedTransferProposal.spec.ts --reporter=html`.
-Open **Connected transfer card** to compare the current form with a static
-copy at 1280px, 320px and 320px with doubled text. Both examples use a
+Open **Connected transfer card** to see the running form at 1280px, 320px and 320px with doubled text. Both examples use a
 simulated Polkadex wallet, 12.50 tUSDT and a synthetic Sepolia recipient.
 Neither example opens a review or requests a signature.
 
@@ -158,5 +156,4 @@ Neither example opens a review or requests a signature.
   later transfer.
 
 Both examples leave unquoted amounts unknown. The delivery estimate is
-for the transfer alone. These images do not cover the one-approval sale
-or approve any change to Pool, Move or navigation.
+for the transfer alone. The one-approval sale has its own component tests.
