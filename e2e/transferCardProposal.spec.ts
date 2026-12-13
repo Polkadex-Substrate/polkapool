@@ -68,6 +68,9 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await capture('working');
       await panels.first().getByLabel('Amount of tUSDT').fill('2');
       await expect(action).toBeEnabled();
+      await expect(action).toHaveText(incoming ? 'Connect Polkadex to receive' : 'Connect Polkadex to send');
+      await checkMoveCard(page);
+      await capture('needs-wallet');
       await panels.last().getByRole('combobox').selectOption('PDEX');
       await expect(action).toBeDisabled();
       await expect(summary.locator('dt').first()).toHaveText('Move fee (PDEX)');

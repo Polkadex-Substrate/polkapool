@@ -280,3 +280,18 @@ test('composition Escape keeps Ethereum choices open without requesting a wallet
   expect(document.activeElement).toBe(option); expect(a.request).not.toHaveBeenCalled(); expect(b.request).not.toHaveBeenCalled();
   await user.keyboard('{Escape}'); expect(screen.queryByRole('group', { name: t('move.chooseEthereum') })).toBeNull(); expect(document.activeElement).toBe(trigger);
 });
+
+test('direct transfer sends the Ethereum picker back to the main action without asking either provider', async () => {
+  const mm = evmProvider(ETH), rabby = evmProvider(ETH2);
+  const m = mount({ announce: [{ uuid: 'r', name: 'Rabby', rdns: 'io.rabby', provider: rabby }, { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', provider: mm }] });
+  const user = userEvent.setup(); await openMove(m, user);
+  fireEvent.change(await screen.findByLabelText(t('move.pasteRecipient')), { target: { value: ALICE } });
+  await user.type(screen.getByLabelText(/^Amount of/), '1');
+  const action = screen.getByRole('button', { name: 'Connect Ethereum to send' });
+  await user.click(action);
+  const picker = await screen.findByRole('listbox', { name: t('move.chooseEthereum') });
+  expect(picker.contains(document.activeElement)).toBe(true);
+  await user.keyboard('{Escape}');
+  expect(document.activeElement === action).toBe(true);
+  expect(mm.request).not.toHaveBeenCalled(); expect(rabby.request).not.toHaveBeenCalled();
+});
