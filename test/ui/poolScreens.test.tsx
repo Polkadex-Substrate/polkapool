@@ -212,8 +212,8 @@ describe('Pool screen', () => {
     expect(screen.getByText(t('pool.feeValue', { poolFee: '0.3%' }))).toBeTruthy();
     expect(screen.getByText(COPY['pool.position.connect'])).toBeTruthy();
     // Disclosures in plain words: pool risk and the fee that stays in the pool.
-    expect(screen.getByText(COPY['pool.risk.body'])).toBeTruthy();
-    expect(screen.getByText(t('pool.fees.body', { poolFee: '0.3%' }))).toBeTruthy();
+    expect(screen.getByText('You add both tokens at the current price. If the price moves, your share can hold more of one token and less of the other. Your share may be worth less than if you had kept both tokens. You may get back less value than you put in.')).toBeTruthy();
+    expect(screen.getByText('Each swap pays a pool fee of 0.3%. The fee stays in the pool and adds to each share. The total depends on how much people swap. No one can promise a gain.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add liquidity', description: COPY['swap.cta.enterAmount'] })).toBeTruthy();
   });
 
