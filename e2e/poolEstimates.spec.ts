@@ -29,17 +29,25 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     const count = sharesOf(10n * PDEX_UNIT * node.lpSupply() / node.reserves()![0]);
     const line = page.locator('form .pool-line').filter({ hasText: count });
     await page.locator('#pool-add-PDEX').fill('10');
+    await expect.soft(line).toHaveText(`You get about ${count} pool shares. Those shares would be less than 0.01% of the pool.`);
     await capture('estimate', line);
     await connectWallet(page, wallet);
-    await expect(line).toContainText('1%');
+    await expect.soft(line).toHaveText(`You get about ${count} pool shares. You would then hold about 1% of the pool.`);
     await capture('holding', line);
+    const digits = page.locator('.pool-position .review-number, form .pool-line .review-number');
+    await expect.soft(digits).toHaveText([sharesOf(node.account(wallet.publicKey).lp), '19,999.999999', '9,999.999999', count]);
+    for (const number of await digits.all()) {
+      expect(await number.evaluate(el => getComputedStyle(el).whiteSpace === 'nowrap' && (el.scrollWidth <= el.clientWidth || el.tabIndex === 0))).toBe(true);
+    }
     await capture('value', page.locator('.pool-position .dd-note'));
     node.tick({ publicKey: wallet.publicKey, shares: 0n });
     await expect(page.getByText(COPY['pool.position.none'])).toBeVisible();
+    await expect.soft(line).toHaveText(`You get about ${count} pool shares. You would then hold less than 0.01% of the pool.`);
     await capture('tiny', line);
     await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'], exact: true }).click();
     const sheet = page.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
     await expect(sheet.locator('.hero-amount').last()).toContainText(count);
+    await expect.soft(sheet.locator('dl.summary dd').first()).toHaveText('less than 0.01% of the pool');
     await capture('review', sheet.locator('dl.summary dd').first());
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);

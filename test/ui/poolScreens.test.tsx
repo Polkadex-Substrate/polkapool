@@ -232,6 +232,32 @@ describe('Pool screen', () => {
     await act(async () => { resolve(f.session); await flush(); });
   });
 
+  test('the same deposit shows just the new share before connection and the total once holdings are known', async () => {
+    const user = userEvent.setup();
+    const m = mount({ held: LP_SUPPLY / 100n });
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await user.type(screen.getByLabelText(/You add tUSDT/), '10');
+    const estimate = () => document.querySelector('form .pool-line')?.textContent;
+    expect(estimate()).toBe('You get about 23,622,779,938 pool shares. Those shares would be about 2.44% of the pool.');
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: COPY['wallet.connectWallet'] }));
+    await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
+    await settle();
+    expect(estimate()).toBe('You get about 23,622,779,938 pool shares. You would then hold about 3.41% of the pool.');
+    expect(screen.getByRole('region', { name: 'What you hold' }).textContent).toContain('This is what your shares are worth at the pool price now. Some funds must stay in the pool.');
+    await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
+    expect(await within(await screen.findByRole('dialog')).findByText('about 3.41% of the pool')).toBeTruthy();
+  });
+
+  test('a positive share below one basis point never reads as zero on the card or review', async () => {
+    const { user } = await start();
+    await user.type(screen.getByLabelText(/You add tUSDT/), '0.01');
+    await settle();
+    expect(document.querySelector('form .pool-line')?.textContent).toContain('You would then hold less than 0.01% of the pool.');
+    await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
+    expect(await within(await screen.findByRole('dialog')).findByText('less than 0.01% of the pool')).toBeTruthy();
+  });
+
   test('deposit: type tUSDT, the PDEX side follows the pool price; review, approve, result and share after; Activity', async () => {
     const { user, m } = await start();
     expect(screen.getByText(COPY['pool.position.none'])).toBeTruthy();
@@ -240,7 +266,7 @@ describe('Pool screen', () => {
     await settle();
     expect((screen.getByLabelText(/You add PDEX/) as HTMLInputElement).value).toBe('55.804711');
     expect(screen.getByText(COPY['pool.add.linked'])).toBeTruthy();
-    expect(screen.getByText(t('pool.add.sharesAbout', { shares: '23,622,779,938', x: '2.44' }))).toBeTruthy();
+    expect(document.querySelector('form .pool-line')?.textContent).toBe('You get about 23,622,779,938 pool shares. You would then hold about 2.44% of the pool.');
     expect(screen.getByText(COPY['quote.singleSource.main'])).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }));
