@@ -68,6 +68,14 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       tUSDT). "Pool price" shows
       1 PDEX = x tUSDT with 1 tUSDT = y PDEX under it, "Total pool shares"
       a whole number, "Pool fee" says "0.3% of every swap, kept in the pool".
+- [ ] In "Selling PDEX", check the three sale sizes in order. The average
+      price per PDEX is about 1%, 2% and 5% below the current pool price.
+      Check that the text excludes the pool fee from these drops and that
+      the separate fee line still shows 0.3%.
+- [ ] At 320px with doubled text, check that each reserve, rate, share count
+      and sale amount stays on one line. For longer numbers, check that you
+      can reach all digits by keyboard and by touch. With a screen reader,
+      check that each sale size is read with its own price drop.
 - [ ] While the page connects nothing reads 0: it says "not known yet" or
       shows the connecting line.
 - [ ] Cross-check the reserves with the dry-run output above (they move only

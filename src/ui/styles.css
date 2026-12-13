@@ -633,11 +633,13 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 /* Fit the digits to the space left after the icon. Keep the requested
    text size where possible, with scrolling for exceptional share counts. */
 @supports (font-size: 1cqi) {
-  .sheet .kv, .hero-amount, .pool-position .kv, .pool-line, .pool-out, #pool-issue { container-type: inline-size; }
+  .sheet .kv, .hero-amount, .pool-position .kv, .pool-stats, .pool-line, .pool-out, #pool-issue { container-type: inline-size; }
   .review-number[data-size="1"] { font-size: min(1em, 27cqi); }
   .review-number[data-size="2"] { font-size: min(1em, 14cqi); }
   .review-number[data-size="3"] { font-size: min(1em, 9.2cqi); }
   .review-number[data-size="4"] { font-size: min(1em, max(1rem, 7cqi)); }
+  /* Total supply can have more digits than a wallet holding. */
+  .pool-stats .review-number[data-size="4"] { font-size: min(1em, max(0.5rem, 8cqi)); }
   /* Fit typical Pool share counts even with a doubled root size.
      Keep the keyboard scroll fallback for longer values. */
   :is(.pool-position, .pool-line, .pool-out, #pool-issue) .review-number[data-size="4"] {
@@ -724,12 +726,17 @@ pre.call {
 
 .pool-card { max-width: 480px; }
 .pool-subtitle { margin: -8px 0 12px; }
-.pool-stats { padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); }
+.pool-stats { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); }
 .section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .pool-position { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); }
 .pool-out { grid-template-columns: minmax(0, 1fr); }
-.pool-out > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
-.pool-out dd { margin-inline-start: auto; max-width: 100%; }
+.pool-stats > div, .pool-out > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.pool-stats dd, .pool-out dd { margin-inline-start: auto; max-width: 100%; }
+.pool-stats .pool-depth dd { width: 100%; text-align: left; }
+.pool-depth p { margin: 0 0 8px; }
+.pool-depth li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.pool-depth li > span { min-width: 0; }
+.pool-depth li > span:last-child { color: var(--text-2); }
 .pool-position .kv { margin-bottom: 0; grid-template-columns: minmax(0, 1fr); }
 .pool-position .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
 .pool-position .kv dd { margin-inline-start: auto; max-width: 100%; }
