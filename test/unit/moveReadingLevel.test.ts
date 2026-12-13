@@ -5,9 +5,9 @@ import { expect, test } from 'vitest';
 import { COPY, t } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule',
-  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw',
-  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known',
+  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without',
+  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected',
   'automatic confirmation delivery separately usually information',
   'automatically',
 ];
@@ -234,4 +234,42 @@ test('the Pool form opens a review before the user chooses to add or withdraw fu
   expect(COPY['pool.review.removeTitle']).toBe('Check your pool withdrawal');
   expect(COPY['pool.confirmAdd']).toBe('Add funds');
   expect(COPY['pool.confirmRemove']).toBe('Withdraw funds');
+});
+
+// Check the fixed wording with sample spoken amounts and identifiers.
+// Separately verify the exact names, digits and call supplied by the app.
+const detailKeys = [
+  'swap.protection', 'swap.percent', 'swap.poolFee', 'swap.networkFee',
+  'swap.recipient', 'swap.recipientSelf', 'swap.details', 'swap.details.call', 'swap.details.callData',
+  'quote.deviationReview.main', 'quote.deviationReview.second',
+  'quote.singleSource.main', 'quote.singleSource.second',
+  'pool.both', 'pool.shares', 'pool.review.shareAfterValue',
+  'value.unknown', 'wallet.unnamed', 'wallet.close',
+] as const;
+
+test.each(detailKeys)('%s stays at grade five or below in a review', key => {
+  const line = t(key, {
+    name: 'Sam', address: 'address', call: 'call', x: 'ten', poolFee: 'one percent',
+    amount: 'one PDEX', fee: 'one PDEX', cap: 'ten USDT', shares: 'ten', pdex: 'one PDEX', usdt: 'one USDT',
+  }).replaceAll('%', ' percent');
+  expect(line).not.toMatch(/[{}]/);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+test('the price move, protection and single connection limit stay distinct', () => {
+  expect(t('pool.review.shareAfterValue', { x: '2.44' })).toBe('about 2.44% of the pool');
+  expect(COPY['swap.protection']).toBe('Price protection for this step');
+  expect(t('quote.deviationReview.main', { x: '1.25' })).toBe('The price moved 1.25% in the last few seconds.');
+  expect(COPY['quote.deviationReview.second']).toBe('Check the price again.');
+  expect(COPY['quote.singleSource.main']).toBe('We checked with just one network connection.');
+  expect(t('quote.singleSource.second', { cap: '12.345 tUSDT' })).toContain('each swap is limited to 12.345 tUSDT.');
+});
+
+test('the wallet, short address and exact call remain visible in the review', () => {
+  expect(t('swap.recipientSelf', { name: 'My wallet', address: 'abcdef...1234' }))
+    .toBe('This is the wallet you have connected: My wallet (abcdef...1234)');
+  expect(COPY['swap.details']).toBe('See details');
+  expect(t('swap.details.call', { call: 'assetConversion.addLiquidity' }))
+    .toBe('What your wallet will ask you to approve: assetConversion.addLiquidity');
+  expect(COPY['swap.details.callData']).toBe('Exact data for this call');
 });

@@ -58,8 +58,9 @@ Open http://localhost:5173 in the browser with the extension.
 - [ ] Swap shows "Connecting to the Polkadex network." for a moment, then the form.
 - [ ] Status says "Connected to wss://polkadex-testnet.polkadex.ee." and
       "Prices are checked against one network connection only."
-- [ ] On Swap, once a price shows: "Checked against one network connection."
-      (the testnet has one RPC endpoint; the app says so instead of hiding it).
+- [ ] On Swap, open "See details" before entering an amount, or open the
+      rate row once a quote appears. Check for "We checked with just one
+      network connection." The testnet has one RPC endpoint.
 
 ## 2. Connect the wallet
 
@@ -75,20 +76,22 @@ Open http://localhost:5173 in the browser with the extension.
 
 ## 3. Small swap, PDEX to tUSDT (exact in)
 
-1. The Swap button reads "Enter an amount" (clicking it puts the cursor in
-   "You pay"). Type `1` in "You pay".
+1. With the amount empty, check that Swap is disabled and "Enter an
+   amount" is shown. Type `1` in "You pay".
 2. [ ] "You receive" fills with a tUSDT amount within a second or two, tagged
-   "Estimate" (briefly "Updating" when a new network head arrives). Open the
-   rate line ("1 PDEX = ...") for You receive at least, Price change, Price
-   protection, Pool fee and the network fee.
+   "Estimate" (briefly "Updating" when a new network head arrives). Check the
+   minimum you will receive and the network fee above the rate row. Open
+   that row to check the price change, price protection and pool fee.
 3. Click "Review swap".
-4. [ ] The review lists: You pay 1 PDEX; You receive about X tUSDT; You
-   receive at least Y tUSDT (Y is X minus 0.5%, rounded up); Price protection
-   0.5%; Price change from your trade; Pool fee 0.3% (0.003 PDEX); Polkadex
-   network fee about 0.0194 PDEX; PDEX left after; Arrives in: your connected
-   wallet with its name.
-5. [ ] Open "Details": it names `assetConversion.swapExactTokensForTokens`
-   and shows the exact call data (starts with `0x2e03`).
+4. [ ] The review shows 1 PDEX under "You pay" and X tUSDT under "You
+   get about". Check that "You receive at least" shows Y tUSDT (X minus
+   0.5%, rounded up). "Price protection for this step" should show 0.5%.
+   Check the price change from your trade, the 0.3% pool fee (0.003 PDEX),
+   the Polkadex network fee (about 0.0194 PDEX) and the PDEX left after.
+   Check the connected wallet name and short address under "Arrives in".
+5. [ ] Open "See details" and check that the full call name
+   `assetConversion.swapExactTokensForTokens` fits. Check that the exact
+   data for this call starts with `0x2e03`.
 6. Click "Confirm swap".
 7. [ ] The extension opens. The call it shows is
    `assetConversion.swapExactTokensForTokens` with the same amounts.
@@ -157,7 +160,7 @@ and nothing is sent until you click Swap again.
 
 Note: for about a minute after a large swap the app compares prices with the
 last confirmed state of the pool. It may ask for one more look ("The price
-moved x% in the last few seconds. Review again.") or, after a move of 5% or
+moved x% in the last few seconds. Check the price again.") or, after a move of 5% or
 more, say "The price is moving too fast to swap now." That is the price guard
 working; try again a minute later.
 

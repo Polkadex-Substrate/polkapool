@@ -1,4 +1,7 @@
 // #225. Compare the real review sheets on an idle, local fixture chain.
+import type { Locator } from '@playwright/test';
+import { shortAddress } from '../src/features/swap/format.ts';
+import { E2E_ACCOUNT_NAME } from './support/wallet.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 import { enlarge } from './support/enlarge.ts';
@@ -65,6 +68,35 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
           await capture(index === 0 ? 'price-limit' : 'pool-note');
         }
       }
+
+      const show = async (target: Locator, name: string) => {
+        await target.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expectUncovered(target);
+        await capture(name);
+      };
+      const limit = sheet.getByText(COPY['swap.protection'], { exact: true });
+      await expect(limit.locator('..').locator('dd')).toHaveText('0.5%');
+      await show(limit, 'protection');
+      await show(sheet.getByText(t('swap.recipientSelf', {
+        name: E2E_ACCOUNT_NAME, address: shortAddress(wallet.address),
+      }), { exact: true }), 'recipient');
+      await show(sheet.getByText(COPY['quote.singleSource.main'], { exact: true }), 'connection');
+      const summary = sheet.locator('summary');
+      await expect(summary).toHaveText(COPY['swap.details']);
+      await summary.focus();
+      await expect(summary).toBeFocused();
+      await show(summary, 'details');
+      await summary.press('Enter');
+      const method = swap ? 'swapExactTokensForTokens' : mode === 'add' ? 'addLiquidity' : 'removeLiquidity';
+      const call = 'assetConversion.' + method;
+      const prompt = sheet.getByText(t('swap.details.call', { call }), { exact: true });
+      await expect(prompt).toBeVisible();
+      expect(await prompt.evaluate(el => el.scrollWidth - el.clientWidth), 'The full call name must fit').toBeLessThanOrEqual(1);
+      await show(prompt, 'call');
+      await show(sheet.getByText(COPY['swap.details.callData'], { exact: true }), 'data');
+      await expect(sheet.locator('pre.call').last()).toHaveText(/^0x[0-9a-f]+$/i);
+      await summary.press('Enter');
+      await expect(sheet.locator('pre.call').last()).toBeHidden();
 
       // Move only the monotonic clock beyond the stall limit, with no new blocks.
       const confirm = COPY[swap ? 'swap.confirm' : mode === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove'];
