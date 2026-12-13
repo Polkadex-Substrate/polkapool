@@ -127,6 +127,10 @@ describe('the start-up redirect from a share address to the hash route', () => {
   ])('testnet %s with hash %j becomes %s', (pathname, hash, to) => {
     expect(shareRedirect(TESTNET, pathname, '', hash)).toBe(to);
   });
+  test.each([undefined, '', '/evil', '//host', 'ref=x', 'ref=?x'])('drops a missing or malformed query %j on both share routes', (search) => {
+    expect(shareRedirect(TESTNET, '/pool', search, '')).toBe('/#/pool');
+    expect(shareRedirect(TESTNET, '/swap', search, '')).toBe('/#/');
+  });
   // Review of #199 (DECISIONS 289): a tag on a shared link survives the move to the hash route.
   test.each([
     ['/pool', '?ref=x', '', '/?ref=x#/pool'], ['/swap', '?utm_source=chat&x=1', '', '/?utm_source=chat&x=1#/'],
@@ -149,7 +153,7 @@ describe('the start-up redirect from a share address to the hash route', () => {
     expect(shareRedirect(MAINNET, '/pool', '?ref=x', '')).toBe('/?ref=x#/pool');
   });
   test('the root path is decided without reading the query or the hash (a stubbed location may have neither)', () => {
-    expect(shareRedirect(TESTNET, '/', undefined as unknown as string, undefined as unknown as string)).toBeNull();
+    expect(shareRedirect(TESTNET, '/', undefined, undefined as unknown as string)).toBeNull();
   });
 });
 
