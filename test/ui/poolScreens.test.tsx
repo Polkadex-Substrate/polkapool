@@ -17,7 +17,7 @@ import { figure } from '../helpers/nb.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 import { encodeSs58 } from '../../src/core/encoding/ss58.ts';
 import type { AppServiceFactories } from '../../src/ui/factories.ts';
-import { LP_SUPPLY, TX_HASH, fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
+import { LP_SUPPLY, R_PDEX, R_USDT, TX_HASH, fakeSession, flush, manualTimers, memoryStorage } from '../helpers/fakeSession.ts';
 
 const hash = (d: Uint8Array) => blake2AsU8a(d, 512);
 const ALICE42 = encodeSs58(Uint8Array.from({ length: 32 }, () => 7), hash, 42);
@@ -110,9 +110,32 @@ describe('Pool screen', () => {
   test('missing pool data stays unknown; a missing pool is explained to a connected wallet', async () => {
     const { user, m } = await start(); m.f.setLpSupply(null);
     await act(async () => { m.f.emitHead(11); await flush(); });
-    expect(screen.getAllByText(t('pool.none.main')).length).toBeGreaterThan(0);
+    expect(document.querySelector('.pool-position p')?.textContent).toBe('There is no PDEX/USDT pool on this network yet.');
+    expect(document.querySelector('#pool-issue p')?.textContent).toBe(COPY['pool.none.main']);
     await user.type(screen.getByLabelText(/You add PDEX/), '1');
     expect(screen.getAllByText(t('value.unknown')).length).toBeGreaterThan(0); expect(m.f.sent).toHaveLength(0);
+  });
+  test.each(['supply', 'reserve'])('empty %s agrees with the position on both tabs and clears on recovery', async cause => {
+    const { user, m } = await start({ held: 1n });
+    await user.type(screen.getByLabelText(/You add PDEX/), '1');
+    if (cause === 'supply') m.f.setLpSupply(0n);
+    else m.f.setReserves([0n, R_USDT]);
+    await act(async () => { m.f.emitHead(11); await flush(); });
+    for (const tab of ['pool.tab.add', 'pool.tab.remove'] as const) {
+      await user.click(screen.getByRole('radio', { name: COPY[tab] }));
+      expect(document.querySelector('.pool-position p')?.textContent).toBe('The PDEX/USDT pool is empty.');
+      expect(document.querySelector('#pool-issue p')?.textContent).toBe(COPY['pool.empty.main']);
+      expect(screen.queryByText(COPY['pool.none.main'])).toBeNull();
+      expect(document.querySelector('form .btn-cta:disabled')).toBeTruthy();
+      expect(fireEvent.submit(document.querySelector('form')!)).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    m.f.setLpSupply(LP_SUPPLY);
+    m.f.setReserves([R_PDEX, R_USDT]);
+    await act(async () => { m.f.emitHead(12); await flush(); });
+    expect(screen.queryByText(COPY['pool.empty.main'])).toBeNull();
+    expect(document.querySelector('.pool-position dl')).toBeTruthy();
+    expect(m.f.sent).toHaveLength(0);
   });
   test.each([true, false])('enter an amount before connecting, extension %s', async extension => {
     const m = mount({ extension }), user = userEvent.setup(); await settle();

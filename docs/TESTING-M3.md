@@ -82,6 +82,17 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       "Pool details" before connecting a wallet and above the main action
       after connecting. The testnet has one RPC endpoint.
 
+### Simulated pool availability
+
+- [ ] In `e2e/poolAvailability.spec.ts`, check the connected view with
+      reserves but no pool shares in supply. "What you hold", Add and
+      Withdraw should agree that the pool is empty. The form should explain
+      that the first deposit sets the price and the app cannot make it.
+- [ ] When the simulated network returns no pair, check for the missing
+      pool message. Both states must block review. When the pool returns,
+      check that a funded wallet with no shares can review a deposit but
+      cannot withdraw. Check at desktop width and 320 px with doubled text.
+
 ## 2. Disclosures
 
 - [ ] Read "Pool risk" under the deposit fields. Check that adding both

@@ -235,6 +235,12 @@ export class FakeNode {
     this.tick();
   }
 
+  /** Simulate a pool with reserves but no shares, or restore its supply. */
+  tickWithShareSupply(supply: bigint): void {
+    this.state.lpSupply = supply;
+    this.tick();
+  }
+
   /** Finalize an empty block, optionally with a new holding for an existing pool member. */
   tick(holding?: { publicKey: string; shares: bigint }): Block {
     if (holding) {
