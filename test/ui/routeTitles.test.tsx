@@ -4,7 +4,7 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { t } from '../../src/copy/en.ts';
-import { TESTNET } from '../../src/config/networks.ts';
+import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import { sharePage, shareTabs } from '../../src/ui/shareLinks.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { pageLoaders, type PageModule } from '../../src/ui/pageLoaders.ts';
@@ -65,12 +65,14 @@ test('an unknown route is Page not found, in the title and the heading', async (
 });
 
 test('on a main network the title carries the app name only', async () => {
-  const m = mountApp({ net: { ...TESTNET, isTestnet: false } }); await settled(m);
+  const m = mountApp({ net: MAINNET }); await settled(m);
   expect(document.title).toBe('Swap | Polkapool'); expect(document.title).toBe(t('page.title', { page: t('nav.swap'), app: t('app.name') }));
 });
 
 test('a direct faucet URL on the main network has the not-found title', async () => {
-  const m = mountApp({ path: '/faucet', net: { ...TESTNET, isTestnet: false } }); await settled(m);
+  expect(shareTabs(MAINNET)).not.toContain('faucet');
+  expect(shareTabs(MAINNET).map((tab) => sharePage(MAINNET, tab).title)).not.toContain('Get test tokens | Polkapool');
+  const m = mountApp({ path: '/faucet', net: MAINNET }); await settled(m);
   expect(document.title).toBe(t('page.title', { page: t('page.notFoundTitle'), app: t('app.name') }));
 });
 
@@ -89,6 +91,11 @@ test.each(shareTabs(TESTNET))('the %s tab has the title of its share page', asyn
   vi.spyOn(pageLoaders, 'faucet').mockImplementation(() => new Promise(() => {}));
   const m = mountApp({ path: tab === 'swap' ? '/' : `/${tab}` }); await settled(m);
   expect(document.title).toBe(sharePage(TESTNET, tab).title);
+});
+
+test.each(shareTabs(MAINNET))('the mainnet %s tab has the title of its share page', async (tab) => {
+  const m = mountApp({ net: MAINNET, path: tab === 'swap' ? '/' : `/${tab}` }); await settled(m);
+  expect(document.title).toBe(sharePage(MAINNET, tab).title);
 });
 
 test('the Swap mode buttons are not routes: no title change and the pressed button keeps focus', async () => {
