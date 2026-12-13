@@ -300,8 +300,8 @@ test('price protection keeps the cap, adverse direction, inclusion and fee outco
   const swap = t('swap.protection.help', { max: '2.75%' });
   const pool = t('pool.settingsHelp', { protectionMax: '2.75%' });
   for (const text of [swap, pool]) {
+    expect(text).toContain('The limit can be at most 2.75%.');
     expect(text).toContain('move against you');
-    expect(text).toContain('At most 2.75%.');
   }
   expect(swap).toContain('before the swap is included, nothing is swapped.');
   expect(pool).toContain('before your deposit or withdrawal is included, nothing is added or withdrawn.');

@@ -58,8 +58,8 @@ test('with the settings open and an invalid custom value, protection.invalid app
     await user.click(field); await user.keyboard('1'); await settle(timers);
     await user.click(gear()); await user.click(screen.getByRole('radio', { name: COPY['swap.protection.custom'] }));
     await user.type(screen.getByLabelText(COPY['swap.protection.customLabel']), '99'); await settle(timers);
-    const text = t('protection.invalid', { max: '', min: '' }).slice(0, 12);
-    const count = () => [...document.querySelectorAll('p')].filter((p) => p.textContent!.startsWith(text)).length;
+    const text = t('protection.invalid', { protectionMax: '5%' });
+    const count = () => [...document.querySelectorAll('p')].filter((p) => p.textContent === text).length;
     expect(count()).toBe(1);
     expect(document.querySelector<HTMLButtonElement>('.cta-bar button')!.disabled).toBe(true);
     await user.click(gear()); await settle(timers);
