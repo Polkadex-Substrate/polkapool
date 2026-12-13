@@ -39,6 +39,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       '2,000,000', '1,000,000', '1', '0.5', '1', '2', '1,414,213,562,373,095', ...sizes,
     ]);
     for (const figure of await figures.all()) {
+      await expect(figure).toBeVisible();
       expect(await figure.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
       expect(await figure.evaluate(el => el.scrollWidth - el.clientWidth), await figure.textContent() ?? '').toBeLessThanOrEqual(1);
     }
@@ -48,6 +49,26 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await capture('first-sale', rows.first());
     await capture('last-sale', rows.last());
     await capture('fee', stats.locator('dd').last());
+    if (scale === 2) {
+      const supply = stats.locator('dd').nth(2).locator('.review-number');
+      node.tickWithShareSupply(10n ** 30n);
+      await expect(supply).toHaveText('1,000,000,000,000,000,000,000,000,000,000');
+      await expect(supply).toHaveAttribute('tabindex', '0');
+      await summary.focus();
+      await page.keyboard.press('Tab');
+      await expect(supply).toBeFocused();
+      await expect.poll(async () => {
+        await supply.press('ArrowRight');
+        return supply.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft);
+      }).toBeLessThanOrEqual(1);
+      await expect.poll(async () => {
+        await supply.press('ArrowLeft');
+        return supply.evaluate(el => el.scrollLeft);
+      }).toBe(0);
+      node.tickWithShareSupply(100n);
+      await expect(supply).toHaveText('100');
+      await expect(supply).not.toHaveAttribute('tabindex');
+    }
     await summary.press('Enter');
     await expect(stats).toBeHidden();
     expect(wallet.signed).toHaveLength(0);
