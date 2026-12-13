@@ -153,10 +153,35 @@ test.describe('Report a problem', () => {
   }
 });
 
-for (const [width, height] of [[320, 568], [320, 600], [320, 800], [390, 800], [1280, 800]] as const) {
-  test(`feedback stays at the right edge and the keyboard opens and closes the tray at ${width}x${height}`, async ({ page }, info) => {
+test('Feedback uses brand violet with white text and strokes, changing only the fill alpha on interaction', async ({ page }) => {
+  await openOfficial(page, '/pool', COPY['nav.pool']);
+  const tab = page.getByRole('button', { name: 'Feedback' });
+  const white = 'rgb(255, 255, 255)';
+  const checkPaint = async (background: string) => {
+    await expect(tab).toHaveCSS('background-color', background);
+    await expect(tab).toHaveCSS('opacity', '1');
+    await expect(tab.locator('span')).toHaveCSS('color', white);
+    await expect(tab.locator('svg path')).not.toHaveCount(0);
+    for (const line of await tab.locator('svg path').all()) await expect(line).toHaveCSS('stroke', white);
+  };
+  await expect(tab.locator('svg')).toBeVisible();
+  await checkPaint('rgb(103, 69, 210)');
+  await tab.hover();
+  await checkPaint('rgba(103, 69, 210, 0.92)');
+  await page.mouse.down();
+  await checkPaint('rgba(103, 69, 210, 0.85)');
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  // A literal matching the current brand colour would not follow a token change.
+  await expect(page.locator('html')).toHaveCSS('--violet', /#6745d2/i);
+  await tab.evaluate(el => el.style.setProperty('--violet', '#123456'));
+  await checkPaint('rgb(18, 52, 86)');
+});
+
+for (const [width, height, scale] of [[320, 568, 2], [320, 600, 2], [320, 800, 1], [320, 800, 2], [390, 800, 2], [1280, 800, 1]] as const) {
+  test(`feedback stays at the right edge and the keyboard opens and closes the tray at ${width}x${height}, ${scale * 100}% text`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
-    await openOfficial(page, '/pool', COPY['nav.pool'], width < 400 ? 2 : 1, true);
+    await openOfficial(page, '/pool', COPY['nav.pool'], scale, true);
     await page.evaluate(() => document.fonts.ready);
     const tab = page.getByRole('button', { name: 'Feedback' });
     const b = (await tab.boundingBox())!;
@@ -172,12 +197,15 @@ for (const [width, height] of [[320, 568], [320, 600], [320, 800], [390, 800], [
       return box.right > r.x && box.top < r.y + r.height && box.bottom > r.y;
     }), b)).toBe(false);
     await tab.focus();
+    await expect(tab).toHaveCSS('outline', 'rgb(255, 255, 255) solid 2px');
+    await expect(tab).toHaveCSS('outline-offset', '-4px');
     await page.keyboard.press('Enter');
     const tray = page.getByRole('dialog', { name: 'Report a problem' });
     await expect(tray.getByRole('textbox', { name: COPY['feedback.message'] })).toBeVisible();
     await expect(page).toHaveURL(/#\/pool$/);
     // Loading the deferred form may finish before the slide-in animation.
     await expect.poll(() => tray.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right === window.innerWidth)).toBe(true);
+    await info.attach('feedback-tray', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(results.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
     await page.keyboard.press('Escape');
