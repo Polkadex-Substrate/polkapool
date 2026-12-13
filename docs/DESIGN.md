@@ -34,8 +34,10 @@ have too little contrast for text.
 Use [the root tokens](../src/ui/styles.css) directly. The focus ring uses
 `--focus` #E6007A with a `--glow` of `rgba(230, 0, 122, 0.2)`. The primary
 label uses `--on-accent` #FFFFFF. Hover keeps the flat fill and adds an
-inset line. The Feedback tab is a secondary control. Sending the report
-is the form's primary action.
+inset line. The secondary Feedback tab uses violet with a white label,
+icon and inset focus ring. Hover and press change just the fill alpha
+to 0.92 and 0.85 respectively. Sending the report is the form's primary
+action.
 
 Extend a colour only by adjusting its alpha. The `-soft` tokens use 0.18
 for violet, 0.16 for blue and pink, and 0.12 for green, amber and red.

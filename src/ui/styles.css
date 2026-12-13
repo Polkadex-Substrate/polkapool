@@ -37,6 +37,8 @@
   --disabled: #77777d;
 
   --violet: #6745d2;
+  --violet-hover: rgba(103, 69, 210, 0.92);
+  --violet-pressed: rgba(103, 69, 210, 0.85);
   --violet-soft: rgba(103, 69, 210, 0.18);
   --violet-border: rgba(103, 69, 210, 0.5);
   --success: #0ca564;
@@ -875,12 +877,13 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
   position: fixed; z-index: 10; right: 0; top: 50%; transform: translateY(-50%);
   display: inline-flex; flex-direction: column; align-items: center; gap: 8px;
   width: 40px; padding: 14px 0; border-radius: 12px 0 0 12px; border: 0;
-  background: var(--surface-2); color: var(--text); border: 1px solid var(--violet-border); box-shadow: var(--shadow-sm);
+  background: var(--violet); color: var(--on-accent); box-shadow: var(--shadow-sm);
   font-size: 0.875rem; line-height: 1; font-weight: 600;
 }
 .feedback-tab span { writing-mode: vertical-rl; }
-.feedback-tab:hover { background: var(--panel-2); border-color: var(--violet); }
-.feedback-tab:focus-visible { outline-offset: -4px; outline-color: var(--focus); }
+.feedback-tab:hover { background: var(--violet-hover); }
+.feedback-tab:active { background: var(--violet-pressed); }
+.feedback-tab:focus-visible { outline-offset: -4px; outline-color: var(--on-accent); }
 @media (max-width: 860px) {
   /* Narrowest control inset is 16px of page gutter plus 16px of card padding. */
   .trade-support { padding-right: 16px; } /* Match the card inset so the focus ring clears the tab. */

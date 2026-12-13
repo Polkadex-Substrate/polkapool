@@ -122,10 +122,10 @@ describe('tracking and Help say it cannot expire and what to do', () => {
         : { sender: owner, recipient: evm, evmTx: null };
       progress(1000, { ...record, ...endpoints });
       if (direction === 'out') {
-        expect(screen.getByText(/Delivery usually takes about 5 minutes\./)).toBeTruthy();
+        expect(screen.getByText(/Most moves take about 5 minutes\./)).toBeTruthy();
         expect(document.body.textContent).not.toContain('20 minutes');
       } else {
-        expect(screen.getByText(/around 20 minutes.*Ethereum.*about 13 minutes/i)).toBeTruthy();
+        expect(screen.getByText(/around 20 minutes.*includes about 13 minutes for Ethereum/i)).toBeTruthy();
         expect(document.body.textContent).not.toContain('5 minutes');
       }
       expect(document.body.textContent?.match(/tracking resumes when you return/gi)).toHaveLength(1);
