@@ -1,6 +1,6 @@
 import { journeyKey, deliveryWindowElapsed, movesKey, readStoredMoves } from './shared.ts';
 import { keepUnreadable, reasonOf, type NewUnreadableRow } from '../../core/storage/unreadable.ts';
-import { SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
+import { bridgeContracts, SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
 import type { AssetKey, PolkadexNetworkConfig } from '../../config/networks.ts';
 import { checkSs58, type Blake2b512 } from '../../core/encoding/ss58.ts';
 import { parseAmount } from '../../core/amounts/parse.ts';
@@ -889,7 +889,7 @@ export class MoveController {
   /** Tokens sent to a contract the move itself uses can never be claimed (MON-4). */
   private refuseContractRecipient(recipient: string, route: Route, token: string): void {
     const bridge = this.d.net.bridge!;
-    if (evmRecipientProblem(recipient, [route.contract, token, bridge.host, bridge.tokens.PDEX, bridge.tokens.USDT]) === 'contract') throw new Error('move.evmRecipientContract');
+    if (evmRecipientProblem(recipient, [route.contract, token, ...bridgeContracts(bridge)]) === 'contract') throw new Error('move.evmRecipientContract');
   }
   private async prepareSell(form: MoveForm, route: Route, account: SwapAccount, recipient: string, pasted: boolean, pin?: MoveReview): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge!, bridge = d.net.bridge!, usdt = d.net.assets.USDT!;

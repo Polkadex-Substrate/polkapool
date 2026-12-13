@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
+import { PoolController } from '../../src/features/pool/controller.ts';
 import { appRoutes } from '../../src/App.tsx';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { figure } from '../helpers/nb.ts';
@@ -32,19 +33,21 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const f = fakeSession({ held: o.held ?? 0n });
   const timers = manualTimers();
   const storage = memoryStorage();
+  const clock = { now: 1_000 };
+  const enable = vi.fn(async () => ({ signer: { tag: 'ext-signer' }, accounts: { get: async () => [{ address: ALICE42, name: 'Alice' }] } }));
   const win = o.extension === false ? {} : {
-    injectedWeb3: { 'polkadot-js': { enable: async () => ({ signer: { tag: 'ext-signer' }, accounts: { get: async () => [{ address: ALICE42, name: 'Alice' }] } }) } },
+    injectedWeb3: { 'polkadot-js': { enable } },
   };
   let n = 0;
   const factories: AppServiceFactories = {
     connect: async () => f.session, loadHash: async () => hash, win, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
-    now: () => 1_000, mono: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
+    now: () => clock.now, mono: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.3.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: ['/pool'] });
   render(<RouterProvider router={router} />);
-  return { f, timers, storage, router };
+  return { f, timers, storage, router, enable, clock };
 }
 
 async function settle() { await act(async () => { await flush(); }); }
@@ -62,19 +65,21 @@ async function start(o: { held?: bigint } = {}) {
 }
 
 describe('Pool screen', () => {
-  test('empty amount actions focus the relevant input, and forms do not submit a transaction', async () => {
+  test('empty actions describe the next step and cannot submit, even when connected', async () => {
     const { user, m } = await start({ held: 1n });
     expect(await screen.findByText(t('pool.shareTiny'))).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: t('swap.cta.enterAmount') }));
-    expect(document.activeElement).toBe(screen.getByLabelText(/You add PDEX/));
+    const check = (name: string, description: string) => {
+      const button = screen.getByRole('button', { name, description });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(fireEvent.submit(document.querySelector('form')!)).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    };
+    check('Add liquidity', COPY['swap.cta.enterAmount']);
     await user.type(screen.getByLabelText(/You add tUSDT/), '1'); await user.clear(screen.getByLabelText(/You add tUSDT/));
-    await user.click(screen.getByRole('button', { name: t('swap.cta.enterAmount') }));
-    expect(document.activeElement).toBe(screen.getByLabelText(/You add tUSDT/));
-    expect(fireEvent.submit(document.querySelector('form')!)).toBe(false);
+    check('Add liquidity', COPY['swap.cta.enterAmount']);
     await user.click(screen.getByRole('radio', { name: t('pool.tab.remove') }));
-    await user.click(screen.getByRole('button', { name: t('pool.cta.chooseAmount') }));
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }));
-    expect(fireEvent.submit(document.querySelector('form')!)).toBe(false); expect(m.f.sent).toHaveLength(0);
+    check('Withdraw', COPY['pool.cta.chooseAmount']);
+    expect(m.f.sent).toHaveLength(0);
   });
   test('price protection supports presets, empty custom input, close button and outside clicks', async () => {
     const { user } = await start(); const gear = screen.getByRole('button', { name: t('swap.settings') });
@@ -108,14 +113,91 @@ describe('Pool screen', () => {
     await user.type(screen.getByLabelText(/You add PDEX/), '1');
     expect(screen.getAllByText(t('value.unknown')).length).toBeGreaterThan(0); expect(m.f.sent).toHaveLength(0);
   });
-  test('the primary connect and get-wallet buttons open the wallet choices', async () => {
-    const m = mount(); const user = userEvent.setup(); await settle();
+  test.each([true, false])('enter an amount before connecting, extension %s', async extension => {
+    const m = mount({ extension }), user = userEvent.setup(); await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    await user.click(within(screen.getByRole('main')).getByRole('button', { name: t('swap.cta.connect') }));
-    expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy(); cleanup();
-    mount({ extension: false }); await settle();
-    await user.click(within(screen.getByRole('main')).getByRole('button', { name: t('swap.cta.getWallet') }));
-    expect(screen.getByRole('button', { name: t('wallet.close') })).toBeTruthy();
+    const main = within(screen.getByRole('main'));
+    const field = await screen.findByLabelText(/You add PDEX/) as HTMLInputElement;
+    expect(main.queryByText(COPY['wallet.get'])).toBeNull();
+    expect(main.queryByText(COPY['pool.intro'])).toBeNull();
+    expect(document.querySelector('.trade-support, .panel-bottom')).toBeNull();
+    expect(field.getAttribute('aria-describedby')).toBe('pool-issue');
+    expect(main.getByText(COPY['pool.position.connect']).closest('.pool-overview')).toBeTruthy();
+    expect(main.getByText(COPY['quote.singleSource.main']).closest('.pool-overview')).toBeTruthy();
+    expect(main.getByText(COPY['pool.risk.title']).closest('details')).toBeNull();
+    await user.type(field, '0');
+    expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    expect(main.getByText(COPY['err.zeroAmount.main'])).toBeTruthy();
+    await user.type(field, '1');
+    const connect = main.getByRole('button', { name: COPY['swap.cta.connect'] });
+    await user.click(connect);
+    if (extension) expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy();
+    else expect(screen.getByText(COPY['wallet.get'])).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(field.value).toBe('01');
+    expect(document.activeElement).toBe(connect);
+    expect(m.f.sent).toHaveLength(0);
+  });
+  test.each(['', '0.5', '123', '10000', 'mismatch'])('recheck withdrawal entry at wallet access, next %s', async next => {
+    const m = mount(), user = userEvent.setup(); await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    const main = within(screen.getByRole('main'));
+    await user.click(await main.findByRole('radio', { name: COPY['pool.tab.remove'] }));
+    const field = main.getByLabelText(COPY['pool.remove.exactLabel']);
+    await user.type(field, '10000');
+    const gate = vi.spyOn(PoolController.prototype, 'walletStepReady');
+    await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
+    expect(gate).toHaveBeenCalledTimes(1);
+    const access = screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
+    if (next === 'mismatch') {
+      m.f.setCrossCheck({ result: 'mismatch' });
+      m.clock.now += 10_000;
+      await act(async () => { m.f.emitHead(11); await flush(); });
+    } else fireEvent.change(field, { target: { value: next } });
+    await user.click(access);
+    await settle();
+    expect(m.enable).toHaveBeenCalledTimes(next === '10000' ? 1 : 0);
+    expect(m.f.sent).toHaveLength(0);
+  });
+  test('known price disagreement explains why a valid deposit cannot ask for a wallet', async () => {
+    const m = mount();
+    m.f.setCrossCheck({ result: 'mismatch' });
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    fireEvent.change(await screen.findByLabelText(/You add PDEX/), { target: { value: '10' } });
+    const main = within(screen.getByRole('main'));
+    expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    expect(main.getByText(COPY['quote.mismatch.main'])).toBeTruthy();
+    expect(main.getByText(COPY['quote.mismatch.second'])).toBeTruthy();
+  });
+  test('a status refusal at activation keeps the picker closed', async () => {
+    const m = mount(), user = userEvent.setup(); await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await user.type(await screen.findByLabelText(/You add PDEX/), '10');
+    const gate = vi.spyOn(PoolController.prototype, 'walletStepReady').mockReturnValue(false);
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] }));
+    expect(gate).toHaveBeenCalledWith('add');
+    expect(screen.queryByRole('button', { name: COPY['wallet.close'] })).toBeNull();
+    expect(m.enable).not.toHaveBeenCalled();
+  });
+  test('invalid exact shares do not ask for a wallet, valid shares or a percentage do', async () => {
+    const m = mount(), user = userEvent.setup(); await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
+    const main = within(screen.getByRole('main'));
+    const field = main.getByLabelText(COPY['pool.remove.exactLabel']);
+    for (const [value, description] of [['0', COPY['err.zeroAmount.main']], ['0.5', COPY['pool.sharesGrammar']], ['9'.repeat(40), COPY['pool.tooLarge']]] as const) {
+      fireEvent.change(field, { target: { value } });
+      expect((main.getByRole('button', { description }) as HTMLButtonElement).disabled).toBe(true);
+      expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    }
+    fireEvent.change(field, { target: { value: '10000' } });
+    await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
+    await user.keyboard('{Escape}');
+    expect((field as HTMLInputElement).value).toBe('10000');
+    await user.click(main.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }));
+    expect(main.getByRole('button', { name: COPY['swap.cta.connect'] })).toBeTruthy();
+    expect(m.f.sent).toHaveLength(0);
   });
   test('the card: reserves, price both ways, total pool shares, the fee note; position asks for a wallet first', async () => {
     const m = mount();
@@ -132,8 +214,7 @@ describe('Pool screen', () => {
     // Disclosures in plain words: pool risk and the fee that stays in the pool.
     expect(screen.getByText(COPY['pool.risk.body'])).toBeTruthy();
     expect(screen.getByText(t('pool.fees.body', { poolFee: '0.3%' }))).toBeTruthy();
-    // The button performs the next step.
-    expect(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add liquidity', description: COPY['swap.cta.enterAmount'] })).toBeTruthy();
   });
 
   test('before the first connection: a skeleton that says it is connecting, never zeros', async () => {
@@ -154,7 +235,7 @@ describe('Pool screen', () => {
   test('deposit: type tUSDT, the PDEX side follows the pool price; review, approve, result and share after; Activity', async () => {
     const { user, m } = await start();
     expect(screen.getByText(COPY['pool.position.none'])).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY['swap.cta.enterAmount'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add liquidity', description: COPY['swap.cta.enterAmount'] })).toBeTruthy();
     await user.type(screen.getByLabelText(/You add tUSDT/), '10');
     await settle();
     expect((screen.getByLabelText(/You add PDEX/) as HTMLInputElement).value).toBe('55.804711');
@@ -254,7 +335,7 @@ describe('Pool screen', () => {
     expect(screen.getByText(t('swap.percent', { x: '0.99' }))).toBeTruthy(); // your share
     expect(screen.getByText(figure(t('pool.both', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' })))).toBeTruthy(); // worth now
     await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
-    expect(screen.getByRole('button', { name: COPY['pool.cta.chooseAmount'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Withdraw', description: COPY['pool.cta.chooseAmount'] })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '100' }) }));
     await settle();
     expect(screen.getByText(figure(t('pool.both', { pdex: '22.160861 PDEX', usdt: '3.971145 tUSDT' })))).toBeTruthy(); // at least

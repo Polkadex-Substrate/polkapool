@@ -14,6 +14,7 @@ import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { mountApp, settle } from '../helpers/mountApp.tsx';
 import { flush } from '../helpers/fakeSession.ts';
 import { ALICE, BOB, ETH, hash, moveSetup } from '../helpers/moveSetup.ts';
+import { sepoliaToken, usdtGateway } from '../helpers/sepoliaTokens.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -85,12 +86,13 @@ test('Sepolia uses the configured chain, two pinned contracts and owner without 
     if (method === 'eth_getBalance') return '0x123';
     const request = params[0] as { to: string; data: string };
     expect(request.data).toBe(call('balanceOf(address)', addressWord(ETH)));
-    return '0x' + word(request.to === SEPOLIA.tokens.PDEX ? 2n : 3n);
+    if (request.to === usdtGateway) throw new Error('The gateway has no ERC-20 balance');
+    return '0x' + word(request.to === sepoliaToken.PDEX ? 2n : 3n);
   });
   const evm = new EvmBridge(SEPOLIA, rpc);
   expect(await evm.walletBalances(ETH)).toEqual({ pdex: 2n, usdt: 3n, gas: 0x123n });
   const addresses = rpc.mock.calls.filter(([method]) => method === 'eth_call').map(([, args]) => (args[0] as { to: string }).to);
-  expect(addresses.sort()).toEqual([SEPOLIA.tokens.PDEX, SEPOLIA.tokens.USDT].sort());
+  expect(addresses.sort()).toEqual(Object.values(sepoliaToken).sort());
   expect(rpc).toHaveBeenCalledWith('eth_getBalance', [ETH, 'latest']);
   expect(rpc).toHaveBeenCalledTimes(4);
   rpc.mockResolvedValueOnce('0x1');
@@ -99,9 +101,22 @@ test('Sepolia uses the configured chain, two pinned contracts and owner without 
   await expect(invalid.walletBalances(ETH)).rejects.toThrow();
 });
 
+test.each([
+  { ...SEPOLIA, chainId: 1 },
+  { ...SEPOLIA, tokens: { ...SEPOLIA.tokens, USDT: sepoliaToken.USDT } },
+  { ...SEPOLIA, tokens: { ...SEPOLIA.tokens, PDEX: usdtGateway } as const },
+])('wallet balances never use Sepolia pins for a different chain or route (%#)', async config => {
+  const rpc = vi.fn(async (method: string) => {
+    if (method === 'eth_chainId') return '0x' + config.chainId.toString(16);
+    return method === 'eth_call' ? '0x' + word(2n) : '0x1';
+  });
+  await expect(new EvmBridge(config, rpc).walletBalances(ETH)).rejects.toThrow('move.routeMismatch');
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 test('a connected Ethereum account on Move gets token and gas links with Sepolia precision', async () => {
   const m = await app();
-  fireEvent.click(screen.getByRole('button', { name: 'Across networks' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Other Networks' }));
   await screen.findByRole('button', { name: 'Connect Ethereum wallet' });
   const read = vi.mocked(EvmBridge.prototype.walletBalances).mockResolvedValue({ pdex: 3n * 10n ** 18n, usdt: 1_250_000n, gas: 5n * 10n ** 17n });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect Ethereum wallet' })); await flush(); });
@@ -109,7 +124,7 @@ test('a connected Ethereum account on Move gets token and gas links with Sepolia
   expect(read).toHaveBeenCalledWith(ETH);
   expect(text(panel())).toContain('3 PDEX'); expect(text(panel())).toContain('1.25 tUSDT'); expect(text(panel())).toContain('0.5 ETH');
   const links = within(panel()).getAllByRole('link').map(l => l.getAttribute('href'));
-  expect(links).toEqual(expect.arrayContaining([SEPOLIA.explorerUrl + '/address/' + ETH, ...Object.values(SEPOLIA.tokens).map(a => SEPOLIA.explorerUrl + '/token/' + a + '?a=' + ETH)]));
+  expect(links).toEqual(expect.arrayContaining([SEPOLIA.explorerUrl + '/address/' + ETH, ...Object.values(sepoliaToken).map(a => SEPOLIA.explorerUrl + '/token/' + a + '?a=' + ETH)]));
   await act(async () => { m.services().move!.disconnectEvm(); await flush(); });
   expect(within(panel()).queryAllByRole('link')).toHaveLength(0);
 });
@@ -157,7 +172,7 @@ test.each(['in','out'] as const)('a delivered %s move reads the destination once
 
 test('a connected Ethereum wallet alone can see its balances in the header while on Move', async () => {
   const m = mountApp(); await settle(m);
-  fireEvent.click(screen.getByRole('button', { name: 'Across networks' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Other Networks' }));
   const connect = await screen.findByRole('button', { name: 'Connect Ethereum wallet' });
   const read = vi.mocked(EvmBridge.prototype.walletBalances).mockResolvedValue({ pdex: 1n, usdt: 1n, gas: 1n });
   await act(async () => { fireEvent.click(connect); await flush(); });

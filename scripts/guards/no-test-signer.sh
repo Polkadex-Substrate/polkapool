@@ -13,7 +13,7 @@ MARKERS='POLKAPOOL_TEST_SIGNER|//Alice|//Bob|//Charlie|bottom drive obey lake cu
 for d in src dist; do
   [ -d "$ROOT/$d" ] || continue
   (cd "$ROOT" && grep -rnoaE "$MARKERS" "$d" 2>/dev/null) | while IFS= read -r hit; do
-    printf 'FAIL %s: %s (test signer or dev key; it must stay under test/)\n' "$GUARD_NAME" "$(printf '%s\n' "$hit" | cut -c1-200)"
+    printf 'FAIL %s: %s (test signer or dev key; it must stay under test/)\n' "$GUARD_NAME" "${hit:0:200}"
   done
 done > "$TMP_OUT"
 if [ -s "$TMP_OUT" ]; then

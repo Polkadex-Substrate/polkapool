@@ -33,7 +33,7 @@ test.each([
 test('the answers say what the app does, and name no unavailable state on their own', () => {
   expect(t('help.wallets')).toMatch(/WalletConnect is not available yet/);
   expect(t('help.wallets')).toMatch(/On a computer/); expect(t('help.wallets')).toMatch(/On a phone: open this page in the browser inside Nova Wallet/);
-  expect(t('help.usdtBack', helpVars)).toContain('pick "Polkadex testnet to Sepolia"'); expect(t('help.usdtBack', helpVars)).not.toMatch(/not available|next network upgrade/);
+  expect(t('help.usdtBack', helpVars)).toContain('Pick "Polkadex testnet to Sepolia"'); expect(t('help.usdtBack', helpVars)).not.toMatch(/not available|next network upgrade/);
   expect(t('help.times', { window: t('help.window', { window: '24 hours' }) })).toMatch(/delivery window of 24 hours/);
   expect(t('help.usdtLeft')).toMatch(/stays in your Polkadex wallet/); expect(t('help.usdtLeft')).not.toMatch(/not available/);
 });

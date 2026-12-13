@@ -177,6 +177,10 @@ test('Ethereum approval shows its separate permission and allowance reset, and c
 });
 test('a network with a delivery window states it in the review, with the expiry and refund notes', async () => {
   const m = mount(memoryStorage(), true, { ...TESTNET, bridge: { ...TESTNET.bridge!, timeoutSeconds: 86400 } }), user = userEvent.setup(); await ready(m, user);
+  const summary = document.querySelector('.move-card .quote-summary')!;
+  expect(summary).toBeTruthy(); expect(summary.textContent).toContain(t('move.expiryValue', { hours: '24' }));
+  expect(summary.textContent).toContain(t('move.expiryNote'));
+  expect(summary.textContent).not.toContain(t('move.expiryNoteNone'));
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));

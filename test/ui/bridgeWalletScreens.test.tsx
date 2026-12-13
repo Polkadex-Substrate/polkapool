@@ -201,7 +201,7 @@ test('the Ethereum connection trigger exposes its expanded chooser relationship'
   await user.keyboard('{Escape}'); expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-test('leaving Across networks cancels deferred discovery before it can request an Ethereum account', async () => {
+test('leaving Other Networks cancels deferred discovery before it can request an Ethereum account', async () => {
   const provider = evmProvider(ETH), m = mount({ ethereum: provider });
   const user = userEvent.setup(); await openMove(m, user); vi.useFakeTimers();
   fireEvent.click(screen.getByRole('button', { name: t('move.connectEthereum') }));

@@ -9,6 +9,7 @@ import { HelpPage } from '../../src/features/help/HelpPage.tsx';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import type { MoveRecord } from '../../src/features/bridge/controller.ts';
 import { hash, moveSetup } from '../helpers/moveSetup.ts';
+import { sepoliaToken, usdtGateway } from '../helpers/sepoliaTokens.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -29,7 +30,7 @@ async function connected() {
 }
 
 test.each([['USDT', 'tUSDT', 6], ['PDEX', 'PDEX', 18]] as const)('delivered %s offers only the configured Sepolia contract and wallet options', async (asset, symbol, decimals) => {
-  const f = await connected(), address = SEPOLIA.tokens[asset];
+  const f = await connected(), address = sepoliaToken[asset];
   show(f, record(asset));
   const copy = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
@@ -47,6 +48,17 @@ test.each([['USDT', 'tUSDT', 6], ['PDEX', 'PDEX', 18]] as const)('delivered %s o
   f.c.stop();
 });
 
+test('watch tUSDT at the ERC-20 address while the transfer still uses the pinned gateway', async () => {
+  const f = await connected();
+  expect(record().route.contract).toBe(usdtGateway);
+  await f.c.watchSepoliaToken('USDT');
+  expect(f.provider.request).toHaveBeenLastCalledWith({
+    method: 'wallet_watchAsset',
+    params: { type: 'ERC20', options: { address: sepoliaToken.USDT, symbol: 'tUSDT', decimals: 6 } },
+  });
+  f.c.stop();
+});
+
 test.each(['decline', 'unsupported', 'denied'] as const)('a wallet %s leaves the move, button and manual import intact', async kind => {
   const f = await connected(); show(f, record());
   const before = f.c.getSnapshot();
@@ -56,7 +68,7 @@ test.each(['decline', 'unsupported', 'denied'] as const)('a wallet %s leaves the
   await act(async () => fireEvent.click(button()!));
   expect(f.provider.request).toHaveBeenCalledTimes(2);
   expect(f.c.getSnapshot()).toBe(before);
-  expect(screen.getByText(SEPOLIA.tokens.USDT)).toBeTruthy();
+  expect(screen.getByText(sepoliaToken.USDT)).toBeTruthy();
   expect(button()!.disabled).toBe(false);
   f.c.stop();
 });
@@ -64,16 +76,16 @@ test.each(['decline', 'unsupported', 'denied'] as const)('a wallet %s leaves the
 test('manual import stays available while disconnected or on the wrong chain', async () => {
   const f = moveSetup();
   const view = show(f, record());
-  expect(screen.getByText(/Connect your Ethereum wallet/).textContent).toContain('Across networks');
+  expect(screen.getByText(/Connect your Ethereum wallet/).textContent).toContain('Other Networks');
   expect(button()!.disabled).toBe(true);
   await act(async () => f.c.connect(f.provider));
   expect(button()!.disabled).toBe(false);
   act(() => { (f.events.get('chainChanged')! as (v: string) => void)('0x1'); });
   expect(button()!.disabled).toBe(true);
-  expect(screen.getByText(SEPOLIA.tokens.USDT)).toBeTruthy();
+  expect(screen.getByText(sepoliaToken.USDT)).toBeTruthy();
   view.unmount(); show(f, record(), false, true);
   expect(button()!.disabled).toBe(true);
-  expect(screen.getByText(SEPOLIA.tokens.USDT)).toBeTruthy();
+  expect(screen.getByText(sepoliaToken.USDT)).toBeTruthy();
   f.c.stop();
 });
 
@@ -87,7 +99,7 @@ test('no watch after a silent chain change, disconnect during a read, or duplica
   expect(button()!.disabled).toBe(true);
   await act(async () => { f.c.disconnectEvm(); done('0xaa36a7'); });
   expect(f.provider.request.mock.calls.map(([a]) => a.method)).toEqual(['eth_chainId', 'eth_chainId']);
-  expect(screen.getByText(SEPOLIA.tokens.USDT)).toBeTruthy();
+  expect(screen.getByText(sepoliaToken.USDT)).toBeTruthy();
   f.c.stop();
 });
 

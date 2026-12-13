@@ -43,6 +43,25 @@ function setup(o: Parameters<typeof fakeSession>[0] & { status?: boolean; storag
   return { f, ctl, timers, clock, activity, storage, setStatus: (v: boolean) => { status = v; } };
 }
 
+test('picker access rechecks current deposit status, keeping withdrawal independent', async () => {
+  const s = setup();
+  s.f.emitHead(10); await flush();
+  s.ctl.setAddText('USDT', '10');
+  expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('connect');
+  expect(s.ctl).toHaveProperty('walletStepReady', expect.any(Function));
+  expect(s.ctl.walletStepReady('add')).toBe(true);
+  s.setStatus(false);
+  expect(s.ctl.walletStepReady('add')).toBe(false);
+  expect(s.ctl.getSnapshot().add.issues[0]?.code).toBe('status');
+  s.ctl.setTab('remove');
+  s.ctl.setPercent(25);
+  expect(s.ctl.walletStepReady('add')).toBe(false);
+  expect(s.ctl.walletStepReady('remove')).toBe(true);
+  s.setStatus(true);
+  expect(s.ctl.walletStepReady('add')).toBe(false);
+  s.ctl.stop();
+});
+
 async function connected(o: Parameters<typeof setup>[0] = {}) {
   const s = setup(o);
   s.f.emitHead(10);

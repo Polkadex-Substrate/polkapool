@@ -15,7 +15,7 @@ import { deliveryWindowElapsed } from './shared.ts';
 import { windowText } from './windowText.ts';
 import { finalMove, pinMismatch, validMoveWindow } from './history.ts';
 import { noDeliveryDeadline } from '../../config/networks.ts';
-import { SEPOLIA } from '../../config/bridge.ts';
+import { SEPOLIA, SEPOLIA_WATCH } from '../../config/bridge.ts';
 import { AddressLine } from './AddressLine.tsx';
 import { explorerTxUrl } from './explorer.ts';
 import { ReferenceCopy } from '../../ui/ReferenceCopy.tsx';
@@ -191,7 +191,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
         && svc.net.bridge.tokens[r.form.asset] === SEPOLIA.tokens[r.form.asset] && <div>
         <dt>{t('move.walletToken', { chain: SEPOLIA.chainName, symbol: symbolOf(svc.net, r.form.asset) })}</dt>
         <dd>
-          <AddressLine address={SEPOLIA.tokens[r.form.asset]} explorer={{ url: SEPOLIA.explorerUrl, name: SEPOLIA.explorerName }} />
+          <AddressLine address={SEPOLIA_WATCH[r.form.asset].address} explorer={{ url: SEPOLIA.explorerUrl, name: SEPOLIA.explorerName }} />
           <WalletImport key={identity} c={c} asset={r.form.asset} />
         </dd>
       </div>}

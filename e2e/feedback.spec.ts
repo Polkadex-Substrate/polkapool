@@ -199,17 +199,21 @@ test('a real video frame is previewed in the tray and sent with the page in one 
 });
 
 for (const width of [320, 390, 521, 860, 861, 1280]) {
-  test(`Feedback leaves the wallet note and guide controls clear while scrolling at ${width}px`, async ({ page }, info) => {
+  test(`Feedback leaves Pool warnings, actions and wallet guidance clear while scrolling at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 800 });
     if (width < 400) await enlarge(page, 2, false, true);
     await open(page, '/pool', COPY['nav.pool']);
     const tab = page.getByRole('button', { name: 'Feedback' });
-    for (const screen of ['Pool', 'Across networks']) {
-      if (screen === 'Across networks') {
+    for (const screen of ['Pool', 'Other Networks']) {
+      if (screen === 'Other Networks') {
         await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
         await page.getByRole('button', { name: COPY['move.across'] }).click();
       }
-      const note = page.getByText(COPY['trade.walletControl'], { exact: true });
+      const pool = screen === 'Pool';
+      const note = pool ? page.locator('.pool-notes .info-chip') : page.getByText(COPY['move.separate'], { exact: true });
+      const controls = pool
+        ? [page.getByRole('link', { name: COPY['pool.sharesLink'] }), page.locator('.pool-card .btn-cta'), page.locator('.pool-overview summary')]
+        : [page.locator('.move-wallets button').first(), page.locator('.move-wallets button').last(), page.locator('.move-card .btn-cta')];
       await expect(note).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await expect(tab).toBeVisible();
@@ -218,8 +222,8 @@ for (const width of [320, 390, 521, 860, 861, 1280]) {
         const box = el.getBoundingClientRect();
         window.scrollBy({ top: box.top + box.height / 2 - y, behavior: 'instant' });
       }, edge.y);
-      // These elements scroll past a fixed tab. Reserve the full focus outline on both controls.
-      for (const part of [note, page.locator('.getting-started summary'), page.locator('.trade-next')]) {
+      // These elements scroll past a fixed tab. Reserve the full focus outline on each control.
+      for (const part of [note, ...controls]) {
         await expect(part).toBeVisible();
         const box = (await part.boundingBox())!;
         expect.soft(box.x + box.width + (part === note ? 0 : 4), screen).toBeLessThanOrEqual(edge.x);

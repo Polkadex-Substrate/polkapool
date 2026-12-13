@@ -52,3 +52,9 @@ test('Help keeps first-use instructions and the custody reminder together', asyn
     expect(within(guide).getByText(COPY[key])).toBeTruthy();
   }
 });
+
+test('Help keeps first-use Pool steps in the shares answer', async () => {
+  const m = mountApp({ path: '/help' }); await settle(m);
+  const guide = (await screen.findByText(COPY['help.q.poolShares'])).closest('details')!;
+  expect(within(guide).getByText(COPY['trade.guide.pool'])).toBeTruthy();
+});

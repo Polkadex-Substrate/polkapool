@@ -66,6 +66,7 @@ https://github.com/orgs/Polkadex-Substrate/projects/50
    new branch with a `-2` suffix rather than rewriting the pushed one.
 4. **Red commit:** tests only, and they fail for the intended reason. Say so
    in the report, with the failure count.
+   First assert that a new export exists (e.g. `expect(typeof imageText).toBe('function')`) so a missing export fails the assertion before the test calls it.
 5. **Green commit:** code and documentation only, no test edits. If a fixture
    must change, that change belongs in the red commit.
 6. **Checks:** `npm run check` (typecheck, build, tests with 100% coverage,

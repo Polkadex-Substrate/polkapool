@@ -86,7 +86,16 @@ export const SEPOLIA: Readonly<BridgeConfig> = Object.freeze({
 
 // Sepolia uses 18 decimals for PDEX, while Polkadex uses 12. The wallet
 // suggestion never takes metadata from a saved record or an RPC response.
+// For tUSDT the ERC-20 is the gateway's underlying token. Keep the gateway
+// in SEPOLIA.tokens for routing. See the two pins in TESTING-BRIDGE.md.
 export const SEPOLIA_WATCH = Object.freeze({
   PDEX: Object.freeze({ address: SEPOLIA.tokens.PDEX, symbol: 'PDEX', decimals: 18 }),
-  USDT: Object.freeze({ address: SEPOLIA.tokens.USDT, symbol: 'tUSDT', decimals: 6 }),
+  USDT: Object.freeze({ address: '0xefead3fd6e56a1721789eef2f23865d137f4ae69', symbol: 'tUSDT', decimals: 6 }),
 });
+
+/** Refuse pasted contract addresses even when moving the other asset. */
+export function bridgeContracts(bridge: Readonly<BridgeConfig>): string[] {
+  const contracts: string[] = [bridge.host, bridge.tokens.PDEX, bridge.tokens.USDT];
+  if (bridge.chainId === SEPOLIA.chainId) contracts.push(SEPOLIA_WATCH.USDT.address);
+  return contracts;
+}

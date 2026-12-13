@@ -91,6 +91,8 @@ test('an unavailable reverse direction is explained and cannot replace the selec
   expect(select('From Sepolia').disabled).toBe(true);
   expect(select('To Polkadex testnet').disabled).toBe(true);
   await user.selectOptions(direction(), 'out');
+  expect(primary().disabled).toBe(true);
+  await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   expect(primary().disabled).toBe(false);
 });
 
@@ -112,6 +114,8 @@ test.each(['swap', 'routeSell'])('a %s pause freezes a mixed pair but still lets
   await user.click(first());
   expect(move.getSnapshot().form.text).toBe('');
   expect(first().disabled).toBe(true);
+  expect(primary().disabled).toBe(true);
+  await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   expect(primary().disabled).toBe(false);
   expect(m.chain.send).not.toHaveBeenCalled();
 });
@@ -119,6 +123,7 @@ test.each(['swap', 'routeSell'])('a %s pause freezes a mixed pair but still lets
 test('a stale optional step and stale token edits are refused before changing the form', async () => {
   const { user, move, m, block } = await openMove();
   await user.selectOptions(direction(), 'out');
+  await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   const original = move.getSnapshot().form;
   block('routeSell'); await user.click(first());
   expect(first().checked).toBe(false);
@@ -157,7 +162,9 @@ test('a pause between render and submit explains the refusal without starting a 
 
 test('the transfer introduction does not promise a swap after every move', async () => {
   await openMove();
-  expect(screen.getByText('Move tokens between Sepolia and Polkadex testnet. You can include a swap on Polkadex.')).toBeTruthy();
+  expect(screen.getByText('You can include a swap on Polkadex.')).toBeTruthy();
+  expect(screen.queryByText(/^Move tokens between/)).toBeNull();
+  expect(select('From Sepolia').value).toBe(select('To Polkadex testnet').value);
 });
 
 test('a full transfer pause locks even a checked swap until the direction reopens', async () => {
@@ -182,6 +189,7 @@ test('a full transfer pause locks even a checked swap until the direction reopen
 
 test('late signing unavailability blocks the outgoing choice but leaves incoming transfers usable', async () => {
   const { user, move, m } = await openMove();
+  await user.type(screen.getByLabelText('Amount of PDEX'), '2');
   const session = m.services().session!, caps = session.capabilities();
   vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.approvalsUnavailable' } });
   await user.selectOptions(direction(), 'out');
@@ -202,6 +210,7 @@ test('outgoing review rechecks runtime signing at submit and preserves the selec
   expect(primary().disabled).toBe(true);
   expect(select('To Sepolia').value).toBe('USDT');
   expect(first().disabled).toBe(true);
+  expect(document.getElementById(primary().getAttribute('aria-describedby')!)!.textContent).toContain('unavailable');
 });
 
 test('the wrapping direction text tracks configured choices and cannot replace the native label', async () => {

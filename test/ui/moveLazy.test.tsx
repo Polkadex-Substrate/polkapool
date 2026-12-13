@@ -28,7 +28,7 @@ test('on the Swap screen nothing Ethereum is loaded, and the guided balances alr
   expect(guided('sell').disabled).toBe(false);
 });
 
-test('opening Across networks loads the screen and the controller, once', async () => {
+test('opening Other Networks loads the screen and the controller, once', async () => {
   const screenLoad = vi.spyOn(loaders, 'screen'), controllerLoad = vi.spyOn(loaders, 'controller');
   const m = mountApp(); await settle(m); const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('move.across') }));
