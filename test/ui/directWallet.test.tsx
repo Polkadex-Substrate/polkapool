@@ -80,6 +80,7 @@ test.each([
   const connect = vi.spyOn(c, 'connect');
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe(key));
+  expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(connect).not.toHaveBeenCalled();
 });
@@ -89,21 +90,26 @@ test('a failed route read does not open a wallet', async () => {
   vi.mocked(EvmBridge.prototype.checkRoute).mockRejectedValue(new Error('offline'));
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe('move.routeUnchecked'));
+  expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test.each(['pause', 'account', 'edit', 'leave', 'runtime'] as const)('a late wallet check is invalidated by %s', async change => {
+test.each(['pause', 'account', 'edit', 'leave', 'runtime', 'late failure'] as const)('a late wallet check is invalidated by %s', async change => {
   const { m, user, action, c } = await open('out');
   let finish!: () => void;
-  vi.mocked(m.chain.route).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(screenRoute); }));
+  vi.mocked(m.chain.route).mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => change === 'late failure' ? reject(new Error('move.rpc')) : resolve(screenRoute);
+  }));
   await user.click(action);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   if (change === 'pause') vi.spyOn(c, 'allows').mockReturnValue(false);
-  if (change === 'runtime') act(() => m.f.upgrade());
+  if (change === 'runtime' || change === 'late failure') act(() => m.f.upgrade());
   if (change === 'account') await act(async () => { await m.services().wallet!.connect('polkadot-js'); });
   if (change === 'edit') act(() => c.setForm({ text: '' }));
   if (change === 'leave') await user.click(screen.getByRole('button', { name: COPY['move.local'] }));
   await act(async () => finish());
+  if (change === 'late failure') expect(c.getSnapshot().error).toBe('move.changed');
+  expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(c.getSnapshot().review).toBeNull();
   expect(m.chain.send).not.toHaveBeenCalled();
@@ -128,6 +134,7 @@ test.each(['offline', 'upgradeRequired', 'routeMismatch', 'wrongNetwork'] as con
   if (reason === 'wrongNetwork') vi.spyOn(EvmBridge.prototype, 'checkRoute').mockRejectedValue(new Error('move.wrongNetwork'));
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe('move.' + reason));
+  expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
@@ -151,7 +158,8 @@ test('a change to the pasted address while checking never opens the sending wall
   await user.click(action);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   act(() => c.setPastedRecipient(''));
-  await act(async () => { finish(); await new Promise(resolve => setTimeout(resolve, 20)); });
+  await act(async () => finish());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   expect(connect).not.toHaveBeenCalled();
   expect(action.textContent).toBe('Connect Polkadex to receive');
 });

@@ -326,6 +326,7 @@ test.each(['before', 'during'] as const)('a wrong sender chain %s wallet selecti
     act(() => mm.move('0x1'));
     await user.click(access);
   }
+  expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('button', { name: t('move.polkadexConnected') })).toBeNull();
   expect(screen.getByText(t('move.wrongNetwork', { chain: 'Sepolia' }))).toBeTruthy();
@@ -370,5 +371,6 @@ test('a connected contract cannot be the outgoing destination when requesting a 
   await user.type(screen.getByLabelText(/^Amount of/), '1');
   await user.click(screen.getByRole('button', { name: 'Connect Polkadex to send' }));
   expect(await screen.findByText(t('move.evmRecipientContract'))).toBeTruthy();
+  expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
