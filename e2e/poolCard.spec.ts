@@ -1,5 +1,6 @@
 // Real Pool forms on a simulated network, with no injected wallet.
 import { COPY } from '../src/copy/en.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { test } from './support/disconnected.ts';
 import { enlarge } from './support/enlarge.ts';
 import { connection, expect, open } from './support/fixtures.ts';
@@ -18,6 +19,7 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
     const capture = async (state: string) => {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       const body = await page.screenshot({ fullPage: true, animations: 'disabled' });
       await info.attach(`${tab}-${width}-${size}x-${state}.png`, { body, contentType: 'image/png' });
     };
@@ -30,14 +32,33 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
     await expect(page.locator('#pool-issue')).toBeVisible();
     await expect(page.locator('.pool-position')).toBeHidden();
     if (add) await expect(page.getByText(COPY['pool.risk.title'])).toBeVisible();
-    await amount.fill('10');
+    if (width === 320) {
+      // Checking the document order alone misses sticky controls covering a field or warning.
+      const bounds = await page.evaluate(() => ({
+        hint: document.querySelector('#pool-issue')!.getBoundingClientRect().bottom,
+        action: document.querySelector('form .btn-cta')!.getBoundingClientRect().top,
+      }));
+      expect(bounds.action).toBeGreaterThanOrEqual(bounds.hint);
+      if (add) {
+        const risk = page.locator('.pool-notes .info-chip');
+        await risk.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expectUncovered(risk);
+      }
+    }
+    const value = add ? '10' : '10000';
+    await amount.fill(value);
+    await amount.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expectUncovered(amount);
     await expect(action).toHaveText(COPY['wallet.connectWallet']);
-    await action.focus();
+    if (add) await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(action).toBeFocused();
+    await expectUncovered(action);
     await page.keyboard.press('Enter');
     await expect(page.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(action).toBeFocused();
-    await expect(amount).toHaveValue('10');
+    await expect(amount).toHaveValue(value);
     await capture('disconnected');
     expect(watch.pageErrors).toEqual([]);
   });

@@ -32,6 +32,7 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const f = fakeSession({ held: o.held ?? 0n });
   const timers = manualTimers();
   const storage = memoryStorage();
+  const clock = { now: 1_000 };
   const enable = vi.fn(async () => ({ signer: { tag: 'ext-signer' }, accounts: { get: async () => [{ address: ALICE42, name: 'Alice' }] } }));
   const win = o.extension === false ? {} : {
     injectedWeb3: { 'polkadot-js': { enable } },
@@ -40,12 +41,12 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const factories: AppServiceFactories = {
     connect: async () => f.session, loadHash: async () => hash, win, storage,
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
-    now: () => 1_000, mono: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
+    now: () => clock.now, mono: () => 1_000, random: () => 0.5, randomId: () => `${(++n).toString(16).padStart(8, '0')}beef`,
   };
   const build = { version: '0.3.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: ['/pool'] });
   render(<RouterProvider router={router} />);
-  return { f, timers, storage, router, enable };
+  return { f, timers, storage, router, enable, clock };
 }
 
 async function settle() { await act(async () => { await flush(); }); }
@@ -136,20 +137,35 @@ describe('Pool screen', () => {
     expect(document.activeElement).toBe(connect);
     expect(m.f.sent).toHaveLength(0);
   });
-  test.each([true, false])('recheck withdrawal entry at wallet access, cleared %s', async cleared => {
+  test.each(['', '0.5', '123', '10000', 'mismatch'])('recheck withdrawal entry at wallet access, next %s', async next => {
     const m = mount(), user = userEvent.setup(); await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
     const main = within(screen.getByRole('main'));
     await user.click(main.getByRole('radio', { name: COPY['pool.tab.remove'] }));
     const field = main.getByLabelText(COPY['pool.remove.exactLabel']);
-    await user.type(field, '123');
+    await user.type(field, '10000');
     await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
     const access = screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
-    if (cleared) fireEvent.change(field, { target: { value: '' } });
+    if (next === 'mismatch') {
+      m.f.setCrossCheck({ result: 'mismatch' });
+      m.clock.now += 10_000;
+      await act(async () => { m.f.emitHead(11); await flush(); });
+    } else fireEvent.change(field, { target: { value: next } });
     await user.click(access);
     await settle();
-    expect(m.enable).toHaveBeenCalledTimes(cleared ? 0 : 1);
+    expect(m.enable).toHaveBeenCalledTimes(next === '10000' ? 1 : 0);
     expect(m.f.sent).toHaveLength(0);
+  });
+  test('known price disagreement explains why a valid deposit cannot ask for a wallet', async () => {
+    const m = mount();
+    m.f.setCrossCheck({ result: 'mismatch' });
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    fireEvent.change(screen.getByLabelText(/You add PDEX/), { target: { value: '10' } });
+    const main = within(screen.getByRole('main'));
+    expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    expect(main.getByText(COPY['quote.mismatch.main'])).toBeTruthy();
+    expect(main.getByText(COPY['quote.mismatch.second'])).toBeTruthy();
   });
   test('invalid exact shares do not ask for a wallet, valid shares or a percentage do', async () => {
     const m = mount(), user = userEvent.setup(); await settle();
@@ -162,10 +178,10 @@ describe('Pool screen', () => {
       expect((main.getByRole('button', { description }) as HTMLButtonElement).disabled).toBe(true);
       expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
     }
-    fireEvent.change(field, { target: { value: '123' } });
+    fireEvent.change(field, { target: { value: '10000' } });
     await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
     await user.keyboard('{Escape}');
-    expect((field as HTMLInputElement).value).toBe('123');
+    expect((field as HTMLInputElement).value).toBe('10000');
     await user.click(main.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }));
     expect(main.getByRole('button', { name: COPY['swap.cta.connect'] })).toBeTruthy();
     expect(m.f.sent).toHaveLength(0);
