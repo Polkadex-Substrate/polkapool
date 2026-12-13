@@ -2,12 +2,13 @@
 import type { Locator } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
 import { enlarge } from './support/enlarge.ts';
-import { connection, expect, open, test } from './support/fixtures.ts';
+import { connection, open } from './support/fixtures.ts';
+import { expect, test } from './support/flowFixtures.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 
 for (const mode of ['swap', 'pool'] as const) {
   for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
-    test(`${mode} protection at ${width}px and ${scale}x text`, async ({ page, watch }, info) => {
+    test(`${mode} protection at ${width}px and ${scale}x text`, async ({ page, watch, wallet, node }, info) => {
       await page.setViewportSize({ width, height: 850 });
       if (scale > 1) await enlarge(page, scale, false, true);
       await open(page, mode === 'pool' ? '/pool' : '/', COPY[mode === 'pool' ? 'nav.pool' : 'nav.swap']);
@@ -40,7 +41,7 @@ for (const mode of ['swap', 'pool'] as const) {
       for (const value of ['5.01', '0.001']) {
         await field.fill(value);
         await expect(warning).toBeVisible();
-        await capture('invalid-' + value, warning);
+        await capture('invalid-' + value.replace('.', '-'), warning);
       }
       for (const value of ['0', '0.01', '5']) {
         await field.fill(value);
@@ -51,6 +52,8 @@ for (const mode of ['swap', 'pool'] as const) {
       await field.press('Escape');
       await expect(panel).toHaveCount(0);
       await expect(gear).toBeFocused();
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
       expect(watch.pageErrors).toEqual([]);
       expect(watch.consoleErrors).toEqual([]);
       expect(watch.strayRequests).toEqual([]);
