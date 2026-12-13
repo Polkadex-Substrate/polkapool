@@ -5,9 +5,9 @@ import { expect, test } from 'vitest';
 import { COPY, t } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known',
-  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without',
-  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low',
+  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number',
+  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals',
   'automatic confirmation delivery separately usually information',
   'automatically',
 ];
@@ -272,4 +272,47 @@ test('the wallet, short address and exact call remain visible in the review', ()
   expect(t('swap.details.call', { call: 'assetConversion.addLiquidity' }))
     .toBe('What your wallet will ask you to approve: assetConversion.addLiquidity');
   expect(COPY['swap.details.callData']).toBe('Exact data for this call');
+});
+
+const priceSettingsKeys = [
+  'swap.settingsLabel', 'swap.settings', 'swap.settingsTitle',
+  'swap.protection.custom', 'swap.protection.customLabel', 'protection.invalid',
+  'swap.protection.help', 'pool.settingsHelp',
+] as const;
+
+test.each(priceSettingsKeys)('%s stays at grade five or below with the current limits', key => {
+  const text = t(key, { max: 'five%', protectionMax: 'five%' }).replaceAll('0%', 'zero%').replaceAll('%', ' percent');
+  expect(text).not.toMatch(/[{}]/);
+  expect(grade(text), text).toBeLessThanOrEqual(5);
+});
+
+test('the visible trigger starts its accessible name and the field asks for a percent', () => {
+  expect(COPY['swap.settings'].startsWith(COPY['swap.settingsLabel'])).toBe(true);
+  expect(COPY['swap.settings']).toBe('Set a limit for price protection');
+  expect(COPY['swap.settingsTitle']).toBe('Set your price protection');
+  expect(COPY['swap.protection.custom']).toBe('My own');
+  expect(COPY['swap.protection.customLabel']).toBe('My own limit in percent');
+  expect(t('protection.invalid', { protectionMax: '2.75%' }))
+    .toBe('Use 0% to 2.75%. Type the number with at most two digits after the point.');
+});
+
+test('price protection keeps the cap, adverse direction, inclusion and fee outcomes', () => {
+  const swap = t('swap.protection.help', { max: '2.75%' });
+  const pool = t('pool.settingsHelp', { protectionMax: '2.75%' });
+  for (const text of [swap, pool]) {
+    expect(text).toContain('The limit can be at most 2.75%.');
+    expect(text).toContain('You pay only the network fee.');
+  }
+});
+
+test('Swap describes the adverse side for both quote directions at inclusion', () => {
+  const swap = t('swap.protection.help', { max: '5%' });
+  expect(swap).toContain('how much less you can get or how much more you can pay');
+  expect(swap).toContain('If the amounts go past your limit when the swap is included, nothing is swapped.');
+});
+
+test('Pool binds each token amount at inclusion', () => {
+  const pool = t('pool.settingsHelp', { protectionMax: '5%' });
+  expect(pool).toContain('how far each token amount can fall');
+  expect(pool).toContain('If either amount is too low when your deposit or withdrawal is included, nothing is added or withdrawn.');
 });

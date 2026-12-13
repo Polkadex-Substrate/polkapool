@@ -17,9 +17,9 @@ test('Help reads the delivery window and the protection maximum from the network
   render(<HelpPage net={net} />);
   expect(answer('How long do things take?')).toMatch(/delivery window of 2 hours/);
   expect(answer('Transfer expired: how to recover')).toMatch(/delivery window of 2 hours/);
-  expect(answer('What is price protection?')).toMatch(/At most 3%/);
+  expect(answer('What is price protection?')).toMatch(/The limit can be at most 3%/);
   const text = document.body.textContent!;
-  expect(text).not.toMatch(/24 hours|At most 5%|\{/);
+  expect(text).not.toMatch(/24 hours|[Aa]t most 5%|\{/);
 });
 
 test('without a bridge or a network, Help names no number it does not have', () => {
