@@ -55,8 +55,8 @@ amount, token choice and direction when the picker closes.
 | Form | Empty or incomplete | Amount entered, wallet missing | Ready |
 | --- | --- | --- | --- |
 | Swap | Swap, disabled | Connect wallet | Review swap |
-| Pool deposit | Add liquidity, disabled | Connect wallet | Review deposit |
-| Pool withdrawal | Withdraw, disabled | Connect wallet | Review withdrawal |
+| Pool deposit | Add liquidity, disabled | Connect wallet | Review what you add |
+| Pool withdrawal | Withdraw, disabled | Connect wallet | Review what you withdraw |
 | Move | Review move, disabled | Connect wallet for the required network | Review move |
 
 Put a visible reason such as “Enter an amount” beside a disabled action.
