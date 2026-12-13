@@ -26,21 +26,26 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     };
+    const expectEmpty = async () => {
+      await expect(position.locator('p')).toHaveText('The PDEX/USDT pool is empty.');
+      await expect(issue.locator('p')).toHaveText([
+        'The PDEX/USDT pool is empty.', 'The first deposit sets the price. You cannot make that deposit in this app. See Status.',
+      ]);
+      await expect(action).toBeDisabled();
+    };
     const [pdex, usdt] = node.reserves()!;
     await page.locator('#pool-add-PDEX').fill('10');
     await expect(action).toBeEnabled();
     await expect(position).toContainText(COPY['pool.position.none']);
     const supply = node.lpSupply();
     node.tickWithShareSupply(0n);
-    await expect(issue).toContainText(COPY['pool.empty.main']);
-    await expect(action).toBeDisabled();
+    await expectEmpty();
     await expect(position.locator('dl')).toHaveCount(0);
     await capture('position', position);
     await capture('deposit', issue);
     await page.getByRole('radio', { name: COPY['pool.tab.remove'] }).check();
     await page.locator('input[name="shares"]').fill('10000');
-    await expect(issue).toContainText(COPY['pool.empty.main']);
-    await expect(action).toBeDisabled();
+    await expectEmpty();
     await capture('withdrawal', issue);
     // Zero reserves return no pair in this runtime API.
     node.tickWithReserves(0n, 0n);

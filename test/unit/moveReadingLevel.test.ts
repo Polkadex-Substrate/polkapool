@@ -5,10 +5,10 @@ import { expect, test } from 'vitest';
 import { COPY, t } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed',
-  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred given numbers enough many items enter seven',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right',
+  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred given numbers enough many items enter seven reading status offer',
   'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already',
-  'automatic confirmation delivery separately usually information',
+  'automatic confirmation delivery separately usually information available',
   'automatically',
 ];
 const syllables = new Map(pronunciations.flatMap((group, i) =>
@@ -395,4 +395,18 @@ test('small balances and a pool minimum near one base unit stay clear when read 
     t('pool.addAtLeast', { min: small + ' PDEX' }),
   ];
   for (const line of warnings) expect.soft(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  'pool.reading', 'pool.depth.loading', 'pool.none.main', 'pool.none.second', 'pool.empty.main',
+  'pool.empty.second', 'pool.unavailable.main', 'pool.unavailable.second',
+] as const)('Pool availability stays at grade five or below: %s', key => {
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test('pool warnings keep the first price rule, network scope and next step', () => {
+  expect(COPY['pool.empty.second']).toBe('The first deposit sets the price. You cannot make that deposit in this app. See Status.');
+  expect(COPY['pool.unavailable.main']).toBe('You cannot use the pool on this network right now.');
+  expect(COPY['pool.unavailable.second']).toBe('See Status.');
+  expect(COPY['pool.none.second']).toBe('See Status.');
 });
