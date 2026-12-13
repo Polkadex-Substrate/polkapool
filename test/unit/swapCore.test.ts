@@ -148,7 +148,7 @@ describe('review model (LLD 6.1, 6.2)', () => {
     expect(m.networkFee).toBeNull();
     expect(m.leftAfter).toEqual([{ asset: 'USDT', amount: 50_000_000n - 9_193_160n }, { asset: 'PDEX', amount: null }]);
   });
-  test('E2 sell 1,000 PDEX: 30.9% needs "Swap anyway"; left after unknown when it does not fit; no balances', () => {
+  test('E2 sell 1,000 PDEX: 30.9% needs high-impact confirmation; left after unknown when it does not fit; no balances', () => {
     const m = buildReview({ kind: 'exactIn', from: 'PDEX', to: 'USDT', quote: { amountIn: 1000n * P, amountOut: 123_413_560n, reserveIn: R[0], reserveOut: R[1] }, protectionBps: 50, fee: 1n, balances, keepAlive: false, minBalancePdex: P, limits: lim });
     expect(m.impactBps).toBe(3093);
     expect(m.impactLevel).toBe('confirm');
