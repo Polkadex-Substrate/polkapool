@@ -51,6 +51,7 @@ test('the later error replaces an earlier one and never shows two (UI-7)', async
   await user.click(screen.getByRole('checkbox', { name: /Swap tPDEX|Swap PDEX|swap/i }));
   expect(alerts()).toHaveLength(0);
   await user.type(screen.getByLabelText(/^Amount/), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), '0x11');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   expect(alerts()).toHaveLength(1);
   expect(alerts()[0]!.textContent).toBe(t('move.evmAddress'));

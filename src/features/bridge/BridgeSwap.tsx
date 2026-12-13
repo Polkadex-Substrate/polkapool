@@ -210,7 +210,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const [picking, setPicking] = useState(false);
   const phone = detectEnvironment(factories.win as unknown as EnvWindowLike | null).mobile;
   const evmName = (w: EvmWallet) => w.name || t('move.browserWallet');
-  const connectWith = (w: EvmWallet | null) => { setPicking(false); c.clearError(); void c.connect(w?.provider ?? null, w ? evmName(w) : ''); };
+  const pickerCheck = useRef<(() => boolean) | undefined>(undefined);
+  const connectWith = (w: EvmWallet | null) => {
+    setPicking(false);
+    if (pickerCheck.current && !pickerCheck.current()) return;
+    c.clearError();
+    void c.connect(w?.provider ?? null, w ? evmName(w) : '');
+  };
   // Wallets answer the request a moment later; reading the snapshot on the next tick lets the
   // announcers win over the legacy window.ethereum entry that is shown until they do.
   const discoveryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -218,35 +224,39 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     if (discoveryTimer.current !== null) clearTimeout(discoveryTimer.current);
     discoveryTimer.current = null;
   }, [store]);
-  const connectPolkadex = (trigger: HTMLButtonElement) => {
+  const connectPolkadex = (trigger: HTMLButtonElement, current?: () => boolean) => {
     c.clearError();
     const allowed = c.walletCheck();
     menu.setOpen(true, trigger, () => {
+      if (current && !current()) return false;
       if (pending || allowed()) return true;
       c.setError('move.paused');
       return false;
     });
   };
-  const connectEvm = () => {
+  const connectEvm = (trigger: HTMLButtonElement, current?: () => boolean) => {
     if (discoveryTimer.current !== null) return;
+    connectTrigger.current = trigger;
+    pickerCheck.current = current;
     c.clearError();
     store.request();
     discoveryTimer.current = setTimeout(() => {
       discoveryTimer.current = null;
+      if (current && !current()) return;
       const list = store.getSnapshot();
       if (list.length > 1) { setPicking(true); return; }
       connectWith(list[0] ?? null);
     }, 0);
   };
   const pickerBox = useRef<HTMLDivElement>(null);
-  const connectTrigger = useRef<HTMLButtonElement>(null), pickerId = useId();
+  const connectTrigger = useRef<HTMLButtonElement | null>(null), pickerId = useId();
   const dismissPicker = () => { setPicking(false); connectTrigger.current?.focus(); };
   useEffect(() => { if (picking) focusListbox(pickerBox.current!); }, [picking]);
   useEffect(() => {
     if (!picking) return;
     const outside = (event: Event) => {
       const target = event.target;
-      if (target instanceof Node && !pickerBox.current?.contains(target) && !connectTrigger.current?.contains(target)) setPicking(false);
+      if (target instanceof Node && !pickerBox.current?.contains(target) && (target === primary.current || !connectTrigger.current?.contains(target))) setPicking(false);
     };
     // Non-modal: preserve focus at the user's destination rather than returning it.
     document.addEventListener('focusin', outside);
@@ -261,6 +271,26 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const continuationId = useId();
   const amountId = useId();
   const needsAmount = reviewable && !route && !blocked && !s.form.text.trim();
+  const primary = useRef<HTMLButtonElement>(null);
+  const needLocal = !s.account && (!incoming || !s.pastedRecipient.trim());
+  const needEthereum = !s.evmAccount && (incoming || !s.form.recipient);
+  const walletAction = !route && !mixed && !blocked && !needsAmount
+    ? needLocal ? incoming ? 'move.receivePolkadex' : 'move.sendPolkadex'
+      : needEthereum ? incoming ? 'move.sendEthereum' : 'move.receiveEthereum' : null
+    : null;
+  const openWallet = async () => {
+    const request = ++lookup.current;
+    const valid = c.directWalletCheck();
+    const current = () => request === lookup.current && valid() && canTransfer(direction);
+    setChecking(true); c.clearError();
+    try {
+      await c.checkDirectWallet();
+      if (!current()) return;
+      if (needLocal) connectPolkadex(primary.current!, current);
+      else connectEvm(primary.current!, current);
+    } catch (e) { if (current()) c.failRoute(e); }
+    finally { if (request === lookup.current) setChecking(false); }
+  };
   const amount = <label>{t('move.amount', { asset: symbolOf(svc.net, spend) })}
     <input className="input" inputMode="decimal" autoComplete="off" aria-describedby={needsAmount ? amountId : undefined} placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
   </label>;
@@ -292,6 +322,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           // Re-render the current availability notes if the switch changed since the last render.
           if (!route && !canChoose(direction, mixed)) { c.clearError(); return; }
           if (needsAmount) return;
+          if (walletAction) { void openWallet(); return; }
           void (reviewable ? c.review() : startOut());
         }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
@@ -348,7 +379,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         </fieldset>
         <div className="move-wallets">
           <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
-          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} ref={connectTrigger} aria-expanded={picking} aria-controls={picking ? pickerId : undefined} onClick={connectEvm}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
+          <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} aria-expanded={picking} aria-controls={picking ? pickerId : undefined} onClick={e => connectEvm(e.currentTarget)}>{t(s.evmAccount ? 'move.ethereumConnected' : 'move.connectEthereum')}</button>
           {s.evmAccount && <button type="button" className="btn btn-ghost" disabled={s.busy} onClick={() => c.disconnectEvm()}>{t('move.disconnectEthereum')}</button>}
         </div>
         {picking && <div role="group" aria-label={t('move.chooseEthereum')} ref={pickerBox} id={pickerId} onKeyDown={(e) => {
@@ -366,7 +397,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
         {!pending && <button type="submit" className="btn btn-cta" disabled={blocked || needsAmount || s.busy || checking || !svc.approvalsAllowed}
-          aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>{t(s.busy || checking ? 'move.checking' : sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review')}</button>}
+          ref={primary} aria-expanded={walletAction && !needLocal ? picking : undefined}
+          aria-controls={walletAction && !needLocal && picking ? pickerId : undefined}
+          aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>
+          {t(s.busy || checking ? 'move.checking' : walletAction ?? (sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review'))}</button>}
         {!pending && needsAmount && <p id={amountId} className="muted small center">{t('swap.cta.enterAmount')}</p>}
         {actionError}
         </form>

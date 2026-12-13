@@ -20,6 +20,8 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await open(page, '/', COPY['nav.swap']);
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
       const capture = async (label: string) => {
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await info.attach(label + '.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
       };
@@ -68,6 +70,9 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await capture('working');
       await panels.first().getByLabel('Amount of tUSDT').fill('2');
       await expect(action).toBeEnabled();
+      await expect(action).toHaveText(incoming ? 'Connect Polkadex to receive' : 'Connect Polkadex to send');
+      await checkMoveCard(page);
+      await capture('needs-wallet');
       await panels.last().getByRole('combobox').selectOption('PDEX');
       await expect(action).toBeDisabled();
       await expect(summary.locator('dt').first()).toHaveText('Move fee (PDEX)');
