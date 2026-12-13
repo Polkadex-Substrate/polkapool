@@ -57,7 +57,7 @@ async function start(o: { held?: bigint } = {}) {
   const m = mount(o);
   await settle();
   await act(async () => { m.f.emitHead(10); await flush(); });
-  await screen.findByRole('heading', { name: COPY['nav.pool'], level: 1 });
+  await screen.findByLabelText(/You add tUSDT/);
   const bar = within(screen.getByRole('banner'));
   await user.click(await bar.findByRole('button', { name: COPY['wallet.connectWallet'] }));
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
