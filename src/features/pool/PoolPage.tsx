@@ -175,8 +175,10 @@ function Position({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
   const p = s.position;
   let body;
   if (!s.account) body = <p className="muted small">{t('pool.position.connect')}</p>;
-  else if (!p) body = <p className="muted small">{s.pool === 'ok' || s.pool === 'unknown' ? t('value.unknown') : t('pool.none.main')}</p>;
-  else if (p.shares === 0n) body = <p className="muted small">{t('pool.position.none')}</p>;
+  else if (!p) {
+    const key = s.pool === 'empty' ? 'pool.empty.main' : s.pool === 'none' ? 'pool.none.main' : 'value.unknown';
+    body = <p className="muted small">{t(key)}</p>;
+  } else if (p.shares === 0n) body = <p className="muted small">{t('pool.position.none')}</p>;
   else {
     body = (
       <dl className="kv">
