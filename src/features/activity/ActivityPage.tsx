@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { matchPath, UNSAFE_DataRouterContext } from 'react-router-dom';
+import { UNSAFE_DataRouterContext } from 'react-router-dom';
 import { hasCopy, t, tKey, type CopyKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
@@ -127,15 +127,20 @@ export function ActivityPage() {
     return () => { importVersion.current++; };
   }, [net, storage, activity]);
 
+  const endRead = useCallback((): void => {
+    // Keep the keyboard position when the focused Cancel control disappears.
+    if (document.activeElement === cancelImport.current) importInput.current!.focus();
+    setReading(false);
+  }, []);
   // The router commits the new location before React unmounts this page.
   // Invalidate even if Back brings Activity back within the same render.
   const router = useContext(UNSAFE_DataRouterContext)?.router;
-  useLayoutEffect(() => router?.subscribe(({ location }) => {
-    if (!matchPath('/activity', location.pathname)) {
+  useLayoutEffect(() => router?.subscribe(({ matches }) => {
+    if (!matches.some(({ route }) => route.path === 'activity')) {
       importVersion.current++;
-      setReading(false);
+      endRead();
     }
-  }), [router]);
+  }), [router, endRead]);
 
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
@@ -188,13 +193,8 @@ export function ActivityPage() {
       setExportMessage(t('activity.exportFailed'));
     }
   };
-  const endRead = (): void => {
-    // Keep the keyboard position when the focused Cancel control disappears.
-    if (document.activeElement === cancelImport.current) importInput.current!.focus();
-    setReading(false);
-  };
   const onImport = async (file: File | undefined): Promise<void> => {
-    if (!file || (router && !matchPath('/activity', router.state.location.pathname))) return;
+    if (!file || (router && !router.state.matches.some(({ route }) => route.path === 'activity'))) return;
     const version = ++importVersion.current;
     setReading(true); setImportMessage(null); setImportFailed(false); setImportAttempt(version);
     // Every check runs before anything is stored, so "Nothing was added" is true on each line.
