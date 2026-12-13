@@ -11,7 +11,7 @@ import { capVerdict } from '../../core/bridge/caps.ts';
 import { percentText, symbolOf } from '../swap/format.ts';
 import type { ChainSession } from '../../chain/swapSession.ts';
 import { address } from '../../bridge/abi.ts';
-import { evmAddressProblem, evmRecipientProblem } from '../../core/bridge/evmAddress.ts';
+import { evmAddressProblem, evmRecipient20, evmRecipientProblem } from '../../core/bridge/evmAddress.ts';
 import type { MovePlan, Route, SourceResult } from '../../bridge/polkadex.ts';
 import type { Head, SendHandlers } from '../../chain/swapSession.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -794,6 +794,52 @@ export class MoveController {
     if (supported && answer !== 'clear') throw new Error('move.blockListUnavailable');
     return answer;
   }
+  private directAmounts(form: MoveForm, route: Route) {
+    const d = this.d;
+    const sourceDecimals = form.direction === 'in' ? route.evmDecimals : route.localDecimals;
+    const destDecimals = form.direction === 'in' ? route.localDecimals : route.evmDecimals;
+    const parsed = parseAmount(form.text, sourceDecimals);
+    if (!parsed.ok) throw new Error('move.amountInvalid');
+    const symbol = symbolOf(d.net, form.asset);
+    let received: bigint, amount = parsed.value;
+    if (form.direction === 'out') {
+      // FR-B10: round down to what Ethereum can hold, never send a remainder that would be lost.
+      try { ({ sent: amount, received } = roundDownForDestination(parsed.value, sourceDecimals, destDecimals)); }
+      catch { throw new MoveError('move.roundsToZero', { min: `${toDecimalString(smallestMove(sourceDecimals, destDecimals), sourceDecimals)} ${symbol}` }); }
+    } else {
+      try { received = convertAmount(parsed.value, sourceDecimals, destDecimals); } catch { throw new Error('move.precision'); }
+    }
+    // FR-B8: measured on the Polkadex side (what leaves it, or what arrives on it).
+    const cap = d.net.bridge!.advisoryCaps[form.direction][form.asset];
+    if (capVerdict(form.direction === 'in' ? received : amount, cap) === 'over') {
+      throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbol}` });
+    }
+    return { parsed, amount, received, cap };
+  }
+
+  /** Check the public parts of a direct transfer before requesting either account.
+   * The subsequent review still reads everything afresh, including balances and fees. */
+  checkDirectWallet(): Promise<void> {
+    const d = this.d, chain = d.session.bridge!;
+    if (d.session.state() !== 'connected') throw new Error('move.offline');
+    if (!chain.ready()) throw new Error('move.upgradeRequired');
+    const { form, pastedRecipient, account } = this.s;
+    const pasted = pastedRecipient.trim();
+    if (form.direction === 'in' && !account && pasted && !checkSs58(pasted, d.hash).ok) throw new Error('move.pastedInvalid');
+    return this.checkDirectRoute(form);
+  }
+
+  private async checkDirectRoute(form: MoveForm): Promise<void> {
+    const d = this.d;
+    if ((await d.session.selfCheck()).length) throw new Error('move.routeMismatch');
+    const route = await d.session.bridge!.route(form.asset);
+    this.directAmounts(form, route);
+    const token = await d.evm.checkRoute(route);
+    if (form.direction === 'out' && form.recipient) {
+      evmRecipient20(form.recipient, [route.contract, token, ...bridgeContracts(d.net.bridge!)]);
+    }
+  }
+
   private async prepare(pin?: MoveReview): Promise<MoveReview> {
     const d = this.d, chain = d.session.bridge, form = { ...this.s.form }, account = this.account, evmAccount = this.s.evmAccount;
     const sell = this.sellMode();
@@ -823,24 +869,7 @@ export class MoveController {
     // J2 step 3: an Ethereum address that is not the connected wallet is confirmed like a pasted one.
     const typed = pasted || (form.direction === 'out' && recipient !== evmAccount);
     if (sell) return this.prepareSell(form, route, account!, recipient, typed, pin?.sell ? pin : undefined);
-    const sourceDecimals = form.direction === 'in' ? route.evmDecimals : route.localDecimals;
-    const destDecimals = form.direction === 'in' ? route.localDecimals : route.evmDecimals;
-    const parsed = parseAmount(form.text, sourceDecimals);
-    if (!parsed.ok) throw new Error('move.amountInvalid');
-    const symbol = symbolOf(d.net, form.asset);
-    let received: bigint, amount = parsed.value;
-    if (form.direction === 'out') {
-      // FR-B10: round down to what Ethereum can hold, never send a remainder that would be lost.
-      try { ({ sent: amount, received } = roundDownForDestination(parsed.value, sourceDecimals, destDecimals)); }
-      catch { throw new MoveError('move.roundsToZero', { min: `${toDecimalString(smallestMove(sourceDecimals, destDecimals), sourceDecimals)} ${symbol}` }); }
-    } else {
-      try { received = convertAmount(parsed.value, sourceDecimals, destDecimals); } catch { throw new Error('move.precision'); }
-    }
-    // FR-B8: measured on the Polkadex side (what leaves it, or what arrives on it).
-    const cap = d.net.bridge.advisoryCaps[form.direction][form.asset];
-    if (capVerdict(form.direction === 'in' ? received : amount, cap) === 'over') {
-      throw new MoveError('move.capExceeded', { cap: `${toDecimalString(cap!, route.localDecimals)} ${symbol}` });
-    }
+    const { parsed, amount, received, cap } = this.directAmounts(form, route);
     let blockList: MoveReview['blockList'];
     let outToken: string | undefined;
     let evm: EvmQuote | null = null, plan: MovePlan | null = null, tokenFee: bigint, networkFee: bigint, deliveryFee: bigint, callHex: string;
