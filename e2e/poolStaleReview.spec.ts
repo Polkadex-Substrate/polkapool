@@ -46,6 +46,9 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(alert).toBeVisible();
     await expect(amounts).toHaveText(figures(next));
     await expect(confirm).toBeEnabled();
+    await info.attach('on-refresh', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await expect(alert).toBeInViewport({ ratio: 0.98 });
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const [index, target] of [alert, amounts.last()].entries()) {
       await target.evaluate(el => el.scrollIntoView({ block: 'center' }));
@@ -100,6 +103,9 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(alert).toBeVisible();
     await expect(amounts).toHaveText(figures(remaining));
     await expect(confirm).toBeEnabled();
+    await info.attach('on-refresh', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await expect(alert).toBeInViewport({ ratio: 0.98 });
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const [index, target] of [alert, ...await amounts.all()].entries()) {
       await target.evaluate(el => el.scrollIntoView({ block: 'center' }));
