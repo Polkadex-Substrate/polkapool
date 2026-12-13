@@ -929,7 +929,7 @@ export const COPY = Object.freeze({
   'pool.shares': '{shares} pool shares',
   'pool.settingsHelp': 'Set how far each token amount can fall. Both use the same limit. The limit can be at most {protectionMax}. If either amount is too low when your deposit or withdrawal is included, nothing is added or withdrawn. You pay only the network fee.',
   'pool.risk.title': 'Pool risk',
-  'pool.risk.body': 'You add both tokens at the current price. If the price moves, your share holds more of one token and less of the other. Your share may be worth less than if you had kept both tokens. You may get back less value than you put in.',
+  'pool.risk.body': 'You add both tokens at the current price. If the price moves, your share can hold more of one token and less of the other. Your share may be worth less than if you had kept both tokens. You may get back less value than you put in.',
   'pool.fees.body': 'Each swap pays a pool fee of {poolFee}. The fee stays in the pool and adds to each share. The total depends on how much people swap. No one can promise a gain.',
   'pool.reading': 'Reading the pool.',
   'pool.none.main': 'There is no PDEX/USDT pool on this network yet.',
