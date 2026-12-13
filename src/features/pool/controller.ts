@@ -90,7 +90,7 @@ export interface PoolReviewState {
   plan: LiquidityPlan;
   call: CallDescription;
   fee: bigint | null;
-  /** The account's shares when the review was built. */
+  /** Needed for withdrawals. Deposits with unknown holdings use 0 here and no projected total. */
   held: bigint;
   /** Deposit: share of the pool after, in basis points. */
   shareAfterBps: number | null;
@@ -586,11 +586,13 @@ export class PoolController {
     // Both callers have passed preflight: the pool state and numeric fee are known. Checked anyway.
     const fee = mustAmount(this.currentFee(), 'fee');
     const read = must(this.read, 'pool read');
-    const held = read.held ?? 0n;
+    // The same head may still have a read for a different wallet. Use the
+    // holding matched to the current account by the preflight snapshot.
+    const held = this.snap.held;
     const integrity = this.integrityFor(read.state, read.head);
     return {
-      id: ++this.reviewSeq, plan, call, fee, held,
-      shareAfterBps: plan.kind === 'add' && read.state ? shareAfterBps(held, plan.expectedShares, read.state.lpSupply) : null,
+      id: ++this.reviewSeq, plan, call, fee, held: held ?? 0n,
+      shareAfterBps: plan.kind === 'add' && read.state && held !== null ? shareAfterBps(held, plan.expectedShares, read.state.lpSupply) : null,
       protectionBps: this.protection().bps,
       deviationShown: !!integrity?.review, deviationBps: integrity?.review ? integrity.shownDeviationBps : null,
       singleSource: !!integrity?.singleSource, notice, checking: false,

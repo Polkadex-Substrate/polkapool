@@ -633,7 +633,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 /* Fit the digits to the space left after the icon. Keep the requested
    text size where possible, with scrolling for exceptional share counts. */
 @supports (font-size: 1cqi) {
-  .sheet .kv, .hero-amount { container-type: inline-size; }
+  .sheet .kv, .hero-amount, .pool-position .kv, .pool-line { container-type: inline-size; }
   .review-number[data-size="1"] { font-size: min(1em, 27cqi); }
   .review-number[data-size="2"] { font-size: min(1em, 14cqi); }
   .review-number[data-size="3"] { font-size: min(1em, 9.2cqi); }
@@ -722,7 +722,9 @@ pre.call {
 .pool-stats { padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); }
 .section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .pool-position { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); }
-.pool-position .kv { margin-bottom: 0; }
+.pool-position .kv { margin-bottom: 0; grid-template-columns: minmax(0, 1fr); }
+.pool-position .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.pool-position .kv dd { margin-inline-start: auto; max-width: 100%; }
 .pool-pair { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); font-weight: 600; }
 .pool-overview { margin-top: 20px; }
 .pool-overview > summary { justify-content: space-between; }

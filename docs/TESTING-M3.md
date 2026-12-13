@@ -72,9 +72,12 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       shows the connecting line.
 - [ ] Cross-check the reserves with the dry-run output above (they move only
       when someone swaps or changes the pool).
-- [ ] "Your position" says "Connect a wallet to see your pool shares." Connect
+- [ ] Under "Pool details", "What you hold" says "Connect a wallet to see your pool shares." Connect
       account A: it says "This wallet holds no pool shares yet." (or your
-      shares, share and what they are worth now).
+      shares, share and what they are worth now). Check the value note
+      explains that some funds must stay in the pool. At 320px with doubled
+      text, check that each number stays on one line and that you can scroll
+      long numbers with the keyboard and by touch.
 - [ ] Check for "We checked with just one network connection." under
       "Pool details" before connecting a wallet and above the main action
       after connecting. The testnet has one RPC endpoint.
@@ -97,11 +100,15 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 
 ## 3. Add, typed in tUSDT
 
-1. The button reads "Enter an amount" (clicking it puts the cursor in a
-   field). Type `1` in the tUSDT field ("You add tUSDT").
+1. "Add liquidity" is disabled with the hint "Enter an amount". Type
+   `1` in the tUSDT field ("You add tUSDT").
 2. [ ] The PDEX field fills at once with the amount at the pool price, tagged
-      "At the pool price"; a line says "You receive about N pool shares, x%
-      of the pool after."
+      "At the pool price". Check "You get about N pool shares." Before
+      connecting, the percentage describes those new shares only. Once
+      connected, it includes your existing shares once known. Compare with
+      the review. If the new wallet's shares cannot be read after a switch,
+      the card names just the new shares and the review says "not known yet".
+      For a positive share below 0.01%, both say "less than 0.01% of the pool".
 3. [ ] The PDEX figure matches the dry run's amount1_desired for `--usdt 1`
       at the same pool state (within one more swap by someone else).
 4. Click "Review what you add".
@@ -119,7 +126,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       Final confirmation; then "You added a PDEX and b tUSDT.", "You received
       N pool shares." and "You now hold x% of the pool." (from the network's
       own event and a read of the block that included it).
-9. [ ] "Your position" above now shows your pool shares, share and what they
+9. [ ] "What you hold" above now shows your pool shares, share and what they
       are worth now, without a reload.
 10. [ ] Activity lists "Added to the PDEX/USDT pool" with "Added a PDEX and b
        tUSDT, received N pool shares" and a support code; "Copy details"

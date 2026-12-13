@@ -13,9 +13,10 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
 import { TokenPanel } from '../../ui/TokenPanel.tsx';
-import { wholeTokens } from '../../ui/wholeTokens.tsx';
+import { reviewFigures, wholeTokens } from '../../ui/wholeTokens.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
+import { depositShareText } from './format.ts';
 import { addFieldTexts, poolCta, REMOVE_PERCENTS, sharesOf, type PoolTab } from './view.ts';
 import { PoolReviewSheet } from './PoolReviewSheet.tsx';
 import { PoolTxTracker } from './PoolTxTracker.tsx';
@@ -179,12 +180,12 @@ function Position({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
   else {
     body = (
       <dl className="kv">
-        <div><dt>{t('pool.yourShares')}</dt><dd>{sharesOf(p.shares)}</dd></div>
+        <div><dt>{t('pool.yourShares')}</dt><dd>{reviewFigures(sharesOf(p.shares))}</dd></div>
         <div><dt>{t('pool.yourShare')}</dt><dd>{p.tiny ? t('pool.shareTiny') : t('swap.percent', { x: percentText(p.shareBps) })}</dd></div>
         <div>
           <dt>{t('pool.yourValue')}</dt>
           <dd>
-            {wholeTokens(t('pool.both', { pdex: amountText(net, p.pdex, 'PDEX', 'down'), usdt: amountText(net, p.usdt, 'USDT', 'down') }))}
+            {reviewFigures(t('pool.both', { pdex: amountText(net, p.pdex, 'PDEX', 'down'), usdt: amountText(net, p.usdt, 'USDT', 'down') }))}
             <span className="dd-note">{t('pool.yourValueNote')}</span>
           </dd>
         </div>
@@ -305,7 +306,10 @@ function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: Poo
         ))}
       </div>
       {plan && shareAfter !== null && (
-        <p className="muted small pool-line">{t('pool.add.sharesAbout', { shares: sharesOf(plan.expectedShares), x: percentText(shareAfter) })}</p>
+        <p className="muted small pool-line">
+          {reviewFigures(t('pool.add.sharesAbout', { shares: sharesOf(plan.expectedShares) }))}{' '}
+          {t(s.held === null ? 'pool.add.newOnly' : 'pool.add.total', { share: depositShareText(shareAfter) })}
+        </p>
       )}
       <div className="pool-notes">
         <p className="info-chip"><InfoIcon /><span><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</span></p>
