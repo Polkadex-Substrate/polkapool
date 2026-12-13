@@ -106,8 +106,8 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       "You add about", the pool shares under "You get about", your share of
       the pool after, and 0.5% price protection. Check "At least added" (both
       tokens, each about 0.5% below) and "At most added". The note explains
-      that nothing is added if the pool price moves past the limit before
-      inclusion. Check the network fee and its note, the connected wallet
+      that each token has its own minimum. If either amount falls short at
+      inclusion, nothing is added. Check the network fee, its note, the connected wallet
       under "Pool shares go to" and the warning about changes in value.
 6. [ ] "See details" shows `assetConversion.addLiquidity` and call data starting
       `0x2e01`.
@@ -147,9 +147,10 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 5. Click "Review what you withdraw".
 6. [ ] The sheet "Check your pool withdrawal" shows the shares you give
       back, both token amounts under "You get about", "You receive at least"
-      with its note, the shares left, the network fee and your connected
-      wallet under "Arrives in". Check that the note explains why the pool
-      must keep some of each token. Open "See details" and check for
+      for both tokens, the shares left, the network fee and your connected
+      wallet under "Arrives in". Check that nothing leaves the pool if either
+      amount falls short of its minimum at inclusion. A separate note says
+      the pool must keep some of each token. Open "See details" and check for
       `assetConversion.removeLiquidity` and call data starting `0x2e02`.
 7. Click "Withdraw funds" and approve in the extension.
 8. [ ] "Your withdrawal" ends with "You received a PDEX and b tUSDT." and "You

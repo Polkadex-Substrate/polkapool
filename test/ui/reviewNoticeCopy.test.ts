@@ -19,9 +19,14 @@ test('review still distinguishes estimated amounts and the fee due at inclusion 
   expect(t('pool.networkFeeNote')).toBe('You pay the network in PDEX when this is included. You still pay if price protection stops it.');
 });
 
-test('both Pool limits apply before inclusion and the pool still has a floor and a risk of loss', () => {
-  expect(t('pool.review.minAddedNote')).toBe('Price protection sets a limit. If the pool price moves past it before this is included, you add nothing.');
-  expect(t('pool.review.minReceivedNote')).toBe('Price protection sets a limit. If the pool price moves past it before this is included, nothing leaves the pool.');
+test.each([
+  ['pool.review.minAddedNote', 'you add nothing.'],
+  ['pool.review.minReceivedNote', 'nothing leaves the pool.'],
+] as const)('%s explains both token minimums at inclusion', (key, outcome) => {
+  expect(t(key)).toBe('Price protection checks both tokens. Each has its own minimum. If either amount falls short when this is included, ' + outcome);
+});
+
+test('the pool still has a floor and a risk of loss', () => {
   expect(t('pool.review.keepsMinimum')).toBe('The pool must keep a minimum of each token. The pool can never be empty.');
   expect(t('pool.review.risk')).toBe('The value of your share moves with the price. You may get back less value than you put in.');
 });
