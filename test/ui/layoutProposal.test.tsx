@@ -36,13 +36,17 @@ for (const state of ['incoming', 'outgoing'] as const) {
     expect(card.querySelectorAll('.move-steps li')).toHaveLength(2);
     expect(screen.getByText('Check what you will get in the move review.')).toBeTruthy();
     const amount = screen.getByLabelText(/^Amount of/);
+    expect(amount.getAttribute('aria-describedby')).toBe(hint.id);
     await user.type(amount, '  '); expect(button.disabled).toBe(true);
     await user.clear(amount); await user.type(amount, '12');
     expect(button.disabled).toBe(false);
     expect(button.getAttribute('aria-describedby')).toBeNull();
+    expect(amount.getAttribute('aria-describedby')).toBeNull();
     expect(hint.isConnected).toBe(false);
     await user.selectOptions(panels[1]!.querySelector('select')!, 'PDEX');
     expect(button.disabled).toBe(true);
+    expect(amount.getAttribute('aria-describedby')).toBe(button.getAttribute('aria-describedby'));
+    expect(document.getElementById(amount.getAttribute('aria-describedby')!)!.textContent).toBe(COPY['swap.cta.enterAmount']);
     expect(card.querySelector('.quote-summary dt')?.textContent).toBe('Move fee (PDEX)');
     expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
   });

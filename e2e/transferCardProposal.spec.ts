@@ -64,6 +64,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(action).toBeDisabled();
       await expect(action).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await expect(panels.first().getByLabel('Amount of tUSDT')).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
       await capture('working');
       await panels.first().getByLabel('Amount of tUSDT').fill('2');
       await expect(action).toBeEnabled();

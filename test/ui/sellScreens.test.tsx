@@ -38,17 +38,19 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   await openSell(user);
   expect(screen.getByText(t('move.stepSellOne'))).toBeTruthy();
   expect(screen.queryByText(t('move.separate'))).toBeNull();
-  expect(screen.getByText(t('move.sell.note'))).toBeTruthy();
+  expect.soft(screen.queryByText(/extra tUSDT stays/)).toBeTruthy();
   const summary = document.querySelector('.move-card .quote-summary')!;
   expect(summary).toBeTruthy(); expect(summary.textContent).toContain('Check the least you will get in the sale review.');
   expect(summary.querySelectorAll('dl')).toHaveLength(1);
-  expect(summary.textContent).toContain('Move fee (tUSDT)');
+  expect.soft([...summary.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
+    'Pool fee (PDEX)', 'Move fee (tUSDT)', 'Delivery fee (PDEX)', 'Network fees (PDEX)',
+  ]);
   expect(summary.textContent).not.toContain(t('move.stepSwap'));
   await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
   const dialog = await screen.findByRole('dialog', { name: t('move.sell.reviewTitle') });
   expect(within(dialog).getByText('10 PDEX')).toBeTruthy();
   expect(within(dialog).getByText(`${toDecimalString(send, 6)} tUSDT`, { selector: 'dd' })).toBeTruthy();
-  expect(within(dialog).getByText(t('move.sell.note'))).toBeTruthy();
+  expect(within(dialog).getByText(/extra tUSDT stays/)).toBeTruthy();
   expect(within(dialog).getByText(`${percentText(50)}%`)).toBeTruthy();
   await user.click(within(dialog).getByRole('button', { name: t('move.sell.confirm') }));
   await act(async () => { await flush(); });
