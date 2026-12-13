@@ -177,11 +177,15 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
 
 ## 7. Price protection and a moving pool
 
-- [ ] The gear on Pool opens price protection (0.1%, 0.5%, 1%, Custom); its
-      help text speaks of deposits and withdrawals. Choose 1%: the "at least"
-      figures drop accordingly. Custom `9`: "Type a price protection from 0%
-      to 5% ..." and the button is disabled. Escape closes it and focus
-      returns to the gear.
+- [ ] On Pool, open "Set a limit". Check for 0.1%, 0.5%, 1% and "My own".
+      The help should say that if the price moves too far against you before
+      a deposit or withdrawal is included, only the network fee is paid.
+      Choose 1% and check that the "at least" figures drop accordingly.
+- [ ] Choose "My own". Type numbers without the % sign. Values from 0 to 5
+      with at most two digits after the point should work. Try 0, 0.01 and 5.
+      Both 5.01 and 0.001 should show "Use 0% to 5%" with the precision rule
+      and disable the action. Press Escape. Focus returns to "Set a limit".
+      Set 0.1% before the next check.
 - [ ] Open a deposit review, and from another browser (or account B on the
       Swap page) swap about 5 PDEX. Back in the review, confirm: either it
       goes through (the change was within 0.1%), or the sheet stays open
