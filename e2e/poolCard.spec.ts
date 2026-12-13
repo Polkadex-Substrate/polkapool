@@ -15,7 +15,7 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
     if (!add) await page.getByRole('radio', { name: COPY['pool.tab.remove'] }).check();
     const action = page.locator('form .btn-cta');
     const amount = page.locator(add ? '#pool-add-PDEX' : 'input[name="shares"]');
-    const reason = add ? COPY['swap.cta.enterAmount'] : COPY['pool.cta.chooseAmount'];
+    const reason = add ? 'Type an amount.' : COPY['pool.cta.chooseAmount'];
     const capture = async (state: string) => {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

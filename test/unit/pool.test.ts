@@ -330,8 +330,8 @@ describe('deposit pre-flight', () => {
     });
   });
   test('too small names the smallest deposit on the typed side', () => {
-    expect(firstAdd({ amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', vars: { min: { amount: 2n, asset: 'USDT', round: 'up' } } });
-    expect(firstAdd({ side: 'PDEX', typedDecimals: 12, amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', vars: { min: { amount: 5_580_472n, asset: 'PDEX' } } });
+    expect(firstAdd({ amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', secondKey: 'pool.addAtLeast', vars: { min: { amount: 2n, asset: 'USDT', round: 'up' } } });
+    expect(firstAdd({ side: 'PDEX', typedDecimals: 12, amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', secondKey: 'pool.addAtLeast', vars: { min: { amount: 5_580_472n, asset: 'PDEX' } } });
   });
   test('the plan is shown before the wallet is connected (the other field), not after a block', () => {
     expect(preflightAdd(addCtx({ account: null })).plan?.expectedShares).toBe(23_622_779_938n);
@@ -348,9 +348,18 @@ describe('deposit pre-flight', () => {
   test('not enough of either token names the most the typed field can take', () => {
     const native = { free: 50n * P, reserved: 0n, frozen: 0n };
     const r = preflightAdd(addCtx({ balances: { native, usdt: { balance: 50_000_000n, status: 'Liquid' } } }));
-    expect(r.issues[0]).toMatchObject({ code: 'notEnough', secondKey: 'pool.addAtMost', vars: { asset: { text: 'PDEX' }, max: { amount: r.max.USDT, asset: 'USDT', round: 'down' } } });
-    const r2 = preflightAdd(addCtx({ balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 5_000_000n, status: 'Liquid' } } }));
-    expect(r2.issues[0]).toMatchObject({ code: 'notEnough', vars: { asset: { text: 'USDT' }, max: { amount: 4_999_999n } } });
+    expect(r.issues[0]).toMatchObject({ code: 'notEnough', copyKey: 'pool.notEnough', secondKey: 'pool.addAtMost', vars: { asset: { text: 'PDEX' }, max: { amount: r.max.USDT, asset: 'USDT', round: 'down' } } });
+    const r2 = preflightAdd(addCtx({
+      minBalances: { ...MINS, USDT: 123n },
+      balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 5_000_000n, status: 'Liquid' } },
+    }));
+    expect(r2.issues[0]).toMatchObject({
+      code: 'notEnough', copyKey: 'pool.notEnough', secondKey: 'pool.addAtMostPlain',
+      vars: {
+        asset: { text: 'USDT' }, max: { amount: 4_999_877n, asset: 'USDT', round: 'down' },
+        tokenMin: { amount: 123n, asset: 'USDT', round: 'up' },
+      },
+    });
     expect(firstAdd({ balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Frozen' } } })?.code).toBe('frozen');
     expect(firstAdd({ balances: { native: { free: 1_000n * P, reserved: 0n, frozen: 0n }, usdt: { balance: 50_000_000n, status: 'Blocked' } } })?.code).toBe('frozen');
     // Staked PDEX (frozen) cannot be added.

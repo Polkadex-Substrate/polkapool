@@ -193,7 +193,7 @@ export function preflightAdd(c: AddContext): AddPreflight {
     if (built.error === 'overflow') return result(block('tooLarge', 'pool.tooLarge', null));
     // The pool is not empty here (environment), and the amount is above zero, so only 'tooSmall' remains.
     const min = smallestAdd(c.state, c.side) as bigint;
-    return result(block('tooSmall', 'err.shareTooSmall.main', 'err.shareTooSmall.second', { min: amt(min, c.side, 'up') }));
+    return result(block('tooSmall', 'pool.addTooSmall', 'pool.addAtLeast', { min: amt(min, c.side, 'up') }));
   }
   plan = built.plan;
 
@@ -218,11 +218,13 @@ export function preflightAdd(c: AddContext): AddPreflight {
   const room = addRoom(c) as { pdex: bigint; usdt: bigint };
   const sideMax = max[c.side] as bigint;
   if (plan.pdexDesired > room.pdex) {
-    return result(block('notEnough', 'err.notEnough.main', 'pool.addAtMost', { asset: { text: 'PDEX' }, max: amt(sideMax, c.side, 'down') }));
+    return result(block('notEnough', 'pool.notEnough', 'pool.addAtMost', { asset: { text: 'PDEX' }, max: amt(sideMax, c.side, 'down') }));
   }
   if (balances.usdt.status === 'Frozen' || balances.usdt.status === 'Blocked') return result(block('frozen', 'err.frozen.main', null));
   if (plan.usdtDesired > room.usdt) {
-    return result(block('notEnough', 'err.notEnough.main', 'pool.addAtMostPlain', { asset: { text: 'USDT' }, max: amt(sideMax, c.side, 'down') }));
+    return result(block('notEnough', 'pool.notEnough', 'pool.addAtMostPlain', {
+      asset: { text: 'USDT' }, max: amt(sideMax, c.side, 'down'), tokenMin: amt(c.minBalances.USDT, 'USDT', 'up'),
+    }));
   }
   return result(null);
 }

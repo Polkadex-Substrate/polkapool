@@ -243,17 +243,17 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
   const { cta, issues } = view;
   const issue = issues[0] ?? null;
   const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
-  const shareLimit = issue && ['moreThanHeld', 'removeTooSmall', 'reserveLeft'].includes(issue.code);
+  const amountLimit = issue && ['tooSmall', 'notEnough', 'moreThanHeld', 'removeTooSmall', 'reserveLeft'].includes(issue.code);
   const empty = cta.key === 'pool.cta.add' || cta.key === 'pool.tab.remove';
   return (
     <>
       {s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
-        {text && <p>{shareLimit ? reviewFigures(text.main) : text.main}</p>}
+        {text && <p>{amountLimit ? reviewFigures(text.main) : text.main}</p>}
         {empty && issue?.code === 'empty' &&
-          <p>{t(s.form.tab === 'add' ? 'swap.cta.enterAmount' : 'pool.cta.chooseAmount')}</p>}
+          <p>{t(s.form.tab === 'add' ? 'pool.enterAmount' : 'pool.cta.chooseAmount')}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
-        {text?.second && <p>{shareLimit ? reviewFigures(text.second) : text.second}</p>}
+        {text?.second && <p>{amountLimit ? reviewFigures(text.second) : text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
       {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
