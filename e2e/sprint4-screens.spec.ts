@@ -23,7 +23,7 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 const ENABLED = process.env.SPRINT4_SCREENS === '1';
 const DIR = process.env.SCREENS_DIR ?? '';
 test.skip(!ENABLED, 'Sprint 4 screens are saved only on request: SPRINT4_SCREENS=1 SCREENS_DIR=<dir>');
-// A runtime with the move declarations, so Across networks opens (synthetic, as in the picker spec).
+// A runtime with the move declarations, so Other Networks opens (synthetic, as in the picker spec).
 const withMoves = recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url))));
 
 test.beforeAll(() => {
@@ -105,7 +105,7 @@ test('5 activity: chunk failed, one saved move', async ({ page, wallet }) => {
   await shoot(page, 5, 'activity', 'chunk-failed-one-move');
 });
 
-test.describe('across networks', () => {
+test.describe('other networks', () => {
   test.use({ chainFixture: withMoves });
 
   test('6 across: error after an earlier error shows one alert, the later message', async ({ page, wallet }) => {

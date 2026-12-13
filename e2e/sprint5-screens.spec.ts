@@ -282,7 +282,7 @@ for (const poolShares of [false, true]) {
   });
 }
 
-test.describe('across networks', () => {
+test.describe('other networks', () => {
   test.use({ chainFixture: withMoves });
   test('25 activity: two moves of the same token and direction, one changes state', async ({ page, wallet }) => {
     await seedMoves(page, [move(wallet.address, { id: 'one', created: 2000 }), move(wallet.address, { id: 'two', created: 1000, hash: `0x${'cd'.repeat(32)}` })]);
