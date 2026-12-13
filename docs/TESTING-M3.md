@@ -178,7 +178,7 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
 ## 7. Price protection and a moving pool
 
 - [ ] On Pool, open "Set a limit". Check for 0.1%, 0.5%, 1% and "My own".
-      The help should say that if the price moves too far against you before
+      The help should say that if either token amount is too low when
       a deposit or withdrawal is included, only the network fee is paid.
       Choose 1% and check that the "at least" figures drop accordingly.
 - [ ] Choose "My own". Type numbers without the % sign. Values from 0 to 5
