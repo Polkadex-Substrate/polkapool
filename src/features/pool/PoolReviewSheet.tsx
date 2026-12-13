@@ -7,6 +7,7 @@ import { ChevronIcon, CloseIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx'
 import { useModalDialog } from '../../ui/useModalDialog.ts';
 import { reviewFigures } from '../../ui/wholeTokens.tsx';
 import type { PoolController, PoolSnapshot } from './controller.ts';
+import { depositShareText } from './format.ts';
 import { sharesOf } from './view.ts';
 import { isConfirmFailure } from '../../core/swap/confirmNotice.ts';
 
@@ -72,7 +73,7 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
             </div>
             <dl className="kv summary">
               {r.shareAfterBps !== null && (
-                <div><dt>{t('pool.review.shareAfter')}</dt><dd>{t('pool.review.shareAfterValue', { x: percentText(r.shareAfterBps) })}</dd></div>
+                <div><dt>{t('pool.review.shareAfter')}</dt><dd>{depositShareText(r.shareAfterBps)}</dd></div>
               )}
               <div><dt>{t('swap.protection')}</dt><dd>{t('swap.percent', { x: percentText(r.protectionBps) })}</dd></div>
               <div>

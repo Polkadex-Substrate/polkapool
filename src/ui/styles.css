@@ -623,9 +623,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .hero-row svg { flex: none; }
 .hero-text, .hero-row .hero-amount { flex: 1 1 0; min-width: 0; }
 .review-hero { grid-template-columns: minmax(0, 1fr); }
-.sheet .kv { grid-template-columns: minmax(0, 1fr); }
-.sheet .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
-.sheet .kv dd { margin-inline-start: auto; max-width: 100%; }
+.sheet .kv, .pool-position .kv { grid-template-columns: minmax(0, 1fr); }
+.sheet .kv > div, .pool-position .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.sheet .kv dd, .pool-position .kv dd { margin-inline-start: auto; max-width: 100%; }
 .review-number {
   display: inline-block; vertical-align: bottom; max-width: 100%;
   white-space: nowrap; overflow-x: auto;
@@ -633,7 +633,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 /* Fit the digits to the space left after the icon. Keep the requested
    text size where possible, with scrolling for exceptional share counts. */
 @supports (font-size: 1cqi) {
-  .sheet .kv, .hero-amount { container-type: inline-size; }
+  .sheet .kv, .hero-amount, .pool-position .kv, .pool-line { container-type: inline-size; }
   .review-number[data-size="1"] { font-size: min(1em, 27cqi); }
   .review-number[data-size="2"] { font-size: min(1em, 14cqi); }
   .review-number[data-size="3"] { font-size: min(1em, 9.2cqi); }
