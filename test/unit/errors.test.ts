@@ -9,7 +9,7 @@ import {
   COMPLETE_SECTIONS, DROPPED, REPLACED, WALLET_REJECTED, allErrorCopyKeys, classifyPoolRejection, hasExplicitEntry,
   isTransportFailure, isWalletRejection, mapDispatchError, SEND_UNKNOWN, mapFailureCode, mapPoolRejection,
 } from '../../src/core/errors/polkadexErrors.ts';
-import { COPY, hasCopy } from '../../src/copy/en.ts';
+import { COPY, hasCopy, tKey } from '../../src/copy/en.ts';
 
 const pallet = (section: string): string => section.charAt(0).toUpperCase() + section.slice(1);
 
@@ -73,6 +73,19 @@ describe('the errors the testnet note lists map to Appendix A', () => {
     expect(u.main).toBe(key);
     expect(u.spent).toBe('feeOnly');
     expect(u.code).toBe(`assetConversion.${name}`);
+  });
+  test.each([
+    ['AssetOneDepositDidNotMeetMinimum', 'added'],
+    ['AssetTwoDepositDidNotMeetMinimum', 'added'],
+    ['AmountOneLessThanMinimal', 'added'],
+    ['AmountTwoLessThanMinimal', 'added'],
+    ['AssetOneWithdrawalDidNotMeetMinimum', 'withdrawn'],
+    ['AssetTwoWithdrawalDidNotMeetMinimum', 'withdrawn'],
+  ])('%s names a low token amount without assuming a price move', (name, outcome) => {
+    const error = mapFailureCode('assetConversion.' + name);
+    expect(error).toMatchObject({ spent: 'feeOnly', action: 'review' });
+    expect(tKey(error.main)).toBe('A token amount was too low. Nothing was ' + outcome + '.');
+    expect(tKey(error.second!)).toBe('You paid only the network fee. Review again.');
   });
   test('token BelowMinimum and FundsUnavailable', () => {
     expect(mapDispatchError({ kind: 'Token', name: 'BelowMinimum' }).main).toBe('err.belowMinimum.main');
