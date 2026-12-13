@@ -5,9 +5,9 @@ import { expect, test } from 'vitest';
 import { COPY } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a all an and app back both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must need needs new no none not of on once one or paste pay pick plus price sale see send set sets so spend stay stays step steps swap switch take takes that the them this time to too top wait what when will yet you your 5',
-  'about added address after again allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect deadline either expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within 13 20',
-  'afterwards approval delivered execute limited permission recover refunded separate',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5',
+  'about added address after again allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20',
+  'existing afterwards approval delivered execute limited permission recover refunded separate',
   'automatic confirmation delivery separately usually',
   'automatically',
 ];
@@ -53,6 +53,10 @@ const keys = [
   'move.expiryNoteNone',
   'move.expiryNote',
   'move.approvalNote',
+  'move.approvalTitle',
+  'move.approve',
+  'move.resetApproval',
+  'move.resetLimit',
   'move.reviewNoteNoDeadline',
   'move.reviewNote',
   'move.pasteHint',
@@ -83,6 +87,7 @@ const keys = [
 ] as const;
 
 test.each(keys)('%s is at most grade five', key => {
+  expect(COPY[key]).toBeTypeOf('string');
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
 
@@ -93,6 +98,7 @@ test('the time on Ethereum is part of the inbound estimate', () => {
 
 test('the two expiry policies and their recovery instructions stay distinct', () => {
   expect(COPY['move.expiryNoteNone']).toContain('This move has no time limit. It cannot expire.');
+  expect(COPY['move.expiryNote']).toContain('See Help for the next steps.');
   expect(COPY['move.expiryNote']).toContain('The move expires if it is not confirmed in time.');
   for (const key of ['move.expiryNote', 'move.expiryNoteNone'] as const) {
     expect(COPY[key]).toMatch(/you do not get an automatic refund\. See Help/i);
@@ -100,7 +106,12 @@ test('the two expiry policies and their recovery instructions stay distinct', ()
 });
 
 test('permission is limited and separate from sending or swapping', () => {
-  expect(COPY['move.approvalNote']).toContain('The limit is the amount of this move plus its fee. No tokens move yet.');
+  expect(COPY['move.resetApproval']).toContain('This step sets the old limit to zero.');
+  expect(COPY['move.resetApproval']).toContain('Once this step is confirmed, review the new limit.');
+  for (const key of ['move.approvalNote', 'move.resetApproval'] as const) {
+    expect(COPY[key]).toContain('No tokens move yet. You still pay the network fee.');
+  }
+  expect(COPY['move.approvalNote']).toContain('The limit is the amount of this move plus its fee.');
   expect(COPY['move.approvalNote']).toContain('Once this step is confirmed, review the fee to send them.');
   for (const key of ['move.reviewNote', 'move.reviewNoteNoDeadline'] as const) {
     expect(COPY[key]).toContain('You pay the move fee on top of the amount you send.');
@@ -110,9 +121,9 @@ test('permission is limited and separate from sending or swapping', () => {
   expect(COPY['move.reviewNoteNoDeadline']).not.toMatch(/expires|refund/);
 });
 
-test('each step needs approval and only a later swap needs the receiving wallet', () => {
-  expect(COPY['move.separate']).toContain('You approve each step.');
-  expect(COPY['move.separate']).toContain('If a later step fails, your tokens stay in your wallet on that network.');
+test('the swap needs its own approval and only a later swap needs the receiving wallet', () => {
+  expect(COPY['move.separate']).toContain('You approve the move. A swap needs its own approval.');
+  expect(COPY['move.separate']).toContain('If a later swap or move cannot start, your tokens stay in your wallet on that network.');
   expect(COPY['move.separate']).toContain('The swap price is set when you review the swap.');
   expect(COPY['move.pasteHint']).toContain('You only need the address to get the tokens. You need the wallet to swap them later.');
 });
