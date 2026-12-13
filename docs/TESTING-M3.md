@@ -64,7 +64,8 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 ## 1. The pool card
 
 - [ ] Title "Pool", under it "The PDEX/USDT pool".
-- [ ] "In the pool" shows both reserves (PDEX and tUSDT), "Pool price" shows
+- [ ] Open "Pool details". "In the pool" shows both reserves (PDEX and
+      tUSDT). "Pool price" shows
       1 PDEX = x tUSDT with 1 tUSDT = y PDEX under it, "Total pool shares"
       a whole number, "Pool fee" says "0.3% of every swap, kept in the pool".
 - [ ] While the page connects nothing reads 0: it says "not known yet" or
@@ -74,8 +75,9 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 - [ ] "Your position" says "Connect a wallet to see your pool shares." Connect
       account A: it says "This wallet holds no pool shares yet." (or your
       shares, share and what they are worth now).
-- [ ] "We checked with just one network connection." is shown (the testnet has one
-      RPC endpoint).
+- [ ] Check for "We checked with just one network connection." under
+      "Pool details" before connecting a wallet and above the main action
+      after connecting. The testnet has one RPC endpoint.
 
 ## 2. Disclosures
 

@@ -58,8 +58,9 @@ Open http://localhost:5173 in the browser with the extension.
 - [ ] Swap shows "Connecting to the Polkadex network." for a moment, then the form.
 - [ ] Status says "Connected to wss://polkadex-testnet.polkadex.ee." and
       "Prices are checked against one network connection only."
-- [ ] On Swap, once a price shows: "We checked with just one network connection."
-      (the testnet has one RPC endpoint; the app says so instead of hiding it).
+- [ ] On Swap, open "See details" before entering an amount, or open the
+      rate row once a quote appears. Check for "We checked with just one
+      network connection." The testnet has one RPC endpoint.
 
 ## 2. Connect the wallet
 
@@ -75,12 +76,12 @@ Open http://localhost:5173 in the browser with the extension.
 
 ## 3. Small swap, PDEX to tUSDT (exact in)
 
-1. The Swap button reads "Enter an amount" (clicking it puts the cursor in
-   "You pay"). Type `1` in "You pay".
+1. With the amount empty, check that Swap is disabled and "Enter an
+   amount" is shown. Type `1` in "You pay".
 2. [ ] "You receive" fills with a tUSDT amount within a second or two, tagged
-   "Estimate" (briefly "Updating" when a new network head arrives). Open the
-   rate line ("1 PDEX = ...") to check the minimum you will receive, price
-   change, price protection, pool fee and network fee.
+   "Estimate" (briefly "Updating" when a new network head arrives). Check the
+   minimum you will receive and the network fee above the rate row. Open
+   that row to check the price change, price protection and pool fee.
 3. Click "Review swap".
 4. [ ] The review shows 1 PDEX under "You pay" and X tUSDT under "You
    get about". Check that "You receive at least" shows Y tUSDT (X minus
