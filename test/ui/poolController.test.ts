@@ -118,11 +118,29 @@ describe('the pool read', () => {
     s.clock.t = 100000; s.f.emitHead(11); s.ctl.setAddText('PDEX', '10'); await flush(); s.ctl.stop(); fee(1n); cross(); await flush();
     expect(s.ctl.getSnapshot().fee).toBeNull();
   });
-  test('an absent independent reserve reference can be reviewed with a missing holding as zero', async () => {
+  test('a missing holding does not project a zero starting balance in a single-source review', async () => {
     s = await connected(); s.f.setCrossCheck({ reference: null }); s.clock.t = 100000;
     const original = s.f.session.poolState; vi.spyOn(s.f.session, 'poolState').mockImplementation(async (...args) => ({ ...await original(...args), held: null }));
     s.f.emitHead(11); await flush(); s.ctl.setAddText('PDEX', '10'); await flush(); s.ctl.openReview();
-    expect(s.ctl.getSnapshot().review?.held).toBe(0n); expect(s.ctl.getSnapshot().review?.singleSource).toBe(true);
+    expect(s.ctl.getSnapshot().review).toMatchObject({ singleSource: true, shareAfterBps: null });
+  });
+  test('a failed read on account change cannot bring the prior holdings into a new deposit review', async () => {
+    s = await readyAdd({ held: LP_SUPPLY / 100n });
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review?.shareAfterBps).toBe(341);
+    vi.spyOn(s.f.session, 'poolState').mockRejectedValueOnce(new Error('offline'));
+    s.ctl.setAccount({ address: BOB, signer: {} });
+    await flush();
+    expect(s.ctl.getSnapshot()).toMatchObject({ held: null, review: null });
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review).toMatchObject({ plan: { mintTo: BOB }, held: 0n, shareAfterBps: null });
+    s.ctl.cancelReview();
+    s.f.setHeld(0n);
+    s.f.emitHead(11);
+    await flush();
+    s.ctl.openReview();
+    expect(s.ctl.getSnapshot().review).toMatchObject({ plan: { mintTo: BOB }, shareAfterBps: 244 });
+    expect(s.f.sent).toHaveLength(0);
   });
   test('nothing is known until the first head; then reserves, supply, position at that head', async () => {
     s = setup();

@@ -114,6 +114,7 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
   const view = render(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />);
   expect(view.container.querySelectorAll('.review-hero .review-number')).toHaveLength(3);
   expect(view.container.querySelector('.kv .review-number')).toBeTruthy();
+  if (kind === 'add') expect(screen.getByText(t('pool.review.shareAfter')).nextElementSibling?.textContent).toBe('not known yet');
   expect(screen.getByText(t('pool.review.wouldFail'))).toBeTruthy(); expect(screen.getByText(t('move.paused'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t(kind === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove') })); expect(c.confirm).toHaveBeenCalledOnce();
   const heading = screen.getByRole('heading', { level: 2 });
