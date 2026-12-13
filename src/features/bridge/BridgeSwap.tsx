@@ -36,8 +36,8 @@ export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProp
 
 // A transfer has no quote until review. Only a staged swap has a separate
 // local review. The one-approval sale has a single network fee and a minimum.
-function MoveCosts({ svc, incoming, asset, spend, staged, sale }: {
-  svc: AppServicesValue; incoming: boolean; asset: AssetKey; spend: AssetKey; staged: boolean; sale: boolean;
+function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked }: {
+  svc: AppServicesValue; incoming: boolean; asset: AssetKey; spend: AssetKey; staged: boolean; sale: boolean; unchecked: boolean;
 }) {
   const { net } = svc;
   const bridge = net.bridge!;
@@ -46,20 +46,22 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale }: {
     <dt>{t('move.feeUnit', { fee: label, unit })}</dt><dd>{t('value.unknown')}</dd>
   </div>;
   return <div className="move-wide quote-summary">
-    {staged && <>
-      <h2>{t('move.stepSwap')}</h2>
+    {!unchecked && <>
+      {staged && <>
+        <h2>{t('move.stepSwap')}</h2>
+        <dl className="kv quote-essentials">
+          {fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
+          {fee(t('swap.networkFeeLabel'), native)}
+        </dl>
+        <h2>{t('move.reviewTitle')}</h2>
+      </>}
       <dl className="kv quote-essentials">
-        {fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
-        {fee(t('swap.networkFeeLabel'), native)}
+        {fee(t('move.tokenFee'), symbolOf(net, asset))}
+        {fee(t('move.deliveryFee'), native)}
+        {fee(t('wallet.gas'), native)}
       </dl>
-      <h2>{t('move.reviewTitle')}</h2>
+      <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
     </>}
-    <dl className="kv quote-essentials">
-      {fee(t('move.tokenFee'), symbolOf(net, asset))}
-      {fee(t('move.deliveryFee'), native)}
-      {fee(t('wallet.gas'), native)}
-    </dl>
-    <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
     <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
     {bridge.timeoutSeconds === 0 ? <p className="note">{t('move.expiryNoteNone')}</p> : <>
       <p>{t('move.expiryLabel')} {windowText(bridge.timeoutSeconds)}</p>
@@ -281,13 +283,14 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         <li>{t('move.stepDelivery')}</li>
         {stage === 'localIn' && <li>{t('move.stepSwap')}</li>}
       </ol>}
-      <p className="note">{t('move.separate')}</p>
+      <p className="note">{t(sellMode ? 'move.sell.note' : 'move.separate')}</p>
       {stage === 'move' && <>
         <form noValidate onSubmit={(e) => {
           e.preventDefault();
-          if (pending || needsAmount || s.busy || checking || !svc.approvalsAllowed) return;
+          if (pending || s.busy || checking || !svc.approvalsAllowed) return;
           // Re-render the current availability notes if the switch changed since the last render.
           if (!route && !canChoose(direction, mixed)) { c.clearError(); return; }
+          if (needsAmount) return;
           void (reviewable ? c.review() : startOut());
         }}>
         <fieldset disabled={pending || s.busy || checking} className="move-fields">
@@ -340,7 +343,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           </>}
           {s.form.direction === 'out' && <label>{t('move.recipient', names)}<input className="input" spellCheck={false} autoComplete="off" placeholder={s.evmAccount ?? '0x'} value={s.form.recipient} onChange={(e) => c.setForm({ recipient: e.target.value.trim() })} /></label>}
           {!route && !pending && !s.review && <MoveCosts svc={svc} incoming={incoming} asset={asset} spend={spend}
-            staged={mixed && !sellMode} sale={sellMode} />}
+            staged={mixed && !sellMode} sale={sellMode} unchecked={s.error === 'move.routeUnchecked'} />}
         </fieldset>
         <div className="move-wallets">
           <button type="button" className="btn btn-secondary" disabled={!svc.approvalsAllowed || s.busy} onClick={e => connectPolkadex(e.currentTarget)}>{t(s.account ? 'move.polkadexConnected' : 'move.connectPolkadex')}</button>
