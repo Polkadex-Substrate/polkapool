@@ -358,7 +358,7 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   const move = m.services().move!;
   act(() => move.setAccount(null));
   expect((screen.getByRole('button', { name: t('move.continueSwap') }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-cta')).toBe(true);
+  expect(screen.getByRole('button', { name: 'Connect Polkadex to receive' }).classList.contains('btn-cta')).toBe(true);
   act(() => move.setAccount({ address: ALICE, signer: {} }));
   const gate = vi.spyOn(move, 'allowsRoute').mockImplementation(direction => direction !== 'in');
   act(() => move.clearError());
