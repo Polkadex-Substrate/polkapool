@@ -235,10 +235,14 @@ function entryIssues(s: PoolSnapshot) {
   return [{ code: 'grammar', severity: 'block', copyKey, vars: {} } as const];
 }
 
+function hasEntry(form: PoolSnapshot['form']) {
+  return form.tab === 'add' ? !!form.text.trim() : form.percent !== null || !!form.sharesText.trim();
+}
+
 function cardView(s: PoolSnapshot, w: WalletSnapshot | null) {
   const form = s.form;
   const issues = entryIssues(s);
-  const hasAmount = form.tab === 'add' ? !!form.text.trim() : form.percent !== null || !!form.sharesText.trim();
+  const hasAmount = hasEntry(form);
   const cta = poolCta({ tab: form.tab, wallet: walletPhase(w), hasAccount: !!w?.selected, hasAmount, issues: s.reviewWait ? [] : issues });
   return { cta, issues };
 }
@@ -268,7 +272,7 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
         <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined} aria-describedby="pool-issue"
           onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget, () => {
             const latest = c.getSnapshot();
-            return latest.form.tab === s.form.tab && entryIssues(latest)[0]?.code === 'connect';
+            return latest.form.tab === s.form.tab && hasEntry(latest.form) && entryIssues(latest)[0]?.code === 'connect';
           }) : undefined}>
           {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
