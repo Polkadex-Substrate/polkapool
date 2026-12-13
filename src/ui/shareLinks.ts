@@ -96,9 +96,13 @@ export function pageTitle(net: Pick<PolkadexNetworkConfig, 'isTestnet'>, page: s
   return t('page.title', { page, app: appTitle(net) });
 }
 
-/** The line under a tab's name on its card, and its page description before the testnet sentence. */
-function lineOf(tab: ShareTab): string {
-  const text = t(DESCRIPTION[tab]);
+function tokenSymbol(net: ShareNet): string {
+  return net.assets.USDT?.symbol ?? t('share.usdt');
+}
+
+/** The line on the card also starts the page description. */
+function lineOf(tab: ShareTab, usdt: string): string {
+  const text = t(DESCRIPTION[tab], { usdt });
   // The faucet's introduction is two sentences; its preview uses the first (test/unit/shareLinks.test.ts pins it).
   // An introduction of one sentence (no '. ') is used whole, never cut to nothing.
   const end = text.indexOf('. ');
@@ -111,12 +115,12 @@ function pageDescription(net: ShareNet, text: string): string {
 }
 
 export function imageText(net: ShareNet, tab: ShareTab): ImageText {
-  const usdt = net.assets.USDT?.symbol ?? t('share.usdt');
+  const usdt = tokenSymbol(net);
   return {
     app: t('app.name'),
     badge: net.isTestnet ? t('network.testnet.badge') : null,
     name: t(PAGE_NAME[tab]),
-    line: lineOf(tab),
+    line: lineOf(tab, usdt),
     host: new URL(net.siteUrl).host,
     picture: t(PICTURE[tab], { usdt }),
   };
@@ -130,14 +134,16 @@ function imageAlt(net: ShareNet, tab: ShareTab): string {
 
 /** The head values of one page: a tab's share page, or (null) the root page, which shows the Swap image. */
 export function sharePage(net: ShareNet, tab: ShareTab | null): SharePage {
+  const usdt = tokenSymbol(net);
   const image = (x: ShareTab) => new URL(`og/${x}.png`, net.siteUrl).href;
   if (tab === null) {
-    return { file: 'index.html', path: '/', title: appTitle(net), description: pageDescription(net, t('app.description')), url: net.siteUrl, image: image('swap'), imageAlt: imageAlt(net, 'swap') };
+    return { file: 'index.html', path: '/', title: appTitle(net), description: pageDescription(net, t('app.description', { usdt })), url: net.siteUrl, image: image('swap'), imageAlt: imageAlt(net, 'swap') };
   }
+  const description = lineOf(tab, usdt);
   return {
     file: `${tab}.html`, path: `/${tab}`,
     title: pageTitle(net, t(PAGE_NAME[tab])),
-    description: pageDescription(net, lineOf(tab)),
+    description: pageDescription(net, tab === 'faucet' ? description : t('share.pair', { description, usdt })),
     url: new URL(tab, net.siteUrl).href,
     image: image(tab),
     imageAlt: imageAlt(net, tab),
