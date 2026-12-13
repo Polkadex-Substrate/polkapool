@@ -257,10 +257,7 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
       {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       <div className="cta-bar">
         <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined} aria-describedby="pool-issue"
-          onClick={cta.action === 'connect' ? e => {
-            const ready = () => c.walletStepReady(s.form.tab);
-            if (ready()) menu.setOpen(true, e.currentTarget, ready);
-          } : undefined}>
+          onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget, () => c.walletStepReady(s.form.tab)) : undefined}>
           {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
       </div>
