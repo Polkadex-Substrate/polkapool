@@ -35,6 +35,17 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
       await capture('review');
       await fee.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await capture('fee');
+      if (!swap) {
+        const notes = mode === 'add'
+          ? [COPY['pool.review.minAddedNote'], COPY['pool.review.risk']]
+          : [COPY['pool.review.minReceivedNote'], COPY['pool.review.keepsMinimum']];
+        for (const [index, text] of notes.entries()) {
+          const note = sheet.getByText(text, { exact: true });
+          await note.evaluate(el => el.scrollIntoView({ block: 'center' }));
+          await expect(note).toBeInViewport({ ratio: 0.98 });
+          await capture(index === 0 ? 'price-limit' : 'pool-note');
+        }
+      }
 
       // Move only the monotonic clock beyond the stall limit, with no new blocks.
       const confirm = COPY[swap ? 'swap.confirm' : mode === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove'];
