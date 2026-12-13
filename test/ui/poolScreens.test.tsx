@@ -117,7 +117,7 @@ describe('Pool screen', () => {
     const m = mount({ extension }), user = userEvent.setup(); await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
     const main = within(screen.getByRole('main'));
-    const field = screen.getByLabelText(/You add PDEX/) as HTMLInputElement;
+    const field = await screen.findByLabelText(/You add PDEX/) as HTMLInputElement;
     expect(main.queryByText(COPY['wallet.get'])).toBeNull();
     expect(main.queryByText(COPY['pool.intro'])).toBeNull();
     expect(document.querySelector('.trade-support, .panel-bottom')).toBeNull();
@@ -142,10 +142,12 @@ describe('Pool screen', () => {
     const m = mount(), user = userEvent.setup(); await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
     const main = within(screen.getByRole('main'));
-    await user.click(main.getByRole('radio', { name: COPY['pool.tab.remove'] }));
+    await user.click(await main.findByRole('radio', { name: COPY['pool.tab.remove'] }));
     const field = main.getByLabelText(COPY['pool.remove.exactLabel']);
     await user.type(field, '10000');
+    const gate = vi.spyOn(PoolController.prototype, 'walletStepReady');
     await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
+    expect(gate).toHaveBeenCalledTimes(1);
     const access = screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
     if (next === 'mismatch') {
       m.f.setCrossCheck({ result: 'mismatch' });
@@ -162,7 +164,7 @@ describe('Pool screen', () => {
     m.f.setCrossCheck({ result: 'mismatch' });
     await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    fireEvent.change(screen.getByLabelText(/You add PDEX/), { target: { value: '10' } });
+    fireEvent.change(await screen.findByLabelText(/You add PDEX/), { target: { value: '10' } });
     const main = within(screen.getByRole('main'));
     expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
     expect(main.getByText(COPY['quote.mismatch.main'])).toBeTruthy();
@@ -171,7 +173,7 @@ describe('Pool screen', () => {
   test('a status refusal at activation keeps the picker closed', async () => {
     const m = mount(), user = userEvent.setup(); await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    await user.type(screen.getByLabelText(/You add PDEX/), '10');
+    await user.type(await screen.findByLabelText(/You add PDEX/), '10');
     const gate = vi.spyOn(PoolController.prototype, 'walletStepReady').mockReturnValue(false);
     await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] }));
     expect(gate).toHaveBeenCalledWith('add');

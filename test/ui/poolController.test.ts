@@ -57,6 +57,8 @@ test('picker access rechecks current deposit status, keeping withdrawal independ
   s.ctl.setPercent(25);
   expect(s.ctl.walletStepReady('add')).toBe(false);
   expect(s.ctl.walletStepReady('remove')).toBe(true);
+  s.setStatus(true);
+  expect(s.ctl.walletStepReady('add')).toBe(false);
   s.ctl.stop();
 });
 
