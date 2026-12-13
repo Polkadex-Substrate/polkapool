@@ -56,6 +56,7 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked }: {
         <h2>{t('move.reviewTitle')}</h2>
       </>}
       <dl className="kv quote-essentials">
+        {sale && fee(t('swap.poolFeeLabel'), symbolOf(net, spend))}
         {fee(t('move.tokenFee'), symbolOf(net, asset))}
         {fee(t('move.deliveryFee'), native)}
         {fee(t('wallet.gas'), native)}
@@ -261,7 +262,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const amountId = useId();
   const needsAmount = reviewable && !route && !blocked && !s.form.text.trim();
   const amount = <label>{t('move.amount', { asset: symbolOf(svc.net, spend) })}
-    <input className="input" inputMode="decimal" autoComplete="off" placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
+    <input className="input" inputMode="decimal" autoComplete="off" aria-describedby={needsAmount ? amountId : undefined} placeholder="0.00" value={s.form.text} onChange={(e) => c.setForm({ text: e.target.value })} />
   </label>;
   const actionError = s.error && !s.review && <>
     <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { ...names, ...s.errorVars }, 'move.unavailable')}</p>
@@ -283,7 +284,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         <li>{t('move.stepDelivery')}</li>
         {stage === 'localIn' && <li>{t('move.stepSwap')}</li>}
       </ol>}
-      <p className="note">{t(sellMode ? 'move.sell.note' : 'move.separate')}</p>
+      <p className="note">{t(sellMode ? 'move.sell.note' : 'move.separate', { token: routeNames.remote })}</p>
       {stage === 'move' && <>
         <form noValidate onSubmit={(e) => {
           e.preventDefault();
@@ -461,7 +462,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
     })}</p>}
     {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
     <p className="note">{t(noDeadline ? 'move.expiryNoteNone' : 'move.expiryNote')}</p>
-    <p className="note">{t(sale ? 'move.sell.note' : r.evm?.approval ? 'move.approvalNote' : noDeadline ? 'move.reviewNoteNoDeadline' : 'move.reviewNote')}</p>
+    <p className="note">{t(sale ? 'move.sell.note' : r.evm?.approval ? 'move.approvalNote' : noDeadline ? 'move.reviewNoteNoDeadline' : 'move.reviewNote', { token: symbol })}</p>
     {r.evm?.approval && r.evm.allowance > 0n && <p>{t('move.resetApproval')}</p>}
     <details><summary>{t('move.details')}</summary><dl className="kv">
       <div><dt>{t('move.contract')}</dt><dd><AddressLine address={r.route.contract} explorer={explorer} /></dd></div>
