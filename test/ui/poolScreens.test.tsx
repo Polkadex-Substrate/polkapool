@@ -75,9 +75,9 @@ describe('Pool screen', () => {
       expect(fireEvent.submit(document.querySelector('form')!)).toBe(false);
       expect(screen.queryByRole('dialog')).toBeNull();
     };
-    check('Add liquidity', COPY['swap.cta.enterAmount']);
+    check('Add liquidity', 'Type an amount.');
     await user.type(screen.getByLabelText(/You add tUSDT/), '1'); await user.clear(screen.getByLabelText(/You add tUSDT/));
-    check('Add liquidity', COPY['swap.cta.enterAmount']);
+    check('Add liquidity', 'Type an amount.');
     await user.click(screen.getByRole('radio', { name: t('pool.tab.remove') }));
     check('Withdraw', COPY['pool.cta.chooseAmount']);
     expect(m.f.sent).toHaveLength(0);
@@ -215,7 +215,7 @@ describe('Pool screen', () => {
     // Disclosures in plain words: pool risk and the fee that stays in the pool.
     expect(screen.getByText('You add both tokens at the current price. If the price moves, your share can hold more of one token and less of the other. Your share may be worth less than if you had kept both tokens. You may get back less value than you put in.')).toBeTruthy();
     expect(screen.getByText('Each swap pays a pool fee of 0.3%. The fee stays in the pool and adds to each share. The total depends on how much people swap. No one can promise a gain.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add liquidity', description: COPY['swap.cta.enterAmount'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add liquidity', description: 'Type an amount.' })).toBeTruthy();
   });
 
   test('before the first connection: a skeleton that says it is connecting, never zeros', async () => {
@@ -262,7 +262,7 @@ describe('Pool screen', () => {
   test('deposit: type tUSDT, the PDEX side follows the pool price; review, approve, result and share after; Activity', async () => {
     const { user, m } = await start();
     expect(screen.getByText(COPY['pool.position.none'])).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add liquidity', description: COPY['swap.cta.enterAmount'] })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add liquidity', description: 'Type an amount.' })).toBeTruthy();
     await user.type(screen.getByLabelText(/You add tUSDT/), '10');
     await settle();
     expect((screen.getByLabelText(/You add PDEX/) as HTMLInputElement).value).toBe('55.804711');
