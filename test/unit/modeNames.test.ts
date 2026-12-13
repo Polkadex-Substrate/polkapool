@@ -16,6 +16,7 @@ describe('mode names (#225)', () => {
     expect(COPY['move.historyTitle']).toBe('Moves between networks');
     expect(COPY['route.current']).toContain(COPY['move.across']);
     expect(COPY['route.current']).toContain('Check your current swap or transfer');
+    expect(COPY['route.current']).toContain('You cannot pick a new route yet.');
     expect(t('help.usdtBack', { direction: 'from A to B' })).toContain(COPY['move.across']);
   });
 
