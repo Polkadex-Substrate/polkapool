@@ -35,6 +35,9 @@ test('an unknown error while checking the route says nothing was sent (UI-8)', a
   await user.type(screen.getByLabelText(/^Amount/), '1');
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
   expect((await screen.findByRole('alert')).textContent).toBe(t('move.routeUnchecked'));
+  // A failed route check cannot quote either step. Keep the delivery warning.
+  expect(document.querySelector('.move-card .quote-essentials')).toBeNull();
+  expect(screen.getByText(t('move.expiryNoteNone'))).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/network fee/);
 });
 

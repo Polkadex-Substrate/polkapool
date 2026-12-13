@@ -96,7 +96,10 @@ For the implemented Pool card, use
 `npm run test:e2e -- e2e/poolCard.spec.ts --reporter=html`.
 The **Pool card** cases exercise the running app at both widths with normal
 and doubled text. They cover empty and filled forms and keyboard dismissal
-of the wallet picker. The remaining Move comparison uses a detached form.
+of the wallet picker. To test the running Move form at both widths, use
+`npm run test:e2e -- e2e/layoutProposal.spec.ts --reporter=html`.
+The [transfer cases](ROUTE-PICKER.md#direct-transfer-comparison-for-review)
+also cover doubled text, direct transfers and a staged swap.
 Final screenshots, real devices and screen readers still need verification.
 
 | Case | First action and hint | Keep visible |
@@ -115,7 +118,7 @@ Each case has a `before` and a `proposal` image, for example
   disconnected wallet, put the position prompt and single-source note
   in Pool overview. Show balances, Max and the position when connected.
   Keep the single-source notice in review as well.
-- Move removes the repeated introduction. Keep the steps, separate
+- Move keeps just the note about the optional swap. Keep the steps, separate
   approval warning, connection choices, chain switch and pasted-address
   guidance in view. Keep delivery limits, daily allowance, fees, approval
   and risk acknowledgement visible whenever they apply.

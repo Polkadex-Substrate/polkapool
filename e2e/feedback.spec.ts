@@ -227,10 +227,10 @@ for (const width of [320, 390, 521, 860, 861, 1280]) {
         await page.getByRole('button', { name: COPY['move.across'] }).click();
       }
       const pool = screen === 'Pool';
-      const note = pool ? page.locator('.pool-notes .info-chip') : page.getByText(COPY['trade.walletControl'], { exact: true });
+      const note = pool ? page.locator('.pool-notes .info-chip') : page.getByText(COPY['move.separate'], { exact: true });
       const controls = pool
         ? [page.getByRole('link', { name: COPY['pool.sharesLink'] }), page.locator('.pool-card .btn-cta'), page.locator('.pool-overview summary')]
-        : [page.locator('.getting-started summary'), page.locator('.trade-next')];
+        : [page.locator('.move-wallets button').first(), page.locator('.move-wallets button').last(), page.locator('.move-card .btn-cta')];
       await expect(note).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await expect(tab).toBeVisible();

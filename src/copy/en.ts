@@ -75,7 +75,11 @@ export const BANNED_WORDS_EXACT_CASE: readonly string[] = Object.freeze([
 // COPY-BEGIN
 export const COPY = Object.freeze({
   'move.title': 'Other Networks',
-  'move.intro': 'Move tokens between {chain} and {network}. You can include a swap on Polkadex.',
+  'move.intro': 'You can include a swap on Polkadex.',
+  'move.checkReceipt': 'Check what you will get in the move review.',
+  'move.checkAfterSwap': 'Check what you will get in the move review after the swap.',
+  'move.checkSale': 'Check the least you will get in the sale review.',
+  'move.feeUnit': '{fee} ({unit})',
   'move.mode': 'Swap network mode',
   'move.local': 'On Polkadex',
   'move.across': 'Other Networks',
@@ -283,7 +287,7 @@ export const COPY = Object.freeze({
   'move.sell.arrivesAtLeast': 'Arrives on {chain}, at least',
   'move.sell.staysAbout': 'Stays in your Polkadex wallet as USDT, about',
   'move.sell.protection': 'Price protection',
-  'move.sell.note': 'One approval does both: the swap and the move happen together or not at all. If the price turns out better than your price protection, the extra USDT stays in your Polkadex wallet.',
+  'move.sell.note': 'Approve once to swap and send on Polkadex. If one fails, both fail. Delivery is a separate step. If you get a better price, the extra {token} stays in your Polkadex wallet.',
   'move.sell.confirm': 'Sell and move',
   'move.sell.leftover': '{amount} stayed in your Polkadex wallet.',
   'move.sell.leftoverUnknown': 'Check your Polkadex wallet for any USDT that stayed there after the sale.',

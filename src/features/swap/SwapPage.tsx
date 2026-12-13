@@ -124,7 +124,7 @@ export function SwapPage() {
       {(routePaused || (mode === 'local' && swapPaused)) && <p className="muted small"><Link to="/status">{t('move.statusLink')}</Link></p>}
       {mode !== 'local' ? <MoveScreen svc={svc} route={mode === 'across' ? null : mode} localSwap={routeAllows => <SwapContent svc={svc} headingLevel={2} routeAllows={routeAllows} />} onLocal={() => setMode('local')} /> : <SwapContent svc={svc} />}
       {!routePaused && mode !== 'local' && svc?.move && <MoveStatusLink move={svc.move} route={mode !== 'across'} />}
-      {mode !== 'local' && <TradeSupport />}
+      {(mode === 'buy' || mode === 'sell') && <TradeSupport />}
     </div>
   );
 }
