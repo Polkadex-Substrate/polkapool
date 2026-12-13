@@ -623,9 +623,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .hero-row svg { flex: none; }
 .hero-text, .hero-row .hero-amount { flex: 1 1 0; min-width: 0; }
 .review-hero { grid-template-columns: minmax(0, 1fr); }
-.sheet .kv, .pool-position .kv { grid-template-columns: minmax(0, 1fr); }
-.sheet .kv > div, .pool-position .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
-.sheet .kv dd, .pool-position .kv dd { margin-inline-start: auto; max-width: 100%; }
+.sheet .kv { grid-template-columns: minmax(0, 1fr); }
+.sheet .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.sheet .kv dd { margin-inline-start: auto; max-width: 100%; }
 .review-number {
   display: inline-block; vertical-align: bottom; max-width: 100%;
   white-space: nowrap; overflow-x: auto;
@@ -722,7 +722,9 @@ pre.call {
 .pool-stats { padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); }
 .section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .pool-position { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); }
-.pool-position .kv { margin-bottom: 0; }
+.pool-position .kv { margin-bottom: 0; grid-template-columns: minmax(0, 1fr); }
+.pool-position .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.pool-position .kv dd { margin-inline-start: auto; max-width: 100%; }
 .pool-pair { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); font-weight: 600; }
 .pool-overview { margin-top: 20px; }
 .pool-overview > summary { justify-content: space-between; }
