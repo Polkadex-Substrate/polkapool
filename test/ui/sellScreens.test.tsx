@@ -38,6 +38,7 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   await openSell(user);
   expect(screen.getByText(t('move.stepSellOne'))).toBeTruthy();
   expect(screen.queryByText(t('move.separate'))).toBeNull();
+  expect(screen.getByText(/Delivery is a separate step./)).toBeTruthy();
   expect.soft(screen.queryByText(/extra tUSDT stays/)).toBeTruthy();
   const summary = document.querySelector('.move-card .quote-summary')!;
   expect(summary).toBeTruthy(); expect(summary.textContent).toContain('Check the least you will get in the sale review.');
