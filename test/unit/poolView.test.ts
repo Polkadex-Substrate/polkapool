@@ -32,6 +32,9 @@ describe('primary button (UX rule 5.8, like the swap)', () => {
       expect(cta({ ...waiting, tab: 'remove', hasAmount: false })).toMatchObject({ key: 'pool.tab.remove', action: 'none', disabled: true });
     }
   });
+  test('a selected wallet still waiting for pool account sync cannot review', () => {
+    expect(cta({ issues: [issue('connect', 'idle')] })).toMatchObject({ action: 'none', disabled: true });
+  });
   test('no pool shares: said on the button, disabled (withdraw only)', () => {
     expect(cta({ tab: 'remove', hasAmount: false, issues: [issue('noShares')] })).toMatchObject({ key: 'pool.cta.noShares', disabled: true });
   });

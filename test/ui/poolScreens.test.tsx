@@ -32,8 +32,9 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const f = fakeSession({ held: o.held ?? 0n });
   const timers = manualTimers();
   const storage = memoryStorage();
+  const enable = vi.fn(async () => ({ signer: { tag: 'ext-signer' }, accounts: { get: async () => [{ address: ALICE42, name: 'Alice' }] } }));
   const win = o.extension === false ? {} : {
-    injectedWeb3: { 'polkadot-js': { enable: async () => ({ signer: { tag: 'ext-signer' }, accounts: { get: async () => [{ address: ALICE42, name: 'Alice' }] } }) } },
+    injectedWeb3: { 'polkadot-js': { enable } },
   };
   let n = 0;
   const factories: AppServiceFactories = {
@@ -44,7 +45,7 @@ function mount(o: { held?: bigint; extension?: boolean } = {}) {
   const build = { version: '0.3.0', commit: 'abc1234', network: 'polkadex-testnet' };
   const router = createMemoryRouter(appRoutes({ net: TESTNET, build, pathGateway: false, configOk: true, factories }), { initialEntries: ['/pool'] });
   render(<RouterProvider router={router} />);
-  return { f, timers, storage, router };
+  return { f, timers, storage, router, enable };
 }
 
 async function settle() { await act(async () => { await flush(); }); }
@@ -133,6 +134,21 @@ describe('Pool screen', () => {
     await user.keyboard('{Escape}');
     expect(field.value).toBe('01');
     expect(document.activeElement).toBe(connect);
+    expect(m.f.sent).toHaveLength(0);
+  });
+  test.each([true, false])('recheck withdrawal entry at wallet access, cleared %s', async cleared => {
+    const m = mount(), user = userEvent.setup(); await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    const main = within(screen.getByRole('main'));
+    await user.click(main.getByRole('radio', { name: COPY['pool.tab.remove'] }));
+    const field = main.getByLabelText(COPY['pool.remove.exactLabel']);
+    await user.type(field, '123');
+    await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
+    const access = screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
+    if (cleared) fireEvent.change(field, { target: { value: '' } });
+    await user.click(access);
+    await settle();
+    expect(m.enable).toHaveBeenCalledTimes(cleared ? 0 : 1);
     expect(m.f.sent).toHaveLength(0);
   });
   test('invalid exact shares do not ask for a wallet, valid shares or a percentage do', async () => {
