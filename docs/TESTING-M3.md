@@ -81,11 +81,14 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 
 ## 2. Disclosures
 
-- [ ] Under the deposit fields: "Pool risk" with "You add both tokens at the
-      current price. If the price moves, the value of your share changes
-      compared with holding the tokens ...". No promise of any return.
-- [ ] Under it: "Every swap pays a pool fee of 0.3%, which stays in the pool
-      ...; it is not fixed and nothing here promises a return."
+- [ ] Read "Pool risk" under the deposit fields. Check that adding both
+      tokens uses the current price. A price change can leave you with more
+      of one token and less of the other. Look for both warnings. Your share
+      may be worth less than if you kept both tokens, and you may get back
+      less value than you put in.
+- [ ] Below it, check for "Each swap pays a pool fee of 0.3%." The fee stays
+      in the pool and adds to each share. The total depends on swap volume.
+      The note must not promise a gain.
 - [ ] Help has "What happens to my pool share when the price moves?" with a
       plain answer.
 - [ ] Nowhere on Pool, its review, tracker or Activity: "liquidity pool", "LP
