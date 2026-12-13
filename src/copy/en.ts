@@ -945,6 +945,7 @@ export const COPY = Object.freeze({
   'pool.moreThanHeld': 'You hold {held} pool shares. Withdraw at most that.',
   'pool.removeTooSmall': 'That is too few pool shares to get both tokens back. Withdraw at least {min} pool shares.',
   'pool.reserveLeft.second': 'The pool always keeps a minimum of each token. Withdraw at most {max} pool shares.',
+  'pool.cta.add': 'Add liquidity',
   'pool.cta.chooseAmount': 'Choose an amount',
   'pool.cta.notEnough': 'Not enough {asset}',
   'pool.cta.noShares': 'No pool shares to withdraw',

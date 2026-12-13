@@ -2,7 +2,7 @@
 
 Swap design approved 12 Dec 2026 for [#223](https://github.com/Polkadex-Substrate/polkapool/issues/223)
 and [#224](https://github.com/Polkadex-Substrate/polkapool/issues/224).
-The approval covers Swap. Pool and Move remain separate design steps.
+That approval covers Swap. The separate [card review](https://github.com/Polkadex-Substrate/polkapool/issues/225#issuecomment-7663821170) covers Pool, Move and Direct transfer.
 Track implementation and acceptance on the linked issues.
 
 ## Compare the two screens
@@ -85,12 +85,19 @@ Ethereum picker, pasted-recipient check and token-approval step.
 
 ## Pool and Move comparison for review
 
-The following proposal is separate from the approved Swap change. The
-Playwright report contains the **Pool and Move design** cases. At 320 and
+The [original report](https://github.com/Polkadex-Substrate/polkapool/actions/runs/49016511065/artifacts/16635176085)
+contains the **Pool and Move design** cases. At 320 and
 1280 px each case captures the disconnected app and a static preview of
 the same form with no working event handlers. The fixture uses a simulated
-network. To recreate it, run
+network. Recreate it on revision `4f6fce3` with
 `npm run test:e2e -- e2e/layoutProposal.spec.ts --reporter=html`.
+
+For the implemented Pool card, use
+`npm run test:e2e -- e2e/poolCard.spec.ts --reporter=html`.
+The **Pool card** cases exercise the running app at both widths with normal
+and doubled text. They cover empty and filled forms and keyboard dismissal
+of the wallet picker. The remaining Move comparison uses a detached form.
+Final screenshots, real devices and screen readers still need verification.
 
 | Case | First action and hint | Keep visible |
 | --- | --- | --- |
