@@ -39,10 +39,15 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
         action: document.querySelector('form .btn-cta')!.getBoundingClientRect().top,
       }));
       expect(bounds.action).toBeGreaterThanOrEqual(bounds.hint);
-      if (add) {
-        const risk = page.locator('.pool-notes .info-chip');
-        await risk.evaluate(el => el.scrollIntoView({ block: 'center' }));
-        await expectUncovered(risk);
+    }
+    if (add) {
+      for (const [state, note] of [
+        ['risk', page.locator('.pool-notes .info-chip')],
+        ['fees', page.locator('.pool-notes p').filter({ hasText: '0.3%' })],
+      ] as const) {
+        await note.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await expectUncovered(note);
+        await info.attach(state, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
       }
     }
     const value = add ? '10' : '10000';
