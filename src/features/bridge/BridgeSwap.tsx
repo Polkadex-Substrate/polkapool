@@ -242,6 +242,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     store.request();
     discoveryTimer.current = setTimeout(() => {
       discoveryTimer.current = null;
+      if (current && !current()) return;
       const list = store.getSnapshot();
       if (list.length > 1) { setPicking(true); return; }
       connectWith(list[0] ?? null);
@@ -255,7 +256,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     if (!picking) return;
     const outside = (event: Event) => {
       const target = event.target;
-      if (target instanceof Node && !pickerBox.current?.contains(target) && !connectTrigger.current?.contains(target)) setPicking(false);
+      if (target instanceof Node && !pickerBox.current?.contains(target) && (target === primary.current || !connectTrigger.current?.contains(target))) setPicking(false);
     };
     // Non-modal: preserve focus at the user's destination rather than returning it.
     document.addEventListener('focusin', outside);
@@ -279,12 +280,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     : null;
   const openWallet = async () => {
     const request = ++lookup.current;
-    // A changed form, account, direction or screen invalidates the read and picker.
-    const current = () => {
-      const now = c.getSnapshot();
-      return request === lookup.current && now.account === s.account && now.evmAccount === s.evmAccount
-        && now.pastedRecipient === s.pastedRecipient && canTransfer(direction) && svc.approvalsAllowed;
-    };
+    const valid = c.directWalletCheck();
+    const current = () => request === lookup.current && valid() && canTransfer(direction);
     setChecking(true); c.clearError();
     try {
       await c.checkDirectWallet();
@@ -400,7 +397,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
         {!pending && <button type="submit" className="btn btn-cta" disabled={blocked || needsAmount || s.busy || checking || !svc.approvalsAllowed}
-          ref={primary} aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>
+          ref={primary} aria-expanded={walletAction && !needLocal ? picking : undefined}
+          aria-controls={walletAction && !needLocal && picking ? pickerId : undefined}
+          aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>
           {t(s.busy || checking ? 'move.checking' : walletAction ?? (sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review'))}</button>}
         {!pending && needsAmount && <p id={amountId} className="muted small center">{t('swap.cta.enterAmount')}</p>}
         {actionError}

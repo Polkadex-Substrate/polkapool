@@ -817,6 +817,18 @@ export class MoveController {
     return { parsed, amount, received, cap };
   }
 
+  /** Keep the request bound to the same form, accounts, chain and runtime
+   * until extension access. A version change retains its original warning. */
+  directWalletCheck(): () => boolean {
+    const version = this.version;
+    return () => {
+      if (version !== this.version) return false;
+      if (this.d.session.state() !== 'connected') { this.setError('move.offline'); return false; }
+      if (!this.d.session.bridge!.ready()) { this.setError('move.upgradeRequired'); return false; }
+      return true;
+    };
+  }
+
   /** Check the public parts of a direct transfer before requesting either account.
    * The subsequent review still reads everything afresh, including balances and fees. */
   checkDirectWallet(): Promise<void> {
@@ -824,19 +836,20 @@ export class MoveController {
     if (d.session.state() !== 'connected') throw new Error('move.offline');
     if (!chain.ready()) throw new Error('move.upgradeRequired');
     const { form, pastedRecipient, account } = this.s;
+    if (form.direction === 'in' && this.s.evmWrongChain) throw new Error('move.wrongNetwork');
     const pasted = pastedRecipient.trim();
     if (form.direction === 'in' && !account && pasted && !checkSs58(pasted, d.hash).ok) throw new Error('move.pastedInvalid');
-    return this.checkDirectRoute(form);
+    return this.checkDirectRoute(form, form.recipient || this.s.evmAccount);
   }
 
-  private async checkDirectRoute(form: MoveForm): Promise<void> {
+  private async checkDirectRoute(form: MoveForm, recipient: string | null): Promise<void> {
     const d = this.d;
     if ((await d.session.selfCheck()).length) throw new Error('move.routeMismatch');
     const route = await d.session.bridge!.route(form.asset);
     this.directAmounts(form, route);
     const token = await d.evm.checkRoute(route);
-    if (form.direction === 'out' && form.recipient) {
-      evmRecipient20(form.recipient, [route.contract, token, ...bridgeContracts(d.net.bridge!)]);
+    if (form.direction === 'out' && recipient) {
+      evmRecipient20(recipient, [route.contract, token, ...bridgeContracts(d.net.bridge!)]);
     }
   }
 
