@@ -154,11 +154,8 @@ describe('secret and bypass scans read binaries as text, on every grep', () => {
   });
 });
 
-// The stub starts a shell for every grep call, and keyed-url makes about 4300
-// of them over the tracked tree: 3.6 s here against 1.7 s without the stub
-// (dashes 0.6 s, the other guards under 0.4 s each). Process spawning is much
-// slower on macOS, where one run passed 30 s, so this block gets an explicit
-// budget instead of the 30 s default. The test proves behaviour, not speed.
+// The BSD stub starts a shell for each grep. Keep this behaviour check separate
+// from the built-tree timing and process counts in guards.test.ts.
 const REAL_TREE_TIMEOUT_MS = 180_000;
 describe('the real tree under BSD grep behaviour', { timeout: REAL_TREE_TIMEOUT_MS }, () => {
   test.each(['dashes', 'keyed-url', 'config-literals', 'ignore-hints', 'core-purity', 'no-ts-directives', 'sdk-confinement'])('%s passes', (guard) => {

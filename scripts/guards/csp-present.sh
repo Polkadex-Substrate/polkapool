@@ -37,6 +37,7 @@ if printf '%s\n' "$CSP" | grep -qE "'unsafe-inline'|'unsafe-eval'|'unsafe-hashes
 fi
 # Source lists: no wildcard host and no scheme-only source anywhere (a bare
 # `https:` or `wss:` allows every host; data: is allowed for images only).
+SCHEME_ONLY='^[A-Za-z][A-Za-z0-9+.-]*:$'
 check_sources() {
   _d="$1"
   for src in $(directive "$_d"); do
@@ -45,7 +46,7 @@ check_sources() {
       *"*"*) fail "$_d entry '$src' has a wildcard host"; continue ;;
       data:) [ "$_d" = "img-src" ] && continue ;;
     esac
-    if printf '%s\n' "$src" | grep -qE '^[A-Za-z][A-Za-z0-9+.-]*:$'; then
+    if [[ $src =~ $SCHEME_ONLY ]]; then
       fail "$_d entry '$src' is a scheme-only source (it allows every host)"
     fi
   done
