@@ -29,9 +29,22 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(stats).toContainText('1,414,213,562,373,095');
     const sizes = ['20,262.808627', '40,939.143962', '105,579.897587'];
     for (const [i, size] of sizes.entries()) await expect(rows.nth(i)).toContainText(size + ' PDEX');
-    await expect(stats).toContainText('0.3%');
+    await expect(stats).toContainText('0.3% of every swap, kept in the pool');
+    await expect(stats.locator('.pool-depth p')).toHaveText(
+      'Compare your average sale price with the pool price now. These drops do not include the pool fee.',
+    );
+    await expect(rows).toHaveText(sizes.map((size, i) => `${size} PDEX About ${[1, 2, 5][i]}% less per PDEX`));
+    const figures = stats.locator('.review-number');
+    await expect(figures).toHaveText([
+      '2,000,000', '1,000,000', '1', '0.5', '1', '2', '1,414,213,562,373,095', ...sizes,
+    ]);
+    for (const figure of await figures.all()) {
+      expect(await figure.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+      expect(await figure.evaluate(el => el.scrollWidth - el.clientWidth), await figure.textContent() ?? '').toBeLessThanOrEqual(1);
+    }
     await capture('reserves', stats.locator('dd').first());
     await capture('shares', stats.locator('dd').nth(2));
+    await capture('price-change', stats.locator('.pool-depth p'));
     await capture('first-sale', rows.first());
     await capture('last-sale', rows.last());
     await capture('fee', stats.locator('dd').last());
