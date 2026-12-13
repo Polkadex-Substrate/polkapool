@@ -301,7 +301,7 @@ export const COPY = Object.freeze({
   'route.blocked.move': 'Transfers in this direction are unavailable.',
   'route.blocked.swap': 'Swaps on Polkadex are unavailable.',
   'route.blocked.route': 'This combination of a transfer and a swap is unavailable.',
-  'route.current': 'Go to Other Networks. Check your current swap or transfer. Then pick a new route.',
+  'route.current': 'Go to Other Networks. Check your current swap or transfer. You cannot pick a new route yet.',
   'route.buy': 'Buy {local} with {remote} on {chain}',
   'route.sell': 'Sell {local} for {remote} on {chain}',
   'route.buyIntro': 'Move {remote} from {chain} to {network}, then swap it for {local}. Each step is reviewed on its own, and the swap price is set when you review the swap.',
