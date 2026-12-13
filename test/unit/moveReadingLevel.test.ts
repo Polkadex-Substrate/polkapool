@@ -5,10 +5,10 @@ import { expect, test } from 'vitest';
 import { COPY } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5',
-  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20',
-  'existing afterwards approval delivered execute limited permission recover refunded separate',
-  'automatic confirmation delivery separately usually',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at block changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves',
+  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment needed nothing opened prices receive recheck update value withdrawn',
+  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing',
+  'automatic confirmation delivery separately usually information',
   'automatically',
 ];
 const syllables = new Map(pronunciations.flatMap((group, i) =>
@@ -86,7 +86,51 @@ const keys = [
   'move.tokenFee',
 ] as const;
 
-test.each(keys)('%s is at most grade five', key => {
+// Swap and Pool share the check failures. Check each fee and limit separately.
+const reviewKeys = [
+  'review.notConfirmed',
+  'review.notConfirmedBalances',
+  'review.notConfirmedConnection',
+  'review.notConfirmedStalled',
+  'swap.networkFeeNote',
+  'pool.networkFeeNote',
+  'pool.review.minAddedNote',
+  'pool.review.minReceivedNote',
+  'pool.review.keepsMinimum',
+  'pool.review.risk',
+  'pool.review.wouldFail',
+  'swap.accountChanged',
+  'swap.callChanged',
+  'action.refused',
+  'review.checkingPrice',
+  'review.readFailed',
+  'swap.checkingPrice',
+  'swap.priceChanged',
+  'pool.review.changed',
+  'swap.reviewHint',
+  'swap.protectionSummary',
+  'swap.poolFeeNote',
+  'swap.poolFeeLabel',
+  'swap.networkFeeLabel',
+  'swap.cancel',
+  'swap.review',
+  'swap.reviewTitle',
+  'swap.youPay',
+  'swap.youPayAbout',
+  'swap.youReceive',
+  'swap.youReceiveAbout',
+  'pool.review.youAdd',
+  'pool.review.youGiveBack',
+  'pool.review.youGet',
+  'pool.review.youReceive',
+  'pool.review.shareAfter',
+  'pool.review.minAdded',
+  'pool.review.maxAdded',
+  'pool.review.sharesLeft',
+  'pool.review.sharesTo',
+] as const;
+
+test.each([...keys, ...reviewKeys])('%s is at most grade five', key => {
   expect(COPY[key]).toBeTypeOf('string');
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
