@@ -17,18 +17,20 @@ describe('primary button (UX rule 5.8, like the swap)', () => {
     for (const code of ['config', 'approvalsOff', 'capability', 'status', 'noPool', 'emptyPool'] as const) {
       expect(cta({ wallet: 'disconnected', issues: [issue(code)] })).toMatchObject({ key: 'pool.cta.reviewAdd', action: 'none', disabled: true });
     }
-    // The same codes as an idle step are not environment blocks.
-    expect(cta({ wallet: 'disconnected', issues: [issue('status', 'idle')] })).toMatchObject({ key: 'swap.cta.connect' });
+    for (const code of ['signing', 'protection', 'zero', 'grammar', 'tooSmall', 'tooManyDecimals', 'tooLarge'] as const) {
+      expect(cta({ hasAccount: false, issues: [issue(code)] })).toMatchObject({ action: 'none', disabled: true });
+    }
+    for (const code of ['connecting', 'offline', 'wrongNetwork', 'poolUnknown', 'reading'] as const) {
+      expect(cta({ wallet: 'none', issues: [issue(code, 'idle')] })).toMatchObject({ action: 'none', disabled: true });
+    }
   });
-  test('wallet steps stay enabled and perform the step', () => {
-    expect(cta({ wallet: 'none' })).toMatchObject({ key: 'swap.cta.getWallet', action: 'getWallet', disabled: false });
-    expect(cta({ wallet: 'loading' })).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
-    expect(cta({ wallet: 'disconnected' })).toMatchObject({ key: 'swap.cta.connect', action: 'connect' });
-    expect(cta({ hasAccount: false })).toMatchObject({ key: 'swap.cta.connect' });
-  });
-  test('amount steps focus the field: Enter an amount (add), Choose an amount (withdraw)', () => {
-    expect(cta({ hasAmount: false })).toMatchObject({ key: 'swap.cta.enterAmount', action: 'focusAmount', disabled: false });
-    expect(cta({ tab: 'remove', hasAmount: false })).toMatchObject({ key: 'pool.cta.chooseAmount', action: 'focusAmount', disabled: false });
+  test('only a valid entry offers the wallet picker, even with no extension', () => {
+    for (const wallet of ['none', 'loading', 'disconnected', 'connected'] as const) {
+      const waiting = { wallet, hasAccount: false, issues: [issue('connect', 'idle')] };
+      expect(cta(waiting)).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
+      expect(cta({ ...waiting, hasAmount: false })).toMatchObject({ key: 'pool.cta.add', action: 'none', disabled: true });
+      expect(cta({ ...waiting, tab: 'remove', hasAmount: false })).toMatchObject({ key: 'pool.tab.remove', action: 'none', disabled: true });
+    }
   });
   test('no pool shares: said on the button, disabled (withdraw only)', () => {
     expect(cta({ tab: 'remove', hasAmount: false, issues: [issue('noShares')] })).toMatchObject({ key: 'pool.cta.noShares', disabled: true });
