@@ -330,8 +330,8 @@ describe('deposit pre-flight', () => {
     });
   });
   test('too small names the smallest deposit on the typed side', () => {
-    expect(firstAdd({ amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', vars: { min: { amount: 2n, asset: 'USDT', round: 'up' } } });
-    expect(firstAdd({ side: 'PDEX', typedDecimals: 12, amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', vars: { min: { amount: 5_580_472n, asset: 'PDEX' } } });
+    expect(firstAdd({ amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', secondKey: 'pool.addAtLeast', vars: { min: { amount: 2n, asset: 'USDT', round: 'up' } } });
+    expect(firstAdd({ side: 'PDEX', typedDecimals: 12, amount: { ok: true, value: 1n } })).toMatchObject({ code: 'tooSmall', secondKey: 'pool.addAtLeast', vars: { min: { amount: 5_580_472n, asset: 'PDEX' } } });
   });
   test('the plan is shown before the wallet is connected (the other field), not after a block', () => {
     expect(preflightAdd(addCtx({ account: null })).plan?.expectedShares).toBe(23_622_779_938n);

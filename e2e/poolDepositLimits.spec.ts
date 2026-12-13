@@ -36,7 +36,7 @@ for (const scarce of ['PDEX', 'tUSDT'] as const) test.describe(`Low ${scarce}`, 
       const usdt = page.locator('#pool-add-USDT');
       if (native) {
         await pdex.fill('0.000001');
-        await expect(issue.locator('p')).toHaveText(['This amount is too small to get pool shares.', 'Add at least 0.000002 PDEX.']);
+        await expect(issue.locator('p')).toHaveText(['This amount is too small to get pool shares.', 'Check your amount. Add at least 0.000002 PDEX.']);
         await expect(issue.locator('.review-number')).toHaveText('0.000002');
         await capture('minimum');
       }
