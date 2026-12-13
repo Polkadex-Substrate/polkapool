@@ -114,6 +114,14 @@ describe('guard batching on built files (#304)', () => {
     }
   });
 
+  test('no-test-signer still reports a marker if cut cannot run', () => {
+    const bin = tree({ cut: '#!/bin/sh\nexit 2\n' });
+    chmodSync(join(bin, 'cut'), 0o755);
+    const result = run('no-test-signer', tree(goodDist('POLKAPOOL_TEST_SIGNER')), { PATH: `${bin}:${process.env.PATH}` });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('dist/assets/index-abc.js:1:POLKAPOOL_TEST_SIGNER');
+  });
+
   test('keyed-url fails closed if the scanner cannot run', () => {
     const bin = tree({ node: '#!/bin/sh\nexit 2\n' });
     chmodSync(join(bin, 'node'), 0o755);
