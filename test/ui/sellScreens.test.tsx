@@ -37,6 +37,8 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   const chain = sellChain(), m = mountApp({ net: sellNet, chain }), user = userEvent.setup(); await settle(m);
   await openSell(user);
   expect(screen.getByText(t('move.stepSellOne'))).toBeTruthy();
+  expect(screen.queryByText(t('move.separate'))).toBeNull();
+  expect(screen.getByText(t('move.sell.note'))).toBeTruthy();
   const summary = document.querySelector('.move-card .quote-summary')!;
   expect(summary).toBeTruthy(); expect(summary.textContent).toContain('Check the least you will get in the sale review.');
   expect(summary.querySelectorAll('dl')).toHaveLength(1);

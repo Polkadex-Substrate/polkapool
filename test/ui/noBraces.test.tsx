@@ -36,6 +36,7 @@ test('the Move screen names the chain and the network from config in the select,
   expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Sepolia to Polkadex testnet', 'Polkadex testnet to Sepolia']);
   await user.selectOptions(select, 'out');
   expect(screen.getByText('Receiving address on Sepolia')).toBeTruthy();
-  expect(body()).toContain('Move tokens between Sepolia and Polkadex testnet'); expect(body()).toContain('Move to Sepolia');
+  expect(screen.getByLabelText('From Polkadex testnet')).toBeTruthy();
+  expect(screen.getByLabelText('To Sepolia')).toBeTruthy(); expect(body()).toContain('Move to Sepolia');
   expect(body()).not.toContain('{');
 });
