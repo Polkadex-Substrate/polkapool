@@ -638,6 +638,11 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   .review-number[data-size="2"] { font-size: min(1em, 14cqi); }
   .review-number[data-size="3"] { font-size: min(1em, 9.2cqi); }
   .review-number[data-size="4"] { font-size: min(1em, max(1rem, 7cqi)); }
+  /* Fit typical Pool share counts even with a doubled root size.
+     Keep the keyboard scroll fallback for longer values. */
+  :is(.pool-position, .pool-line, .pool-out, #pool-issue) .review-number[data-size="4"] {
+    font-size: min(1em, max(0.625rem, 8.5cqi));
+  }
 }
 .hero-label { font-size: 13px; color: var(--text-2); }
 .hero-amount { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -722,6 +727,9 @@ pre.call {
 .pool-stats { padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); }
 .section-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .pool-position { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); }
+.pool-out { grid-template-columns: minmax(0, 1fr); }
+.pool-out > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.pool-out dd { margin-inline-start: auto; max-width: 100%; }
 .pool-position .kv { margin-bottom: 0; grid-template-columns: minmax(0, 1fr); }
 .pool-position .kv > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
 .pool-position .kv dd { margin-inline-start: auto; max-width: 100%; }
@@ -737,9 +745,7 @@ pre.call {
 .pool-line { margin-top: 8px; }
 .pool-notes { margin-top: 10px; display: grid; gap: 6px; }
 .pool-notes strong { color: var(--text); }
-.pool-out { margin-top: 10px; grid-template-columns: minmax(0, 1fr); }
-.pool-out > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
-.pool-out dd { margin-inline-start: auto; max-width: 100%; }
+.pool-out { margin-top: 10px; }
 .kv dd.updating { color: var(--text-2); }
 .plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 
