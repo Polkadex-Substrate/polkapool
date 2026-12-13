@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { blake2AsU8a } from '@polkadot/util-crypto';
+import { PoolController } from '../../src/features/pool/controller.ts';
 import { appRoutes } from '../../src/App.tsx';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { figure } from '../helpers/nb.ts';
@@ -166,6 +167,16 @@ describe('Pool screen', () => {
     expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
     expect(main.getByText(COPY['quote.mismatch.main'])).toBeTruthy();
     expect(main.getByText(COPY['quote.mismatch.second'])).toBeTruthy();
+  });
+  test('a status refusal at activation keeps the picker closed', async () => {
+    const m = mount(), user = userEvent.setup(); await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await user.type(screen.getByLabelText(/You add PDEX/), '10');
+    const gate = vi.spyOn(PoolController.prototype, 'walletStepReady').mockReturnValue(false);
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] }));
+    expect(gate).toHaveBeenCalledWith('add');
+    expect(screen.queryByRole('button', { name: COPY['wallet.close'] })).toBeNull();
+    expect(m.enable).not.toHaveBeenCalled();
   });
   test('invalid exact shares do not ask for a wallet, valid shares or a percentage do', async () => {
     const m = mount(), user = userEvent.setup(); await settle();
