@@ -13,7 +13,7 @@ import { useWalletMenu, useWalletSnapshot, walletPhase } from '../../ui/WalletMe
 import { ChevronIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
 import { TokenPanel } from '../../ui/TokenPanel.tsx';
-import { reviewFigures, wholeTokens } from '../../ui/wholeTokens.tsx';
+import { reviewFigures } from '../../ui/wholeTokens.tsx';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
 import { depositShareText } from './format.ts';
@@ -131,18 +131,18 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
     <dl className="kv pool-stats">
       <div>
         <dt>{t('pool.reserves')}</dt>
-        <dd>{st ? wholeTokens(t('pool.both', { pdex: amountText(net, st.reservePdex, 'PDEX', 'down'), usdt: amountText(net, st.reserveUsdt, 'USDT', 'down') })) : unknown}</dd>
+        <dd>{st ? reviewFigures(t('pool.both', { pdex: amountText(net, st.reservePdex, 'PDEX', 'down'), usdt: amountText(net, st.reserveUsdt, 'USDT', 'down') })) : unknown}</dd>
       </div>
       <div>
         <dt>{t('pool.price')}</dt>
         <dd>
-          {prices ? wholeTokens(t('swap.rate', { from: symbolOf(net, 'PDEX'), rate: amountText(net, prices.usdtPerPdex, 'USDT', 'down') })) : unknown}
-          {prices && <span className="dd-note">{wholeTokens(t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') }))}</span>}
+          {prices ? reviewFigures(t('swap.rate', { from: symbolOf(net, 'PDEX'), rate: amountText(net, prices.usdtPerPdex, 'USDT', 'down') })) : unknown}
+          {prices && <span className="dd-note">{reviewFigures(t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') }))}</span>}
         </dd>
       </div>
       <div>
         <dt>{t('pool.totalShares')}</dt>
-        <dd>{st ? sharesOf(st.lpSupply) : unknown}</dd>
+        <dd>{st ? reviewFigures(sharesOf(st.lpSupply)) : unknown}</dd>
       </div>
       <div className="pool-depth">
         <dt>{t('pool.depth.label')}</dt>
@@ -162,11 +162,17 @@ function DepthLines({ net, s }: { net: Readonly<PolkadexNetworkConfig>; s: PoolS
   if (v.kind === 'unknown') return <>{t('value.unknown')}</>;
   if (v.kind === 'none') return <>{t('value.none')}</>;
   return (
-    <ul className="plain-list">
-      {v.rows.map((r) => (
-        <li key={r.bps}>{wholeTokens(t('pool.depth.line', { amount: amountText(net, r.amountPdex, 'PDEX', 'down'), x: t('swap.percent', { x: percentText(r.bps) }) }))}</li>
-      ))}
-    </ul>
+    <>
+      <p>{t('pool.depth.note')}</p>
+      <ul className="plain-list">
+        {v.rows.map((r) => (
+          <li key={r.bps}>
+            <span>{reviewFigures(amountText(net, r.amountPdex, 'PDEX', 'down'))}</span>{' '}
+            <span>{t('pool.depth.line', { x: t('swap.percent', { x: percentText(r.bps) }) })}</span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PoolPage } from '../../src/features/pool/PoolPage.tsx';
 import { DEPTH_BPS } from '../../src/core/pool/depth.ts';
 import { sellSizeForImpactBps } from '../../src/core/amm/impact.ts';
-import { amountText, percentText } from '../../src/features/swap/format.ts';
+import { amountText } from '../../src/features/swap/format.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { t } from '../../src/copy/en.ts';
 import { setupM6, m6Stops } from '../helpers/m6Setup.tsx';
@@ -18,11 +18,13 @@ test('a read pool shows the three sale sizes with their price change', async () 
   const m = await setupM6(); const st = m.pool.getSnapshot().state!;
   render(<MemoryRouter><PoolPage /></MemoryRouter>);
   expect(screen.getByText(t('pool.depth.label'))).toBeTruthy();
-  const items = [...depth()!.querySelectorAll('li')].map((li) => li.textContent);
-  expect(items).toEqual(DEPTH_BPS.map((bps) => t('pool.depth.line', {
-    amount: amountText(TESTNET, sellSizeForImpactBps(st.reservePdex, bps), 'PDEX', 'down'), x: t('swap.percent', { x: percentText(bps) }),
-  })));
-  expect(items[0]).toMatch(/1%/); expect(items[2]).toMatch(/5%/);
+  expect(depth()!.querySelector('p')?.textContent).toBe('Compare your average sale price with the pool price now. These drops do not include the pool fee.');
+  const items = [...depth()!.querySelectorAll('li')];
+  expect(items.map(li => li.querySelector('span')?.textContent)).toEqual(DEPTH_BPS.map(bps =>
+    amountText(TESTNET, sellSizeForImpactBps(st.reservePdex, bps), 'PDEX', 'down')));
+  expect(items.map(li => li.lastElementChild?.textContent)).toEqual([
+    'About 1% less per PDEX', 'About 2% less per PDEX', 'About 5% less per PDEX',
+  ]);
 });
 test.each([
   ['loading', { pool: 'unknown', state: null, head: null }, 'pool.depth.loading'],
@@ -32,6 +34,7 @@ test.each([
   const m = await setupM6(); vi.spyOn(m.pool, 'getSnapshot').mockReturnValue({ ...m.pool.getSnapshot(), ...patch } as never);
   render(<MemoryRouter><PoolPage /></MemoryRouter>);
   expect(depth()!.textContent).toContain(t(key)); expect(depth()!.querySelector('li')).toBeNull();
+  expect(depth()!.querySelector('p')).toBeNull();
 });
 
 test('the benefits link is beside Add, before the inputs and absent on Withdraw (#227)', async () => {
