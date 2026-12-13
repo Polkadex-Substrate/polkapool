@@ -26,6 +26,7 @@ test('validates the destination, claims both tokens once from the faucet host an
   let finish!: (response: Response)=>void;
   const send=vi.fn((_url: string, _options: RequestInit)=>new Promise<Response>(resolve=>{finish=resolve;})); mockApi(send);
   await mount();
+  expect(screen.getByText('Request test PDEX and tUSDT together for your Polkadex test wallet. PDEX also pays swap fees.')).toBeTruthy();
   const input=screen.getByLabelText('Public Polkadex address');
   const button=screen.getByRole('button',{name:'Request test tokens'});
   const form=button.closest('form')!;
@@ -100,7 +101,8 @@ test('a different faucet asset disables the pool claim form', async () => {
 
 test('a network with no faucet base calls nothing and says the faucet is unavailable', async () => {
   const send=vi.fn(); mockApi(send);
-  await mount({...TESTNET, faucetUrl: null});
+  await mount({...TESTNET, faucetUrl: null, assets: {...TESTNET.assets, USDT: null}});
+  expect(screen.queryByText(/Request test PDEX and USDT together/)).toBeTruthy();
   expect(screen.getByText(/faucet is unavailable/)).toBeTruthy();
   const button=screen.getByRole('button',{name:'Request test tokens'});
   expect(button).toHaveProperty('disabled',true);

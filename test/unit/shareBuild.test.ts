@@ -31,17 +31,18 @@ const DESC = (line: string, testnet: boolean) => `${line}${testnet ? ' Test netw
 interface Want { file: string; title: string; description: string; url: string; image: string; alt: string }
 function expected(net: Readonly<PolkadexNetworkConfig>): Want[] {
   const tn = net.isTestnet, site = net.siteUrl, usdt = tn ? 'tUSDT' : 'USDT', app = tn ? T : 'Polkapool';
+  const pair = (line: string) => DESC(`${line} The pool pairs PDEX with ${usdt}.`, tn);
   const swapAlt = ALT('Swap', `a PDEX to ${usdt} swap`, 'Exchange tokens straight from your wallet.', tn);
   const pages: Want[] = [
-    { file: 'index.html', title: app, description: DESC(COPY['app.description'], tn), url: site, image: `${site}og/swap.png`, alt: swapAlt },
-    { file: 'swap.html', title: `Swap | ${app}`, description: DESC('Exchange tokens straight from your wallet.', tn), url: `${site}swap`, image: `${site}og/swap.png`, alt: swapAlt },
-    { file: 'pool.html', title: `Pool | ${app}`, description: DESC('Add tokens, manage your share, or withdraw to your wallet.', tn), url: `${site}pool`, image: `${site}og/pool.png`,
+    { file: 'index.html', title: app, description: DESC(`Swap PDEX and ${usdt} on the Polkadex network pool, from your own wallet.`, tn), url: site, image: `${site}og/swap.png`, alt: swapAlt },
+    { file: 'swap.html', title: `Swap | ${app}`, description: pair('Exchange tokens straight from your wallet.'), url: `${site}swap`, image: `${site}og/swap.png`, alt: swapAlt },
+    { file: 'pool.html', title: `Pool | ${app}`, description: pair('Add tokens, manage your share, or withdraw to your wallet.'), url: `${site}pool`, image: `${site}og/pool.png`,
       alt: ALT('Pool', `the PDEX and ${usdt} pool and its share bar`, 'Add tokens, manage your share, or withdraw to your wallet.', tn) },
-    { file: 'activity.html', title: `Activity | ${app}`, description: DESC('Your swaps, pool changes and moves, saved in this browser.', tn), url: `${site}activity`, image: `${site}og/activity.png`,
+    { file: 'activity.html', title: `Activity | ${app}`, description: pair('Your swaps, pool changes and moves, saved in this browser.'), url: `${site}activity`, image: `${site}og/activity.png`,
       alt: ALT('Activity', 'a list of swaps and pool changes', 'Your swaps, pool changes and moves, saved in this browser.', tn) },
-    { file: 'status.html', title: `Status | ${app}`, description: DESC('New swaps, price checks and moves across networks.', tn), url: `${site}status`, image: `${site}og/status.png`,
+    { file: 'status.html', title: `Status | ${app}`, description: pair('New swaps, price checks and moves across networks.'), url: `${site}status`, image: `${site}og/status.png`,
       alt: ALT('Status', 'the Connection, Price checks, New swaps and Pool rows', 'New swaps, price checks and moves across networks.', tn) },
-    { file: 'help.html', title: `Help | ${app}`, description: DESC(COPY['help.realApp'], tn), url: `${site}help`, image: `${site}og/help.png`,
+    { file: 'help.html', title: `Help | ${app}`, description: pair(COPY['help.realApp']), url: `${site}help`, image: `${site}og/help.png`,
       alt: ALT('Help', 'a question mark over a list of help topics', COPY['help.realApp'], tn) },
   ];
   if (tn) pages.push({ file: 'faucet.html', title: `Get test tokens | ${app}`, description: DESC('Request test PDEX and tUSDT together for your Polkadex test wallet.', tn), url: `${site}faucet`, image: `${site}og/faucet.png`,
