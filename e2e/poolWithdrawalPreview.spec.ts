@@ -34,6 +34,22 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(rows.locator('dd')).toHaveText([
       '7,071,067,811,865', '9,999.999999 PDEX and 4,999.999999 tUSDT', '9,949.999999 PDEX and 4,975 tUSDT',
     ]);
+    const figures = page.locator('form .pool-line .review-number, .pool-out .review-number');
+    await expect(figures).toHaveText([
+      '14,142,135,623,730', '7,071,067,811,865', '9,999.999999', '4,999.999999', '9,949.999999', '4,975',
+    ]);
+    for (const figure of await figures.all()) {
+      expect(await figure.evaluate(el => getComputedStyle(el).whiteSpace === 'nowrap')).toBe(true);
+      if (await figure.evaluate(el => el.scrollWidth > el.clientWidth + 1)) {
+        await expect(figure).toHaveAttribute('tabindex', '0');
+        await figure.focus();
+        await expect.poll(async () => {
+          await figure.press('ArrowRight');
+          return figure.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft);
+        }).toBeLessThanOrEqual(1);
+        await figure.evaluate(el => { el.scrollLeft = 0; });
+      }
+    }
     await capture('limit', limit);
     await capture('shares', rows.nth(0));
     await capture('estimate', rows.nth(1));
@@ -49,6 +65,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(field).toHaveAccessibleDescription(message);
       await expect(action).toBeDisabled();
       await expect(rows).toHaveCount(0);
+      if (label !== 'fraction') await expect(issue.locator('.review-number')).toHaveText(label === 'small' ? '1,415' : '14,142,135,623,730');
       await capture(label, issue);
     }
     expect(requests).toBe(0);
