@@ -348,7 +348,10 @@ describe('Pool screen', () => {
     await settle();
     const btn = screen.getByRole('button', { name: t('pool.cta.notEnough', { asset: 'PDEX' }) }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(screen.getByText(t('err.notEnough.main', { asset: 'PDEX' }))).toBeTruthy();
+    expect(screen.getByText('Not enough PDEX for this deposit.')).toBeTruthy();
+    expect(document.querySelector('#pool-issue p:last-child')?.textContent?.replaceAll('\u00a0', ' ')).toBe(
+      'Add at most 0.354219 tUSDT. Keep 1 PDEX in your wallet. You pay the network fee in PDEX. You cannot use staked or locked PDEX.',
+    );
     const usdtMax = within(screen.getByLabelText(/You add tUSDT/).closest('.token-panel') as HTMLElement).getByRole('button', { name: COPY['swap.max'] });
     await user.click(usdtMax);
     await settle();
