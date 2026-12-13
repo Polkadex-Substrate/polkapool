@@ -36,7 +36,7 @@ for (const scarce of ['PDEX', 'tUSDT'] as const) test.describe(`Low ${scarce}`, 
       const usdt = page.locator('#pool-add-USDT');
       if (native) {
         await pdex.fill('0.000001');
-        await expect(issue.locator('p')).toHaveText(['This amount is too small to get pool shares.', 'Check your amount. Add at least 0.000002 PDEX.']);
+        await expect(issue.locator('p')).toHaveText(['This amount is too small to get pool shares.', 'Check what you typed. Add at least 0.000002 PDEX.']);
         await expect(issue.locator('.review-number')).toHaveText('0.000002');
         await capture('minimum');
       }
@@ -46,7 +46,7 @@ for (const scarce of ['PDEX', 'tUSDT'] as const) test.describe(`Low ${scarce}`, 
         const min = native ? '1 PDEX' : '0.000001 tUSDT';
         await expect(issue.locator('p')).toHaveText([
           `Not enough ${scarce} for this deposit.`,
-          `Add at most ${max}. Keep ${min} in your wallet. You pay the network fee in PDEX.` +
+          (native ? '' : 'Check what you typed. ') + `Add at most ${max}. Keep ${min} in your wallet. You pay the network fee in PDEX.` +
             (native ? ' You cannot use staked or locked PDEX.' : ''),
         ]);
         await expect(issue.locator('.review-number')).toHaveText([max.split(' ')[0]!, min.split(' ')[0]!]);
