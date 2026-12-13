@@ -57,6 +57,7 @@ async function start(o: { held?: bigint } = {}) {
   const m = mount(o);
   await settle();
   await act(async () => { m.f.emitHead(10); await flush(); });
+  await screen.findByRole('heading', { name: COPY['nav.pool'], level: 1 });
   const bar = within(screen.getByRole('banner'));
   await user.click(await bar.findByRole('button', { name: COPY['wallet.connectWallet'] }));
   await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
@@ -237,7 +238,7 @@ describe('Pool screen', () => {
     const m = mount({ held: LP_SUPPLY / 100n });
     await settle();
     await act(async () => { m.f.emitHead(10); await flush(); });
-    await user.type(screen.getByLabelText(/You add tUSDT/), '10');
+    await user.type(await screen.findByLabelText(/You add tUSDT/), '10');
     const estimate = () => document.querySelector('form .pool-line')?.textContent;
     expect(estimate()).toBe('You get about 23,622,779,938 pool shares. Those shares would be about 2.44% of the pool.');
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: COPY['wallet.connectWallet'] }));
