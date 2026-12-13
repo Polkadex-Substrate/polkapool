@@ -22,7 +22,8 @@ test('Swap with the settings and the keep-minimum toggle on, Pool with settings 
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(screen.getByRole('button', { name: t('swap.settings') }));
   await user.click(screen.getByRole('checkbox', { name: /Allow my wallet to go below/ }));
-  expect(plain(body())).toContain('Allow my wallet to go below 1 PDEX'); expect(plain(body())).toContain('below 1 PDEX, and the PDEX left');
+  expect(plain(body())).toContain('Allow my wallet to go below 1 PDEX');
+  expect(plain(screen.getByRole('alert').textContent ?? '')).toBe('If your wallet falls below 1 PDEX, the network may remove it. You could lose the PDEX left in it. Turn this on only to sell all your PDEX.');
   expect(body()).not.toContain('{');
   await act(async () => { await m.router.navigate('/pool'); }); await settle(m);
   await user.click(await screen.findByRole('button', { name: t('swap.settings') }));

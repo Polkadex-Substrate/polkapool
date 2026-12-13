@@ -2,12 +2,12 @@
 // This small, reviewed pronunciation list avoids heuristic counts and fails
 // closed on new words. Count a number as spoken (e.g. thirteen, twenty).
 import { expect, test } from 'vitest';
-import { COPY } from '../../src/copy/en.ts';
+import { COPY, t } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves',
-  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn',
-  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule',
+  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies',
+  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand',
   'automatic confirmation delivery separately usually information',
   'automatically',
 ];
@@ -170,4 +170,53 @@ test('the swap needs its own approval and only a later swap needs the receiving 
   expect(COPY['move.separate']).toContain('If a later swap or move cannot start, your tokens stay in your wallet on that network.');
   expect(COPY['move.separate']).toContain('The swap price is set when you review the swap.');
   expect(COPY['move.pasteHint']).toContain('You only need the address to get the tokens. You need the wallet to swap them later.');
+});
+
+// Read the fixed warning with representative spoken values. A decimal point
+// must not become a sentence break or a new placeholder disappear.
+const safetyKeys = [
+  'swap.priceChange',
+  'swap.minimumReceived',
+  'swap.maximumSold',
+  'swap.impactWarn',
+  'swap.impactConfirm',
+  'swap.keepMinToggle',
+  'swap.spendAtLeast',
+  'swap.leftAfterOf',
+  'swap.leftAfterRemoved',
+  'swap.review.removedWarn',
+  'swap.impactAck',
+  'swap.impactRetype',
+  'swap.confirm',
+  'swap.cta.impactHigh',
+  'swap.cta.impactHighHint',
+  'swap.impactHigh',
+  'swap.impactVeryHigh',
+  'swap.keepMinOff',
+  'swap.keepMinWarn',
+  'err.cannotEmpty.main',
+  'err.cannotEmpty.second',
+  'err.keepMin.main',
+  'err.keepMin.second',
+] as const;
+
+test.each(safetyKeys)('%s is at most grade five with spoken values', key => {
+  const text = t(key, {
+    x: 'ten', amount: 'ten', walletMin: 'one PDEX', asset: 'PDEX', min: 'one PDEX', max: 'ten PDEX',
+  }).replaceAll('%', ' percent');
+  expect(text).not.toMatch(/[{}]/);
+  expect(grade(text), text).toBeLessThanOrEqual(5);
+});
+
+test('high impact keeps the percentage, exact retype and a distinct final choice', () => {
+  expect(t('swap.impactWarn', { x: '30.9' })).toBe('This trade changes the price by 30.9%. Check the amount.');
+  expect(t('swap.impactAck', { x: '30.9' })).toBe('I understand this trade changes the price by 30.9%.');
+  expect(t('swap.impactRetype', { amount: '0001.05' })).toBe('Type the same amount again (0001.05) to go on');
+  expect(COPY['swap.cta.impactHighHint']).toBe('You can still review this swap. You will need to type the amount again.');
+  expect(COPY['swap.impactConfirm']).toBe('Swap despite the price change');
+});
+
+test('a wallet with other holdings must still keep the configured minimum', () => {
+  expect(t('err.cannotEmpty.main', { walletMin: '2 PDEX' })).toBe('This wallet must keep at least 2 PDEX. This rule applies while it holds pool shares, other tokens or staked PDEX.');
+  expect(t('err.cannotEmpty.second', { max: '9 PDEX' })).toBe('Sell at most 9 PDEX.');
 });
