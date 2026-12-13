@@ -13,7 +13,7 @@ guided journeys. Choosing either balance sets its counterpart. Changing
 direction starts a fresh amount. A paused direction remains visible with
 its reason. An active review, transfer or saved swap keeps its tracker.
 
-Under **Across networks**, choose the direction under Networks. From and To
+Under **Other Networks**, choose the direction under Networks. From and To
 show the same token for a direct transfer. With First swap selected, From
 shows the token spent on Polkadex and To shows the token transferred.
 Changing direction clears that choice. A pause keeps the selected pair
@@ -35,13 +35,14 @@ to choose those two balances directly. They should see that the first step
 delivers tUSDT and that a second review will set the swap price. Leaving
 after delivery keeps the tUSDT in the receiving wallet.
 
-Proposed mode labels are **Swap** and **Cross-chain**. Start with the
+[Decision #293](https://github.com/Polkadex-Substrate/polkapool/issues/293)
+names the modes **On Polkadex** and **Other Networks**. Start with the
 existing local Swap. Keep the share address `/swap` and the hash router's
 current entry point. Neither the URL nor a link preview carries a wallet,
 an amount, an address or a selected route. Keep the rest of the navigation
 unchanged while #226 is open.
 
-| Position | Swap | Cross-chain |
+| Position | On Polkadex | Other Networks |
 | --- | --- | --- |
 | From | Editable amount and token on Polkadex | Editable amount, token and sending network |
 | To | Quoted token and amount on Polkadex | Token, receiving network and amount for this step |
