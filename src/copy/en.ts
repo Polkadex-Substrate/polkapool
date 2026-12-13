@@ -287,7 +287,7 @@ export const COPY = Object.freeze({
   'move.sell.arrivesAtLeast': 'Arrives on {chain}, at least',
   'move.sell.staysAbout': 'Stays in your Polkadex wallet as USDT, about',
   'move.sell.protection': 'Price protection',
-  'move.sell.note': 'Approve once for both steps. If one step fails, both fail. If you get a better price, the extra {token} stays in your Polkadex wallet.',
+  'move.sell.note': 'Approve once to swap and send on Polkadex. If one fails, both fail. Delivery is a separate step. If you get a better price, the extra {token} stays in your Polkadex wallet.',
   'move.sell.confirm': 'Sell and move',
   'move.sell.leftover': '{amount} stayed in your Polkadex wallet.',
   'move.sell.leftoverUnknown': 'Check your Polkadex wallet for any USDT that stayed there after the sale.',
