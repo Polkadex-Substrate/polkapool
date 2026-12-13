@@ -193,7 +193,7 @@ export function preflightAdd(c: AddContext): AddPreflight {
     if (built.error === 'overflow') return result(block('tooLarge', 'pool.tooLarge', null));
     // The pool is not empty here (environment), and the amount is above zero, so only 'tooSmall' remains.
     const min = smallestAdd(c.state, c.side) as bigint;
-    return result(block('tooSmall', 'pool.addTooSmall', 'err.shareTooSmall.second', { min: amt(min, c.side, 'up') }));
+    return result(block('tooSmall', 'pool.addTooSmall', 'pool.addAtLeast', { min: amt(min, c.side, 'up') }));
   }
   plan = built.plan;
 

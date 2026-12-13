@@ -945,6 +945,7 @@ export const COPY = Object.freeze({
   'pool.connectFirst': 'Connect a Polkadex wallet to add to the pool.',
   'pool.connectFirstWithdraw': 'Connect a Polkadex wallet to withdraw from the pool.',
   'pool.addTooSmall': 'This amount is too small to get pool shares.',
+  'pool.addAtLeast': 'Check your amount. Add at least {min}.',
   'pool.notEnough': 'Not enough {asset} for this deposit.',
   'pool.addAtMost': 'Add at most {max}. Keep {walletMin} in your wallet. You pay the network fee in PDEX. You cannot use staked or locked PDEX.',
   'pool.addAtMostPlain': 'Add at most {max}. Keep {tokenMin} in your wallet. You pay the network fee in PDEX.',

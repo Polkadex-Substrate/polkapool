@@ -100,7 +100,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 
 ## 3. Add, typed in tUSDT
 
-1. "Add liquidity" is disabled with the hint "Type an amount.". Type
+1. "Add liquidity" is disabled with the hint "Type an amount." Type
    `1` in the tUSDT field ("You add tUSDT").
 2. [ ] The PDEX field fills at once with the amount at the pool price, tagged
       "At the pool price". Check "You get about N pool shares." Before
@@ -146,8 +146,11 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       enough PDEX", the most you can add, the wallet minimum of 1 PDEX,
       the network fee in PDEX and the warning about staked or locked PDEX.
 - [ ] Repeat both checks from the other field. "Add at most" should use
-      the token you typed. Check Max against that amount. At 320 px with
-      doubled text, check that the numbers and token names are readable.
+      the token you typed. Max fills the exact amount. The warning rounds
+      down to at most six decimal places.
+- [ ] Type a positive amount too small for pool shares. Check "Add at least"
+      for the same token, rounded up. At 320 px with doubled text, check
+      that the numbers and token names are readable.
 
 ## 5. Withdraw
 
