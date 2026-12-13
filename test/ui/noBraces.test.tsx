@@ -27,7 +27,7 @@ test('Swap with the settings and the keep-minimum toggle on, Pool with settings 
   expect(body()).not.toContain('{');
   await act(async () => { await m.router.navigate('/pool'); }); await settle(m);
   await user.click(await screen.findByRole('button', { name: t('swap.settings') }));
-  expect(body()).toContain('At most 5%.'); expect(body()).toContain('0.3% of every swap, kept in the pool'); expect(body()).not.toContain('{');
+  expect(body()).toContain('The limit can be at most 5%.'); expect(body()).toContain('0.3% of every swap, kept in the pool'); expect(body()).not.toContain('{');
 });
 
 test('the Move screen names the chain and the network from config in the select, the recipient label and the steps', async () => {
