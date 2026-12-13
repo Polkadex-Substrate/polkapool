@@ -16,6 +16,16 @@ describe('bridge deployment requirements', () => {
   });
 });
 
+test.each(['docs/DECISIONS.md', 'docs/MAINTAINER-GUIDE.md'])('%s explains the limits of the preview image pins', (file) => {
+  const doc = read(file);
+  const section = file.endsWith('DECISIONS.md') ? doc.split(/^289\. /m)[1]?.split(/^\d+\. /m)[0] : doc.split('Share pages and link previews')[1]?.split('---')[0];
+  const text = section?.replace(/\s+/g, ' ');
+  expect(text).toContain('test/helpers/ogImages.ts');
+  expect(text).toContain('test/unit/shareImages.test.ts');
+  expect(text).toMatch(/does not read (the )?text from (the )?pixels/i);
+  expect(text).toMatch(/compare [^.]{1,80} visually/i);
+});
+
 describe('testnet faucet runbook (DECISIONS 278, issue 158)', () => {
   const doc = () => read('docs/TESTNET-FAUCET.md');
   test('it gives the infrastructure owner the nginx checklist for the direct browser call', () => {

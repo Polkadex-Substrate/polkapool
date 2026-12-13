@@ -4070,9 +4070,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     body, a fixed tag or another tab's values. `imageText` gives what a tab's image shows, from the
     copy: the app name, the Test network badge on testnet, the tab's name and line, the host, and
     the picture its alt text names (`og:image:alt` is built from it). `test/helpers/ogImages.ts`
-    pins each image's sha256 next to the text it shows as drawn, and
-    `test/unit/shareImages.test.ts` fails when the bytes or the copy change alone. The renderer
-    stays with the design sources (decision 285).
+    pins each PNG's sha256 and its expected text. `test/unit/shareImages.test.ts` checks each
+    against its own pin. It does not read text from the pixels. Changing the copy and its text
+    pin together can pass with an old image. Compare the rendered image with the copy visually
+    before updating the pins. The renderer stays with the design sources (decision 285).
     Page names and titles (CEO, 2026-12-11): the Faucet is "Get test tokens" everywhere in the
     app, in its footer link, its heading and its tab title, as on its share card and image (the
     app said "Testnet faucet"). Every tab title takes the share form `{page} | {app}`, "Pool |

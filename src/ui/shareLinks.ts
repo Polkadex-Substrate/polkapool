@@ -74,7 +74,7 @@ export interface SharePage {
  * What a tab's preview image shows, from the copy: the app name, the Test network badge (testnet only), the
  * tab's name and line, the site's host, and the picture as the image's alt text names it. The images are drawn
  * from this text outside the repository (DECISIONS 285), so test/unit/shareImages.test.ts pins each image's
- * sha256 next to the text it shows and fails when one changes without the other (DECISIONS 289).
+ * sha256 and expected text separately. Reviewers compare the rendered image with the copy (DECISIONS 289).
  */
 export interface ImageText {
   app: string;
