@@ -14,11 +14,12 @@ import type { PolkadexClient } from '../../src/chain/client.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { t } from '../../src/copy/en.ts';
+import { sepoliaToken } from '../helpers/sepoliaTokens.ts';
 import { CONTRACT, ETH, TOKEN, moveSetup } from '../helpers/moveSetup.ts';
 
 const contracts = [
   ['the route contract', CONTRACT], ['the underlying token', TOKEN], ['the ISMP host', SEPOLIA.host],
-  ['the pinned tUSDT contract', SEPOLIA.tokens.USDT], ['the pinned PDEX contract', SEPOLIA.tokens.PDEX],
+  ['the pinned tUSDT gateway', SEPOLIA.tokens.USDT], ['the pinned tUSDT ERC-20', sepoliaToken.USDT], ['the pinned PDEX contract', SEPOLIA.tokens.PDEX],
 ] as const;
 
 describe('core: the shared recipient check', () => {
@@ -41,6 +42,23 @@ describe('the review refuses a contract as the Ethereum recipient', () => {
     expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.evmRecipientContract' });
     expect(f.chain.describeSell).not.toHaveBeenCalled(); expect(f.chain.sellFee).not.toHaveBeenCalled(); expect(f.chain.sendSell).not.toHaveBeenCalled(); f.c.stop();
   });
+  test('a PDEX move also refuses the copied Sepolia tUSDT token in uppercase', async () => {
+    const f = moveSetup({ route: { asset: 'PDEX', assetId: '0', contract: sepoliaToken.PDEX, localDecimals: 12, evmDecimals: 18 } });
+    vi.mocked(f.evm.checkRoute).mockResolvedValue(sepoliaToken.PDEX);
+    f.c.setForm({ direction: 'out', asset: 'PDEX', recipient: sepoliaToken.USDT.toUpperCase().replace('0X', '0x'), text: '1' });
+    await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error: 'move.evmRecipientContract' });
+    expect(f.chain.fee).not.toHaveBeenCalled();
+    expect(f.chain.describe).not.toHaveBeenCalled();
+    f.c.stop();
+  });
+  test('Sepolia-only addresses do not become reserved on an unrelated chain', async () => {
+    const f = moveSetup({ bridge: { chainId: 1 } });
+    f.c.setForm({ direction: 'out', recipient: sepoliaToken.USDT });
+    await f.c.review();
+    expect(f.c.getSnapshot().review?.recipient).toBe(sepoliaToken.USDT);
+    f.c.stop();
+  });
   test('a wallet address still reviews', async () => {
     const f = moveSetup(); f.c.setForm({ direction: 'out', recipient: ETH }); await f.c.review();
     expect(f.c.getSnapshot().error).toBeNull(); expect(f.c.getSnapshot().review?.recipient).toBe(ETH); f.c.stop();
@@ -54,7 +72,7 @@ describe('the review refuses a contract as the Ethereum recipient', () => {
 describe('the bridge chain refuses a configured contract at the encoding boundary', () => {
   const plan = (recipient: string): MovePlan => ({ assetId: '777001', destination: { Evm: 11155111 }, recipient, amount: 1n, timeout: 0, relayerFee: 0n, callData: null });
   const swap = { from: 'Native', to: { WithId: '777001' } } as never;
-  test.each([SEPOLIA.host, SEPOLIA.tokens.USDT, SEPOLIA.tokens.PDEX.toUpperCase().replace('0X', '0x')])('%s is never built, priced or signed', async (value) => {
+  test.each([SEPOLIA.host, SEPOLIA.tokens.USDT, sepoliaToken.USDT, SEPOLIA.tokens.PDEX.toUpperCase().replace('0X', '0x')])('%s is never built, priced or signed', async (value) => {
     const built = vi.fn(() => ({ method: { toHex: () => '0x4800' }, paymentInfo: async () => ({ partialFee: 1 }) }));
     const api: any = { tx: { hyperFungibleToken: { send: built }, utility: { batchAll: vi.fn() } } };
     const chain = createBridgeChain({ api: () => api, network: TESTNET, state: () => 'connected' } as unknown as PolkadexClient);

@@ -140,10 +140,14 @@ Sepolia with a little Sepolia ETH for the return leg.
    `hyperFungibleToken.BridgeFeePaid` event whose fee must be 1000000 for
    asset 777001, paid to the collector above.
 4. Find it on Sepolia. On https://sepolia.etherscan.io open your receiving
-   address, tab Token transfers: 1 tUSDT from contract
-   `0x48224cdca08dbeb1b388ad1d408584c23e33db3b` once delivered. The app
+   address and select Token transfers. Look for 1 tUSDT from ERC-20
+   `0xefead3fd6e56a1721789eef2f23865d137f4ae69` once delivered. The app
    shows "Received" only after the destination receipt, never from the
-   balance alone.
+   balance alone. Check that Copy, Add to wallet and both explorer links
+   use this ERC-20. The gateway in step 1 handles the transfer. The
+   receiving address is still your Sepolia wallet. With a test fixture,
+   paste the copied tUSDT address as a PDEX recipient. Confirm the app
+   refuses the contract before it requests a fee or a signature.
 5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Ethereum Sepolia to Polkadex
    testnet", token tUSDT, amount 0.5, receiving address your connected
    Polkadex account. If the review asks for a token permission first,
@@ -492,6 +496,12 @@ gas pricing.
   and `SUBSTRATE-PDEX` peer `pall_hft`. Token decimals must agree with the
   Polkadex precision registry. USDT must expose the wrapper's `underlying()`;
   PDEX uses the registered token contract itself.
+- Before release, compare the `token` and `evmDecimals` fields from
+  `npm run diagnose:bridge` with `SEPOLIA_WATCH` and compare `hft` with
+  `SEPOLIA.tokens`. The [12 Dec 2026 route check](https://github.com/Polkadex-Substrate/polkapool/actions/runs/48960653455/job/150588873864)
+  returned distinct addresses for tUSDT and one address for PDEX.
+  Investigate any mismatch before release. Keep the wallet values pinned
+  in config, separate from the live read.
 - Incoming sends require the release 394 EVM `feeOf(bytes)` and
   `feeCollector()` interfaces. A configured amount unit of zero refuses
   sends. The token and host must be unpaused.

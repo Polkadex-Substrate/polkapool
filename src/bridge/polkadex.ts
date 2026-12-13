@@ -1,4 +1,5 @@
 import type { PolkadexClient } from '../chain/client.ts';
+import { bridgeContracts } from '../config/bridge.ts';
 import type { AssetKey } from '../config/networks.ts';
 import type { SendHandlers } from '../chain/swapSession.ts';
 import type { SubmitHandle } from '../chain/submit.ts';
@@ -88,7 +89,7 @@ export function createBridgeChain(client: PolkadexClient): BridgeChain {
    * The encoding boundary: the HFT recipient is plain Bytes on chain, so exactly
    * 20 bytes is checked here, and never the host or a configured token contract.
    */
-  const contracts = config ? [config.host, config.tokens.PDEX, config.tokens.USDT] : [];
+  const contracts = config ? bridgeContracts(config) : [];
   const checked = (p: MovePlan): MovePlan => ({ ...p, recipient: evmRecipient20(p.recipient, contracts) });
   const api = (): any => {
     if (!config || client.state() !== 'connected') throw new Error('move.offline');
