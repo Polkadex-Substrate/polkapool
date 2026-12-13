@@ -355,6 +355,28 @@ describe('Pool screen', () => {
     expect((screen.getByRole('button', { name: COPY['pool.cta.reviewAdd'] }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  test('withdrawal preview separates the shares returned, both estimates and both protected amounts', async () => {
+    const { user, m } = await start({ held: LP_SUPPLY / 100n });
+    await user.click(screen.getByRole('radio', { name: COPY['pool.tab.remove'] }));
+    await user.click(screen.getByRole('radio', { name: '100% of your pool shares' }));
+    await settle();
+    expect(document.querySelector('form .pool-line')?.textContent).toBe('Your limit now is 9,428,090,415 pool shares.');
+    expect(Array.from(document.querySelectorAll('.pool-out dt'), el => el.textContent)).toEqual([
+      'Pool shares you give back', 'You get about', 'You get at least',
+    ]);
+    expect(Array.from(document.querySelectorAll('.pool-out .review-number'), el => el.textContent)).toEqual([
+      '9,428,090,415', '22.272222', '3.9911', '22.160861', '3.971145',
+    ]);
+    const field = screen.getByLabelText('Or type the exact number of pool shares');
+    for (const [value, count] of [['9428090416', '9,428,090,415'], ['1', '2,363']] as const) {
+      fireEvent.change(field, { target: { value } });
+      expect(document.querySelector('#pool-issue .review-number')?.textContent).toBe(count);
+      expect(document.querySelector('.pool-out')).toBeNull();
+      expect((screen.getByRole('button', { name: COPY['pool.cta.reviewRemove'] }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(m.f.sent).toHaveLength(0);
+  });
+
   test('withdraw: choose 100%, see what comes back; review says a pool keeps a minimum; approve; result', async () => {
     const { user, m } = await start({ held: LP_SUPPLY / 100n });
     expect(screen.getByText('9,428,090,415')).toBeTruthy(); // your pool shares
@@ -389,7 +411,9 @@ describe('Pool screen', () => {
     await user.click(screen.getByRole('radio', { name: t('pool.remove.percentOf', { x: '100' }) }));
     await settle();
     expect(screen.getByText(COPY['err.reserveLeft.main'])).toBeTruthy();
-    expect(screen.getByText(t('pool.reserveLeft.second', { max: '942,385,729,964' }))).toBeTruthy();
+    expect(document.querySelector('#pool-issue p:last-child')?.textContent).toBe(t('pool.reserveLeft.second', { max: '942,385,729,964' }));
+    expect(document.querySelector('#pool-issue .review-number')?.textContent).toBe('942,385,729,964');
+    expect(document.querySelector('form .pool-line')?.textContent).toBe('Your limit now is 942,385,729,964 pool shares.');
     expect((screen.getByRole('button', { name: COPY['pool.cta.reviewRemove'] }) as HTMLButtonElement).disabled).toBe(true);
     await user.type(screen.getByLabelText(COPY['pool.remove.exactLabel']), '942385729964');
     await settle();

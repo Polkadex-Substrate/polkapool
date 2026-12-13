@@ -148,12 +148,14 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 ## 5. Withdraw
 
 1. Click "Withdraw".
-2. [ ] Choices 25%, 50%, 75%, 100% and "Or an exact number of pool shares";
-      the button reads "Choose an amount" until you pick one.
+2. [ ] Check 25%, 50%, 75%, 100% and "Or type the exact number of pool
+      shares". The disabled "Withdraw" button has the hint "Choose an amount".
 3. Pick 50%.
-4. [ ] "Pool shares given back", "You receive about" both tokens and "You
-      receive at least" (about 0.5% below) appear; "You can withdraw up to N
-      pool shares now."
+4. [ ] Check "Your limit now is N pool shares." and "Pool shares you give
+      back". Compare both tokens under "You get about" and "You get at least"
+      (about 0.5% below with default protection). At 320px and double text,
+      check that the digits stay together. Check keyboard and touch access
+      to the last digit of each long number.
 5. Click "Review what you withdraw".
 6. [ ] The sheet "Check your pool withdrawal" shows the shares you give
       back, both token amounts under "You get about", "You receive at least"
@@ -169,8 +171,10 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 9. [ ] Activity: "Withdrew from the PDEX/USDT pool", "Received a PDEX and b
       tUSDT for N pool shares".
 10. Type a number of shares larger than you hold.
-11. [ ] "You hold N pool shares. Withdraw at most that."; the button is
-       disabled. Type `1.5`: "Pool shares are whole numbers: digits only."
+11. [ ] Check "You hold N pool shares. You cannot give back more than you
+       hold." The button is disabled and the estimates disappear. Type
+       `1.5` and check "Use a whole number of pool shares. Type digits only."
+       With too few shares, check the minimum needed for both tokens.
 
 ## 6. The pool is never emptied
 
@@ -182,8 +186,8 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
 ```
 
 - [ ] For the seeding account the pre-flight says "You cannot withdraw that
-      much from the pool." and "The pool always keeps a minimum of each
-      token. Withdraw at most N pool shares." In the app, the button is
+      much from the pool." and "The pool must keep a set amount of each
+      token. Give back at most N pool shares." In the app, the button is
       disabled with the same lines, and typing that N enables it.
 
 ## 7. Price protection and a moving pool

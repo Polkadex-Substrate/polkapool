@@ -243,16 +243,17 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
   const { cta, issues } = view;
   const issue = issues[0] ?? null;
   const text = issue && issue.code !== 'empty' && issue.code !== 'connect' && !(settingsOpen && issue.code === 'protection') ? issueText(net, issue) : null;
+  const shareLimit = issue && ['moreThanHeld', 'removeTooSmall', 'reserveLeft'].includes(issue.code);
   const empty = cta.key === 'pool.cta.add' || cta.key === 'pool.tab.remove';
   return (
     <>
       {s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
-        {text && <p>{text.main}</p>}
+        {text && <p>{shareLimit ? reviewFigures(text.main) : text.main}</p>}
         {empty && issue?.code === 'empty' &&
           <p>{t(s.form.tab === 'add' ? 'swap.cta.enterAmount' : 'pool.cta.chooseAmount')}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
-        {text?.second && <p>{text.second}</p>}
+        {text?.second && <p>{shareLimit ? reviewFigures(text.second) : text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
       </div>
       {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
@@ -348,18 +349,18 @@ function RemoveForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: 
         />
       </label>
       {s.remove.maxShares !== null && s.remove.maxShares > 0n && (
-        <p className="muted small pool-line">{t('pool.remove.max', { max: sharesOf(s.remove.maxShares) })}</p>
+        <p className="muted small pool-line">{reviewFigures(t('pool.remove.max', { max: sharesOf(s.remove.maxShares) }))}</p>
       )}
       {plan && (
         <dl className="kv pool-out">
-          <div><dt>{t('pool.remove.sharesOut')}</dt><dd>{sharesOf(plan.shares)}</dd></div>
+          <div><dt>{t('pool.remove.sharesOut')}</dt><dd>{reviewFigures(sharesOf(plan.shares))}</dd></div>
           <div>
             <dt>{t('pool.remove.receiveAbout')}</dt>
-            <dd className={s.fresh ? undefined : 'updating'}>{wholeTokens(t('pool.both', { pdex: amountText(net, plan.expectedPdex, 'PDEX', 'down'), usdt: amountText(net, plan.expectedUsdt, 'USDT', 'down') }))}</dd>
+            <dd className={s.fresh ? undefined : 'updating'}>{reviewFigures(t('pool.both', { pdex: amountText(net, plan.expectedPdex, 'PDEX', 'down'), usdt: amountText(net, plan.expectedUsdt, 'USDT', 'down') }))}</dd>
           </div>
           <div>
             <dt>{t('pool.remove.atLeast')}</dt>
-            <dd>{wholeTokens(t('pool.both', { pdex: amountText(net, plan.pdexMin, 'PDEX', 'down'), usdt: amountText(net, plan.usdtMin, 'USDT', 'down') }))}</dd>
+            <dd>{reviewFigures(t('pool.both', { pdex: amountText(net, plan.pdexMin, 'PDEX', 'down'), usdt: amountText(net, plan.usdtMin, 'USDT', 'down') }))}</dd>
           </div>
         </dl>
       )}
