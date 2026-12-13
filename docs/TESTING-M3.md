@@ -139,11 +139,15 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 - [ ] Click Max on the tUSDT field: it fills the largest amount both your
       balances cover (1 PDEX always stays in the wallet, plus the network
       fee); "Review what you add" is enabled.
-- [ ] Type an amount far above your tUSDT: the button reads "Not enough
-      tUSDT", disabled, with "Not enough tUSDT for this amount plus fees." and
-      "Add at most ..." beside it.
-- [ ] Type an amount whose PDEX side is above your PDEX: "Not enough PDEX"
-      and "Add at most ...; 1 PDEX stays in your wallet ...".
+- [ ] With enough PDEX, type more than your tUSDT balance. Check that "Not
+      enough tUSDT" is disabled. Look for "Not enough tUSDT for this deposit.",
+      the most you can add, the tUSDT minimum to keep and the fee in PDEX.
+- [ ] With enough tUSDT, type more than your PDEX balance. Look for "Not
+      enough PDEX", the most you can add, the wallet minimum of 1 PDEX,
+      the network fee in PDEX and the warning about staked or locked PDEX.
+- [ ] Repeat both checks from the other field. "Add at most" should use
+      the token you typed. Check Max against that amount. At 320 px with
+      doubled text, check that the numbers and token names are readable.
 
 ## 5. Withdraw
 
