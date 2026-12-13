@@ -806,8 +806,10 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
   /* The buttons at the foot of a review keep their labels on one line from 320 px up, as before buttons could wrap. */
   .sheet-actions .btn { padding-left: 12px; padding-right: 12px; }
   .status-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  /* The primary button stays reachable above the home indicator. */
-  .swap-card .cta-bar {
+  /* Let the tall wallet header scroll clear of the Pool risk text at double size. */
+  body:has(.pool-workspace) .topbar { position: relative; }
+  /* Keep Pool actions beside their reasons, below amounts and risk text. */
+  .swap-card:not(.pool-card) .cta-bar {
     position: sticky; bottom: 0; z-index: 2;
     margin: 12px -16px -16px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
     background: var(--surface); border-radius: 0 0 var(--radius-xl) var(--radius-xl);

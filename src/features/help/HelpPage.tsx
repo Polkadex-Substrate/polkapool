@@ -61,6 +61,7 @@ function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; ma
 function paragraphs(q: CopyKey, a: CopyKey, net: Readonly<PolkadexNetworkConfig> | undefined, stateKey: CopyKey): CopyKey[] {
   const bridge = !!net?.bridge;
   if (q === 'trade.swapGuide') return [a, 'trade.guide.amount', 'trade.guide.review', 'trade.guide.approve'];
+  if (q === 'help.q.poolShares') return [a, 'trade.guide.pool'];
   if (q === 'help.q.cancel') return [a, 'tx.cancelInWallet', 'help.approved'];
   if (q === 'help.q.wallets') return bridge ? [a, 'help.walletsMove'] : [a];
   if (q === 'help.q.usdtLeft') return [a, stateKey];

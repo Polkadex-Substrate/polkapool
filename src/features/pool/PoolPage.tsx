@@ -14,7 +14,6 @@ import { ChevronIcon, GearIcon, InfoIcon, TokenIcon } from '../../ui/icons.tsx';
 import { ProtectionSettings } from '../../ui/ProtectionSettings.tsx';
 import { TokenPanel } from '../../ui/TokenPanel.tsx';
 import { wholeTokens } from '../../ui/wholeTokens.tsx';
-import { parseAmount } from '../../core/amounts/parse.ts';
 import type { WalletSnapshot } from '../../wallets/walletController.ts';
 import type { PoolController, PoolSnapshot } from './controller.ts';
 import { addFieldTexts, poolCta, REMOVE_PERCENTS, sharesOf, type PoolTab } from './view.ts';
@@ -223,25 +222,13 @@ function SourceNote() {
   return <p className="info-chip"><InfoIcon /><span>{t('quote.singleSource.main')}</span></p>;
 }
 
-// Withdrawal preflight needs the wallet to read its position. We can
-// already explain malformed exact shares before asking for that wallet.
-function entryIssues(s: PoolSnapshot) {
-  if (s.form.tab === 'add') return s.add.issues;
-  const issues = s.remove.issues;
-  if (issues[0]?.code !== 'connect' || s.form.percent !== null) return issues;
-  const amount = parseAmount(s.form.sharesText, 0);
-  if (amount.ok || amount.reason === 'empty') return issues;
-  const copyKey = amount.reason === 'zero' ? 'err.zeroAmount.main' : amount.reason === 'tooLarge' ? 'pool.tooLarge' : 'pool.sharesGrammar';
-  return [{ code: 'grammar', severity: 'block', copyKey, vars: {} } as const];
-}
-
 function hasEntry(form: PoolSnapshot['form']) {
   return form.tab === 'add' ? !!form.text.trim() : form.percent !== null || !!form.sharesText.trim();
 }
 
 function cardView(s: PoolSnapshot, w: WalletSnapshot | null) {
   const form = s.form;
-  const issues = entryIssues(s);
+  const issues = form.tab === 'add' ? s.add.issues : s.remove.issues;
   const hasAmount = hasEntry(form);
   const cta = poolCta({ tab: form.tab, wallet: walletPhase(w), hasAccount: !!w?.selected, hasAmount, issues: s.reviewWait ? [] : issues });
   return { cta, issues };
@@ -261,7 +248,7 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
       {s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{text.main}</p>}
-        {empty && (issue?.code === 'empty' || issue?.code === 'connect') &&
+        {empty && issue?.code === 'empty' &&
           <p>{t(s.form.tab === 'add' ? 'swap.cta.enterAmount' : 'pool.cta.chooseAmount')}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
@@ -270,10 +257,10 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
       {issue?.code === 'feeFailed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       <div className="cta-bar">
         <button type={cta.action === 'review' ? 'submit' : 'button'} className="btn btn-cta" disabled={cta.disabled} aria-disabled={s.reviewWait === 'checking' || undefined} aria-describedby="pool-issue"
-          onClick={cta.action === 'connect' ? e => menu.setOpen(true, e.currentTarget, () => {
-            const latest = c.getSnapshot();
-            return latest.form.tab === s.form.tab && hasEntry(latest.form) && entryIssues(latest)[0]?.code === 'connect';
-          }) : undefined}>
+          onClick={cta.action === 'connect' ? e => {
+            const ready = () => c.walletStepReady(s.form.tab);
+            if (ready()) menu.setOpen(true, e.currentTarget, ready);
+          } : undefined}>
           {s.reviewWait === 'checking' ? t('review.checkingPrice') : t(cta.key, { asset: cta.asset ? symbolOf(net, cta.asset) : '' })}
         </button>
       </div>
