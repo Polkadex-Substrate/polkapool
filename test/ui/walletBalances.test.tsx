@@ -101,7 +101,7 @@ test('Sepolia uses the configured chain, two pinned contracts and owner without 
 
 test('a connected Ethereum account on Move gets token and gas links with Sepolia precision', async () => {
   const m = await app();
-  fireEvent.click(screen.getByRole('button', { name: 'Across networks' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Other Networks' }));
   await screen.findByRole('button', { name: 'Connect Ethereum wallet' });
   const read = vi.mocked(EvmBridge.prototype.walletBalances).mockResolvedValue({ pdex: 3n * 10n ** 18n, usdt: 1_250_000n, gas: 5n * 10n ** 17n });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect Ethereum wallet' })); await flush(); });
@@ -157,7 +157,7 @@ test.each(['in','out'] as const)('a delivered %s move reads the destination once
 
 test('a connected Ethereum wallet alone can see its balances in the header while on Move', async () => {
   const m = mountApp(); await settle(m);
-  fireEvent.click(screen.getByRole('button', { name: 'Across networks' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Other Networks' }));
   const connect = await screen.findByRole('button', { name: 'Connect Ethereum wallet' });
   const read = vi.mocked(EvmBridge.prototype.walletBalances).mockResolvedValue({ pdex: 1n, usdt: 1n, gas: 1n });
   await act(async () => { fireEvent.click(connect); await flush(); });

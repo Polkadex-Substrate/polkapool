@@ -221,8 +221,8 @@ for (const width of [320, 390, 521, 860, 861, 1280]) {
     if (width < 400) await enlarge(page, 2, false, true);
     await open(page, '/pool', COPY['nav.pool']);
     const tab = page.getByRole('button', { name: 'Feedback' });
-    for (const screen of ['Pool', 'Across networks']) {
-      if (screen === 'Across networks') {
+    for (const screen of ['Pool', 'Other Networks']) {
+      if (screen === 'Other Networks') {
         await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.swap'], exact: true }).click();
         await page.getByRole('button', { name: COPY['move.across'] }).click();
       }

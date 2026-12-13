@@ -65,7 +65,7 @@ test('pending metadata has its own notice and cross-network swaps stay closed un
   expect(screen.queryByRole('button', { name: 'Reload page' })).toBeNull();
   expect(m.services().swap!.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.checking');
   for (const input of [guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')]) expect(input.disabled).toBe(true);
-  expect((screen.getByRole('button', { name: 'Across networks' }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole('button', { name: 'Other Networks' }) as HTMLButtonElement).disabled).toBe(false);
   await act(async () => { caps.signing = { ok: true }; m.f.upgrade(395); await flush(); });
   for (const input of [guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')]) expect(input.disabled).toBe(false);
 });

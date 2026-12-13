@@ -25,7 +25,14 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         await info.attach(label + '.png', { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
       };
       await expect(page.locator('.swap-form .local-token')).toHaveCount(2);
-      if (incoming) await capture('local-swap');
+      if (incoming) {
+        await capture('local-swap');
+        const modes = page.getByRole('group', { name: COPY['move.mode'] }).getByRole('button');
+        await expect(modes).toHaveText(['On Polkadex', 'Other Networks']);
+        for (const button of await modes.all()) {
+          expect(await button.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+        }
+      }
       await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
       await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption(incoming ? 'in' : 'out');
       await page.getByRole('combobox', { name: 'From ' + sourceName, exact: true }).selectOption('USDT');

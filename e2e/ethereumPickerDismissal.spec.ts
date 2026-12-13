@@ -76,7 +76,7 @@ test('Ethereum chooser dismisses and reopens by keyboard without requesting a wa
   expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });
 
-test('leaving Across networks cancels deferred wallet discovery and a later click can connect', async ({ page, wallet, node, watch }) => {
+test('leaving Other Networks cancels deferred wallet discovery and a later click can connect', async ({ page, wallet, node, watch }) => {
   await page.addInitScript(() => {
     const state = window as unknown as { ethereum: unknown; discoveryRequests: number; accountRequests: number };
     state.discoveryRequests = 0; state.accountRequests = 0;
