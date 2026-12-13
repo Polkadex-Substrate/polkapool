@@ -467,7 +467,11 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
   // Timeout 0 (testnet): the transfer has no deadline, cannot expire and is never refunded by timeout.
   const noDeadline = r.timeoutSeconds === 0;
   // An existing but insufficient allowance must be revoked before a new grant.
-  const reset = r.evm?.approval && r.evm.allowance > 0n;
+  const [note, action] = sale ? ['move.sell.note', 'move.sell.confirm'] as const
+    : r.evm?.approval
+      ? r.evm.allowance > 0n ? ['move.resetApproval', 'move.resetLimit'] as const
+        : ['move.approvalNote', 'move.approve'] as const
+      : [noDeadline ? 'move.reviewNoteNoDeadline' : 'move.reviewNote', 'move.confirm'] as const;
   return <div className="sheet-backdrop"><div className="sheet" role="dialog" aria-modal="true" aria-labelledby="move-review-title" ref={box}>
     <div className="sheet-head"><h2 id="move-review-title" ref={heading} tabIndex={-1}>{t(sale ? 'move.sell.reviewTitle' : r.evm?.approval ? 'move.approvalTitle' : 'move.reviewTitle')}</h2><button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={close}><CloseIcon /></button></div>
     <p>{t(incoming ? 'move.in' : 'move.out', { chain, network: svc.net.label })}</p>
@@ -498,7 +502,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
     })}</p>}
     {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
     <p className="note">{t(noDeadline ? 'move.expiryNoteNone' : 'move.expiryNote')}</p>
-    <p className="note">{t(sale ? 'move.sell.note' : reset ? 'move.resetApproval' : r.evm?.approval ? 'move.approvalNote' : noDeadline ? 'move.reviewNoteNoDeadline' : 'move.reviewNote', { token: symbol })}</p>
+    <p className="note">{t(note, { token: symbol })}</p>
     <details><summary>{t('move.details')}</summary><dl className="kv">
       <div><dt>{t('move.contract')}</dt><dd><AddressLine address={r.route.contract} explorer={explorer} /></dd></div>
       <div><dt>{t('move.detailsToken')}</dt><dd>{r.token.toLowerCase() === r.route.contract.toLowerCase() ? t('move.detailsTokenSame') : <AddressLine address={r.token} explorer={explorer} />}</dd></div>
@@ -508,7 +512,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
     {s.error && <p key={s.errorSeq} className="issue issue-block" role="alert">{tKey(s.error, { chain, network: svc.net.label, ...s.errorVars }, 'move.unavailable')}</p>}
     <div className="sheet-actions">
       <button type="button" className="btn btn-ghost" onClick={close}>{t('swap.cancel')}</button>
-      <button type="button" className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : sale ? 'move.sell.confirm' : reset ? 'move.resetLimit' : r.evm?.approval ? 'move.approve' : 'move.confirm')}</button>
+      <button type="button" className="btn btn-cta" disabled={s.busy || (r.pasted && !s.recipientConfirmed)} onClick={() => void c.confirm()}>{t(s.busy ? 'move.checking' : action)}</button>
     </div>
   </div></div>;
 }
