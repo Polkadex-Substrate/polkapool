@@ -62,6 +62,67 @@ const EN = readFileSync(join(REPO, 'src/copy/en.ts'), 'utf8');
 const EM = String.fromCharCode(0x2014);
 const EN_DASH = String.fromCharCode(0x2013);
 
+describe('guard batching on built files (#304)', () => {
+  // Count processes independently of machine load. Adding rows to one file should
+  // not start more grep or cut commands, including on the reporting path.
+  function measured(guard: string, files: Record<string, string>, expected: number) {
+    const bin = tree({ calls: '' });
+    for (const cmd of ['grep', 'cut']) {
+      const file = join(bin, cmd);
+      writeFileSync(file, `#!/bin/sh\necho x >> "$CALLS"\nPATH="$ORIGINAL_PATH" exec ${cmd} "$@"\n`);
+      chmodSync(file, 0o755);
+    }
+    const result = run(guard, tree(files), {
+      PATH: `${bin}:${process.env.PATH}`, ORIGINAL_PATH: process.env.PATH!, CALLS: join(bin, 'calls'),
+    });
+    expect(result.code, result.out).toBe(expected);
+    return readFileSync(join(bin, 'calls'), 'utf8').length;
+  }
+
+  for (const [guard, fixture, code] of [
+    ['keyed-url', (n: number) => goodDist('"https://public.example/rpc"\n'.repeat(n)), 0],
+    ['csp-present', (n: number) => ({ 'dist/index.html': html(GOOD_CSP.replace('connect-src', 'connect-src' + ' https://public.example'.repeat(n))) }), 0],
+    ['no-test-signer', (n: number) => goodDist('POLKAPOOL_TEST_SIGNER\n'.repeat(n)), 1],
+    ['no-secrets', (n: number) => goodDist(('ghp_' + 'a'.repeat(36) + '\n').repeat(n)), 1],
+  ] as const) {
+    test(`${guard} starts no extra tools per URL or matching line`, () => {
+      expect(measured(guard, fixture(12), code)).toBe(measured(guard, fixture(1), code));
+    });
+  }
+
+  test('keyed-url scans the real build with its registry-heavy SBOM in under ten seconds', () => {
+    const root = realBuild();
+    expect(readFileSync(join(root, 'dist/sbom.cdx.json'), 'utf8')).toContain('https://registry.npmjs.org/');
+    const start = performance.now();
+    const result = run('keyed-url', root);
+    expect(result.code, result.out).toBe(0);
+    expect(performance.now() - start).toBeLessThan(10_000);
+  });
+
+  test('keyed-url checks every URL on a line, skips marked test lines only and redacts credentials', () => {
+    const line = 'https://public.example/ "wss://user:hide-me@rpc.example/" https://rpc.example/?token=example';
+    const result = run('keyed-url', tree({
+      'test/example.ts': line + ' // keyed-url: fixture\n' + line,
+      'src/example.ts': line + ' // keyed-url: fixture',
+    }));
+    expect(result.code).toBe(1);
+    expect(result.out).not.toContain('hide-me');
+    expect(result.out).not.toContain('test/example.ts:1:');
+    for (const at of ['test/example.ts:2:', 'src/example.ts:1:']) {
+      expect(result.out).toContain(at + ' wss://<credentials>@rpc.example/');
+      expect(result.out).toContain(at + ' https://rpc.example/?token=example');
+    }
+  });
+
+  test('keyed-url fails closed if the scanner cannot run', () => {
+    const bin = tree({ node: '#!/bin/sh\nexit 2\n' });
+    chmodSync(join(bin, 'node'), 0o755);
+    const result = run('keyed-url', tree(goodDist()), { PATH: `${bin}:${process.env.PATH}` });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('could not scan');
+  });
+});
+
 describe('keyed-url', () => {
   test('FAILS on a keyed URL and a dead vendor, naming file and line', () => {
     const r = run('keyed-url', tree({
