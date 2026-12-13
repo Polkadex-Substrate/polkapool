@@ -229,8 +229,17 @@ export class FakeNode {
     return { hash: blake2AsHex(hexToU8a(hex)), callHex: ext.method.toHex(), block: block.number };
   }
 
-  /** Produces (and finalizes) one empty block now. */
-  tick(): Block { const b = this.produceBlock([]); this.finalize(b.number); return b; }
+  /** Finalize an empty block, optionally with a new holding for an existing pool member. */
+  tick(holding?: { publicKey: string; shares: bigint }): Block {
+    if (holding) {
+      const account = this.state.accounts.get(holding.publicKey.toLowerCase());
+      if (!account || holding.shares < 0n || holding.shares > account.lp) throw new Error('Expected a smaller pool holding');
+      account.lp = holding.shares;
+    }
+    const b = this.produceBlock([]);
+    this.finalize(b.number);
+    return b;
+  }
 
   /** While on, accepted transactions wait in the pool, one queued before the hold too, and blocks (tick) leave them out, as a node that holds them. */
   hold(on: boolean): void { this.holding = on; if (!on && this.pending.length > 0) this.scheduleInclusion(); }
