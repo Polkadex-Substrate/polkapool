@@ -97,3 +97,10 @@ test('without ResizeObserver the keyboard fallback follows window resizing', asy
   Object.defineProperty(el, 'clientWidth', { value: 235 });
   window.dispatchEvent(new Event('resize')); expect(el.tabIndex).toBe(0);
 });
+
+test('Pool position rows have their own wrapping and width limits outside the review sheet', () => {
+  const css = readFileSync('src/ui/styles.css', 'utf8');
+  expect(css).toMatch(/^\.pool-position \.kv\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/m);
+  expect(css).toMatch(/^\.pool-position \.kv > div\s*\{[^}]*flex-wrap:\s*wrap/m);
+  expect(css).toMatch(/^\.pool-position \.kv dd\s*\{[^}]*max-width:\s*100%/m);
+});
