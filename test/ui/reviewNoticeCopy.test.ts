@@ -41,3 +41,8 @@ test('a closed or refused review does not imply that anything was sent', () => {
 test('a fresh plan replaces the old amounts without blaming the pool or suggesting the new plan failed', () => {
   expect(t('pool.review.wouldFail')).toBe('The old amounts would fail now. Nothing was sent. Check the new amounts.');
 });
+
+// A share estimate or a new cross-check warning can change without the pool price moving.
+test('a refreshed Pool review asks for a new check before sending without assuming a price move', () => {
+  expect(t('pool.review.changed')).toBe('The pool details changed. Nothing was sent. Review again.');
+});

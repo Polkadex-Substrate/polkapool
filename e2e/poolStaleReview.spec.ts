@@ -1,14 +1,72 @@
-// #225. A withdrawal that no longer fits must stop before the wallet opens.
+// #225. Stale Pool reviews must stop before the wallet opens.
 import { COPY, t } from '../src/copy/en.ts';
 import { sharesOf } from '../src/features/pool/view.ts';
 import { amountText } from '../src/features/swap/format.ts';
 import { enlarge } from './support/enlarge.ts';
+import { PDEX_UNIT, USDT_UNIT } from './support/fakeNode.ts';
 import { open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 
 test.use({ blockTimeMs: 0 });
 
 for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+  test(`deposit share estimate changes at a steady price at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    let requests = 0;
+    wallet.signPayload = () => { requests++; throw new Error('Unexpected wallet request'); };
+    await page.setViewportSize({ width, height: 850 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    await open(page, '/pool', COPY['nav.pool']);
+    await connectWallet(page, wallet);
+    await page.getByRole('textbox', { name: COPY['pool.add.label'] + ' PDEX' }).fill('10');
+    await page.getByRole('button', { name: COPY['pool.cta.reviewAdd'], exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: COPY['pool.review.addTitle'] });
+    const amounts = sheet.locator('.review-hero .hero-amount');
+    const [pdex, usdt] = node.reserves()!;
+    const supply = node.lpSupply();
+    const figures = (reserve: bigint) => [
+      amountText(NET, 10n * PDEX_UNIT, 'PDEX', 'up'),
+      amountText(NET, 5n * USDT_UNIT, 'USDT', 'up'),
+      t('pool.shares', { shares: sharesOf(10n * PDEX_UNIT * supply / reserve) }),
+    ];
+    await expect(amounts).toHaveText(figures(pdex));
+    await page.evaluate(() => document.fonts.ready);
+
+    // Both reserves grow by 0.25%. The ratio stays fixed but the same deposit buys fewer shares.
+    const next = pdex + pdex / 400n;
+    node.tickWithReserves(next, usdt + usdt / 400n);
+    const [newPdex, newUsdt] = node.reserves()!;
+    expect(newPdex * usdt).toBe(pdex * newUsdt);
+    expect(node.lpSupply()).toBe(supply);
+    await expect(page.getByText(figures(next)[2]!, { exact: false })).toBeAttached();
+    await expect(amounts).toHaveText(figures(pdex));
+    const confirm = sheet.getByRole('button', { name: COPY['pool.confirmAdd'], exact: true });
+    await confirm.focus();
+    await page.keyboard.press('Enter');
+    const alert = sheet.getByRole('alert').filter({ hasText: COPY['pool.review.changed'] });
+    await expect(alert).toBeVisible();
+    await expect(amounts).toHaveText(figures(next));
+    await expect(confirm).toBeEnabled();
+    await info.attach('on-refresh', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await expect(alert).toBeInViewport({ ratio: 0.98 });
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    for (const [index, target] of [alert, amounts.last()].entries()) {
+      await target.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect(target).toBeInViewport({ ratio: 0.98 });
+      await info.attach(index === 0 ? 'changed' : 'new-shares', {
+        body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+      });
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    expect(requests).toBe(0);
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.pageErrors).toEqual([]);
+    expect(watch.consoleErrors).toEqual([]);
+    expect(watch.strayRequests).toEqual([]);
+  });
+
   test(`withdrawal after a holding shrinks at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     let requests = 0;
     wallet.signPayload = () => { requests++; throw new Error('Unexpected wallet request'); };
@@ -45,6 +103,9 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(alert).toBeVisible();
     await expect(amounts).toHaveText(figures(remaining));
     await expect(confirm).toBeEnabled();
+    await info.attach('on-refresh', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    await expect(alert).toBeInViewport({ ratio: 0.98 });
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     for (const [index, target] of [alert, ...await amounts.all()].entries()) {
       await target.evaluate(el => el.scrollIntoView({ block: 'center' }));

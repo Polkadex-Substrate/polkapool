@@ -116,7 +116,18 @@ test.each(['add', 'remove'] as const)('pool %s review explains recheck failures 
   expect(view.container.querySelector('.kv .review-number')).toBeTruthy();
   expect(screen.getByText(t('pool.review.wouldFail'))).toBeTruthy(); expect(screen.getByText(t('move.paused'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t(kind === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove') })); expect(c.confirm).toHaveBeenCalledOnce();
-  s.review.notice = 'changed'; view.rerender(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />); expect(screen.getByText(t('pool.review.changed'))).toBeTruthy();
+  const heading = screen.getByRole('heading', { level: 2 });
+  const confirm = screen.getByRole('button', { name: t(kind === 'add' ? 'pool.confirmAdd' : 'pool.confirmRemove') });
+  for (const [id, notice] of [[2, 'changed'], [3, 'changed'], [4, 'wouldFail']] as const) {
+    confirm.focus();
+    s.review = { ...s.review, id, notice, checking: false };
+    view.rerender(<PoolReviewSheet svc={svc} s={s} c={c} account={null} />);
+    expect(screen.getByText(t(`pool.review.${notice}`))).toBeTruthy();
+    expect(document.activeElement).toBe(heading);
+    confirm.focus();
+    view.rerender(<PoolReviewSheet svc={svc} s={{ ...s, review: { ...s.review } }} c={c} account={null} />);
+    expect(document.activeElement).toBe(confirm);
+  }
   await user.click(screen.getByRole('button', { name: t('wallet.close') })); expect(c.cancelReview).toHaveBeenCalledOnce();
   view.rerender(<PoolReviewSheet svc={svc} s={{ ...s, review: null }} c={c} account={null} />); expect(view.container.textContent).toBe('');
 });

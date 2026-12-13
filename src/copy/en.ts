@@ -973,7 +973,7 @@ export const COPY = Object.freeze({
   'pool.review.keepsMinimum': 'The pool must keep a minimum of each token. The pool can never be empty.',
   'pool.review.sharesTo': 'Pool shares go to',
   'pool.review.risk': 'The value of your share moves with the price. You may get back less value than you put in.',
-  'pool.review.changed': 'The pool price changed. Review again.',
+  'pool.review.changed': 'The pool details changed. Nothing was sent. Review again.',
   'pool.review.wouldFail': 'The old amounts would fail now. Nothing was sent. Check the new amounts.',
   'pool.networkFeeNote': 'You pay the network in PDEX when this is included. You still pay if price protection stops it.',
   'pool.confirmAdd': 'Add funds',

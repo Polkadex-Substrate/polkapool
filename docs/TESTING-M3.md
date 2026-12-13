@@ -188,10 +188,19 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
       and disable the action. Press Escape. Focus returns to "Set a limit".
       Set 0.1% before the next check.
 - [ ] Open a deposit review, and from another browser (or account B on the
-      Swap page) swap about 5 PDEX. Back in the review, confirm: either it
-      goes through (the change was within 0.1%), or the sheet stays open
-      with "The pool price changed. Review again." and new amounts; nothing
-      reaches the extension until you confirm again.
+      Swap page) swap about 5 PDEX. Back in the review, confirm. If the
+      reviewed call still passes and the change is within 0.1%, the wallet
+      can open. If the call still passes but the amounts or shares change
+      by more than 0.1%, check for "The pool details changed. Nothing was
+      sent. Review again." If the old call would fail and a new plan fits,
+      check for "The old amounts would fail now. Nothing was sent. Check
+      the new amounts." In both refreshed reviews, nothing reaches the
+      extension until you confirm again. Check that focus returns to the
+      heading and the warning is visible without scrolling.
+- [ ] In the simulated deposit case in `e2e/poolStaleReview.spec.ts`, both
+      reserves grow by 0.25% at the same price. Check that the share count
+      drops, the two token amounts stay the same and the warning asks for
+      another review. No wallet request is made.
 
 ## 8. Status, connection and wallet changes
 
