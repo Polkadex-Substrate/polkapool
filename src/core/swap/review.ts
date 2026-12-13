@@ -93,8 +93,8 @@ export function buildReview(i: ReviewInput): ReviewModel {
 
 /**
  * May the user press the final button? A price change at the warning line
- * must be acknowledged; at the confirm line the button reads "Swap anyway"
- * and the typed amount must be typed again, exactly (PRD J3, FR-S3).
+ * must be acknowledged. At the confirm line the user must also type the
+ * exact amount again (PRD J3, FR-S3).
  */
 export function confirmAllowed(level: ImpactLevel, acknowledged: boolean, retyped: string, typedOriginal: string): boolean {
   if (level === 'none') return true;

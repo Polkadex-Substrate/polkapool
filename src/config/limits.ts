@@ -5,7 +5,7 @@ export interface Limits {
   protectionDefaultBps: number;
   protectionPresetsBps: readonly number[];
   protectionMaxBps: number;
-  /** Price change from the trade: inline warning at 5%, "Swap anyway" with re-typed amount at 15% (FR-S3). */
+  /** Price change from the trade: inline warning at 5%, acknowledgement and exact amount re-entry at 15% (FR-S3). */
   impactWarnBps: number;
   impactConfirmBps: number;
   /** Fee estimate x 1.2 for the Max button (FR-S8). */

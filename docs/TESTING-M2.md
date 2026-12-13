@@ -169,8 +169,8 @@ working; try again a minute later.
    tick; "Confirm swap" stays off until it is ticked. Back out.
 3. Type `500` PDEX (about 18%). [ ] The Swap button turns red and reads
    "Price change too high". Click it to review.
-4. [ ] The button reads "Swap anyway" and stays off until the box is ticked
-   AND the amount is typed again exactly. Back out (do not approve).
+4. [ ] The button reads "Swap despite the price change". It stays off until
+   you tick the box and type the exact amount again. Back out (do not approve).
 
 ## 8. Cancel, reload, export
 
