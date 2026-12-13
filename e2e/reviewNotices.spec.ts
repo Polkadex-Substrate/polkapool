@@ -72,7 +72,7 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
       const show = async (target: Locator, name: string) => {
         await target.evaluate(el => el.scrollIntoView({ block: 'center' }));
         await expectUncovered(target);
-        await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+        await capture(name);
       };
       const limit = sheet.getByText(COPY['swap.protection'], { exact: true });
       await expect(limit.locator('..').locator('dd')).toHaveText('0.5%');
@@ -89,7 +89,10 @@ for (const mode of ['swap', 'add', 'remove'] as const) {
       await summary.press('Enter');
       const method = swap ? 'swapExactTokensForTokens' : mode === 'add' ? 'addLiquidity' : 'removeLiquidity';
       const call = 'assetConversion.' + method;
-      await show(sheet.getByText(t('swap.details.call', { call }), { exact: true }), 'call');
+      const prompt = sheet.getByText(t('swap.details.call', { call }), { exact: true });
+      await expect(prompt).toBeVisible();
+      expect(await prompt.evaluate(el => el.scrollWidth - el.clientWidth), 'The full call name must fit').toBeLessThanOrEqual(1);
+      await show(prompt, 'call');
       await show(sheet.getByText(COPY['swap.details.callData'], { exact: true }), 'data');
       await expect(sheet.locator('pre.call').last()).toHaveText(/^0x[0-9a-f]+$/i);
       await summary.press('Enter');
