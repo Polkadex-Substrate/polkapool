@@ -97,3 +97,9 @@ describe('M8 documents', () => {
     for (const p of ['.release/', 'playwright-report/', 'test-results/']) expect(g).toContain(p);
   });
 });
+
+test('the red commit instructions require an assertion before using a new export', () => {
+  const red = read('docs/cto/DEVELOPMENT-PROCESS.md').split('**Red commit:**')[1]?.split('**Green commit:**')[0];
+  expect(red).toMatch(/assert .*new export/i);
+  expect(red).toContain("expect(typeof imageText).toBe('function')");
+});
