@@ -44,10 +44,11 @@ export function shareTabs(net: Pick<PolkadexNetworkConfig, 'isTestnet'>): ShareT
  * front of the hash route (`/pool?ref=x` becomes `/?ref=x#/pool`, DECISIONS 289), so the result is always a
  * path on this origin.
  */
-export function shareRedirect(net: Pick<PolkadexNetworkConfig, 'isTestnet'>, pathname: string, search: string, hash: string): string | null {
+export function shareRedirect(net: Pick<PolkadexNetworkConfig, 'isTestnet'>, pathname: string, search: string | undefined, hash: string): string | null {
   const tab = shareTabs(net).find((x) => pathname === `/${x}`);
   if (!tab || hash.startsWith('#/')) return null;
-  return `/${search}#/${tab === 'swap' ? '' : tab}`;
+  const q = typeof search === 'string' && search.startsWith('?') ? search : '';
+  return `/${q}#/${tab === 'swap' ? '' : tab}`;
 }
 
 /** The repository path of a tab's preview image for this network (the build copies it to og/<tab>.png). */
