@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { matchPath, UNSAFE_DataRouterContext } from 'react-router-dom';
 import { hasCopy, t, tKey, type CopyKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
@@ -125,6 +126,16 @@ export function ActivityPage() {
     setReading(false); setImportMessage(null); setImportFailed(false);
     return () => { importVersion.current++; };
   }, [net, storage, activity]);
+
+  // The router commits the new location before React unmounts this page.
+  // Invalidate even if Back brings Activity back within the same render.
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  useLayoutEffect(() => router?.subscribe(({ location }) => {
+    if (!matchPath('/activity', location.pathname)) {
+      importVersion.current++;
+      setReading(false);
+    }
+  }), [router]);
 
   const account = w?.selected?.address ?? null;
   const hash = svc?.hash ?? null;
