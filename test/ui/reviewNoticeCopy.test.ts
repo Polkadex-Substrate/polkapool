@@ -22,7 +22,7 @@ test('review still distinguishes estimated amounts and the fee due at inclusion 
 test('both Pool limits apply before inclusion and the pool still has a floor and a risk of loss', () => {
   expect(t('pool.review.minAddedNote')).toBe('Price protection sets a limit. If the pool price moves more than that before your deposit is in a block, you add nothing.');
   expect(t('pool.review.minReceivedNote')).toBe('Price protection sets a limit. If the pool price moves more than that before this is in a block, nothing leaves the pool.');
-  expect(t('pool.review.keepsMinimum')).toBe('The pool must keep a minimum of each token. You can never take it all out.');
+  expect(t('pool.review.keepsMinimum')).toBe('The pool must keep a minimum of each token. The pool can never be empty.');
   expect(t('pool.review.risk')).toBe('The value of your share moves with the price. You may get back less value than you put in.');
 });
 
@@ -30,4 +30,9 @@ test('a closed or refused review does not imply that anything was sent', () => {
   expect(t('swap.accountChanged')).toBe('The account changed. We closed the review. Nothing was sent.');
   expect(t('swap.callChanged')).toBe('The network changed while you checked the details. Nothing was sent. Review again.');
   expect(t('action.refused')).toBe('Some needed details were missing. We stopped before your wallet opened. Nothing was sent. Review again.');
+});
+
+// A smaller wallet holding can invalidate the old plan without any pool change.
+test('a fresh plan replaces the old amounts without blaming the pool or suggesting the new plan failed', () => {
+  expect(t('pool.review.wouldFail')).toBe('The old amounts would fail now. Nothing was sent. Check the new amounts.');
 });
