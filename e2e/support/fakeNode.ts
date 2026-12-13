@@ -229,6 +229,12 @@ export class FakeNode {
     return { hash: blake2AsHex(hexToU8a(hex)), callHex: ext.method.toHex(), block: block.number };
   }
 
+  /** A new pool snapshot without a change in share supply or a wallet request. */
+  tickWithReserves(pdex: bigint, usdt: bigint): void {
+    this.state.reserves = [pdex, usdt];
+    this.tick();
+  }
+
   /** Finalize an empty block, optionally with a new holding for an existing pool member. */
   tick(holding?: { publicKey: string; shares: bigint }): Block {
     if (holding) {
