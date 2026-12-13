@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { MAINNET, TESTNET } from '../../src/config/networks.ts';
-import { COPY } from '../../src/copy/en.ts';
+import { COPY, t } from '../../src/copy/en.ts';
 import { headerRules, NO_CACHE } from '../../scripts/release/lib/headers.ts';
 import {
   escapeAttr, headBlock, imageText, ogImageSource, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH, pagesFromIndex, renderPage, shareFiles, sharePage, sharePages,
@@ -45,7 +45,7 @@ describe('the tabs with a share address', () => {
     expect(COPY['pool.intro']).toBe(COPY_187.pool[1]);
     expect(COPY['help.realApp']).toBe(COPY_187.help[1]);
     expect(COPY['nav.faucet']).toBe(COPY_187.faucet[0]);
-    expect(COPY['faucet.intro'].startsWith(`${COPY_187.faucet[1]} `)).toBe(true);
+    expect(t('faucet.intro', { usdt: 'tUSDT' }).startsWith(`${COPY_187.faucet[1]} `)).toBe(true);
   });
 });
 
@@ -54,7 +54,7 @@ describe('page values, per network', () => {
     const [page, description] = COPY_187[tab];
     expect(sharePage(MAINNET, tab)).toEqual({
       file: `${tab}.html`, path: `/${tab}`,
-      title: `${page} | Polkapool`, description,
+      title: `${page} | Polkapool`, description: `${description} The pool pairs PDEX with USDT.`,
       url: `https://swap.polkadex.ee/${tab}`,
       image: `https://swap.polkadex.ee/og/${tab}.png`,
       imageAlt: `Polkapool ${page} card with ${PICTURE('USDT')[tab]}, and the line: ${description}`,
@@ -64,7 +64,7 @@ describe('page values, per network', () => {
     const [page, line] = COPY_187[tab];
     expect(sharePage(TESTNET, tab)).toEqual({
       file: `${tab}.html`, path: `/${tab}`,
-      title: `${page} | ${TESTNET_TITLE}`, description: `${line}${TESTNET_TAIL}`,
+      title: `${page} | ${TESTNET_TITLE}`, description: `${line}${tab === 'faucet' ? '' : ' The pool pairs PDEX with tUSDT.'}${TESTNET_TAIL}`,
       url: `https://swap-testnet.polkadex.ee/${tab}`,
       image: `https://swap-testnet.polkadex.ee/og/${tab}.png`,
       imageAlt: `Polkapool ${page} card with ${PICTURE('tUSDT')[tab]}, and the line: ${line}${ALT_TAIL}`,
@@ -72,13 +72,20 @@ describe('page values, per network', () => {
   });
   test('the root page keeps its own title and description (on testnet with the test network sentence) and shows the Swap image', () => {
     expect(sharePage(MAINNET, null)).toEqual({
-      file: 'index.html', path: '/', title: 'Polkapool', description: COPY['app.description'],
+      file: 'index.html', path: '/', title: 'Polkapool', description: 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',
       url: 'https://swap.polkadex.ee/', image: 'https://swap.polkadex.ee/og/swap.png', imageAlt: sharePage(MAINNET, 'swap').imageAlt,
     });
     expect(sharePage(TESTNET, null)).toEqual({
-      file: 'index.html', path: '/', title: TESTNET_TITLE, description: `${COPY['app.description']}${TESTNET_TAIL}`,
+      file: 'index.html', path: '/', title: TESTNET_TITLE, description: `Swap PDEX and tUSDT on the Polkadex network pool, from your own wallet.${TESTNET_TAIL}`,
       url: 'https://swap-testnet.polkadex.ee/', image: 'https://swap-testnet.polkadex.ee/og/swap.png', imageAlt: sharePage(TESTNET, 'swap').imageAlt,
     });
+  });
+  test('every description uses the configured symbol, including the root and faucet', () => {
+    const assets = { ...TESTNET.assets, USDT: { ...TESTNET.assets.USDT!, symbol: 'demoUSD' } };
+    for (const page of sharePages({ ...TESTNET, assets })) {
+      expect(page.description, page.file).toContain('demoUSD');
+      expect(page.description, page.file).not.toContain('USDT');
+    }
   });
   test('the testnet sentence is the one the app shows on testnet, word for word', () => {
     expect(` ${COPY['network.testnet.banner']}`).toBe(TESTNET_TAIL);
@@ -127,6 +134,10 @@ describe('the start-up redirect from a share address to the hash route', () => {
   ])('testnet %s with hash %j becomes %s', (pathname, hash, to) => {
     expect(shareRedirect(TESTNET, pathname, '', hash)).toBe(to);
   });
+  test.each([undefined, '', '/evil', '//host', 'ref=x', 'ref=?x'])('drops a missing or malformed query %j on both share routes', (search) => {
+    expect(shareRedirect(TESTNET, '/pool', search, '')).toBe('/#/pool');
+    expect(shareRedirect(TESTNET, '/swap', search, '')).toBe('/#/');
+  });
   // Review of #199 (DECISIONS 289): a tag on a shared link survives the move to the hash route.
   test.each([
     ['/pool', '?ref=x', '', '/?ref=x#/pool'], ['/swap', '?utm_source=chat&x=1', '', '/?utm_source=chat&x=1#/'],
@@ -149,7 +160,7 @@ describe('the start-up redirect from a share address to the hash route', () => {
     expect(shareRedirect(MAINNET, '/pool', '?ref=x', '')).toBe('/?ref=x#/pool');
   });
   test('the root path is decided without reading the query or the hash (a stubbed location may have neither)', () => {
-    expect(shareRedirect(TESTNET, '/', undefined as unknown as string, undefined as unknown as string)).toBeNull();
+    expect(shareRedirect(TESTNET, '/', undefined, undefined as unknown as string)).toBeNull();
   });
 });
 

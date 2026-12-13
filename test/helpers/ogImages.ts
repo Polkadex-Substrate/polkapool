@@ -2,8 +2,8 @@
 // the text it shows. render.py draws them from the copy with the design sources in the CTO team's
 // design/polkapool-og/ folder, outside this repository, so nothing here can draw one again. When the copy an image
 // shows changes, draw the image again, copy it into og/, and update its sha256 and text here together:
-// test/unit/shareImages.test.ts fails while either is out of step, and test/unit/shareBuild.test.ts checks that a
-// build ships these bytes.
+// test/unit/shareImages.test.ts checks each pin separately. Compare the copy with the image visually.
+// test/unit/shareBuild.test.ts checks that a build ships these bytes.
 import type { ImageText } from '../../src/ui/shareLinks.ts';
 
 export interface Drawn { sha256: string; text: ImageText }

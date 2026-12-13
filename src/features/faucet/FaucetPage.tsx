@@ -50,7 +50,7 @@ export function FaucetPage({ net }: PageProps) {
 
   return <section className="card page-card" aria-labelledby="faucet-title">
     <h1 id="faucet-title" className="card-title" tabIndex={-1}>{t('nav.faucet')}</h1>
-    <p className="faucet-intro">{t('faucet.intro')}</p>
+    <p className="faucet-intro">{t('faucet.intro', { usdt: net.assets.USDT?.symbol ?? t('share.usdt') })}</p>
     {available && (mismatch ? <p role="alert">{t('faucet.mismatch')}</p> : <div>
       <p>{t('faucet.amounts', { pdex: String(stats.pdex), tusdt: String(stats.tusdt) })}</p>
       <p className="muted small">{t('faucet.limits', { address: String(stats.perAddress), ip: String(stats.perIp), total: String(stats.total) })}</p>

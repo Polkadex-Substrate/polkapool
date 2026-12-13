@@ -1,8 +1,8 @@
-// Each link-preview image in og/ still shows what the copy says (review of #199, DECISIONS 289). The images are
+// Check the image and copy against separate pins (review of #199, DECISIONS 289). The images are
 // drawn outside the repository (render.py with the design sources, DECISIONS 285), so a change to a tab's name or
 // line, the badge, the host or the picture the alt text names would otherwise ship an image that says something
-// else. test/helpers/ogImages.ts pins each image's sha256 next to the text it shows; this test fails when the bytes
-// or the copy move without the other, and says which image to draw again.
+// else. test/helpers/ogImages.ts pins each image's sha256 next to the text it shows; each check fails if its input
+// changes without updating its pin. A reviewer must compare the rendered text with the copy.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
@@ -22,14 +22,14 @@ describe('the preview images and the copy they show', () => {
     expect(Object.keys(DRAWN[folder]).sort()).toEqual(tabs);
   });
 
-  test.each(CASES)('og/%s/%s.png is the image drawn, and the copy still says what it shows', (folder, tab, net) => {
+  test.each(CASES)('og/%s/%s.png and its copy match their pins', (folder, tab, net) => {
     const drawn = DRAWN[folder][tab]!;
     const file = ogImageSource(net, tab);
     expect(sha(readFileSync(new URL(file, root))), `${file} is not the image pinned in test/helpers/ogImages.ts: pin its sha256 with the text it shows`).toBe(drawn.sha256);
     expect(imageText(net, tab), `the copy no longer says what ${file} shows: draw it again (render.py, design/polkapool-og) and pin it, or keep the copy`).toEqual(drawn.text);
   });
 
-  test('a copy change that an image shows fails the check until the image is drawn again', async () => {
+  test('a copy change without a pin update fails the text check', async () => {
     vi.resetModules();
     vi.doMock('../../src/copy/en.ts', async (original) => {
       const m = await original<typeof import('../../src/copy/en.ts')>();

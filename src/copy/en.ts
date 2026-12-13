@@ -111,6 +111,7 @@ export const COPY = Object.freeze({
   'move.startSwap': 'Continue to swap',
   'move.review': 'Review move',
   'move.continueSwap': 'Tokens arrived. Continue to swap',
+  'move.continuePending': 'Continue to move',
   'move.continueMove': 'Swap complete. Continue to move',
   'move.arrivedForSwap': 'Your tokens are on Polkadex. Keep enough PDEX for the next network fee and the wallet minimum. Review a fresh swap price below.',
   'move.swapThenMove': 'Review the swap below. Once it is fully confirmed, continue with its actual proceeds. Moving them is a separate approval.',
@@ -329,11 +330,12 @@ export const COPY = Object.freeze({
   // m5-routes end
   'app.name': 'Polkapool',
   'app.titleTestnet': '{app} (test network)',
-  'app.description': 'Swap PDEX and USDT on the Polkadex network pool, from your own wallet.',
+  'app.description': 'Swap PDEX and {usdt} on the Polkadex network pool, from your own wallet.',
   // Share pages for link previews (issue #187, src/ui/shareLinks.ts). Their titles are page.title, as in the app.
   'share.activity': 'Your swaps, pool changes and moves, saved in this browser.',
   'share.status': 'New swaps, price checks and moves across networks.',
   // On testnet a page description ends with network.testnet.banner (review of #199, DECISIONS 289).
+  'share.pair': '{description} The pool pairs PDEX with {usdt}.',
   'share.descriptionTestnet': '{description} {banner}',
   'share.imageAlt': 'Polkapool {page} card with {picture}, and the line: {description}',
   'share.imageAltTestnet': '{alt} It carries the {badge} badge.',
@@ -400,7 +402,7 @@ export const COPY = Object.freeze({
   'page.loadFailed': 'We could not load {page}. Check your connection and try again. If the site was updated, reload the page.',
   // The faucet's name in its footer link, heading and tab title and on its share card (DECISIONS 289).
   'nav.faucet': 'Get test tokens',
-  'faucet.intro': 'Request test PDEX and tUSDT together for your Polkadex test wallet. PDEX also pays swap fees.',
+  'faucet.intro': 'Request test PDEX and {usdt} together for your Polkadex test wallet. PDEX also pays swap fees.',
   'faucet.amounts': 'Each claim sends {pdex} test PDEX and {tusdt} tUSDT.',
   'faucet.limits': 'Daily limits are {address} per address, {ip} per IP address, and {total} in total.',
   'faucet.noStatus': 'The current amounts and limits are unavailable.',

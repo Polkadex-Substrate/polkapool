@@ -489,3 +489,166 @@ test.each(['across', 'buy'] as const)('a paused continuation explains the stop a
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.f.sent).toHaveLength(0);
 });
+
+async function restoredProceeds() {
+  const storage = memoryStorage(), key = 'polkapool:v1:polkadex-testnet:journey';
+  storage.setItem(key, JSON.stringify(savedJourney()));
+  let blocked = '';
+  vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== blocked);
+  const m = mountApp({ storage, chain: { localSwap: vi.fn(async () => ({ state: 'complete' as const, received: 2000000n })) } });
+  const user = userEvent.setup(); await settle(m);
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(button(t('move.across')));
+  const move = m.services().move!;
+  await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
+  await act(async () => { await flush(); });
+  const next = button(t('move.continueMove')) as HTMLButtonElement;
+  expect(next.disabled).toBe(false);
+  expect(next.textContent).toBe('Swap complete. Continue to move');
+  const block = (feature: string) => { blocked = feature; };
+  const refresh = async (feature: string) => {
+    block(feature);
+    await act(async () => { await m.services().status!.refresh(); await flush(); });
+  };
+  return { m, move, next, user, block, refresh, key };
+}
+
+test('outgoing proceeds stay recoverable while transfers are paused and resume independently of a guided pause', async () => {
+  const { m, move, next, user, refresh, key } = await restoredProceeds();
+  const saved = m.storage.getItem(key);
+  await refresh('moveOut');
+  expect(next.disabled).toBe(true);
+  expect(document.getElementById(next.getAttribute('aria-describedby')!)?.textContent).toBe(t('route.blocked.move'));
+  expect(screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
+  await user.click(next);
+  expect(m.chain.route).not.toHaveBeenCalled();
+  expect(m.storage.getItem(key)).toBe(saved);
+  expect(move.getSnapshot().recovered).toBe(2000000n);
+  await refresh('routeSell');
+  expect(next.disabled).toBe(false);
+  expect(next.hasAttribute('aria-describedby')).toBe(false);
+  next.focus();
+  await user.keyboard('{Enter}');
+  expect(move.getSnapshot()).toMatchObject({ workspace: { stage: 'move', swapFirst: false }, form: { text: '1.899999', asset: 'USDT' } });
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+});
+
+test.each(['activation', 'lookup'])('outgoing proceeds cannot advance after signing closes at %s', async timing => {
+  const { m, move, next, user } = await restoredProceeds();
+  const session = m.services().session!, caps = session.capabilities();
+  const close = () => vi.spyOn(session, 'capabilities').mockReturnValue({ ...caps, signing: { ok: false, reason: 'runtime.checking' } });
+  if (timing === 'activation') close();
+  else vi.mocked(m.chain.route).mockImplementationOnce(async () => { close(); return screenRoute; });
+  await user.click(next);
+  await act(async () => { await flush(); });
+  expect(m.chain.route).toHaveBeenCalledTimes(timing === 'activation' ? 0 : 1);
+  expect(move.getSnapshot()).toMatchObject({ workspace: { stage: 'localOut' }, recovered: 2000000n });
+  expect(next.disabled).toBe(true);
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('outgoing proceeds ignore a late route answer during a transfer pause', async () => {
+  const { m, move, next, user, block, refresh } = await restoredProceeds();
+  const form = move.getSnapshot().form;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await held; return screenRoute; });
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  block('moveOut'); // No refresh yet. The lookup must recheck before using the answer.
+  await act(async () => { release(); await flush(); });
+  expect(move.getSnapshot().form).toBe(form);
+  expect(next.disabled).toBe(true);
+  await refresh('');
+  expect(move.getSnapshot().workspace.stage).toBe('localOut');
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledTimes(2);
+  expect(move.getSnapshot().form.text).toBe('1.899999');
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('guided outgoing proceeds keep their Sell gate after the swap has finalized', async () => {
+  const { m, user, dialog } = await stageReview('sell');
+  await user.click(within(dialog).getByRole('button', { name: t('swap.confirm') }));
+  await act(async () => { await flush(); });
+  const h = m.f.sent[0]!.h, alice = { toU8a: () => new Uint8Array(32).fill(7) };
+  await act(async () => {
+    h.onSentBlock?.(10); h.onTxHash?.(TX_HASH);
+    h.onIncluded?.({ blockHash: TX_HASH, finalized: true, events: [{ event: { section: 'assetConversion', method: 'SwapExecuted',
+      data: [alice, alice, 1000000000000n, 2000000n, [['Native', 1], [{ WithId: '777001' }, 2]]] } }] });
+    h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } });
+    await flush();
+  });
+  const next = button(t('move.continueMove')) as HTMLButtonElement;
+  expect(next.disabled).toBe(false);
+  const move = m.services().move!;
+  expect(next.textContent).toBe('Swap complete. Continue to move');
+  vi.mocked(m.chain.route).mockClear();
+  vi.mocked(StatusClient.prototype.allows).mockImplementation(op => op !== 'routeSell');
+  await user.click(next);
+  expect(m.chain.route).not.toHaveBeenCalled();
+  expect(next.disabled).toBe(true);
+  expect(document.getElementById(next.getAttribute('aria-describedby')!)?.textContent).toBe(t('route.blocked.route'));
+  expect(move.getSnapshot().workspace).toMatchObject({ route: 'sell', stage: 'localOut' });
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('outgoing proceeds need a new action if a transfer closes and reopens during lookup', async () => {
+  const { m, move, next, user, refresh } = await restoredProceeds();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await held; return screenRoute; });
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  await refresh('moveOut');
+  await refresh('');
+  await act(async () => { release(); await flush(); });
+  expect(move.getSnapshot().workspace.stage).toBe('localOut');
+  expect(next.disabled).toBe(false);
+  await user.click(next);
+  expect(move.getSnapshot().workspace.stage).toBe('move');
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test.each(['pending', 'complete', 'unchanged'])('outgoing proceeds ignore a route lookup when a second swap check is %s', async timing => {
+  const { m, move, next, user } = await restoredProceeds();
+  const form = move.getSnapshot().form;
+  let routeReady!: () => void, swapReady!: () => void;
+  const route = new Promise<void>(resolve => { routeReady = resolve; });
+  const swap = new Promise<void>(resolve => { swapReady = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await route; return screenRoute; });
+  vi.mocked(m.chain.localSwap!).mockImplementationOnce(async () => { await swap; return { state: 'complete', received: timing === 'unchanged' ? 2000000n : 3000000n }; });
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  await user.click(button(t('move.checkSwap')));
+  expect(move.getSnapshot()).toMatchObject({ busy: true, recovered: null });
+  if (timing !== 'pending') await act(async () => { swapReady(); await flush(); });
+  await act(async () => { routeReady(); await flush(); });
+  expect(move.getSnapshot().workspace.stage).toBe('localOut');
+  expect(move.getSnapshot().form).toBe(form);
+  if (timing === 'pending') await act(async () => { swapReady(); await flush(); });
+  expect(next.disabled).toBe(false);
+  await user.click(next);
+  expect(move.getSnapshot().form.text).toBe(timing === 'unchanged' ? '1.899999' : '2.899999');
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+});
+
+test.each(['disconnect', 'source'])('outgoing proceeds stay in recovery after a wallet change (%s) during lookup', async change => {
+  const { m, move, next, user } = await restoredProceeds();
+  const form = move.getSnapshot().form;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(m.chain.route).mockImplementationOnce(async () => { await held; return screenRoute; });
+  await user.click(next);
+  expect(m.chain.route).toHaveBeenCalledOnce();
+  act(() => move.setAccount(change === 'disconnect' ? null : { address: ALICE, source: 'another-wallet', signer: {} }));
+  await act(async () => { release(); await flush(); });
+  expect(move.getSnapshot().workspace.stage).toBe('localOut');
+  expect(move.getSnapshot().form).toBe(form);
+  expect(move.getSnapshot().recovered).toBeNull();
+  expect(next.disabled).toBe(true);
+  if (change === 'disconnect') expect(screen.getByText(t('move.accountChanged'))).toBeTruthy();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});
