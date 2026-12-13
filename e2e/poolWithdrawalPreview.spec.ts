@@ -38,18 +38,17 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(figures).toHaveText([
       '14,142,135,623,730', '7,071,067,811,865', '9,999.999999', '4,999.999999', '9,949.999999', '4,975',
     ]);
-    for (const figure of await figures.all()) {
-      expect(await figure.evaluate(el => getComputedStyle(el).whiteSpace === 'nowrap')).toBe(true);
-      if (await figure.evaluate(el => el.scrollWidth > el.clientWidth + 1)) {
-        await expect(figure).toHaveAttribute('tabindex', '0');
-        await figure.focus();
-        await expect.poll(async () => {
-          await figure.press('ArrowRight');
-          return figure.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft);
-        }).toBeLessThanOrEqual(1);
-        await figure.evaluate(el => { el.scrollLeft = 0; });
+    // Ordinary figures must fit including the last digit, even with a doubled root size.
+    const expectWhole = async (figures: Locator) => {
+      for (const figure of await figures.all()) {
+        expect(await figure.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+        expect.soft(await figure.evaluate(el => el.scrollWidth - el.clientWidth), await figure.textContent() ?? '').toBeLessThanOrEqual(1);
       }
-    }
+    };
+    const held = page.locator('.pool-position .review-number').first();
+    await expect(held).toHaveText('14,142,135,623,730');
+    await expectWhole(held);
+    await expectWhole(figures);
     await capture('limit', limit);
     await capture('shares', rows.nth(0));
     await capture('estimate', rows.nth(1));
@@ -66,6 +65,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(action).toBeDisabled();
       await expect(rows).toHaveCount(0);
       if (label !== 'fraction') await expect(issue.locator('.review-number')).toHaveText(label === 'small' ? '1,415' : '14,142,135,623,730');
+      await expectWhole(issue.locator('.review-number'));
       await capture(label, issue);
     }
     expect(requests).toBe(0);
@@ -76,3 +76,28 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(watch.strayRequests).toEqual([]);
   });
 }
+
+// At a larger zoom a share count can scroll. Check access to its last digit.
+test('a long withdrawal limit can be read with the keyboard at triple text size', async ({ page, wallet, node }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await enlarge(page, 3, false, true);
+  await open(page, '/pool', COPY['nav.pool']);
+  await connectWallet(page, wallet);
+  await page.getByRole('radio', { name: COPY['pool.tab.remove'] }).check();
+  await page.locator('input[name="shares"]').fill('14142135623731');
+  await page.evaluate(() => document.fonts.ready);
+  const excess = page.locator('#pool-issue .review-number');
+  await expect(excess).toHaveText('14,142,135,623,730');
+  await expect(excess).toHaveAttribute('tabindex', '0');
+  await excess.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await excess.focus();
+  await expect(excess).toBeFocused();
+  expect(await excess.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(1);
+  await expect.poll(async () => {
+    await excess.press('ArrowRight');
+    return excess.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft);
+  }, { intervals: [100] }).toBeLessThanOrEqual(1);
+  await expectUncovered(excess);
+  expect(wallet.signed).toHaveLength(0);
+  expect(node.included).toHaveLength(0);
+});
