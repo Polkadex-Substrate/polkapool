@@ -53,6 +53,22 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       });
     }
+    // Long share counts stay on one line. Check access to the last digit too.
+    const digits = amounts.first().locator('.review-number');
+    await expect(digits).toHaveText(sharesOf(remaining));
+    const overflow = await digits.evaluate(el => el.scrollWidth - el.clientWidth);
+    if (overflow > 1) {
+      await expect(digits).toHaveAttribute('tabindex', '0');
+      await digits.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await digits.focus();
+      await expect(digits).toBeFocused();
+      await expect.poll(async () => {
+        await digits.press('ArrowRight');
+        return digits.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft);
+      }, { intervals: [100] }).toBeLessThanOrEqual(1);
+      await expect(digits).toBeInViewport({ ratio: 0.98 });
+      await info.attach('last-share-digits', { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    }
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
     expect(requests).toBe(0);
