@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { t } from '../../copy/en.ts';
 import type { AppServicesValue } from '../../ui/AppServices.tsx';
 import type { PolkadexAccount } from '../../wallets/injected.ts';
@@ -26,6 +26,11 @@ export function PoolReviewSheet({ svc, s, c, account }: { svc: AppServicesValue;
   const box = useRef<HTMLDivElement>(null);
   const close = useCallback(() => c.cancelReview(), [c]);
   useModalDialog(box, first, close);
+  // A new plan can have the same warning. Start the review again at the
+  // heading, without moving focus on ordinary updates to the same plan.
+  useLayoutEffect(() => {
+    if (r?.notice === 'changed' || r?.notice === 'wouldFail') first.current?.focus();
+  }, [r?.id, r?.notice]);
   if (!r) return null;
   const net = svc.net;
   const p = r.plan;

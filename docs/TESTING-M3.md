@@ -195,7 +195,8 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
       sent. Review again." If the old call would fail and a new plan fits,
       check for "The old amounts would fail now. Nothing was sent. Check
       the new amounts." In both refreshed reviews, nothing reaches the
-      extension until you confirm again.
+      extension until you confirm again. Check that focus returns to the
+      heading and the warning is visible without scrolling.
 - [ ] In the simulated deposit case in `e2e/poolStaleReview.spec.ts`, both
       reserves grow by 0.25% at the same price. Check that the share count
       drops, the two token amounts stay the same and the warning asks for
