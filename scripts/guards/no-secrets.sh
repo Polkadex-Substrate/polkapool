@@ -28,13 +28,14 @@ if [ -s "$TMP_OUT" ]; then cat "$TMP_OUT"; FAILS=$(grep -c . "$TMP_OUT"); : > "$
 # Runs with the default dist scan, or alone with NO_SECRETS_SOURCE_ONLY=1; the
 # deploy scan of .deploy/site (NO_SECRETS_DIR) skips it.
 . "$(dirname "$0")/../release/lib/secret-patterns.sh"  # SECRET_ASSIGN, SECRET_SRC_PATTERNS (shared with history-secret-scan.sh)
-# Print only the pattern class of a matched text, never the text itself: a
+# Set CLASS to the pattern class of a matched text, never the text itself: a
 # real secret must not land in a CI log. Argument: the matched text.
 secret_class() {
   case "$1" in
-    *PRIVATE\ KEY*) printf 'private key block' ;;
-    POLKAPOOL_TEST_SIGNER|CLOUDFLARE_API_TOKEN) printf 'secret variable name' ;;
-    *) if printf '%s' "$1" | grep -qE -e '^(AKIA|gh[pousr]_|github_pat_|xox[abprs]-|sk_live_|AIza)'; then printf 'known token format'; else printf 'secret-named assignment'; fi ;;
+    *PRIVATE\ KEY*) CLASS='private key block' ;;
+    POLKAPOOL_TEST_SIGNER|CLOUDFLARE_API_TOKEN) CLASS='secret variable name' ;;
+    AKIA*|gh[pousr]_*|github_pat_*|xox[abprs]-*|sk_live_*|AIza*) CLASS='known token format' ;;
+    *) CLASS='secret-named assignment' ;;
   esac
 }
 ASSIGN="$SECRET_ASSIGN"
@@ -58,7 +59,8 @@ scan_source_batch() {
       [ -n "$hit" ] || continue
       n="${hit%%:*}"
       if sed -n "${n}p" "$file" | grep -qE 'secret-scan: (test-fixture|format-header)'; then continue; fi
-      printf 'FAIL %s: %s:%s (%s; looks like a secret in the source tree, the value is not printed; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$n" "$(secret_class "${hit#*:}")"
+      secret_class "${hit#*:}"
+      printf 'FAIL %s: %s:%s (%s; looks like a secret in the source tree, the value is not printed; remove it and rotate it if it was real, or mark a test fixture with "secret-scan: test-fixture" or a format header with "secret-scan: format-header")\n' "$GUARD_NAME" "$f" "$n" "$CLASS"
     done <<< "$hits"
   done <<< "$candidates"
 }
@@ -97,7 +99,8 @@ PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|POLKAPOOL_TEST_SIGNER|CLOUDFLARE_AP
 (cd "$ROOT/$DIR" && find . -type f | LC_ALL=C sort) | while IFS= read -r f; do
   rel="$DIR/${f#./}"
   LC_ALL=C grep -anoE -e "$PATTERNS" "$ROOT/$rel" 2>/dev/null | while IFS= read -r hit; do
-    printf 'FAIL %s: %s:%s (%s; looks like a secret, the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}" "$(secret_class "${hit#*:}")"
+    secret_class "${hit#*:}"
+    printf 'FAIL %s: %s:%s (%s; looks like a secret, the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}" "$CLASS"
   done
   { LC_ALL=C grep -anoiE -e "$ASSIGN" "$ROOT/$rel" 2>/dev/null; LC_ALL=C grep -anoiE -e "^$SECRET_ENV_ASSIGN" "$ROOT/$rel" 2>/dev/null; } | while IFS= read -r hit; do
     printf 'FAIL %s: %s:%s (secret-named assignment; the value is not printed; secrets never go into the site)\n' "$GUARD_NAME" "$rel" "${hit%%:*}"
