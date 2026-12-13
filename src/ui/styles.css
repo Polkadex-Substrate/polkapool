@@ -633,7 +633,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 /* Fit the digits to the space left after the icon. Keep the requested
    text size where possible, with scrolling for exceptional share counts. */
 @supports (font-size: 1cqi) {
-  .sheet .kv, .hero-amount, .pool-position .kv, .pool-line { container-type: inline-size; }
+  .sheet .kv, .hero-amount, .pool-position .kv, .pool-line, .pool-out, #pool-issue { container-type: inline-size; }
   .review-number[data-size="1"] { font-size: min(1em, 27cqi); }
   .review-number[data-size="2"] { font-size: min(1em, 14cqi); }
   .review-number[data-size="3"] { font-size: min(1em, 9.2cqi); }
@@ -737,7 +737,9 @@ pre.call {
 .pool-line { margin-top: 8px; }
 .pool-notes { margin-top: 10px; display: grid; gap: 6px; }
 .pool-notes strong { color: var(--text); }
-.pool-out { margin-top: 10px; }
+.pool-out { margin-top: 10px; grid-template-columns: minmax(0, 1fr); }
+.pool-out > div { flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.pool-out dd { margin-inline-start: auto; max-width: 100%; }
 .kv dd.updating { color: var(--text-2); }
 .plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 
