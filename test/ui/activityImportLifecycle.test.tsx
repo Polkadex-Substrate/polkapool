@@ -86,7 +86,7 @@ test('leaving Activity invalidates a pending import before any local, move or un
 test.each(['leave', 'return', 'return on rejection'] as const)('navigation cancels a read before React removes Activity: %s', async (action) => {
   const m = mountApp({ path: '/activity' }); await settle(m);
   await screen.findByLabelText(t('activity.import'));
-  const read = deferredFile(); choose(read.file);
+  const read = deferredFile(); choose(read.file); cancel().focus();
   await act(async () => {
     await m.router.navigate('/');
     expect(m.router.state.location.pathname).toBe('/');
@@ -98,6 +98,7 @@ test.each(['leave', 'return', 'return on rejection'] as const)('navigation cance
   for (const key of [activityKey(TESTNET.id), movesKey(TESTNET.id), unreadableKey(TESTNET.id)]) expect(m.storage.getItem(key)).toBeNull();
   if (action === 'leave') await act(async () => { await m.router.navigate('/activity'); });
   await screen.findByLabelText(t('activity.import')); expect(status().textContent).toBe('');
+  if (action !== 'leave') expect(document.activeElement === screen.getByLabelText(t('activity.import'))).toBe(true);
   const fresh = deferredFile(bundle('bbbb2222')); choose(fresh.file); await finish(fresh);
   expect(status().textContent).toContain('Added 3. Skipped 0.');
   expect(m.storage.getItem(activityKey(TESTNET.id))).toContain('bbbb2222');
@@ -113,6 +114,17 @@ test('a picker returning to the outgoing page cannot start an import after navig
   });
   expect(read).not.toHaveBeenCalled();
   for (const key of [activityKey(TESTNET.id), movesKey(TESTNET.id), unreadableKey(TESTNET.id)]) expect(m.storage.getItem(key)).toBeNull();
+});
+
+test.each(['pending', 'fresh'] as const)('an encoded Activity path permits a %s import', async (when) => {
+  const m = mountApp({ path: '/activity' }); await settle(m);
+  await screen.findByLabelText(t('activity.import'));
+  const read = deferredFile();
+  if (when === 'pending') choose(read.file);
+  await act(async () => { await m.router.navigate('/%61ctivity'); });
+  if (when === 'fresh') choose(read.file);
+  expect(status().textContent).toBe(t('activity.importReading'));
+  await finish(read); expect(m.storage.getItem(activityKey(TESTNET.id))).toContain('aaaa1111');
 });
 
 test('a query change within Activity keeps the pending file', async () => {
