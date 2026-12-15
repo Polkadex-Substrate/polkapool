@@ -127,6 +127,8 @@ Open http://localhost:5173 in the browser with the extension.
    "Not enough PDEX for this amount plus fees." The next line explains that
    1 PDEX stays in the wallet and gives the maximum after the network fee.
    Compare it with the Max figure rounded down to six decimal places. Review is disabled.
+   [ ] Wait 30 seconds while new blocks arrive. The message and the grey
+   "Insufficient PDEX" button stay. The button never turns into "Review swap" (#329).
 5. Optional, with an account that has between 0.5 and 1 PDEX and some tUSDT:
    direction tUSDT to PDEX, any amount. [ ] "Add at least N PDEX to pay the
    network fee of about F PDEX; 1 PDEX must stay in your wallet." (never
