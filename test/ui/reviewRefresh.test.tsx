@@ -223,7 +223,8 @@ test.each(modes)('%s a late block balance cannot replace the zero balance just r
   expect(ctl.getSnapshot().balances?.native.free).toBe(0n);
 });
 
-test.each(modes)('%s keeps the request until both price and balance arrive', async mode => {
+// Swap keeps its balance block through the read and queues no press (#329, overBalanceRead.test.tsx).
+test.each(['add', 'remove'] as const)('%s keeps the request until both price and balance arrive', async mode => {
   const { ctl, f, hold, issues } = await isolated(mode);
   const healthy = await f.session.balances(M6_ACCOUNT);
   const balances = vi.spyOn(f.session, 'balances').mockResolvedValueOnce(poor);
