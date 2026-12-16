@@ -25,7 +25,7 @@ test('an outbound review shows the rounded amount, what it was rounded from, and
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText(t('move.roundedFrom', { typed: '1.0000001 tUSDT' }))).toBeTruthy();
   expect(within(dialog).getAllByText('1 tUSDT').length).toBeGreaterThan(0);
-  expect(within(dialog).getByText(t('move.blockList.notChecked'))).toBeTruthy();
+  expect(within(dialog).getByText('Not checked for this token')).toBeTruthy();
 });
 
 test('an amount too small to arrive names the smallest amount on screen', async () => {
@@ -49,8 +49,26 @@ test('a token that offers the issuer check shows the answer in the review', asyn
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
-  expect(within(await screen.findByRole('dialog')).getByText(t('move.blockList.clear'))).toBeTruthy();
+  expect(within(await screen.findByRole('dialog')).getByText('The address you send from is not on the list.')).toBeTruthy();
   expect(list).toHaveBeenCalledWith(CONTRACT, ETH, true);
+});
+
+test('moving out checks the address that will get the tokens', async () => {
+  const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, blockListCheck: { PDEX: false, USDT: true } } };
+  const m = mountApp({ net }), user = userEvent.setup(); await settle(m);
+  const list = vi.spyOn(EvmBridge.prototype, 'blockList').mockResolvedValue('clear');
+  m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 10n ** 15n, status: 'Liquid' } });
+  await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText('List of bans from the token issuer')).toBeTruthy();
+  expect(dialog.getByText('The address you send to is not on the list.')).toBeTruthy();
+  expect(list).toHaveBeenCalledWith(CONTRACT, ETH, true);
+  expect(m.chain.send).not.toHaveBeenCalled();
 });
 
 test('the advisory cap is stated in the review and named when an amount is above it', async () => {
