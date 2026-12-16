@@ -400,7 +400,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           ref={primary} aria-expanded={walletAction && !needLocal ? picking : undefined}
           aria-controls={walletAction && !needLocal && picking ? pickerId : undefined}
           aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>
-          {t(s.busy || checking ? 'move.checking' : walletAction ?? (sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review'))}</button>}
+          {t(s.walletPending ? 'move.walletWait'
+            : s.busy || checking ? 'move.checking'
+            : walletAction ?? (sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review'))}</button>}
         {!pending && needsAmount && <p id={amountId} className="muted small center">{t('swap.cta.enterAmount')}</p>}
         {actionError}
         </form>

@@ -383,6 +383,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .move-tabs > p { flex-basis: 100%; margin: 0; }
 .move-card { margin-bottom: 18px; max-width: none; }
 .move-card .btn-cta { margin: 16px 0; width: 100%; }
+.move-card > form > button[type="submit"] { white-space: normal; overflow-wrap: anywhere; }
 .move-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; margin: 20px 0; min-width: 0; }
 .move-fields .token-panel { display: grid; align-content: start; gap: 16px; min-width: 0; }
 .move-fields .quote-summary h2 { font-size: 18px; }

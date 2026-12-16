@@ -113,6 +113,8 @@ export interface MoveSnapshot {
   evmWallet: string | null;
   /** The connected Ethereum wallet moved to another network; nothing can be reviewed until it is back. */
   evmWrongChain: boolean;
+  /** Display only. A connection or a manual network switch is waiting on the Ethereum wallet. */
+  walletPending: boolean;
   busy: boolean; error: string | null;
   /** Counts every error that is set, so the same message arriving twice is a new alert and is announced again. */
   errorSeq: number;
@@ -241,7 +243,7 @@ export class MoveController {
     this.historyReadable = d.storage !== null;
     this.journeyReadable = d.storage !== null;
     this.s = { form: { direction: 'in', asset: 'PDEX', text: '', recipient: '' }, evmAccount: null, account: null, evmWallet: null, evmWrongChain: false,
-      review: null, busy: false, error: null, errorSeq: 0, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
+      review: null, busy: false, walletPending: false, error: null, errorSeq: 0, errorVars: null, record: null, history: [], saved: true, historySaved: true, journeySaved: true, unreadableKept: true,
       stagedReview: false, finalizedSwapId: null,
       workspace: { stage: 'move', outAsset: null, swapFirst: false, route: null }, checkpoint: null, recovered: null, checkpointFailed: false,
       pastedRecipient: '', recipientConfirmed: false, routeSince: 0, unchecked: [] };
@@ -714,7 +716,7 @@ export class MoveController {
     this.connecting = true;
     const version = ++this.version;
     this.offWallet?.(); this.offWallet = null; this.provider = null;
-    this.update({ busy: true, evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error: null });
+    this.update({ busy: true, walletPending: true, evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, error: null });
     const current = () => !this.stopped && version === this.version;
     const valid = this.walletStep(current, allowed);
     try {
@@ -734,7 +736,7 @@ export class MoveController {
     } catch (e) {
       if (current()) this.update({ error: failure(e) === 'move.unavailable' ? 'move.walletCancelled' : failure(e) });
     }
-    finally { this.connecting = false; this.update({ busy: false }); }
+    finally { this.connecting = false; this.update({ busy: false, walletPending: false }); }
   }
   /** The wallet changed account: the open review is closed; in-flight records keep the account that sent them. */
   private followAccounts(provider: Eip1193, list: unknown): void {
@@ -768,7 +770,7 @@ export class MoveController {
     if (!allowed()) { this.update({ error: 'move.paused' }); return; }
     const version = ++this.version;
     const valid = this.walletStep(() => version === this.version && !this.stopped, allowed);
-    this.update({ busy: true, error: null });
+    this.update({ busy: true, walletPending: true, error: null });
     try {
       await ensureChain(provider, this.chainParams(), valid);
       if (!valid()) return;
@@ -781,7 +783,7 @@ export class MoveController {
       if (reason === 'move.evmWalletAddress' || reason === 'move.evmDisconnected') this.disconnectEvm(reason);
       else this.update({ error: reason === 'move.unavailable' ? 'move.wrongNetwork' : reason });
     }
-    finally { this.update({ busy: false }); }
+    finally { this.update({ busy: false, walletPending: false }); }
   }
   /** Forget the Ethereum wallet here (the wallet keeps its own site permission). */
   disconnectEvm(error: string | null = null): void {
