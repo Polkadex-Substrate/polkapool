@@ -199,6 +199,17 @@ export class FakeNode {
 
   // ---- state for tests ----------------------------------------------------
 
+  /** Seed recorded SCALE values for a review on a stationary chain, before the app opens. */
+  seedReviewStorage(entries: { item: string; args: unknown[]; value: string }[]): void {
+    if (this.opts.blockTimeMs !== 0 || this.best() !== this.finalizedBlock()) throw new Error('Expected an idle chain');
+    const section = (name: string) => name[0]!.toLowerCase() + name.slice(1);
+    for (const { item, args, value } of entries) {
+      const [pallet, name] = item.split('.') as [string, string];
+      const entry = this.d.query[section(pallet)][section(name)];
+      this.best().storage.set(this.key(entry, args), value);
+    }
+  }
+
   best(): Block { return this.blocks[this.blocks.length - 1]!; }
   finalizedBlock(): Block { return this.blocks[this.finalized]!; }
   account(pub: string): AccountState { return { ...(this.state.accounts.get(pub.toLowerCase()) ?? { nonce: 0, free: 0n, reserved: 0n, frozen: 0n, usdt: 0n, lp: 0n }) }; }
