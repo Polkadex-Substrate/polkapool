@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 // Static markup for the browser review captures. Form properties do not
 // survive outerHTML unless the corresponding attributes are set on the copy.
 export function payoutPreview(source: HTMLElement): string {
@@ -12,4 +15,10 @@ export function payoutPreview(source: HTMLElement): string {
   const workspace = source.closest<HTMLElement>('.trade-workspace')!.cloneNode(false) as HTMLElement;
   workspace.append(copy);
   return workspace.outerHTML;
+}
+
+// Only the Playwright capture requests files, in a fresh output directory.
+export function captureReview(dialog: HTMLElement, name: 'sale' | 'rounding'): void {
+  const dir = process.env.POLKAPOOL_PAYOUT_PREVIEWS;
+  if (dir) writeFileSync(join(dir, name + '.html'), payoutPreview(dialog.closest<HTMLElement>('.sheet-backdrop')!), { flag: 'wx' });
 }

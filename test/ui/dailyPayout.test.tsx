@@ -128,7 +128,7 @@ test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible 
   if (state === 'review') {
     const dialog = await screen.findByRole('dialog');
     const sheet = within(dialog);
-    expect(sheet.getByText(/1\.2 tUSDT.*00:00 UTC/)).toBeTruthy();
+    expect(sheet.getByText('The shared daily limit has 1.2 tUSDT left. It resets at 00:00 UTC. Other moves can use it up before yours arrives.')).toBeTruthy();
     expect(sheet.getByText(/2500 tUSDT/)).toBeTruthy();
     source = dialog.closest<HTMLElement>('.sheet-backdrop')!;
   } else {
