@@ -71,6 +71,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
       await expect(eth).toBeDisabled();
       await expect(primary).toBeDisabled();
       await capture('waiting-for-wallet', primary);
+      expect(await primary.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
     } finally {
       await page.evaluate(() => window.dispatchEvent(new Event('test:grant-access')));
     }

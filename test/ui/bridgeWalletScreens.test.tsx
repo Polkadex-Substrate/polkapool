@@ -396,3 +396,49 @@ test('a manual switch with no accounts removes the old address and offers to rec
   expect(await screen.findByText(ETH)).toBeTruthy();
   expect(screen.queryByText(t('move.evmDisconnected'))).toBeNull();
 });
+
+test.each(['connect', 'switch'] as const)('the Move button names the wallet while we wait to %s, then resets on rejection and retry', async step => {
+  const provider = evmProvider(ETH), m = mount({ ethereum: provider });
+  const user = userEvent.setup();
+  await openMove(m, user);
+  const connect = t('move.connectEthereum');
+  if (step === 'switch') {
+    await user.click(screen.getByRole('button', { name: connect }));
+    await screen.findByText(ETH);
+    await act(async () => { provider.move('0x1'); await flush(); });
+  }
+  const method = step === 'connect' ? 'eth_requestAccounts' : 'wallet_switchEthereumChain';
+  const action = step === 'connect' ? connect : t('move.switchChain', { chain: 'Sepolia' });
+  const trigger = () => screen.getByRole('button', { name: action }) as HTMLButtonElement;
+  const request = provider.request.getMockImplementation()!;
+  let reject!: () => void;
+  const held = new Promise<never>((_, fail) => { reject = () => fail({ code: 4001 }); });
+  provider.request.mockImplementation(args => args.method === method ? held : request(args));
+  const calls = () => provider.request.mock.calls.filter(([args]) => args.method === method);
+  trigger().focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(calls()).toHaveLength(1));
+  const wait = 'Waiting for your Ethereum wallet';
+  try {
+    expect(trigger().disabled).toBe(true);
+    fireEvent.click(trigger());
+    expect(calls()).toHaveLength(1);
+    const primary = trigger().closest('form')!.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    expect(primary.disabled).toBe(true);
+    expect.soft(primary.textContent).toBe(wait);
+  } finally {
+    await act(async () => { reject(); await flush(); });
+  }
+  const error = step === 'connect' ? t('move.walletCancelled') : t('move.switchRejected', { chain: 'Sepolia' });
+  await screen.findByText(error);
+  expect(screen.queryByText(wait)).toBeNull();
+  expect(trigger().disabled).toBe(false);
+  provider.request.mockImplementation(request);
+  await user.click(trigger());
+  await waitFor(() => expect(calls()).toHaveLength(2));
+  expect(await screen.findByText(ETH)).toBeTruthy();
+  expect(screen.queryByText(wait)).toBeNull();
+  expect(screen.queryByText(error)).toBeNull();
+  expect(screen.queryByRole('button', { name: action })).toBeNull();
+  expect(m.f.sent).toHaveLength(0);
+});
