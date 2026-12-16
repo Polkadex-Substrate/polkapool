@@ -13,10 +13,14 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
     await page.addInitScript(chain => {
       const state = window as unknown as { requests: string[] };
       state.requests = [];
+      const firstAccess = new Promise<void>(resolve => {
+        window.addEventListener('test:grant-access', () => resolve(), { once: true });
+      });
       const provider = {
         request: async ({ method }: { method: string }) => {
           state.requests.push(method);
           if (method === 'eth_chainId') return chain;
+          if (method === 'eth_requestAccounts') await firstAccess;
           if (method === 'eth_requestAccounts' || method === 'eth_accounts') return ['0x' + '12'.repeat(20)];
           throw new Error('Unexpected provider call');
         },
@@ -61,6 +65,15 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
     await page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }).press('Enter');
     await expect(button(COPY['move.polkadexConnected'])).toBeVisible();
     await eth.press('Enter');
+    const primary = page.locator('form:has(.move-wallets) button[type=submit]');
+    try {
+      await expect.poll(() => page.evaluate(() => (window as unknown as { requests: string[] }).requests)).toEqual(['eth_requestAccounts']);
+      await expect(eth).toBeDisabled();
+      await expect(primary).toBeDisabled();
+      await capture('waiting-for-wallet', primary);
+    } finally {
+      await page.evaluate(() => window.dispatchEvent(new Event('test:grant-access')));
+    }
     await expect(button(COPY['move.ethereumConnected'])).toBeVisible();
     await expect(stop).toBeEnabled();
     await capture('connected', buttons);
