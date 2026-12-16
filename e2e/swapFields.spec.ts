@@ -36,7 +36,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(target);
       // Avoid a tall, round badge with letters crossing its curved edge.
-      if (name !== 'fee' && name !== 'summary') {
+      if (['receive', 'pay', 'refresh'].includes(name)) {
         expect.soft(await lines(target), name + ' badge should fit on one line').toBe(1);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -67,6 +67,14 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         expect.soft(await lines(amount), 'No split words in a pending amount').toBe(1);
       }
       await capture('summary', page.locator('.swap-form .quote-essentials'));
+      const details = page.locator('.swap-form .quote-summary details');
+      await details.locator('summary').press('Enter');
+      const checks = details.locator('dd').filter({ hasText: COPY['value.updating'] });
+      await expect(checks).toHaveCount(2);
+      for (const [index, value] of (await checks.all()).entries()) {
+        expect.soft(await lines(value), 'Pending details should fit on one line').toBe(1);
+        await capture(index === 0 ? 'price change' : 'pool fee', value);
+      }
     } finally {
       hold = false;
       for (const release of pending) release();
