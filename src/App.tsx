@@ -2,7 +2,7 @@ import { ReloadPageButton } from './ui/reload.tsx';
 import { connectionName } from './ui/connectionName.ts';
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, type RouteObject } from 'react-router-dom';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { focusRouteHeading, routeFocus } from './ui/routeFocus.ts';
+import { focusRouteHeading, routeFocus, skipToContent } from './ui/routeFocus.ts';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
@@ -66,7 +66,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
     : connection === 'connecting' || connection === 'reconnecting' ? 'wait' : 'bad';
   return (
     <div className="app">
-      <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>{t('shell.skipToContent')}</a>
+      <a className="skip-link" href="#main-content" onClick={(e) => { e.preventDefault(); skipToContent(); }}>{t('shell.skipToContent')}</a>
       {net.features.testnetBanner && !testnetHidden && (
         <div className="strip strip-testnet" role="note">
           <span className="strip-text">{t('network.testnet.banner')}</span>

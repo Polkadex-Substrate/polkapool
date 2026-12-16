@@ -190,6 +190,9 @@ working; try again a minute later.
 
 - [ ] With the keyboard only (Tab, Space, Enter, Escape) you can connect,
       type, review, approve and close the review. Focus is always visible.
+- [ ] On a wide window, open Other Networks, press Shift+Tab until "Skip to main
+      content" shows at the top left, then press Enter. The two mode buttons at the
+      top are fully in view, not under the top bar (#331).
 - [ ] Narrow the window to phone width (or use the browser's device mode at
       390 x 844): nothing is cut off, no sideways scrolling, buttons are easy
       to hit; the review opens from the bottom.
