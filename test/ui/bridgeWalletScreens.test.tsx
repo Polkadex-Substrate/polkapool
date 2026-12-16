@@ -402,8 +402,9 @@ test.each(['connect', 'switch'] as const)('the Move button names the wallet whil
   const user = userEvent.setup();
   await openMove(m, user);
   const connect = t('move.connectEthereum');
+  const start = await screen.findByRole('button', { name: connect });
   if (step === 'switch') {
-    await user.click(screen.getByRole('button', { name: connect }));
+    await user.click(start);
     await screen.findByText(ETH);
     await act(async () => { provider.move('0x1'); await flush(); });
   }
