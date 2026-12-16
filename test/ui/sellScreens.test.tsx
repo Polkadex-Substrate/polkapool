@@ -44,7 +44,7 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   expect(summary).toBeTruthy(); expect(summary.textContent).toContain('Check the least you will get in the sale review.');
   expect(summary.querySelectorAll('dl')).toHaveLength(1);
   expect.soft([...summary.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
-    'Pool fee (PDEX)', 'Move fee (tUSDT)', 'Delivery fee (PDEX)', 'Network fees (PDEX)',
+    'Pool fee (PDEX)', 'Move fee (tUSDT)', 'Fee to deliver the funds (PDEX)', 'Network fees (PDEX)',
   ]);
   expect(summary.textContent).not.toContain(t('move.stepSwap'));
   await user.click(screen.getByRole('button', { name: t('move.sell.review') }));

@@ -1,6 +1,6 @@
 # Hyperbridge swaps on testnet
 
-The Swap screen now offers **On Polkadex** and **Across networks**. The latter
+The Swap screen now offers **On Polkadex** and **Other Networks**. The latter
 supports Sepolia to Polkadex followed by a separately reviewed local swap,
 and a local swap followed by moving its finalized, actual proceeds to Sepolia.
 Moving the same asset without swapping is also supported. There is no server
@@ -33,7 +33,7 @@ the app checks each registered HFT contract's `host()` against it before use.
 ## Runtime 394 readiness check (run this first)
 
 Testnet moved to runtime 394 on 2026-11-08. The app keeps its capability
-gate: **Across networks** opens only when the live metadata has the HFT send
+gate: **Other Networks** opens only when the live metadata has the HFT send
 call and the `IsmpParams` `BridgeFees`, `FeeCollector` and `Coprocessor`
 storages, and each route still checks its registration both ways. Before
 anyone tests a transfer, run the read-only check from the repository root:
@@ -89,7 +89,7 @@ only.
 
 What the 1 tUSDT fee means: it is the Polkadex side's fee for moving tUSDT
 out, set by governance and read live at every review. The app shows it as
-"Move fee", adds it to the amount ("Total tokens spent") and requires your
+"Move fee", adds it to the amount ("Amount plus move fee") and requires your
 tUSDT balance to cover amount + 1 tUSDT + the token minimum, plus PDEX for
 the network fee. It assumes the chain takes the fee on top of the amount;
 this run is where that is confirmed. If the connected account is the fee
@@ -98,7 +98,7 @@ own `feeOf`, shown in that review.
 
 Timeout 0: testnet sends carry timeout 0, which in Hyperbridge means no
 deadline. A transfer cannot expire, is never refunded by timeout, and the
-review says "None. This transfer cannot expire". If it is never delivered it
+review says "None. This move cannot expire." If it is never delivered it
 stays waiting; nothing comes back on its own.
 
 Before you start, on your Mac, from the polkapool checkout:
@@ -115,14 +115,19 @@ says NOT READY and send the output to the CTO team.
 
 You need: a Polkadex testnet account with at least 3 tUSDT and some PDEX (3
 PDEX covers the one-PDEX minimum and network fees), and an Ethereum wallet on
-Sepolia with a little Sepolia ETH for the return leg.
+Sepolia with enough Sepolia ETH for the return leg. Check the tUSDT
+balance on Sepolia too. Step 1 delivers 1 tUSDT. Step 5 needs 0.5 tUSDT
+plus the move fee quoted on Sepolia. With a 1 tUSDT fee, you need at
+least 0.5 tUSDT on Sepolia before step 1. Recheck the fee in step 5 and
+stop if the balance does not cover the amount plus the fee.
 
-1. Polkadex to Sepolia, 1 tUSDT. Open the app, Swap, **Across networks**.
-   Direction "Polkadex testnet to Ethereum Sepolia", token tUSDT, amount 1,
+1. Polkadex to Sepolia, 1 tUSDT. Open the app, Swap, **Other Networks**.
+   Direction "Polkadex testnet to Sepolia", token tUSDT, amount 1,
    receiving address your Sepolia wallet (connect it, or type it and tick
    "This is my address on Sepolia"). Review must show: Move fee 1 tUSDT,
-   Total tokens spent 2 tUSDT, Tokens received after delivery 1 tUSDT,
-   Delivery window "None. This transfer cannot expire", Token gateway
+   Amount plus move fee 2 tUSDT, Tokens you get when they arrive 1 tUSDT,
+   Fee to deliver the funds in PDEX, network fee in PDEX,
+   Time limit "None. This move cannot expire.", Token gateway
    contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`. Approve once in
    the Polkadex wallet.
 2. Expect "Sent. Waiting for confirmation on the receiving network" with a
@@ -148,13 +153,17 @@ Sepolia with a little Sepolia ETH for the return leg.
    receiving address is still your Sepolia wallet. With a test fixture,
    paste the copied tUSDT address as a PDEX recipient. Confirm the app
    refuses the contract before it requests a fee or a signature.
-5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Ethereum Sepolia to Polkadex
+5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Sepolia to Polkadex
    testnet", token tUSDT, amount 0.5, receiving address your connected
-   Polkadex account. If the review asks for a token permission first,
-   approve that, wait, and review again; then send. The review shows the
-   Sepolia contract's move fee and the delivery fee in ETH.
-6. Find it on Sepolia: the Ethereum transaction hash the app shows opens on
-   https://sepolia.etherscan.io (Status Success, To the tUSDT contract).
+   Polkadex account. The review shows the Sepolia contract's move fee
+   in tUSDT. It shows the fee to deliver the funds and the network fee
+   in ETH. If a nonzero spend limit is too low, the app asks you to reset it
+   to zero first. Review any new limit separately. Wait for each confirmation
+   and review again before the send. Permission alone moves no tokens.
+6. Find the send transaction on https://sepolia.etherscan.io using its
+   sending reference. Check for Success and the token gateway from step 1
+   in the To field. Any separate spend limit transactions go to the
+   tUSDT ERC-20 from step 4.
    Then on Polkadex, once delivered: Polkadot.js Apps (link above),
    Network, Explorer, recent events, `hyperFungibleToken.TokenReceived`
    with your account as beneficiary; your tUSDT (asset 777001, never
@@ -471,8 +480,8 @@ gas pricing.
   exist, with a fee entry and collector configured. Zero is allowed; missing
   entries are not treated as zero. A coprocessor must be configured.
   The app checks these storages in the live metadata. While they are absent
-  (testnet spec 393 has only `Coprocessor`), **Across networks** is disabled
-  with the note "Coming with the next network upgrade", and the controller
+  (testnet spec 393 has only `Coprocessor`), **Other Networks** is disabled
+  with the note "Needs the next network upgrade. Not open yet." The controller
   refuses any review or route check before a wallet opens.
 - Both HFT registration directions must match for the exact asset: native
   PDEX is asset `0`; the current swap pool's tUSDT is asset `777001`.
@@ -542,7 +551,7 @@ wallet on Sepolia. Keep PDEX for local swap/send fees and the one-PDEX wallet
 minimum. Keep Sepolia ETH for Ethereum transactions. Choose an amount larger
 than the displayed move fee and small enough to test comfortably.
 
-1. Open Swap, then **Across networks**. Select Sepolia to Polkadex and a
+1. Open Swap, then **Other Networks**. Select Sepolia to Polkadex and a
    registered token. Connect both wallets. The receiving Polkadex address
    is the connected account so a later swap can spend the arrival.
 2. Review amount, token fee, delivery fee, network fee and receiving address.
@@ -593,8 +602,8 @@ than the displayed move fee and small enough to test comfortably.
 - Delivery deadline. Testnet sends use timeout 0 (`timeoutSeconds` 0 in
   `src/config/bridge.ts`, chain team note of 2026-11-08 for runtime 394). In
   Hyperbridge 0 means no timeout: the transfer cannot expire and is never
-  refunded by timeout. Check: the review shows "Delivery window: None. This
-  transfer cannot expire" and says it is not returned automatically if never
+  refunded by timeout. The review should show "Time limit" and "None. This
+  move cannot expire." It should say funds are not returned automatically if never
   delivered. A move left waiting (stop the relayer, or check one that is slow)
   stays "Sent. Waiting for confirmation on the receiving network" with the
   no-deadline note, the support code and a link to Help, "A transfer has not
@@ -615,7 +624,7 @@ than the displayed move fee and small enough to test comfortably.
   not implemented in this version; use the manual route below. See
   [M19 validation](TESTING-M19.md).
 - Stop after a local swap: its tokens stay on Polkadex. After reload, return
-  to Across networks and use **Check previous swap**. The app verifies the
+  to Other Networks and use **Check previous swap**. The app verifies the
   finalized transaction's signer, exact call, token pair and receiving
   account before using the actual proceeds. A missing hash can be recovered
   from the wallet record. Pending or mismatched results never enable another

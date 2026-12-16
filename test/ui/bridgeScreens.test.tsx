@@ -528,7 +528,7 @@ test.each([
   ['incoming', 'Fixture EVM', '0.000000000000001 ETH'],
   ['outgoing', 'Polkadex testnet', '0.000000001 PDEX'],
 ] as const)('the %s review names the sending network beside its native fee', async (step, network, expected) => {
-  const m = mount(memoryStorage(), true, { ...TESTNET, bridge: { ...SEPOLIA, chainName: 'Fixture EVM' } });
+  const m = mount(memoryStorage(), true, { ...TESTNET, bridge: { ...SEPOLIA, chainName: 'Fixture EVM', relayerFee: 3000n } });
   const user = userEvent.setup();
   await ready(m, user);
   if (step === 'outgoing') {
@@ -536,10 +536,11 @@ test.each([
     await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Fixture EVM' })), ETH);
   } else {
     await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-    if (step === 'permission') {
-      const quote = await EvmBridge.prototype.quote({} as Route, ETH, ETH, 1n);
-      vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({ ...quote, approval: quote.send, approvalGasFee: 2000n, allowance: 0n });
-    }
+    const quote = await EvmBridge.prototype.quote({} as Route, ETH, ETH, 1n);
+    vi.mocked(EvmBridge.prototype.quote).mockResolvedValue({
+      ...quote, value: 4000n, send: { ...quote.send, value: '0xfa0' },
+      ...(step === 'permission' ? { approval: quote.send, approvalGasFee: 2000n, allowance: 0n } : {}),
+    });
   }
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
@@ -549,6 +550,12 @@ test.each([
     expect(within(dialog).getByRole('button', { name: 'Set the spend limit' })).toBeTruthy();
     expect(within(dialog).queryByText(t('move.resetApproval'))).toBeNull();
   }
+  const value = (name: string) => within(dialog).getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
+  expect(value('Amount to move')).toBe('1 tUSDT');
+  expect(value('Move fee')).toBe('0.1 tUSDT');
+  expect(value('Amount plus move fee')).toBe('1.1 tUSDT');
+  expect(value('Fee to deliver the funds')).toBe(step === 'outgoing' ? '0.000000003 PDEX' : '0.000000000000004 ETH');
+  expect(value('Tokens you get when they arrive')).toBe('1 tUSDT');
   const label = within(dialog).getByText('Network fee on ' + network, { selector: 'dt' });
   expect(label.nextElementSibling?.textContent).toBe(expected);
   expect(within(dialog).queryByText(t('swap.networkFeeLabel'))).toBeNull();

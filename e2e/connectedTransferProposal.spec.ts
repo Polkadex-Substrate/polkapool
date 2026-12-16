@@ -54,7 +54,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         expect.soft(await summary.locator('dl').first().locator('dt').allTextContents()).toEqual(['Pool fee (tUSDT)', 'Polkadex network fee (PDEX)']);
       }
       const labels = first ? ['Pool fee (tUSDT)', 'Polkadex network fee (PDEX)', 'Move fee (PDEX)'] : ['Move fee (tUSDT)'];
-      labels.push('Delivery fee (PDEX)', 'Network fees (PDEX)');
+      labels.push('Fee to deliver the funds (PDEX)', 'Network fees (PDEX)');
       expect.soft(await summary.locator('dt').allTextContents()).toEqual(labels);
       expect.soft(await summary.locator('dd').allTextContents()).toEqual(labels.map(() => COPY['value.unknown']));
       // A short fee value may wrap between words but must never split one.
@@ -68,7 +68,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         });
       }));
       expect(broken).toEqual([]);
-      await expect(panels.last().getByRole('status', { name: COPY['move.receiveAmount'] })).toHaveText(COPY['value.unknown']);
+      await expect(panels.last().getByRole('status', { name: 'Tokens you get when they arrive' })).toHaveText(COPY['value.unknown']);
       await expect(summary.getByText(COPY['move.waitOut'])).toBeVisible();
       await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
       await expect(page.getByText(COPY['move.separate'], { exact: true })).toBeVisible();
