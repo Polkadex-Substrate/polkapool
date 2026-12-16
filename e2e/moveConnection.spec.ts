@@ -1,0 +1,76 @@
+// #225. Exercise both Move wallet buttons with local providers only.
+import type { Locator } from '@playwright/test';
+import { COPY, t } from '../src/copy/en.ts';
+import { enlarge } from './support/enlarge.ts';
+import { connection, open } from './support/fixtures.ts';
+import { expect, NET, test } from './support/flowFixtures.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
+
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const) {
+  test(`Move wallet connections at ${width}px with ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    await page.addInitScript(chain => {
+      const state = window as unknown as { requests: string[] };
+      state.requests = [];
+      const provider = {
+        request: async ({ method }: { method: string }) => {
+          state.requests.push(method);
+          if (method === 'eth_chainId') return chain;
+          if (method === 'eth_requestAccounts' || method === 'eth_accounts') return ['0x' + '12'.repeat(20)];
+          throw new Error('Unexpected provider call');
+        },
+        on(event: string, listener: (accounts: string[]) => void) {
+          if (event === 'accountsChanged') window.addEventListener('test:lost-wallet', () => listener([]), { once: true });
+        },
+      };
+      const info = { uuid: 'test', name: 'Test', rdns: 'app.test', icon: '' };
+      window.addEventListener('eip6963:requestProvider', () =>
+        window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { info, provider } })));
+    }, '0x' + NET.bridge!.chainId.toString(16));
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
+    const buttons = page.locator('.move-wallets');
+    const button = (name: string) => buttons.getByRole('button', { name, exact: true });
+    const eth = button(COPY['move.connectEthereum']);
+    const local = button(COPY['move.connectPolkadex']);
+    const stop = button(COPY['move.disconnectEthereum']);
+    async function capture(name: string, target: Locator) {
+      await target.evaluate(el => {
+        const top = Math.max(0, document.querySelector('header')!.getBoundingClientRect().bottom);
+        const box = el.getBoundingClientRect();
+        window.scrollBy({ top: box.top - top - (innerHeight - top - box.height) / 2, behavior: 'instant' });
+      });
+      await expectUncovered(target);
+      await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+    }
+    await expect(eth).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await capture('connect', buttons);
+    await local.press('Enter');
+    await page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }).press('Enter');
+    await expect(button(COPY['move.polkadexConnected'])).toBeVisible();
+    await eth.press('Enter');
+    await expect(button(COPY['move.ethereumConnected'])).toBeVisible();
+    await expect(stop).toBeEnabled();
+    await capture('connected', buttons);
+    await page.evaluate(() => window.dispatchEvent(new Event('test:lost-wallet')));
+    const alert = page.getByRole('alert').filter({ hasText: COPY['move.evmDisconnected'] });
+    await expect(alert).toBeVisible();
+    await expect(stop).toHaveCount(0);
+    await capture('lost', alert);
+    await eth.press('Enter');
+    await expect(alert).toHaveCount(0);
+    await stop.press('Enter');
+    await expect(eth).toBeEnabled();
+    await expect(alert).toHaveCount(0);
+    await expect(button(COPY['move.polkadexConnected'])).toBeVisible();
+    const requests = await page.evaluate(() => (window as unknown as { requests: string[] }).requests);
+    expect([...new Set(requests)].sort()).toEqual(['eth_accounts', 'eth_chainId', 'eth_requestAccounts']);
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
