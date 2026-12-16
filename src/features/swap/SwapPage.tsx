@@ -368,13 +368,13 @@ function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
       {exactIn && s.account && s.balances && <>
         <div id="swap-fee-note" className="muted small" role="status" aria-live="polite">
           {s.fee === 'failed' && <p className="text-danger">{!(issue?.code === 'feeFailed' && text) && t('preflight.feeFailed')}</p>}
-          {s.fee === null && s.pool === 'ok' && <p className="text-warning">{t('swap.feeWorking')}</p>}
+          {s.fee === null && s.pool === 'ok' && issue?.code !== 'feeEstimating' && <p className="text-warning">{t('swap.feeWorking')}</p>}
         </div>
         {s.fee === 'failed' && <p className="muted small"><button type="button" className="link-button" onClick={() => c.retryFee()}>{t('swap.feeRetry')}</button></p>}
       </>}
 
       <div id="swap-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
-        {text && <p>{text.main}</p>}
+        {text && <p className={issue?.code === 'feeEstimating' ? 'text-warning' : undefined}>{text.main}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
