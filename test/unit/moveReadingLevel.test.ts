@@ -5,9 +5,9 @@ import { expect, test } from 'vitest';
 import { COPY, t } from '../../src/copy/en.ts';
 
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans',
-  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred given numbers enough many items enter seven reading status offer selling compare received pasted',
-  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c',
+  'about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred given numbers enough many items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand',
+  'existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered decimal',
   'automatic confirmation delivery separately usually information available',
   'automatically',
 ];
@@ -444,4 +444,18 @@ test.each([
 ] as const)('Move addresses and the issuer check stay at grade five or below: %s', key => {
   expect(COPY[key]).toBeDefined();
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  'move.sell.review', 'move.sell.reviewTitle', 'move.sell.youSell', 'move.sell.arrivesAtLeast',
+  'move.sell.staysAbout', 'move.sell.protection', 'move.sell.confirm', 'move.tokenFee',
+  'move.roundedFrom', 'move.dailyRemaining', 'move.capNote',
+] as const)('sale and limit reviews stay at grade five or below: %s', key => {
+  // Read the amounts and reset time from the simulated reviews aloud.
+  const line = t(key, {
+    chain: 'Ethereum', typed: 'one point zero zero zero zero zero zero one USDT',
+    left: 'one point two USDT', cap: 'two thousand five hundred USDT',
+  }).replace('00:00 UTC', 'midnight U T C');
+  expect(line).not.toMatch(/[{}0-9]/);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
 });
