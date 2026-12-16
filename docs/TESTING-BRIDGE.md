@@ -115,7 +115,11 @@ says NOT READY and send the output to the CTO team.
 
 You need: a Polkadex testnet account with at least 3 tUSDT and some PDEX (3
 PDEX covers the one-PDEX minimum and network fees), and an Ethereum wallet on
-Sepolia with a little Sepolia ETH for the return leg.
+Sepolia with enough Sepolia ETH for the return leg. Check the tUSDT
+balance on Sepolia too. Step 1 delivers 1 tUSDT. Step 5 needs 0.5 tUSDT
+plus the move fee quoted on Sepolia. With a 1 tUSDT fee, you need at
+least 0.5 tUSDT on Sepolia before step 1. Recheck the fee in step 5 and
+stop if the balance does not cover the amount plus the fee.
 
 1. Polkadex to Sepolia, 1 tUSDT. Open the app, Swap, **Other Networks**.
    Direction "Polkadex testnet to Sepolia", token tUSDT, amount 1,
@@ -151,12 +155,15 @@ Sepolia with a little Sepolia ETH for the return leg.
    refuses the contract before it requests a fee or a signature.
 5. Sepolia to Polkadex, 0.5 tUSDT. Direction "Sepolia to Polkadex
    testnet", token tUSDT, amount 0.5, receiving address your connected
-   Polkadex account. If the review asks for a token permission first,
-   approve that, wait, and review again; then send. The review shows the
-   Sepolia contract's move fee in tUSDT. It shows the fee to deliver the
-   funds and the network fee in ETH.
-6. Find it on Sepolia: the Ethereum transaction hash the app shows opens on
-   https://sepolia.etherscan.io (Status Success, To the tUSDT contract).
+   Polkadex account. The review shows the Sepolia contract's move fee
+   in tUSDT. It shows the fee to deliver the funds and the network fee
+   in ETH. If a nonzero spend limit is too low, the app asks you to reset it
+   to zero first. Review any new limit separately. Wait for each confirmation
+   and review again before the send. Permission alone moves no tokens.
+6. Find the send transaction on https://sepolia.etherscan.io using its
+   sending reference. Check for Success and the token gateway from step 1
+   in the To field. Any separate spend limit transactions go to the
+   tUSDT ERC-20 from step 4.
    Then on Polkadex, once delivered: Polkadot.js Apps (link above),
    Network, Explorer, recent events, `hyperFungibleToken.TokenReceived`
    with your account as beneficiary; your tUSDT (asset 777001, never
