@@ -24,7 +24,7 @@ test('an outbound review shows the rounded amount, what it was rounded from, and
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByText('You typed 1.0000001 tUSDT. We round down. The other network uses fewer digits after the point. The rest stays in your wallet.')).toBeTruthy();
+  expect(within(dialog).getByText('We round down from 1.0000001 tUSDT. The other network takes fewer digits after the point. The rest stays in your wallet.')).toBeTruthy();
   expect(within(dialog).getAllByText('1 tUSDT').length).toBeGreaterThan(0);
   captureReview(dialog, 'rounding');
   expect(within(dialog).getByText('Not checked for this token')).toBeTruthy();
