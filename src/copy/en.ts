@@ -268,7 +268,7 @@ export const COPY = Object.freeze({
   'move.smallProceeds': 'The swap proceeds do not cover the move fee and wallet minimum. They remain in your Polkadex wallet.',
   // m5-routes start
   'move.roundsToZero': 'This amount is too small to arrive on {chain}. Move at least {min}. Nothing was sent.',
-  'move.roundedFrom': 'You typed {typed}. We round down. The other network uses fewer digits after the point. The rest stays in your wallet.',
+  'move.roundedFrom': 'We round down from {typed}. The other network takes fewer digits after the point. The rest stays in your wallet.',
   'move.blockListLabel': 'List of bans from the token issuer',
   'move.blockList.senderClear': 'The address you send from is not on the list.',
   'move.blockList.recipientClear': 'The address you send to is not on the list.',
