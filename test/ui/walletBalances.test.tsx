@@ -38,7 +38,7 @@ test('opening the connected header reads spendable PDEX, minimum, tUSDT, shares 
   const m = await app();
   expect(screen.queryByRole('region', { name: 'Balances' })).toBeNull();
   open();
-  expect(panel().textContent).toContain('Reading your balances.');
+  expect(panel().textContent).toContain('We need to check your balances.');
   await act(flush);
   expect(text(panel())).toContain('7 PDEX');
   expect(text(panel())).toContain('1 PDEX');

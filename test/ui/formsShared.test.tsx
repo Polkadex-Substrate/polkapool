@@ -109,3 +109,35 @@ test('the tracker title is an h3 when its card sits under another card', async (
   const b = render(<TxProgress {...props} />);
   expect(b.container.querySelector('h2.tracker-title')).not.toBeNull();
 });
+
+test.each([
+  ['/', /You pay PDEX/, 'swap-issue'],
+  ['/', /You receive tUSDT/, 'swap-issue'],
+  ['/pool', /You add PDEX/, 'pool-issue'],
+] as const)('one pending fee message describes the disabled action on %s for %s', async (path, label, id) => {
+  const { user, timers } = await start(path, { prepare: f => {
+    f.session.estimateFee = () => new Promise(() => {});
+  } });
+  await user.type(await screen.findByLabelText(label), '10');
+  await settle(timers);
+  const issue = document.getElementById(id)!;
+  const action = document.querySelector<HTMLButtonElement>('.swap-form .cta-bar button')!;
+  expect(action.disabled).toBe(true);
+  expect(action.getAttribute('aria-describedby')).toBe(id);
+  expect(issue.getAttribute('role')).toBe('status');
+  expect.soft(issue.textContent).toBe('We are working out the network fee.');
+  expect(screen.getAllByText(/network fee/i).filter(el => el.closest('[role="status"]'))).toHaveLength(1);
+  if (id === 'swap-issue') expect(within(issue).getByText(COPY['swap.estimatingFee']).classList.contains('text-warning')).toBe(true);
+});
+
+test.each([['/', /You pay PDEX/], ['/pool', /You add PDEX/]] as const)(
+  'a failed balance read on %s still explains the missing check without claiming success', async (path, label) => {
+    const { user, timers } = await start(path, { prepare: f => {
+      f.session.balances = async () => { throw new Error('offline'); };
+    } });
+    await user.type(await screen.findByLabelText(label), '10');
+    await settle(timers);
+    expect(screen.getByText('We need to check your balances.').closest('[role="status"]')).toBeTruthy();
+    expect(document.querySelector<HTMLButtonElement>('.swap-form .cta-bar button')!.disabled).toBe(true);
+  },
+);
