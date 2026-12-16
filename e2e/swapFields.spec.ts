@@ -27,9 +27,18 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const lines = (target: Locator) => target.evaluate(el => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return text.getClientRects().length;
+    });
     const capture = async (name: string, target: Locator) => {
       await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(target);
+      // Avoid a tall, round badge with letters crossing its curved edge.
+      if (name !== 'fee' && name !== 'summary') {
+        expect.soft(await lines(target), name + ' badge should fit on one line').toBe(1);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     };
@@ -52,6 +61,12 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       node.tick();
       await expect(tag).toHaveText(COPY['value.updating']);
       await capture('refresh', tag);
+      const amounts = page.locator('.swap-form .quote-essentials dd');
+      await expect(amounts).toHaveText([COPY['value.updating'], COPY['value.updating']]);
+      for (const amount of await amounts.all()) {
+        expect.soft(await lines(amount), 'No split words in a pending amount').toBe(1);
+      }
+      await capture('summary', page.locator('.swap-form .quote-essentials'));
     } finally {
       hold = false;
       for (const release of pending) release();
