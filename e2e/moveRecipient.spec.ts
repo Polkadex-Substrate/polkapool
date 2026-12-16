@@ -59,9 +59,20 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(dialog).toBeVisible();
     const tick = dialog.getByRole('checkbox');
     const confirm = dialog.getByRole('button', { name: COPY['move.confirm'] });
+    for (const [label, amount] of [
+      [COPY['move.sendAmount'], '2 tUSDT'], [COPY['move.tokenFee'], '1 tUSDT'],
+      [COPY['move.totalToken'], '3 tUSDT'], [COPY['move.receiveAmount'], '2 tUSDT'],
+      [COPY['move.deliveryFee'], '0 PDEX'], [t('move.networkFeeLabel', { network: NET.label }), '0.0154 PDEX'],
+    ] as const) {
+      await expect(dialog.getByText(label, { exact: true }).locator('..').locator('dd')).toHaveText(amount);
+    }
     await expect(dialog).toContainText(recipient);
+    await expect(tick).not.toBeChecked();
+    await expect(tick).toHaveAccessibleName('This is my address on Sepolia. If I send tokens to the wrong address, I cannot get them back.');
+    await expect(dialog).toContainText('You typed or pasted this address. It does not match a connected wallet.');
     await expect(confirm).toBeDisabled();
     await page.evaluate(() => document.fonts.ready);
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     const capture = async (name: string, target: Locator) => {
       await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(target);
@@ -72,11 +83,13 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await capture('warning', dialog.locator('label.check'));
     await capture('issuer', dialog.getByText(COPY['move.blockList.notChecked'], { exact: true }));
     await tick.focus();
+    await expect(tick).toBeFocused();
     await page.keyboard.press('Space');
     await expect(confirm).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await review.click();
+    await expect(dialog.getByRole('heading')).toBeFocused();
     await expect(tick).not.toBeChecked();
     await expect(confirm).toBeDisabled();
     await page.keyboard.press('Escape');

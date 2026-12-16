@@ -29,7 +29,7 @@ test('a typed Ethereum address is labelled as typed and the confirm button waits
   expect(within(dialog).queryByText(t('move.recipientConnected'))).toBeNull();
   const confirm = within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
-  await user.click(within(dialog).getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
+  await user.click(within(dialog).getByRole('checkbox', { name: 'This is my address on Sepolia. If I send tokens to the wrong address, I cannot get them back.' }));
   expect(confirm.disabled).toBe(false);
   await user.click(confirm); await act(async () => { await flush(); });
   expect(m.chain.send).toHaveBeenCalledOnce();
@@ -37,7 +37,7 @@ test('a typed Ethereum address is labelled as typed and the confirm button waits
 
 test('the connected Ethereum wallet is labelled as such and needs no tick', async () => {
   const m = mountApp(), user = userEvent.setup(), dialog = await moveOut(m, user, '');
-  expect(within(dialog).getByText(t('move.recipientConnected'))).toBeTruthy();
+  expect(within(dialog).getByText('Yes. It is the address of the wallet you connected.')).toBeTruthy();
   expect(within(dialog).queryByRole('checkbox')).toBeNull();
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') })); await act(async () => { await flush(); });
   expect(m.chain.send).toHaveBeenCalledOnce();

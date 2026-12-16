@@ -129,7 +129,7 @@ test('J7: with no Polkadex wallet, Buy accepts a pasted address after an explici
   expect(within(dialog).getByText(PASTED)).toBeTruthy(); expect(within(dialog).getByText(t('move.pastedLabel'))).toBeTruthy();
   const confirm = within(dialog).getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
-  await user.click(within(dialog).getByRole('checkbox', { name: t('move.confirmAddressCheck') }));
+  await user.click(within(dialog).getByRole('checkbox', { name: 'This is my Polkadex address. If I send tokens to the wrong address, I cannot get them back.' }));
   expect(confirm.disabled).toBe(false);
   await user.click(confirm); await act(async () => { await flush(); });
   expect(m.send).toHaveBeenCalledOnce();
