@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { COPY } from '../src/copy/en.ts';
+import { enlarge } from './support/enlarge.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
+import { COPY, t } from '../src/copy/en.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
@@ -97,3 +99,65 @@ test('an unknown move needs its sending reference before rechecking; only a refe
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });
+
+// #225. Hold the in-memory chain response until the waiting control is visible.
+for (const flow of ['route', 'saved', 'reference'] as const) {
+  for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+    test(`Move waits for ${flow} at ${width}px with ${scale}x text`, async ({ page, chain, node, wallet, watch }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      if (scale === 2) await enlarge(page, 2, false, true);
+      if (flow !== 'route') await seed(page, wallet.address, flow === 'reference');
+      const method = flow === 'reference' ? 'chain_getBlock' : 'chain_getFinalizedHead';
+      const attach = chain.attach!, queued: Array<() => void> = [];
+      let held = false;
+      chain.attach = send => {
+        const served = attach(send);
+        return { close: () => served.close(), message(text) {
+          if (held && JSON.parse(text).method === method) queued.push(() => served.message(text));
+          else served.message(text);
+        } };
+      };
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      await connectWallet(page, wallet);
+      const reference = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
+      if (flow === 'route') {
+        await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
+        await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+        await page.getByRole('checkbox', { name: /First swap/ }).check();
+        await page.getByLabel('Amount of tUSDT').fill('10');
+        await page.getByLabel(t('move.recipient', { chain: NET.bridge!.chainName })).fill('0x' + '12'.repeat(20));
+      } else {
+        await activity(page);
+        if (flow === 'saved') await pending(page);
+        else await reference.fill(HASH);
+      }
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const trigger = flow === 'reference' ? reference : flow === 'saved' ? check(page)
+        : page.getByRole('button', { name: COPY['move.startSwap'], exact: true });
+      const wait = page.getByRole('button', { name: COPY[flow === 'route' ? 'move.checking' : 'move.check.action'], exact: true });
+      held = true;
+      try {
+        await trigger.press('Enter');
+        await expect(wait).toBeDisabled();
+        await expect.poll(() => queued.length).toBeGreaterThan(0);
+        if (flow === 'saved') await expect(feedback(page)).toHaveText(COPY['move.check.checking']);
+        if (flow === 'reference') await expect(reference).toHaveJSProperty('readOnly', true);
+        await wait.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expectUncovered(wait);
+        expect(await wait.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+        await info.attach(flow, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+      } finally {
+        held = false;
+        for (const release of queued.splice(0)) release();
+      }
+      await expect(wait).toHaveCount(0);
+      if (flow === 'saved') await expect(feedback(page)).toHaveText(COPY['move.check.pending']);
+      if (flow === 'reference') await expect(page.getByText(COPY['move.referenceNotFound'], { exact: true })).toBeVisible();
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+      expect(watch.strayRequests).toEqual([]);
+      expect(watch.pageErrors).toEqual([]);
+    });
+  }
+}
