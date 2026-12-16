@@ -151,7 +151,8 @@ export const MAINNET: Readonly<PolkadexNetworkConfig> = Object.freeze({
   id: 'polkadex',
   label: 'Polkadex',
   isTestnet: false,
-  genesisHash: null, // read once from chain and committed with a test (P1)
+  // Read from wss://rpc.polkadex.ee on 2026-12-16 (chain "Polkadex Main Network").
+  genesisHash: '0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c',
   ss58Prefix: 88,
   rpc: Object.freeze({
     endpoints: Object.freeze(['wss://rpc.polkadex.ee']),

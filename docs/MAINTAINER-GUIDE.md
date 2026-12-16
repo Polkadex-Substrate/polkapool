@@ -92,9 +92,8 @@ that is how the testnet is exercised today.
 
 - **Status keys and the first signed status file** (key ceremony): RELEASE.md
   sections 3 and 4. Until then production builds keep new operations off.
-- **Cloudflare setup for the KV status design**: two KV namespaces (ids into
-  `wrangler.jsonc`; testnet is filled in, mainnet is still
-  `FILL_MAINNET_STATUS_KV_ID`), a deploy token and a KV-only status token per
+- **Cloudflare setup for the KV status design**: two KV namespaces (both
+  ids are in `wrangler.jsonc`), a deploy token and a KV-only status token per
   network, and the release signer's SSH key in
   `scripts/release/allowed-signers`. RELEASE.md sections 1, 1b and 6a.
 - **Live bridge round trip** on testnet (TESTING-BRIDGE.md "Live testnet run
