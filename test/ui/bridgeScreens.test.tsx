@@ -125,7 +125,8 @@ test('UI-22 Move: a second submit while Continue to swap is checking starts noth
   const form = screen.getByRole('button', { name: t('move.startSwap') }).closest('form')!;
   const check = vi.spyOn(m.services().move!, 'checkRoute').mockImplementation(() => new Promise(() => {}));
   fireEvent.submit(form);
-  await screen.findByRole('button', { name: t('move.checking') });
+  const waiting = await screen.findByRole('button', { name: 'We are checking the networks' });
+  expect((waiting as HTMLButtonElement).disabled).toBe(true);
   fireEvent.submit(form); fireEvent.submit(form);
   expect(check).toHaveBeenCalledTimes(1);
 });
@@ -561,4 +562,26 @@ test.each([
   expect(within(dialog).queryByText(t('swap.networkFeeLabel'))).toBeNull();
   expect(m.send).not.toHaveBeenCalled();
   expect(m.chain.send).not.toHaveBeenCalled();
+});
+
+test('the Move review explains the network check and blocks a second press before the wallet opens', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const sheet = within(await screen.findByRole('dialog'));
+  await user.click(sheet.getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
+  let reject!: (error: Error) => void;
+  const read = vi.mocked(m.chain.route).mockClear().mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  await user.click(sheet.getByRole('button', { name: t('move.confirm') }));
+  const waiting = await sheet.findByRole('button', { name: 'We are checking the networks' });
+  expect((waiting as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(waiting);
+  expect(read).toHaveBeenCalledOnce();
+  await act(async () => { reject(new Error('move.rpc')); await flush(); });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe(t('move.rpc'));
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
 });

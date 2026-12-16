@@ -32,7 +32,7 @@ test('checking is visible and prevents duplicate requests until a read finishes'
   const f = setup(); let finish!: (value: string) => void;
   f.poll.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   expect(status().textContent).toBe(''); fireEvent.click(button());
-  const checking = screen.getByRole('button', { name: 'Checking...' }) as HTMLButtonElement;
+  const checking = screen.getByRole('button', { name: 'Checking now' }) as HTMLButtonElement;
   expect(checking.disabled).toBe(true); expect(status().textContent).toBe('Checking this move...');
   fireEvent.click(checking); expect(f.poll).toHaveBeenCalledExactlyOnceWith('savedmove');
   await act(async () => { finish('pending'); });

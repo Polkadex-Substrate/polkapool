@@ -498,3 +498,9 @@ test.each([
   expect.soft(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
   expect(COPY[key]).toBe(expected);
 });
+
+test.each(['move.checking', 'move.check.action', 'move.check.checking'] as const)(
+  '%s explains the wait at grade five or below', key => {
+    expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+  },
+);

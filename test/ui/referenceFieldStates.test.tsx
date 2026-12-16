@@ -50,7 +50,7 @@ test('while checking the field is read-only (not disabled), the form is busy, th
   fireEvent.click(button());
   expect(field().readOnly).toBe(true); expect(field().disabled).toBe(false); expect(document.activeElement).toBe(field());
   expect(view.container.querySelector('form')!.getAttribute('aria-busy')).toBe('true');
-  expect(button().textContent).toBe(t('move.check.action')); expect(button().disabled).toBe(true);
+  expect(button().textContent).toBe('Checking now'); expect(button().disabled).toBe(true);
   fireEvent.submit(view.container.querySelector('form')!); expect(onRecover).toHaveBeenCalledOnce();
   await act(async () => { answer(null); });
   expect(field().readOnly).toBe(false); expect(view.container.querySelector('form')!.getAttribute('aria-busy')).toBe('false');
