@@ -65,7 +65,7 @@ test('moving out checks the address that will get the tokens', async () => {
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = within(await screen.findByRole('dialog'));
-  expect(dialog.getByText('Block list from the token issuer')).toBeTruthy();
+  expect(dialog.getByText('List of bans from the token issuer')).toBeTruthy();
   expect(dialog.getByText('The address you send to is not on the list.')).toBeTruthy();
   expect(list).toHaveBeenCalledWith(CONTRACT, ETH, true);
   expect(m.chain.send).not.toHaveBeenCalled();
