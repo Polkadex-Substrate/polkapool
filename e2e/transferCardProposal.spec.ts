@@ -44,14 +44,14 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(panels.first().getByRole('combobox', { name: 'From ' + sourceName, exact: true })).toHaveValue('USDT');
       await expect(panels.first().getByLabel('Amount of tUSDT')).toHaveValue('');
       await expect(panels.last().getByRole('combobox', { name: 'To ' + destination, exact: true })).toHaveValue('USDT');
-      await expect(panels.last().getByRole('status', { name: COPY['move.receiveAmount'] })).toHaveText(COPY['value.unknown']);
+      await expect(panels.last().getByRole('status', { name: 'Tokens you get when they arrive' })).toHaveText(COPY['value.unknown']);
       // A direct move finishes at delivery. A later swap is a separate choice.
       const steps = page.locator('.move-card .move-steps li');
       expect(await steps.count()).toBe(2);
       await expect(steps.last()).toHaveText(COPY['move.stepDelivery']);
       await expect(page.locator('#move-title + p')).toContainText('You can include a swap on Polkadex.');
       const summary = page.locator('.move-card .quote-summary');
-      for (const [label, unit] of [[COPY['move.tokenFee'], 'tUSDT'], [COPY['move.deliveryFee'], fees], [COPY['wallet.gas'], fees]] as const) {
+      for (const [label, unit] of [[COPY['move.tokenFee'], 'tUSDT'], ['Fee to deliver the funds', fees], [COPY['wallet.gas'], fees]] as const) {
         const row = summary.locator('dl > div').filter({ hasText: label });
         await expect(row.locator('dt')).toHaveText(label + ' (' + unit + ')');
         await expect(row.locator('dd')).toHaveText(COPY['value.unknown']);
