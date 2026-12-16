@@ -24,6 +24,10 @@ for (const [view, path, heading] of [
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      // A full-page capture draws fixed and sticky parts at the current scroll offset. Start each
+      // capture from the top so the hidden skip link and the sticky bar stay where a reader sees them.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      if (view === 'Move') await expectUncovered(page.locator('.move-tabs [aria-pressed="true"]'));
       await info.attach(`${view}-${width}.png`, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
       if (view === 'Pool' && width === 320) {
         // A full-page capture keeps the sticky action at its original viewport position.
