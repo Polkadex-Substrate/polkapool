@@ -364,6 +364,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
    vertical flow on phones. All values still come from the same controller. */
 .trade-workspace { width: 100%; min-width: 0; }
 .move-tabs, .move-wallets { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; }
+.move-wallets .btn { max-width: 100%; white-space: normal; text-align: center; padding-block: 10px; }
 .guided-routes { margin: -4px 0 16px; }
 .guided-routes summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--text); font-size: 14px; cursor: pointer; }
 .route-entries { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }

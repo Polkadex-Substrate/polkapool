@@ -504,6 +504,41 @@ describe('Ethereum wallet changes (M4)', () => {
     await f.c.switchEvmChain(); expect(f.c.getSnapshot().error).toBe('move.wrongNetwork');
     f.c.stop();
   });
+  test('an empty account list after a manual switch drops the old wallet without waiting for an event', async () => {
+    const f = setup();
+    await f.c.connect(f.provider, 'Test');
+    fire(f, 'chainChanged', '0x1');
+    f.provider.request.mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : []);
+    await f.c.switchEvmChain();
+    expect(f.c.getSnapshot()).toMatchObject({
+      evmAccount: null, evmWallet: null, evmWrongChain: false, review: null, busy: false, error: 'move.evmDisconnected',
+    });
+    expect(f.events.size).toBe(0);
+    f.provider.request.mockClear();
+    await f.c.switchEvmChain();
+    expect(f.provider.request).not.toHaveBeenCalled();
+    expect(f.chain.send).not.toHaveBeenCalled();
+    f.c.stop();
+  });
+  test.each(['empty', 'rejected'])('a late %s manual switch result cannot clear a newer account', async result => {
+    const f = setup();
+    await f.c.connect(f.provider, 'Test');
+    fire(f, 'chainChanged', '0x1');
+    f.provider.request.mockImplementation(async ({ method }) => {
+      if (method === 'eth_chainId') return '0xaa36a7';
+      if (method === 'eth_accounts') {
+        fire(f, 'accountsChanged', [OTHER]);
+        if (result === 'rejected') throw new Error('move.evmDisconnected');
+      }
+      return [];
+    });
+    await f.c.switchEvmChain();
+    expect(f.c.getSnapshot()).toMatchObject({
+      evmAccount: OTHER, evmWallet: 'Test', busy: false, review: null, error: 'move.evmAccountChanged',
+    });
+    expect(f.events.size).toBe(2);
+    f.c.stop();
+  });
   test('switching does nothing without a wallet, while busy, or after stop', async () => {
     const f = setup(); await f.c.switchEvmChain(); expect(f.provider.request).not.toHaveBeenCalled();
     await f.c.connect(f.provider); f.provider.request.mockClear();

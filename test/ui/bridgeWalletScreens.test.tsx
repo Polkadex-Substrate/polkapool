@@ -374,3 +374,25 @@ test('a connected contract cannot be the outgoing destination when requesting a 
   expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test('a manual switch with no accounts removes the old address and offers to reconnect', async () => {
+  const provider = evmProvider(ETH);
+  const m = mount({ ethereum: provider });
+  const user = userEvent.setup();
+  await openMove(m, user);
+  const connect = () => screen.findByRole('button', { name: t('move.connectEthereum') });
+  await user.click(await connect());
+  expect(await screen.findByText(ETH)).toBeTruthy();
+  await act(async () => { provider.move('0x1'); await flush(); });
+  const request = provider.request.getMockImplementation()!;
+  provider.request.mockImplementation(async args => args.method === 'eth_accounts' ? [] : request(args));
+  await user.click(screen.getByRole('button', { name: t('move.switchChain', { chain: 'Sepolia' }) }));
+  expect(await screen.findByText(t('move.evmDisconnected'))).toBeTruthy();
+  expect(screen.queryByText(ETH)).toBeNull();
+  expect(screen.queryByRole('button', { name: t('move.ethereumConnected') })).toBeNull();
+  expect(screen.queryByRole('button', { name: t('move.disconnectEthereum') })).toBeNull();
+  provider.request.mockImplementation(request);
+  await user.click(await connect());
+  expect(await screen.findByText(ETH)).toBeTruthy();
+  expect(screen.queryByText(t('move.evmDisconnected'))).toBeNull();
+});

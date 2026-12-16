@@ -117,9 +117,9 @@ test.each([
 test('a connected Ethereum account on Move gets token and gas links with Sepolia precision', async () => {
   const m = await app();
   fireEvent.click(screen.getByRole('button', { name: 'Other Networks' }));
-  await screen.findByRole('button', { name: 'Connect Ethereum wallet' });
+  await screen.findByRole('button', { name: 'Connect your Ethereum wallet' });
   const read = vi.mocked(EvmBridge.prototype.walletBalances).mockResolvedValue({ pdex: 3n * 10n ** 18n, usdt: 1_250_000n, gas: 5n * 10n ** 17n });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect Ethereum wallet' })); await flush(); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect your Ethereum wallet' })); await flush(); });
   open(); await act(flush);
   expect(read).toHaveBeenCalledWith(ETH);
   expect(text(panel())).toContain('3 PDEX'); expect(text(panel())).toContain('1.25 tUSDT'); expect(text(panel())).toContain('0.5 ETH');
@@ -173,7 +173,7 @@ test.each(['in','out'] as const)('a delivered %s move reads the destination once
 test('a connected Ethereum wallet alone can see its balances in the header while on Move', async () => {
   const m = mountApp(); await settle(m);
   fireEvent.click(screen.getByRole('button', { name: 'Other Networks' }));
-  const connect = await screen.findByRole('button', { name: 'Connect Ethereum wallet' });
+  const connect = await screen.findByRole('button', { name: 'Connect your Ethereum wallet' });
   const read = vi.mocked(EvmBridge.prototype.walletBalances).mockResolvedValue({ pdex: 1n, usdt: 1n, gas: 1n });
   await act(async () => { fireEvent.click(connect); await flush(); });
   fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Connect wallet' }));

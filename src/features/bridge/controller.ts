@@ -777,8 +777,9 @@ export class MoveController {
       this.update({ evmWrongChain: false, evmAccount: walletAccount(accounts), review: null, error: null });
     } catch (e) {
       if (version !== this.version || this.stopped) return;
-      if (failure(e) === 'move.evmWalletAddress') this.disconnectEvm('move.evmWalletAddress');
-      else this.update({ error: failure(e) === 'move.unavailable' ? 'move.wrongNetwork' : failure(e) });
+      const reason = failure(e);
+      if (reason === 'move.evmWalletAddress' || reason === 'move.evmDisconnected') this.disconnectEvm(reason);
+      else this.update({ error: reason === 'move.unavailable' ? 'move.wrongNetwork' : reason });
     }
     finally { this.update({ busy: false }); }
   }
