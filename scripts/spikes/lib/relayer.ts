@@ -65,8 +65,8 @@ export const RELAYER = Object.freeze({
   stuckMinutes: 60,
   /** RUNNING needs the last delivery seen to be at most this old: default and largest, in hours. */
   maxAgeHours: 24, maxMaxAgeHours: 720,
-  /** Sepolia blocks per eth_getLogs query; Sepolia makes a block every 12 s. */
-  chunk: 5000, sepoliaBlockMs: 12_000,
+  /** Sepolia blocks per eth_getLogs query: the public gateway refuses more than 1,400 without an access key (#335). Sepolia makes a block every 12 s. */
+  chunk: 1000, sepoliaBlockMs: 12_000,
   /** Extra Sepolia blocks searched before the estimated arrival block. */
   margin: 50,
   /** Upper bound on the searches for older requests in one Polkadex block range. */

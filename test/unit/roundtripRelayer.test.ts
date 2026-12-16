@@ -150,7 +150,7 @@ describe('in: Sepolia to Polkadex', () => {
     expect(rep.newest).toEqual({ commitment: c(3), sent: { block: 19_990, time: T0 + 19_990 * 12_000, ref: '0xnew' }, delivered: false, arrival: null });
     expect(rep.lastDelivered).toEqual({ commitment: c(2), sent: { block: 19_000, time: T0 + 19_000 * 12_000, ref: '0xmid' }, delivered: true,
       arrival: { block: 29_123, time: T0 + 29_123 * PX_MS, relayer: '0xrr', ref: 'h29123' } });
-    expect((sep.sent as any).mock.calls[0]).toEqual([15_001, 20_000]);
+    expect((sep.sent as any).mock.calls[0]).toEqual([20_001 - r.RELAYER.chunk, 20_000]); // the newest chunk of blocks first
   });
   test('older chunks are read until enough messages are found; a receipt older than the window has no arrival block', async () => {
     const sent: SentLog[] = [{ block: 3, tx: '0xa', commitment: c(1) }, { block: 4, tx: '0xb', commitment: c(2) }];
