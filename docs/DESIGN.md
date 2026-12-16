@@ -19,7 +19,7 @@ text so every state is understandable without colour.
 | Good | `--success` #0CA564 | Connected, in sync, delivered and done on chain | Buttons, links and decoration |
 | Positive figures | `--success-figure` #00E676 | Confirmed receipts and growth | Amounts paid or estimates |
 | Attention | `--warning` #FFA500 | Sent, waiting, pending, updating, below a limit and cautions | Failures and buttons |
-| Guidance | `--blue` #148FE8 | Guides, help links, fees, timing notes and info chips | Actions or blue text on a tinted background |
+| Guidance | `--blue` #148FE8 | Help and other links, info chips and info boxes | Ordinary or helper text, actions, or blue text on a tinted background |
 | Disabled | `--disabled` #77777D | Disabled control borders | Text |
 | Failure | `--danger` #FF4D4D | Failed, blocked, invalid input and losses | Calm exits and cautions |
 
@@ -27,7 +27,8 @@ The failure colour comes from the Explorer kit because the media kit
 has no error colour. Use only the six role hues in charts. Keep the
 existing neutral surfaces and text. Use blue text only on a plain
 surface and neutral labels on blue washes. Violet and disabled grey
-have too little contrast for text.
+have too little contrast for text. A link that shows a state, such as
+Connected in the header, keeps plain text beside a coloured dot.
 
 ## Applying the tokens
 

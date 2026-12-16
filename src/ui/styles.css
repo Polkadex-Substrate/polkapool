@@ -172,7 +172,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .network-label { color: var(--text-2); font-size: 11px; }
 .network-label-testnet { color: var(--warning); }
 .network-state { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.network-connection-ok .network-state { color: var(--success); }
+.network-connection-ok .network-state { color: var(--text); }
+.network-connection-ok .connection-dot { background: var(--success); }
 .network-connection-wait .network-state { color: var(--warning); }
 .network-connection-bad .network-state { color: var(--danger); }
 .connection-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
@@ -556,7 +557,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .info-chip svg { flex: none; margin-top: 2px; color: inherit; }
 .pool-notes .info-chip { background: var(--warning-soft); color: var(--warning); }
 .pool-notes .info-chip svg { color: inherit; }
-.pool-notes .muted, .guide-steps, .guide-body, .amount-hint { color: var(--blue); }
+.pool-notes .muted, .guide-steps, .amount-hint { color: var(--text-2); }
 
 .issue { margin-top: 8px; font-size: 14px; color: var(--text-2); }
 .issue:empty { margin-top: 0; }
@@ -853,7 +854,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .faucet-form { display: grid; gap: 0.65rem; margin-block: 1.25rem; }
 .faucet-form .input { width: 100%; min-width: 0; }
 .faucet-receipt { color: var(--warning); overflow-wrap: anywhere; }
-.faucet-intro, .feedback-field .muted, .feedback-check .muted { color: var(--blue); }
+.faucet-intro, .feedback-field .muted, .feedback-check .muted { color: var(--text-2); }
 [aria-labelledby="faucet-title"] > [role="alert"], [aria-invalid="true"] { border-color: var(--danger); color: var(--danger); }
 .feedback-panel > .muted.small { color: var(--warning); }
 .feedback-sent > p { color: var(--success); }
