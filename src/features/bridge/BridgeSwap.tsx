@@ -64,7 +64,7 @@ function MoveCosts({ svc, incoming, asset, spend, staged, sale, unchecked }: {
       <p className="muted small">{t(sale ? 'move.checkSale' : staged ? 'move.checkAfterSwap' : 'move.checkReceipt')}</p>
     </>}
     <p>{t(incoming ? 'move.waitIn' : 'move.waitOut')}</p>
-    {bridge.timeoutSeconds === 0 ? <p className="note">{t('move.expiryNoteNone')}</p> : <>
+    {bridge.timeoutSeconds === 0 ? <p className="note note-warn">{t('move.expiryNoteNone')}</p> : <>
       <p>{t('move.expiryLabel')} {windowText(bridge.timeoutSeconds)}</p>
       <p className="note">{t('move.expiryNote')}</p>
     </>}
@@ -396,7 +396,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
         {s.evmWrongChain && <button type="button" className="btn btn-secondary" disabled={s.busy} onClick={() => void c.switchEvmChain()}>{t('move.switchChain', { chain })}</button>}
         {s.form.direction === 'in' && s.account && <ReceivingAddress address={s.account} />}
         {s.evmAccount && <p className="small move-address">{t('move.ethereumWallet', names)} <code>{s.evmAccount}</code></p>}
-        {!pending && <button type="submit" className="btn btn-cta" disabled={blocked || needsAmount || s.busy || checking || !svc.approvalsAllowed}
+        {!pending && <button type="submit" className={canContinueSwap && !continuationPaused && r.recipient === s.account ? 'btn btn-secondary' : 'btn btn-cta'} disabled={blocked || needsAmount || s.busy || checking || !svc.approvalsAllowed}
           ref={primary} aria-expanded={walletAction && !needLocal ? picking : undefined}
           aria-controls={walletAction && !needLocal && picking ? pickerId : undefined}
           aria-describedby={blocked ? tokenHint : needsAmount ? amountId : undefined}>
@@ -501,7 +501,7 @@ function MoveReviewSheet({ c, review: r, svc }: { c: MoveController; review: Mov
       left: `${toDecimalString(r.dailyLeft, r.route.evmDecimals)} ${symbol}`,
     })}</p>}
     {r.cap !== null && <p className="note">{t('move.capNote', { cap: `${toDecimalString(r.cap, r.route.localDecimals)} ${symbol}` })}</p>}
-    <p className="note">{t(noDeadline ? 'move.expiryNoteNone' : 'move.expiryNote')}</p>
+    <p className={noDeadline ? 'note note-warn' : 'note'}>{t(noDeadline ? 'move.expiryNoteNone' : 'move.expiryNote')}</p>
     <p className="note">{t(note, { token: symbol })}</p>
     <details><summary>{t('move.details')}</summary><dl className="kv">
       <div><dt>{t('move.contract')}</dt><dd><AddressLine address={r.route.contract} explorer={explorer} /></dd></div>

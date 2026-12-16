@@ -162,7 +162,8 @@ describe('Swap screen', () => {
     });
     expect(cancellation.isConnected).toBe(false);
     expect(screen.getByText(COPY['tx.confirmed'])).toBeTruthy();
-    expect(screen.getByText(figure(t('swap.result.received', { amount: '17.10039 tUSDT' })))).toBeTruthy();
+    expect(screen.getByText(figure(t('swap.result.received', { amount: '17.10039 tUSDT' }))).classList.contains('positive-figure')).toBe(true);
+    expect(document.querySelectorAll('.result .positive-figure')).toHaveLength(1);
     expect(screen.getByText(t('activity.supportCode', { code: TX_HASH.slice(0, 10) }))).toBeTruthy();
     await act(async () => { h.emit({ type: 'finalized', blockHash: `0x${'11'.repeat(32)}`, outcome: { ok: true } }); });
     expect(screen.getByText(COPY['tx.done'])).toBeTruthy();
@@ -264,6 +265,17 @@ describe('Swap screen', () => {
     expect(screen.getByLabelText(/You pay tUSDT/)).toBeTruthy();
   });
 
+  test('a network fee still being estimated has a pending label', async () => {
+    const user = userEvent.setup();
+    const m = mount();
+    vi.spyOn(m.f.session, 'estimateFee').mockImplementation(() => new Promise(() => {}));
+    await settle();
+    await act(async () => { m.f.emitHead(10); await flush(); });
+    await connectFromTopBar(user);
+    await settle(m.timers);
+    expect(screen.getByText(COPY['swap.feeWorking']).classList.contains('text-warning')).toBe(true);
+  });
+
   test('Max is enabled on an empty field once connected, and while the fee is unknown the card says why, with a retry', async () => {
     const user = userEvent.setup();
     const m = mount();
@@ -276,7 +288,7 @@ describe('Swap screen', () => {
     expect(max.disabled).toBe(true);
     const note = document.getElementById('swap-fee-note')!;
     expect(note.getAttribute('role')).toBe('status'); expect(note.getAttribute('aria-live')).toBe('polite');
-    expect(within(note).getByText(COPY['preflight.feeFailed'])).toBeTruthy();
+    expect(within(note).getByText(COPY['preflight.feeFailed']).classList.contains('text-danger')).toBe(true);
     expect(screen.getAllByText(/Try again/i)).toHaveLength(1); // the button only: the sentence does not say it too
     est.mockResolvedValue(19_000_000_000n);
     await user.click(screen.getByRole('button', { name: COPY['swap.feeRetry'] }));

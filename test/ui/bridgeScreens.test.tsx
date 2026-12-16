@@ -219,6 +219,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   expect(within(dialog).getByText('1.1 tUSDT')).toBeTruthy();
   // Testnet sends with timeout 0: no deadline, nothing about an expired refund.
   expect(within(dialog).getByText(t('move.expiryNone'))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNoteNone'))).toBeTruthy();
+  expect(within(dialog).getByText(t('move.expiryNoteNone')).className).toBe('note note-warn'); // amber caution (#260 review)
   expect(within(dialog).getByText(t('move.reviewNoteNoDeadline'))).toBeTruthy(); expect(dialog.textContent).not.toMatch(/expire[sd]? move|hours/);
   await waitFor(() => expect(document.activeElement?.id).toBe('move-review-title'));
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
@@ -231,6 +232,8 @@ test('move in requires an explicit review, waits for destination delivery, then 
   vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
   vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValueOnce(false);
+  expect(screen.getByRole('button', { name: t('move.continueSwap') }).classList.contains('btn-cta')).toBe(true);
+  expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-secondary')).toBe(true);
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') })); expect(screen.getByText(t('move.paused'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');
@@ -357,6 +360,19 @@ test('continue to swap prefills only the spendable part of an arrival', async ()
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); }); m.sent.mockResolvedValue(COMMITMENT); vi.mocked(m.chain.delivered).mockResolvedValue(true);
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
+  const move = m.services().move!;
+  act(() => move.setAccount(null));
+  expect((screen.getByRole('button', { name: t('move.continueSwap') }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Connect Polkadex to receive' }).classList.contains('btn-cta')).toBe(true);
+  act(() => move.setAccount({ address: ALICE, signer: {} }));
+  const gate = vi.spyOn(move, 'allowsRoute').mockImplementation(direction => direction !== 'in');
+  act(() => move.clearError());
+  const review = screen.getByRole('button', { name: t('move.review') }) as HTMLButtonElement;
+  expect(review.disabled).toBe(false);
+  expect(review.classList.contains('btn-cta')).toBe(true);
+  gate.mockRestore();
+  act(() => move.clearError());
+  expect(review.classList.contains('btn-secondary')).toBe(true);
   // Delivered: a finished move offers no further check (audit UI-13).
   expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
   const native = { free: 1000n * P, reserved: 0n, frozen: 0n };

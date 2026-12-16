@@ -81,7 +81,7 @@ test('when the Move chunk fails, Activity shows the failure with Retry, Export s
   let offline = true;
   const load = vi.spyOn(loaders, 'controller').mockImplementation(() => (offline ? Promise.reject(new Error('Failed to fetch dynamically imported module')) : real()));
   const m = mountApp({ storage: storageWithMove() }); await openActivity(m);
-  expect(await screen.findByText(t('activity.movesLoadFailed'))).toBeTruthy();
+  expect((await screen.findByText(t('activity.movesLoadFailed'))).closest('.note-error')).toBeTruthy();
   expect(screen.queryByText(t('activity.movesLoading'))).toBeNull();
   const cap = captureExport(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: t('activity.export') }));
@@ -223,7 +223,7 @@ test('N2: with no connection the page says it is connecting, not that move histo
 test('N1 after the chunk failed: the failure line still says Export includes the saved moves, and the count is shown', async () => {
   vi.spyOn(loaders, 'controller').mockImplementation(() => Promise.reject(new Error('Failed to fetch dynamically imported module')));
   const m = mountApp({ storage: unreadableStorage() }); await openActivity(m);
-  expect(await screen.findByText(t('activity.movesLoadFailed'))).toBeTruthy();
+  expect((await screen.findByText(t('activity.movesLoadFailed'))).closest('.note-error')).toBeTruthy();
   expect(screen.getByText(t('activity.unreadable', { n: '2' }))).toBeTruthy();
 });
 

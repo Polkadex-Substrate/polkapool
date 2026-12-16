@@ -11,10 +11,10 @@ const rule = (selector: string): string | null => {
   const i = css.indexOf(`${selector} {`); if (i < 0) return null;
   return css.slice(i, css.indexOf('}', i) + 1).replace(/\s+/g, ' ');
 };
-test('O1: btn-secondary has a grey fill and border, and a hover that leaves disabled alone', () => {
-  expect(rule('.btn-secondary')).toBe('.btn-secondary { background: var(--panel); border-color: var(--border-strong); color: var(--text); }');
-  expect(rule('.btn-secondary:hover:not(:disabled):not([aria-disabled="true"])')).toBe('.btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--panel-2); }');
-  expect(css).toContain('.move-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--text); }');
+test('O1: secondary controls and selection use violet, hover leaves disabled controls alone', () => {
+  expect(rule('.btn-secondary')).toBe('.btn-secondary { background: var(--surface-2); border-color: var(--violet-border); color: var(--text); }');
+  expect(rule('.btn-secondary:hover:not(:disabled):not([aria-disabled="true"])')).toBe('.btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--violet-soft); color: var(--text); }');
+  expect(css).toContain('.move-tabs [aria-pressed="true"] { border-color: var(--violet-border); background: var(--violet-soft); color: var(--text); box-shadow: inset 0 0 0 2px var(--violet); }');
 });
 test('N1: the upgrade note under the mode buttons takes a whole line', () => {
   expect(rule('.move-tabs > p')).toBe('.move-tabs > p { flex-basis: 100%; margin: 0; }');

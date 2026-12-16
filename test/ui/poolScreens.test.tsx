@@ -329,7 +329,8 @@ describe('Pool screen', () => {
     });
     expect(cancellation.isConnected).toBe(false);
     expect(screen.getByText(figure(t('pool.result.added', { pdex: '55.804711 PDEX', usdt: '9.999999 tUSDT' })))).toBeTruthy();
-    expect(screen.getByText(t('pool.result.sharesReceived', { shares: '23,622,779,938' }))).toBeTruthy();
+    expect(screen.getByText(t('pool.result.sharesReceived', { shares: '23,622,779,938' })).classList.contains('positive-figure')).toBe(true);
+    expect(document.querySelectorAll('.result .positive-figure')).toHaveLength(1);
     expect(screen.getByText(t('pool.result.shareNow', { x: '2.5' }))).toBeTruthy();
     // The position refreshed after the action.
     expect(screen.getByText('23,622,779,938')).toBeTruthy();
@@ -427,7 +428,8 @@ describe('Pool screen', () => {
       await flush();
     });
     expect(screen.getByText(COPY['pool.tx.titleRemove'])).toBeTruthy();
-    expect(screen.getByText(figure(t('pool.result.received', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' })))).toBeTruthy();
+    expect(screen.getByText(figure(t('pool.result.received', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' }))).classList.contains('positive-figure')).toBe(true);
+    expect(document.querySelectorAll('.result .positive-figure')).toHaveLength(1);
     expect(screen.getByText(t('pool.result.sharesReturned', { shares: '9,428,090,415' }))).toBeTruthy();
   });
 

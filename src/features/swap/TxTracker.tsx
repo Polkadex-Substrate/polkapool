@@ -31,7 +31,7 @@ export function TxTracker({ svc, snap, onAgain, titleLevel }: { svc: AppServices
     <>
       {succeeded && r?.kind === 'amounts' && (
         <div className="result">
-          <p>{wholeTokens(t('swap.result.received', { amount: amountText(net, r.received, tx.to, 'down') }))}</p>
+          <p className="positive-figure">{wholeTokens(t('swap.result.received', { amount: amountText(net, r.received, tx.to, 'down') }))}</p>
           <p>{wholeTokens(t('swap.result.paid', { amount: amountText(net, r.paid, tx.from, 'up') }))}</p>
         </div>
       )}

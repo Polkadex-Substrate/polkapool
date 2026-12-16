@@ -154,13 +154,14 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     return answer;
   };
   const replacedUnknown = r.replacement?.by === null && r.state === 'source';
+  const state = unchecked ? 'unchecked' : r.state === 'failed' && r.ended ? r.ended : r.state;
   return <div className="move-progress">
     <Heading ref={heading} tabIndex={-1}>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
     {inHistory && <>
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p className="move-state" role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{unchecked ? t('move.state.unchecked') : tKey(`move.state.${r.state === 'failed' && r.ended ? r.ended : r.state}`, {}, 'move.state.noMessage')}</p>
+    <p className="move-state" data-state={state} role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{tKey(`move.state.${state}`, {}, 'move.state.noMessage')}</p>
     {live && !unchecked && r.state === 'unknown' && !r.hash && <p>{t('tx.cancelInWallet')}</p>}
     {s && c && svc.session && !foreign && !unchecked && !r.approval && r.state === 'delivered' && r.network === svc.net.genesisHash &&
       (r.form.direction === 'in' ? s.account === r.recipient : !s.evmWrongChain && s.evmAccount?.toLowerCase() === r.recipient.toLowerCase()) &&

@@ -5,6 +5,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MoveHistory } from '../../src/features/bridge/MoveRecords.tsx';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
+import { COPY } from '../../src/copy/en.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { moveSetup, hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
@@ -37,3 +38,16 @@ test('a history row given no controller and no hint falls back to the saved fact
   const empty = render(<MemoryRouter><MoveProgress svc={svc} c={null} /></MemoryRouter>);
   expect(empty.container.querySelector('.move-progress')).toBeNull();
 });
+
+test.each(['source', 'delivery', 'delivered', 'failed', 'cancelled', 'notSent', 'unchecked'] as const)(
+  'the Move status exposes %s for colour without losing the live label', async state => {
+    const { MoveProgress } = await import('../../src/features/bridge/MoveRecords.tsx');
+    const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as unknown as AppServicesValue;
+    const record = savedMove(state === 'cancelled' || state === 'notSent'
+      ? { state: 'failed', ended: state } : { state: state === 'unchecked' ? 'delivered' : state });
+    const view = render(<MemoryRouter><MoveProgress svc={svc} c={null} record={record} unchecked={state === 'unchecked'} inHistory /></MemoryRouter>);
+    const line = view.container.querySelector('.move-state[role="status"]')!;
+    expect(line.getAttribute('data-state')).toBe(state);
+    expect(line.textContent).toContain(COPY[`move.state.${state}`]);
+  },
+);

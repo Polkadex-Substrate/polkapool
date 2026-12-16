@@ -38,6 +38,8 @@ test('an unknown error while checking the route says nothing was sent (UI-8)', a
   // A failed route check cannot quote either step. Keep the delivery warning.
   expect(document.querySelector('.move-card .quote-essentials')).toBeNull();
   expect(screen.getByText(t('move.expiryNoteNone'))).toBeTruthy();
+  // The no-refund caution is amber like the Pool risk box, not a blue info box (#260 review).
+  expect(screen.getByText(t('move.expiryNoteNone')).className).toBe('note note-warn');
   expect(document.body.textContent).not.toMatch(/network fee/);
 });
 
