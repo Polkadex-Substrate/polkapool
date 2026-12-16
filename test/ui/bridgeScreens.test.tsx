@@ -580,8 +580,8 @@ test('the Move review explains the network check and blocks a second press befor
   fireEvent.click(waiting);
   expect(read).toHaveBeenCalledOnce();
   await act(async () => { reject(new Error('move.rpc')); await flush(); });
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getByRole('alert').textContent).toBe(t('move.rpc'));
+  expect(sheet.getByRole('alert').textContent).toBe(t('move.rpc'));
+  expect(sheet.getByRole('button', { name: t('move.confirm') })).toBeTruthy();
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.send).not.toHaveBeenCalled();
 });
