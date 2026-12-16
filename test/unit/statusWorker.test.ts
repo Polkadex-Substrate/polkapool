@@ -93,7 +93,7 @@ describe('a code rollback cannot change the status (audit REL-7)', () => {
       expect(typeof c.env[e].kv_namespaces[0].id, e).toBe('string');
     }
     expect(c.env.testnet.kv_namespaces[0].id).toMatch(/^[0-9a-f]{32}$/);
-    expect(c.env.mainnet.kv_namespaces[0].id).toBe('FILL_MAINNET_STATUS_KV_ID');
+    expect(c.env.mainnet.kv_namespaces[0].id).toBe('216d42e8a57848fba0e7a885f57a278e'); // polkapool-status-mainnet, created 2026-12-16
     expect(c.env.testnet.kv_namespaces[0].id).not.toBe(c.env.mainnet.kv_namespaces[0].id);
   });
 });

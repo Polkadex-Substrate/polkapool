@@ -55,7 +55,10 @@ test('self check is clean, the runtime quote equals the local formula both ways 
 test('with the mainnet config as it is: NOT READY, each null named, what the chain says shown, no session check run', async () => {
   const r = await smoke(['--network', 'polkadex', '--rpc', url]);
   expect(r.code).toBe(1);
-  expect(r.out).toContain(`NOT SET genesis: the config is null, the chain says ${FIX.genesisHash}`);
+  // The mainnet genesis is pinned (mainnet Worker setup, 2026-12-16), so against this fake node, which serves the
+  // testnet genesis, the genesis check fails rather than reporting a null.
+  expect(r.out).toContain(`FAILED  genesis: config 0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c, chain ${FIX.genesisHash}`);
+  expect(r.out).not.toContain('NOT SET genesis');
   expect(r.out).toContain('NOT SET minimum spec: the config is null, the chain runs 394');
   for (const m of ['assets.USDT', 'pool.lpTokenId', 'status.publicKeys', 'rpc.crossCheck or limits.singleSourceSwapCapUsdt']) expect(r.out).toContain(`NOT SET config ${m} is null`);
   expect(r.out).toContain('NOT SET the session checks (self-check, quotes, fee, call, cross-check) wait for the values above');

@@ -51,7 +51,6 @@ describe('mainnet fails closed while values are null', () => {
     const v = validateNetwork(MAINNET);
     expect(v.ok).toBe(false);
     expect(v.problems).toEqual([
-      'required value is null: genesisHash',
       'required value is null: minSpecVersion',
       'required value is null: assets.USDT',
       'required value is null: pool.lpTokenId',
@@ -82,6 +81,13 @@ describe('mainnet values pinned from the chain', () => {
   const retake = 'is not in the mainnet capture; take it again with scripts/spikes/mainnet-smoke.mjs --write';
   const usdt = MAINNET.assets.USDT;
   const onChain = usdt === null ? undefined : chain.assets.find((a) => a.id === usdt.assetsPalletId);
+  test('mainnet genesis hash is pinned: read from wss://rpc.polkadex.ee on 2026-12-16 (chain "Polkadex Main Network", spec 394)', () => {
+    expect(MAINNET.genesisHash).toBe('0x3920bcb4960a1eef5580cd5367ff3f430eef052774f78468852f7b9cb39f8a3c');
+    expect(String(MAINNET.genesisHash)).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(MAINNET.genesisHash).toBe(chain.genesisHash);
+    expect(MAINNET.genesisHash).not.toBe(TESTNET.genesisHash);
+    expect(requiredNulls(MAINNET)).not.toContain('genesisHash');
+  });
   test('mainnet: genesis, minimum spec, USDT id, decimals, minimum and sufficient, share token, and a cross-check endpoint or a cap are pinned from chain', () => {
     expect([null, chain.genesisHash]).toContain(MAINNET.genesisHash);
     // At least 394, the first mainnet runtime with Ismp and HyperFungibleToken, and at most the one captured.

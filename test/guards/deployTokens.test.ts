@@ -45,13 +45,13 @@ const recorder = (name: string, log: string, tail: string) => `#!/usr/bin/env ba
 ${tail}
 `;
 
-// The committed wrangler.jsonc with the two namespace ids filled in, as the
-// CEO does once (docs/RELEASE.md section 1b). Fails loudly if the placeholders move.
+// The committed wrangler.jsonc with the two namespace ids swapped for test ids
+// (docs/RELEASE.md section 1b). Fails loudly if the committed ids move.
 function wranglerConfig(test: string, main: string) {
   const text = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
   expect(text).toMatch(/"testnet"[\s\S]*"id": "f710d9f7a7de44e08ea1713fa1251617"[\s\S]*"mainnet"/);
-  expect(text).toContain('"id": "FILL_MAINNET_STATUS_KV_ID"');
-  return text.replace('f710d9f7a7de44e08ea1713fa1251617', test).replace('FILL_MAINNET_STATUS_KV_ID', main);
+  expect(text).toContain('"id": "216d42e8a57848fba0e7a885f57a278e"');
+  return text.replace('f710d9f7a7de44e08ea1713fa1251617', test).replace('216d42e8a57848fba0e7a885f57a278e', main);
 }
 
 // A run inside GitHub Actions (CEO decision 2026-12-06, DECISIONS 271). Defaults: GITHUB_ACTIONS=true,

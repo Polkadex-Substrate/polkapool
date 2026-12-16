@@ -123,7 +123,7 @@ function prepare(file: string, o: Run) {
   for (const f of ['package.json', 'tsconfig.json']) cpSync(join(REPO, f), join(repo, f));
   symlinkSync(join(REPO, 'node_modules'), join(repo, 'node_modules'));
   const w = readFileSync(join(REPO, 'wrangler.jsonc'), 'utf8');
-  const wtext = w.replace('f710d9f7a7de44e08ea1713fa1251617', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('FILL_MAINNET_STATUS_KV_ID', o.mainKvId ?? 'fedcba9876543210fedcba9876543210');
+  const wtext = w.replace('f710d9f7a7de44e08ea1713fa1251617', o.kvId ?? '0123456789abcdef0123456789abcdef').replace('216d42e8a57848fba0e7a885f57a278e', o.mainKvId ?? 'fedcba9876543210fedcba9876543210');
   writeFileSync(join(repo, 'wrangler.jsonc'), o.wranglerText ? o.wranglerText(wtext) : wtext);
   // DECISIONS 264: this checkout's testnet minSeq, as a release that raised it would have it. 0 unless a test sets it,
   // so these tests keep testing what they name when a release raises the real value (review M1).
