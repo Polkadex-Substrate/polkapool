@@ -252,3 +252,37 @@ describe('verdict, lines and refusals', () => {
     expect(r.relayerRefusals([rep({ newest: old, lastDelivered: old })], ['out'], LATER, { maxAgeHours: 48 })).toEqual([]);
   });
 });
+
+describe('the public Sepolia gateway reads at most 1,400 blocks of logs at a time without an access key (#335)', () => {
+  const LIMIT = 1400;
+  /** Like the gateway: a log read over more than LIMIT blocks is refused with its own message. */
+  function capped(sep: SepoliaHistory): SepoliaHistory {
+    const refuse = (from: number, to: number): void => {
+      if (to - from + 1 > LIMIT) throw new Error(`Block range too large: maximum ${LIMIT} blocks without an access key.`);
+    };
+    const { sent, handled } = sep;
+    sep.sent = vi.fn(async (from: number, to: number) => { refuse(from, to); return sent(from, to); });
+    sep.handled = vi.fn(async (x: string, from: number, to: number) => { refuse(from, to); return handled(x, from, to); });
+    return sep;
+  }
+  /** The widest block range asked for, from each call's first and last block. */
+  const widest = (ranges: (readonly [number, number])[]): number => Math.max(...ranges.map(([from, to]) => to - from + 1));
+
+  test('out: the arrival of a delivery sent hours ago is still found', async () => {
+    const { px } = polkadex({ head: 20_000, sends: { 10_000: [req(0, c(1))] } });
+    const sep = capped(sepolia({ head: 20_100, delivered: [c(1)], handled: { [c(1)]: [{ block: 15_000, tx: '0xt' }] }, senders: { '0xt': '0xrelayer' } }));
+    const rep = await r.outboundReport(px, sep, W);
+    expect(rep.problem).toBeNull();
+    expect(rep.lastDelivered?.arrival).toMatchObject({ block: 15_000, relayer: '0xrelayer', ref: '0xt' });
+    expect(widest(vi.mocked(sep.handled).mock.calls.map(([, from, to]) => [from, to] as const))).toBeLessThanOrEqual(LIMIT);
+  });
+
+  test('in: the newest Sent log is still found', async () => {
+    const sep = capped(sepolia({ head: 20_000, sent: [{ block: 19_990, tx: '0xnew', commitment: c(3) }] }));
+    const { px } = polkadex({ head: 30_000 });
+    const rep = await r.inboundReport(px, sep, W);
+    expect(rep.problem).toBeNull();
+    expect(rep.newest?.commitment).toBe(c(3));
+    expect(widest(vi.mocked(sep.sent).mock.calls.map(([from, to]) => [from, to] as const))).toBeLessThanOrEqual(LIMIT);
+  });
+});
