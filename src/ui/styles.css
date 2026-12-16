@@ -434,6 +434,10 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
   border-radius: var(--radius-md); background: var(--panel);
 }
 .quote-essentials > div:first-child dd { font-weight: 600; }
+.swap-form .panel-top { flex-wrap: wrap; }
+.swap-form .panel-tag { margin-inline-start: auto; }
+.quote-summary.is-updating .kv > div { flex-wrap: wrap; row-gap: 4px; }
+.quote-summary.is-updating .kv dd { margin-inline-start: auto; }
 .quote-summary.is-updating .quote-essentials dd { color: var(--warning); }
 .quote-summary .details-row { margin-top: 8px; }
 .protection-explainer { padding-bottom: 12px; }
