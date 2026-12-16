@@ -269,7 +269,7 @@ export const COPY = Object.freeze({
   // m5-routes start
   'move.roundsToZero': 'This amount is too small to arrive on {chain}. Move at least {min}. Nothing was sent.',
   'move.roundedFrom': 'Rounded down from {typed}: the receiving network holds fewer decimal places. The rest stays in your wallet.',
-  'move.blockListLabel': 'Block list from the token issuer',
+  'move.blockListLabel': 'List of bans from the token issuer',
   'move.blockList.senderClear': 'The address you send from is not on the list.',
   'move.blockList.recipientClear': 'The address you send to is not on the list.',
   'move.blockList.notChecked': 'Not checked for this token',
