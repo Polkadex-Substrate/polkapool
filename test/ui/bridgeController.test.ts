@@ -520,13 +520,16 @@ describe('Ethereum wallet changes (M4)', () => {
     expect(f.chain.send).not.toHaveBeenCalled();
     f.c.stop();
   });
-  test('an empty manual switch result cannot clear a newer account', async () => {
+  test.each(['empty', 'rejected'])('a late %s manual switch result cannot clear a newer account', async result => {
     const f = setup();
     await f.c.connect(f.provider, 'Test');
     fire(f, 'chainChanged', '0x1');
     f.provider.request.mockImplementation(async ({ method }) => {
       if (method === 'eth_chainId') return '0xaa36a7';
-      if (method === 'eth_accounts') fire(f, 'accountsChanged', [OTHER]);
+      if (method === 'eth_accounts') {
+        fire(f, 'accountsChanged', [OTHER]);
+        if (result === 'rejected') throw new Error('move.evmDisconnected');
+      }
       return [];
     });
     await f.c.switchEvmChain();
