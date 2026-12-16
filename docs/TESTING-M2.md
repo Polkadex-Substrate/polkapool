@@ -79,7 +79,7 @@ Open http://localhost:5173 in the browser with the extension.
 1. With the amount empty, check that Swap is disabled and "Enter an
    amount" is shown. Type `1` in "You pay".
 2. [ ] "You receive" fills with a tUSDT amount within a second or two, tagged
-   "Estimate" (briefly "Updating" when a new network head arrives). Check the
+   "About this much" (briefly "Checking now" when a new block arrives). Check the
    minimum you will receive and the network fee above the rate row. Open
    that row to check the price change, price protection and pool fee.
 3. Click "Review swap".
@@ -108,7 +108,7 @@ Open http://localhost:5173 in the browser with the extension.
 ## 4. Small swap, tUSDT to PDEX, both modes
 
 1. Click "Swap again", then the round arrows button between the two amounts
-   ("Switch direction").
+   ("Switch which token you pay").
 2. [ ] The amount box is now "You pay tUSDT" and is empty.
 3. Type `0.1`, review, approve. [ ] Same tracker and result as test 3, in
    the other direction. The network fee is still paid in PDEX.
