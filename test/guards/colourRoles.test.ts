@@ -113,7 +113,10 @@ test('state, guidance, current selection and secondary controls use distinct rol
     ['.amount-input.updating', 'color', 'warning'], ['.note', 'background', 'blue-soft'], ['.feedback-tab', 'background', 'violet'],
     ['.feedback-tab:hover', 'background', 'violet-hover'], ['.feedback-tab:active', 'background', 'violet-pressed'],
     ['.feedback-tab:focus-visible', 'outline-color', 'on-accent'],
-    ['.feedback-field .muted', 'color', 'blue'], ['.faucet-receipt', 'color', 'warning'],
+    ['.feedback-field .muted', 'color', 'text-2'], ['.feedback-check .muted', 'color', 'text-2'], ['.faucet-intro', 'color', 'text-2'],
+    ['.pool-notes .muted', 'color', 'text-2'], ['.guide-steps', 'color', 'text-2'], ['.amount-hint', 'color', 'text-2'],
+    ['.network-connection-ok .network-state', 'color', 'text'], ['.network-connection-ok .connection-dot', 'background', 'success'],
+    ['.faucet-receipt', 'color', 'warning'],
     ['.move-state[data-state="delivered"]', 'color', 'success'], ['.move-state[data-state="failed"]', 'color', 'danger'],
   ] as const) {
     let value: string | undefined;
@@ -122,4 +125,18 @@ test('state, guidance, current selection and secondary controls use distinct rol
     });
     expect(value, selector).toBe('var(--' + token + ')');
   }
+});
+
+// Review of #260: blue text marks links only; ordinary and helper text stays neutral.
+// Green marks state, never a link, so the connected header link keeps a green dot and plain text.
+test('blue text is kept for links and green text stays off links', () => {
+  const blue: string[] = [], greenOnLink: string[] = [];
+  postcss.parse(css).walkDecls('color', d => {
+    if (d.parent?.type !== 'rule') return;
+    const rule = d.parent;
+    if (d.value === 'var(--blue)') blue.push(...rule.selectors.filter(sel => !/\blink\b/.test(sel)));
+    if (d.value === 'var(--success)') greenOnLink.push(...rule.selectors.filter(sel => /network-connection|\blink\b/.test(sel)));
+  });
+  expect(blue).toEqual([]);
+  expect(greenOnLink).toEqual([]);
 });

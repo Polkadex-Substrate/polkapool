@@ -219,6 +219,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   expect(within(dialog).getByText('1.1 tUSDT')).toBeTruthy();
   // Testnet sends with timeout 0: no deadline, nothing about an expired refund.
   expect(within(dialog).getByText(t('move.expiryNone'))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNoteNone'))).toBeTruthy();
+  expect(within(dialog).getByText(t('move.expiryNoteNone')).className).toBe('note note-warn'); // amber caution (#260 review)
   expect(within(dialog).getByText(t('move.reviewNoteNoDeadline'))).toBeTruthy(); expect(dialog.textContent).not.toMatch(/expire[sd]? move|hours/);
   await waitFor(() => expect(document.activeElement?.id).toBe('move-review-title'));
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
