@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { captureReview } from '../helpers/payoutPreview.ts';
 import { t } from '../../src/copy/en.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { getAmountOut } from '../../src/core/amm/formula.ts';
@@ -53,6 +54,7 @@ test('with the flag and capabilities, "swap first" becomes one reviewed approval
   expect(within(dialog).getByText(`${toDecimalString(send, 6)} tUSDT`, { selector: 'dd' })).toBeTruthy();
   expect(within(dialog).getByText(/extra tUSDT stays/)).toBeTruthy();
   expect(within(dialog).getByText(`${percentText(50)}%`)).toBeTruthy();
+  captureReview(dialog, 'sale');
   await user.click(within(dialog).getByRole('button', { name: t('move.sell.confirm') }));
   await act(async () => { await flush(); });
   expect(chain.sendSell).toHaveBeenCalledOnce(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.f.sent).toHaveLength(0);

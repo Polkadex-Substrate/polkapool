@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { captureReview } from '../helpers/payoutPreview.ts';
 import { t } from '../../src/copy/en.ts';
 import { CONTRACT, ETH } from '../helpers/moveSetup.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
@@ -25,6 +26,7 @@ test('an outbound review shows the rounded amount, what it was rounded from, and
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText(t('move.roundedFrom', { typed: '1.0000001 tUSDT' }))).toBeTruthy();
   expect(within(dialog).getAllByText('1 tUSDT').length).toBeGreaterThan(0);
+  captureReview(dialog, 'rounding');
   expect(within(dialog).getByText('Not checked for this token')).toBeTruthy();
 });
 
