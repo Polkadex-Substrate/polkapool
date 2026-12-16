@@ -42,6 +42,15 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
         const box = el.getBoundingClientRect();
         window.scrollBy({ top: box.top - top - (innerHeight - top - box.height) / 2, behavior: 'instant' });
       });
+      const overflow = await buttons.evaluate(el => {
+        const card = el.getBoundingClientRect();
+        return [...el.querySelectorAll('button')].filter(b => {
+          const box = b.getBoundingClientRect();
+          return box.left < card.left - 1 || box.right > card.right + 1 ||
+            b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1;
+        }).map(b => b.textContent);
+      });
+      expect.soft(overflow, name + ' wallet labels must fit inside the row').toEqual([]);
       await expectUncovered(target);
       await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     }
