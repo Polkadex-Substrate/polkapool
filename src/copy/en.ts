@@ -229,7 +229,7 @@ export const COPY = Object.freeze({
   'move.accountChanged': 'Your wallet account or network changed. Connect again and review the move.',
   'move.amountInvalid': 'Enter a positive amount using only the token decimals.',
   'move.precision': 'The receiving network cannot represent this exact amount. Use fewer decimal places.',
-  'move.balance': 'You need enough for this amount plus the move fee and the network fee. Keep the wallet minimum too.',
+  'move.balance': 'You need enough for the amount you send. Allow for the move fee, the fee to deliver the funds and the network fee. Keep the wallet minimum too.',
   'move.receivingBalance': 'The receiving wallet cannot accept this amount. Check its token status and the minimum PDEX needed to open a new wallet.',
   'move.changed': 'The route or fee changed. Check the updated review before approving.',
   'move.invalid': 'Check the receiving address or transaction reference.',
