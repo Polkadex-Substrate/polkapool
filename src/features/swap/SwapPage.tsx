@@ -29,6 +29,14 @@ import { connectionCopy } from '../../ui/connectionCopy.ts';
 type InputChange = ChangeEvent<HTMLInputElement>;
 
 type SwapMode = 'local' | 'across' | RouteKind;
+// A disconnected session cannot tell us whether the runtime has the fee settings.
+const moveUnavailable = {
+  connecting: 'move.connecting',
+  reconnecting: 'move.offline',
+  offline: 'move.offline',
+  'wrong-network': 'move.wrongChain',
+  connected: 'move.upgradeNote',
+} as const;
 const noMove = () => null;
 const localPdex = { network: 'local', asset: 'PDEX' } as const;
 const remoteUsdt = { network: 'remote', asset: 'USDT' } as const;
@@ -52,7 +60,7 @@ export function SwapPage() {
   // Moves need the live runtime's fee settings, not just a configured bridge:
   // without them every review would fail late, so the tab and the routes stay closed.
   const capable = !!svc?.session?.bridge?.ready();
-  const upgrade = !!svc?.session && !capable;
+  const showMoveReason = !!svc?.session && !capable;
   const move = svc?.move;
   const state = useSyncExternalStore(move?.subscribe ?? noSub, move?.getSnapshot ?? noMove, noMove);
   const requested = chosen === 'across' || chosen === 'local' ? null : chosen;
@@ -63,7 +71,7 @@ export function SwapPage() {
     : move && !move.canChooseRoute(requested) ? retained : chosen;
   useEffect(() => { if (mode !== 'local' && mode !== chosen) setMode(mode); }, [mode, chosen]);
   const heldId = useId();
-  const describedBy = upgrade ? noteId : undefined;
+  const describedBy = showMoveReason ? noteId : undefined;
   const [, refreshChoices] = useReducer((revision: number) => revision + 1, 0);
   const bridge = svc?.net.bridge;
   const choices = svc && bridge ? guidedPairs.map(pair => {
@@ -96,7 +104,9 @@ export function SwapPage() {
       {svc?.net.bridge && <div className="move-tabs" role="group" aria-label={t('move.mode')}>
         <button type="button" className="btn btn-secondary" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>{t('move.local')}</button>
         <button type="button" className="btn btn-secondary" aria-pressed={mode === 'across'} disabled={!capable} aria-describedby={describedBy} onClick={() => setMode('across')}>{t('move.across')}</button>
-        {upgrade && <p id={noteId} className="muted small">{t('move.upgradeNote')}</p>}
+        {showMoveReason && <p id={noteId} className="muted small">
+          {t(moveUnavailable[svc.conn], { network: svc.net.label })}
+        </p>}
       </div>}
       {/* FR-R1: the PRD's named routes run the staged journey with one tracker. */}
       {choices.length > 0 && <details className="guided-routes">
