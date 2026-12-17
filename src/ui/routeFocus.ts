@@ -1,4 +1,4 @@
-// Focus after an in-app route change (UI-12). Moving focus to the page heading is the announcement:
+// Focus after an in-app route change (UI-12) and from the skip link (#331). Moving focus to the page heading is the announcement:
 // there is no extra live region. Import-free of React so the rules can be tested alone.
 
 /** Set when a route change put focus on a page heading, so a page that arrives later knows it may take over. */
@@ -27,4 +27,17 @@ export function focusArrivedHeading(): void {
   const mine = routeFocus.pending && (document.activeElement === document.body || document.activeElement === null);
   routeFocus.pending = false;
   if (mine) pageHeading()?.focus();
+}
+
+/**
+ * The skip link (#331): focus the content and bring its start into view. The browser's own scroll on focus
+ * lines the start up with the top of the window, which puts it under the top bar while the bar is sticky.
+ */
+export function skipToContent(): void {
+  const main = document.getElementById('main-content');
+  if (!main) return;
+  main.focus({ preventScroll: true });
+  const bar = document.querySelector('.topbar');
+  const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().height : 0;
+  window.scrollTo({ top: main.getBoundingClientRect().top + window.scrollY - covered, behavior: 'instant' });
 }
