@@ -174,12 +174,12 @@ cd ~/Projects/Polkadex/polkapool
 If wrangler still asks "Would you like Wrangler to add it on your behalf?",
 answer no.
 
-The testnet id (`polkapool-status-testnet`) is already in `wrangler.jsonc`
-under `env.testnet.kv_namespaces`. Write the mainnet ID into `wrangler.jsonc`
-in place of `FILL_MAINNET_STATUS_KV_ID` (under `env.mainnet.kv_namespaces`),
-run `npm run check`, and commit. Until then the mainnet deploy and publish
-script refuse to run. The change is part of the Worker fingerprint, so it is a new
-release.
+Both namespaces exist (`polkapool-status-testnet` and
+`polkapool-status-mainnet`, the mainnet one created on 2026-12-16), and both
+ids are committed in `wrangler.jsonc`, under `env.testnet.kv_namespaces` and
+`env.mainnet.kv_namespaces`. The deploy and publish scripts refuse an
+environment whose id is not 32 hex characters. A changed id is part of the
+Worker fingerprint, so it is a new release.
 
 Then, in this order (testnet shown; mainnet is the same with `mainnet`):
 

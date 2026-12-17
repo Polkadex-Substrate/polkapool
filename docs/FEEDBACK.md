@@ -71,7 +71,8 @@ and `@channel`, `@here` and `@everyone` get a zero-width space after the `@`
 The message is cut at 30 lines; a line `(N more lines not shown)` then says
 how many were left out. Every line of the message starts with `| `, so no
 line a person writes can look like one of the Worker's own lines above it.
-On testnet the first line starts with `[testnet]`:
+The first line starts with `[testnet]` or `[mainnet]`, so both networks can
+share one private channel and each report says where it came from. On testnet:
 
 ```text
 [testnet] Polkapool problem report

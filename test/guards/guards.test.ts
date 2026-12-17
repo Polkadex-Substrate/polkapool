@@ -555,8 +555,9 @@ describe('mainnet-nulls', () => {
   test('FAILS for a mainnet release on today’s config, naming each null', () => {
     const r = run('mainnet-nulls', undefined, { RELEASE_NETWORK: 'polkadex' });
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/FAIL mainnet-nulls: mainnet value genesisHash is null/);
+    expect(r.out).toMatch(/FAIL mainnet-nulls: mainnet value minSpecVersion is null/);
     expect(r.out).toMatch(/mainnet value assets\.USDT is null/);
+    expect(r.out).not.toMatch(/genesisHash/);
   });
   test('FAILS on a broken config shape in a copied tree', () => {
     const root = mkdtempSync(join(tmpdir(), 'polkapool-guard-'));
@@ -571,7 +572,7 @@ describe('mainnet-nulls', () => {
   test('passes for a testnet release and reports the mainnet nulls', () => {
     const r = run('mainnet-nulls');
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/mainnet still has 6 null value\(s\)/);
+    expect(r.out).toMatch(/mainnet still has 5 null value\(s\)/);
   });
 });
 

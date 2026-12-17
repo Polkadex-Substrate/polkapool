@@ -165,15 +165,21 @@ describe('build.sh and deploy-cloudflare.sh refuse early', () => {
     expect(bash('build.sh', [], {}).out).toMatch(/FAIL build: set NETWORK=polkadex-testnet or NETWORK=polkadex/);
     const main = bash('build.sh', [], { NETWORK: 'polkadex' });
     expect(main.code).toBe(1);
-    expect(main.out).toMatch(/mainnet value genesisHash is null/);
+    expect(main.out).toMatch(/mainnet value minSpecVersion is null/);
+    expect(main.out).not.toMatch(/genesisHash/);
     expect(main.out).toMatch(/FAIL build: the polkadex configuration is not releasable/);
   });
   test('deploy needs an environment name and the account; no token is ever printed (the token rules: deployTokens.test.ts)', () => {
     expect(bash('deploy-cloudflare.sh', [], {}).out).toMatch(/usage: bash scripts\/release\/deploy-cloudflare.sh testnet\|mainnet/);
     expect(bash('deploy-cloudflare.sh', ['testnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
     expect(bash('deploy-cloudflare.sh', ['mainnet'], {}).out).toMatch(/FAIL deploy: CLOUDFLARE_ACCOUNT_ID is not set/);
-    const placeholder = bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
-    expect(placeholder.out).toMatch(/has no STATUS KV namespace id/);
+    // The mainnet STATUS namespace id is committed (mainnet Worker setup), so the KV check passes and a later
+    // gate refuses instead (in this copy outside git, the committed-file check; the signed mainnet tag gate and
+    // the placeholder refusal are tested in deployTokens.test.ts).
+    const main = bash('deploy-cloudflare.sh', ['mainnet'], { CLOUDFLARE_ACCOUNT_ID: 'acc' });
+    expect(main.code).toBe(1);
+    expect(main.out).not.toMatch(/has no STATUS KV namespace id/);
+    expect(main.out).toMatch(/FAIL deploy: .*(nothing has run|no valid release tag for mainnet)/);
     const tok = bash('deploy-cloudflare.sh', ['testnet'], { CLOUDFLARE_API_TOKEN_TESTNET: 'fake-token-value-123', CLOUDFLARE_ACCOUNT_ID: 'acc' });
     expect(tok.code).toBe(1);
     expect(tok.out).not.toMatch(/fake-token-value-123/);
