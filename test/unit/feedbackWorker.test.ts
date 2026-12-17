@@ -118,12 +118,12 @@ describe('POST /api/feedback: a valid report from the site itself', () => {
     ].join('\n'));
   });
 
-  test('mainnet: no [testnet] prefix, and the optional fields say what was not given', async () => {
+  test('mainnet: a [mainnet] prefix, so one shared channel tells the networks apart, and the optional fields say what was not given', async () => {
     slack();
     const r = await worker.fetch(post(report({ network: 'polkadex', contact: '', supportCode: null, address: null }), { origin: MAINNET_ORIGIN, url: `${MAINNET_ORIGIN}/api/feedback` }), env());
     expect(r.status).toBe(204);
     expect(text().split('\n').slice(0, 7)).toEqual([
-      'Polkapool problem report',
+      '[mainnet] Polkapool problem report',
       'Network: polkadex',
       'App: 0.1.0, commit abc1234def56',
       'Page: /pool',
