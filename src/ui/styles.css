@@ -789,6 +789,8 @@ pre.call {
 .page-card.empty { max-width: 460px; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Large text moves Export and Import below the title instead of past the card (#346). */
+.card-head:has(> .toolbar) { flex-wrap: wrap; }
 label.file { position: relative; cursor: pointer; }
 label.file input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -913,9 +915,11 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
   /* Narrowest control inset is 16px of page gutter plus 16px of card padding. */
   .trade-support { padding-right: 16px; } /* Match the card inset so the focus ring clears the tab. */
   .feedback-tab { font-size: 0.8125rem; border-radius: 9px 0 0 9px; }
-  /* The tab sits over the 16 px gutter here. Keep page content, footer links
-     and their 2 px focus rings clear of it at every scroll position (#346). */
-  .main, .footer { padding-right: calc(var(--feedback-tab-width) + 4px); }
+  /* The tab sits over the 16 px gutter here. Rows that reach the gutter keep
+     the tab width plus a 2 px focus ring clear of it at every scroll position.
+     Cards already inset their controls 32 px, so .main keeps its gutter (#346). */
+  .footer { padding-right: calc(var(--feedback-tab-width) + 4px); }
+  .move-tabs { padding-right: calc(var(--feedback-tab-width) - 12px); } /* plus the 16 px gutter */
 }
 
 /* Leave room for the wrapped header when phone text is enlarged. */

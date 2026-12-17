@@ -11,9 +11,12 @@ Only the site's Worker contacts Slack.
    other origin both entry points offer a clean link to the official form.
    The request code independently checks the network's official origin.
    The tab is 40 px wide, 28 px at 860 px and below (`--feedback-tab-width`).
-   At those widths the main content and footer keep that width plus 4 px of
-   right padding, so no control or focus ring sits under the tab (#346). At
-   520 px and below the tab moves to the bottom right, below the header.
+   At those widths the footer and the Swap mode buttons keep that width plus
+   4 px clear on the right, and Activity's Export and Import wrap below the
+   title, so no control or focus ring sits under the tab (#346). Cards already
+   inset their controls by 32 px, so the main content keeps its 16 px gutter
+   and the 320 px Swap rows keep their width. At 520 px and below the tab
+   moves to the bottom right, below the header.
 2. Describe what happened in 10 to 2,000 characters. An email or Telegram
    handle of up to 100 characters is optional. The wallet checkbox starts
    unticked and resets when the connected account changes or disconnects.
