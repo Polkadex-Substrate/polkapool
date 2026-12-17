@@ -6,7 +6,7 @@
 // the machine.
 import { enlarge } from './support/enlarge.ts';
 import AxeBuilder from '@axe-core/playwright';
-import type { Page, Request } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 import { TESTNET } from '../src/config/networks.ts';
 import { openOfficial } from './support/officialPreview.ts';
 import { COPY } from '../src/copy/en.ts';
@@ -259,5 +259,53 @@ for (const width of [320, 390, 521, 860, 861, 1280]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (width === 320) await info.attach(screen, { body: await page.screenshot(), contentType: 'image/png' });
     }
+  });
+}
+
+// Issue #346: at 320 px with doubled text the tab covered the last 12 px of the
+// footer links, part of the Other Networks mode button and the right edge of
+// Activity's Export and Import. Each control is scrolled to the tab's height
+// where the page allows it. The tab must cover none of it, and the control and
+// its focus outline must end left of the tab, so no scroll position hides it.
+async function expectClearOfTab(tab: Locator, part: Locator, label: string) {
+  await expect(part, label).toBeVisible();
+  const edge = (await tab.boundingBox())!;
+  await part.evaluate((el, y) => {
+    const box = el.getBoundingClientRect();
+    window.scrollBy({ top: box.top + box.height / 2 - y, behavior: 'instant' });
+  }, edge.y + edge.height / 2);
+  const box = (await part.boundingBox())!;
+  const overlaps = box.x < edge.x + edge.width && box.x + box.width > edge.x && box.y < edge.y + edge.height && box.y + box.height > edge.y;
+  expect.soft(overlaps, `${label} is under the Feedback tab`).toBe(false);
+  expect.soft(box.x + box.width + 4, `${label} and its focus outline end left of the tab`).toBeLessThanOrEqual(edge.x);
+}
+
+for (const height of [568, 900]) {
+  test(`at 320x${height} with doubled text the Feedback tab covers no footer link, Swap mode button, Export or Import`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height });
+    await enlarge(page, 2, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await page.evaluate(() => document.fonts.ready);
+    const tab = page.getByRole('button', { name: 'Feedback' });
+    await expect(tab).toBeVisible();
+    const modes = page.getByRole('group', { name: COPY['move.mode'] });
+    await expectClearOfTab(tab, modes.getByRole('button', { name: COPY['move.local'] }), 'On Polkadex');
+    await expectClearOfTab(tab, modes.getByRole('button', { name: COPY['move.across'] }), 'Other Networks');
+    const links = await page.getByRole('contentinfo').getByRole('link').all();
+    expect(links.length).toBeGreaterThanOrEqual(3);
+    for (const link of links) await expectClearOfTab(tab, link, `footer link "${(await link.textContent())?.trim()}"`);
+    await info.attach('swap-footer', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: COPY['nav.activity'] })).toBeVisible();
+    await expectClearOfTab(tab, page.getByRole('button', { name: COPY['activity.export'] }), 'Export');
+    await expectClearOfTab(tab, page.locator('label.file', { hasText: COPY['activity.import'] }), 'Import');
+    await info.attach('activity', { body: await page.screenshot(), contentType: 'image/png' });
+    // The tab itself stays whole, labelled, violet and reachable from the keyboard.
+    const b = (await tab.boundingBox())!;
+    expect(Math.round(b.x + b.width)).toBe(320);
+    expect(b.y + b.height).toBeLessThanOrEqual(height);
+    await expect(tab).toHaveCSS('background-color', 'rgb(103, 69, 210)');
+    await tab.focus();
+    await expect(tab).toBeFocused();
   });
 }
