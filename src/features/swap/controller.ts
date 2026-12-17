@@ -21,7 +21,7 @@ import { initialTx, isTerminal, SETTLE_EVERY_BLOCKS, txStep, type TxEvent, type 
 import { integrityVerdict, quoteDeviationBps, toPoolOrder, type IntegrityVerdict, type PoolReserves } from '../../core/quotes/integrity.ts';
 import { presignDecision, quoteView, type QuoteView } from '../../core/quotes/refresh.ts';
 import { confirmFailure, headStalled, isConfirmFailure, type ConfirmFailure } from '../../core/swap/confirmNotice.ts';
-import { preflightSwap, type PreflightContext, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
+import { preflightSwap, type PreflightCode, type PreflightContext, type PreflightIssue, type PreflightResult, type SwapAsset, type SwapKind } from '../../core/swap/preflight.ts';
 import { effectiveProtection } from '../../core/swap/protectionInput.ts';
 import { buildReview, confirmAllowed, swapResult, type ReviewModel } from '../../core/swap/review.ts';
 import { supportCodeOf, type ActivityRecord } from '../../core/activity/activity.ts';
@@ -139,6 +139,9 @@ export function pairBlocked(check: PreflightResult): boolean {
   ].includes(i.code));
 }
 
+/** The blocks for an amount that the balances cannot cover with the fee (issue 329). */
+const OVER_BALANCE: readonly PreflightCode[] = ['notEnough', 'keepMin', 'feeShort'];
+
 const ASSET_KIND = (net: Readonly<PolkadexNetworkConfig>, a: SwapAsset): AssetKindJson => (a === 'PDEX' ? net.assets.PDEX.kind : (net.assets.USDT?.kind ?? 'Native'));
 const other = (a: SwapAsset): SwapAsset => (a === 'PDEX' ? 'USDT' : 'PDEX');
 /** The plan's exact side, to find its own SwapExecuted among the extrinsic's events (audit MON-17). */
@@ -186,6 +189,8 @@ export class SwapController {
   private stored: { number: number; reserves: PoolReserves; savedMs: number } | null = null;
   private readingHead: Head | null = null;
   private queuedForm: { form: FormState; routeAllows: RouteCheck } | null = null;
+  /** The over-the-balance block of the last full check and the form it checked (issue 329). */
+  private balanceBlock: { form: FormState; issue: PreflightIssue } | null = null;
   private reviewSeq = 0;
   private verifying: string | null = null;
   /** The transaction in flight: its lifecycle input and its by-hash check (audit MON-7). */
@@ -257,6 +262,7 @@ export class SwapController {
       if (this.review || this.queuedForm) this.notice = 'swap.accountChanged';
       this.queuedForm = null;
       this.review = null;
+      this.balanceBlock = null;
       this.fee = null;
       this.balanceSeq++;
       this.balances = null;
@@ -885,6 +891,13 @@ export class SwapController {
     if (preflight.issues.length > 0 && preflight.issues[0]?.code === 'quoting' && this.quoteFailedKey === key) {
       preflight.issues[0] = { code: 'noQuote', severity: 'block', copyKey: 'swap.noQuote', vars: {} };
     }
+    // A block re-read makes the quote "Updating" for a moment (issue 329).
+    // Meanwhile the over-the-balance block that the last full check found for
+    // this form stays, so the error and the disabled button hold and no press
+    // is queued. Each full check replaces it, and another form or account drops it.
+    const first = preflight.issues[0];
+    if (fresh) this.balanceBlock = first && OVER_BALANCE.includes(first.code) ? { form: f, issue: first } : null;
+    else if (first?.code === 'updating' && this.balanceBlock?.form === f) preflight.issues[0] = this.balanceBlock.issue;
     const r = this.review;
     // While the review is open a new head makes the shown quote one block old;
     // that alone must not disable the button, because confirm() reads a fresh
