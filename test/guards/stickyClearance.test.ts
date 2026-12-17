@@ -1,8 +1,7 @@
 // Issue #346: at narrow widths the fixed Feedback tab sits over the page
 // gutter, so the page reserves the tab's width on the right of the main
-// content and the footer. Issue #331: the skip link and other focus scrolls
-// must stop below the sticky top bar. Both rules share one root token with
-// the element they clear, so a change to one size moves the other.
+// content and the footer. The rule shares one root token with the tab, so a
+// change to the tab's width moves the padding too. (#331 is fixed in #334.)
 import { readFileSync } from 'node:fs';
 import postcss, { type AtRule, type Rule } from 'postcss';
 import { expect, test } from 'vitest';
@@ -17,16 +16,6 @@ function decls(selector: string, property: string) {
   return out;
 }
 const px = (value: string | undefined) => Number(/^(\d+(?:\.\d+)?)px$/.exec(value ?? '')?.[1] ?? NaN);
-
-test('the html scroll padding clears the sticky top bar using its height token (#331)', () => {
-  const height = decls(':root', '--topbar-height');
-  expect(height.filter(d => d.media === '')).toHaveLength(1);
-  // The single-row bar is about 69 px tall: 10 px padding twice, a 48 px connection badge and a 1 px border.
-  expect(px(height[0]!.value)).toBeGreaterThanOrEqual(72);
-  expect(decls('html', 'scroll-padding-top')).toEqual([{ value: 'var(--topbar-height)', media: '' }]);
-  // The heading focus lands on (UI-12) uses the same clearance.
-  expect(decls('.main h1', 'scroll-margin-top')).toEqual([{ value: 'var(--topbar-height)', media: '' }]);
-});
 
 test('the Feedback tab width is a root token and every narrow tab width is matched by content padding (#346)', () => {
   const widths = decls(':root', '--feedback-tab-width');

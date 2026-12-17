@@ -61,9 +61,6 @@
   --radius-lg: 16px;
   --radius-xl: 20px;
 
-  /* The single-row sticky top bar is about 69 px tall. Focus and skip link
-     scrolls stop this far down so it covers nothing (UI-12, #331). */
-  --topbar-height: 80px;
   /* The fixed Feedback tab; narrow pages reserve this width on the right (#346). */
   --feedback-tab-width: 40px;
 }
@@ -75,7 +72,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--topbar-height); }
+html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
@@ -187,7 +184,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .network-connection-bad .network-state { color: var(--danger); }
 .connection-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 
-.main h1 { scroll-margin-top: var(--topbar-height); } /* the sticky top bar must not cover the heading focus lands on (UI-12) */
+.main h1 { scroll-margin-top: 80px; } /* the sticky top bar must not cover the heading focus lands on (UI-12) */
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
 .footer {

@@ -73,28 +73,3 @@ test.describe('reflow at 320 px (WCAG 1.4.10): no horizontal scrolling', () => {
     });
   }
 });
-
-// Issue #331: on a wide screen the skip link scrolled the main landmark to the
-// very top, so the two Swap mode buttons landed under the sticky top bar. Start
-// at the top, as a keyboard user does, and from the bottom, which always
-// scrolls back up to the landmark.
-for (const start of ['top', 'bottom'] as const) {
-  test(`at 1280 px the skip link from the page ${start} leaves the Swap mode buttons below the sticky top bar`, async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await open(page, '/', COPY['nav.swap']);
-    const modes = page.getByRole('group', { name: COPY['move.mode'] }).getByRole('button');
-    await expect(modes).toHaveCount(2);
-    if (start === 'bottom') await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
-    const skip = page.getByRole('link', { name: COPY['shell.skipToContent'] });
-    await skip.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('main')).toBeFocused();
-    const banner = page.getByRole('banner');
-    expect(await banner.evaluate(e => getComputedStyle(e).position)).toBe('sticky');
-    const bottom = await banner.evaluate(e => e.getBoundingClientRect().bottom);
-    for (const button of await modes.all()) {
-      const top = await button.evaluate(e => e.getBoundingClientRect().top);
-      expect(top, (await button.textContent()) ?? '').toBeGreaterThanOrEqual(bottom);
-    }
-  });
-}

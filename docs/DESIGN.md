@@ -40,10 +40,6 @@ icon and inset focus ring. Hover and press change just the fill alpha
 to 0.92 and 0.85 respectively. Sending the report is the form's primary
 action.
 
-`--topbar-height` (80 px) sets the page's `scroll-padding-top` and the
-heading `scroll-margin-top`, so the skip link and keyboard focus never
-leave a control under the sticky top bar (#331). Change it with the bar.
-
 Extend a colour only by adjusting its alpha. The `-soft` tokens use 0.18
 for violet, 0.16 for blue and pink, and 0.12 for green, amber and red.
 Use 0.35 to 0.55 for lines and 0.06 to 0.08 for panel washes.
