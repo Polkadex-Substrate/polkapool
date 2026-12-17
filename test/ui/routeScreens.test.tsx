@@ -298,3 +298,24 @@ test('the picker uses configured display names without changing route identity',
   expect(screen.getByText('Swap PDEX for USD on Local chain, then move the USD to Remote chain.')).toBeTruthy();
   expect(tracker()).toEqual(['Swap PDEX for USD on Local chain Now', 'Move USD to Remote chain Next']);
 });
+
+test.each([
+  ['reconnecting', 'Connect to Polkadex testnet before you move tokens.'],
+  ['offline', 'Connect to Polkadex testnet before you move tokens.'],
+  ['connecting', 'We are connecting to Polkadex testnet.'],
+  ['wrong-network', 'This is the wrong network. We need Polkadex testnet.'],
+] as const)('disabled Move and guided routes explain %s and restore the upgrade reason only once connected', async (state, expected) => {
+  const m = mountApp({ capable: false }); await settle(m);
+  const across = screen.getByRole('button', { name: t('move.across') }) as HTMLButtonElement;
+  const controls = [across, guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')];
+  const reasons = () => controls.map(control => {
+    expect(control.disabled).toBe(true);
+    return document.getElementById(control.getAttribute('aria-describedby')!)!.textContent;
+  });
+  await act(async () => { m.f.setState(state); await flush(); });
+  expect.soft(reasons()).toEqual(controls.map(() => expected));
+  await act(async () => { m.f.setState('connected'); await flush(); });
+  expect(reasons()).toEqual(controls.map(() => t('move.upgradeNote')));
+  expect(m.chain.route).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+});

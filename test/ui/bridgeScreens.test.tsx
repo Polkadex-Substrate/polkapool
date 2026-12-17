@@ -585,3 +585,68 @@ test('the Move review explains the network check and blocks a second press befor
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.send).not.toHaveBeenCalled();
 });
+
+test.each(['balance', 'offline'] as const)('Move rechecks %s at confirmation and lets the user review again after fixing it', async problem => {
+  const m = mount(), user = userEvent.setup();
+  await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  const review = () => screen.getByRole('button', { name: t('move.review') });
+  await user.click(review());
+  const sheet = within(await screen.findByRole('dialog'));
+  await user.click(sheet.getByRole('checkbox'));
+  const change = async (blocked: boolean) => act(async () => {
+    if (problem === 'offline') m.f.setState(blocked ? 'reconnecting' : 'connected');
+    else m.f.setBalances({
+      native: { free: 1000n * P, reserved: 0n, frozen: 0n },
+      usdt: { balance: blocked ? 1_000_000n : 50_000_000n, status: 'Liquid' },
+    });
+    await flush();
+  });
+  await change(true);
+  const confirm = () => sheet.getByRole('button', { name: t('move.confirm') });
+  confirm().focus();
+  await user.keyboard('{Enter}');
+  const warning = problem === 'offline'
+    ? 'Connect to Polkadex testnet before you move tokens.'
+    : 'You need enough for the amount you send. Allow for the move fee, the fee to deliver the funds and the network fee. Keep the wallet minimum too.';
+  expect.soft((await sheet.findByRole('alert')).textContent).toBe(warning);
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  await change(false);
+  await user.click(review());
+  const retry = within(await screen.findByRole('dialog'));
+  expect(retry.queryByRole('alert')).toBeNull();
+  expect((retry.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  expect((retry.getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement).disabled).toBe(true);
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+});
+
+test('Move explains a delivery fee shortfall even when the token and network fees are covered', async () => {
+  const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, relayerFee: P } };
+  const m = mount(memoryStorage(), true, net), user = userEvent.setup();
+  await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  // The buffered network fee is 1200 base units. Vary only the delivery funds by one unit.
+  const setFunds = (delivery: bigint) => m.f.setBalances({
+    native: { free: net.assets.PDEX.minBalance + 1200n + delivery, reserved: 0n, frozen: 0n },
+    usdt: { balance: 50_000_000n, status: 'Liquid' },
+  });
+  const review = screen.getByRole('button', { name: t('move.review') });
+  setFunds(P - 1n);
+  await user.click(review);
+  expect.soft((await screen.findByRole('alert')).textContent).toContain('fee to deliver the funds');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  setFunds(P);
+  await user.click(review);
+  const sheet = within(await screen.findByRole('dialog'));
+  expect(sheet.getByText(t('move.deliveryFee')).nextElementSibling?.textContent).toBe('1 PDEX');
+  expect(sheet.queryByRole('alert')).toBeNull();
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+});
