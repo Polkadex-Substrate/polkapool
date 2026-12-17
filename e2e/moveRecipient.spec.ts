@@ -146,6 +146,7 @@ test.describe('Move warnings', () => {
         await expect(connection(page, COPY['network.connection.reconnecting'])).toBeVisible({ timeout: 30_000 });
         const mode = page.getByRole('button', { name: COPY['move.across'], exact: true });
         await expect(mode).toBeDisabled();
+        await expect(mode).toHaveAccessibleDescription(t('move.offline', { network: NET.label }));
         await capture('offline', page.locator('.move-tabs p'));
       } finally {
         chain.mode = 'ok';
