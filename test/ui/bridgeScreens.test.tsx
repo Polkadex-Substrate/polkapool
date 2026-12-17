@@ -610,7 +610,7 @@ test.each(['balance', 'offline'] as const)('Move rechecks %s at confirmation and
   await user.keyboard('{Enter}');
   const warning = problem === 'offline'
     ? 'Connect to Polkadex testnet before you move tokens.'
-    : 'You need enough for this amount plus the move fee and the network fee. Keep the wallet minimum too.';
+    : 'You need enough for the amount you send. Allow for the move fee, the fee to deliver the funds and the network fee. Keep the wallet minimum too.';
   expect.soft((await sheet.findByRole('alert')).textContent).toBe(warning);
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.send).not.toHaveBeenCalled();
@@ -621,6 +621,32 @@ test.each(['balance', 'offline'] as const)('Move rechecks %s at confirmation and
   expect(retry.queryByRole('alert')).toBeNull();
   expect((retry.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
   expect((retry.getByRole('button', { name: t('move.confirm') }) as HTMLButtonElement).disabled).toBe(true);
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+});
+
+test('Move explains a delivery fee shortfall even when the token and network fees are covered', async () => {
+  const net = { ...TESTNET, bridge: { ...TESTNET.bridge!, relayerFee: P } };
+  const m = mount(memoryStorage(), true, net), user = userEvent.setup();
+  await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  // The buffered network fee is 1200 base units. Vary only the delivery funds by one unit.
+  const setFunds = (delivery: bigint) => m.f.setBalances({
+    native: { free: net.assets.PDEX.minBalance + 1200n + delivery, reserved: 0n, frozen: 0n },
+    usdt: { balance: 50_000_000n, status: 'Liquid' },
+  });
+  const review = screen.getByRole('button', { name: t('move.review') });
+  setFunds(P - 1n);
+  await user.click(review);
+  expect.soft((await screen.findByRole('alert')).textContent).toContain('fee to deliver the funds');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  setFunds(P);
+  await user.click(review);
+  const sheet = within(await screen.findByRole('dialog'));
+  expect(sheet.getByText(t('move.deliveryFee')).nextElementSibling?.textContent).toBe('1 PDEX');
+  expect(sheet.queryByRole('alert')).toBeNull();
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.send).not.toHaveBeenCalled();
 });

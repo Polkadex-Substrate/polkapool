@@ -126,7 +126,14 @@ test.describe('Move warnings', () => {
         await expect(dialog).toHaveCount(0);
         await expect(target).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
-        await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        // Include the retry action above the alert without putting it under the sticky header.
+        await target.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const top = el.closest('form')?.querySelector('button[type=submit]')?.getBoundingClientRect().top ?? box.top;
+          const header = document.querySelector('header')!.getBoundingClientRect().bottom;
+          window.scrollBy({ top: (top + box.bottom - header - innerHeight) / 2, behavior: 'instant' });
+        });
+        if (name === 'balance') await expectUncovered(review);
         await expectUncovered(target);
         expect(await target.evaluate(el => {
           const box = el.getBoundingClientRect(), tab = document.querySelector('.feedback-tab')?.getBoundingClientRect();
