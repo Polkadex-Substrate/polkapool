@@ -164,7 +164,7 @@ function slackMessage(r: Report): string {
   const lines = typed(r.message.replace(/\r\n?/g, '\n')).replace(CONTROL, ' ').trim().split('\n');
   const cut = lines.length - MAX_LINES;
   return [
-    `${r.network === 'polkadex-testnet' ? '[testnet] ' : ''}Polkapool problem report`,
+    `${r.network === 'polkadex-testnet' ? '[testnet]' : '[mainnet]'} Polkapool problem report`,
     `Network: ${r.network}`,
     `App: ${r.version}, commit ${r.commit}`,
     `Page: ${r.route}`,
