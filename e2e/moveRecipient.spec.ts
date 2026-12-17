@@ -100,3 +100,70 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     expect(watch.consoleErrors).toEqual([]);
   });
 }
+
+test.describe('Move warnings', () => {
+  // Four tokens cover a smaller move, but sending all four leaves no room for the fee.
+  test.use({ funds: { usdt: 4_000_000n } });
+  for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+    test(`retry at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch, chain }, info) => {
+      node.seedReviewStorage(storage.entries);
+      await mockSepolia(page);
+      await page.setViewportSize({ width, height: 900 });
+      if (scale > 1) await enlarge(page, scale, false, true);
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      await connectWallet(page, wallet);
+      await page.getByRole('button', { name: COPY['move.across'] }).press('Enter');
+      await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+      await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
+      const amount = page.getByLabel('Amount of tUSDT');
+      await amount.fill('4');
+      await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).fill('0x' + '12'.repeat(20));
+      const review = page.getByRole('button', { name: COPY['move.review'], exact: true });
+      const dialog = page.getByRole('dialog', { name: COPY['move.reviewTitle'] });
+      const alert = page.locator('.move-card form').getByRole('alert');
+      async function capture(name: string, target: Locator) {
+        await expect(dialog).toHaveCount(0);
+        await expect(target).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expectUncovered(target);
+        expect(await target.evaluate(el => {
+          const box = el.getBoundingClientRect(), tab = document.querySelector('.feedback-tab')?.getBoundingClientRect();
+          return el.scrollWidth <= el.clientWidth + 1 && box.left >= 0 && box.right <= innerWidth &&
+            (!tab || tab.left >= box.right || tab.top >= box.bottom || tab.bottom <= box.top);
+        })).toBe(true);
+        await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+      }
+      await review.press('Enter');
+      await expect(alert).toHaveText(COPY['move.balance']);
+      await capture('balance', alert);
+      await amount.fill('2');
+      await expect(alert).toHaveCount(0);
+      chain.mode = 'refuse';
+      chain.drop();
+      try {
+        await expect(connection(page, COPY['network.connection.reconnecting'])).toBeVisible({ timeout: 30_000 });
+        const mode = page.getByRole('button', { name: COPY['move.across'], exact: true });
+        await expect(mode).toBeDisabled();
+        await capture('offline', page.locator('.move-tabs p'));
+      } finally {
+        chain.mode = 'ok';
+      }
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible({ timeout: 30_000 });
+      await expect(review).toBeEnabled();
+      await expect(amount).toHaveValue('2');
+      await review.press('Enter');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+      await expect(dialog.getByRole('button', { name: COPY['move.confirm'] })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(alert).toHaveCount(0);
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+      expect(watch.strayRequests).toEqual([]);
+      expect(watch.pageErrors).toEqual([]);
+    });
+  }
+});
