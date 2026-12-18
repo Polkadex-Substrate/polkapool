@@ -60,6 +60,12 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 20px;
+
+  /* The fixed Feedback tab; narrow pages reserve this width on the right (#346). */
+  --feedback-tab-width: 40px;
+}
+@media (max-width: 860px) {
+  :root { --feedback-tab-width: 28px; }
 }
 
 /* ---- Base ---------------------------------------------------------------- */
@@ -789,6 +795,8 @@ pre.call {
 .page-card.empty { max-width: 460px; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Large text moves Export and Import below the title instead of past the card (#346). */
+.card-head:has(> .toolbar) { flex-wrap: wrap; }
 label.file { position: relative; cursor: pointer; }
 label.file input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -901,7 +909,7 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .feedback-tab {
   position: fixed; z-index: 10; right: 0; top: 50%; transform: translateY(-50%);
   display: inline-flex; flex-direction: column; align-items: center; gap: 8px;
-  width: 40px; padding: 14px 0; border-radius: 12px 0 0 12px; border: 0;
+  width: var(--feedback-tab-width); padding: 14px 0; border-radius: 12px 0 0 12px; border: 0;
   background: var(--violet); color: var(--on-accent); box-shadow: var(--shadow-sm);
   font-size: 0.875rem; line-height: 1; font-weight: 600;
 }
@@ -912,7 +920,12 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 @media (max-width: 860px) {
   /* Narrowest control inset is 16px of page gutter plus 16px of card padding. */
   .trade-support { padding-right: 16px; } /* Match the card inset so the focus ring clears the tab. */
-  .feedback-tab { width: 28px; font-size: 0.8125rem; border-radius: 9px 0 0 9px; }
+  .feedback-tab { font-size: 0.8125rem; border-radius: 9px 0 0 9px; }
+  /* The tab sits over the 16 px gutter here. Rows that reach the gutter keep
+     the tab width plus a 2 px focus ring clear of it at every scroll position.
+     Cards already inset their controls 32 px, so .main keeps its gutter (#346). */
+  .footer { padding-right: calc(var(--feedback-tab-width) + 4px); }
+  .move-tabs { padding-right: calc(var(--feedback-tab-width) - 12px); } /* plus the 16 px gutter */
 }
 
 /* Leave room for the wrapped header when phone text is enlarged. */
