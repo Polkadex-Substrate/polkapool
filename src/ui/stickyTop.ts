@@ -8,23 +8,41 @@ export function stickyTopHeight(): number {
   return bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().height : 0;
 }
 
+/** Measure the bar again and set --sticky-top (also called on each route change, since a page can switch the bar). */
+export function updateStickyTop(): void {
+  document.documentElement.style.setProperty('--sticky-top', `${stickyTopHeight()}px`);
+}
+
 /**
  * Keep --sticky-top current: when the bar changes size, when the window resizes (media queries switch the bar
  * between sticky and scrolling with the page), and before each key press, since a page can switch the bar
- * without a resize and a Tab scrolls right after its keydown. `bar` is the top bar to watch. Returns the cleanup.
+ * without a resize and a Tab scrolls right after its keydown. While focus moves to a control inside the bar
+ * (the wallet menu handing focus back to its button) there is nothing to clear, so it is 0: the padding would
+ * otherwise scroll the page by the bar's height. Focus moving anywhere else measures again. `bar` is the top
+ * bar to watch. Returns the cleanup.
  */
 export function trackStickyTop(bar: Element): () => void {
   const root = document.documentElement;
-  const update = (): void => { root.style.setProperty('--sticky-top', `${stickyTopHeight()}px`); };
+  const update = (): void => { updateStickyTop(); };
+  const follow = (to: EventTarget | null): void => {
+    if (to instanceof Node && bar.contains(to)) root.style.setProperty('--sticky-top', '0px');
+    else updateStickyTop();
+  };
+  const onFocusOut = (e: FocusEvent): void => { follow(e.relatedTarget); };
+  const onFocusIn = (e: FocusEvent): void => { follow(e.target); };
   update();
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
   observer?.observe(bar);
   window.addEventListener('resize', update);
   document.addEventListener('keydown', update, true);
+  document.addEventListener('focusout', onFocusOut, true);
+  document.addEventListener('focusin', onFocusIn, true);
   return () => {
     observer?.disconnect();
     window.removeEventListener('resize', update);
     document.removeEventListener('keydown', update, true);
+    document.removeEventListener('focusout', onFocusOut, true);
+    document.removeEventListener('focusin', onFocusIn, true);
     root.style.removeProperty('--sticky-top');
   };
 }

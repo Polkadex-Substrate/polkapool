@@ -3,7 +3,7 @@ import { connectionName } from './ui/connectionName.ts';
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, type RouteObject } from 'react-router-dom';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusRouteHeading, routeFocus, skipToContent } from './ui/routeFocus.ts';
-import { trackStickyTop } from './ui/stickyTop.ts';
+import { trackStickyTop, updateStickyTop } from './ui/stickyTop.ts';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
@@ -43,7 +43,8 @@ const PAGE_NAMES: Readonly<Record<string, 'nav.swap' | 'nav.pool' | 'nav.activit
 /**
  * UI-12: the tab title follows the route (set before a deferred page arrives, never carrying state) and is the
  * title of that tab's share page (pageTitle, DECISIONS 289), and an in-app route change moves focus to the new
- * page heading. The first load only sets the title.
+ * page heading. The first load only sets the title. Each route measures the sticky top bar again (#333): Pool
+ * makes it scroll with the page in a tall narrow window, and a touch-only move presses no key.
  */
 function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   const { pathname } = useLocation();
@@ -51,6 +52,7 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
   useLayoutEffect(() => {
     const key = pathname === '/faucet' && !net.isTestnet ? undefined : PAGE_NAMES[pathname];
     document.title = pageTitle(net, key ? t(key) : t('page.notFoundTitle'));
+    updateStickyTop();
     if (first.current) { first.current = false; routeFocus.pending = false; return; }
     focusRouteHeading();
   }, [pathname, net]);

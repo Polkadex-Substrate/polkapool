@@ -4270,8 +4270,12 @@ the same date. Each entry says what differs, why, and what follows from it.
     The app shell keeps `--sticky-top` on the root element at the top
     bar's height while the bar is sticky and 0 when it scrolls with the
     page (src/ui/stickyTop.ts). It updates when the bar resizes, when the
-    window resizes and before each key press, since a page can switch the
-    bar without a resize. `html { scroll-padding-top: var(--sticky-top) }`
+    window resizes, on each route change and before each key press, since
+    a page can switch the bar without a resize (Pool in a tall narrow
+    window, reached by touch). While focus moves to a control inside the
+    bar it is 0, so focus returning to the wallet button when its menu
+    closes does not scroll the page by the bar's height; focus moving
+    anywhere else measures again. `html { scroll-padding-top: var(--sticky-top) }`
     makes the browser's own focus scroll (Tab, Shift+Tab, focus(),
     scrollIntoView) stop below the bar. The skip link and Try again move
     focus to the content with the same measure, so its start lands just
