@@ -164,6 +164,9 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 - [ ] With enough tUSDT, type more than your PDEX balance. Look for "Not
       enough PDEX", the most you can add, the wallet minimum of 1 PDEX,
       the network fee in PDEX and the warning about staked or locked PDEX.
+- [ ] Wait 30 seconds while new blocks arrive. The message and the grey
+      "Not enough PDEX" button stay. The button never turns into "Review what
+      you add" (#330).
 - [ ] Repeat both checks from the other field. "Add at most" should use
       the token you typed. Max fills the exact amount. The warning rounds
       down to at most six decimal places.
@@ -201,6 +204,11 @@ Open http://localhost:5173/#/pool in the browser with the extension.
        hold." The button is disabled and the estimates disappear. Type
        `1.5` and check "Use a whole number of pool shares. Type digits only."
        With too few shares, check the minimum needed for both tokens.
+12. Optional, with an account that holds pool shares but less than 1 PDEX
+    plus the network fee: pick 25%. [ ] "Add at least N PDEX to pay the
+    network fee" and the grey "Not enough PDEX" button stay while you wait
+    30 seconds for new blocks. The button never turns into "Review what you
+    withdraw" (#330).
 
 ## 6. The pool is never emptied
 
