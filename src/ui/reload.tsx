@@ -4,6 +4,7 @@
 // fetches the current index.html (served no-cache) and the chunk names it
 // lists. Saved moves, journeys and pending swaps survive a reload.
 import { t } from '../copy/en.ts';
+import { focusStart } from './stickyTop.ts';
 
 /** A field of an object so a test can watch it without reloading the test page. */
 export const pageReload = { run: (): void => { window.location.reload(); } };
@@ -16,8 +17,10 @@ export function ReloadPageButton({ className = 'btn btn-secondary' }: { classNam
 export function RetryLoadButton({ onRetry, className = 'btn btn-secondary' }: { onRetry(): void; className?: string }) {
   return <button type="button" className={className} onClick={(e) => {
     // Focus only on explicit activation of this button. Later async results
-    // must leave focus wherever the user has moved it.
-    if (document.activeElement === e.currentTarget) e.currentTarget.closest<HTMLElement>('main')?.focus();
+    // must leave focus wherever the user has moved it. The content start comes into view below the
+    // sticky top bar (#333), as from the skip link.
+    const main = e.currentTarget.closest<HTMLElement>('main');
+    if (main && document.activeElement === e.currentTarget) focusStart(main);
     onRetry();
   }}>{t('move.retryLoad')}</button>;
 }

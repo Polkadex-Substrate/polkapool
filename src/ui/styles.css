@@ -127,6 +127,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 .strip-close:hover { background: var(--warning-soft); }
 
+/* Every focus scroll (Tab, Shift+Tab, focus(), scrollIntoView) leaves room for the sticky top bar, whatever its
+   height: --sticky-top is the bar's measured height while it is sticky, 0 otherwise (src/ui/stickyTop.ts, #333). */
+html { scroll-padding-top: var(--sticky-top, 0px); }
 .topbar {
   position: sticky; top: 0; z-index: 20;
   background: var(--topbar-bg);
@@ -178,7 +181,6 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .network-connection-bad .network-state { color: var(--danger); }
 .connection-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 
-.main h1 { scroll-margin-top: 80px; } /* the sticky top bar must not cover the heading focus lands on (UI-12) */
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
 .footer {

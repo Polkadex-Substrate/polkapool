@@ -1,5 +1,6 @@
 // Focus after an in-app route change (UI-12) and from the skip link (#331). Moving focus to the page heading is the announcement:
 // there is no extra live region. Import-free of React so the rules can be tested alone.
+import { focusStart } from './stickyTop.ts';
 
 /** Set when a route change put focus on a page heading, so a page that arrives later knows it may take over. */
 export const routeFocus = { pending: false };
@@ -35,9 +36,5 @@ export function focusArrivedHeading(): void {
  */
 export function skipToContent(): void {
   const main = document.getElementById('main-content');
-  if (!main) return;
-  main.focus({ preventScroll: true });
-  const bar = document.querySelector('.topbar');
-  const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().height : 0;
-  window.scrollTo({ top: main.getBoundingClientRect().top + window.scrollY - covered, behavior: 'instant' });
+  if (main) focusStart(main);
 }

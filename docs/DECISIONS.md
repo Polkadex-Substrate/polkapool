@@ -2595,9 +2595,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     nothing when the same text is set twice. After a route change focus
     goes to the page heading (tabIndex -1), but never on first load, and
     a deferred page takes it only when it arrives after a navigation, not
-    after a load. Headings get scroll-margin-top 80px; the exact top bar
-    height was not measured, so the value is generous and no token was
-    added.
+    after a load. Headings got scroll-margin-top 80px; the exact top bar
+    height was not measured, so the value was generous and no token was
+    added. Superseded by 303: the measured bar height pads every focus
+    scroll.
 
     Why: spec 2026-11-17 section 12 named the behaviours but not these
     mechanisms. The 80px value needs a look at the fidelity screens.
@@ -4264,3 +4265,19 @@ the same date. Each entry says what differs, why, and what follows from it.
     [launch evidence](release-evidence/BRIDGE-BANDWIDTH.md) lists the four
     sender entries and the calculation. Prices and volumes still need
     evidence. Buy last under #169 because the period starts at credit.
+
+303. **Focus scrolls leave room for the measured sticky top bar (#333).**
+    The app shell keeps `--sticky-top` on the root element at the top
+    bar's height while the bar is sticky and 0 when it scrolls with the
+    page (src/ui/stickyTop.ts). It updates when the bar resizes, when the
+    window resizes and before each key press, since a page can switch the
+    bar without a resize. `html { scroll-padding-top: var(--sticky-top) }`
+    makes the browser's own focus scroll (Tab, Shift+Tab, focus(),
+    scrollIntoView) stop below the bar. The skip link and Try again move
+    focus to the content with the same measure, so its start lands just
+    below the bar. The fixed 80px heading margin is gone: it cleared the
+    69px one-row bar but not the 127px two-row bar from 640 to 900px.
+
+    Why: one measured value covers every focus target at every width,
+    where per-element margins missed some targets and a fixed value
+    missed the taller bar.
