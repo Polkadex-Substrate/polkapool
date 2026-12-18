@@ -51,6 +51,13 @@ describe('EVM transfer safety', () => {
       for (const response of [{ ok: false }, { ok: true, json: async () => ({ id: 0, result: 1 }) }, { ok: true, json: async () => ({ id: 4, error: {} }) }, { ok: true, json: async () => ({ id: 5 }) }]) {
         fetch.mockResolvedValueOnce(response); await expect(rpc('eth_call', [])).rejects.toThrow('move.rpc');
       }
+      // The message stays move.rpc; the HTTP status or the JSON-RPC error rides along as the cause, so a caller can tell a rate limit or a range refusal (#335).
+      fetch.mockResolvedValueOnce({ ok: false, status: 429 });
+      await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ message: 'move.rpc', cause: { status: 429 } });
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 7, error: { code: -32005, message: 'query returned more than 10000 results' } }) });
+      await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ message: 'move.rpc', cause: { code: -32005, message: 'query returned more than 10000 results' } });
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 8, error: 'odd' }) });
+      await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ message: 'move.rpc', cause: {} });
     } finally { vi.unstubAllGlobals(); }
     expect(new SubmissionNotStarted(null).message).toBe('move.unavailable');
   });

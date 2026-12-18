@@ -872,6 +872,21 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
     expect(stale.lines).toContain('  NOT OBSERVED: the last delivery seen is older than 24 h (--relayer-max-age-hours); the relayer may be stopped');
     expect((await relayerCheck(px, sep, { directions: ['out'], hours: 1, maxAgeHours: 48, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: later })).refusals).toEqual([]);
   });
+  test('relayerCheck: a rate limited log read waits (the given sleep) and is read again (#335)', async () => {
+    const px = {
+      finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }),
+      nonce: async () => 0n, time: async (b: { number: number }) => b.number * 1000,
+      requests: async () => [], received: async () => false, relayerOf: async () => null,
+    };
+    const sent = vi.fn().mockRejectedValueOnce(new Error('move.rpc', { cause: { status: 429 } })).mockResolvedValue([]);
+    const sep = { head: async () => ({ number: 100, time: 100_000 }), time: async (n: number) => n * 1000, sent, delivered: async () => true, handled: async () => [], sender: async () => null };
+    const sleep = vi.fn(async (_ms: number) => {});
+    const o = { directions: ['in'] as const, hours: 1, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => 200_000, sleep };
+    const r = await relayerCheck(px, sep, o);
+    expect(r.reports[1]!.problem).toBeNull();
+    expect(sleep.mock.calls).toEqual([[1000]]);
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('the Sepolia node\'s rate limit (issue #188)', () => {
