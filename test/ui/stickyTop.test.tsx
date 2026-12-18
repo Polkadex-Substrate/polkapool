@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // #333: focus that moves up the page must land below the top bar while the bar is sticky. The app shell keeps
-// --sticky-top on the root element at the bar's height while it is sticky (0 otherwise), and the stylesheet
-// turns it into scroll-padding-top so the browser's own focus scroll leaves room for the bar. happy-dom does
+// --sticky-top on the root element at the bar's height while it is sticky (0 otherwise); src/ui/stickyTop.ts
+// reveals a focused control the bar covers (test/ui/revealBelowBar.test.tsx). happy-dom does
 // not lay pages out, so the bar's box and position are stubbed, and the resize observer is a fake.
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
@@ -100,41 +100,8 @@ test('unmounting the app stops watching and removes the property', async () => {
   expect(stickyTop()).toBe('');
 });
 
-// Review of #352: the root scroll padding also applied when focus returned to a control inside the sticky bar
-// (closing the wallet menu at scroll 433 moved Chromium to 33). While focus moves into the bar there is no room
-// to leave, so --sticky-top is 0; focus that moves out of the bar gets the measured height back.
-test('focus moving to a control inside the bar leaves no room, and focus moving out restores the measure', async () => {
-  const { bar } = await mount();
-  bar.style.position = 'sticky';
-  fireEvent(window, new Event('resize'));
-  expect(stickyTop()).toBe('69px');
-  const inBar = bar.querySelector<HTMLElement>('a, button')!;
-  const outside = document.createElement('button');
-  document.body.append(outside);
-  fireEvent.focusOut(outside, { relatedTarget: inBar });
-  expect(stickyTop()).toBe('0px');
-  fireEvent.focusOut(inBar, { relatedTarget: outside });
-  expect(stickyTop()).toBe('69px');
-  fireEvent.focusOut(outside, { relatedTarget: inBar });
-  expect(stickyTop()).toBe('0px');
-  fireEvent.focusOut(inBar, { relatedTarget: null }); // focus leaves for the page itself
-  expect(stickyTop()).toBe('69px');
-  outside.remove();
-});
-
-test('focus arriving with no focusout (from the page itself) follows where it lands', async () => {
-  const { bar } = await mount();
-  bar.style.position = 'sticky';
-  fireEvent(window, new Event('resize'));
-  const inBar = bar.querySelector<HTMLElement>('a, button')!;
-  const outside = document.createElement('button');
-  document.body.append(outside);
-  fireEvent.focusIn(inBar);
-  expect(stickyTop()).toBe('0px');
-  fireEvent.focusIn(outside);
-  expect(stickyTop()).toBe('69px');
-  outside.remove();
-});
+// Review of #352: --sticky-top no longer drives a root scroll padding (test/guards/stickyTopCss.test.ts), so it
+// no longer drops to 0 while focus is inside the bar; test/ui/revealBelowBar.test.tsx covers focus moves.
 
 test('a route change measures again, so a touch-only move to Pool (where a tall narrow bar scrolls) is not stale', async () => {
   // No focus moves here: only the route change may measure.
