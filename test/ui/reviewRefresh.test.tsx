@@ -223,20 +223,8 @@ test.each(modes)('%s a late block balance cannot replace the zero balance just r
   expect(ctl.getSnapshot().balances?.native.free).toBe(0n);
 });
 
-// Swap keeps its balance block through the read and queues no press (#329, overBalanceRead.test.tsx).
-test.each(['add', 'remove'] as const)('%s keeps the request until both price and balance arrive', async mode => {
-  const { ctl, f, hold, issues } = await isolated(mode);
-  const healthy = await f.session.balances(M6_ACCOUNT);
-  const balances = vi.spyOn(f.session, 'balances').mockResolvedValueOnce(poor);
-  f.emitHead(12); await flush(); expect(issues()[0]?.severity).toBe('block');
-  let release!: () => void;
-  balances.mockReturnValueOnce(new Promise(resolve => { release = () => resolve(healthy); }));
-  const price = hold(); f.emitHead(13); await flush(); ctl.openReview();
-  expect(ctl.getSnapshot().reviewWait).toBe('checking');
-  price(); await flush(); expect(ctl.getSnapshot().review).toBeNull();
-  release(); await flush(); expect(issues()).toEqual([]);
-  expect(ctl.getSnapshot().review).not.toBeNull();
-});
+// Swap and Pool keep their balance block through the read and queue no press
+// (#329 overBalanceRead.test.tsx, #330 poolOverBalanceRead.test.tsx).
 
 test('an older input completion cannot cancel the third edit', async () => {
   const { swap, f, timers } = await isolated('swap');
