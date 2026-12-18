@@ -234,7 +234,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     if (header && getComputedStyle(header).position === 'relative') header.scrollIntoView({ block: 'start' });
     // The open panel is mounted before this effect and always has its Close button. Focus goes to
     // the account list (the connected account, else the first) when there is one.
-    if (!focusListbox(panel.current!)) panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
+    if (!focusListbox(panel.current!)) focusInBar(panel.current!.querySelector<HTMLElement>('button:not([disabled])'));
     const onKey = (e: KeyboardEvent): void => {
       if (!e.isComposing && e.key === 'Escape') dismiss();
     };
