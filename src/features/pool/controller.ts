@@ -34,7 +34,7 @@ import { APPROVAL_ACCOUNT, APPROVAL_INVALID, mapFailureCode, statusRefusal, type
 import {
   poolPresign, poolResult, shareAfterBps, type LiquidityPlan, type PoolSide, type PoolState,
 } from '../../core/pool/plan.ts';
-import { addRoom, preflightAdd, preflightRemove, type AddPreflight, type PoolContext, type RemovePreflight, type RemoveRequest } from '../../core/pool/preflight.ts';
+import { addRoom, preflightAdd, preflightRemove, type AddPreflight, type PoolCode, type PoolContext, type PoolIssue, type RemovePreflight, type RemoveRequest } from '../../core/pool/preflight.ts';
 import { positionOf, type Position } from '../../core/pool/position.ts';
 import { readFeePaid, readLiquidity } from '../../chain/events.ts';
 import type { CrossCheckRun } from '../../chain/crossCheck.ts';
@@ -147,6 +147,9 @@ export interface PoolSnapshot {
 
 interface PoolReadAt { head: Head; address: string | null; pool: 'none' | 'empty' | 'ok'; state: PoolState | null; held: bigint | null }
 
+/** The blocks for an amount that the balances cannot cover with the fee (issue 330). */
+const OVER_BALANCE: readonly PoolCode[] = ['notEnough', 'feeShort'];
+
 export class PoolController {
   private readonly d: PoolControllerDeps;
   private listeners = new Set<() => void>();
@@ -166,6 +169,8 @@ export class PoolController {
   private crossCheckInFlight: Promise<void> | null = null;
   private readingHead: object | null = null;
   private queuedForm: PoolForm | null = null;
+  /** The over-the-balance block of the last full check and the form it checked (issue 330). */
+  private balanceBlock: { form: PoolForm; issue: PoolIssue } | null = null;
   private reviewSeq = 0;
   private review: PoolReviewState | null = null;
   /** While confirm runs: the head it pinned. A read of that block or a later one counts as fresh. */
@@ -238,6 +243,7 @@ export class PoolController {
       if (this.review || this.queuedForm) this.notice = 'swap.accountChanged';
       this.queuedForm = null;
       this.review = null;
+      this.balanceBlock = null;
       this.fee = null;
       this.balanceSeq++;
       this.balances = null;
@@ -783,6 +789,14 @@ export class PoolController {
     const add = preflightAdd({ ...base, held: read?.held ?? null, statusAllows: this.d.statusAllowsAdd(), side: f.side, amount, typedDecimals: this.decimals(f.side) });
     const request: RemoveRequest = f.percent !== null ? { kind: 'percent', percent: f.percent } : { kind: 'exact', amount: parseAmount(f.sharesText, 0) };
     const remove = preflightRemove({ ...base, held: read?.held ?? null, request });
+    // A block re-read makes the pool "Updating" for a moment (issue 330).
+    // Meanwhile the over-the-balance block that the last full check found for
+    // this form stays, so the error and the disabled button hold and no press
+    // is queued. Each full check replaces it, and another form or account drops it.
+    const shown = f.tab === 'add' ? add.issues : remove.issues;
+    const first = shown[0];
+    if (fresh) this.balanceBlock = first && OVER_BALANCE.includes(first.code) ? { form: f, issue: first } : null;
+    else if (first?.code === 'updating' && this.balanceBlock?.form === f) shown[0] = this.balanceBlock.issue;
     const held = read?.held ?? null;
     const position = state && held !== null && pool === 'ok' ? positionOf(held, state) : null;
     const r = this.review;
