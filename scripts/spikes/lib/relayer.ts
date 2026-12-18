@@ -67,6 +67,10 @@ export const RELAYER = Object.freeze({
   maxAgeHours: 24, maxMaxAgeHours: 720,
   /** Sepolia blocks per eth_getLogs query: the public gateway refuses more than 1,400 without an access key (#335). Sepolia makes a block every 12 s. */
   chunk: 1000, sepoliaBlockMs: 12_000,
+  /** A range refusal halves the chunk, down to this many blocks (the gateway's cap can change, #335). */
+  minChunk: 100,
+  /** Waits before reading a rate limited log range again: at most this many tries more, then the read problem stands (#335). */
+  retryMs: Object.freeze([1000, 2000]),
   /** Extra Sepolia blocks searched before the estimated arrival block. */
   margin: 50,
   /** Upper bound on the searches for older requests in one Polkadex block range. */
@@ -113,17 +117,62 @@ export async function firstHolding(low: number, high: number, holds: (n: number)
   return a;
 }
 
-export interface Window { hours: number; polkadexBlockMs: number; chainId: number; messages?: number; chunk?: number; steps?: number }
+/** `sleep` waits between tries of a rate limited log read; the script passes a real one. */
+export interface Window { hours: number; polkadexBlockMs: number; chainId: number; messages?: number; chunk?: number; steps?: number; sleep?: (ms: number) => Promise<void> }
 const blocksIn = (hours: number, ms: number): number => Math.ceil((hours * 3_600_000) / ms);
 const text = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * How gateways refuse an eth_getLogs read, checked in order (the first match
+ * decides): a range too large for them, or a rate limit. Matched on the
+ * error's message and its cause (the daily transport's move.rpc carries the
+ * HTTP status or the JSON-RPC error there). Infura's -32005 is also its
+ * "query returned more than 10000 results", so the range patterns come first.
+ */
+export const LOG_REFUSALS: readonly { kind: 'range' | 'rate'; codes: readonly number[]; status: number | null; pattern: RegExp }[] = Object.freeze([
+  { kind: 'range', codes: [-32614], status: null, pattern: /block range|range (?:is )?too (?:large|wide|big)|query returned more than|exceeds? (?:the )?max(?:imum)? (?:block )?range|response size exceeded|too many blocks/i },
+  { kind: 'rate', codes: [-32005, -32029], status: 429, pattern: /rate.?limit|too many requests|request limit|limit exceeded|throttl/i },
+]);
+/** Which refusal a failed log read is, or null for any other failure (never tried again). */
+export function refusal(e: unknown): 'range' | 'rate' | null {
+  const cause: unknown = e instanceof Error ? e.cause : undefined;
+  const c = (typeof cause === 'object' && cause !== null ? cause : {}) as { status?: unknown; code?: unknown; message?: unknown };
+  const said = `${text(e)} ${typeof c.message === 'string' ? c.message : ''}`;
+  const found = LOG_REFUSALS.find((x) => x.pattern.test(said) || x.codes.includes(c.code as number) || (x.status !== null && c.status === x.status));
+  return found ? found.kind : null;
+}
+
+/** The chunk of one log scan, which a range refusal narrows for the rest of the scan. */
+interface Scan { chunk: number; sleep: (ms: number) => Promise<void> }
+const scan = (w: Window): Scan => ({ chunk: w.chunk ?? RELAYER.chunk, sleep: w.sleep ?? (async () => {}) });
+/**
+ * One log read over [from, to]. A rate limit is read again after each wait in
+ * RELAYER.retryMs; a range refusal over more than RELAYER.minChunk blocks
+ * halves the scan's chunk and returns null, for the caller to read the same
+ * blocks again in smaller ranges. Anything else, or a refusal past those
+ * bounds, is thrown: the direction is unreadable, no block is skipped.
+ */
+async function logRead<T>(s: Scan, from: number, to: number, read: (from: number, to: number) => Promise<T[]>): Promise<T[] | null> {
+  for (let tried = 0; ; tried++) {
+    try { return await read(from, to); } catch (e) {
+      const kind = refusal(e), size = to - from + 1;
+      if (kind === 'range' && size > RELAYER.minChunk) { s.chunk = Math.max(RELAYER.minChunk, Math.floor(size / 2)); return null; }
+      if (kind !== 'rate' || tried >= RELAYER.retryMs.length) throw e;
+      await s.sleep(RELAYER.retryMs[tried]!);
+    }
+  }
+}
 const firstOf = (ms: readonly Message[], f: (m: Message) => boolean): Message | null => ms.find(f) ?? null;
 
 /** Where a delivered Polkadex request arrived on Sepolia: the first host log naming its commitment after it was sent. */
-async function sepoliaArrival(sep: SepoliaHistory, m: Message, chunk: number): Promise<Arrival | null> {
+async function sepoliaArrival(sep: SepoliaHistory, m: Message, s: Scan): Promise<Arrival | null> {
   const head = await sep.head();
   const back = Math.max(0, Math.ceil((head.time - m.sent.time) / RELAYER.sepoliaBlockMs)) + RELAYER.margin;
-  for (let a = Math.max(0, head.number - back); a <= head.number; a += chunk) {
-    const logs = await sep.handled(m.commitment, a, Math.min(a + chunk - 1, head.number));
+  for (let a = Math.max(0, head.number - back); a <= head.number;) {
+    const z = Math.min(a + s.chunk - 1, head.number);
+    const logs = await logRead(s, a, z, (from, to) => sep.handled(m.commitment, from, to));
+    if (logs === null) continue;
+    a = z + 1;
     if (logs.length) {
       const first = logs.reduce((x, y) => (y.block < x.block ? y : x));
       return { block: first.block, time: await sep.time(first.block), relayer: await sep.sender(first.tx), ref: first.tx };
@@ -135,7 +184,7 @@ async function sepoliaArrival(sep: SepoliaHistory, m: Message, chunk: number): P
 /** Out: the newest requests this chain sent to the configured Ethereum chain in the window, and the newest one delivered. */
 export async function outboundReport(px: PolkadexHistory, sep: SepoliaHistory, w: Window): Promise<DirectionReport> {
   const report: DirectionReport = { direction: 'out', windowHours: w.hours, newest: null, lastDelivered: null, problem: null };
-  const most = w.messages ?? RELAYER.messages, chunk = w.chunk ?? RELAYER.chunk, steps = w.steps ?? RELAYER.steps;
+  const most = w.messages ?? RELAYER.messages, steps = w.steps ?? RELAYER.steps;
   try {
     const fin = await px.finalized();
     const low = Math.max(0, fin.number - blocksIn(w.hours, w.polkadexBlockMs));
@@ -159,7 +208,7 @@ export async function outboundReport(px: PolkadexHistory, sep: SepoliaHistory, w
     }
     report.newest = found[0] ?? null;
     report.lastDelivered = firstOf(found, (m) => m.delivered);
-    if (report.lastDelivered) report.lastDelivered.arrival = await sepoliaArrival(sep, report.lastDelivered, chunk);
+    if (report.lastDelivered) report.lastDelivered.arrival = await sepoliaArrival(sep, report.lastDelivered, scan(w));
   } catch (e) { report.problem = text(e); }
   return report;
 }
@@ -167,13 +216,16 @@ export async function outboundReport(px: PolkadexHistory, sep: SepoliaHistory, w
 /** In: the newest Sent logs to Polkadex on Sepolia in the window, and the newest one delivered on Polkadex. */
 export async function inboundReport(px: PolkadexHistory, sep: SepoliaHistory, w: Window): Promise<DirectionReport> {
   const report: DirectionReport = { direction: 'in', windowHours: w.hours, newest: null, lastDelivered: null, problem: null };
-  const most = w.messages ?? RELAYER.messages, chunk = w.chunk ?? RELAYER.chunk;
+  const most = w.messages ?? RELAYER.messages, s = scan(w);
   try {
     const head = await sep.head();
     const low = Math.max(0, head.number - blocksIn(w.hours, RELAYER.sepoliaBlockMs));
     const logs: SentLog[] = [];
-    for (let z = head.number; z >= low && logs.length < most; z -= chunk) {
-      const got = await sep.sent(Math.max(low, z - chunk + 1), z);
+    for (let z = head.number; z >= low && logs.length < most;) {
+      const a = Math.max(low, z - s.chunk + 1);
+      const got = await logRead(s, a, z, (from, to) => sep.sent(from, to));
+      if (got === null) continue;
+      z = a - 1;
       logs.push(...[...got].sort((x, y) => y.block - x.block).slice(0, most - logs.length));
     }
     const fin = await px.finalized();
