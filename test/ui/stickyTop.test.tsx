@@ -99,3 +99,68 @@ test('unmounting the app stops watching and removes the property', async () => {
   fireEvent.keyDown(document.body, { key: 'Tab' });
   expect(stickyTop()).toBe('');
 });
+
+// Review of #352: the root scroll padding also applied when focus returned to a control inside the sticky bar
+// (closing the wallet menu at scroll 433 moved Chromium to 33). While focus moves into the bar there is no room
+// to leave, so --sticky-top is 0; focus that moves out of the bar gets the measured height back.
+test('focus moving to a control inside the bar leaves no room, and focus moving out restores the measure', async () => {
+  const { bar } = await mount();
+  bar.style.position = 'sticky';
+  fireEvent(window, new Event('resize'));
+  expect(stickyTop()).toBe('69px');
+  const inBar = bar.querySelector<HTMLElement>('a, button')!;
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  fireEvent.focusOut(outside, { relatedTarget: inBar });
+  expect(stickyTop()).toBe('0px');
+  fireEvent.focusOut(inBar, { relatedTarget: outside });
+  expect(stickyTop()).toBe('69px');
+  fireEvent.focusOut(outside, { relatedTarget: inBar });
+  expect(stickyTop()).toBe('0px');
+  fireEvent.focusOut(inBar, { relatedTarget: null }); // focus leaves for the page itself
+  expect(stickyTop()).toBe('69px');
+  outside.remove();
+});
+
+test('focus arriving with no focusout (from the page itself) follows where it lands', async () => {
+  const { bar } = await mount();
+  bar.style.position = 'sticky';
+  fireEvent(window, new Event('resize'));
+  const inBar = bar.querySelector<HTMLElement>('a, button')!;
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  fireEvent.focusIn(inBar);
+  expect(stickyTop()).toBe('0px');
+  fireEvent.focusIn(outside);
+  expect(stickyTop()).toBe('69px');
+  outside.remove();
+});
+
+test('a route change measures again, so a touch-only move to Pool (where a tall narrow bar scrolls) is not stale', async () => {
+  // No focus moves here: only the route change may measure.
+  vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(() => {});
+  const { bar } = await mount();
+  bar.style.position = 'sticky';
+  fireEvent(window, new Event('resize'));
+  expect(stickyTop()).toBe('69px');
+  bar.style.position = 'relative';
+  await act(async () => { fireEvent.click(bar.querySelector<HTMLAnchorElement>('a[href="#/pool"]')!); await flush(); });
+  expect(stickyTop()).toBe('0px');
+  bar.style.position = 'sticky';
+  await act(async () => { fireEvent.click(bar.querySelector<HTMLAnchorElement>('a[href="#/"]:not(.brand)')!); await flush(); });
+  expect(stickyTop()).toBe('69px');
+});
+
+test('unmounting the app stops following focus', async () => {
+  const { view, bar } = await mount();
+  bar.style.position = 'sticky';
+  fireEvent(window, new Event('resize'));
+  const inBar = bar.querySelector<HTMLElement>('a, button')!;
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  view.unmount();
+  fireEvent.focusOut(outside, { relatedTarget: inBar });
+  fireEvent.focusIn(outside);
+  expect(stickyTop()).toBe('');
+  outside.remove();
+});

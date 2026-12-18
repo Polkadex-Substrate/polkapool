@@ -78,3 +78,29 @@ test.describe('Other Networks code fails to load', () => {
     });
   }
 });
+
+// Review of #352: the root scroll padding also applied when focus went back to a control inside the sticky bar.
+// Closing the wallet menu at scroll 433 on Pool at 1280x800 moved Chromium to 33 and WebKit by 54 px.
+for (const how of ['Escape', 'Close'] as const) {
+  test(`closing the wallet menu with ${how} on a scrolled Pool page leaves the page where it was at 1280x800`, async ({ page, watch }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, '/pool', COPY['nav.pool']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await expect(page.locator('.topbar')).toHaveCSS('position', 'sticky');
+    await page.evaluate(() => window.scrollTo({ top: 433, behavior: 'instant' }));
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before, 'the Pool page must be tall enough to scroll').toBeGreaterThan(100);
+
+    const trigger = page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] });
+    await trigger.click();
+    const menu = page.getByRole('group', { name: COPY['wallet.chooseWallet'] });
+    await expect(menu).toBeVisible();
+    expect(Math.abs(await page.evaluate(() => window.scrollY) - before)).toBeLessThanOrEqual(1);
+    if (how === 'Escape') await page.keyboard.press('Escape');
+    else await menu.getByRole('button', { name: COPY['wallet.close'], exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(Math.abs(await page.evaluate(() => window.scrollY) - before), 'closing the menu must not scroll the page').toBeLessThanOrEqual(1);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
