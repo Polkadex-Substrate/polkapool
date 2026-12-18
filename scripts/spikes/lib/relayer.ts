@@ -67,8 +67,17 @@ export const RELAYER = Object.freeze({
   maxAgeHours: 24, maxMaxAgeHours: 720,
   /** Sepolia blocks per eth_getLogs query: the public gateway refuses more than 1,400 without an access key (#335). Sepolia makes a block every 12 s. */
   chunk: 1000, sepoliaBlockMs: 12_000,
-  /** A range refusal halves the chunk, down to this many blocks (the gateway's cap can change, #335). */
-  minChunk: 100,
+  /**
+   * A range refusal halves the chunk, down to this many blocks (the gateway's cap can change, #335). Not lower: at
+   * the daily transport's 2 s a read, a 336 h window (100,800 blocks) in 500 block reads already takes about 400 s.
+   */
+  minChunk: 500,
+  /**
+   * The Sepolia log scans of one relayer check stop after this long and the direction is UNREADABLE (#335 review).
+   * relayerCheck shares one deadline across both directions: the daily runner kills the script at 600 s, which
+   * leaves 180 s for connecting, the route and status checks, a read already under way (60 s at most) and the output.
+   */
+  scanMs: 420_000,
   /** Waits before reading a rate limited log range again: at most this many tries more, then the read problem stands (#335). */
   retryMs: Object.freeze([1000, 2000]),
   /** Extra Sepolia blocks searched before the estimated arrival block. */
@@ -117,8 +126,14 @@ export async function firstHolding(low: number, high: number, holds: (n: number)
   return a;
 }
 
-/** `sleep` waits between tries of a rate limited log read; the script passes a real one. */
-export interface Window { hours: number; polkadexBlockMs: number; chainId: number; messages?: number; chunk?: number; steps?: number; sleep?: (ms: number) => Promise<void> }
+/**
+ * `sleep` waits between tries of a rate limited log read; the script passes a real one. With a clock (`now`, in
+ * ms), a log scan reads nothing at or after `deadline` (on that clock; by default RELAYER.scanMs after the scan starts).
+ */
+export interface Window {
+  hours: number; polkadexBlockMs: number; chainId: number; messages?: number; chunk?: number; steps?: number; sleep?: (ms: number) => Promise<void>;
+  now?: () => number; deadline?: number;
+}
 const blocksIn = (hours: number, ms: number): number => Math.ceil((hours * 3_600_000) / ms);
 const text = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -136,24 +151,30 @@ export const LOG_REFUSALS: readonly { kind: 'range' | 'rate'; codes: readonly nu
 /** Which refusal a failed log read is, or null for any other failure (never tried again). */
 export function refusal(e: unknown): 'range' | 'rate' | null {
   const cause: unknown = e instanceof Error ? e.cause : undefined;
-  const c = (typeof cause === 'object' && cause !== null ? cause : {}) as { status?: unknown; code?: unknown; message?: unknown };
-  const said = `${text(e)} ${typeof c.message === 'string' ? c.message : ''}`;
+  const c = (typeof cause === 'object' && cause !== null ? cause : {}) as { status?: unknown; code?: unknown; message?: unknown; data?: unknown };
+  // The public gateway names the range only in `data`, under -32602 invalid params (#335 review).
+  const said = [text(e), c.message, c.data].filter((x) => typeof x === 'string').join(' ');
   const found = LOG_REFUSALS.find((x) => x.pattern.test(said) || x.codes.includes(c.code as number) || (x.status !== null && c.status === x.status));
   return found ? found.kind : null;
 }
 
-/** The chunk of one log scan, which a range refusal narrows for the rest of the scan. */
-interface Scan { chunk: number; sleep: (ms: number) => Promise<void> }
-const scan = (w: Window): Scan => ({ chunk: w.chunk ?? RELAYER.chunk, sleep: w.sleep ?? (async () => {}) });
+/** The chunk of one log scan, which a range refusal narrows for the rest of the scan, and when it must stop. */
+interface Scan { chunk: number; sleep: (ms: number) => Promise<void>; now: () => number; deadline: number }
+const scan = (w: Window): Scan => {
+  const now = w.now ?? (() => 0);
+  return { chunk: w.chunk ?? RELAYER.chunk, sleep: w.sleep ?? (async () => {}), now, deadline: w.deadline ?? (w.now ? now() + RELAYER.scanMs : Infinity) };
+};
 /**
  * One log read over [from, to]. A rate limit is read again after each wait in
  * RELAYER.retryMs; a range refusal over more than RELAYER.minChunk blocks
  * halves the scan's chunk and returns null, for the caller to read the same
  * blocks again in smaller ranges. Anything else, or a refusal past those
- * bounds, is thrown: the direction is unreadable, no block is skipped.
+ * bounds, is thrown: the direction is unreadable, no block is skipped. At
+ * or past the scan's deadline nothing more is read: move.rpc, unreadable.
  */
 async function logRead<T>(s: Scan, from: number, to: number, read: (from: number, to: number) => Promise<T[]>): Promise<T[] | null> {
   for (let tried = 0; ; tried++) {
+    if (s.now() >= s.deadline) throw new Error('move.rpc', { cause: { deadline: s.deadline } });
     try { return await read(from, to); } catch (e) {
       const kind = refusal(e), size = to - from + 1;
       if (kind === 'range' && size > RELAYER.minChunk) { s.chunk = Math.max(RELAYER.minChunk, Math.floor(size / 2)); return null; }
