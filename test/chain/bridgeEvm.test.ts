@@ -58,6 +58,17 @@ describe('EVM transfer safety', () => {
       await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ message: 'move.rpc', cause: { code: -32005, message: 'query returned more than 10000 results' } });
       fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 8, error: 'odd' }) });
       await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ message: 'move.rpc', cause: {} });
+      // The public gateway says the range only in `data` (HTTP 200, -32602 invalid params): `data` rides along too,
+      // a string as it is and anything else as JSON, at most 500 characters (#335 review).
+      const tenderly = 'Block range too large: maximum 1400 blocks without an access key. Try [0xbc9519, 0xbc9a91], or use an access key for larger ranges.';
+      fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 9, error: { code: -32602, message: 'invalid params', data: tenderly } }) });
+      await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ message: 'move.rpc', cause: { code: -32602, message: 'invalid params', data: tenderly } });
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 10, error: { code: -32000, message: 'x', data: { reason: 'too many blocks', max: 500 } } }) });
+      await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ cause: { data: '{"reason":"too many blocks","max":500}' } });
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 11, error: { code: -32000, message: 'x', data: 'y'.repeat(2000) } }) });
+      await expect(rpc('eth_getLogs', [])).rejects.toMatchObject({ cause: { data: 'y'.repeat(500) } });
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ id: 12, error: { code: -32000, message: 'x' } }) });
+      expect(await rpc('eth_getLogs', []).catch((e: Error) => e.cause)).toEqual({ code: -32000, message: 'x' });
     } finally { vi.unstubAllGlobals(); }
     expect(new SubmissionNotStarted(null).message).toBe('move.unavailable');
   });

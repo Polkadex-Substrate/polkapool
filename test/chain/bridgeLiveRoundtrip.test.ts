@@ -23,6 +23,8 @@ import { SENT_TOPIC } from '../../src/bridge/abi.ts';
 import * as core from '../../scripts/spikes/lib/roundtrip.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
+import { EvmBridge, publicRpc } from '../../src/bridge/evm.ts';
+import * as relayer from '../../scripts/spikes/lib/relayer.ts';
 
 // The build's minimum status sequence (status.minSeq of the testnet config, DECISIONS 264) is 0 in this checkout. The
 // tests of issue #204 raise it for one test through this mock; every other test sees the shipped value.
@@ -886,6 +888,44 @@ describe('ready for the CEO run (#104, #168): the relayer check readers', () => 
     expect(r.reports[1]!.problem).toBeNull();
     expect(sleep.mock.calls).toEqual([[1000]]);
     expect(sent).toHaveBeenCalledTimes(2);
+  });
+  test('the public gateway\'s real refusal, through the daily transport: HTTP 200, -32602 with the range in `data`, halves the range (#335 review)', async () => {
+    const asked: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
+      const { id, method, params } = JSON.parse(init.body);
+      if (method === 'eth_getBlockByNumber') return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id, result: { number: '0x7530', timestamp: '0x1' } }) };
+      const span = Number(BigInt(params[0].toBlock) - BigInt(params[0].fromBlock)) + 1;
+      asked.push(span);
+      return { ok: true, status: 200, json: async () => (span > 1400
+        ? { jsonrpc: '2.0', id, error: { code: -32602, message: 'invalid params', data: 'Block range too large: maximum 1400 blocks without an access key. Try [0xbc9519, 0xbc9a91], or use an access key for larger ranges.' } }
+        : { jsonrpc: '2.0', id, result: [] }) };
+    }));
+    try {
+      const sep = sepoliaHistory(new EvmBridge(SEPOLIA, publicRpc('https://rpc.example')), SEPOLIA);
+      const px = { finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }), nonce: async () => 0n, time: async () => 0,
+        requests: async () => [], received: async () => false, relayerOf: async () => null };
+      const rep = await relayer.inboundReport(px, sep, { hours: 12, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, chunk: 2000 });
+      expect(rep.problem).toBeNull();
+      expect(asked).toEqual([2000, 1000, 1000, 1000, 601]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  test('relayerCheck: one scan deadline for both directions, the daily runner\'s 600 s kill less a margin; past it the rest is UNREADABLE with no more log reads', async () => {
+    const C2 = `0x${'2'.repeat(64)}`;
+    const px = {
+      finalized: async () => ({ number: 10, hash: 'h10' }), block: async (n: number) => ({ number: n, hash: `h${n}` }),
+      nonce: async (b: { number: number }) => (b.number >= 5 ? 1n : 0n), time: async () => 0,
+      requests: async () => [{ destEvm: SEPOLIA.chainId, nonce: 0n, commitment: C2 }], received: async () => false, relayerOf: async () => null,
+    };
+    let t = 0;
+    const handled = vi.fn(async () => { t += 100_000; return []; });
+    const sent = vi.fn(async () => []);
+    // Out's arrival search covers about 36,000 blocks (120 h back), 37 reads; at 100 s a read the shared 420 s budget ends it after 5.
+    const sep = { head: async () => ({ number: 40_000, time: 120 * 3_600_000 }), time: async () => 0, sent, delivered: async () => true, handled, sender: async () => null };
+    const r = await relayerCheck(px, sep, { directions: ['out', 'in'], hours: 1, maxAgeHours: 24, polkadexBlockMs: 12_000, chainId: SEPOLIA.chainId, now: () => t });
+    expect(r.reports.map((x) => x.problem)).toEqual(['move.rpc', 'move.rpc']);
+    expect(handled).toHaveBeenCalledTimes(5);
+    expect(sent).not.toHaveBeenCalled();
+    expect(r.refusals).toEqual(['the relayer check for out (Polkadex to Sepolia) is UNREADABLE', 'the relayer check for in (Sepolia to Polkadex) is UNREADABLE']);
   });
 });
 

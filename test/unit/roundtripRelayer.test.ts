@@ -405,40 +405,91 @@ describe('a gateway that rate limits or narrows its log range does not leave blo
     for (const [from, to] of calls) { expect(from).toBeGreaterThanOrEqual(low); expect(to).toBeLessThanOrEqual(30_000); }
   });
 
-  test('out: the arrival search under a 300 block cap halves to 250 and still finds the arrival, reading each block at most once', async () => {
-    const { px } = polkadex({ head: 20_000, sends: { 10_000: [req(0, c(1))] } });
-    const sep = narrower(sepolia({ head: 20_100, delivered: [c(1)], handled: { [c(1)]: [{ block: 15_000, tx: '0xt' }] } }), 300);
-    const rep = await r.outboundReport(px, sep, W);
-    expect(rep.problem).toBeNull();
-    expect(rep.lastDelivered?.arrival).toMatchObject({ block: 15_000, ref: '0xt' });
-    const calls = handledCalls(sep);
-    expect(calls.filter(([from, to]) => to - from + 1 > 300).map(([from, to]) => to - from + 1)).toEqual([1000, 500]);
-    const ok = calls.filter(([from, to]) => to - from + 1 <= 300);
-    expect(ok.every(([from, to]) => to - from + 1 === 250)).toBe(true);
-    for (let i = 1; i < ok.length; i++) expect(ok[i]![0]).toBe(ok[i - 1]![1] + 1);
-    expect(ok.at(-1)![1]).toBeGreaterThanOrEqual(15_000);
+  test('a 300 block cap: the chunk halves to 500 (the minimum) and no lower, so both directions end UNREADABLE with the refusal, never reading under 500 blocks', async () => {
+    const out = narrower(sepolia({ head: 20_100, delivered: [c(1)], handled: { [c(1)]: [{ block: 15_000, tx: '0xt' }] } }), 300);
+    const rep = await r.outboundReport(polkadex({ head: 20_000, sends: { 10_000: [req(0, c(1))] } }).px, out, W);
+    expect(rep.problem).toBe('Block range too large: maximum 300 blocks without an access key.');
+    expect(r.verdict(rep, T0)).toBe('unreadable');
+    expect(handledCalls(out).map(([from, to]) => to - from + 1)).toEqual([1000, 500]);
+    const inb = narrower(sepolia({ head: 30_000, sent: [{ block: 29_990, tx: '0xs', commitment: c(9) }] }), 300);
+    const rep2 = await r.inboundReport(polkadex({ head: 30_000 }).px, inb, W);
+    expect(rep2.problem).toBe('Block range too large: maximum 300 blocks without an access key.');
+    expect(r.verdict(rep2, T0)).toBe('unreadable');
+    expect(sentCalls(inb)).toEqual([[29_001, 30_000], [29_501, 30_000]]);
   });
 
-  test('a short last range that is refused is halved too; the chunk never goes below 100 blocks; below that the refusal is the problem', async () => {
+  test('a short last range that is refused is halved too, but never below 500 blocks; a refusal at 500 is the problem', async () => {
     // Window 21,601 blocks: after 21 reads of 1,000 the last range, [8400, 9000], is 601 blocks; a gateway refusing it
-    // is then read newest first in ranges of 300 (half of 601), down to the window's first block and not past it.
+    // is then read newest first in ranges of 500 (half of 601 is under the minimum), down to the window's first block and not past it.
     const low = 30_000 - 72 * 300;
     const tail = flaky(sepolia({ head: 30_000 }), 'sent', (from, to) => from === low && to - from + 1 > 500, [new Error('Block range too large')]);
     expect((await r.inboundReport(polkadex({ head: 30_000 }).px, tail, W)).problem).toBeNull();
     const tailCalls = sentCalls(tail);
-    expect(tailCalls.slice(-4)).toEqual([[8400, 9000], [8701, 9000], [8401, 8700], [8400, 8400]]);
+    expect(tailCalls.slice(-3)).toEqual([[8400, 9000], [8501, 9000], [8400, 8500]]);
     coversOnce(tailCalls.filter(([from, to]) => !(from === 8400 && to === 9000)), 1000, low, 30_000);
-    // A 120 block cap: 1,000, 500, 250 and 125 are refused, then 100 (the minimum, not 62) for the rest of the scan.
+    // A 120 block cap: 1,000 and 500 are refused; 250 is never asked for.
     const sep = narrower(sepolia({ head: 30_000 }), 120);
-    const rep = await r.inboundReport(polkadex({ head: 30_000 }).px, sep, W);
+    const bad = await r.inboundReport(polkadex({ head: 30_000 }).px, sep, W);
+    expect(bad.problem).toBe('Block range too large: maximum 120 blocks without an access key.');
+    expect(sentCalls(sep).map(([from, to]) => to - from + 1)).toEqual([1000, 500]);
+  });
+
+  test('the public gateway\'s refusal says the range only in `data` under -32602 invalid params: that is a range refusal, and the chunk halves', async () => {
+    const tenderly = failure({ code: -32602, message: 'invalid params', data: 'Block range too large: maximum 1400 blocks without an access key. Try [0xbc9519, 0xbc9a91], or use an access key for larger ranges.' });
+    expect(r.refusal(tenderly)).toBe('range');
+    // -32602 alone (or naming something else) is not a refusal: invalid params has many causes.
+    expect(r.refusal(failure({ code: -32602, message: 'invalid params', data: 'invalid argument 0: hex string has odd length' }))).toBeNull();
+    expect(r.refusal(failure({ code: -32602, message: 'invalid params', data: 42 }))).toBeNull();
+    const sep = narrower(sepolia({ head: 30_000, sent: [{ block: 12_345, tx: '0xs', commitment: c(9) }] }), 1400, tenderly);
+    const rep = await r.inboundReport(polkadex({ head: 30_000 }).px, sep, { ...W, chunk: 2000 });
     expect(rep.problem).toBeNull();
-    coversOnce(sentCalls(sep), 120, low, 30_000);
-    expect(sentCalls(sep).slice(0, 5).map(([from, to]) => to - from + 1)).toEqual([1000, 500, 250, 125, 100]);
-    expect(sentCalls(sep).slice(4, -1).every(([from, to]) => to - from + 1 === 100)).toBe(true);
-    const tight = narrower(sepolia({ head: 30_000 }), 50);
-    const bad = await r.inboundReport(polkadex({ head: 30_000 }).px, tight, W);
-    expect(bad.problem).toBe('Block range too large: maximum 50 blocks without an access key.');
-    expect(sentCalls(tight).map(([from, to]) => to - from + 1)).toEqual([1000, 500, 250, 125, 100]);
+    expect(rep.newest?.commitment).toBe(c(9));
+    const calls = sentCalls(sep);
+    expect(calls.filter(([from, to]) => to - from + 1 > 1400)).toEqual([[28_001, 30_000]]);
+    coversOnce(calls, 1000, 30_000 - 72 * 300, 30_000);
+  });
+
+  /** A clock that moves `step` ms on with every log read. */
+  function ticking(sep: SepoliaHistory, step: number) {
+    let t = T0;
+    const { sent, handled } = sep;
+    sep.sent = vi.fn(async (from: number, to: number) => { t += step; return sent(from, to); });
+    sep.handled = vi.fn(async (x: string, from: number, to: number) => { t += step; return handled(x, from, to); });
+    return { sep, now: () => t };
+  }
+
+  test('a scan past its deadline stops before the next read and is UNREADABLE (move.rpc), not killed by the daily runner', async () => {
+    // In: 22 reads would cover the window; at 100 s a read the 420 s deadline passes after the 5th, and no 6th read is made.
+    const inb = ticking(sepolia({ head: 30_000 }), 100_000);
+    const w = { ...W, now: inb.now };
+    const rep = await r.inboundReport(polkadex({ head: 30_000 }).px, inb.sep, w);
+    expect(rep.problem).toBe('move.rpc');
+    expect(r.verdict(rep, T0)).toBe('unreadable');
+    expect(inb.sep.sent).toHaveBeenCalledTimes(5);
+    // An explicit deadline (the script shares one across both directions) is kept: 250 s at 100 s a read is 3 reads.
+    const given = ticking(sepolia({ head: 30_000 }), 100_000);
+    const w2 = { ...W, now: given.now, deadline: T0 + 250_000 };
+    const rep2 = await r.inboundReport(polkadex({ head: 30_000 }).px, given.sep, w2);
+    expect(rep2.problem).toBe('move.rpc');
+    expect(given.sep.sent).toHaveBeenCalledTimes(3);
+    // Out: the arrival search stops the same way.
+    const out = ticking(sepolia({ head: 20_100, delivered: [c(1)] }), 100_000);
+    const w3 = { ...W, now: out.now };
+    const rep3 = await r.outboundReport(polkadex({ head: 20_000, sends: { 10_000: [req(0, c(1))] } }).px, out.sep, w3);
+    expect(rep3.problem).toBe('move.rpc');
+    expect(out.sep.handled).toHaveBeenCalledTimes(5);
+    // A rate limited read is not read again once the deadline has passed.
+    const slow = flaky(sepolia({ head: 30_000 }), 'sent', () => true, [failure({ status: 429 })]);
+    let t = T0;
+    const sleep = vi.fn(async (ms: number) => { t += ms * 1000; });
+    const w4 = { ...W, now: () => t, sleep };
+    const rep4 = await r.inboundReport(polkadex({ head: 30_000 }).px, slow, w4);
+    expect(rep4.problem).toBe('move.rpc');
+    expect(slow.sent).toHaveBeenCalledTimes(1);
+    // A scan that ends in time is unaffected.
+    const fast = ticking(sepolia({ head: 30_000, sent: [{ block: 29_990, tx: '0xs', commitment: c(9) }] }), 1000);
+    const w5 = { ...W, now: fast.now };
+    expect((await r.inboundReport(polkadex({ head: 30_000 }).px, fast.sep, w5)).problem).toBeNull();
   });
 
   test('the refusals recognised are kept in one list', () => {
@@ -449,6 +500,6 @@ describe('a gateway that rate limits or narrows its log range does not leave blo
     expect(refusal(failure({ status: 429 }))).toBe('rate');
     expect(refusal(failure({ status: 500 }))).toBeNull();
     expect(refusal(null)).toBeNull();
-    expect(r.RELAYER).toMatchObject({ retryMs: [1000, 2000], minChunk: 100 });
+    expect(r.RELAYER).toMatchObject({ retryMs: [1000, 2000], minChunk: 500, scanMs: 420_000 });
   });
 });
