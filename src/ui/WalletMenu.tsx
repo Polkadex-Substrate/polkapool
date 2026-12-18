@@ -19,6 +19,7 @@ import { useAppServices } from './AppServices.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 import { WalletBalances } from './WalletBalances.tsx';
 import { noSub } from './noSub.ts';
+import { focusInBar } from './stickyTop.ts';
 
 const noSnap = (): null => null;
 
@@ -108,7 +109,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
   const requestAccess = (request: () => void) => {
     if (menu.canConnect?.() === false) {
       menu.setOpen(false);
-      menu.opener?.focus();
+      focusInBar(menu.opener);
       return;
     }
     request();
@@ -220,7 +221,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   const dismiss = useCallback(() => {
     setOpen(false);
     // The form can open the header picker without moving the user's task.
-    (opener?.isConnected && !opener.disabled ? opener : trigger.current)?.focus();
+    focusInBar(opener?.isConnected && !opener.disabled ? opener : trigger.current);
   }, [opener, setOpen]);
 
   // This is a non-modal panel: focus may leave naturally. Dismiss without
@@ -274,7 +275,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
             </button>
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
-          <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
+          <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); focusInBar(trigger.current); }} />
         </div>
       )}
     </div>

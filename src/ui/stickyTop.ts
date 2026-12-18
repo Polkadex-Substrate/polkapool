@@ -52,3 +52,13 @@ export function focusStart(el: HTMLElement): void {
   el.focus({ preventScroll: true });
   window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - stickyTopHeight(), behavior: 'instant' });
 }
+
+/**
+ * Focus a control. A control inside the sticky top bar is always in view, but the browser still scrolls to it
+ * when the page has scroll padding, so it is focused without a scroll while the bar is sticky (review of #352).
+ */
+export function focusInBar(el: HTMLElement | null | undefined): void {
+  if (!el) return;
+  const bar = document.querySelector('.topbar');
+  el.focus({ preventScroll: !!bar && bar.contains(el) && getComputedStyle(bar).position === 'sticky' });
+}
