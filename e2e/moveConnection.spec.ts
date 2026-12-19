@@ -99,7 +99,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
 }
 
 // A wallet appears after the missing-wallet message, declines access once, then connects.
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
   test.describe(`Move wallet errors at ${width}px and ${scale}x text`, () => {
     if (width === 320) test.use({ userAgent: 'Mozilla/5.0 (iPhone) Mobile' });
     test('recover from missing and cancelled access', async ({ page, wallet, node, watch }, info) => {
