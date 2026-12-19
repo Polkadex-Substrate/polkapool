@@ -62,6 +62,9 @@ test.describe('Report a problem', () => {
     } finally {
       release();
     }
+    // The placeholder and the loaded form have the same heading text.
+    await message.waitFor({ state: 'visible' });
+    await expect(heading).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(message).toBeFocused();
     // Send with nothing written: the box says why and keeps focus.
