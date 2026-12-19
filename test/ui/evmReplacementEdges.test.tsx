@@ -130,7 +130,7 @@ describe('the Move screen', () => {
       expect(f.c.getSnapshot().history.find((r) => r.id === 'savedmove')).toMatchObject({ state: 'failed', ended: 'cancelled', hash: TX });
     } finally { f.c.stop(); }
   });
-  test('an entered reference waiting for a replaced transfer shows the field, not "Change reference"', async () => {
+  test('an entered reference waiting for a replaced transfer shows the field, not "Use a new reference"', async () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
     const r = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
       evmTx: call, callHex: call.data, commitment: null, state: 'source', entered: true, evmNonce: { nonce: 7, since: 150 }, replacement: { original: TX, by: null } });
