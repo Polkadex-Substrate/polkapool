@@ -91,8 +91,9 @@ npm run test:e2e -- e2e/swapRecoverySaving.spec.ts
 
 If a staged-swap recovery save fails, keep the displayed swap reference before
 leaving. Restore storage access or free space without clearing Polkapool site
-data, then retry saving. A successful save should remove the warning and show
-a confirmation without opening a wallet. If the app could not initially read
+data, then choose "Try to save swap details again". A successful save should
+remove the warning and show a confirmation without opening a wallet.
+If the app could not initially read
 the saved recovery details, keep new references and restore access before
 reloading; the retry intentionally cannot replace the preserved data.
 

@@ -84,9 +84,10 @@ npm test -- test/ui/referenceCopy.test.tsx test/ui/bridgeReferenceCopy.test.tsx 
 npm run test:e2e -- e2e/referenceCopy.spec.ts
 ```
 
-Open an existing move in Activity and use Copy beside Sending reference.
-Paste into a text editor and compare the entire value. Once a verified
-Delivery reference is available, copy that separately. If the browser denies
+Open an existing move in Activity. Use Copy beside "Reference from the wallet
+you used". Paste into a text editor and compare the entire sending hash.
+When "Reference to check if the funds arrived" appears, copy that delivery
+reference separately. Its presence alone does not prove arrival. If the browser denies
 clipboard access, use its normal Copy action on the selected field. Reload
 and confirm the sending reference remains while copy feedback resets. Use the
 automated tests for rejection and pending requests without sending funds.
