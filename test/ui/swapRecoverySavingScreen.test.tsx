@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const KEY = journeyKey(TESTNET.id);
 const warning = 'This browser could not save a change to the swap details. You may need them to resume a swap. If you have a swap reference, keep it before you leave. The file you export from Activity leaves these details out.';
 const failed = 'Saving still failed. Stay on this page. If you have a swap reference, keep it.';
-const blocked = 'Saved swap recovery details could not be loaded safely. They are left untouched. Keep any new transaction references, restore browser storage access or free space, then reload. Check your wallet before starting another swap.';
+const blocked = 'Some saved swap or move details could not be read safely. The app did not change them. Keep any new transaction references. Let this site use browser storage or free up space. Do not clear data for this site. Then reload the page. Check your wallet before you start a new swap.';
 const retry = () => screen.getByRole('button', { name: 'Try to save swap details again' });
 const status = () => screen.getByRole('status', { name: 'Save status for the swap details' });
 async function open(page: 'activity' | 'swap', readFailure = false) {
