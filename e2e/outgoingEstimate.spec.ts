@@ -31,6 +31,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await connectWallet(page, wallet);
     await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
     const history = page.getByRole('region', { name: COPY['move.historyTitle'] });
+    await expect(history.locator('.move-state')).toHaveAttribute('data-state', 'delivery');
     const saved = history.getByText(COPY['move.waitOut'], { exact: true });
     await expect(saved).toBeVisible();
     await expect(history.getByText(COPY['move.state.delivered'])).toHaveCount(0);
