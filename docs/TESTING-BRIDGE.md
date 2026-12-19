@@ -703,9 +703,11 @@ to a spec 393 fixture, check for "Needs the next network upgrade. Not open yet."
   wallet request decodes as `utility.batchAll` of
   `assetConversion.swapExactTokensForTokens` then `hyperFungibleToken.send`.
   After finality the tracker shows the exact leftover from `SwapExecuted`
-  minus the amount sent minus the move fee, with "Move it too" (after
-  delivery) and "Swap it back"; each opens a fresh review. A failed batch
-  shows nothing sold or moved. With the flag off, the two-approval path runs.
+  minus the amount sent minus the move fee. With enough left to continue,
+  check that "Move it too" fills in the transfer form after delivery and
+  "Swap it back to PDEX" fills in the local swap form. Each action needs
+  a separate review. Neither sends funds on click. A failed batch shows
+  nothing sold or moved. With the flag off, the two-approval path runs.
 - **Advisory caps.** `advisoryCaps` in `src/config/bridge.ts` (Polkadex base
   units, per direction and token, null = none). Testnet: 2,500 tUSDT both
   ways, no PDEX cap. Try 2,501 tUSDT: refused before any wallet with the limit
