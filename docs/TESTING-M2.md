@@ -134,7 +134,7 @@ Open http://localhost:5173 in the browser with the extension.
    network fee of about F PDEX; 1 PDEX must stay in your wallet." (never
    "not enough for the fee" when the fee is not the problem).
 6. Optional: open "Set a limit" (Set a limit for price protection),
-   tick "Allow my wallet to go below 1 PDEX" under Advanced.
+   tick "Allow my wallet to go below 1 PDEX" under "PDEX to keep in your wallet".
    [ ] The note says the remaining PDEX below 1 PDEX is removed by the
    network. Do not approve unless you mean to empty account A.
 

@@ -6,7 +6,7 @@ import { CloseIcon } from './icons.tsx';
 
 /**
  * The one price-protection popover for Swap and Pool (UI-19). Heading, Close, presets, Custom field, error
- * line, Escape, outside press and focus rules are one implementation. Swap passes its "Advanced" block as
+ * line, Escape, outside press and focus rules are one implementation. Swap passes its wallet minimum block as
  * `children` (under the error line); Pool passes none.
  */
 export function ProtectionSettings({ id, net, help, groupName, preset, custom, error, onPreset, onCustom, trigger, onClose, children }: {
