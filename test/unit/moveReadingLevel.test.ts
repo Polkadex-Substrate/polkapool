@@ -589,9 +589,11 @@ test.each([
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
 
-test('A mismatch directs the user to the sending wallet, while a failed check can be retried', () => {
+// The second nonce read can return null even after a match (evmReplacementEdges).
+// That does not prove this reference belongs to a different transaction.
+test('An unverified match points to the sending wallet without claiming another transaction', () => {
   expect(COPY['move.referenceOther']).toBe(
-    'This reference is for a different transaction. Copy the right one from the wallet you used to send.',
+    'The app could not match this reference to your transaction. Check it in the wallet you used to send.',
   );
   expect(COPY['move.referenceUnchecked']).toBe(
     'This reference could not be checked right now. Nothing was saved. Try again in a moment.',
