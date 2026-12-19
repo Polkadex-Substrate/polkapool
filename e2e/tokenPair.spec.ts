@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { COPY, t } from '../src/copy/en.ts';
 import { captureWarning, expectUncovered } from './support/screenVisibility.ts';
@@ -12,9 +13,10 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
 const routeSizes = [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const;
-for (const [width, scale] of routeSizes) {
-  test(`paused pairs explain the unavailable step at ${width}px and ${scale}x text`, async ({ page, statusHost, wallet, node, watch }, info) => {
-    statusHost.scenario = 'halt';
+for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scale] of routeSizes) {
+  const prefix = scenario === 'halt' ? '' : 'swap-';
+  test(`paused pairs explain the unavailable step at ${width}px and ${scale}x text (${scenario})`, async ({ page, statusHost, wallet, node, watch }, info) => {
+    statusHost.scenario = scenario;
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
@@ -25,7 +27,7 @@ for (const [width, scale] of routeSizes) {
     await expect(choices).toHaveCount(4);
     for (const choice of await choices.all()) {
       await expect(choice).toBeDisabled();
-      await expect(choice).toHaveAccessibleDescription('You cannot send tokens in this direction right now.');
+      await expect(choice).toHaveAccessibleDescription(scenario === 'halt' ? 'You cannot send tokens in this direction right now.' : COPY['route.blocked.swap']);
     }
     await page.keyboard.press('Tab');
     const status = page.getByRole('link', { name: COPY['move.statusLink'] });
@@ -36,13 +38,45 @@ for (const [width, scale] of routeSizes) {
     await page.evaluate(() => document.fonts.ready);
     expect(await status.evaluate(link => [...link.getClientRects()].every(r =>
       link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))))).toBe(true);
-    await info.attach(`status-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
-    const reasons = page.locator('.guided-routes p');
-    await expect(reasons).toHaveCount(2);
-    for (const [index, reason] of (await reasons.all()).entries()) {
-      await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await expectUncovered(reason);
-      await info.attach(`paused-pair-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    await info.attach(`${prefix}status-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    // At double size the sticky header can cover the top of a centered warning.
+    const capturePair = async (paragraphs: Locator, name: string) => {
+      await expect(paragraphs).toHaveCount(2);
+      for (const [index, paragraph] of (await paragraphs.all()).entries()) {
+        await paragraph.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const top = await page.getByRole('banner').evaluate(el => el.getBoundingClientRect().bottom);
+        await paragraph.evaluate((el, header) => {
+          const gap = el.getBoundingClientRect().top - header - 8;
+          if (gap < 0) window.scrollBy({ top: gap, behavior: 'instant' });
+        }, top);
+        await expectUncovered(paragraph);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await info.attach(`${name}-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      }
+    };
+    await capturePair(page.locator('.guided-routes p'), `${prefix}paused-pair`);
+    const swap = page.locator('#swap-issue');
+    await expect(swap.locator('p')).toHaveText(['You cannot start this swap right now.', COPY['status.paused.second']]);
+    await capturePair(swap.locator('p'), `${prefix}paused-card`);
+    if (scenario === 'halt') {
+      await open(page, '/pool', COPY['nav.pool']);
+      const pool = page.locator('#pool-issue');
+      const deposit = 'You cannot add funds to the pool right now.';
+      await expect(pool.locator('p')).toHaveText([deposit, COPY['status.paused.second']]);
+      await capturePair(pool.locator('p'), 'pool-paused-card');
+      const withdraw = page.getByRole('radio', { name: COPY['pool.tab.remove'] });
+      await withdraw.check();
+      await expect(withdraw).toBeChecked();
+      await expect(pool).not.toContainText(deposit);
+      await expect(pool).not.toContainText(COPY['status.paused.second']);
+    } else {
+      await page.getByRole('button', { name: COPY['move.across'] }).click();
+      const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+      await expect(networks).toBeEnabled();
+      await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeEnabled();
+      await networks.selectOption('out');
+      await expect(page.getByRole('combobox', { name: 'To Sepolia' })).toBeEnabled();
+      await expect(page.getByRole('checkbox', { name: /First swap/ })).toBeDisabled();
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);

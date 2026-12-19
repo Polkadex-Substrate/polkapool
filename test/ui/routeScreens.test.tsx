@@ -98,20 +98,23 @@ test('returning from local Swap keeps a pending Buy tracker and never queues Sel
   expect(m.send).toHaveBeenCalledOnce();
 });
 
-test('Sell on testnet today is the two-approval staged path; with the one approval it is one batch then delivery', async () => {
+test('Sell on testnet stages the swap and the move with two approvals', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(guided('sell'));
   expect(await screen.findByText('Swap PDEX for tUSDT on Polkadex testnet. Then move the tUSDT to Sepolia.')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: t('move.startSwap') })).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.swapOut', 'active'), leg('route.leg.moveOut', 'todo')]);
-  expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
   expect(screen.getByLabelText(t('move.amount', { asset: 'PDEX' }))).toBeTruthy();
-  cleanup();
+});
+
+test('Sell with one approval shows a batch and then a separate delivery step', async () => {
+  const user = userEvent.setup();
   const sellNet = { ...TESTNET, features: { ...TESTNET.features, sellAsOneApproval: true } };
   const n = mountApp({ net: sellNet, chain: { describeSell: () => '0x01', sellFee: async () => 1n, sendSell: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })) } });
   await settle(n);
   await user.click(guided('sell'));
-  expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), leg('route.leg.delivery', 'todo')]);
-  expect(screen.getByRole('button', { name: t('move.sell.review') })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: t('move.sell.review') })).toBeTruthy();
+  expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), 'Wait for the funds to reach Sepolia Next']);
 });
 
 test('J7: with no Polkadex wallet, Buy accepts a pasted address after an explicit "this is my address"', async () => {
@@ -214,7 +217,7 @@ test.each([
 test.each([
   ['moveIn', 'buy', 'You cannot send tokens in this direction right now.'],
   ['routeSell', 'sell', 'You cannot pair this move with this swap right now.'],
-  ['swap', 'buy', 'Swaps on Polkadex are unavailable.'],
+  ['swap', 'buy', 'You cannot swap on Polkadex right now.'],
 ] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== feature);
   const m = mountApp(); await settle(m);

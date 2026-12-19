@@ -62,7 +62,7 @@ test('a late pause blocks reversal, explains why and retains the entry through r
   expect(swap.getSnapshot().form).toMatchObject({ from: 'PDEX', text: '2' });
   for (const control of [from(), to(), flip()]) {
     if (control !== flip()) expect(control.disabled).toBe(true);
-    expect(document.getElementById(control.getAttribute('aria-describedby')!)?.textContent).toContain(t('status.paused.main'));
+    expect(document.getElementById(control.getAttribute('aria-describedby')!)?.textContent).toContain('You cannot start this swap right now.');
   }
   expect([from().value, to().value]).toEqual(['PDEX', 'USDT']);
   expect(screen.getByRole('link', { name: t('move.statusLink') }).getAttribute('href')).toBe('/status');
