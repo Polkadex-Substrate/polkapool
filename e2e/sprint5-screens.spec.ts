@@ -44,6 +44,14 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
     if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
     if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));
+    if (state === 'empty-disconnected' && width === 320) {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const form = page.locator('.swap-form');
+      await expectUncovered(form.locator('.panels'));
+      await expectUncovered(form.locator('.details-row summary'));
+      await expectUncovered(form.locator('.btn-cta'));
+      await expectUncovered(form.locator('#swap-next-step'));
+    }
     // No sideways scroll at 320 (WCAG reflow).
     if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
