@@ -617,7 +617,7 @@ export const COPY = Object.freeze({
   'swap.protection.custom': 'My own',
   'swap.protection.customLabel': 'My own limit in percent',
   'swap.percent': '{x}%',
-  'swap.advanced': 'Advanced',
+  'swap.advanced': 'PDEX to keep in your wallet',
   'swap.enterAmount': 'Enter an amount.',
   'swap.quoting': 'Getting a price.',
   'swap.noQuote': 'There is no price for this amount. Try a smaller amount.',
