@@ -6,7 +6,7 @@ import storage from '../test/fixtures/storage-394.json' with { type: 'json' };
 import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
-import { expectUncovered } from './support/screenVisibility.ts';
+import { captureWarning, expectUncovered } from './support/screenVisibility.ts';
 
 test.use({ blockTimeMs: 0 });
 
@@ -280,6 +280,12 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       await amount.fill('2');
       const label = direction === 'in' ? COPY['move.pasteRecipient'] : t('move.recipient', { chain: 'Sepolia' });
       const recipient = form.getByLabel(label, { exact: true });
+      if (error === 'move.evmAddress') {
+        await recipient.focus();
+        await expect(recipient).toBeFocused();
+        await expect(recipient).toHaveAccessibleName(label);
+        await captureWarning(form.getByText(label, { exact: true }), info, `outgoing-address-${width}-${scale}x.png`);
+      }
       await recipient.fill(address);
       await expect(alert).toHaveCount(0);
       await form.locator('button[type=submit]').press('Enter');

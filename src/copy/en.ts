@@ -100,7 +100,7 @@ export const COPY = Object.freeze({
   'move.closed': '{direction} is unavailable.',
   'move.swapFirst': 'First swap {asset} on Polkadex',
   'move.amount': 'Amount of {asset}',
-  'move.recipient': 'Receiving address on {chain}',
+  'move.recipient': 'Address that gets the funds on {chain}',
   'move.connectPolkadex': 'Connect your Polkadex wallet',
   'move.sendPolkadex': 'Connect Polkadex to send',
   'move.receivePolkadex': 'Connect Polkadex to receive',

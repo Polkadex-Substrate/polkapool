@@ -18,7 +18,7 @@ async function open(direction: 'in' | 'out', value = '12.50') {
   const amount = screen.getByLabelText<HTMLInputElement>('Amount of tUSDT');
   await user.type(amount, value);
   const action = amount.form!.querySelector<HTMLButtonElement>('button[type=submit]')!;
-  const recipient = screen.getByLabelText(direction === 'in' ? COPY['move.pasteRecipient'] : 'Receiving address on Sepolia');
+  const recipient = screen.getByLabelText(direction === 'in' ? COPY['move.pasteRecipient'] : 'Address that gets the funds on Sepolia');
   return { m, user, amount, action, recipient, c: m.services().move! };
 }
 
