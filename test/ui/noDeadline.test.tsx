@@ -122,7 +122,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
         : { sender: owner, recipient: evm, evmTx: null };
       progress(1000, { ...record, ...endpoints });
       if (direction === 'out') {
-        expect(screen.getByText(/Most moves take about 5 minutes\./)).toBeTruthy();
+        expect(screen.getByText('Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.', { exact: false })).toBeTruthy();
         expect(document.body.textContent).not.toContain('20 minutes');
       } else {
         expect(screen.getByText(/around 20 minutes.*includes about 13 minutes for Ethereum/i)).toBeTruthy();
