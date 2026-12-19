@@ -15,7 +15,7 @@ function setup() {
   return { update: (name: TxStateName) => view.rerender(content(name)), again };
 }
 for (const name of ['inBlock', 'finalized', 'rejected', 'failed', 'invalid', 'dropped'] as const) {
-  test.each(['Outside action', 'Copy Network record'])(`${name} preserves focus on %s`, (label) => {
+  test.each(['Outside action', 'Copy this text. Network record'])(`${name} preserves focus on %s`, (label) => {
     const tracker = setup(); const control = screen.getByRole('button', { name: label }); control.focus();
     tracker.update(name);
     expect(document.activeElement).toBe(control); expect(tracker.again).not.toHaveBeenCalled();

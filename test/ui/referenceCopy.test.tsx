@@ -8,7 +8,7 @@ import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import type { TxState } from '../../src/core/lifecycle/txMachine.ts';
 
 const HASH = `0x${'ab'.repeat(32)}`, NEXT = `0x${'cd'.repeat(32)}`;
-const status = () => screen.getByRole('status', { name: 'Network record copy status' });
+const status = () => screen.getByRole('status', { name: 'Copy status for this text. Network record' });
 const button = () => screen.getByRole('button', { name: /^Copy/ }) as HTMLButtonElement;
 const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal('navigator', { clipboard: { writeText } });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -24,7 +24,7 @@ function tracker() {
 test('an uncertain transaction reference is named, keyboard-copyable and never retries the transaction', async () => {
   const user = userEvent.setup(), p = tracker(), write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   expect(screen.getByText(HASH)).toBeTruthy();
-  const copy = screen.getByRole('button', { name: 'Copy Network record' });
+  const copy = screen.getByRole('button', { name: 'Copy this text. Network record' });
   expect(status().textContent).toBe(''); expect(write).not.toHaveBeenCalled();
   copy.focus(); await user.keyboard('{Enter}');
   expect(write).toHaveBeenCalledExactlyOnceWith(HASH); expect(status().textContent).toBe('Copied.');
@@ -96,7 +96,7 @@ test.each(['resolve', 'reject'] as const)('unmount ignores a clipboard request t
   fireEvent.click(button()); p.view.unmount();
   const other = document.createElement('button'); document.body.append(other); other.focus();
   await act(async () => { if (result === 'resolve') finish(); else fail(); });
-  expect(document.activeElement).toBe(other); expect(screen.queryByRole('status', { name: 'Network record copy status' })).toBeNull(); other.remove();
+  expect(document.activeElement).toBe(other); expect(screen.queryByRole('status', { name: 'Copy status for this text. Network record' })).toBeNull(); other.remove();
 });
 
 test('a missing transaction reference removes copying and invalidates a late failure', async () => {

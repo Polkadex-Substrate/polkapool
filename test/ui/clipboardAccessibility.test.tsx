@@ -14,7 +14,7 @@ const controls = [
     pending: 'Copying page link...', failed: 'Could not copy automatically. Select the page link and copy it into your wallet app browser.' },
   { name: 'Activity details', element: <CopyDetails value="Full saved details" />, action: 'Copy details', field: 'Activity details',
     pending: 'Copying details...', failed: 'Could not copy automatically. Select the details and copy them by hand.' },
-  { name: 'transaction reference', element: <ReferenceCopy identity="one" value={`0x${'ab'.repeat(32)}`} label="Reference from the wallet you used" />, action: 'Copy Reference from the wallet you used', field: 'Reference from the wallet you used',
+  { name: 'transaction reference', element: <ReferenceCopy identity="one" value={`0x${'ab'.repeat(32)}`} label="Reference from the wallet you used" />, action: 'Copy this text. Reference from the wallet you used', field: 'Reference from the wallet you used',
     pending: 'Copying reference...', failed: 'Could not copy automatically. Select the reference and copy it by hand.' },
   { name: 'bridge address', element: <AddressLine address={ETH} explorer={null} />, action: `Copy address ${ETH}`, field: `Address ${ETH}`,
     pending: 'Copying address...', failed: 'Could not copy. Select the address and copy it by hand.' },

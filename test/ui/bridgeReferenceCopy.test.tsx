@@ -24,8 +24,8 @@ function setup(records: MoveRecord[], history = false) {
 }
 const sending = 'Reference from the wallet you used';
 const delivery = 'Reference to check if the funds arrived';
-const copy = (kind: string) => screen.getByRole('button', { name: `Copy ${kind}` });
-const status = (kind: string) => screen.getByRole('status', { name: `${kind} copy status` });
+const copy = (kind: string) => screen.getByRole('button', { name: `Copy this text. ${kind}` });
+const status = (kind: string) => screen.getByRole('status', { name: `Copy status for this text. ${kind}` });
 
 test.each(['in', 'out'] as const)('%s moves let users copy sending and delivery references independently without checking or submitting', async (direction) => {
   const record = savedMove(direction === 'in' ? { form: { direction, asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: ALICE } : {});
@@ -53,9 +53,9 @@ test('history copy controls belong to their own saved transfer', async () => {
   const first = savedMove({ id: 'first' }), second = savedMove({ id: 'second', hash: `0x${'55'.repeat(32)}`, commitment: `0x${'66'.repeat(32)}` });
   const p = setup([first, second], true), write = vi.fn().mockResolvedValue(undefined); vi.stubGlobal('navigator', { clipboard: { writeText: write } });
   const rows = screen.getAllByRole('listitem');
-  await act(async () => { fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Copy Reference from the wallet you used' })); });
+  await act(async () => { fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Copy this text. Reference from the wallet you used' })); });
   expect(write).toHaveBeenCalledExactlyOnceWith(second.hash);
-  expect(within(rows[0]!).getByRole('status', { name: 'Reference from the wallet you used copy status' }).textContent).toBe('');
+  expect(within(rows[0]!).getByRole('status', { name: 'Copy status for this text. Reference from the wallet you used' }).textContent).toBe('');
   expect(p.controller.poll).not.toHaveBeenCalled();
 });
 
@@ -73,8 +73,8 @@ test.each(['resolve', 'reject'] as const)('changing the saved transfer ignores a
 
 test('an unknown move without references keeps hash recovery and has no reference copy action', () => {
   setup([savedMove({ hash: null, commitment: null, state: 'unknown' })]);
-  expect(screen.queryByRole('button', { name: 'Copy Reference from the wallet you used' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Copy Reference to check if the funds arrived' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy this text. Reference from the wallet you used' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy this text. Reference to check if the funds arrived' })).toBeNull();
   expect(screen.getByRole('textbox')).toBeTruthy();
 });
 
@@ -82,7 +82,7 @@ test.each(['resolve', 'reject'] as const)('disconnecting from Activity invalidat
   const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove()]));
   const m = mountApp({ storage }); await settle(m);
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await m.router.navigate('/activity'); await flush(); });
-  const action = await screen.findByRole('button', { name: 'Copy Reference from the wallet you used' });
+  const action = await screen.findByRole('button', { name: 'Copy this text. Reference from the wallet you used' });
   let finish!: () => void, fail!: () => void;
   vi.stubGlobal('navigator', { clipboard: { writeText: () => new Promise<void>((resolve, reject) => { finish = resolve; fail = () => reject(new Error('denied')); }) } });
   fireEvent.click(action);
