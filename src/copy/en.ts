@@ -185,7 +185,7 @@ export const COPY = Object.freeze({
   'move.check.pending': 'No final result yet. Keep this reference and check again later.',
   'move.check.complete': 'Check finished. See the result above.',
   'move.check.error': 'Could not finish this check. The previous status is still shown. Try again.',
-  'move.check.busy': 'Another network check is in progress. Try again shortly.',
+  'move.check.busy': 'Another network check was in progress. Try again in a moment.',
   'move.check.unavailable': 'This move could not be checked. Keep its reference and try again.',
   'move.check.missing': 'A sending reference is needed to check this move.',
   'move.pinMismatch': 'This saved move names a token contract this app does not use. It is shown as saved, and is not checked or tracked.',
