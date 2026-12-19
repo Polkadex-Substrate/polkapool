@@ -13,7 +13,7 @@ duration before asking the wallet, for incoming moves, outgoing moves and
 the combined sell. Token allowance approvals have no transfer window.
 
 The saved duration survives account changes, uncertain wallet responses,
-reloads and Activity backups. Progress shows Reviewed delivery window using
+reloads and Activity backups. Progress shows "Time limit you reviewed" using
 the recorded value rather than the current bridge configuration.
 Old records without the field remain trackable and explicitly show Not saved
 for this transfer. No current default is substituted. Malformed durations
