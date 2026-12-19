@@ -42,13 +42,14 @@ function faqFor(net?: Readonly<PolkadexNetworkConfig>) {
 }
 
 /** Limits named in the answers, from config: the delivery window and the protection maximum. */
-function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; max: string; walletMin: string; protectionMax: string; poolFee: string; chain: string } {
+function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; max: string; walletMin: string; protectionMax: string; poolFee: string; network: string; chain: string } {
   const seconds = net?.bridge?.timeoutSeconds;
   const limits = limitVars(net ?? TESTNET);
   return {
     ...limits,
     window: seconds ? t('help.window', { window: windowText(seconds) }) : t('help.windowNone'),
     max: limits.protectionMax,
+    network: net?.label ?? '',
     chain: net?.bridge?.chainName ?? '',
   };
 }
@@ -60,6 +61,10 @@ function answerVars(net?: Readonly<PolkadexNetworkConfig>): { window: string; ma
  */
 function paragraphs(q: CopyKey, a: CopyKey, net: Readonly<PolkadexNetworkConfig> | undefined, stateKey: CopyKey): CopyKey[] {
   const bridge = !!net?.bridge;
+  // #104 measured arrival on the testnet Sepolia route, not the later return receipt.
+  const measured = net?.isTestnet && net.bridge?.chainId === SEPOLIA.chainId;
+  if (a === 'help.timesNoDeadline' && measured) return [a, 'help.deliverySample'];
+  if (a === 'help.noDeadline') return [a, measured ? 'help.deliverySample' : 'help.deliveryEstimate'];
   if (q === 'trade.swapGuide') return [a, 'trade.guide.amount', 'trade.guide.review', 'trade.guide.approve'];
   if (q === 'help.q.poolShares') return [a, 'trade.guide.pool'];
   if (q === 'help.q.cancel') return [a, 'tx.cancelInWallet', 'help.approved'];

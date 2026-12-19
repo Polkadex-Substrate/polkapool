@@ -135,11 +135,36 @@ describe('tracking and Help say it cannot expire and what to do', () => {
       expect(document.body.textContent).not.toMatch(/about 5 minutes|around 20 minutes/);
     });
   });
-  test.each(['Sepolia', 'Configured chain'])('Help gives both estimates for the configured network %s', (chainName) => {
-    render(<HelpPage net={{ ...TESTNET, bridge: { ...TESTNET.bridge!, chainName } }} />);
-    const answer = screen.getByText(t('help.q.noDeadline')).closest('details')!;
-    expect(answer.textContent).toContain(`Polkadex to ${chainName} usually takes about 5 minutes`);
-    expect(answer.textContent).toContain(`${chainName} to Polkadex usually takes around 20 minutes`);
+  test.each([
+    [TESTNET.label, SEPOLIA.chainName],
+    ['Configured network', 'Configured chain'],
+  ])('both Help answers report the dated sample for %s and %s', (label, chainName) => {
+    render(<HelpPage net={{ ...TESTNET, label, bridge: { ...SEPOLIA, chainName } }} />);
+    for (const question of ['help.q.times', 'help.q.noDeadline'] as const) {
+      const answer = screen.getByText(t(question)).closest('details')!.textContent!;
+      expect(answer).toContain('On 19 Dec 2026 we tested 10 moves each way with tUSDT.');
+      expect(answer).toContain(`From ${label} to ${chainName}, funds arrived in about 3 to 5 minutes.`);
+      expect(answer).toContain(`From ${chainName} to ${label}, funds arrived in about 19 to 23 minutes.`);
+      expect(answer).toContain(`That includes about 16 to 19 minutes for ${chainName} to confirm the send.`);
+      expect(answer).toContain('Your move may take longer.');
+      expect(answer).not.toMatch(/13 minutes|usually takes|delivery window/);
+    }
+    const advice = screen.getByText(t('help.q.noDeadline')).closest('details')!.textContent!;
+    expect(advice).toMatch(/cannot expire.*not returned automatically.*Do not send again.*after a day.*support code.*contact support/);
+  });
+  test.each([
+    { ...TESTNET, isTestnet: false },
+    { ...TESTNET, bridge: { ...SEPOLIA, chainId: 1, chainName: 'Ethereum' } },
+    { ...TESTNET, bridge: { ...SEPOLIA, timeoutSeconds: 3600 } },
+    { ...TESTNET, bridge: null },
+  ])('Help excludes testnet observations outside the measured route and timeout policy %#', net => {
+    render(<HelpPage net={net} />);
+    expect(document.body.textContent).not.toMatch(/19 Dec 2026|19 to 23 minutes|16 to 19 minutes/);
+    if (net.bridge?.timeoutSeconds === 0) {
+      const answer = screen.getByText(t('help.q.noDeadline')).closest('details')!.textContent!;
+      expect(answer).toContain(`Polkadex to ${net.bridge.chainName} usually takes about 5 minutes`);
+      expect(answer).toContain(`${net.bridge.chainName} to Polkadex usually takes around 20 minutes`);
+    }
   });
   test('the copy says it cannot expire, is not returned automatically, and what to do', () => {
     const text = t('move.noDeadline', { code: '0x12345678' });
