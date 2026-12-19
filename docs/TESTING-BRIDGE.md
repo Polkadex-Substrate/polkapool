@@ -566,15 +566,17 @@ than the displayed move fee and small enough to test comfortably.
    The latest move is rechecked by source transaction, then by destination
    receipt. Older moves have their own recheck controls. Rechecking must not
    open the wallet or send anything.
-5. After **Received**, choose **Continue to swap**. Verify the fresh local
-   price and fee, then separately approve the swap. The prefilled amount is
+5. After **Received**, choose **Tokens arrived. Set up a swap**. Verify the
+   fresh local price and fee, then separately approve the swap. The prefilled amount is
    only the spendable part of the arrival: the wallet minimum and, for PDEX,
    the buffered swap fee estimate stay in the wallet.
 6. Reverse direction. Select the token to move out and optionally **First
-   swap**. The route must pass readiness checks before the local swap starts.
-   After final confirmation, continue using the actual event proceeds, less
-   the move fee and the token minimum where required. Review the destination
-   and fees, then approve the separate move.
+   swap**. Choose **Set up a swap** for that path. The route must pass
+   readiness checks before the local swap starts. Review and approve the swap.
+   **Set up a move** stays disabled until final confirmation. Choose **Swap
+   complete. Set up a move** and check that the amount uses the actual event
+   proceeds, less the move fee and the token minimum where required. Review
+   the destination and fees, then approve the separate move.
 7. Verify the Sepolia destination receipt and wallet balance. Source
    `TokenSent` alone is not delivery. The flow does not accept an unrelated
    balance increase as proof.
