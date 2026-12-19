@@ -24,9 +24,14 @@ const REVEAL_GAP = 8;
 export function revealBelowBar(el: Element): void {
   const bar = document.querySelector('.topbar');
   if (!bar || bar.contains(el) || getComputedStyle(bar).position !== 'sticky') return;
-  const barBottom = bar.getBoundingClientRect().bottom;
-  const top = el.getBoundingClientRect().top;
-  if (top < barBottom) window.scrollBy({ top: top - barBottom - REVEAL_GAP, behavior: 'instant' });
+  const band = bar.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  if (box.top >= band.bottom) return;
+  // A fixed link, a sheet or a modal may be above the bar. Check which layer actually covers this point.
+  const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
+  const y = Math.min(Math.max(box.top + 1, band.top + 1), band.bottom - 1);
+  if (!bar.contains(document.elementFromPoint(x, y))) return;
+  window.scrollBy({ top: box.top - band.bottom - REVEAL_GAP, behavior: 'instant' });
 }
 
 /**
@@ -39,12 +44,23 @@ export function trackStickyTop(bar: Element): () => void {
   const root = document.documentElement;
   const update = (): void => { updateStickyTop(); };
   let pending: ReturnType<typeof setTimeout> | undefined;
+  let pressing = false;
+  // Moving the target between pointerdown and pointerup can lose its click.
+  const press = (): void => { pressing = true; clearTimeout(pending); };
+  const release = (): void => { pressing = false; };
   const onFocusIn = (e: FocusEvent): void => {
     const el = e.target;
-    if (!(el instanceof Element) || bar.contains(el)) return;
     clearTimeout(pending);
-    pending = setTimeout(() => { if (document.activeElement === el) revealBelowBar(el); }, 0);
+    if (pressing || !(el instanceof Element) || bar.contains(el)) return;
+    // WebKit can enqueue its own focus scroll after the first timer.
+    pending = setTimeout(() => {
+      pending = setTimeout(() => { if (document.activeElement === el) revealBelowBar(el); }, 0);
+    }, 0);
   };
+  window.addEventListener('pointerdown', press, true);
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  window.addEventListener('blur', release);
   update();
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
   observer?.observe(bar);
@@ -53,6 +69,10 @@ export function trackStickyTop(bar: Element): () => void {
   document.addEventListener('focusin', onFocusIn, true);
   return () => {
     clearTimeout(pending);
+    window.removeEventListener('pointerdown', press, true);
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+    window.removeEventListener('blur', release);
     observer?.disconnect();
     window.removeEventListener('resize', update);
     document.removeEventListener('keydown', update, true);
