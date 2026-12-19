@@ -17,6 +17,58 @@ for (const [destination, width, scale] of [
   ['swap', 320, 1], ['swap', 320, 2], ['swap', 1280, 1], ['swap', 1280, 2],
   ['activity', 320, 1], ['activity', 320, 2], ['activity', 1280, 1], ['activity', 1280, 2],
 ] as const) {
+  test(`${destination} warns about unreadable swap details at ${width} px with ${scale}x text`, async ({ page, context, wallet, node, watch }, info) => {
+    const key = journeyKey(NET.id);
+    const saved = 'unreadable swap fixture';
+    await page.addInitScript(({ key, saved }) => {
+      localStorage.setItem(key, saved);
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (name) {
+        if (this === localStorage && name === key) throw new DOMException('denied', 'SecurityError');
+        return get.call(this, name);
+      };
+    }, { key, saved });
+    await page.setViewportSize({ width, height: 900 });
+    if (scale === 2) await enlarge(page, 2, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.getByRole('button', { name: COPY['move.across'] }).press('Enter');
+    const alert = page.getByText(COPY['move.recovery.blocked'], { exact: true });
+    await expect(alert).toBeVisible();
+    if (destination === 'activity') {
+      await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).press('Enter');
+      await expect(page.getByRole('status', { name: COPY['activity.importStatus'] })).toBeAttached();
+    }
+    await expect(alert).toHaveAttribute('role', 'alert');
+    await expect(page.getByRole('button', { name: COPY['move.recovery.retry'] })).toHaveCount(0);
+    // At 320 px with doubled text, the warning can be taller than the
+    // space below the sticky header. Check both ends as the reader scrolls.
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const header = page.getByRole('banner');
+    const top = await header.evaluate(el => el.getBoundingClientRect().bottom + 8);
+    for (const edge of ['start', 'end'] as const) {
+      const visible = await alert.evaluate((el, { edge, top }) => {
+        const rect = el.getBoundingClientRect();
+        const offset = edge === 'start' ? rect.top - top : rect.bottom - innerHeight + 8;
+        window.scrollBy({ top: offset, behavior: 'instant' });
+        const box = el.getBoundingClientRect();
+        const y = edge === 'start' ? box.top + 2 : box.bottom - 2;
+        return el.contains(document.elementFromPoint(box.left + box.width / 2, y));
+      }, { edge, top });
+      expect(visible, edge).toBe(true);
+      if (edge === 'start') await info.attach(`unreadable-${destination}-${width}-${scale}x.png`, {
+        body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png',
+      });
+    }
+    const state = await context.storageState();
+    expect(state.origins.flatMap(origin => origin.localStorage).filter(item => item.name === key)).toEqual([{ name: key, value: saved }]);
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]);
+    expect(await cspViolations(page)).toEqual([]);
+  });
+
   test(`${destination} retries a late swap-reference save at ${width} px with ${scale}x text and reloads without authorizing the next transfer`, async ({ page, context, wallet, node, watch }, info) => {
     const key = journeyKey(NET.id);
     // The reference is saved only once a block of the window holds it with the swap's call and account (audit UI-2).
