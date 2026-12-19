@@ -153,12 +153,13 @@ test('an unnamed legacy wallet is shown as a browser wallet; a declined switch n
   expect(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('option', { name: 'Other' })).toBeTruthy();
 });
 
-test('on a phone with no Ethereum wallet in the app browser, the message says where to open the page', async () => {
+test.each(['in', 'out'])('on a phone without an Ethereum wallet, explain where to connect for a move %s', async direction => {
   const m = mount({ ua: IPHONE });
   const user = userEvent.setup(); await openMove(m, user);
+  await user.selectOptions(await screen.findByLabelText(t('move.direction')), direction);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   expect(screen.getByText(t('move.noEvmWallet'))).toBeTruthy();
-  expect(screen.getByText(t('move.noEvmWalletPhone'))).toBeTruthy();
+  expect(screen.getByText('This browser has no Ethereum wallet. Open this page in the browser inside your Ethereum wallet app. Or use a computer.')).toBeTruthy();
 });
 
 test('on a computer with no Ethereum wallet, no phone advice is shown', async () => {
@@ -430,7 +431,7 @@ test.each(['connect', 'switch'] as const)('the Move button names the wallet whil
   } finally {
     await act(async () => { reject(); await flush(); });
   }
-  const error = step === 'connect' ? t('move.walletCancelled') : t('move.switchRejected', { chain: 'Sepolia' });
+  const error = step === 'connect' ? 'The wallet did not connect or approve this step.' : t('move.switchRejected', { chain: 'Sepolia' });
   await screen.findByText(error);
   expect(screen.queryByText(wait)).toBeNull();
   expect(trigger().disabled).toBe(false);
