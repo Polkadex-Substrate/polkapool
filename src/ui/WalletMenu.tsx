@@ -19,7 +19,6 @@ import { useAppServices } from './AppServices.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 import { WalletBalances } from './WalletBalances.tsx';
 import { noSub } from './noSub.ts';
-import { focusInBar } from './stickyTop.ts';
 
 const noSnap = (): null => null;
 
@@ -109,7 +108,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
   const requestAccess = (request: () => void) => {
     if (menu.canConnect?.() === false) {
       menu.setOpen(false);
-      focusInBar(menu.opener);
+      menu.opener?.focus();
       return;
     }
     request();
@@ -221,7 +220,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   const dismiss = useCallback(() => {
     setOpen(false);
     // The form can open the header picker without moving the user's task.
-    focusInBar(opener?.isConnected && !opener.disabled ? opener : trigger.current);
+    (opener?.isConnected && !opener.disabled ? opener : trigger.current)?.focus();
   }, [opener, setOpen]);
 
   // This is a non-modal panel: focus may leave naturally. Dismiss without
@@ -234,7 +233,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     if (header && getComputedStyle(header).position === 'relative') header.scrollIntoView({ block: 'start' });
     // The open panel is mounted before this effect and always has its Close button. Focus goes to
     // the account list (the connected account, else the first) when there is one.
-    if (!focusListbox(panel.current!)) focusInBar(panel.current!.querySelector<HTMLElement>('button:not([disabled])'));
+    if (!focusListbox(panel.current!)) panel.current!.querySelector<HTMLElement>('button:not([disabled])')!.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (!e.isComposing && e.key === 'Escape') dismiss();
     };
@@ -275,7 +274,7 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
             </button>
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
-          <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); focusInBar(trigger.current); }} />
+          <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
         </div>
       )}
     </div>

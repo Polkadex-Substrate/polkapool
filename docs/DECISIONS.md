@@ -2597,8 +2597,8 @@ the same date. Each entry says what differs, why, and what follows from it.
     a deferred page takes it only when it arrives after a navigation, not
     after a load. Headings got scroll-margin-top 80px; the exact top bar
     height was not measured, so the value was generous and no token was
-    added. Superseded by 303: the measured bar height pads every focus
-    scroll.
+    added. Decision 303 replaced the margin with a check for controls
+    hidden by the top bar.
 
     Why: spec 2026-11-17 section 12 named the behaviours but not these
     mechanisms. The 80px value needs a look at the fidelity screens.
@@ -4267,14 +4267,13 @@ the same date. Each entry says what differs, why, and what follows from it.
     evidence. Buy last under #169 because the period starts at credit.
 
 303. **Focus lands below the measured sticky top bar (#333).**
-    The app shell keeps `--sticky-top` on the root element at the top
-    bar's height while the bar is sticky and 0 when it scrolls with the
-    page (src/ui/stickyTop.ts). It updates when the bar resizes, when the
-    window resizes, on each route change and before each key press, since
-    a page can switch the bar without a resize (Pool in a tall narrow
-    window, reached by touch). After each focus move (Tab, Shift+Tab,
-    focus(), a route change), once the browser has made its own focus
-    scroll, a control the sticky bar covers is scrolled to 8px below it.
+    The app measures the bar when focus changes (src/ui/stickyTop.ts).
+    Two timer turns let the browser scroll first, including in WebKit.
+    If the sticky bar covers the focused control at its top edge, the
+    page scrolls to leave 8px above the control. A hit test keeps the
+    page still behind a dialog, sheet or fixed skip link. A pointer
+    press cancels pending work and suppresses the reveal while pressed
+    so the button cannot move away before the click.
     A control inside the bar is never scrolled. The root has no
     scroll-padding: with it, Chrome scrolled the page by about 400px
     whenever a control inside the sticky bar was brought into view

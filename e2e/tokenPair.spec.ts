@@ -200,8 +200,7 @@ test('a paused continuation after reload explains why at 320px with doubled text
   const reason = page.locator('.move-card').getByText(COPY['route.blocked.route'], { exact: true });
   await page.evaluate(() => document.fonts.ready);
   // Bring the reason and the button into view together, centred in the part of the window below the sticky
-  // top bar. At 320x900 with doubled text the bar is sticky and tall, and since #333 scrollIntoView leaves room
-  // for it, so centring the reason alone can push the button below the window.
+  // top bar. At 320x900 with doubled text the bar is sticky and tall, so centring the reason alone can push the button below the window.
   await reason.evaluate((el, button) => {
     const bar = document.querySelector('.topbar');
     const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;

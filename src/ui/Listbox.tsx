@@ -4,7 +4,6 @@
 // list is one tab stop (roving tabindex): the selected option, else the first.
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { focusInBar } from './stickyTop.ts';
 
 const OPTIONS = '[role="option"]';
 
@@ -20,8 +19,7 @@ function rove(list: HTMLElement, current: HTMLElement | undefined): void {
 export function focusListbox(root: HTMLElement): boolean {
   const target = root.querySelector<HTMLElement>(`[role="listbox"] ${OPTIONS}[tabindex="0"]`);
   if (!target) return false;
-  // Inside the sticky top bar (the wallet menu) focusing must not scroll the page (#333).
-  focusInBar(target);
+  target.focus();
   return true;
 }
 
