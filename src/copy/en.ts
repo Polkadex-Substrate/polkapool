@@ -235,7 +235,7 @@ export const COPY = Object.freeze({
   'move.invalid': 'Check the receiving address or transaction reference.',
   'move.evmAddress': 'Nothing was sent. After 0x, use 40 digits or letters (20 bytes). Use 0 to 9, a to f or A to F. They cannot all be zero. Paste the full Ethereum address again.',
   'move.evmRecipientContract': 'Nothing was sent. This is a token or network contract. You can never claim tokens sent to it. Paste the Ethereum wallet address that should get them.',
-  'move.evmWalletAddress': 'Your Ethereum wallet gave an account address that is not 20 bytes (0x followed by 40 letters and digits). Nothing was sent. Choose another account in the wallet and connect again.',
+  'move.evmWalletAddress': 'The Ethereum address failed. This check sent no funds. Use 0x then 40 digits or letters (20 bytes). Use 0 to 9, a to f or A to F. They cannot all be zero. Pick another account and connect again.',
   'move.rpc': 'The network could not be read. Check again in a moment.',
   'move.failed': 'The sending transaction failed. Check its reference before trying again.',
   'move.nodeRefused': 'The network refused this transfer after your wallet approved it. It should not go through; we confirm that once its sending window has passed, in a few minutes. Do not send again until then.',

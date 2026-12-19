@@ -2,7 +2,7 @@
 // or pasted recipient, the address the Ethereum wallet hands over, and the
 // sell batch all stop before any wallet, with copy that says what is wrong.
 import { describe, expect, test, vi } from 'vitest';
-import { ETH, moveSetup } from '../helpers/moveSetup.ts';
+import { ETH, moveSetup, TX } from '../helpers/moveSetup.ts';
 import { WRONG_EVM } from '../helpers/evmAddresses.ts';
 import { t } from '../../src/copy/en.ts';
 
@@ -31,10 +31,25 @@ describe('a typed or pasted Ethereum recipient', () => {
 
 describe('the address the Ethereum wallet hands over', () => {
   const bad = `0x${'00'.repeat(12)}${'11'.repeat(20)}`;
-  test('connect refuses a wallet account that is not 20 bytes and keeps no account', async () => {
-    const f = moveSetup(); vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [bad]);
+  test.each(WRONG_EVM.filter(([, value]) => value !== undefined))('connect refuses %s and explains how to reconnect', async (_name, value) => {
+    const f = moveSetup();
+    vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [value]);
     await f.c.connect(f.provider);
-    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress' }); f.c.stop();
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, review: null, error: 'move.evmWalletAddress' });
+    expect(f.chain.send).not.toHaveBeenCalled();
+    f.c.stop();
+    expect(t('move.evmWalletAddress')).toBe('The Ethereum address failed. This check sent no funds. Use 0x then 40 digits or letters (20 bytes). Use 0 to 9, a to f or A to F. They cannot all be zero. Pick another account and connect again.');
+  });
+  test('a rejected account change does not deny a prior submission', async () => {
+    const f = moveSetup();
+    await f.c.connect(f.provider);
+    await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
+    expect(f.c.getSnapshot().record?.hash).toBe(TX);
+    (f.events.get('accountsChanged') as unknown as (list: unknown) => void)([bad]);
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress', record: { hash: TX } });
+    expect(f.evm.send).toHaveBeenCalledTimes(1);
+    f.c.stop();
+    expect(t('move.evmWalletAddress')).toContain('This check sent no funds.');
   });
   test('an account change to a wrong-length address disconnects with the same copy', async () => {
     const f = moveSetup(); await f.c.connect(f.provider); expect(f.c.getSnapshot().evmAccount).toBe(ETH);
