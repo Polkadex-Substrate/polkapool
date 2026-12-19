@@ -60,9 +60,16 @@ export function publicRpc(url: string, retry?: RpcRetry): Rpc {
         await retry.wait(/^\d+$/.test(after) ? Math.min(Number(after), 60) * 1000 : 1000 * 2 ** attempt, method, attempt + 1);
         continue;
       }
-      if (!response.ok) throw new Error('move.rpc');
+      // The message stays move.rpc; the status or JSON-RPC error is the cause, for a caller that tells a rate limit or a range refusal apart (#335).
+      // A gateway may say the reason only in `data` (the public Sepolia gateway's range refusal is -32602 invalid params): it rides along, at most 500 characters.
+      if (!response.ok) throw new Error('move.rpc', { cause: { status: response.status } });
       const body = await response.json();
-      if (body.id !== requestId || body.error || !('result' in body)) throw new Error('move.rpc');
+      if (body.id !== requestId) throw new Error('move.rpc');
+      if (body.error) {
+        const { code, message, data } = body.error;
+        throw new Error('move.rpc', { cause: data === undefined ? { code, message } : { code, message, data: (typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 500) } });
+      }
+      if (!('result' in body)) throw new Error('move.rpc');
       return body.result;
     }
   };

@@ -830,10 +830,11 @@ export function sepoliaHistory(evm, bridge) {
  * The relayer check (#168), both directions whatever --direction says; only
  * the directions being run can refuse a live run.
  * @param {import('./lib/relayer.ts').PolkadexHistory} px @param {import('./lib/relayer.ts').SepoliaHistory} sep
- * @param {{ directions: readonly ('out' | 'in')[], hours: number, maxAgeHours: number, polkadexBlockMs: number, chainId: number, now: () => number }} o
+ * @param {{ directions: readonly ('out' | 'in')[], hours: number, maxAgeHours: number, polkadexBlockMs: number, chainId: number, now: () => number, sleep?: (ms: number) => Promise<void> }} o
  */
 export async function relayerCheck(px, sep, o) {
-  const w = { hours: o.hours, polkadexBlockMs: o.polkadexBlockMs, chainId: o.chainId };
+  // One Sepolia log scan deadline for both directions, inside the daily runner's 600 s kill (#335 review).
+  const w = { hours: o.hours, polkadexBlockMs: o.polkadexBlockMs, chainId: o.chainId, sleep: o.sleep ?? sleep, now: o.now, deadline: o.now() + relayer.RELAYER.scanMs };
   const reports = [await relayer.outboundReport(px, sep, w), await relayer.inboundReport(px, sep, w)];
   const now = o.now(), limits = { maxAgeHours: o.maxAgeHours };
   return {
