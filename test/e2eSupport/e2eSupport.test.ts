@@ -134,12 +134,20 @@ describe('status scenarios are accepted or refused by the app verifier for the i
   test('every signed fixture carries sequence max(1, minSeq) of its network, so the build accepts it at that minSeq', () => {
     for (const network of ['polkadex-testnet', 'polkadex'] as const) {
       expect(fixtureSeq(network)).toBe(Math.max(1, NETWORKS[network].status.minSeq));
-      for (const scenario of ['valid', 'halt', 'legacyExpired'] as const) {
+      for (const scenario of ['valid', 'swapsClosed', 'halt', 'legacyExpired'] as const) {
         const res = statusResponse(scenario, pems, network, nowS);
         if (res.kind !== 'file') throw new Error('expected signed fixture');
         expect(JSON.parse((JSON.parse(res.text) as StatusFile).body).seq, `${network} ${scenario}`).toBe(fixtureSeq(network));
       }
     }
+  });
+  test('swapsClosed blocks both guided routes but keeps direct moves open', async () => {
+    const status = await check('swapsClosed');
+    if (!('result' in status) || !status.result.ok) throw new Error('expected a verified status');
+    const verified = { kind: 'verified', body: status.result.body } as const;
+    expect(verified.body.mode).toBe('maintenance');
+    for (const feature of ['swap', 'routeBuy', 'routeSell'] as const) expect(mayStart(feature, verified)).toBe(false);
+    for (const feature of ['moveIn', 'moveOut', 'poolAdd'] as const) expect(mayStart(feature, verified)).toBe(true);
   });
   test('valid is accepted, normal, and opens swaps; halt is accepted and opens nothing', async () => {
     const v = await check('valid');

@@ -7,7 +7,7 @@ import type { NetworkId, StatusFile } from '../../src/core/status/statusFile.ts'
 import { NETWORKS } from '../../src/config/networks.ts';
 
 export type StatusScenario =
-  | 'valid' | 'halt' | 'unknownMessage' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable'
+  | 'valid' | 'swapsClosed' | 'halt' | 'unknownMessage' | 'badSignature' | 'oneSignature' | 'wrongNetwork' | 'missing' | 'unreachable'
   | 'legacyExpired';
 
 export type StatusResponse =

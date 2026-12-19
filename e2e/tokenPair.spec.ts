@@ -12,9 +12,10 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
 const routeSizes = [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const;
-for (const [width, scale] of routeSizes) {
-  test(`paused pairs explain the unavailable step at ${width}px and ${scale}x text`, async ({ page, statusHost, wallet, node, watch }, info) => {
-    statusHost.scenario = 'halt';
+for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scale] of routeSizes) {
+  const prefix = scenario === 'halt' ? '' : 'swap-';
+  test(`paused pairs explain the unavailable step at ${width}px and ${scale}x text (${scenario})`, async ({ page, statusHost, wallet, node, watch }, info) => {
+    statusHost.scenario = scenario;
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
@@ -25,7 +26,7 @@ for (const [width, scale] of routeSizes) {
     await expect(choices).toHaveCount(4);
     for (const choice of await choices.all()) {
       await expect(choice).toBeDisabled();
-      await expect(choice).toHaveAccessibleDescription('You cannot send tokens in this direction right now.');
+      await expect(choice).toHaveAccessibleDescription(scenario === 'halt' ? 'You cannot send tokens in this direction right now.' : COPY['route.blocked.swap']);
     }
     await page.keyboard.press('Tab');
     const status = page.getByRole('link', { name: COPY['move.statusLink'] });
@@ -36,13 +37,22 @@ for (const [width, scale] of routeSizes) {
     await page.evaluate(() => document.fonts.ready);
     expect(await status.evaluate(link => [...link.getClientRects()].every(r =>
       link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))))).toBe(true);
-    await info.attach(`status-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    await info.attach(`${prefix}status-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     const reasons = page.locator('.guided-routes p');
     await expect(reasons).toHaveCount(2);
     for (const [index, reason] of (await reasons.all()).entries()) {
       await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(reason);
-      await info.attach(`paused-pair-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`${prefix}paused-pair-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    }
+    if (scenario === 'swapsClosed') {
+      await page.getByRole('button', { name: COPY['move.across'] }).click();
+      const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+      await expect(networks).toBeEnabled();
+      await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeEnabled();
+      await networks.selectOption('out');
+      await expect(page.getByRole('combobox', { name: 'To Sepolia' })).toBeEnabled();
+      await expect(page.getByRole('checkbox', { name: /First swap/ })).toBeDisabled();
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
