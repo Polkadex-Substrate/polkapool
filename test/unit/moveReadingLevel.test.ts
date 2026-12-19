@@ -33,6 +33,7 @@ function grade(text: string): number {
 }
 
 test('count labels, names, spoken numbers and sentence breaks without rounding down', () => {
+  expect(grade('Untouched.')).toBeCloseTo(0.39 + 11.8 * 2 - 15.59);
   expect(grade('Other Networks')).toBeCloseTo(8.79);
   expect(grade('Move to {chain}. Wait 20 minutes!')).toBeCloseTo(0.39 * 3 + 11.8 * 8 / 6 - 15.59);
   expect(grade('PDEX on Polkadex')).toBeCloseTo(0.39 * 3 + 11.8 - 15.59);
