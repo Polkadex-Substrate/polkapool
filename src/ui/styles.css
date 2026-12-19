@@ -703,6 +703,7 @@ pre.call {
 .sheet .issue { margin-top: 4px; }
 .sheet-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-top: 12px; }
 .sheet-actions .btn-cta { min-height: 52px; font-size: 16px; }
+.sheet-actions .btn-danger { white-space: normal; text-align: center; padding-block: 6px; }
 .sheet-actions .btn-ghost { min-height: 52px; border-radius: var(--radius-lg); }
 
 /* ---- Tracker ------------------------------------------------------------- */
