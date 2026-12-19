@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
+import { blake2AsU8a } from '@polkadot/util-crypto';
+import { encodeSs58 } from '../src/core/encoding/ss58.ts';
 import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 import { COPY, t } from '../src/copy/en.ts';
@@ -77,6 +79,8 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [1280, 2]] as const
     };
     // The transaction a wallet sent outside the app; the move names its call and block (audit UI-2).
     const placed = node.placeForeign(wallet.address);
+    // Same call inside the search window, but sent by a different account.
+    const other = node.placeForeign(encodeSs58(new Uint8Array(32).fill(8), b => blake2AsU8a(b, 512)));
     await seed(page, wallet.address, true, placed);
     await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet); await activity(page);
@@ -97,7 +101,15 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [1280, 2]] as const
     await expect(reference).toHaveAttribute('aria-describedby', (await missing.getAttribute('id'))!);
     await capture('missing', missing);
     await expect(check(page)).toBeDisabled();
-    await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);
+    await reference.fill(other.hash); await expect(missing).toHaveCount(0); await reference.press('Enter');
+    const mismatch = page.getByText(COPY['move.referenceOther'], { exact: true });
+    await expect(mismatch).toBeVisible(); await expect(mismatch).not.toHaveAttribute('role', 'alert');
+    await expect(reference).toHaveValue(other.hash); await expect(reference).toBeFocused();
+    await expect(reference).toHaveAttribute('aria-invalid', 'true');
+    await expect(reference).toHaveAttribute('aria-describedby', (await mismatch.getAttribute('id'))!);
+    await expect(check(page)).toBeDisabled();
+    await capture('mismatch', mismatch);
+    await reference.fill(`  ${placed.hash}  `); await expect(mismatch).toHaveCount(0);
     await reference.focus();
     // Check synthetic composition cancellation before a real Enter submits.
     expect(await reference.evaluate((field) => field.dispatchEvent(new KeyboardEvent('keydown', {
