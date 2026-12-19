@@ -260,7 +260,7 @@ export const COPY = Object.freeze({
   'move.unreadableNotKept': 'Some saved moves could not be read, and this browser has no room to set them aside. They are left untouched and nothing is saved over them, so new moves may not be saved here until there is room. Export your activity, then free some browser storage.',
   'move.historyTitle': 'Moves between networks',
   'move.notSaved': 'This browser could not save the move. Keep the sending and delivery references before leaving.',
-  'move.recovery.warning': 'This browser could not save the change to your swap details. You may need these details to resume a swap. If you have a swap reference, keep it before you leave. The file you export from Activity leaves these details out.',
+  'move.recovery.warning': 'This browser could not save a change to the swap details. You may need them to resume a swap. If you have a swap reference, keep it before you leave. The file you export from Activity leaves these details out.',
   'move.recovery.blocked': 'Saved swap recovery details could not be loaded safely. They are left untouched. Keep any new transaction references, restore browser storage access or free space, then reload. Check your wallet before starting another swap.',
   'move.recovery.retry': 'Try to save swap details again',
   'move.recovery.reference': 'Reference for this swap',
