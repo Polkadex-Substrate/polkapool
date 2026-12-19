@@ -64,11 +64,12 @@ export function publicRpc(url: string, retry?: RpcRetry): Rpc {
       // A gateway may say the reason only in `data` (the public Sepolia gateway's range refusal is -32602 invalid params): it rides along, at most 500 characters.
       if (!response.ok) throw new Error('move.rpc', { cause: { status: response.status } });
       const body = await response.json();
+      if (body.id !== requestId) throw new Error('move.rpc');
       if (body.error) {
         const { code, message, data } = body.error;
         throw new Error('move.rpc', { cause: data === undefined ? { code, message } : { code, message, data: (typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 500) } });
       }
-      if (body.id !== requestId || !('result' in body)) throw new Error('move.rpc');
+      if (!('result' in body)) throw new Error('move.rpc');
       return body.result;
     }
   };
