@@ -68,6 +68,9 @@ test('a pasted Ethereum recipient needs only the sending wallet', async () => {
 
 test.each([
   ['in', '0', '', 'move.amountInvalid'],
+  ['in', '-1', '', 'move.amountInvalid'],
+  ['out', '1e2', '', 'move.amountInvalid'],
+  ['out', '1.2.3', '', 'move.amountInvalid'],
   ['out', '1.0000001', '', 'move.amountInvalid'],
   ['in', '2501', '', 'move.capExceeded'],
   ['out', '2501', '', 'move.capExceeded'],
@@ -75,11 +78,28 @@ test.each([
   ['out', '1', '0x11', 'move.evmAddress'],
   ['out', '1', CONTRACT, 'move.evmRecipientContract'],
 ] as const)('%s refuses %s with recipient "%s" before wallet access', async (direction, text, to, key) => {
-  const { user, action, c, recipient } = await open(direction, text);
+  const { user, action, c, recipient, amount } = await open(direction, text);
   fireEvent.change(recipient, { target: { value: to } });
   const connect = vi.spyOn(c, 'connect');
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe(key));
+  if (key === 'move.amountInvalid') {
+    expect(screen.getByText('Use digits and at most one point. Stay above zero. Check the token limit on decimal places.')).toBeTruthy();
+    expect(amount.value).toBe(text);
+  }
+  expect(document.querySelector('.wallet-panel')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(connect).not.toHaveBeenCalled();
+});
+
+test('a valid source amount that cannot arrive exactly needs fewer digits, not automatic rounding', async () => {
+  const { user, action, amount, m, c } = await open('in', '0.0000001');
+  vi.mocked(m.chain.route).mockResolvedValue({ ...screenRoute, evmDecimals: 12 });
+  const connect = vi.spyOn(c, 'connect');
+  await user.click(action);
+  await waitFor(() => expect(c.getSnapshot().error).toBe('move.precision'));
+  expect(screen.getByText('This exact amount will not work on the other network. Try fewer digits after the point.')).toBeTruthy();
+  expect(amount.value).toBe('0.0000001');
   expect(document.querySelector('.wallet-panel')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(connect).not.toHaveBeenCalled();
