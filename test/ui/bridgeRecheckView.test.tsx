@@ -55,7 +55,7 @@ test('an unexpected rejected check offers retry and preserves the transfer statu
   const f = setup(); f.poll.mockRejectedValueOnce(new Error('offline'));
   await act(async () => { fireEvent.click(button()); });
   expect(status().textContent).toBe('Could not finish this check. The previous status is still shown. Try again.');
-  expect(screen.getByText('Sent. Waiting for confirmation on the receiving network.')).toBeTruthy();
+  expect(screen.getByText('Sent. We still need the receiving network to confirm that the funds arrived.')).toBeTruthy();
   await act(async () => { fireEvent.click(button()); }); expect(status().textContent).toBe(pendingText);
 });
 

@@ -130,11 +130,14 @@ stop if the balance does not cover the amount plus the fee.
    Time limit "None. This move cannot expire.", Token gateway
    contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`. Approve once in
    the Polkadex wallet.
-2. Expect "Sent. Waiting for confirmation on the receiving network" with
-   "Reference from the wallet you used" (sending hash). Once finalized, look
-   for "Reference to check if the funds arrived" (delivery reference). Delivery
-   can take 20 minutes or longer. Your Polkadex tUSDT should drop by 2 (1
-   moved, 1 fee); write down the before and after balances.
+2. Check "Reference from the wallet you used" (sending hash). While the
+   sending network is still checking, expect "Waiting for the sending
+   network to confirm this in full." Once finalized, look for "Reference
+   to check if the funds arrived" (delivery reference). While receipt is
+   pending, expect "Sent. We still need the receiving network to confirm
+   that the funds arrived." Delivery can take 20 minutes or longer.
+   Your Polkadex tUSDT should drop by 2 (1 moved, 1 fee). Write down the
+   before and after balances.
 3. Find it on Polkadex. There is no testnet explorer of our own
    (explorer.polkadex.ee is mainnet only). Open Polkadot.js Apps on the
    testnet,
@@ -560,13 +563,18 @@ than the displayed move fee and small enough to test comfortably.
    insufficient nonzero allowances require a separately reviewed reset to
    zero. Wait for confirmation and review again before sending. No send is
    automatic after an approval.
-3. Confirm the move. The sending reference must appear. Source confirmation
-   must progress to **Waiting for confirmation on the receiving network**,
-   not directly to received. Delivery can take around 20 minutes or longer.
+3. Confirm the move. The sending reference must appear. If the sending
+   network confirms first and the receipt is still pending, expect
+   **Sent. We still need the receiving network to confirm that the funds
+   arrived.** Delivery can take around 20 minutes or longer. A single
+   check can confirm both steps. Only a confirmed receipt may show
+   **Received. The receiving network has confirmed that the transfer went
+   through.**
 4. Navigate to Activity and reload. Move history is retained in this browser.
-   The latest move is rechecked by source transaction, then by destination
-   receipt. Older moves have their own recheck controls. Rechecking must not
-   open the wallet or send anything.
+   A pending move with a delivery reference saved here can resume with
+   the receiving network. Without that reference, the app checks the
+   sending network first. **Check again** starts with the sending reference.
+   Rechecking must not open the wallet or send anything.
 5. Return to **Swap** and choose **Other Networks**. Reconnect the same
    receiving Polkadex account if needed. After **Received**, choose
    **Tokens arrived. Set up a swap**. Verify the fresh local price and fee,
@@ -611,13 +619,13 @@ than the displayed move fee and small enough to test comfortably.
   refunded by timeout. The review should show "Time limit" and "None. This
   move cannot expire." It should say funds are not returned automatically if never
   delivered. A move left waiting (stop the relayer, or check one that is slow)
-  stays "Sent. Waiting for confirmation on the receiving network" with the
-  no-deadline note, the support code and a link to Help, "A transfer has not
-  arrived: what to do", however long it waits. It never shows expired,
-  delayed-then-expired, or refunded, and no refund path is offered. The
-  Ethereum call carries timeout 0 too (moves in). Each record keeps the window
-  it was reviewed with, so a saved 0 stays "no timeout" after a reload, an
-  export and import, and in Activity.
+  stays "Sent. We still need the receiving network to confirm that the funds
+  arrived." with the no-deadline note, the support code and a link to Help,
+  "A transfer has not arrived: what to do", however long it waits. It never
+  shows expired, delayed-then-expired, or refunded, and no refund path is
+  offered. The Ethereum call carries timeout 0 too (moves in). Each record
+  keeps the window it was reviewed with, so a saved 0 stays "no timeout"
+  after a reload, an export and import, and in Activity.
 - A historical or rehearsal record saved with a positive window shows
   delayed after one hour. Once its saved reviewed window has elapsed since the
   request was started, it shows a clock-based estimate. The Help link uses

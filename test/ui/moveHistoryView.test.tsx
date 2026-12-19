@@ -39,6 +39,12 @@ test('an outgoing receipt keeps its local precision and rechecks that exact save
   fireEvent.click(screen.getByRole('button', { name: t('move.recheck') })); expect(c.poll).toHaveBeenCalledExactlyOnceWith(record.id);
 });
 
+test('a pending permission waits for the sending network without claiming a transfer', () => {
+  show([{ ...incoming(), approval: true }]);
+  expect(screen.getByText('Waiting for the sending network to confirm this in full.')).toBeTruthy();
+  expect(screen.queryByText(/Reviewed transfer amount:/)).toBeNull();
+});
+
 test('a permission receipt is not presented as a completed transfer or a transferred amount', () => {
   show([{ ...incoming(), approval: true, state: 'approved' }]);
   expect(screen.getByRole('heading', { level: 3, name: 'Allow PDEX spending on Sepolia' })).toBeTruthy();
