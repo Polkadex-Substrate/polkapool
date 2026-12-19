@@ -715,11 +715,14 @@ reads the live commit again at the end to catch a release change mid-run.
 Read the UTC date, live commit and PASS or FAIL on #157. A failure includes
 the first failing line. A transient read failure gets one extra attempt at
 that step, marked "retried" even on recovery. For an unknown commit or an
-incomplete job inspect the Actions run. Count consecutive UTC dates with a
-PASS on the same release candidate, at most one day per date. A missing day,
-a failed day or a new release breaks the streak. #228 needs two days of PASS
-comments. #157 requires seven days plus its other launch criteria. The gate
-applies to mainnet launch. Development can continue while evidence accrues.
+incomplete job inspect the Actions run. Count each UTC date at most once.
+A missing day, a failed day or a new release breaks the streak.
+
+[The decision on #157](https://github.com/Polkadex-Substrate/polkapool/issues/157#issuecomment-7826132139)
+sets the mainnet launch gate. #157 requires five consecutive UTC days of
+PASS on the same release candidate. Its other launch criteria still apply.
+Two days of PASS comments demonstrate the workflow. Keep #228 open until
+the full five-day count is met. Development can continue while evidence accrues.
 
 ## 6a. Tag the release
 
