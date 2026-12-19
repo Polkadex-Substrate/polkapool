@@ -149,8 +149,10 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [1280, 2]] as const
 }
 
 // #225. Hold the in-memory chain response until the waiting control is visible.
-for (const flow of ['route', 'saved', 'reference'] as const) {
-  for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const flow of ['route', 'saved', 'reference', 'busy'] as const) {
+  const sizes = [[1280, 1], [320, 1], [320, 2]] as const;
+  const saved = flow === 'saved' || flow === 'busy';
+  for (const [width, scale] of flow === 'busy' ? [...sizes, [1280, 2] as const] : sizes) {
     test(`Move waits for ${flow} at ${width}px with ${scale}x text`, async ({ page, chain, node, wallet, watch }, info) => {
       await page.setViewportSize({ width, height: 900 });
       if (scale === 2) await enlarge(page, 2, false, true);
@@ -177,11 +179,11 @@ for (const flow of ['route', 'saved', 'reference'] as const) {
         await page.getByLabel(t('move.recipient', { chain: NET.bridge!.chainName })).fill('0x' + '12'.repeat(20));
       } else {
         await activity(page);
-        if (flow === 'saved') await pending(page);
+        if (saved) await pending(page);
         else await reference.fill(HASH);
       }
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const trigger = flow === 'reference' ? reference : flow === 'saved' ? check(page)
+      const trigger = flow === 'reference' ? reference : saved ? check(page)
         : page.getByRole('button', { name: COPY['move.startSwap'], exact: true });
       const wait = page.getByRole('button', { name: COPY[flow === 'route' ? 'move.checking' : 'move.check.action'], exact: true });
       held = true;
@@ -189,17 +191,36 @@ for (const flow of ['route', 'saved', 'reference'] as const) {
         await trigger.press('Enter');
         await expect(wait).toBeDisabled();
         await expect.poll(() => queued.length).toBeGreaterThan(0);
-        if (flow === 'saved') await expect(feedback(page)).toHaveText(COPY['move.check.checking']);
+        if (saved) await expect(feedback(page)).toHaveText(COPY['move.check.checking']);
         if (flow === 'reference') await expect(reference).toHaveJSProperty('readOnly', true);
         await wait.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await expectUncovered(wait);
         expect(await wait.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+        if (flow === 'busy') {
+          // Filtering remounts the row without ending its in-flight network read.
+          const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
+          await search.fill('no-match');
+          await expect(feedback(page)).toHaveCount(0);
+          await search.clear();
+          await expect(feedback(page)).toHaveText('');
+          await check(page).press('Enter');
+          await expect(feedback(page)).toHaveText(COPY['move.check.busy']);
+          await expect(check(page)).toBeFocused();
+          await feedback(page).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await expectUncovered(feedback(page));
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        }
         await info.attach(flow, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
       } finally {
         held = false;
         for (const release of queued.splice(0)) release();
       }
       await expect(wait).toHaveCount(0);
+      if (flow === 'busy') {
+        await expect(feedback(page)).toHaveText(COPY['move.check.busy']);
+        await pending(page);
+        await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+      }
       if (flow === 'saved') await expect(feedback(page)).toHaveText(COPY['move.check.pending']);
       if (flow === 'reference') await expect(page.getByText(COPY['move.referenceNotFound'], { exact: true })).toBeVisible();
       expect(wallet.signed).toHaveLength(0);

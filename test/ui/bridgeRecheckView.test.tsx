@@ -42,7 +42,7 @@ test('checking is visible and prevents duplicate requests until a read finishes'
 test.each([
   ['pending', pendingText], ['complete', 'Check finished. See the result above.'],
   ['error', 'Could not finish this check. The previous status is still shown. Try again.'],
-  ['busy', 'Another network check is in progress. Try again shortly.'],
+  ['busy', 'Another network check is in progress. Try again in a moment.'],
   ['unavailable', 'This move could not be checked. Keep its reference and try again.'],
 ])('%s has its own feedback and can be checked again', async (outcome, text) => {
   const f = setup(); f.poll.mockResolvedValueOnce(outcome);
@@ -109,9 +109,9 @@ test('Activity reports a background check as busy; filtering away a pending manu
   vi.mocked(m.chain.source).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   const background = m.services().move!.poll();
   await act(async () => { fireEvent.click(button()); });
-  expect(status().textContent).toBe('Another network check is in progress. Try again shortly.');
+  expect(status().textContent).toBe('Another network check is in progress. Try again in a moment.');
   await act(async () => { finish({ state: 'pending' }); await background; });
-  expect(status().textContent).toBe('Another network check is in progress. Try again shortly.');
+  expect(status().textContent).toBe('Another network check is in progress. Try again in a moment.');
   vi.mocked(m.chain.source).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   fireEvent.click(button()); expect(status().textContent).toBe('Checking this move...');
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search activity' }), { target: { value: 'no-match' } });
