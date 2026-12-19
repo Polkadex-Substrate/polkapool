@@ -68,7 +68,14 @@ describe('sell review: one batch of the exact-in swap and a move of the minimum 
     ['listed recipient', (f: ReturnType<typeof moveSetup>) => { f.deps.net = { ...f.deps.net, bridge: { ...f.deps.net.bridge!, blockListCheck: { PDEX: false, USDT: true } } }; vi.spyOn(f.evm, 'blockList').mockImplementation(async (_t, who) => who === ETH ? 'listed' : 'clear'); }, 'move.recipientListed'],
   ] as const)('refuses before any approval: %s', async (_name, change, error) => {
     const f = moveSetup({ sell: true }); change(f);
-    await f.c.review(); expect(f.c.getSnapshot()).toMatchObject({ review: null, error }); expect(f.chain.sendSell).not.toHaveBeenCalled(); f.c.stop();
+    await f.c.review();
+    expect(f.c.getSnapshot()).toMatchObject({ review: null, error });
+    expect(f.chain.sendSell).not.toHaveBeenCalled();
+    if (error === 'move.receivingBalance') {
+      expect(tKey(f.c.getSnapshot().error!, {}, 'move.unavailable')).toBe(
+        'The Polkadex wallet cannot accept this amount. Check its token status. For a new wallet, check how much PDEX you need.');
+    }
+    f.c.stop();
   });
   test('a quote that does not match the local recompute is refused', async () => {
     const f = moveSetup({ sell: true }); vi.spyOn(f.deps.session, 'quote').mockResolvedValue('no-quote');

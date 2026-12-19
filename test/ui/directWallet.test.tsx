@@ -201,9 +201,9 @@ test.each(['runtime', 'pause', 'signing', 'upgrade'] as const)('rechecks %s on w
 });
 
 test.each([
-  ['Liquid', 'move.feeUnavailable', 'We could not check the move fee or the unit for this amount.'],
-  ['Frozen', 'move.receivingBalance', 'The receiving wallet cannot accept this amount. Check its token status. Check how much PDEX you need to open a new wallet.'],
-  ['Blocked', 'move.receivingBalance', 'The receiving wallet cannot accept this amount. Check its token status. Check how much PDEX you need to open a new wallet.'],
+  ['Liquid', 'move.feeUnavailable', 'The move fee or the unit for this amount failed a check.'],
+  ['Frozen', 'move.receivingBalance', 'The Polkadex wallet cannot accept this amount. Check its token status. For a new wallet, check how much PDEX you need.'],
+  ['Blocked', 'move.receivingBalance', 'The Polkadex wallet cannot accept this amount. Check its token status. For a new wallet, check how much PDEX you need.'],
 ] as const)('incoming tUSDT stops before review for a %s wallet with %s', async (status, key, message) => {
   const { user, amount, action, recipient, m, c } = await open('in');
   fireEvent.change(recipient, { target: { value: ALICE } });
