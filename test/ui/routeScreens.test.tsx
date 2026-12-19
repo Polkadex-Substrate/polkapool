@@ -41,7 +41,7 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   await user.click(guided('buy'));
   // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
   expect(await screen.findByRole('heading', { name: guidedTitle.buy })).toBeTruthy();
-  expect(screen.getByText(t('route.buyIntro', names))).toBeTruthy();
+  expect(screen.getByText('Move tUSDT from Sepolia to Polkadex testnet. Then swap it for PDEX. You review each step on its own. You get a quote when you review the swap. The price can still change.')).toBeTruthy();
   expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(/^To (Sepolia|Polkadex testnet)$/)).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   await connectPolkadex(user);
@@ -101,7 +101,7 @@ test('returning from local Swap keeps a pending Buy tracker and never queues Sel
 test('Sell on testnet today is the two-approval staged path; with the one approval it is one batch then delivery', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(guided('sell'));
-  expect(await screen.findByText(t('route.sellIntro', names))).toBeTruthy();
+  expect(await screen.findByText('Swap PDEX for tUSDT on Polkadex testnet. Then move the tUSDT to Sepolia.')).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.swapOut', 'active'), leg('route.leg.moveOut', 'todo')]);
   expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
   expect(screen.getByLabelText(t('move.amount', { asset: 'PDEX' }))).toBeTruthy();
@@ -264,6 +264,9 @@ test('a journey held after render keeps the current local form on activation', a
 
 test('either balance selects both ends and reversing clears the previous amount without sending', async () => {
   const m = mountApp(), user = userEvent.setup(); await settle(m);
+  const hint = screen.getByText('Pick a token and network under From or To. The app sets the other side for you. If you switch direction, the app clears the amount.');
+  expect(hint.id).toBeTruthy();
+  for (const name of ['From', 'To']) expect(screen.getByRole('group', { name }).getAttribute('aria-describedby')).toBe(hint.id);
   expect(screen.queryByRole('button', { name: /^Buy PDEX/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /^Sell PDEX/ })).toBeNull();
   expect(screen.getAllByRole('radio').every(input => !(input as HTMLInputElement).checked)).toBe(true);
@@ -290,12 +293,12 @@ test('the picker uses configured display names without changing route identity',
   await userEvent.setup().click(from.getByRole('radio', { name: 'USD on Remote chain' }));
   expect((to.getByRole('radio', { name: 'PDEX on Local chain' }) as HTMLInputElement).checked).toBe(true);
   await screen.findByRole('heading', { name: 'Buy PDEX with USD on Remote chain' });
-  expect(screen.getByText(/^Move USD from Remote chain to Local chain, then swap it for PDEX/)).toBeTruthy();
+  expect(screen.getByText('Move USD from Remote chain to Local chain. Then swap it for PDEX. You review each step on its own. You get a quote when you review the swap. The price can still change.')).toBeTruthy();
   expect(tracker()).toEqual(['Move USD from Remote chain to Local chain Now', 'Swap USD for PDEX on Local chain Next']);
   expect(m.services().move!.getSnapshot().form.asset).toBe('USDT');
   await userEvent.setup().click(to.getByRole('radio', { name: 'USD on Remote chain' }));
   await screen.findByRole('heading', { name: 'Sell PDEX for USD on Remote chain' });
-  expect(screen.getByText('Swap PDEX for USD on Local chain, then move the USD to Remote chain.')).toBeTruthy();
+  expect(screen.getByText('Swap PDEX for USD on Local chain. Then move the USD to Remote chain.')).toBeTruthy();
   expect(tracker()).toEqual(['Swap PDEX for USD on Local chain Now', 'Move USD to Remote chain Next']);
 });
 

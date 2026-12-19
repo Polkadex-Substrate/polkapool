@@ -6,8 +6,8 @@ import { COPY, t } from '../../src/copy/en.ts';
 
 // Read es as two letters, 0x as zero ex and 40 as forty and 64 as sixty-four.
 const pronunciations = [
-  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 gave paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair',
-  'open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making',
+  'a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 gave paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair side route routes buy done quote',
+  'open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making under balance guided progress reviewed',
   'connecting existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered decimal direction updating estimate disconnect computer positive represent verified supported exactly addresses 0x remaining actual previous transaction reference 64 characters copying',
   'automatic confirmation delivery separately usually information available estimated estimating continuing activity recovery references combination',
   'automatically unavailable',
@@ -194,7 +194,7 @@ test('permission is limited and separate from sending or swapping', () => {
 test('the swap needs its own approval and only a later swap needs the receiving wallet', () => {
   expect(COPY['move.separate']).toContain('You approve the move. A swap needs its own approval.');
   expect(COPY['move.separate']).toContain('If a later swap or move cannot start, your tokens stay in your wallet on that network.');
-  expect(COPY['move.separate']).toContain('The swap price is set when you review the swap.');
+  expect(COPY['move.separate']).toContain('You get a quote when you review the swap. The price can still change.');
   expect(COPY['move.pasteHint']).toContain('You only need the address to get the tokens. You need the wallet to swap them later.');
 });
 
@@ -590,6 +590,22 @@ test('A missing match gives the sending wallet and timing for a retry', () => {
   expect(COPY['move.referenceNotFound']).toBe(
     'No match on the network you sent from. Copy the reference from the wallet you used to send. If you just sent it, wait a minute and try again.',
   );
+});
+
+// Exercise the same token and network slots as the picker, without
+// treating arbitrary placeholders or surrounding instructions as names.
+test.each([
+  'route.group', 'route.from', 'route.to', 'route.balance', 'route.linked',
+  'route.reasonLabel', 'route.current', 'route.buy', 'route.sell',
+  'route.buyIntro', 'route.sellIntro', 'route.tracker', 'route.leg.moveIn',
+  'route.leg.swapIn', 'route.leg.swapOut', 'route.leg.moveOut', 'route.leg.sellOne',
+  'route.state.todo', 'route.state.active', 'route.state.done', 'route.state.failed',
+] as const)('%s reads at grade five or below on a guided route', key => {
+  const local = 'PDEX', remote = 'USDT', chain = 'Ethereum', network = 'Polkadex';
+  const from = t('route.balance', { token: remote, network: chain });
+  const to = t('route.balance', { token: local, network });
+  const line = t(key, { token: local, local, remote, chain, network, from, to });
+  expect(grade(line), line).toBeLessThanOrEqual(5);
 });
 
 test.each(['route.blocked.move', 'route.blocked.route'] as const)(
