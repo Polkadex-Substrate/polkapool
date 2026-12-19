@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { t } from '../../src/copy/en.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (f: string) => readFileSync(join(REPO, f), 'utf8');
@@ -14,6 +15,21 @@ describe('bridge deployment requirements', () => {
     const s = t.slice(t.indexOf('## Deployment requirements'), t.indexOf('## Exercise both directions'));
     for (const needle of ['sellAsOneApproval', 'BridgeFees', 'on top of', 'out of', 'TokenSent', '394 metadata']) expect(s, needle).toContain(needle);
   });
+});
+
+test('bridge pre-flight checks use the current route, recipient and issuer labels', () => {
+  const guide = read('docs/TESTING-BRIDGE.md');
+  const checks = guide.slice(guide.indexOf('## Routes,'), guide.indexOf('## Automated and live validation')).replace(/\s+/g, ' ');
+  for (const key of [
+    'route.group', 'move.upgradeNote', 'move.sell.moveToo', 'move.sell.swapBack',
+    'move.recipientKind', 'move.recipientConnected',
+    'move.pastedLabel', 'move.confirmAddressCheck', 'move.confirmEvmAddressCheck',
+    'move.blockListLabel', 'move.blockList.notChecked',
+  ] as const) {
+    expect.soft(checks, key).toContain(t(key, { chain: 'Sepolia' }));
+  }
+  expect(checks).toContain('hasDailyPayoutCap');
+  expect(checks).toContain('00:00 UTC');
 });
 
 test.each(['docs/DECISIONS.md', 'docs/MAINTAINER-GUIDE.md'])('%s explains the limits of the preview image pins', (file) => {
