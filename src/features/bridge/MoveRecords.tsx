@@ -199,7 +199,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       {r.state === 'unreadable' && r.sourceBlock !== undefined && <div><dt>{t('move.sourcePosition')}</dt><dd>{t('move.sourcePositionValue', { number: String(r.sourceBlock) })}</dd></div>}
       {r.commitment && <div><dt>{t('move.deliveryReference')}</dt><dd><ReferenceCopy identity={identity} value={r.commitment} label={t('move.deliveryReference')} /></dd></div>}
     </dl>
-    {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('swap.viewRecord')}</a>}
+    {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('move.viewWalletReference')}</a>}
     {foreign && <p className="issue issue-block">{t('move.pinMismatch')}</p>}
     {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={recover} />}
     {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}

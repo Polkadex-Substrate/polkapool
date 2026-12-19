@@ -8,7 +8,7 @@ import { MAINNET, TESTNET } from '../../src/config/networks.ts';
 import type { TxState } from '../../src/core/lifecycle/txMachine.ts';
 
 const HASH = `0x${'ab'.repeat(32)}`, NEXT = `0x${'cd'.repeat(32)}`;
-const status = () => screen.getByRole('status', { name: 'Copy status for this text. Network record' });
+const status = () => screen.getByRole('status', { name: 'Copy status for this text. Reference to check on the network' });
 const button = () => screen.getByRole('button', { name: /^Copy/ }) as HTMLButtonElement;
 const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal('navigator', { clipboard: { writeText } });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -24,7 +24,9 @@ function tracker() {
 test('an uncertain transaction reference is named, keyboard-copyable and never retries the transaction', async () => {
   const user = userEvent.setup(), p = tracker(), write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   expect(screen.getByText(HASH)).toBeTruthy();
-  const copy = screen.getByRole('button', { name: 'Copy this text. Network record' });
+  expect(screen.getByText('Reference to check on the network')).toBeTruthy();
+  const copy = screen.getByRole('button', { name: 'Copy this text. Reference to check on the network' });
+  expect(copy.textContent).toBe('Copy this text');
   expect(status().textContent).toBe(''); expect(write).not.toHaveBeenCalled();
   copy.focus(); await user.keyboard('{Enter}');
   expect(write).toHaveBeenCalledExactlyOnceWith(HASH); expect(status().textContent).toBe('Copied.');
@@ -36,7 +38,7 @@ test('copying waits for clipboard completion and prevents repeated requests', as
   const write = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
   tracker(); clipboard(write); fireEvent.click(button()); fireEvent.click(button());
   expect(write).toHaveBeenCalledOnce(); expect(button().getAttribute('aria-disabled')).toBe('true');
-  expect(status().textContent).toBe('Copying reference...');
+  expect(status().textContent).toBe('Trying to copy this text...');
   await act(async () => { finish(); });
   expect(status().textContent).toBe('Copied.'); expect(button().getAttribute('aria-disabled')).toBe('false');
 });
@@ -46,15 +48,15 @@ test.each(['denied', 'missing', 'throws'] as const)('%s clipboard offers the ful
   if (kind === 'missing') vi.stubGlobal('navigator', {});
   else clipboard(kind === 'throws' ? () => { throw new Error('unavailable'); } : () => Promise.reject(new Error('denied')));
   await act(async () => { fireEvent.click(button()); });
-  const field = screen.getByRole('textbox', { name: 'Network record' }) as HTMLTextAreaElement;
+  const field = screen.getByRole('textbox', { name: 'Reference to check on the network' }) as HTMLTextAreaElement;
   expect(field.value).toBe(HASH); expect(field.readOnly).toBe(true);
   expect(document.activeElement).toBe(field); expect(field.selectionStart).toBe(0); expect(field.selectionEnd).toBe(HASH.length);
-  expect(status().textContent).toBe('Could not copy automatically. Select the reference and copy it by hand.');
+  expect(status().textContent).toBe('The app could not copy this text. Select all of it and copy it by hand.');
   expect(field.getAttribute('aria-describedby')).toBe(`${status().id}-message`);
   const write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   await act(async () => { fireEvent.click(button()); });
   expect(write).toHaveBeenCalledExactlyOnceWith(HASH); expect(status().textContent).toBe('Copied.');
-  expect(screen.queryByRole('textbox', { name: 'Network record' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Reference to check on the network' })).toBeNull();
 });
 
 test.each(['resolve', 'reject'] as const)('a previous hash copy that later %ss cannot announce or focus the current reference', async (result) => {
@@ -84,7 +86,7 @@ test.each(['hash', 'record', 'network'] as const)('changing the %s clears comple
 test('a configured explorer link also keeps the exact reference available to copy', async () => {
   const p = tracker(), write = vi.fn().mockResolvedValue(undefined); clipboard(write);
   p.props.net = { ...TESTNET, explorer: { ...TESTNET.explorer, extrinsicUrl: 'https://explorer.example/tx/{hash}' } }; p.rerender();
-  expect(screen.getByRole('link').getAttribute('href')).toBe(`https://explorer.example/tx/${HASH}`);
+  expect(screen.getByRole('link', { name: 'Check this reference on the network' }).getAttribute('href')).toBe(`https://explorer.example/tx/${HASH}`);
   await act(async () => { fireEvent.click(button()); });
   expect(write).toHaveBeenCalledExactlyOnceWith(HASH); expect(p.props.onAgain).not.toHaveBeenCalled();
 });
@@ -96,7 +98,7 @@ test.each(['resolve', 'reject'] as const)('unmount ignores a clipboard request t
   fireEvent.click(button()); p.view.unmount();
   const other = document.createElement('button'); document.body.append(other); other.focus();
   await act(async () => { if (result === 'resolve') finish(); else fail(); });
-  expect(document.activeElement).toBe(other); expect(screen.queryByRole('status', { name: 'Copy status for this text. Network record' })).toBeNull(); other.remove();
+  expect(document.activeElement).toBe(other); expect(screen.queryByRole('status', { name: 'Copy status for this text. Reference to check on the network' })).toBeNull(); other.remove();
 });
 
 test('a missing transaction reference removes copying and invalidates a late failure', async () => {
@@ -114,7 +116,7 @@ test.each(['missing', 'throws'] as const)('retrying a still-%s clipboard selects
   if (kind === 'missing') vi.stubGlobal('navigator', {});
   else clipboard(() => { throw new Error('unavailable'); });
   await act(async () => { fireEvent.click(button()); });
-  const field = screen.getByRole('textbox', { name: 'Network record' }) as HTMLTextAreaElement;
+  const field = screen.getByRole('textbox', { name: 'Reference to check on the network' }) as HTMLTextAreaElement;
   field.setSelectionRange(3, 8); button().focus();
   await act(async () => { fireEvent.click(button()); });
   expect(document.activeElement).toBe(field);
