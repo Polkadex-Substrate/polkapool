@@ -345,11 +345,11 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect(screen.queryByRole('button', { name: t('swap.review') })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Check previous swap' }));
+  await user.click(screen.getByRole('button', { name: 'Check this swap' }));
   expect(resumed.localSwap).toHaveBeenCalledWith(TX_HASH, 10, m.f.sent[0]!.callHex, ALICE, 'PDEX', 'USDT');
   expect(screen.queryByRole('button', { name: t('move.review') })).toBeNull();
   resumed.localSwap.mockResolvedValue({ state: 'complete', received: 1700000n });
-  await user.click(screen.getByRole('button', { name: 'Check previous swap' }));
+  await user.click(screen.getByRole('button', { name: 'Check this swap' }));
   await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
   expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe('1.599999');
   expect(resumed.f.sent).toHaveLength(0); expect(resumed.chain.send).not.toHaveBeenCalled();
@@ -493,8 +493,10 @@ test('a restored swap with no reference can be set aside as never sent, and the 
   const m = mount(storage), user = userEvent.setup(); await act(async () => { await flush(); });
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  expect(screen.getByText(t('move.restoreSwap'))).toBeTruthy(); expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
-  expect(screen.getByText(t('move.neverSentNote'))).toBeTruthy();
+  expect(screen.getByText('Check this swap before you go on. This check will not send a new transaction.')).toBeTruthy();
+  expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Check this swap' }).matches(':disabled')).toBe(true);
+  expect(screen.getByText('Check your wallet first. If it approved this swap, enter the swap reference below. If you are not sure, do not start again. If it did not approve the swap, it was never sent. You can then start again.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.neverSent') }));
   expect(screen.queryByText(t('move.restoreSwap'))).toBeNull(); expect(document.getElementById('swap-pay')).not.toBeNull();
   expect(storage.getItem('polkapool:v1:polkadex-testnet:journey')).toBe('');

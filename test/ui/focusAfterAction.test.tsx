@@ -181,7 +181,7 @@ test('4c: a rejected reference keeps focus on the input', async () => {
   expect(document.activeElement).toBe(input());
 });
 
-test('4b: a recovery reference saved for a staged swap puts focus on Check previous swap', async () => {
+test('4b: a recovery reference saved for a staged swap puts focus on Check this swap', async () => {
   const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
     checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
   // Exercise a first visit where the Move screen resolves after the mode click (#98).
@@ -204,7 +204,7 @@ test('4b: a recovery reference saved for a staged swap puts focus on Check previ
   await user.type(await screen.findByLabelText(t('move.recoverHash')), TX_HASH); await user.keyboard('{Enter}');
   await act(async () => { await flush(); });
   expect(m.services().move!.getSnapshot().checkpoint!.hash).toBe(TX_HASH);
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: t('move.checkSwap') }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Check this swap' }));
 });
 
 // e2e swapRecoverySaving at 320 px: the swap check started by the saved reference ends after the person has
@@ -227,10 +227,10 @@ async function stagedSwapWithSlowCheck(failSave: boolean) {
   return { m, user, finish: async () => { await act(async () => { finish(); await flush(); }); } };
 }
 
-test('4b: when the check that follows the saved reference ends later, focus still moves to Check previous swap if the person has not moved it', async () => {
+test('4b: when the check that follows the saved reference ends later, focus still moves to Check this swap if the person has not moved it', async () => {
   const { finish } = await stagedSwapWithSlowCheck(false);
   await finish();
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: t('move.checkSwap') }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Check this swap' }));
 });
 
 test('4b: a person who moved to Retry saving and pressed Enter before that check ended keeps focus and the announced result', async () => {

@@ -87,7 +87,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const setSwapFirst = (swapFirst: boolean) => c.setWorkspace({ swapFirst });
   const [checking, setChecking] = useState(false);
   useFocusMoveAfterReview(!!s.review, s.record?.id ?? null);
-  // A staged swap's reference was just saved: Check previous swap is the next thing to do (UI-11 item 4b).
+  // A staged swap's reference was just saved: "Check this swap" is the next action (UI-11 item 4b).
   const checkSwap = useRef<HTMLButtonElement>(null);
   // The button is enabled only once the check that follows the save ends, which can be much later: by then
   // the person may be using another control, and focus is never pulled from a control in use (5b).

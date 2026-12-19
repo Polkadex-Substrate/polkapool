@@ -628,13 +628,19 @@ than the displayed move fee and small enough to test comfortably.
   confirm delivery. Automatic proof construction and refund submission are
   not implemented in this version; use the manual route below. See
   [M19 validation](TESTING-M19.md).
-- Stop after a local swap: its tokens stay on Polkadex. After reload, return
-  to Other Networks and use **Check previous swap**. The app verifies the
-  finalized transaction's signer, exact call, token pair and receiving
-  account before using the actual proceeds. A missing hash can be recovered
-  from the wallet record. Pending or mismatched results never enable another
-  swap. A freshly verified failure offers **Retry failed swap**, which
-  returns to setup and still requires a new review and wallet approval.
+- Stop after a local swap. Its tokens stay on Polkadex. After reload, return
+  to **Swap**, choose **Other Networks** and connect the same Polkadex account.
+  With a saved reference, use **Check this swap**. The check sends nothing.
+  The app verifies the finalized transaction's signer, exact call, token
+  pair and receiving account before using the actual proceeds.
+- A missing reference does not prove the swap was never sent. Check the
+  sending wallet. If it approved the swap, enter the reference from that
+  wallet and track the swap. If you are unsure, do not start again.
+  Choose **It was never sent, start again** only if you know the wallet did
+  not approve the swap. This returns to setup without sending anything.
+- Pending or mismatched results never enable another swap. A freshly
+  verified failure offers **Retry failed swap**, which returns to setup
+  and still requires a new review and wallet approval.
 - Navigate away during either local swap leg, then return or reload. The
   saved checkpoint must retain late hashes and prevent repeating a delivered
   inbound swap. Changing accounts must invalidate recovered proceeds.
