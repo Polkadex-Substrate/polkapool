@@ -63,6 +63,15 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
         const field = sheet.getByRole('textbox');
         await expect(field).toHaveAccessibleName(/450000/);
         await expect(sheet.locator('.impact .review-number')).toHaveText(amount);
+        const checkLabel = async (state: string) => {
+          await confirm.evaluate(el => el.scrollIntoView({ block: 'center' }));
+          await expectUncovered(confirm);
+          await info.attach(`impact-${state}-${width}-${scale}x.png`, {
+            body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+          });
+          expect(await confirm.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+        };
+        await checkLabel('disabled');
         await capture(sheet.locator('.impact'), info, 'impact');
         await expect(confirm).toBeDisabled();
         await field.fill(amount);
@@ -72,6 +81,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
         await expect(confirm).toBeDisabled();
         await field.fill(amount);
         await expect(confirm).toBeEnabled();
+        await checkLabel('enabled');
         await capture(confirm, info, 'confirm');
         await page.keyboard.press('Escape');
         expect(wallet.signed).toHaveLength(0);
