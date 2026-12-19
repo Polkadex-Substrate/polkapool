@@ -4,8 +4,10 @@ import { guided, guidedTitle } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { savedMove } from '../helpers/savedMove.ts';
 import { savedJourney } from '../helpers/swapRecovery.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
+import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { loaders } from '../../src/features/bridge/loaders.ts';
 import { EvmBridge } from '../../src/bridge/evm.ts';
 import { StatusClient } from '../../src/chain/statusClient.ts';
@@ -147,6 +149,34 @@ test.each(['fresh', 'older tab'])('completed incoming receipt survives reload in
   expect(next.services().move!.getSnapshot().history).toContainEqual(expect.objectContaining({ id: receipt.id, state: 'delivered' }));
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   expect(next.f.sent).toHaveLength(0);
+});
+
+test('a new Buy leaves an earlier arrival in Other Networks and history, outside its tracker', async () => {
+  const storage = memoryStorage();
+  const arrival = savedMove({
+    form: { direction: 'in', asset: 'USDT', text: '1', recipient: ALICE }, sender: ETH, recipient: ALICE,
+    evmTx: { from: ETH, to: savedMove().route.contract, data: '0x4800', value: '0x0' },
+    state: 'delivered', created: 999, // The new route opens at 1000.
+  });
+  storage.setItem(movesKey(TESTNET.id), encodeMoves([arrival]));
+  const next = mountApp({ storage }), user = userEvent.setup(); await settle(next);
+  await act(async () => { await next.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(guided('buy'));
+  const tracker = await screen.findByRole('list', { name: t('route.tracker') }, { timeout: 5000 });
+  const legs = within(tracker).getAllByRole('listitem');
+  expect(legs[0]!.getAttribute('aria-current')).toBe('step');
+  expect(legs[1]!.textContent).toContain(t('route.state.todo'));
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  expect(screen.queryByRole('heading', { name: t('move.progressTitle') })).toBeNull();
+  const move = next.services().move!;
+  expect(move.getSnapshot().history).toContainEqual(expect.objectContaining({ id: arrival.id, state: 'delivered' }));
+  await user.click(button(t('move.across')));
+  expect(screen.getByRole('heading', { name: t('move.progressTitle') })).toBeTruthy();
+  await user.click(button(t('move.continueSwap')));
+  expect(move.getSnapshot().workspace.stage).toBe('localIn');
+  expect(next.f.sent).toHaveLength(0);
+  expect(next.send).not.toHaveBeenCalled();
+  expect(next.chain.send).not.toHaveBeenCalled();
 });
 
 test('an unfinished delivery remains resumable until this tab sees completion in saved history', async () => {

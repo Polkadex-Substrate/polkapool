@@ -139,7 +139,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     <option value="PDEX">{symbolOf(svc.net, 'PDEX')}</option><option value="USDT">{symbolOf(svc.net, 'USDT')}</option>
   </>;
   const pending = c.pending();
-  const r = s.record;
+  const routeMove = route && route === s.workspace.route ? routeMoveOf(route, s.record, pending, s.routeSince) : null;
+  // A previous arrival can still be resumed in Other Networks. Only show it in Buy if the tracker counts it.
+  const r = route === 'buy' && s.record?.form.direction === 'in' && s.record.state === 'delivered' && routeMove === null
+    ? null : s.record;
   const journeyTx = local.tx?.staged ? local.tx : null;
   const restoring = s.checkpoint !== null && journeyTx?.record.id !== s.checkpoint.id;
   const proceeds = restoring
@@ -313,7 +316,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
       <h1 id="move-title" className="card-title">{t(route === 'buy' ? 'route.buy' : route === 'sell' ? 'route.sell' : 'move.title', routeNames)}</h1>
       <p className="muted">{route ? t(route === 'buy' ? 'route.buyIntro' : 'route.sellIntro', routeNames) : t('move.intro')}</p>
       {route ? <ol className="move-steps route-tracker" aria-label={t('route.tracker')}>
-        {routeLegs({ route, oneApproval: sellMode, move: routeMoveOf(route, r, pending, s.routeSince),
+        {routeLegs({ route, oneApproval: sellMode, move: routeMove,
           swap: swapLegOf({ checkpointId: s.checkpoint?.id ?? null, txId: journeyTx?.record.id ?? null, txState: journeyTx?.state.name ?? null, checkpointFailed: s.checkpointFailed, recovered: s.recovered !== null }) })
           .map((leg) => <li key={leg.key} aria-current={leg.state === 'active' ? 'step' : undefined}>{t(`route.leg.${leg.key}`, routeNames)}{' '}<span className={`route-leg route-leg-${leg.state}`}>{t(`route.state.${leg.state}`)}</span></li>)}
       </ol> : <ol className="move-steps" aria-label={t('move.steps')}>

@@ -268,3 +268,37 @@ for (const [width, scale] of routeSizes) {
     expect(watch.pageErrors).toEqual([]);
   });
 }
+
+for (const [width, scale] of routeSizes) {
+  test(`an earlier arrival stays out of a new Buy at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    const record = { ...bridgeAddressFixture('in', wallet.address, Date.now() - 60_000), state: 'delivered' };
+    await page.addInitScript(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    const across = page.getByRole('button', { name: COPY['move.across'] });
+    await across.focus(); await page.keyboard.press('Enter');
+    const next = page.getByRole('button', { name: COPY['move.continueSwap'] });
+    await expect(next).toBeEnabled();
+    await page.getByText(COPY['route.group'], { exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('group', { name: 'From', exact: true }).getByRole('radio', { name: 'tUSDT on Sepolia' })).toBeFocused();
+    await page.keyboard.press('Space');
+    const tracker = page.getByRole('list', { name: COPY['route.tracker'] });
+    const legs = tracker.getByRole('listitem');
+    await expect(legs.first()).toHaveAttribute('aria-current', 'step');
+    await expect(legs.last()).toContainText(COPY['route.state.todo']);
+    await expect(next).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: COPY['move.progressTitle'] })).toHaveCount(0);
+    await captureWarning(tracker, info, `fresh-buy-${width}-${scale}x.png`);
+    await across.focus(); await page.keyboard.press('Enter');
+    await expect(next).toBeEnabled();
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
