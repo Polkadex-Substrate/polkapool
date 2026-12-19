@@ -30,16 +30,16 @@ test.each(['Sepolia Etherscan', 'Custom Explorer'])('incoming source link names 
 });
 test('outbound source link uses the configured Polkadex transaction template', () => {
   const p = setup(configured, savedMove({ hash: HASH }));
-  const link = screen.getByRole('link', { name: 'View the record on the network' });
+  const link = screen.getByRole('link', { name: 'Check this reference on the network' });
   expect(link.getAttribute('href')).toBe(`https://explorer.example/transactions/${HASH}?network=testnet`);
   expect(link.getAttribute('target')).toBe('_blank'); expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   expect(p.poll).not.toHaveBeenCalled(); expect(p.recoverHash).not.toHaveBeenCalled();
 });
 test.each([null, 'not-a-hash', '0x1234'])('a missing or malformed outbound reference %s has no source link', (reference) => {
-  setup(configured, savedMove({ hash: reference })); expect(screen.queryByRole('link', { name: 'View the record on the network' })).toBeNull();
+  setup(configured, savedMove({ hash: reference })); expect(screen.queryByRole('link', { name: 'Check this reference on the network' })).toBeNull();
 });
 test('outbound sources stay unlinked when no Polkadex template is configured', () => {
-  setup(TESTNET, savedMove({ hash: HASH })); expect(screen.queryByRole('link', { name: 'View the record on the network' })).toBeNull();
+  setup(TESTNET, savedMove({ hash: HASH })); expect(screen.queryByRole('link', { name: 'Check this reference on the network' })).toBeNull();
 });
 test('incoming sources stay unlinked when bridge configuration is absent', () => {
   setup({ ...TESTNET, bridge: null }, incoming()); expect(screen.queryByRole('link')).toBeNull();
