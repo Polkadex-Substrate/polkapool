@@ -31,10 +31,14 @@ describe('a typed or pasted Ethereum recipient', () => {
 
 describe('the address the Ethereum wallet hands over', () => {
   const bad = `0x${'00'.repeat(12)}${'11'.repeat(20)}`;
-  test('connect refuses a wallet account that is not 20 bytes and keeps no account', async () => {
-    const f = moveSetup(); vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [bad]);
+  test.each(WRONG_EVM.filter(([, value]) => value !== undefined))('connect refuses %s and explains how to reconnect', async (_name, value) => {
+    const f = moveSetup();
+    vi.mocked(f.provider.request).mockImplementation(async ({ method }) => method === 'eth_chainId' ? '0xaa36a7' : [value]);
     await f.c.connect(f.provider);
-    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, error: 'move.evmWalletAddress' }); f.c.stop();
+    expect(f.c.getSnapshot()).toMatchObject({ evmAccount: null, evmWallet: null, review: null, error: 'move.evmWalletAddress' });
+    expect(f.chain.send).not.toHaveBeenCalled();
+    f.c.stop();
+    expect(t('move.evmWalletAddress')).toBe('Nothing was sent. The address from your Ethereum wallet failed the check. After 0x, use 40 digits or letters (20 bytes). Use 0 to 9, a to f or A to F. They cannot all be zero. Choose another account in your wallet and connect again.');
   });
   test('an account change to a wrong-length address disconnects with the same copy', async () => {
     const f = moveSetup(); await f.c.connect(f.provider); expect(f.c.getSnapshot().evmAccount).toBe(ETH);
