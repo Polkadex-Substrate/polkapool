@@ -281,7 +281,7 @@ function SwapSettings({ id, svc, s, c, trigger, onClose }: {
 
 /** The card title: h1 on a page, h2 when the card sits under another card (UI-24). */
 function CardTitle({ id, level, children }: { id: string; level: 1 | 2; children: ReactNode }) {
-  return level === 1 ? <h1 id={id} className="card-title">{children}</h1> : <h2 id={id} className="card-title">{children}</h2>;
+  return level === 1 ? <h1 id={id} className="card-title">{children}</h1> : <h2 id={id} className="card-title" tabIndex={-1}>{children}</h2>;
 }
 
 function SwapForm({ svc, s, c, w, settingsOpen, onOpenSettings, routeAllows }: {
