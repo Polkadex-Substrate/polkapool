@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
+import storage from '../test/fixtures/storage-394.json' with { type: 'json' };
 import { activityKey } from '../src/core/activity/activity.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { limitVars } from '../src/features/swap/format.ts';
@@ -106,15 +107,16 @@ test('5 activity: chunk failed, one saved move', async ({ page, wallet }) => {
 });
 
 test.describe('other networks', () => {
-  test.use({ chainFixture: withMoves });
+  test.use({ chainFixture: withMoves, blockTimeMs: 0 });
 
   test('6 across: error after an earlier error shows one alert, the later message', async ({ page, wallet, node, watch }) => {
+    node.seedReviewStorage(storage.entries);
     await open(page, '/', COPY['nav.swap']); await connected(page);
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
     await page.getByRole('combobox', { name: COPY['move.direction'], exact: true }).selectOption('out');
     await page.getByRole('textbox', { name: /^Amount/ }).fill('1');
     const alert = page.locator('main [role="alert"].issue-block');
-    const first = page.getByRole('button', { name: COPY['move.review'], exact: true });
+    const first = page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true });
     await expect(first).toBeVisible();
     await first.click();
     await expect(alert).toHaveCount(1);
