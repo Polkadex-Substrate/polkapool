@@ -131,3 +131,17 @@ test('blurring before the second timer leaves the page still', async () => {
     expect(scrollBy).not.toHaveBeenCalled();
   } finally { stop(); }
 });
+
+test.each([
+  [80, 55, 55], // Input is clear but its label is covered.
+  [20, -10, -10], // Both are covered.
+  [20, -2000, 20], // Prioritize the control if they cannot fit together.
+])('reveal the field at %i with its label at %i when both fit', (top, labelTop, expected) => {
+  const { outside, scrollBy } = page('sticky', top);
+  const label = document.createElement('label');
+  outside.replaceWith(label);
+  label.append(outside);
+  label.getBoundingClientRect = () => ({ top: labelTop, bottom: top + 40, height: top + 40 - labelTop }) as DOMRect;
+  reveal(outside);
+  expect(scrollBy).toHaveBeenCalledWith({ top: expected - 69 - 8, behavior: 'instant' });
+});

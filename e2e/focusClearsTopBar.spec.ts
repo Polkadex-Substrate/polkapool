@@ -37,12 +37,25 @@ for (const [width, height] of [[1280, 800], [768, 800], [1024, 600], [320, 900]]
     const controls = page.locator('#main-content').locator('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]');
     await controls.last().focus();
     const focused = page.locator('#main-content :focus');
+    const recipient = page.getByRole('textbox', { name: COPY['move.pasteRecipient'], exact: true });
+    await expect(recipient).toBeVisible();
+    let visitedRecipient = false;
     let scrolledUp = false;
     for (let step = 0; step < 60; step++) {
       const before = await page.evaluate(() => window.scrollY);
       await page.keyboard.press('Shift+Tab');
       if (await focused.count() === 0) break; // focus left the content for the top bar
       await expectBelowBar(page, focused);
+      // The recipient has only 'es' inside the field. Its visible label must come into view too.
+      if (await recipient.evaluate(el => el === document.activeElement)) {
+        visitedRecipient = true;
+        const label = focused.locator('xpath=ancestor::label[1]');
+        await expect(label).toContainText(COPY['move.pasteRecipient']);
+        await expectBelowBar(page, label);
+        const path = info.outputPath('recipient-focus.png');
+        await page.screenshot({ path, animations: 'disabled' });
+        await info.attach('recipient-focus', { path, contentType: 'image/png' });
+      }
       if (!scrolledUp && await page.evaluate(() => window.scrollY) < before) {
         scrolledUp = true;
         const path = info.outputPath('keyboard-focus.png');
@@ -52,6 +65,7 @@ for (const [width, height] of [[1280, 800], [768, 800], [1024, 600], [320, 900]]
     }
     // The walk moved up past the fold, so the browser had to scroll to show a control above it.
     expect(scrolledUp).toBe(true);
+    expect(visitedRecipient).toBe(true);
     expect(watch.pageErrors).toEqual([]);
   });
 }
