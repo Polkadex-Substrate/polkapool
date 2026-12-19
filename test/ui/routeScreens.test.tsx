@@ -102,8 +102,8 @@ test('Sell on testnet stages the swap and the move with two approvals', async ()
   const m = mountApp(), user = userEvent.setup(); await settle(m);
   await user.click(guided('sell'));
   expect(await screen.findByText('Swap PDEX for tUSDT on Polkadex testnet. Then move the tUSDT to Sepolia.')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: t('move.startSwap') })).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.swapOut', 'active'), leg('route.leg.moveOut', 'todo')]);
-  expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy();
   expect(screen.getByLabelText(t('move.amount', { asset: 'PDEX' }))).toBeTruthy();
 });
 
@@ -113,8 +113,8 @@ test('Sell with one approval shows a batch and then a separate delivery step', a
   const n = mountApp({ net: sellNet, chain: { describeSell: () => '0x01', sellFee: async () => 1n, sendSell: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })) } });
   await settle(n);
   await user.click(guided('sell'));
+  expect(await screen.findByRole('button', { name: t('move.sell.review') })).toBeTruthy();
   expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), 'Wait for the funds to reach Sepolia Next']);
-  expect(screen.getByRole('button', { name: t('move.sell.review') })).toBeTruthy();
 });
 
 test('J7: with no Polkadex wallet, Buy accepts a pasted address after an explicit "this is my address"', async () => {
