@@ -251,7 +251,7 @@ export const COPY = Object.freeze({
   'move.chooseEthereum': 'Choose an Ethereum wallet',
   'move.disconnectEthereum': 'Stop using this Ethereum wallet',
   'move.browserWallet': 'Browser wallet',
-  'move.noEvmWalletPhone': 'This browser has no Ethereum wallet. To move tokens from Ethereum, open this page in the browser inside your Ethereum wallet app. Or use a computer.',
+  'move.noEvmWalletPhone': 'This browser has no Ethereum wallet. Open this page in the browser inside your Ethereum wallet app. Or use a computer.',
   'move.cancelled': 'The move was cancelled before asking your wallet. Review again when you are ready.',
   'move.unavailable': 'This step could not finish. Check your connection, then check your latest move before you try again.',
   'move.routeUnchecked': 'The route could not be checked, so nothing was sent. Check your connection and try again.',
