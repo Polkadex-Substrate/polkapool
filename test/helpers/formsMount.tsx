@@ -29,5 +29,7 @@ export async function startForm(path: string, o: { held?: bigint; connect?: bool
     await user.click(await screen.findByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }));
     await act(async () => { await flush(); });
   }
+  // The loading placeholder already has a Pool heading. Wait for the form itself.
+  if (path === '/pool') await screen.findByRole('radiogroup', { name: COPY['pool.tabs'] });
   return { user, timers, f };
 }
