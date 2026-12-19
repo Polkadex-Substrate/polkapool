@@ -14,6 +14,13 @@ import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+const warnings = {
+  'move.senderListed': 'Nothing was sent. The token issuer does not let you send from this Ethereum address.',
+  'move.recipientListed': 'Nothing was sent. This address cannot get this token on Sepolia. Choose another address.',
+  'move.contractListed': 'Nothing was sent. Moves to Sepolia are on hold. The token issuer blocks the receiving contract.',
+  'move.blockListUnavailable': 'Nothing was sent. We could not check if the token issuer allows this address. Try again in a moment.',
+};
+
 test.each([
   ['move.senderListed', ETH],
   ['move.recipientListed', ETH],
@@ -38,6 +45,7 @@ test.each([
   await user.type(amount, '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const alert = await screen.findByText(t(key, { chain: 'Sepolia' }));
+  expect(alert.textContent).toBe(warnings[key]);
   expect(alert.getAttribute('role')).toBe('alert');
   expect(read).toHaveBeenCalledWith(expect.any(String), target, true);
   expect(amount.value).toBe('1');
