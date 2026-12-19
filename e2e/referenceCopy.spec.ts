@@ -36,9 +36,11 @@ async function openMove({ page, context, wallet }: { page: Page; context: Browse
   return { history, recipient, reference };
 }
 
-for (const [denied, scale] of [[false, 1], [true, 1], [false, 2], [true, 2]] as const) {
-  test(`${denied ? 'manual' : 'keyboard'} reference copying in Activity at 320 px with ${scale}x text preserves tracking and survives reload`, async ({ page, context, wallet, node, watch }) => {
-    const { history, recipient, reference } = await openMove({ page, context, wallet }, 320, scale, denied, null);
+for (const [width, denied, scale] of [
+  [320, false, 1], [320, true, 1], [320, false, 2], [320, true, 2], [1280, true, 1], [1280, true, 2],
+] as const) {
+  test(`${denied ? 'manual' : 'keyboard'} reference copying in Activity at ${width} px with ${scale}x text preserves tracking and survives reload`, async ({ page, context, wallet, node, watch }, info) => {
+    const { history, recipient, reference } = await openMove({ page, context, wallet }, width, scale, denied, null);
     const copy = history.getByRole('button', { name: t('reference.copy', { reference: COPY['move.reference'] }) });
     const status = history.getByRole('status', { name: t('reference.status', { reference: COPY['move.reference'] }) });
     await expect(copy).toBeVisible(); await expect(status).toHaveText('');
@@ -49,6 +51,8 @@ for (const [denied, scale] of [[false, 1], [true, 1], [false, 2], [true, 2]] as 
     await expect(copy).toBeFocused();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await expectUncovered(copy);
+    await expect(copy).toHaveText(COPY['tx.copyRecord']);
+    if (denied) await captureReference(copy, info, `activity-ready-${width}-${scale}x`);
     await expect(history.getByText(reference, { exact: true })).toBeVisible();
     expect(await copy.evaluate(button => {
       const label = document.createRange();
@@ -62,7 +66,8 @@ for (const [denied, scale] of [[false, 1], [true, 1], [false, 2], [true, 2]] as 
       await expect(field).toHaveValue(reference); await expect(field).toHaveAttribute('readonly', ''); await expect(field).toBeFocused();
       await expect(field).toHaveAccessibleDescription(COPY['reference.failed']);
       expect(await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(reference);
-      const width = await field.evaluate((el) => [el.scrollWidth, el.clientWidth]); expect(width[0]!).toBeLessThanOrEqual(width[1]!);
+      await captureReference(status, info, `activity-denied-${width}-${scale}x`);
+      const fieldWidth = await field.evaluate((el) => [el.scrollWidth, el.clientWidth]); expect(fieldWidth[0]!).toBeLessThanOrEqual(fieldWidth[1]!);
     } else {
       await expect(status).toHaveText(COPY['activity.copied']);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(reference);
