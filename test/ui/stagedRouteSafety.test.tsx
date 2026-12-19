@@ -149,6 +149,33 @@ test.each(['fresh', 'older tab'])('completed incoming receipt survives reload in
   expect(next.f.sent).toHaveLength(0);
 });
 
+test('a new Buy leaves an earlier arrival in Other Networks and history, outside its tracker', async () => {
+  const { m } = await stage('buy');
+  const storage = m.storage, key = movesKey(TESTNET.id);
+  cleanup();
+  const rows = JSON.parse(storage.getItem(key)!);
+  rows[0].created = 999; // The new route opens at 1000.
+  storage.setItem(key, JSON.stringify(rows));
+  const next = mountApp({ storage }), user = userEvent.setup(); await settle(next);
+  await act(async () => { await next.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(guided('buy'));
+  const tracker = await screen.findByRole('list', { name: t('route.tracker') });
+  const legs = within(tracker).getAllByRole('listitem');
+  expect(legs[0]!.getAttribute('aria-current')).toBe('step');
+  expect(legs[1]!.textContent).toContain(t('route.state.todo'));
+  expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
+  expect(screen.queryByRole('heading', { name: t('move.progressTitle') })).toBeNull();
+  const move = next.services().move!;
+  expect(move.getSnapshot().history).toContainEqual(expect.objectContaining({ id: rows[0].id, state: 'delivered' }));
+  await user.click(button(t('move.across')));
+  expect(screen.getByRole('heading', { name: t('move.progressTitle') })).toBeTruthy();
+  await user.click(button(t('move.continueSwap')));
+  expect(move.getSnapshot().workspace.stage).toBe('localIn');
+  expect(next.f.sent).toHaveLength(0);
+  expect(next.send).not.toHaveBeenCalled();
+  expect(next.chain.send).not.toHaveBeenCalled();
+});
+
 test('an unfinished delivery remains resumable until this tab sees completion in saved history', async () => {
   const { m } = await stage('buy');
   const storage = m.storage;
