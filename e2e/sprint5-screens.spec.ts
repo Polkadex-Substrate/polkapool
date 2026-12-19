@@ -57,6 +57,13 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     // No sideways scroll at 320 (WCAG reflow).
     if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
+    if (state === 'empty-disconnected' && width === 320) {
+      // Chromium paints fixed elements at the current offset in a full-page image.
+      expect(await page.evaluate(() => window.scrollY), 'keep the hidden skip link above the full page').toBe(0);
+      await expectUncovered(page.locator('.move-tabs [aria-pressed="true"]'));
+      await expectUncovered(page.locator('.swap-form .details-row summary'));
+      await expectUncovered(page.locator('#swap-next-step'));
+    }
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}-full.png`), fullPage: true, animations: 'disabled' });
   }
   await page.setViewportSize(keep);
