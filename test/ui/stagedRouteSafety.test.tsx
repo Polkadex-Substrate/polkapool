@@ -485,9 +485,27 @@ test.each(['across', 'buy'] as const)('a paused continuation explains the stop a
   next().focus();
   await user.keyboard('{Enter}');
   expect(move.getSnapshot().workspace.stage).toBe('localIn');
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: t('nav.swap'), level: 2 }));
+  await user.tab();
+  expect(document.activeElement).toBe(button(t('swap.settings')));
   expect(m.send).toHaveBeenCalledOnce();
   expect(m.chain.send).not.toHaveBeenCalled();
   expect(m.f.sent).toHaveLength(0);
+});
+
+test('arrival preserves a chosen focus target and does not focus the card on a restored stage', async () => {
+  const { m, user } = await stage('buy');
+  await user.click(button(t('move.back')));
+  const next = button(t('move.continueSwap')), local = button(t('move.local'));
+  next.addEventListener('click', () => local.focus(), { once: true });
+  next.focus();
+  await user.keyboard('{Enter}');
+  expect(m.services().move!.getSnapshot().workspace.stage).toBe('localIn');
+  expect(document.activeElement).toBe(local);
+  await user.click(button(t('move.back')));
+  act(() => m.services().move!.setWorkspace({ stage: 'localIn' }));
+  expect(screen.getByRole('heading', { name: t('nav.swap'), level: 2 })).toBeTruthy();
+  expect(document.activeElement).toBe(document.body);
 });
 
 async function restoredProceeds() {

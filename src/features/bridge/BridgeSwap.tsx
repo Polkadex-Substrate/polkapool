@@ -19,7 +19,7 @@ import { SwapRecoverySaveStatus } from './SwapRecoverySaveStatus.tsx';
 import { AddressLine } from './AddressLine.tsx';
 import { arrivalSpend } from '../../core/bridge/amount.ts';
 import type { SwapController } from '../swap/controller.ts';
-import { focusFirst } from '../../ui/focusFallback.ts';
+import { focusFirst, lostFocus } from '../../ui/focusFallback.ts';
 import { useFocusMoveAfterReview } from '../../ui/focusHooks.ts';
 import { routeLegs, routeMoveOf, swapLegOf, type RouteKind } from './route.ts';
 import { connectionCopy } from '../../ui/connectionCopy.ts';
@@ -87,6 +87,16 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const setSwapFirst = (swapFirst: boolean) => c.setWorkspace({ swapFirst });
   const [checking, setChecking] = useState(false);
   useFocusMoveAfterReview(!!s.review, s.record?.id ?? null);
+  // Only the arrival button hands focus to Swap. Restoring the same stage must not take focus.
+  const focusSwap = useRef(false);
+  useEffect(() => {
+    if (!focusSwap.current) return;
+    focusSwap.current = false;
+    if (!lostFocus()) return;
+    const title = document.querySelector<HTMLElement>('h2#swap-title');
+    title?.focus({ preventScroll: true });
+    title?.scrollIntoView({ block: 'center' });
+  }, [stage]);
   // A staged swap's reference was just saved: "Check this swap" is the next action (UI-11 item 4b).
   const checkSwap = useRef<HTMLButtonElement>(null);
   // The button is enabled only once the check that follows the save ends, which can be much later: by then
@@ -421,7 +431,10 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           const spend = arrivalSpend(BigInt(r.received), r.form.asset, local.balances, svc.net.assets[r.form.asset]!.minBalance, local.fee, svc.net.limits.feeBufferBps);
           c.clearError();
           if (spend <= 0n) { c.setError('move.smallProceeds'); return; }
-          if (beginSwap(r.form.asset, toDecimalString(spend, r.route.localDecimals))) setStage('localIn');
+          if (beginSwap(r.form.asset, toDecimalString(spend, r.route.localDecimals))) {
+            focusSwap.current = true;
+            setStage('localIn');
+          }
         }}>{t('move.continueSwap')}</button>}
       </>}
       {stage !== 'move' && <>
