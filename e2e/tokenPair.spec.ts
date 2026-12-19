@@ -234,3 +234,37 @@ for (const [width, scale] of routeSizes) {
     expect(watch.pageErrors).toEqual([]);
   });
 }
+
+for (const [width, scale] of routeSizes) {
+  test(`arrival hands focus to the swap card at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    const record = { ...bridgeAddressFixture('in', wallet.address), state: 'delivered' };
+    await page.addInitScript(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.getByRole('button', { name: COPY['move.across'] }).click();
+    const next = page.getByRole('button', { name: COPY['move.continueSwap'] });
+    await expect(next).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready);
+    await next.focus();
+    await page.keyboard.press('Enter');
+    const heading = page.getByRole('heading', { name: COPY['nav.swap'], level: 2, exact: true });
+    await expect(heading).toBeVisible();
+    await expect(heading).toBeFocused();
+    await expectUncovered(heading);
+    expect(await heading.evaluate(el => {
+      const style = getComputedStyle(el);
+      return el.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+    })).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await info.attach(`arrival-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: COPY['swap.settings'] })).toBeFocused();
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
