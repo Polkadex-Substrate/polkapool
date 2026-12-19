@@ -59,8 +59,10 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     const status = history.locator('.move-state');
     await expect(status).toContainText(COPY['move.state.delivery']);
     await captureWarning(status, info, `receipt-pending-${width}-${scale}x.png`);
+    // Reload resumes the saved commitment. A manual check would restart at the source instead.
     receipt = 1n;
-    await history.getByRole('button', { name: COPY['move.recheck'], exact: true }).press('Enter');
+    await page.reload();
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await expect(status).toHaveAttribute('data-state', 'delivered');
     await expect(status).toContainText(COPY['move.state.delivered']);
     await expect(history.getByText(COPY['move.state.delivery'])).toHaveCount(0);
