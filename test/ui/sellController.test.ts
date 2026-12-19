@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { tKey } from '../../src/copy/en.ts';
 import { MoveController } from '../../src/features/bridge/controller.ts';
 import { getAmountOut } from '../../src/core/amm/formula.ts';
 import { minReceived } from '../../src/core/amm/protection.ts';
@@ -126,6 +127,7 @@ describe('sell approval and tracking (FR-R4)', () => {
   test('a wallet rejection fails it; an interrupted broadcast after the wallet stays unknown', async () => {
     const f = moveSetup({ sell: true }); await f.c.review(); f.c.confirmRecipient(true); await f.c.confirm();
     f.sellHandlers().emit({ type: 'walletRejected' }); expect(f.c.getSnapshot()).toMatchObject({ record: { state: 'failed' }, error: 'move.walletCancelled' });
+    expect(tKey(f.c.getSnapshot().error!, {}, 'move.unavailable')).toBe('The wallet did not connect or approve this step.');
     const g = moveSetup({ sell: true }); await g.c.review();
     vi.mocked(g.chain.sendSell!).mockImplementation((_p, _hex, _a, h) => { h.onWalletRequest!(); throw new Error('lost'); });
     g.c.confirmRecipient(true); await g.c.confirm(); expect(g.c.getSnapshot().record?.state).toBe('unknown'); f.c.stop(); g.c.stop();
