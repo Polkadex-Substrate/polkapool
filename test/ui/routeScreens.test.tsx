@@ -212,8 +212,8 @@ test.each([
 });
 
 test.each([
-  ['moveIn', 'buy', 'Transfers in this direction are unavailable.'],
-  ['routeSell', 'sell', 'This combination of a transfer and a swap is unavailable.'],
+  ['moveIn', 'buy', 'You cannot send tokens in this direction right now.'],
+  ['routeSell', 'sell', 'You cannot pair this move with this swap right now.'],
   ['swap', 'buy', 'Swaps on Polkadex are unavailable.'],
 ] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== feature);

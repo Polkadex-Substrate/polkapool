@@ -105,7 +105,7 @@ test.each(['swap', 'routeSell'])('a %s pause freezes a mixed pair but still lets
   expect(primary().disabled).toBe(true);
   expect(first().checked).toBe(true);
   expect(first().disabled).toBe(false);
-  expect(document.getElementById(first().getAttribute('aria-describedby')!)!.textContent).toContain('unavailable');
+  expect(document.getElementById(first().getAttribute('aria-describedby')!)!.textContent).toBe('You cannot pair this move with this swap right now.');
   for (const name of ['From Polkadex testnet', 'To Sepolia']) {
     expect(select(name).disabled).toBe(true);
     expect(select(name).getAttribute('aria-describedby')).toBe(first().getAttribute('aria-describedby'));

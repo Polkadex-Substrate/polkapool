@@ -11,11 +11,12 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+const pauseSizes = [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const;
+for (const [width, scale] of pauseSizes) {
   test(`paused pairs explain the unavailable step at ${width}px and ${scale}x text`, async ({ page, statusHost, wallet, node, watch }, info) => {
     statusHost.scenario = 'halt';
     await page.setViewportSize({ width, height: 900 });
-    if (scale > 1) await enlarge(page, scale, false);
+    if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     const group = page.getByText(COPY['route.group'], { exact: true });
@@ -24,7 +25,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(choices).toHaveCount(4);
     for (const choice of await choices.all()) {
       await expect(choice).toBeDisabled();
-      await expect(choice).toHaveAccessibleDescription(/Transfers in this direction are unavailable/);
+      await expect(choice).toHaveAccessibleDescription('You cannot send tokens in this direction right now.');
     }
     await page.keyboard.press('Tab');
     const status = page.getByRole('link', { name: COPY['move.statusLink'] });
@@ -35,18 +36,20 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await page.evaluate(() => document.fonts.ready);
     expect(await status.evaluate(link => [...link.getClientRects()].every(r =>
       link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))))).toBe(true);
-    await info.attach('status-focus.png', { body: await page.screenshot(), contentType: 'image/png' });
+    await info.attach(`status-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     const reasons = page.locator('.guided-routes p');
     await expect(reasons).toHaveCount(2);
     for (const [index, reason] of (await reasons.all()).entries()) {
       await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(reason);
-      await info.attach(`paused-pair-${index}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`paused-pair-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
+}
 
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
   test(`guided balances follow keyboard selection at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false);
@@ -183,37 +186,39 @@ test('a saved transfer shows its locked direction without an active menu arrow',
   expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
 });
 
-test('a paused continuation after reload explains why at 320px with doubled text', async ({ page, wallet, statusHost, node, watch }, info) => {
-  statusHost.scenario = 'halt';
-  const record = { ...bridgeAddressFixture('in', wallet.address), state: 'delivered' };
-  await page.addInitScript(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
-  await page.setViewportSize({ width: 320, height: 900 });
-  await enlarge(page, 2, false);
-  await open(page, '/', COPY['nav.swap']);
-  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-  await connectWallet(page, wallet);
-  await page.getByRole('button', { name: COPY['move.across'] }).click();
-  const next = page.getByRole('button', { name: COPY['move.continueSwap'] });
-  await expect(next).toBeVisible();
-  expect(await next.isDisabled()).toBe(true);
-  await expect(next).toHaveAccessibleDescription(COPY['route.blocked.route']);
-  const reason = page.locator('.move-card').getByText(COPY['route.blocked.route'], { exact: true });
-  await page.evaluate(() => document.fonts.ready);
-  // Bring the reason and the button into view together, centred in the part of the window below the sticky
-  // top bar. At 320x900 with doubled text the bar is sticky and tall, so centring the reason alone can push the button below the window.
-  await reason.evaluate((el, button) => {
-    const bar = document.querySelector('.topbar');
-    const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
-    const a = el.getBoundingClientRect(), b = button.getBoundingClientRect();
-    const middle = (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2;
-    window.scrollBy({ top: middle - (covered + (innerHeight - covered) / 2), behavior: 'instant' });
-  }, await next.elementHandle());
-  await expectUncovered(reason);
-  await expectUncovered(next);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await info.attach('paused-arrival.png', { body: await page.screenshot(), contentType: 'image/png' });
-  expect(wallet.signed).toHaveLength(0);
-  expect(node.included).toHaveLength(0);
-  expect(watch.strayRequests).toEqual([]);
-  expect(watch.pageErrors).toEqual([]);
-});
+for (const [width, scale] of pauseSizes) {
+  test(`a paused continuation after reload explains why at ${width}px and ${scale}x text`, async ({ page, wallet, statusHost, node, watch }, info) => {
+    statusHost.scenario = 'halt';
+    const record = { ...bridgeAddressFixture('in', wallet.address), state: 'delivered' };
+    await page.addInitScript(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.getByRole('button', { name: COPY['move.across'] }).click();
+    const next = page.getByRole('button', { name: COPY['move.continueSwap'] });
+    await expect(next).toBeVisible();
+    expect(await next.isDisabled()).toBe(true);
+    await expect(next).toHaveAccessibleDescription(COPY['route.blocked.route']);
+    const reason = page.locator('.move-card').getByText(COPY['route.blocked.route'], { exact: true });
+    await page.evaluate(() => document.fonts.ready);
+    // Bring the reason and the button into view together, centred in the part of the window below the sticky
+    // top bar. At 320x900 with doubled text the bar is sticky and tall, so centring the reason alone can push the button below the window.
+    await reason.evaluate((el, button) => {
+      const bar = document.querySelector('.topbar');
+      const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+      const a = el.getBoundingClientRect(), b = button.getBoundingClientRect();
+      const middle = (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2;
+      window.scrollBy({ top: middle - (covered + (innerHeight - covered) / 2), behavior: 'instant' });
+    }, await next.elementHandle());
+    await expectUncovered(reason);
+    await expectUncovered(next);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await info.attach(`paused-arrival-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
