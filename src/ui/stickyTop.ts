@@ -11,8 +11,8 @@ export function stickyTopHeight(): number {
 const REVEAL_GAP = 8;
 
 /**
- * Scroll a control the sticky top bar covers to just below the bar. A control inside the bar, one already below
- * it, and a bar that scrolls with the page (it covers nothing) move nothing.
+ * Reveal a control and its wrapping label when the sticky bar covers them. Leave the page still
+ * for a control inside the bar, a field and label already clear of it, or a bar that scrolls away.
  */
 export function revealBelowBar(el: Element): void {
   const bar = document.querySelector('.topbar');
