@@ -453,6 +453,7 @@ test.each([
 });
 
 test.each([
+  'move.recipient', 'move.confirmAddress', 'move.confirmEvmAddress',
   'move.receivingWallet', 'move.pastedLabel', 'move.recipientKind', 'move.recipientConnected',
   'move.confirmAddressCheck', 'move.confirmEvmAddressCheck', 'move.blockListLabel',
   'move.blockList.senderClear', 'move.blockList.recipientClear', 'move.blockList.notChecked',

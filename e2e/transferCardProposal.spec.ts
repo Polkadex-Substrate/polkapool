@@ -59,7 +59,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(summary.getByText(COPY[incoming ? 'move.waitIn' : 'move.waitOut'])).toBeVisible();
       await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
       await expect(page.getByText(COPY['move.separate'], { exact: true })).toBeVisible();
-      await expect(page.getByLabel(incoming ? COPY['move.pasteRecipient'] : 'Receiving address on Sepolia')).toBeVisible();
+      await expect(page.getByLabel(incoming ? COPY['move.pasteRecipient'] : 'Address that gets the funds on Sepolia')).toBeVisible();
       await expect(page.locator('.move-wallets button')).toHaveCount(2);
       const action = page.locator('.move-card .btn-cta');
       await expect(action).toHaveCount(1);
