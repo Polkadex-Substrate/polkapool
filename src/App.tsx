@@ -3,6 +3,7 @@ import { connectionName } from './ui/connectionName.ts';
 import { createHashRouter, RouterProvider, NavLink, Outlet, Link, useLocation, type RouteObject } from 'react-router-dom';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusRouteHeading, routeFocus, skipToContent } from './ui/routeFocus.ts';
+import { trackStickyTop } from './ui/stickyTop.ts';
 import { POLKADEX_EXPLORER_URL, type PolkadexNetworkConfig } from './config/networks.ts';
 import type { BuildInfo } from './ui/environment.ts';
 import { t, tKey } from './copy/en.ts';
@@ -58,6 +59,9 @@ function useRoutePresentation(net: Readonly<PolkadexNetworkConfig>): void {
 function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories' | 'configOk'>) {
   const svc = useAppServices()!; // Shell is always inside AppServicesProvider.
   useRoutePresentation(net);
+  // #333: reveal focused controls hidden by the sticky bar.
+  const topbar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => trackStickyTop(topbar.current!), []);
   const { pathname } = useLocation();
   const [testnetHidden, setTestnetHidden] = useState(false);
   const connection = svc.conn;
@@ -76,7 +80,7 @@ function Shell({ net, build, pathGateway }: Omit<AppProps, 'framed' | 'factories
         </div>
       )}
       {pathGateway && <div className="strip strip-warn" role="alert"><span className="strip-text">{t('shell.pathGateway')}</span></div>}
-      <header className="topbar">
+      <header className="topbar" ref={topbar}>
         <div className="topbar-inner">
           <Link to="/" className="brand">
             <BrandMark className="brand-mark" />

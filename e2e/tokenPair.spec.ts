@@ -199,7 +199,15 @@ test('a paused continuation after reload explains why at 320px with doubled text
   await expect(next).toHaveAccessibleDescription(COPY['route.blocked.route']);
   const reason = page.locator('.move-card').getByText(COPY['route.blocked.route'], { exact: true });
   await page.evaluate(() => document.fonts.ready);
-  await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  // Bring the reason and the button into view together, centred in the part of the window below the sticky
+  // top bar. At 320x900 with doubled text the bar is sticky and tall, so centring the reason alone can push the button below the window.
+  await reason.evaluate((el, button) => {
+    const bar = document.querySelector('.topbar');
+    const covered = bar && getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+    const a = el.getBoundingClientRect(), b = button.getBoundingClientRect();
+    const middle = (Math.min(a.top, b.top) + Math.max(a.bottom, b.bottom)) / 2;
+    window.scrollBy({ top: middle - (covered + (innerHeight - covered) / 2), behavior: 'instant' });
+  }, await next.elementHandle());
   await expectUncovered(reason);
   await expectUncovered(next);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -195,6 +195,9 @@ working; try again a minute later.
 - [ ] On a wide window, open Other Networks, press Shift+Tab until "Skip to main
       content" shows at the top left, then press Enter. The two mode buttons at the
       top are fully in view, not under the top bar (#331).
+- [ ] At 1280 x 800 and at 768 x 800, scroll Other Networks to the bottom and
+      press Shift+Tab up through it. Each control that takes focus is fully in
+      view below the top bar, never under it (#333).
 - [ ] Narrow the window to phone width (or use the browser's device mode at
       390 x 844): nothing is cut off, no sideways scrolling, buttons are easy
       to hit; the review opens from the bottom.

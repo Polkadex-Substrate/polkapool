@@ -133,6 +133,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 }
 .strip-close:hover { background: var(--warning-soft); }
 
+/* No root scroll-padding for the sticky top bar: with it, Chrome scrolls the page by about 400 px whenever a
+   control inside the bar is brought into view. src/ui/stickyTop.ts moves a focused control out from under the
+   bar instead (#333, #352). */
 .topbar {
   position: sticky; top: 0; z-index: 20;
   background: var(--topbar-bg);
@@ -184,7 +187,6 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .network-connection-bad .network-state { color: var(--danger); }
 .connection-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
 
-.main h1 { scroll-margin-top: 80px; } /* the sticky top bar must not cover the heading focus lands on (UI-12) */
 .main { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px 48px; }
 
 .footer {

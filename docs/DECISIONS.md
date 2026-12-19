@@ -2595,9 +2595,10 @@ the same date. Each entry says what differs, why, and what follows from it.
     nothing when the same text is set twice. After a route change focus
     goes to the page heading (tabIndex -1), but never on first load, and
     a deferred page takes it only when it arrives after a navigation, not
-    after a load. Headings get scroll-margin-top 80px; the exact top bar
-    height was not measured, so the value is generous and no token was
-    added.
+    after a load. Headings got scroll-margin-top 80px; the exact top bar
+    height was not measured, so the value was generous and no token was
+    added. Decision 303 replaced the margin with a check for controls
+    hidden by the top bar.
 
     Why: spec 2026-11-17 section 12 named the behaviours but not these
     mechanisms. The 80px value needs a look at the fidelity screens.
@@ -4264,3 +4265,25 @@ the same date. Each entry says what differs, why, and what follows from it.
     [launch evidence](release-evidence/BRIDGE-BANDWIDTH.md) lists the four
     sender entries and the calculation. Prices and volumes still need
     evidence. Buy last under #169 because the period starts at credit.
+
+303. **Focus lands below the measured sticky top bar (#333).**
+    The app measures the bar when focus changes (src/ui/stickyTop.ts).
+    Two timer turns let the browser scroll first, including in WebKit.
+    If the sticky bar covers the focused control or its wrapping label,
+    the page scrolls to leave an 8px gap. The control takes priority
+    when both cannot fit below the bar. A hit test keeps the
+    page still behind a dialog, sheet or fixed skip link. A pointer
+    press cancels pending work and suppresses the reveal while pressed
+    so the button cannot move away before the click.
+    A control inside the bar is never scrolled. The root has no
+    scroll-padding: with it, Chrome scrolled the page by about 400px
+    whenever a control inside the sticky bar was brought into view
+    (opening or closing the wallet menu, #352 review and CI runs 612 to
+    617). The skip link and Try again move focus to the content with the
+    same measure, so its start lands just below the bar. The fixed 80px
+    heading margin is gone: it cleared the 69px one-row bar but not the
+    127px two-row bar from 640 to 900px.
+
+    Why: one measured value covers every focus target at every width,
+    where per-element margins missed some targets and a fixed value
+    missed the taller bar.
