@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// FR-S4 in the screens: the Advanced toggle is off by default, warns plainly
+// FR-S4 in the screens: the wallet minimum toggle is off by default, warns plainly
 // when on, applies to the reviewed call, and cannot stay on out of sight.
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -16,6 +16,7 @@ const open = async () => { const m = await setupM6(), user = userEvent.setup(); 
 
 test('the toggle is off by default with a short note, and the plan keeps the wallet alive', async () => {
   const { m } = await open();
+  expect(screen.getByText('PDEX to keep in your wallet')).toBeTruthy();
   expect((screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: nb('1 PDEX') }) }) as HTMLInputElement).checked).toBe(false);
   expect(screen.getByText(plain(t('swap.keepMinOff', { walletMin: nb('1 PDEX') })))).toBeTruthy();
   expect(screen.queryByText(plain(t('swap.keepMinWarn', { walletMin: nb('1 PDEX') })))).toBeNull();
@@ -24,6 +25,7 @@ test('the toggle is off by default with a short note, and the plan keeps the wal
 test('turning it on shows the removal warning and the reviewed call is keep_alive false; the review repeats the warning', async () => {
   const { m, user } = await open();
   await user.click(screen.getByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: nb('1 PDEX') }) }));
+  expect(screen.getByText('PDEX to keep in your wallet')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toBe(t('swap.keepMinWarn', { walletMin: nb('1 PDEX') }));
   expect(screen.queryByText(plain(t('swap.keepMinOff', { walletMin: nb('1 PDEX') })))).toBeNull();
   m.swap.openReview(); expect(m.swap.getSnapshot().review!.plan.keepAlive).toBe(false);
@@ -36,6 +38,7 @@ test('typing an exact receive amount switches mode, hides the toggle and puts ke
   expect(m.swap.getSnapshot().form.keepAlive).toBe(true);
   cleanup(); render(<MemoryRouter><SwapPage /></MemoryRouter>);
   await userEvent.setup().click(screen.getByRole('button', { name: t('swap.settings') }));
+  expect(screen.queryByText('PDEX to keep in your wallet')).toBeNull();
   expect(screen.queryByRole('checkbox', { name: t('swap.keepMinToggle', { walletMin: nb('1 PDEX') }) })).toBeNull();
 });
 

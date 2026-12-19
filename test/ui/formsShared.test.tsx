@@ -24,7 +24,7 @@ test('Swap and Pool settings are the same panel: same structure, name, classes a
   cleanup();
   const b = await start('/pool'); await b.user.click(gear());
   const poolRadios = [...document.querySelectorAll<HTMLInputElement>('.settings-panel input[type=radio]')].map((r) => r.name);
-  // Swap adds only the Advanced block under the error line.
+  // Swap adds only the wallet minimum block under the error line.
   expect(swapShape.replace(/\|DIV\.advanced.*$/, '')).toBe(shape());
   expect(new Set(swapRadios).size).toBe(1); expect(new Set(poolRadios).size).toBe(1);
 });
