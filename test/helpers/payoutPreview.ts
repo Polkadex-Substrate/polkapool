@@ -12,6 +12,7 @@ export function payoutPreview(source: HTMLElement): string {
     field.setAttribute('value', inputs[i]!.value);
     field.toggleAttribute('checked', inputs[i]!.checked);
   });
+  if (source.matches('.trade-workspace')) return copy.outerHTML;
   const workspace = source.closest<HTMLElement>('.trade-workspace')!.cloneNode(false) as HTMLElement;
   workspace.append(copy);
   return workspace.outerHTML;

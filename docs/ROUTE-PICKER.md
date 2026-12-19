@@ -151,7 +151,7 @@ Neither example opens a review or requests a signature.
 - A direct transfer keeps tUSDT on both sides. Review move is the next
   action. The move fee is in tUSDT.
 - With First swap selected, the local swap spends tUSDT and the transfer
-  sends PDEX. Continue to swap comes first. The two reviews have separate
+  sends PDEX. **Set up a swap** comes first. The two reviews have separate
   fees. The move fee is in PDEX. Only confirmed proceeds can fund the
   later transfer.
 
