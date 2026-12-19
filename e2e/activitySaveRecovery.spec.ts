@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { enlarge } from './support/enlarge.ts';
+import { captureWarning } from './support/screenVisibility.ts';
+import { unreadableKey } from '../src/core/storage/unreadable.ts';
 import { COPY } from '../src/copy/en.ts';
 import { activityKey } from '../src/core/activity/activity.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
@@ -58,4 +61,60 @@ for (const kind of ['local', 'moves'] as const) {
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
   });
+}
+
+// #225. Exercise the Move card through storage failures, without starting a transfer.
+for (const problem of ['read', 'preserve', 'save'] as const) {
+  for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
+    test(`Move storage warning for ${problem} at ${width}px with ${scale}x text`, async ({ page, context, wallet, node, watch }, info) => {
+      const key = movesKey(NET.id), kept = unreadableKey(NET.id);
+      const backup = problem === 'save' ? await seed(page, wallet.address, key) : null;
+      if (!backup) {
+        await page.addInitScript(({ key, kept, problem }) => {
+          localStorage.setItem(key, 'unreadable move fixture');
+          const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+          Storage.prototype.getItem = function (name) {
+            if (problem === 'read' && this === localStorage && name === key) throw new DOMException('denied', 'SecurityError');
+            return get.call(this, name);
+          };
+          Storage.prototype.setItem = function (name, value) {
+            if (problem === 'preserve' && this === localStorage && name === kept) throw new DOMException('test quota', 'QuotaExceededError');
+            set.call(this, name, value);
+          };
+        }, { key, kept, problem });
+      }
+      await page.setViewportSize({ width, height: 900 });
+      if (scale === 2) await enlarge(page, 2, false, true);
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      await connectWallet(page, wallet);
+      const stored = async () => (await context.storageState()).origins.flatMap(o => o.localStorage).filter(row => row.name === key || row.name === kept);
+      const before = await stored();
+      if (backup) {
+        const nav = page.getByRole('navigation', { name: COPY['nav.main'] });
+        await nav.getByRole('link', { name: COPY['nav.activity'], exact: true }).press('Enter');
+        await expect(page.getByRole('region', { name: COPY['move.historyTitle'] })).toBeVisible();
+        await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({
+          name: 'activity.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)),
+        });
+        await expect(page.getByText(COPY['activity.save.moves.warning'], { exact: true })).toBeVisible();
+        await nav.getByRole('link', { name: COPY['nav.swap'], exact: true }).press('Enter');
+      } else {
+        expect(before).toEqual([{ name: key, value: 'unreadable move fixture' }]);
+      }
+      await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
+      const messages = { read: 'move.historyInvalid', preserve: 'move.unreadableNotKept', save: 'move.notSaved' } as const;
+      const alert = page.getByText(COPY[messages[problem]], { exact: true });
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveAttribute('role', 'alert');
+      await captureWarning(alert, info, `move-storage-${problem}-${width}-${scale}x.png`);
+      expect(await stored()).toEqual(before);
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+      expect(watch.pageErrors).toEqual([]);
+      expect(watch.consoleErrors).toEqual([]);
+      expect(watch.strayRequests).toEqual([]);
+      expect(await cspViolations(page)).toEqual([]);
+    });
+  }
 }
