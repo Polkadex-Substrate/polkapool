@@ -120,17 +120,26 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [1280, 2]] as const
       await page.getByRole('button', { name: COPY['move.across'] }).click();
       const check = page.getByRole('button', { name: COPY['move.checkSwap'], exact: true });
       const reference = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
+      await page.getByRole('button', { name: COPY['move.back'], exact: true }).focus();
+      await page.keyboard.press('Tab');
       if (saved) {
         await expect(check).toBeEnabled();
         await expect(reference).toHaveCount(0);
-        await check.focus();
+        await expect(page.getByRole('button', { name: COPY['move.neverSent'], exact: true })).toHaveCount(0);
+        await expect(page.getByText(COPY['move.neverSentNote'], { exact: true })).toHaveCount(0);
         await expect(check).toBeFocused();
       } else {
         await expect(check).toBeDisabled();
-        await reference.focus();
+        await expect(page.getByRole('button', { name: COPY['move.neverSent'], exact: true })).toBeFocused();
+        await page.keyboard.press('Tab');
         await expect(reference).toBeFocused();
         await expect(page.getByText(COPY['move.neverSentNote'], { exact: true })).toBeVisible();
       }
+      const target = saved ? check : reference;
+      await expect(target).toHaveCSS('outline-style', 'solid');
+      await expect(target).toHaveCSS('outline-width', '2px');
+      await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(target);
       await expect(page.getByText(COPY['move.restoreSwap'], { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: COPY['move.continuePending'], exact: true })).toBeDisabled();
       await page.evaluate(() => { window.scrollTo({ top: 0, behavior: 'instant' }); return document.fonts.ready.then(() => undefined); });
