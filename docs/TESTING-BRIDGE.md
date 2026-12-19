@@ -130,18 +130,19 @@ stop if the balance does not cover the amount plus the fee.
    Time limit "None. This move cannot expire.", Token gateway
    contract `0x48224cdca08dbeb1b388ad1d408584c23e33db3b`. Approve once in
    the Polkadex wallet.
-2. Expect "Sent. Waiting for confirmation on the receiving network" with a
-   Sending reference and, once finalized, a Delivery reference. Delivery
+2. Expect "Sent. Waiting for confirmation on the receiving network" with
+   "Reference from the wallet you used" (sending hash). Once finalized, look
+   for "Reference to check if the funds arrived" (delivery reference). Delivery
    can take 20 minutes or longer. Your Polkadex tUSDT should drop by 2 (1
    moved, 1 fee); write down the before and after balances.
 3. Find it on Polkadex. There is no testnet explorer of our own
    (explorer.polkadex.ee is mainnet only). Open Polkadot.js Apps on the
    testnet,
    https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Fpolkadex-testnet.polkadex.ee#/explorer
-   and search the block that included the Sending reference (Activity shows
+   and search the block that included the sending hash (Activity shows
    it); the extrinsic is `hyperFungibleToken.send` with a
    `hyperFungibleToken.TokenSent` event (from, to, amount, dest,
-   commitment; the commitment is the Delivery reference) and a
+   commitment; the commitment is the delivery reference) and a
    `hyperFungibleToken.BridgeFeePaid` event whose fee must be 1000000 for
    asset 777001, paid to the collector above.
 4. Find it on Sepolia. On https://sepolia.etherscan.io open your receiving

@@ -7,7 +7,7 @@ passed the main checks and all 66 browser scenarios, including M25 and M26.
 
 ## Behavior and review
 
-The Across networks screen and Activity now show failed saves of staged-swap
+Swap under Other Networks and the Activity page show failed saves of staged-swap
 recovery details separately from move-history saves. Retry saving writes the
 latest recovery state without checking the network, requesting a signature,
 submitting a transaction or changing a transfer's outcome. It reports another
@@ -60,22 +60,25 @@ The broader suite caught duplicate Activity notices caused by sibling
 components sharing a React key. Giving the new panel its own network key
 resolved the existing Activity and flow regressions; the affected suites pass.
 
-Two browser scenarios recover a late swap hash while writes fail, then retry
-from either Across networks or Activity at 320 px. They check keyboard saving,
+The original browser scenarios recovered a late swap hash while writes failed,
+then retried from Swap or Activity at 320 px. They check keyboard saving,
 reference copying, axe, persistence after reload and disabled continuation
 until fresh verification. Both assert zero signing and submitted transactions.
 
 ## Run locally
 
+On main, the #225 checks compare the unsaved swap warning on Swap and Activity
+at 320 and 1280 px with normal and doubled text.
+
 Use Node 22 (`>=22.12.0 <23`) and npm 10.9.x.
 
 ```sh
 git fetch origin
-git switch feat/m27-swap-recovery-saving
+git switch main
 git pull --ff-only
 node --version
 npm --version
-npm ci
+npm ci --ignore-scripts
 npm run check
 npx playwright install chromium
 npm run test:e2e
@@ -91,10 +94,11 @@ npm run test:e2e -- e2e/swapRecoverySaving.spec.ts
 
 If a staged-swap recovery save fails, keep the displayed swap reference before
 leaving. Restore storage access or free space without clearing Polkapool site
-data, then retry saving. A successful save should remove the warning and show
-a confirmation without opening a wallet. If the app could not initially read
-the saved recovery details, keep new references and restore access before
-reloading; the retry intentionally cannot replace the preserved data.
+data, then choose "Try to save swap details again". A successful save should
+remove the warning and show a confirmation without opening a wallet.
+If the app could not initially read the saved recovery details, keep new
+references and restore access before reloading. Retry cannot replace the
+preserved data.
 
 ## Validation and limits
 

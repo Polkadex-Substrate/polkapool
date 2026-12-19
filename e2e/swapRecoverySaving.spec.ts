@@ -1,3 +1,4 @@
+import { captureReference } from './support/referenceCapture.ts';
 import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 import AxeBuilder from '@axe-core/playwright';
@@ -12,8 +13,11 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
 const FAILURE_KEY = 'e2e-m27-recovery-save-failure';
-for (const destination of ['swap', 'activity'] as const) {
-  test(`${destination} retries a late swap-reference save at 320 px and reloads without authorizing the next transfer`, async ({ page, context, wallet, node, watch }) => {
+for (const [destination, width, scale] of [
+  ['swap', 320, 1], ['swap', 320, 2], ['swap', 1280, 1], ['swap', 1280, 2],
+  ['activity', 320, 1], ['activity', 320, 2], ['activity', 1280, 1], ['activity', 1280, 2],
+] as const) {
+  test(`${destination} retries a late swap-reference save at ${width} px with ${scale}x text and reloads without authorizing the next transfer`, async ({ page, context, wallet, node, watch }, info) => {
     const key = journeyKey(NET.id);
     // The reference is saved only once a block of the window holds it with the swap's call and account (audit UI-2).
     const placed = node.placeForeign(wallet.address, false), HASH = placed.hash;
@@ -30,7 +34,8 @@ for (const destination of ['swap', 'activity'] as const) {
       };
     }, { key, journey, failureKey: FAILURE_KEY });
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.setViewportSize({ width: 320, height: 700 });
+    await page.setViewportSize({ width, height: 700 });
+    if (scale === 2) await enlarge(page, 2, false, true);
     await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet); await page.getByRole('button', { name: COPY['move.across'] }).click();
     await page.getByRole('textbox', { name: COPY['move.recoverHash'] }).fill(HASH);
@@ -43,11 +48,14 @@ for (const destination of ['swap', 'activity'] as const) {
       await expect(page.getByRole('status', { name: COPY['activity.importStatus'] })).toBeAttached();
       await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toBeVisible();
     }
+    await captureReference(page.getByText(COPY['move.recovery.warning'], { exact: true }), info, `warning-${destination}-${width}-${scale}x`);
+    const copy = page.getByRole('button', { name: t('reference.copy', { reference: COPY['move.recovery.reference'] }), exact: true });
+    await captureReference(copy, info, `unsaved-${destination}-${width}-${scale}x`);
     const retry = page.getByRole('button', { name: COPY['move.recovery.retry'] });
     const feedback = page.getByRole('status', { name: COPY['move.recovery.status'] });
     await retry.focus(); await page.keyboard.press('Enter'); await expect(feedback).toHaveText(COPY['move.recovery.failed']);
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBeNull();
-    await page.getByRole('button', { name: t('reference.copy', { reference: COPY['move.recovery.reference'] }) }).click();
+    await copy.click();
     await expect(page.getByRole('status', { name: t('reference.status', { reference: COPY['move.recovery.reference'] }) })).toHaveText(COPY['activity.copied']);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(HASH);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
