@@ -18,7 +18,7 @@ const KEY = journeyKey(TESTNET.id);
 const warning = 'This browser could not save the details you need to resume your swap. Keep the swap reference before you leave. The file you export from Activity leaves these details out.';
 const blocked = 'Saved swap recovery details could not be loaded safely. They are left untouched. Keep any new transaction references, restore browser storage access or free space, then reload. Check your wallet before starting another swap.';
 const retry = () => screen.getByRole('button', { name: 'Try to save swap details again' });
-const status = () => screen.getByRole('status', { name: 'Swap recovery save status' });
+const status = () => screen.getByRole('status', { name: 'Save status for your swap details' });
 async function open(page: 'activity' | 'swap', readFailure = false) {
   const storage = memoryStorage(); storage.setItem(KEY, JSON.stringify(savedJourney()));
   const get = storage.getItem.bind(storage), read = vi.spyOn(storage, 'getItem').mockImplementation((key) => { if (readFailure && key === KEY) throw new Error('denied'); return get(key); });
@@ -37,7 +37,7 @@ test.each(['activity', 'swap'] as const)('%s exposes independent recovery retrie
   fireEvent.click(retry()); expect(status().textContent).toBe('Saving still failed. Keep the swap reference and stay on this page.');
   expect(screen.getByRole('button', { name: 'Copy this text. Reference for this swap' })).toBeTruthy();
   m.write.mockRestore(); fireEvent.click(retry());
-  expect(status().textContent).toBe('Swap recovery details saved in this browser.'); expect(screen.queryByText(warning)).toBeNull();
+  expect(status().textContent).toBe('This browser saved the details you need to resume your swap.'); expect(screen.queryByText(warning)).toBeNull();
   expect(JSON.parse(m.storage.getItem(KEY)!).checkpoint.hash).toBe(TX);
   expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
@@ -75,11 +75,11 @@ test('replacing the controller resets saving feedback and successful persistence
   m.write.mockRestore(); fireEvent.click(retry()); expect(status().textContent).toContain('saved in this browser');
   cleanup(); const next = moveSetup({ storage: m.storage });
   const view = render(<SwapRecoverySaveStatus c={next.c} />);
-  expect(screen.queryByRole('status', { name: 'Swap recovery save status' })).toBeNull();
+  expect(screen.queryByRole('status', { name: 'Save status for your swap details' })).toBeNull();
   const write = vi.spyOn(m.storage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
   act(() => { next.c.setForm({ text: '3' }); }); fireEvent.click(retry()); write.mockRestore();
   const replacement = moveSetup({ storage: m.storage }); view.rerender(<SwapRecoverySaveStatus c={replacement.c} />);
-  expect(screen.queryByRole('status', { name: 'Swap recovery save status' })).toBeNull(); next.c.stop(); replacement.c.stop();
+  expect(screen.queryByRole('status', { name: 'Save status for your swap details' })).toBeNull(); next.c.stop(); replacement.c.stop();
 });
 
 test('unpreserved data shows blocked recovery guidance and preserves the available reference for its owner', () => {
