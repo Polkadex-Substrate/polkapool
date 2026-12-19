@@ -17,6 +17,15 @@ describe('bridge deployment requirements', () => {
   });
 });
 
+test('staged transfer guides name the current setup buttons in both directions', () => {
+  const guide = read('docs/TESTING-BRIDGE.md');
+  const steps = guide.slice(guide.indexOf('## Exercise both directions'), guide.indexOf('## Failure and recovery checks')).replace(/\s+/g, ' ');
+  for (const key of ['move.continueSwap', 'move.startSwap', 'move.continueMove'] as const) {
+    expect.soft(steps, key).toContain('**' + t(key) + '**');
+  }
+  expect(read('docs/ROUTE-PICKER.md')).toContain('**' + t('move.startSwap') + '**');
+});
+
 test('bridge pre-flight checks use the current route, recipient and issuer labels', () => {
   const guide = read('docs/TESTING-BRIDGE.md');
   const checks = guide.slice(guide.indexOf('## Routes,'), guide.indexOf('## Automated and live validation')).replace(/\s+/g, ' ');

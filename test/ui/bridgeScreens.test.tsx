@@ -109,11 +109,11 @@ async function ready(m: ReturnType<typeof mount>, user: ReturnType<typeof userEv
   await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
 }
-test('UI-22 Move: Enter does what "Continue to swap" does, the same function the click calls', async () => {
+test('UI-22 Move: Enter does what "Set up a swap" does, the same function the click calls', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
-  const button = screen.getByRole('button', { name: t('move.startSwap') });
+  const button = screen.getByRole('button', { name: 'Set up a swap' });
   expect(button.getAttribute('type')).toBe('submit');
   vi.spyOn(m.services().move!, 'checkRoute').mockRejectedValue('offline');
   fireEvent.submit(button.closest('form')!);
@@ -122,7 +122,7 @@ test('UI-22 Move: Enter does what "Continue to swap" does, the same function the
 });
 // Review S5 L5 (design 5.2): the submit handler guards itself, so a second submit while the first
 // check runs does nothing even if the fieldset ever stops blocking Enter.
-test('UI-22 Move: a second submit while Continue to swap is checking starts nothing', async () => {
+test('UI-22 Move: a second submit while Set up a swap is checking starts nothing', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
@@ -246,7 +246,9 @@ test('move in requires an explicit review, waits for destination delivery, then 
   captureStage('arrived');
   expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-secondary')).toBe(true);
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') })); expect(screen.getByText(t('move.paused'))).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  screen.getByRole('button', { name: 'Tokens arrived. Set up a swap' }).focus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByText('Your tokens are on Polkadex. Keep enough PDEX for the next network fee and the wallet minimum. Review a fresh swap price below.')).toBeTruthy();
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');
   captureStage('in');
   expect(m.f.sent).toHaveLength(0);
@@ -306,7 +308,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
   expect(await screen.findByText(t('move.notRegistered', { chain: 'Sepolia' }))).toBeTruthy(); expect(m.f.sent).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
-  await screen.findByText(t('move.swapThenMove'));
+  await screen.findByText('Review the swap first. Wait until it is fully confirmed. We use what you got, less any move fee and wallet minimum. You approve the move on its own.');
   captureStage('out');
   await act(async () => { m.timers.runAll(); await flush(); });
   await user.click(screen.getByRole('button', { name: t('swap.review') }));
@@ -321,7 +323,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
     h.onIncluded?.({ blockHash, finalized: false, events: [{ event: { section: 'assetConversion', method: 'SwapExecuted', data: [aliceId, aliceId, 10n * P, 1700000n, [['Native', 1], [{ WithId: '777001' }, 2]]] } }] });
     h.emit({ type: 'inBlock', blockHash, outcome: { ok: true } });
   });
-  expect((screen.getByRole('button', { name: 'Continue to move' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Set up a move' }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => { h.emit({ type: 'finalized', blockHash, outcome: { ok: true } }); });
   await act(async () => { await m.router.navigate('/activity'); });
   expect(await screen.findByRole('heading', { name: t('nav.activity') })).toBeTruthy();
@@ -329,7 +331,8 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(false);
   captureStage('complete');
-  await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
+  screen.getByRole('button', { name: 'Swap complete. Set up a move' }).focus();
+  await user.keyboard('{Enter}');
   expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe('1.599999');
   expect(m.chain.send).not.toHaveBeenCalled(); // proceeds less move fee and one base unit retained
   const storage = m.storage;
@@ -366,7 +369,7 @@ test('without the release fee settings the Across tab is disabled with an upgrad
   await user.click(across); expect(screen.queryByRole('heading', { name: t('move.title') })).toBeNull();
   expect(screen.getByLabelText(/You pay/)).toBeTruthy(); expect(m.chain.route).not.toHaveBeenCalled();
 });
-test('continue to swap prefills only the spendable part of an arrival', async () => {
+test('setting up a swap prefills only the spendable part of an arrival', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
