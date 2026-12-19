@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const warnings = {
   'move.senderListed': 'Nothing was sent. The token issuer does not let you send from this Ethereum address.',
   'move.recipientListed': 'Nothing was sent. This address cannot get this token on Sepolia. Choose another address.',
-  'move.contractListed': 'Nothing was sent. Moves to Sepolia are on hold. The token issuer blocks the receiving contract.',
+  'move.contractListed': 'Nothing was sent. Moves to Sepolia are on hold. The token issuer does not allow the receiving contract.',
   'move.blockListUnavailable': 'Nothing was sent. We could not check if the token issuer allows this address. Try again in a moment.',
 };
 
