@@ -31,6 +31,15 @@ test('staged transfer guides name the current setup buttons in both directions',
   expect(read('docs/ROUTE-PICKER.md')).toContain('**' + t('move.startSwap') + '**');
 });
 
+test('the recovery guide distinguishes a missing reference from a swap that was never sent', () => {
+  const guide = read('docs/TESTING-BRIDGE.md');
+  const recovery = guide.slice(guide.indexOf('## Failure and recovery checks'), guide.indexOf('## Manual recovery')).replace(/\s+/g, ' ');
+  for (const key of ['move.checkSwap', 'move.neverSent', 'move.retrySwap'] as const) {
+    expect.soft(recovery, key).toContain('**' + t(key) + '**');
+  }
+  expect(recovery).toContain('If you are unsure, do not start again.');
+});
+
 test('bridge pre-flight checks use the current route, recipient and issuer labels', () => {
   const guide = read('docs/TESTING-BRIDGE.md');
   const checks = guide.slice(guide.indexOf('## Routes,'), guide.indexOf('## Automated and live validation')).replace(/\s+/g, ' ');
