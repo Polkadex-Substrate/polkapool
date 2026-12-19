@@ -4,6 +4,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { COPY, t } from '../../src/copy/en.ts';
+import { pageLoaders } from '../../src/ui/pageLoaders.ts';
 import { LP_SUPPLY, flush, type manualTimers } from '../helpers/fakeSession.ts';
 import { liveRegionBreaches } from '../helpers/liveRegions.ts';
 import { startForm as start } from '../helpers/formsMount.tsx';
@@ -28,6 +29,21 @@ test('Swap and Pool settings are the same panel: same structure, name, classes a
   expect(swapShape.replace(/\|DIV\.advanced.*$/, '')).toBe(shape());
   expect(new Set(swapRadios).size).toBe(1); expect(new Set(poolRadios).size).toBe(1);
 });
+
+test('Pool settings open without a wallet even when the Pool page loads after the shell', async () => {
+  const load = pageLoaders.pool;
+  vi.spyOn(pageLoaders, 'pool').mockImplementationOnce(async () => {
+    // Model a slow page import that outlasts the initial session updates.
+    await flush(30);
+    return load();
+  });
+  const { user } = await start('/pool', { connect: false });
+  await user.click(gear());
+  expect(screen.getByRole('group', { name: COPY['swap.settingsTitle'] })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(gear());
+});
+
 test('every amount input on Swap and Pool carries a name, and no button is without an explicit type', async () => {
   for (const path of ['/', '/pool']) {
     cleanup(); await start(path);
