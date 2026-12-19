@@ -41,7 +41,7 @@ test('Buy runs the staged journey with one tracker: move in, then a separately r
   await user.click(guided('buy'));
   // The Move screen is a lazy chunk: wait for it rather than for a warm module cache.
   expect(await screen.findByRole('heading', { name: guidedTitle.buy })).toBeTruthy();
-  expect(screen.getByText('Move tUSDT from Sepolia to Polkadex testnet. Then swap it for PDEX. You review each step on its own. The swap price is set when you review the swap.')).toBeTruthy();
+  expect(screen.getByText('Move tUSDT from Sepolia to Polkadex testnet. Then swap it for PDEX. You review each step on its own. You get a quote when you review the swap. The price can still change.')).toBeTruthy();
   expect(screen.queryByLabelText(t('move.direction'))).toBeNull(); expect(screen.queryByLabelText(/^To (Sepolia|Polkadex testnet)$/)).toBeNull();
   expect(tracker()).toEqual([leg('route.leg.moveIn', 'active'), leg('route.leg.swapIn', 'todo')]);
   await connectPolkadex(user);
@@ -293,7 +293,7 @@ test('the picker uses configured display names without changing route identity',
   await userEvent.setup().click(from.getByRole('radio', { name: 'USD on Remote chain' }));
   expect((to.getByRole('radio', { name: 'PDEX on Local chain' }) as HTMLInputElement).checked).toBe(true);
   await screen.findByRole('heading', { name: 'Buy PDEX with USD on Remote chain' });
-  expect(screen.getByText('Move USD from Remote chain to Local chain. Then swap it for PDEX. You review each step on its own. The swap price is set when you review the swap.')).toBeTruthy();
+  expect(screen.getByText('Move USD from Remote chain to Local chain. Then swap it for PDEX. You review each step on its own. You get a quote when you review the swap. The price can still change.')).toBeTruthy();
   expect(tracker()).toEqual(['Move USD from Remote chain to Local chain Now', 'Swap USD for PDEX on Local chain Next']);
   expect(m.services().move!.getSnapshot().form.asset).toBe('USDT');
   await userEvent.setup().click(to.getByRole('radio', { name: 'USD on Remote chain' }));
