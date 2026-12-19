@@ -42,6 +42,20 @@ function setup() {
   return { evm, values, rpc, setReceipt(r: any, t: any) { receipt = r; tx = t; }, wrongChain() { chain = '0x1'; }, reorg() { canonical = 'other'; }, unfinalized() { finalized = '0x1'; } };
 }
 describe('EVM transfer safety', () => {
+  test.each([
+    { code: -32029, message: 'rate limit' },
+    { code: -32602, message: 'invalid params', data: 'Block range too large' },
+  ])('a reply for a different request cannot trigger a log retry or a smaller range ($code)', async error => {
+    const rpc = publicRpc('https://rpc.example');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ id: 2, error }) })));
+    try {
+      const failure = await rpc('eth_getLogs', []).catch((e: Error) => e);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).toHaveProperty('message', 'move.rpc');
+      expect(failure).not.toHaveProperty('cause');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   test('public RPC correlates replies and rejects HTTP errors, RPC errors and absent results', async () => {
     const fetch = vi.fn(), rpc = publicRpc('https://rpc.example'); vi.stubGlobal('fetch', fetch);
     try {
