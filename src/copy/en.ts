@@ -153,7 +153,7 @@ export const COPY = Object.freeze({
   'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',
   'move.stateFor': '{title}, started {time}:',
   'move.state.noMessage': 'This app cannot describe the state of this move. Keep its reference, and do not send again until you have checked your wallet.',
-  'move.waitOut': 'Most moves take about 5 minutes.',
+  'move.waitOut': 'Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.',
   'move.waitIn': 'Most moves take around 20 minutes in all. That includes about 13 minutes for Ethereum to confirm the move.',
   'move.trackingResumes': 'You can leave this page. Tracking resumes when you return.',
   'move.delayed': 'Delivery is taking longer. Time passing does not prove a refund or a failed delivery. Keep this reference and check again; do not send a replacement.',
