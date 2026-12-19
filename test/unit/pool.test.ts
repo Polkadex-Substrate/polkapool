@@ -273,6 +273,11 @@ describe('deposit pre-flight', () => {
     expect(preflightAdd(addCtx({ balances, amount: { ok: true, value: usdtMax } })).issues).toEqual([]);
     expect(firstAdd({ balances, amount: { ok: true, value: usdtMax + 1n } })?.code).toBe('notEnough');
   });
+  test('a paused deposit explains only the blocked Pool action', () => {
+    expect(firstAdd({ statusAllows: false })).toMatchObject({
+      code: 'status', severity: 'block', copyKey: 'status.paused.pool', secondKey: 'status.paused.second',
+    });
+  });
   test.each([
     [{ configOk: false }, 'config', 'block'],
     [{ approvalsAllowed: false }, 'approvalsOff', 'block'],

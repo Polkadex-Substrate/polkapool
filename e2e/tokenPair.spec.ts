@@ -56,16 +56,18 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
     };
     await capturePair(page.locator('.guided-routes p'), `${prefix}paused-pair`);
     const swap = page.locator('#swap-issue');
-    await expect(swap).toContainText(COPY['status.paused.second']);
+    await expect(swap.locator('p')).toHaveText(['You cannot start this swap right now.', COPY['status.paused.second']]);
     await capturePair(swap.locator('p'), `${prefix}paused-card`);
     if (scenario === 'halt') {
       await open(page, '/pool', COPY['nav.pool']);
       const pool = page.locator('#pool-issue');
-      await expect(pool).toContainText(COPY['status.paused.second']);
+      const deposit = 'You cannot add funds to the pool right now.';
+      await expect(pool.locator('p')).toHaveText([deposit, COPY['status.paused.second']]);
       await capturePair(pool.locator('p'), 'pool-paused-card');
       const withdraw = page.getByRole('radio', { name: COPY['pool.tab.remove'] });
       await withdraw.check();
       await expect(withdraw).toBeChecked();
+      await expect(pool).not.toContainText(deposit);
       await expect(pool).not.toContainText(COPY['status.paused.second']);
     } else {
       await page.getByRole('button', { name: COPY['move.across'] }).click();
