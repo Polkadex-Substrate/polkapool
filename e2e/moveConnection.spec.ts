@@ -98,15 +98,16 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
   });
 }
 
-// A wallet appears after the missing-wallet message, declines access once, then connects.
+// A wallet appears after the missing-wallet message, declines access, returns a zero account, then connects.
 for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
   test.describe(`Move wallet errors at ${width}px and ${scale}x text`, () => {
     if (width === 320) test.use({ userAgent: 'Mozilla/5.0 (iPhone) Mobile' });
-    test('recover from missing and cancelled access', async ({ page, wallet, node, watch }, info) => {
+    test('recover from missing access, cancellation and an invalid account', async ({ page, wallet, node, watch }, info) => {
       await page.setViewportSize({ width, height: 900 });
       if (scale > 1) await enlarge(page, scale, false, true);
       await page.addInitScript(chain => {
         const requests: string[] = [];
+        let reads = 0;
         Object.assign(window, { requests });
         window.addEventListener('test:offer-wallet', () => {
           const provider = {
@@ -114,6 +115,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
               requests.push(method);
               if (method === 'eth_requestAccounts' && requests.length === 1) throw { code: 4001 };
               if (method === 'eth_chainId') return chain;
+              if (method === 'eth_accounts' && ++reads === 1) return ['0x' + '0'.repeat(40)];
               if (method === 'eth_accounts' || method === 'eth_requestAccounts') return ['0x' + '12'.repeat(20)];
               throw new Error('Unexpected wallet request');
             },
@@ -153,10 +155,19 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       await expect(hint).toHaveCount(0);
       await capture('cancelled', alert);
       await connect.press('Enter');
+      await expect(alert).toHaveText(COPY['move.evmWalletAddress']);
+      await expect(connect).toBeEnabled();
+      await expect(page.getByRole('button', { name: COPY['move.ethereumConnected'], exact: true })).toHaveCount(0);
+      await capture('invalid-account', alert);
+      await connect.press('Enter');
       await expect(page.getByRole('button', { name: COPY['move.ethereumConnected'], exact: true })).toBeVisible();
       await expect(alert).toHaveCount(0);
       const requests = await page.evaluate(() => (window as unknown as { requests: string[] }).requests);
-      expect(requests).toEqual(['eth_requestAccounts', 'eth_requestAccounts', 'eth_chainId', 'eth_accounts']);
+      expect(requests).toEqual([
+        'eth_requestAccounts',
+        'eth_requestAccounts', 'eth_chainId', 'eth_accounts',
+        'eth_requestAccounts', 'eth_chainId', 'eth_accounts',
+      ]);
       expect(wallet.signed).toHaveLength(0);
       expect(node.included).toHaveLength(0);
       expect(watch.strayRequests).toEqual([]);
