@@ -53,7 +53,10 @@ for (const [destination, width, scale] of [
     await captureReference(copy, info, `unsaved-${destination}-${width}-${scale}x`);
     const retry = page.getByRole('button', { name: COPY['move.recovery.retry'] });
     const feedback = page.getByRole('status', { name: COPY['move.recovery.status'] });
+    await expect(feedback).toHaveAttribute('aria-live', 'polite');
+    await expect(feedback).toHaveText('');
     await retry.focus(); await page.keyboard.press('Enter'); await expect(feedback).toHaveText(COPY['move.recovery.failed']);
+    await captureReference(feedback, info, `save-failed-${destination}-${width}-${scale}x`);
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBeNull();
     await copy.click();
     await expect(page.getByRole('status', { name: t('reference.status', { reference: COPY['move.recovery.reference'] }) })).toHaveText(COPY['activity.copied']);
@@ -62,6 +65,7 @@ for (const [destination, width, scale] of [
     expect((await new AxeBuilder({ page }).include('.app').analyze()).violations).toEqual([]);
     await page.evaluate((failureKey) => sessionStorage.setItem(failureKey, ''), FAILURE_KEY);
     await retry.click(); await expect(feedback).toHaveText(COPY['move.recovery.success']);
+    await captureReference(feedback, info, `save-success-${destination}-${width}-${scale}x`);
     await expect(page.getByText(COPY['move.recovery.warning'], { exact: true })).toHaveCount(0);
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).checkpoint.hash, key)).toBe(HASH);
     await page.reload(); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
