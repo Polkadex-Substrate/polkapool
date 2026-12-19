@@ -70,6 +70,7 @@ test.each([
   ['in', '0', '', 'move.amountInvalid'],
   ['in', '-1', '', 'move.amountInvalid'],
   ['out', '1e2', '', 'move.amountInvalid'],
+  ['out', '1.2.3', '', 'move.amountInvalid'],
   ['out', '1.0000001', '', 'move.amountInvalid'],
   ['in', '2501', '', 'move.capExceeded'],
   ['out', '2501', '', 'move.capExceeded'],
@@ -83,7 +84,7 @@ test.each([
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe(key));
   if (key === 'move.amountInvalid') {
-    expect(screen.getByText('Use an amount above zero. Each token has a limit on digits after the point.')).toBeTruthy();
+    expect(screen.getByText('Use an amount above zero. Type digits and at most one point. Each token has a limit on digits after the point.')).toBeTruthy();
     expect(amount.value).toBe(text);
   }
   expect(document.querySelector('.wallet-panel')).toBeNull();
