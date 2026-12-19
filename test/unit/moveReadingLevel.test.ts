@@ -594,7 +594,7 @@ test('A missing match gives the sending wallet and timing for a retry', () => {
 test.each([
   'move.reference', 'move.deliveryReference', 'move.recovery.reference',
   'move.recovery.warning', 'move.recovery.retry',
-  'details.txHash', 'swap.viewRecord', 'tx.copyRecord', 'reference.copying', 'reference.failed',
+  'details.txHash', 'swap.viewRecord', 'move.viewWalletReference', 'tx.copyRecord', 'reference.copying', 'reference.failed',
 ] as const)('Move and swap reference copy reads at grade five or below: %s', key => {
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
