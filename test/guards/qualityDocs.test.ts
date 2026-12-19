@@ -21,7 +21,8 @@ test('bridge pre-flight checks use the current route, recipient and issuer label
   const guide = read('docs/TESTING-BRIDGE.md');
   const checks = guide.slice(guide.indexOf('## Routes,'), guide.indexOf('## Automated and live validation')).replace(/\s+/g, ' ');
   for (const key of [
-    'route.group', 'move.upgradeNote', 'move.recipientKind', 'move.recipientConnected',
+    'route.group', 'move.upgradeNote', 'move.sell.moveToo', 'move.sell.swapBack',
+    'move.recipientKind', 'move.recipientConnected',
     'move.pastedLabel', 'move.confirmAddressCheck', 'move.confirmEvmAddressCheck',
     'move.blockListLabel', 'move.blockList.notChecked',
   ] as const) {
