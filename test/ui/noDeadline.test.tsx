@@ -139,7 +139,7 @@ describe('tracking and Help say it cannot expire and what to do', () => {
     render(<HelpPage net={{ ...TESTNET, bridge: { ...SEPOLIA, chainName } }} />);
     for (const question of ['help.q.times', 'help.q.noDeadline'] as const) {
       const answer = screen.getByText(t(question)).closest('details')!.textContent!;
-      expect(answer).toContain('On 19 Dec 2026 we tested 10 tUSDT moves each way.');
+      expect(answer).toContain('On 19 Dec 2026 we tested 10 moves each way with tUSDT.');
       expect(answer).toContain(`From Polkadex testnet to ${chainName}, funds arrived in about 3 to 5 minutes.`);
       expect(answer).toContain(`From ${chainName} to Polkadex testnet, funds arrived in about 19 to 23 minutes.`);
       expect(answer).toContain(`That includes about 16 to 19 minutes for ${chainName} to confirm the send.`);
