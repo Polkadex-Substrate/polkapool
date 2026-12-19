@@ -97,3 +97,70 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
     expect(watch.pageErrors).toEqual([]);
   });
 }
+
+// A wallet appears after the missing-wallet message, declines access once, then connects.
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+  test.describe(`Move wallet errors at ${width}px and ${scale}x text`, () => {
+    if (width === 320) test.use({ userAgent: 'Mozilla/5.0 (iPhone) Mobile' });
+    test('recover from missing and cancelled access', async ({ page, wallet, node, watch }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      if (scale > 1) await enlarge(page, scale, false, true);
+      await page.addInitScript(chain => {
+        const requests: string[] = [];
+        Object.assign(window, { requests });
+        window.addEventListener('test:offer-wallet', () => {
+          const provider = {
+            request: async ({ method }: { method: string }) => {
+              requests.push(method);
+              if (method === 'eth_requestAccounts' && requests.length === 1) throw { code: 4001 };
+              if (method === 'eth_chainId') return chain;
+              if (method === 'eth_accounts' || method === 'eth_requestAccounts') return ['0x' + '12'.repeat(20)];
+              throw new Error('Unexpected wallet request');
+            },
+          };
+          const info = { uuid: 'test', name: 'Test', rdns: 'app.test', icon: '' };
+          window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { info, provider } }));
+        }, { once: true });
+      }, '0x' + NET.bridge!.chainId.toString(16));
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
+      const connect = page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true });
+      const alert = page.locator('.move-card form').getByRole('alert');
+      const hint = page.getByText(COPY['move.noEvmWalletPhone'], { exact: true });
+      async function capture(name: string, target: Locator) {
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await target.evaluate(el => {
+          const box = el.getBoundingClientRect(), top = document.querySelector('header')!.getBoundingClientRect().bottom;
+          window.scrollBy({ top: box.top - top - (innerHeight - top - box.height) / 2, behavior: 'instant' });
+        });
+        await expectUncovered(target);
+        expect(await target.evaluate(el => {
+          const box = el.getBoundingClientRect(), tab = document.querySelector('.feedback-tab')?.getBoundingClientRect();
+          return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 && box.left >= 0 && box.right <= innerWidth &&
+            (!tab || box.right <= tab.left || box.bottom <= tab.top || box.top >= tab.bottom);
+        })).toBe(true);
+        await info.attach(name, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+      }
+      await connect.press('Enter');
+      await expect(alert).toHaveText(COPY['move.noEvmWallet']);
+      await capture('missing', alert);
+      if (width === 320) await capture('phone', hint);
+      else await expect(hint).toHaveCount(0);
+      await page.evaluate(() => window.dispatchEvent(new Event('test:offer-wallet')));
+      await connect.press('Enter');
+      await expect(alert).toHaveText(COPY['move.walletCancelled']);
+      await expect(hint).toHaveCount(0);
+      await capture('cancelled', alert);
+      await connect.press('Enter');
+      await expect(page.getByRole('button', { name: COPY['move.ethereumConnected'], exact: true })).toBeVisible();
+      await expect(alert).toHaveCount(0);
+      const requests = await page.evaluate(() => (window as unknown as { requests: string[] }).requests);
+      expect(requests).toEqual(['eth_requestAccounts', 'eth_requestAccounts', 'eth_chainId', 'eth_accounts']);
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+      expect(watch.strayRequests).toEqual([]);
+      expect(watch.pageErrors).toEqual([]);
+    });
+  });
+}
