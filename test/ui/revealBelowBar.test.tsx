@@ -119,3 +119,15 @@ test.each(['pointerup', 'pointercancel', 'blur'])('ignore focus during a press a
     expect(scrollBy).toHaveBeenCalledTimes(1);
   } finally { stop(); }
 });
+
+test('blurring before the second timer leaves the page still', async () => {
+  const { bar, outside, scrollBy } = page('sticky', 20);
+  const stop = stickyTop.trackStickyTop(bar);
+  try {
+    outside.focus();
+    await new Promise(r => setTimeout(r, 0));
+    outside.blur();
+    await settle();
+    expect(scrollBy).not.toHaveBeenCalled();
+  } finally { stop(); }
+});

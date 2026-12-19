@@ -7,6 +7,8 @@ import { connectWallet, expect, test } from './support/flowFixtures.ts';
 async function settledY(page: Page) {
   return page.evaluate(async () => {
     // Wait through the browser focus scroll and the app's deferred reveal.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 0));
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     return scrollY;
   });
@@ -53,9 +55,13 @@ test('the swap review keeps the page still on open and keyboard wrap', async ({ 
   const review = page.getByRole('button', { name: COPY['swap.review'], exact: true });
   await expect(review).toBeEnabled();
   await review.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  const y = await settledY(page);
-  expect(y).toBeGreaterThan(0);
+  // Playwright can scroll again as the quote settles. Compare with the actual press.
+  await review.evaluate(button => button.addEventListener('pointerdown', () => {
+    button.setAttribute('data-press-y', String(window.scrollY));
+  }, { once: true }));
   await review.click();
+  const y = Number(await review.getAttribute('data-press-y'));
+  expect(y).toBeGreaterThan(0);
   const dialog = page.getByRole('dialog', { name: COPY['swap.reviewTitle'] });
   await expect(dialog.getByRole('heading')).toBeFocused();
   expect(await settledY(page)).toBe(y);

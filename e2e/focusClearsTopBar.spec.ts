@@ -5,6 +5,7 @@
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { COPY } from '../src/copy/en.ts';
+import { enlarge } from './support/enlarge.ts';
 import { connection, open } from './support/fixtures.ts';
 import { expect, test } from './support/flowFixtures.ts';
 import { loadFixture } from './support/fakeChain.ts';
@@ -13,16 +14,17 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 /** The focused element starts at or below the bottom of the sticky top bar, and is inside the window. */
 async function expectBelowBar(page: Page, target: Locator): Promise<void> {
   await expect(target).toBeInViewport();
-  const [top, barBottom] = await target.evaluate((el) => {
+  // The correction follows the browser's own focus scroll.
+  await expect.poll(() => target.evaluate((el) => {
     const bar = document.querySelector('.topbar')!;
-    return [el.getBoundingClientRect().top, bar.getBoundingClientRect().bottom];
-  });
-  expect(top, 'focus must land below the sticky top bar').toBeGreaterThanOrEqual(barBottom - 0.5);
+    return el.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+  }), { message: 'focus must land below the sticky top bar' }).toBeGreaterThanOrEqual(-0.5);
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.topbar')!).position)).toBe('sticky');
 }
 
-for (const [width, height] of [[1280, 800], [768, 800], [1024, 600]] as const) {
-  test(`Shift+Tab up Other Networks keeps each focused control below the top bar at ${width}x${height}`, async ({ page, watch }) => {
+for (const [width, height] of [[1280, 800], [768, 800], [1024, 600], [320, 900]] as const) {
+  test(`Shift+Tab up Other Networks keeps each focused control below the top bar at ${width}x${height}`, async ({ page, watch }, info) => {
+    if (width === 320) await enlarge(page, 2, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
@@ -41,7 +43,12 @@ for (const [width, height] of [[1280, 800], [768, 800], [1024, 600]] as const) {
       await page.keyboard.press('Shift+Tab');
       if (await focused.count() === 0) break; // focus left the content for the top bar
       await expectBelowBar(page, focused);
-      if (await page.evaluate(() => window.scrollY) < before) scrolledUp = true;
+      if (!scrolledUp && await page.evaluate(() => window.scrollY) < before) {
+        scrolledUp = true;
+        const path = info.outputPath('keyboard-focus.png');
+        await page.screenshot({ path, animations: 'disabled' });
+        await info.attach('keyboard-focus', { path, contentType: 'image/png' });
+      }
     }
     // The walk moved up past the fold, so the browser had to scroll to show a control above it.
     expect(scrolledUp).toBe(true);
