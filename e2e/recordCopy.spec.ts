@@ -28,7 +28,9 @@ for (const [width, scale] of [[320, 1], [320, 2], [1280, 1], [1280, 2]] as const
     const copy = page.getByRole('button', { name: t('reference.copy', { reference }), exact: true });
     const status = page.getByRole('status', { name: t('reference.status', { reference }), exact: true });
     await expect(copy).toHaveText(COPY['tx.copyRecord']);
-    await copy.focus();
+    await expect(page.getByRole('heading', { name: COPY['tx.title'], exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(copy).toBeFocused();
     await captureReference(copy, info, `record-ready-${width}-${scale}x`);
     await page.keyboard.press('Enter');
     await expect(status).toHaveText(COPY['reference.copying']);
