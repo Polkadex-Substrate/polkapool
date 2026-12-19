@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { COPY } from '../src/copy/en.ts';
-import { expectUncovered } from './support/screenVisibility.ts';
+import { COPY, t } from '../src/copy/en.ts';
+import { captureWarning, expectUncovered } from './support/screenVisibility.ts';
 import { enlarge } from './support/enlarge.ts';
 import { loadFixture } from './support/fakeChain.ts';
 import { connection, expect, open } from './support/fixtures.ts';
@@ -11,8 +11,8 @@ import { recoveryFixture } from './support/recoveryFixture.ts';
 
 test.use({ chainFixture: recoveryFixture(loadFixture(fileURLToPath(new URL('../', import.meta.url)))) });
 
-const pauseSizes = [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const;
-for (const [width, scale] of pauseSizes) {
+const routeSizes = [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const;
+for (const [width, scale] of routeSizes) {
   test(`paused pairs explain the unavailable step at ${width}px and ${scale}x text`, async ({ page, statusHost, wallet, node, watch }, info) => {
     statusHost.scenario = 'halt';
     await page.setViewportSize({ width, height: 900 });
@@ -49,22 +49,33 @@ for (const [width, scale] of pauseSizes) {
   });
 }
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const [width, scale] of routeSizes) {
   test(`guided balances follow keyboard selection at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
-    if (scale > 1) await enlarge(page, scale, false);
+    if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     const group = page.getByText(COPY['route.group'], { exact: true });
     await group.focus(); await page.keyboard.press('Enter');
     const from = page.getByRole('group', { name: 'From', exact: true });
     const to = page.getByRole('group', { name: 'To', exact: true });
+    for (const field of [from, to]) await expect(field).toHaveAccessibleDescription(COPY['route.linked']);
+    const names = { local: 'PDEX', remote: 'tUSDT', chain: 'Sepolia', network: 'Polkadex testnet' };
+    const capture = async (state: string, text: string) => {
+      const target = page.getByText(text, { exact: true });
+      await expect(target).toBeVisible();
+      const top = await page.evaluate(() => window.scrollY);
+      await captureWarning(target, info, `guided-${state}-${width}-${scale}x.png`);
+      await page.evaluate(y => window.scrollTo({ top: y, behavior: 'instant' }), top);
+    };
+    await capture('hint', COPY['route.linked']);
     const remote = 'tUSDT on Sepolia', local = 'PDEX on Polkadex testnet';
     await expect(from.getByRole('radio', { name: remote })).toBeEnabled();
     await page.keyboard.press('Tab');
     await expect(from.getByRole('radio', { name: remote })).toBeFocused();
     await page.keyboard.press('Space');
     await expect(page.getByRole('heading', { name: 'Buy PDEX with tUSDT on Sepolia' })).toBeVisible();
+    await capture('buy', t('route.buyIntro', names));
     await expect(to.getByRole('radio', { name: local })).toBeChecked();
     await page.keyboard.press('Tab'); await page.keyboard.press('ArrowDown');
     const destination = to.getByRole('radio', { name: remote });
@@ -73,6 +84,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expectUncovered(destination);
     await expect(from.getByRole('radio', { name: local })).toBeChecked();
     await expect(page.getByRole('heading', { name: 'Sell PDEX for tUSDT on Sepolia' })).toBeVisible();
+    await capture('sell', t('route.sellIntro', names));
     await page.keyboard.press('Escape');
     await expect(destination).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -86,7 +98,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       }, header);
       await expectUncovered(field.locator('legend'));
       for (const label of await field.locator('label').all()) await expectUncovered(label);
-      await info.attach(`guided-${side}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`guided-${side}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
@@ -186,7 +198,7 @@ test('a saved transfer shows its locked direction without an active menu arrow',
   expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
 });
 
-for (const [width, scale] of pauseSizes) {
+for (const [width, scale] of routeSizes) {
   test(`a paused continuation after reload explains why at ${width}px and ${scale}x text`, async ({ page, wallet, statusHost, node, watch }, info) => {
     statusHost.scenario = 'halt';
     const record = { ...bridgeAddressFixture('in', wallet.address), state: 'delivered' };
