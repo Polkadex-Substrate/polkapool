@@ -66,6 +66,14 @@ for (const [width, height] of [[1280, 800], [768, 800], [1024, 600], [320, 900]]
     // The walk moved up past the fold, so the browser had to scroll to show a control above it.
     expect(scrolledUp).toBe(true);
     expect(visitedRecipient).toBe(true);
+
+    // Focus from lower down the page, with the same tabindex used by pageHeading.
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+    const heading = page.locator('main h1');
+    await heading.evaluate(el => { el.tabIndex = -1; el.focus(); });
+    await expect(heading).toBeFocused();
+    await expectBelowBar(page, heading);
+    await expect(heading).toBeInViewport({ ratio: 1 });
     expect(watch.pageErrors).toEqual([]);
   });
 }
