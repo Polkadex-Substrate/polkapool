@@ -37,7 +37,10 @@ for (const direction of ['in', 'out'] as const) {
       const source = history.getByRole('link', { name: t('move.viewSource', { explorer: NET.bridge!.explorerName }) });
       await expect(source).toHaveAttribute('href', `${NET.bridge!.explorerUrl}/tx/${record.hash}`);
       await expect(source).toHaveAttribute('target', '_blank'); await expect(source).toHaveAttribute('rel', 'noopener noreferrer');
-    } else await expect(history.getByRole('link', { name: COPY['swap.viewRecord'] })).toHaveCount(0);
+    } else {
+      await expect(history.getByRole('link', { name: COPY['move.viewWalletReference'] })).toHaveCount(0);
+      await expect(history.getByRole('link', { name: COPY['swap.viewRecord'] })).toHaveCount(0);
+    }
 
     await copy.focus(); await page.keyboard.press('Enter'); await expect(status).toHaveText(COPY['move.copied']);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(recipient); await expect(copy).toBeFocused();
