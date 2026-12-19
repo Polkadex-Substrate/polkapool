@@ -63,7 +63,7 @@ test('a missing reference explains why Check again is disabled while keeping rec
   const f = setup(savedMove({ hash: null, commitment: null, state: 'unknown' }));
   expect((button() as HTMLButtonElement).disabled).toBe(true);
   expect(status().textContent).toBe('A sending reference is needed to check this move.');
-  expect(screen.getByRole('textbox', { name: 'Reference from your sending wallet' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'Reference from the wallet you used to send' })).toBeTruthy();
   fireEvent.click(button()); expect(f.poll).not.toHaveBeenCalled();
   f.snapshot.record = savedMove(); f.rerender(); expect((button() as HTMLButtonElement).disabled).toBe(false); expect(status().textContent).toBe('');
 });

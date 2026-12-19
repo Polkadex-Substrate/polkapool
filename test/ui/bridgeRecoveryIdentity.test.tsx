@@ -62,7 +62,7 @@ test.each(['', '0x123', `0x${'gg'.repeat(32)}`, 'ab'.repeat(32)])('invalid trans
   await user.keyboard('{Enter}');
   expect(p.recoverHash).not.toHaveBeenCalled();
   const error = document.querySelector('p.issue-block') as HTMLElement;
-  expect(error.textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
+  expect(error.textContent).toBe('Use the full reference. Start with 0x. Then add 64 more characters. Use only 0 to 9 or a to f.');
   expect(input().getAttribute('aria-invalid')).toBe('true');
   expect(input().getAttribute('aria-describedby')).toBe(error.id);
   fireEvent.change(input(), { target: { value: `  ${HASH}  ` } });

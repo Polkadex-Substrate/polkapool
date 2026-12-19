@@ -63,7 +63,7 @@ test('a saved swap without a transaction hash offers read-only recovery from the
   await user.type(field, 'invalid');
   await user.click(screen.getByRole('button', { name: t('move.recover') }));
   expect(document.activeElement).toBe(field);
-  expect(document.querySelector('p.issue-block')!.textContent).toBe('Use the full transaction reference: 0x followed by 64 characters (0-9 or a-f).');
+  expect(document.querySelector('p.issue-block')!.textContent).toBe('Use the full reference. Start with 0x. Then add 64 more characters. Use only 0 to 9 or a to f.');
   expect(field.getAttribute('aria-invalid')).toBe('true'); expect(m.localSwap).not.toHaveBeenCalled();
   await user.clear(field); expect(document.querySelector('p.issue-block')).toBeNull();
   // The reference is saved and checked only once a block of the window holds it (audit UI-2).

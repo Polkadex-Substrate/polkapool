@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Audit UI-2: a reference that the networks do not confirm keeps the field,
 // the typed text and a message tied to it; a typed-in reference offers a
-// "Change reference" action until the sending network confirms the move.
+// "Use a new reference" action until the sending network confirms the move.
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -60,8 +60,11 @@ const change = () => screen.queryByRole('button', { name: t('move.changeReferenc
 test('a typed-in reference not yet confirmed can be changed, or kept', async () => {
   const user = userEvent.setup(), p = progress(savedMove({ hash: TX, commitment: null, state: 'source', entered: true }));
   expect(screen.queryByRole('textbox', { name: t('move.recoverHash') })).toBeNull();
-  await user.click(change()!); expect(document.activeElement).toBe(field());
-  await user.click(screen.getByRole('button', { name: t('move.keepReference') }));
+  await user.click(screen.getByRole('button', { name: 'Use a new reference' })); expect(document.activeElement).toBe(field());
+  await user.type(field(), OTHER);
+  expect(submit().textContent).toBe('Track this by its reference');
+  await user.click(screen.getByRole('button', { name: 'Keep the old reference' }));
+  expect(p.recoverHash).not.toHaveBeenCalled();
   expect(screen.queryByRole('textbox', { name: t('move.recoverHash') })).toBeNull(); expect(document.activeElement).toBe(change());
   await user.click(change()!); await user.type(field(), OTHER); await user.click(submit());
   expect(p.recoverHash).toHaveBeenCalledExactlyOnceWith(OTHER, 'savedmove');

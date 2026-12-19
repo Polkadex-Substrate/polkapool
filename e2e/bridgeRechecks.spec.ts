@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 import { COPY, t } from '../src/copy/en.ts';
@@ -61,44 +61,80 @@ test('a saved move shows checking and pending feedback at 320 px, then resets fe
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });
 
-test('an unknown move needs its sending reference before rechecking; only a reference the network holds is kept, and recovery survives reload without sending again', async ({ page, wallet, node, watch }) => {
-  // The transaction a wallet sent outside the app; the move names its call and block (audit UI-2).
-  const placed = node.placeForeign(wallet.address);
-  await seed(page, wallet.address, true, placed);
-  await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-  await connectWallet(page, wallet); await activity(page);
-  await expect(check(page)).toBeDisabled(); await expect(feedback(page)).toHaveText(COPY['move.check.missing']);
-  const reference = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
-  await reference.fill('0x123');
-  await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
-  await expect(reference).toBeFocused();
-  // UI-23: the message is the field's description, not an alert (the refocus reads it once; an alert read it twice).
-  const invalid = page.getByText(COPY['move.invalidReference'], { exact: true });
-  await expect(invalid).toBeVisible(); await expect(invalid).not.toHaveAttribute('role', 'alert'); await expect(reference).toHaveAttribute('aria-invalid', 'true');
-  await expect(reference).toHaveAttribute('aria-describedby', (await invalid.getAttribute('id'))!);
-  await expect(check(page)).toBeDisabled();
-  await reference.fill(HASH); await expect(invalid).toHaveCount(0); await reference.press('Enter');
-  const missing = page.getByText(COPY['move.referenceNotFound'], { exact: true });
-  await expect(missing).toBeVisible(); await expect(missing).not.toHaveAttribute('role', 'alert'); await expect(reference).toHaveValue(HASH); await expect(reference).toBeFocused();
-  await expect(reference).toHaveAttribute('aria-describedby', (await missing.getAttribute('id'))!);
-  await expect(check(page)).toBeDisabled();
-  await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);
-  await reference.focus();
-  // Check synthetic composition cancellation before a real Enter submits.
-  expect(await reference.evaluate((field) => field.dispatchEvent(new KeyboardEvent('keydown', {
-    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
-  })))).toBe(false);
-  await expect(reference).toHaveValue(`  ${placed.hash}  `); await expect(reference).toBeFocused();
-  await expect(check(page)).toBeDisabled();
-  await reference.press('Enter');
-  await expect(check(page)).toBeEnabled(); await pending(page);
-  await expect(page.getByText(COPY['move.state.source'])).toBeVisible();
-  await expect(page.getByRole('button', { name: COPY['move.changeReference'], exact: true })).toBeVisible();
-  await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');
-  await expect(page.getByText(placed.hash, { exact: true })).toBeVisible();
-  expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
-  expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
-});
+// #225. Use the same saved move to compare reference errors and edits across text sizes.
+for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [1280, 2]] as const) {
+  test(`Activity reference recovery at ${width}px with ${scale}x text survives reload without sending again`, async ({ page, wallet, node, watch }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    if (scale === 2) await enlarge(page, 2, false, true);
+    const capture = async (state: string, target: Locator) => {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(target);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await info.attach(`reference-${state}-${width}-${scale}x.png`, {
+        body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+      });
+    };
+    // The transaction a wallet sent outside the app; the move names its call and block (audit UI-2).
+    const placed = node.placeForeign(wallet.address);
+    await seed(page, wallet.address, true, placed);
+    await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet); await activity(page);
+    await expect(check(page)).toBeDisabled(); await expect(feedback(page)).toHaveText(COPY['move.check.missing']);
+    const reference = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
+    await reference.fill('0x123');
+    await page.getByRole('button', { name: COPY['move.recover'], exact: true }).click();
+    await expect(reference).toBeFocused();
+    // UI-23: the message is the field's description, not an alert (the refocus reads it once; an alert read it twice).
+    const invalid = page.getByText(COPY['move.invalidReference'], { exact: true });
+    await expect(invalid).toBeVisible(); await expect(invalid).not.toHaveAttribute('role', 'alert'); await expect(reference).toHaveAttribute('aria-invalid', 'true');
+    await expect(reference).toHaveAttribute('aria-describedby', (await invalid.getAttribute('id'))!);
+    await capture('invalid', invalid);
+    await expect(check(page)).toBeDisabled();
+    await reference.fill(HASH); await expect(invalid).toHaveCount(0); await reference.press('Enter');
+    const missing = page.getByText(COPY['move.referenceNotFound'], { exact: true });
+    await expect(missing).toBeVisible(); await expect(missing).not.toHaveAttribute('role', 'alert'); await expect(reference).toHaveValue(HASH); await expect(reference).toBeFocused();
+    await expect(reference).toHaveAttribute('aria-describedby', (await missing.getAttribute('id'))!);
+    await capture('missing', missing);
+    await expect(check(page)).toBeDisabled();
+    await reference.fill(`  ${placed.hash}  `); await expect(missing).toHaveCount(0);
+    await reference.focus();
+    // Check synthetic composition cancellation before a real Enter submits.
+    expect(await reference.evaluate((field) => field.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+    })))).toBe(false);
+    await expect(reference).toHaveValue(`  ${placed.hash}  `); await expect(reference).toBeFocused();
+    await expect(check(page)).toBeDisabled();
+    await reference.press('Enter');
+    await expect(check(page)).toBeEnabled(); await pending(page);
+    await expect(page.getByText(COPY['move.state.source'])).toBeVisible();
+    const change = page.getByRole('button', { name: COPY['move.changeReference'], exact: true });
+    await expect(change).toBeVisible();
+    await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');
+    await expect(page.getByText(placed.hash, { exact: true })).toBeVisible();
+    // Open a new draft, then keep the original without submitting the draft.
+    await change.press('Enter');
+    await expect(reference).toBeFocused();
+    await reference.fill(HASH);
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: COPY['move.recover'], exact: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    const keep = page.getByRole('button', { name: COPY['move.keepReference'], exact: true });
+    await expect(keep).toBeFocused();
+    await expect(keep).toHaveCSS('outline-style', 'solid');
+    await capture('keep', keep);
+    await page.keyboard.press('Enter');
+    await expect(reference).toHaveCount(0);
+    await expect(change).toBeFocused();
+    await expect(page.getByText(placed.hash, { exact: true })).toBeVisible();
+    await expect(change).toHaveCSS('outline-style', 'solid');
+    await capture('change', change);
+    await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');
+    await expect(page.getByText(placed.hash, { exact: true })).toBeVisible();
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
+  });
+}
 
 // #225. Hold the in-memory chain response until the waiting control is visible.
 for (const flow of ['route', 'saved', 'reference'] as const) {
