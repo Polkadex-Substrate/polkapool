@@ -684,14 +684,17 @@ A pending move cannot be replaced by another send from this controller.
 
 ## Routes, one-approval sell and move pre-flights (M5)
 
-All of this stays behind the move capability: on spec 393 the route buttons
-are disabled with the same "Coming with the next network upgrade" note.
+Without the move capability, the route choices are disabled. Once connected
+to a spec 393 fixture, check for "Needs the next network upgrade. Not open yet."
 
-- **Named routes.** The Swap screen shows "Buy PDEX with USDT on Ethereum" and
-  "Sell PDEX for USDT on Ethereum" (flags `routeBuy`, `routeSell`). Each runs
-  the staged journey above with one tracker listing its two legs (Now, Next,
-  Done, Did not complete). Reload during either leg: the move resumes from its
-  record and the swap from its checkpoint, as before.
+- **Guided routes.** In Swap, expand "Guided routes". In "From", choose
+  "tUSDT on Sepolia" for the buy route or "PDEX on Polkadex testnet" for
+  the sell route. Check that "To" selects the other balance. Choosing the
+  destination first must also set the source. Check both route flags
+  (`routeBuy`, `routeSell`) with fixtures. Each staged journey has one
+  tracker for both legs (Now, Next, Done, Did not complete). Reload during
+  each leg and check that the move resumes from its record and the swap
+  from its checkpoint.
 - **Sell as one approval** (flag `sellAsOneApproval`, off on every network
   until the release 394 fee check in Deployment requirements). Needs
   the flag, `routeSell`, `utility` and `hyperFungibleToken` in the runtime and
@@ -712,21 +715,36 @@ are disabled with the same "Coming with the next network upgrade" note.
   was typed. An amount that would arrive as zero is refused with the smallest
   amount. (tUSDT has 6 decimals on both sides, so this only shows for tokens
   with more decimals on Polkadex.)
-- **Issuer block list.** `blockListCheck` marks tokens whose Ethereum contract
-  has `isBlackListed(address)`. Testnet marks none, so the review says "Not
-  checked". A marked token refuses a listed recipient, a listed sender (moving
-  in) or a listed token contract, and refuses when the answer cannot be read.
-- **Pasted Polkadex address (J7).** With no Polkadex wallet connected, moving
-  in offers "Or paste your Polkadex address". Only prefix 88 addresses with a
-  valid checksum are accepted, and the review needs "This is my Polkadex
-  address" ticked before the Ethereum wallet opens.
-- **Typed Ethereum address (J2 step 3).** Moving out (and the one-approval
-  sell) to the connected Ethereum wallet shows "Address: Your connected
-  wallet" and no tick. Type another address, or type one with no Ethereum
-  wallet connected: the review shows "Typed or pasted address, not a
-  connected wallet" and the approve button stays disabled until "This is my
-  address on Sepolia" is ticked. Change the address or switch the wallet
-  account: the tick is gone. Reload: the receiving address field is empty.
+- **Shared daily limit.** Use the simulated responses in
+  `test/ui/dailyPayout.test.tsx`. Leave `hasDailyPayoutCap` off on testnet.
+  For a capped outbound route, check the amount left and the 00:00 UTC
+  reset on review. Other moves can use that amount. Verify that the app
+  reads the limit again before wallet approval. A payout above the
+  remainder must stop. If some is left, the alert offers moving less or
+  waiting. At zero it only offers waiting.
+  A failed read must stop the move and suggest trying later. All three
+  alerts start with "Nothing was sent." Check the simulated layouts in
+  `e2e/dailyPayoutScreens.spec.ts` at normal and doubled text.
+- **Issuer block list.** Under "List of bans from the token issuer", expect
+  "Not checked for this token" on testnet. No tokens are marked there.
+  For tokens marked by `blockListCheck`, simulate the contract response
+  to `isBlackListed(address)`. Check the sender when moving in and the
+  recipient when moving out. A listed address, a listed receiving contract
+  or a failed check must stop the move.
+- **Pasted Polkadex address (J7).** With no Polkadex wallet connected,
+  moving in offers "Or paste your Polkadex address". Only prefix 88
+  addresses with a valid checksum are accepted. Check that confirmation
+  stays disabled until you tick "This is my Polkadex address. If I send
+  tokens to the wrong address, I cannot get them back."
+- **Typed Ethereum address (J2 step 3).** For a move out or a one-approval
+  sale to the connected Ethereum wallet, check "Does it match your wallet?"
+  and "Yes. It is the address of the wallet you connected." There is no
+  checkbox. Enter a different address or use a fixture with no Ethereum
+  wallet connected. Check "You typed or pasted this address. It does not
+  match a connected wallet." Confirmation stays disabled until you tick
+  "This is my address on Sepolia. If I send tokens to the wrong address,
+  I cannot get them back." Change the address or switch accounts and
+  check that the tick clears. Reload and check that the field is empty.
 
 ## Automated and live validation
 
