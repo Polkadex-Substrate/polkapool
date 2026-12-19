@@ -110,7 +110,7 @@ test('Sell on testnet today is the two-approval staged path; with the one approv
   const n = mountApp({ net: sellNet, chain: { describeSell: () => '0x01', sellFee: async () => 1n, sendSell: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })) } });
   await settle(n);
   await user.click(guided('sell'));
-  expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), leg('route.leg.delivery', 'todo')]);
+  expect(tracker()).toEqual([leg('route.leg.sellOne', 'active'), 'Wait for the funds to reach Sepolia Next']);
   expect(screen.getByRole('button', { name: t('move.sell.review') })).toBeTruthy();
 });
 
@@ -214,7 +214,7 @@ test.each([
 test.each([
   ['moveIn', 'buy', 'You cannot send tokens in this direction right now.'],
   ['routeSell', 'sell', 'You cannot pair this move with this swap right now.'],
-  ['swap', 'buy', 'Swaps on Polkadex are unavailable.'],
+  ['swap', 'buy', 'You cannot swap on Polkadex right now.'],
 ] as const)('a closed %s step is explained on the affected choice', async (feature, route, reason) => {
   vi.spyOn(StatusClient.prototype, 'allows').mockImplementation(op => op !== feature);
   const m = mountApp(); await settle(m);
