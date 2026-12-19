@@ -197,7 +197,7 @@ export const COPY = Object.freeze({
   'move.referenceOther': 'This reference belongs to a different transaction. Copy the reference of this one from your sending wallet.',
   'move.referenceUnchecked': 'This reference could not be checked right now. Nothing was saved. Try again in a moment.',
   'move.changeReference': 'Use a new reference',
-  'move.keepReference': 'Keep the saved reference',
+  'move.keepReference': 'Keep the old reference',
   'move.reviewTitle': 'Review your move',
   'move.approvalTitle': 'Check the spend limit',
   'move.sendAmount': 'Amount to move',
