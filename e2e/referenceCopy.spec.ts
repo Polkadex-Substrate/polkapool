@@ -1,11 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { COPY, t } from '../src/copy/en.ts';
+import { enlarge } from './support/enlarge.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 
-for (const denied of [false, true]) {
-  test(`${denied ? 'manual' : 'keyboard'} reference copying in Activity at 320 px preserves tracking and survives reload`, async ({ page, context, wallet, node, watch }) => {
+for (const [denied, scale] of [[false, 1], [true, 1], [false, 2], [true, 2]] as const) {
+  test(`${denied ? 'manual' : 'keyboard'} reference copying in Activity at 320 px with ${scale}x text preserves tracking and survives reload`, async ({ page, context, wallet, node, watch }) => {
     const recipient = `0x${'11'.repeat(20)}`, reference = `0x${'ab'.repeat(32)}`;
     const record = {
       id: 'copyreference', network: NET.genesisHash, form: { direction: 'out', asset: 'USDT', text: '1', recipient },
@@ -21,6 +23,7 @@ for (const denied of [false, true]) {
       } });
     }, { key: movesKey(NET.id), record, denied });
     await page.setViewportSize({ width: 320, height: 700 });
+    if (scale === 2) await enlarge(page, 2, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet);
@@ -34,7 +37,16 @@ for (const denied of [false, true]) {
     await history.getByRole('button', { name: t('move.copyAddress', { address: recipient }) }).focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
-    await expect(copy).toBeFocused(); await page.keyboard.press('Enter');
+    await expect(copy).toBeFocused();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await expectUncovered(copy);
+    await expect(history.getByText(reference, { exact: true })).toBeVisible();
+    expect(await copy.evaluate(button => {
+      const label = document.createRange();
+      label.selectNodeContents(button);
+      return label.getClientRects().length;
+    }), 'Copy must fit on one line').toBe(1);
+    await page.keyboard.press('Enter');
     if (denied) {
       await expect(status).toHaveText(COPY['reference.failed']);
       const field = history.getByRole('textbox', { name: COPY['move.reference'] });
