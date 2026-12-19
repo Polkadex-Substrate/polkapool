@@ -20,9 +20,14 @@ describe('bridge deployment requirements', () => {
 test('staged transfer guides name the current setup buttons in both directions', () => {
   const guide = read('docs/TESTING-BRIDGE.md');
   const steps = guide.slice(guide.indexOf('## Exercise both directions'), guide.indexOf('## Failure and recovery checks')).replace(/\s+/g, ' ');
-  for (const key of ['move.continueSwap', 'move.startSwap', 'move.continueMove'] as const) {
+  for (const key of ['move.continueSwap', 'move.startSwap', 'move.continuePending', 'move.continueMove'] as const) {
     expect.soft(steps, key).toContain('**' + t(key) + '**');
   }
+  const afterReload = steps.slice(steps.indexOf('4. Navigate to Activity'), steps.indexOf('**' + t('move.continueSwap') + '**'));
+  expect.soft(afterReload).toContain('**' + t('nav.swap') + '**');
+  expect.soft(afterReload).toContain('**' + t('move.across') + '**');
+  expect.soft(afterReload).toContain('receiving Polkadex account');
+  expect.soft(steps.slice(steps.indexOf('6. '), steps.indexOf('**' + t('move.startSwap') + '**'))).toContain('**' + t('move.back') + '**');
   expect(read('docs/ROUTE-PICKER.md')).toContain('**' + t('move.startSwap') + '**');
 });
 
