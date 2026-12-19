@@ -199,3 +199,25 @@ test.each(['runtime', 'pause', 'signing', 'upgrade'] as const)('rechecks %s on w
   await user.click(access);
   expect(connect).not.toHaveBeenCalled();
 });
+
+test.each([
+  ['Liquid', 'move.feeUnavailable', 'We could not check the move fee or the unit for this amount.'],
+  ['Frozen', 'move.receivingBalance', 'The receiving wallet cannot accept this amount. Check its token status. Check how much PDEX you need to open a new wallet.'],
+  ['Blocked', 'move.receivingBalance', 'The receiving wallet cannot accept this amount. Check its token status. Check how much PDEX you need to open a new wallet.'],
+] as const)('incoming tUSDT stops before review for a %s wallet with %s', async (status, key, message) => {
+  const { user, amount, action, recipient, m, c } = await open('in');
+  fireEvent.change(recipient, { target: { value: ALICE } });
+  await user.click(action);
+  await waitFor(() => expect(c.getSnapshot().evmAccount).toBe(ETH));
+  m.f.setBalances({ native: { free: 10n ** 18n, reserved: 0n, frozen: 0n }, usdt: { balance: 0n, status } });
+  const quote = vi.mocked(EvmBridge.prototype.quote).mockRejectedValue(new Error('move.feeUnavailable'));
+  await user.click(action);
+  await waitFor(() => expect(c.getSnapshot().error).toBe(key));
+  expect(quote).toHaveBeenCalledTimes(status === 'Liquid' ? 1 : 0);
+  expect(c.getSnapshot().review).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(amount.value).toBe('12.50');
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(amount.form!.querySelector('[role="alert"]')?.textContent).toBe(message);
+});
