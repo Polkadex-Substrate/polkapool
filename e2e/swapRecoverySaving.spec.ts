@@ -1,6 +1,6 @@
 import { captureReference } from './support/referenceCapture.ts';
 import { enlarge } from './support/enlarge.ts';
-import { expectUncovered } from './support/screenVisibility.ts';
+import { captureWarning, expectUncovered } from './support/screenVisibility.ts';
 import AxeBuilder from '@axe-core/playwright';
 import { fileURLToPath } from 'node:url';
 import { COPY, t } from '../src/copy/en.ts';
@@ -42,26 +42,7 @@ for (const [destination, width, scale] of [
     }
     await expect(alert).toHaveAttribute('role', 'alert');
     await expect(page.getByRole('button', { name: COPY['move.recovery.retry'] })).toHaveCount(0);
-    // At 320 px with doubled text, the warning can be taller than the
-    // space below the sticky header. Check both ends as the reader scrolls.
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const header = page.getByRole('banner');
-    const top = await header.evaluate(el => el.getBoundingClientRect().bottom + 8);
-    for (const edge of ['start', 'end'] as const) {
-      const visible = await alert.evaluate((el, { edge, top }) => {
-        const rect = el.getBoundingClientRect();
-        const offset = edge === 'start' ? rect.top - top : rect.bottom - innerHeight + 8;
-        window.scrollBy({ top: offset, behavior: 'instant' });
-        const box = el.getBoundingClientRect();
-        const y = edge === 'start' ? box.top + 2 : box.bottom - 2;
-        return el.contains(document.elementFromPoint(box.left + box.width / 2, y));
-      }, { edge, top });
-      expect(visible, edge).toBe(true);
-      if (edge === 'start') await info.attach(`unreadable-${destination}-${width}-${scale}x.png`, {
-        body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png',
-      });
-    }
+    await captureWarning(alert, info, `unreadable-${destination}-${width}-${scale}x.png`);
     const state = await context.storageState();
     expect(state.origins.flatMap(origin => origin.localStorage).filter(item => item.name === key)).toEqual([{ name: key, value: saved }]);
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
