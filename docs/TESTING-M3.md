@@ -257,10 +257,9 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
 - [ ] Switch account in the top bar while a review is open: the review
       closes with "The account changed, so the review was closed. Nothing was
       sent."
-- [ ] A production build (`npm run build && npx vite preview`) shows "New
-      swaps and moves are paused while we check the service." for a deposit
-      (no status keys until M7), while Withdraw still works: withdrawing
-      from the pool never waits for the status file.
+- [ ] In the browser fixture with deposits paused, check that the deposit
+      form says "You cannot add funds to the pool right now." Select Withdraw.
+      The pause notice clears. Withdrawals do not wait for the status file.
 
 ## 9. Activity checks on the network
 

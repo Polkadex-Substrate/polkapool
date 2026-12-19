@@ -106,7 +106,7 @@ function environment(c: PoolContext, statusAllows: boolean | null): Env {
   if (c.connection === 'wrong-network') return { issue: idle('wrongNetwork', 'conn.wrongNetwork') };
   if (c.signingIssue) return { issue: block('signing', c.signingIssue, null) };
   if (!c.poolCapability) return { issue: block('capability', 'pool.unavailable.main', 'pool.unavailable.second') };
-  if (statusAllows === false) return { issue: block('status', 'status.paused.main', 'status.paused.second') };
+  if (statusAllows === false) return { issue: block('status', 'status.paused.pool', 'status.paused.second') };
   if (c.pool === 'unknown') return { issue: idle('poolUnknown', 'pool.reading') };
   if (c.pool === 'none') return { issue: block('noPool', 'pool.none.main', 'pool.none.second') };
   if (c.pool === 'empty') return { issue: block('emptyPool', 'pool.empty.main', 'pool.empty.second') };
