@@ -25,7 +25,7 @@ for (const [width, scale] of pauseSizes) {
     await expect(choices).toHaveCount(4);
     for (const choice of await choices.all()) {
       await expect(choice).toBeDisabled();
-      await expect(choice).toHaveAccessibleDescription(/Transfers in this direction are unavailable/);
+      await expect(choice).toHaveAccessibleDescription('You cannot send tokens in this direction right now.');
     }
     await page.keyboard.press('Tab');
     const status = page.getByRole('link', { name: COPY['move.statusLink'] });
