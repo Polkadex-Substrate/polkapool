@@ -41,7 +41,7 @@ test('an outgoing receipt keeps its local precision and rechecks that exact save
 
 test('a pending permission waits for the sending network without claiming a transfer', () => {
   show([{ ...incoming(), approval: true }]);
-  expect(screen.getByText('We still need the sending network to confirm this in full.')).toBeTruthy();
+  expect(screen.getByText('Waiting for the sending network to confirm this in full.')).toBeTruthy();
   expect(screen.queryByText(/Reviewed transfer amount:/)).toBeNull();
 });
 
