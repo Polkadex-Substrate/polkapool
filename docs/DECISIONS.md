@@ -4266,21 +4266,23 @@ the same date. Each entry says what differs, why, and what follows from it.
     sender entries and the calculation. Prices and volumes still need
     evidence. Buy last under #169 because the period starts at credit.
 
-303. **Focus scrolls leave room for the measured sticky top bar (#333).**
+303. **Focus lands below the measured sticky top bar (#333).**
     The app shell keeps `--sticky-top` on the root element at the top
     bar's height while the bar is sticky and 0 when it scrolls with the
     page (src/ui/stickyTop.ts). It updates when the bar resizes, when the
     window resizes, on each route change and before each key press, since
     a page can switch the bar without a resize (Pool in a tall narrow
-    window, reached by touch). While focus moves to a control inside the
-    bar it is 0, so focus returning to the wallet button when its menu
-    closes does not scroll the page by the bar's height; focus moving
-    anywhere else measures again. `html { scroll-padding-top: var(--sticky-top) }`
-    makes the browser's own focus scroll (Tab, Shift+Tab, focus(),
-    scrollIntoView) stop below the bar. The skip link and Try again move
-    focus to the content with the same measure, so its start lands just
-    below the bar. The fixed 80px heading margin is gone: it cleared the
-    69px one-row bar but not the 127px two-row bar from 640 to 900px.
+    window, reached by touch). After each focus move (Tab, Shift+Tab,
+    focus(), a route change), once the browser has made its own focus
+    scroll, a control the sticky bar covers is scrolled to 8px below it.
+    A control inside the bar is never scrolled. The root has no
+    scroll-padding: with it, Chrome scrolled the page by about 400px
+    whenever a control inside the sticky bar was brought into view
+    (opening or closing the wallet menu, #352 review and CI runs 612 to
+    617). The skip link and Try again move focus to the content with the
+    same measure, so its start lands just below the bar. The fixed 80px
+    heading margin is gone: it cleared the 69px one-row bar but not the
+    127px two-row bar from 640 to 900px.
 
     Why: one measured value covers every focus target at every width,
     where per-element margins missed some targets and a fixed value
