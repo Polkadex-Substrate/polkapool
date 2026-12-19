@@ -427,6 +427,9 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .address-copy-status { flex-basis: 100%; }
 .move-progress { padding-top: 18px; margin-top: 18px; border-top: 1px solid var(--border); }
 .move-progress h2 { font-size: 18px; }
+/* Let a long reference use its own line before its Copy button gets squeezed. */
+.move-progress .kv > div:has(.reference-copy) { flex-wrap: wrap; row-gap: 4px; }
+.move-progress .kv dd:has(.reference-copy) { flex: 1 1 200px; }
 .move-progress .btn { margin: 12px 8px 0 0; }
 @media (max-width: 520px) { .move-fields { grid-template-columns: 1fr; } }
 .swap-workspace { max-width: 760px; }
