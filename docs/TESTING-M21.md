@@ -55,22 +55,25 @@ automatic selection. Those cases supplement the acceptance cycle; they are
 not additional red phases. Existing screen tests now use the more descriptive
 accessible name for the Copy button.
 
-Two browser scenarios exercise Activity at 320 px: keyboard copying to the
+The original browser scenarios exercised Activity at 320 px with keyboard copying to the
 real clipboard, manual selection after denied access, accessible names, axe,
 reference persistence after reload and reset of copy feedback. Both use saved
 records and a fake network, with no signing or submission.
 
 ## Run locally
 
+On main, the #225 checks compare both Move references in Activity
+at 320 and 1280 px with normal and doubled text.
+
 Use Node 22 (`>=22.12.0 <23`) and npm 10.9.x.
 
 ```sh
 git fetch origin
-git switch feat/m21-reference-copy
+git switch main
 git pull --ff-only
 node --version
 npm --version
-npm ci
+npm ci --ignore-scripts
 npm run check
 npx playwright install chromium
 npm run test:e2e
