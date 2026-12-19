@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { COPY, t } from '../src/copy/en.ts';
 import { captureWarning, expectUncovered } from './support/screenVisibility.ts';
@@ -38,14 +39,35 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
     expect(await status.evaluate(link => [...link.getClientRects()].every(r =>
       link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))))).toBe(true);
     await info.attach(`${prefix}status-focus-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
-    const reasons = page.locator('.guided-routes p');
-    await expect(reasons).toHaveCount(2);
-    for (const [index, reason] of (await reasons.all()).entries()) {
-      await reason.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await expectUncovered(reason);
-      await info.attach(`${prefix}paused-pair-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
-    }
-    if (scenario === 'swapsClosed') {
+    // At double size the sticky header can cover the top of a centered warning.
+    const capturePair = async (paragraphs: Locator, name: string) => {
+      await expect(paragraphs).toHaveCount(2);
+      for (const [index, paragraph] of (await paragraphs.all()).entries()) {
+        await paragraph.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        const top = await page.getByRole('banner').evaluate(el => el.getBoundingClientRect().bottom);
+        await paragraph.evaluate((el, header) => {
+          const gap = el.getBoundingClientRect().top - header - 8;
+          if (gap < 0) window.scrollBy({ top: gap, behavior: 'instant' });
+        }, top);
+        await expectUncovered(paragraph);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await info.attach(`${name}-${index}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      }
+    };
+    await capturePair(page.locator('.guided-routes p'), `${prefix}paused-pair`);
+    const swap = page.locator('#swap-issue');
+    await expect(swap).toContainText(COPY['status.paused.second']);
+    await capturePair(swap.locator('p'), `${prefix}paused-card`);
+    if (scenario === 'halt') {
+      await open(page, '/pool', COPY['nav.pool']);
+      const pool = page.locator('#pool-issue');
+      await expect(pool).toContainText(COPY['status.paused.second']);
+      await capturePair(pool.locator('p'), 'pool-paused-card');
+      const withdraw = page.getByRole('radio', { name: COPY['pool.tab.remove'] });
+      await withdraw.check();
+      await expect(withdraw).toBeChecked();
+      await expect(pool).not.toContainText(COPY['status.paused.second']);
+    } else {
       await page.getByRole('button', { name: COPY['move.across'] }).click();
       const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
       await expect(networks).toBeEnabled();
