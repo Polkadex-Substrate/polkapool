@@ -135,13 +135,16 @@ describe('tracking and Help say it cannot expire and what to do', () => {
       expect(document.body.textContent).not.toMatch(/about 5 minutes|around 20 minutes/);
     });
   });
-  test.each(['Sepolia', 'Configured chain'])('both Help answers report the dated sample for %s', chainName => {
-    render(<HelpPage net={{ ...TESTNET, bridge: { ...SEPOLIA, chainName } }} />);
+  test.each([
+    [TESTNET.label, SEPOLIA.chainName],
+    ['Configured network', 'Configured chain'],
+  ])('both Help answers report the dated sample for %s and %s', (label, chainName) => {
+    render(<HelpPage net={{ ...TESTNET, label, bridge: { ...SEPOLIA, chainName } }} />);
     for (const question of ['help.q.times', 'help.q.noDeadline'] as const) {
       const answer = screen.getByText(t(question)).closest('details')!.textContent!;
       expect(answer).toContain('On 19 Dec 2026 we tested 10 moves each way with tUSDT.');
-      expect(answer).toContain(`From Polkadex testnet to ${chainName}, funds arrived in about 3 to 5 minutes.`);
-      expect(answer).toContain(`From ${chainName} to Polkadex testnet, funds arrived in about 19 to 23 minutes.`);
+      expect(answer).toContain(`From ${label} to ${chainName}, funds arrived in about 3 to 5 minutes.`);
+      expect(answer).toContain(`From ${chainName} to ${label}, funds arrived in about 19 to 23 minutes.`);
       expect(answer).toContain(`That includes about 16 to 19 minutes for ${chainName} to confirm the send.`);
       expect(answer).toContain('Your move may take longer.');
       expect(answer).not.toMatch(/13 minutes|usually takes|delivery window/);
