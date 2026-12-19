@@ -315,6 +315,8 @@ describe('a gateway that rate limits or narrows its log range does not leave blo
   test.each([
     ['HTTP 429', failure({ status: 429 })],
     ['JSON-RPC -32005', failure({ code: -32005, message: 'limit exceeded' })],
+    ['JSON-RPC -32005 without rate text', failure({ code: -32005, message: 'busy' })],
+    ['JSON-RPC -32029 without rate text', failure({ code: -32029, message: 'busy' })],
     ['a "rate limit" message', new Error('Your app has exceeded its rate limit')],
     ['a "too many requests" message', 'Too Many Requests'],
   ])('in: %s twice, then an answer: the same range is read again after 1 s and 2 s, and the report is fine', async (_name, fail) => {
@@ -403,6 +405,16 @@ describe('a gateway that rate limits or narrows its log range does not leave blo
     expect(calls.filter(([from, to]) => to - from + 1 > 500)).toEqual([[29_001, 30_000]]);
     coversOnce(calls, 500, low, 30_000);
     for (const [from, to] of calls) { expect(from).toBeGreaterThanOrEqual(low); expect(to).toBeLessThanOrEqual(30_000); }
+  });
+
+  test('out: retry from the first refused block and find an arrival in the first smaller range', async () => {
+    const { px } = polkadex({ head: 20_000, sends: { 10_000: [req(0, c(1))] } });
+    const sep = narrower(sepolia({ head: 20_100, delivered: [c(1)], handled: { [c(1)]: [{ block: 10_001, tx: '0xt' }] } }), 500);
+    const rep = await r.outboundReport(px, sep, W);
+    expect(rep.problem).toBeNull();
+    // The search starts 50 blocks before the send. The accepted read must start there too.
+    expect(handledCalls(sep)).toEqual([[9_950, 10_949], [9_950, 10_449]]);
+    expect(rep.lastDelivered?.arrival).toMatchObject({ block: 10_001, ref: '0xt' });
   });
 
   test('a 300 block cap: the chunk halves to 500 (the minimum) and no lower, so both directions end UNREADABLE with the refusal, never reading under 500 blocks', async () => {
