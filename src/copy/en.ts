@@ -227,7 +227,7 @@ export const COPY = Object.freeze({
   'move.nativeFeeUnavailable': 'The delivery fee could not be verified. Nothing was sent.',
   'move.wrongNetwork': 'Switch your Ethereum wallet to {chain} and connect again.',
   'move.accountChanged': 'Your wallet account or network changed. Connect again and review the move.',
-  'move.amountInvalid': 'Use an amount above zero. Type digits and at most one point. Each token has a limit on digits after the point.',
+  'move.amountInvalid': 'Use digits and at most one point. Stay above zero. Check the token limit on decimal places.',
   'move.precision': 'This exact amount will not work on the other network. Try fewer digits after the point.',
   'move.balance': 'You need enough for the amount you send. Allow for the move fee, the fee to deliver the funds and the network fee. Keep the wallet minimum too.',
   'move.receivingBalance': 'The receiving wallet cannot accept this amount. Check its token status and the minimum PDEX needed to open a new wallet.',
