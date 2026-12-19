@@ -133,10 +133,15 @@ test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible 
     source = dialog.closest<HTMLElement>('.sheet-backdrop')!;
   } else {
     const reason = state === 'exceeded' ? t('move.dailyExceeded', { left: '0.5 tUSDT' })
-      : state === 'exhausted' ? /0 tUSDT.*00:00 UTC.*Nothing was sent/ : t('move.dailyUnavailable');
+      : state === 'exhausted' ? t('move.dailyExhausted', { left: '0 tUSDT' }) : t('move.dailyUnavailable');
     const error = await screen.findByText(reason);
-    if (state === 'exhausted') expect(error.textContent).not.toMatch(/move less/i);
-    if (state === 'exceeded') expect(error.textContent).toMatch(/move less/i);
+    const warnings = {
+      exhausted: 'Nothing was sent. The shared daily limit has 0 tUSDT left. Wait until it resets at 00:00 UTC.',
+      exceeded: 'Nothing was sent. The shared daily limit has 0.5 tUSDT left. Move less or wait until it resets at 00:00 UTC.',
+      unavailable: 'Nothing was sent. We could not check how much is left in the shared daily limit. Try again later.',
+    };
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toBe(warnings[state]);
     expect(screen.queryByRole('dialog')).toBeNull();
     source = error.closest<HTMLElement>('.move-card')!;
   }
@@ -176,6 +181,6 @@ test('a replacement review has its own current remaining amount and requires a n
 });
 
 test('the refusal notice names the remaining amount and reset and says nothing was sent', () => {
-  expect(t('move.dailyExceeded', { left: '0.001 tUSDT' })).toMatch(/0\.001 tUSDT.*00:00 UTC.*Nothing was sent/);
+  expect(t('move.dailyExceeded', { left: '0.001 tUSDT' })).toMatch(/^Nothing was sent\. .*0\.001 tUSDT.*00:00 UTC/);
   expect(t('move.dailyUnavailable')).toContain('Nothing was sent');
 });
