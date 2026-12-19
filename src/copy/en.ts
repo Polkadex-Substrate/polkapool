@@ -177,6 +177,7 @@ export const COPY = Object.freeze({
   'move.reference': 'Reference from the wallet you used',
   'move.deliveryReference': 'Reference to check if the funds arrived',
   'move.viewSource': 'View on {explorer}',
+  'move.viewWalletReference': 'Check the reference from the wallet you used',
   'move.recheck': 'Check again',
   'move.check.action': 'Checking now',
   'move.checkStatus': 'Move check status',
