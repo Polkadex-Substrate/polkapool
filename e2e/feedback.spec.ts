@@ -44,13 +44,24 @@ test.describe('Report a problem', () => {
   test('from the Pool footer to a sent report with the keyboard alone, with exactly the attached details and no CSP problem', async ({ page, watch }) => {
     const seen = await answerReports(page);
     await openOfficial(page, '/pool', COPY['nav.pool']);
-    await page.getByRole('contentinfo').getByRole('link', { name: COPY['shell.feedback'] }).focus();
-    await page.keyboard.press('Enter');
+    // #98. Keep the form chunk pending while the loading heading has focus.
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/assets/FeedbackPage-*.js', async route => {
+      await gate;
+      await route.fallback();
+    });
     const heading = page.getByRole('heading', { level: 1, name: COPY['nav.feedback'] });
-    await expect(heading).toBeFocused();
-    await expect(page).toHaveTitle(new RegExp(COPY['nav.feedback']));
-
     const message = page.getByRole('textbox', { name: COPY['feedback.message'] });
+    try {
+      await page.getByRole('contentinfo').getByRole('link', { name: COPY['shell.feedback'] }).focus();
+      await page.keyboard.press('Enter');
+      await expect(heading).toBeFocused();
+      await expect(page).toHaveTitle(new RegExp(COPY['nav.feedback']));
+      await expect(message).toHaveCount(0);
+    } finally {
+      release();
+    }
     await page.keyboard.press('Tab');
     await expect(message).toBeFocused();
     // Send with nothing written: the box says why and keeps focus.
