@@ -29,6 +29,7 @@ function intentFor(scenario: StatusScenario, network: NetworkId, nowS: number): 
     swapsOpen: true, poolOpen: true, moveOpen: true, message: null,
   };
   switch (scenario) {
+    case 'swapsClosed': return { ...base, swapsOpen: false };
     case 'halt': return { ...base, swapsOpen: false, poolOpen: false, moveOpen: false, message: 'investigating' };
     // Deliberately outside the app copy allowlist, but signed correctly so
     // the app rejects the message schema rather than the signatures.
