@@ -19,12 +19,16 @@ export function revealBelowBar(el: Element): void {
   if (!bar || bar.contains(el) || getComputedStyle(bar).position !== 'sticky') return;
   const band = bar.getBoundingClientRect();
   const box = el.getBoundingClientRect();
-  if (box.top >= band.bottom) return;
+  // A bare input can be ambiguous. Keep its label visible unless that would push the field offscreen.
+  const labelTop = el.closest('label')?.getBoundingClientRect().top ?? box.top;
+  const top = box.bottom - labelTop <= innerHeight - band.bottom - REVEAL_GAP
+    ? Math.min(labelTop, box.top) : box.top;
+  if (top >= band.bottom) return;
   // A fixed link, a sheet or a modal may be above the bar. Check which layer actually covers this point.
   const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
-  const y = Math.min(Math.max(box.top + 1, band.top + 1), band.bottom - 1);
+  const y = Math.min(Math.max(top + 1, band.top + 1), band.bottom - 1);
   if (!bar.contains(document.elementFromPoint(x, y))) return;
-  window.scrollBy({ top: box.top - band.bottom - REVEAL_GAP, behavior: 'instant' });
+  window.scrollBy({ top: top - band.bottom - REVEAL_GAP, behavior: 'instant' });
 }
 
 /** Follow focus until the shell unmounts. */

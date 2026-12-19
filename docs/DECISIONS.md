@@ -4269,8 +4269,9 @@ the same date. Each entry says what differs, why, and what follows from it.
 303. **Focus lands below the measured sticky top bar (#333).**
     The app measures the bar when focus changes (src/ui/stickyTop.ts).
     Two timer turns let the browser scroll first, including in WebKit.
-    If the sticky bar covers the focused control at its top edge, the
-    page scrolls to leave 8px above the control. A hit test keeps the
+    If the sticky bar covers the focused control or its wrapping label,
+    the page scrolls to leave an 8px gap. The control takes priority
+    when both cannot fit below the bar. A hit test keeps the
     page still behind a dialog, sheet or fixed skip link. A pointer
     press cancels pending work and suppresses the reveal while pressed
     so the button cannot move away before the click.
