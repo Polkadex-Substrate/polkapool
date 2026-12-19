@@ -44,9 +44,29 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
     if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
     if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));
+    if (state === 'empty-disconnected' && width === 320) {
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const form = page.locator('.swap-form');
+      // At the page top the sticky action hides the receiving token and Details in both images.
+      await page.locator('.swap-workspace').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(page.locator('.move-tabs'));
+      await expectUncovered(form.locator('.panels'));
+      await expectUncovered(form.locator('.details-row summary'));
+      await expectUncovered(form.locator('.btn-cta'));
+      await expectUncovered(form.locator('#swap-next-step'));
+    }
     // No sideways scroll at 320 (WCAG reflow).
     if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
+    if (state === 'empty-disconnected' && width === 320) {
+      // Chromium paints fixed elements at the current offset in a full-page image.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.setViewportSize({ width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+      expect(await page.evaluate(() => window.scrollY), 'keep the hidden skip link above the full page').toBe(0);
+      await expectUncovered(page.locator('.move-tabs [aria-pressed="true"]'));
+      await expectUncovered(page.locator('.swap-form .details-row summary'));
+      await expectUncovered(page.locator('#swap-next-step'));
+    }
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}-full.png`), fullPage: true, animations: 'disabled' });
   }
   await page.setViewportSize(keep);
