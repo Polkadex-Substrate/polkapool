@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { payoutPreview } from '../helpers/payoutPreview.ts';
 import { shortAddress } from '../../src/features/swap/format.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
@@ -78,6 +81,7 @@ function mount(storage = memoryStorage(), capable = true, net: Readonly<Polkadex
     source: async () => ({ state: 'pending' }), delivered: vi.fn(async () => false),
     send: vi.fn(() => ({ cancelWatch() {}, done: Promise.resolve() })),
   };
+  vi.spyOn(EvmBridge.prototype, 'nonce').mockResolvedValue(null);
   vi.spyOn(EvmBridge.prototype, 'checkRoute').mockResolvedValue(CONTRACT);
   vi.spyOn(EvmBridge.prototype, 'quote').mockResolvedValue({ token: CONTRACT, tokenFee: 100000n, value: 0n, allowance: 1000000000n, balance: 1000000000n,
     nativeBalance: 1000000000n, gasFee: 1000n, approvalGasFee: 0n, approval: null, send: { from: ETH, to: CONTRACT, value: '0x0', data: '0xaabb' } });
@@ -211,6 +215,11 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
   expect(m.send).toHaveBeenCalledTimes(1);
 });
 
+function captureStage(state: 'arrived' | 'in' | 'out' | 'complete') {
+  const dir = process.env.POLKAPOOL_STAGED_PREVIEWS;
+  if (dir) writeFileSync(join(dir, state + '.html'), payoutPreview(document.querySelector<HTMLElement>('.trade-workspace')!), { flag: 'wx' });
+}
+
 test('move in requires an explicit review, waits for destination delivery, then prefills a separately reviewed swap', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
@@ -234,10 +243,12 @@ test('move in requires an explicit review, waits for destination delivery, then 
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
   vi.spyOn(m.services().move!, 'allowsRoute').mockReturnValueOnce(false);
   expect(screen.getByRole('button', { name: t('move.continueSwap') }).classList.contains('btn-cta')).toBe(true);
+  captureStage('arrived');
   expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-secondary')).toBe(true);
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') })); expect(screen.getByText(t('move.paused'))).toBeTruthy();
   await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
   expect((screen.getByLabelText(/You pay/) as HTMLInputElement).value).toBe('1');
+  captureStage('in');
   expect(m.f.sent).toHaveLength(0);
   await act(async () => { m.timers.runAll(); await flush(); });
   await user.click(screen.getByRole('button', { name: t('swap.review') }));
@@ -296,6 +307,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   expect(await screen.findByText(t('move.notRegistered', { chain: 'Sepolia' }))).toBeTruthy(); expect(m.f.sent).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
   await screen.findByText(t('move.swapThenMove'));
+  captureStage('out');
   await act(async () => { m.timers.runAll(); await flush(); });
   await user.click(screen.getByRole('button', { name: t('swap.review') }));
   const dialog = await screen.findByRole('dialog', { name: t('swap.reviewTitle') });
@@ -316,6 +328,7 @@ test('swap then move requires finalized actual proceeds; an unavailable route st
   await act(async () => { await m.router.navigate('/'); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect((screen.getByRole('button', { name: t('move.continueMove') }) as HTMLButtonElement).disabled).toBe(false);
+  captureStage('complete');
   await user.click(screen.getByRole('button', { name: t('move.continueMove') }));
   expect((screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })) as HTMLInputElement).value).toBe('1.599999');
   expect(m.chain.send).not.toHaveBeenCalled(); // proceeds less move fee and one base unit retained
