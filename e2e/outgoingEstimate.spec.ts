@@ -10,13 +10,13 @@ import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { captureWarning } from './support/screenVisibility.ts';
 import type { E2eWallet } from './support/wallet.ts';
 
-async function openPendingMove(page: Page, wallet: E2eWallet, ageMinutes: number, timeoutSeconds: number | null) {
+async function openPendingMove(page: Page, wallet: E2eWallet, ageMinutes: number, timeoutSeconds: number | null, receipt = () => 0n) {
   const record = {
     ...activityFilterFixture(wallet.address).move, state: 'delivery', commitment: `0x${'cd'.repeat(32)}`,
     created: Date.now() - ageMinutes * 60_000, timeoutSeconds,
   };
   await page.evaluate(({ key, record }) => localStorage.setItem(key, JSON.stringify([record])), { key: movesKey(NET.id), record });
-  // The mock network has not finalized a receipt, even after the usual arrival time.
+  // Keep the receipt pending unless the test explicitly finalizes it.
   const bridge = NET.bridge!;
   await page.route(new URL(bridge.rpcUrl).href, async route => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
@@ -25,7 +25,7 @@ async function openPendingMove(page: Page, wallet: E2eWallet, ageMinutes: number
     if (method === 'eth_chainId') return route.fulfill({ headers, json: { jsonrpc: '2.0', id, result: '0x' + bridge.chainId.toString(16) } });
     expect(method).toBe('eth_call');
     expect(params).toEqual([{ to: bridge.host, data: call('requestReceipts(bytes32)', record.commitment.slice(2)) }, 'finalized']);
-    await route.fulfill({ headers, json: { jsonrpc: '2.0', id, result: '0x' + word(0n) } });
+    await route.fulfill({ headers, json: { jsonrpc: '2.0', id, result: '0x' + word(receipt()) } });
   });
   await page.reload();
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
@@ -50,11 +50,21 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
     await captureWarning(estimate, info, `outgoing-form-${width}-${scale}x.png`);
 
-    const history = await openPendingMove(page, wallet, 10, 0);
+    let receipt = 0n;
+    const history = await openPendingMove(page, wallet, 10, 0, () => receipt);
     const saved = history.getByText(COPY['move.waitOut'], { exact: true });
     await expect(saved).toBeVisible();
     await expect(history.getByText(COPY['move.state.delivered'])).toHaveCount(0);
     await captureWarning(saved, info, `outgoing-history-${width}-${scale}x.png`);
+    const status = history.locator('.move-state');
+    await expect(status).toContainText(COPY['move.state.delivery']);
+    await captureWarning(status, info, `receipt-pending-${width}-${scale}x.png`);
+    receipt = 1n;
+    await history.getByRole('button', { name: COPY['move.recheck'], exact: true }).press('Enter');
+    await expect(status).toHaveAttribute('data-state', 'delivered');
+    await expect(status).toContainText(COPY['move.state.delivered']);
+    await expect(history.getByText(COPY['move.state.delivery'])).toHaveCount(0);
+    await captureWarning(status, info, `receipt-confirmed-${width}-${scale}x.png`);
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });

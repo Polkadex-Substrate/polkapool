@@ -119,7 +119,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [1280, 2]] as const
     await expect(check(page)).toBeDisabled();
     await reference.press('Enter');
     await expect(check(page)).toBeEnabled(); await pending(page);
-    await expect(page.getByText(COPY['move.state.source'])).toBeVisible();
+    await capture('source', page.getByText(COPY['move.state.source']));
     const change = page.getByRole('button', { name: COPY['move.changeReference'], exact: true });
     await expect(change).toBeVisible();
     await page.reload(); await expect(check(page)).toBeEnabled(); await expect(feedback(page)).toHaveText('');

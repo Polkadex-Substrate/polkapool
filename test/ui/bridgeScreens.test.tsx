@@ -262,7 +262,7 @@ test('move in requires an explicit review, waits for destination delivery, then 
   await act(async () => { h.onTxHash?.(TX_HASH); h.emit({ type: 'finalized', blockHash: TX_HASH, outcome: { ok: true } }); });
   expect(screen.queryByRole('button', { name: t('move.continueSwap') })).toBeNull();
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(await screen.findByText(t('move.state.delivered'))).toBeTruthy();
+  expect(await screen.findByText('Received. The receiving network has confirmed that the transfer went through.')).toBeTruthy();
   expect(screen.getByText(COMMITMENT)).toBeTruthy();
   cleanup(); vi.restoreAllMocks();
   const resumed = mount(m.storage); await act(async () => { await flush(); });
