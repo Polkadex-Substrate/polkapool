@@ -72,7 +72,7 @@ test('a late reference replaces the missing one and resets retry feedback, with 
 
 test('replacing the controller resets saving feedback and successful persistence survives a fresh mount', async () => {
   const m = await open('activity'); act(() => { m.c.setForm({ text: '2' }); }); fireEvent.click(retry());
-  m.write.mockRestore(); fireEvent.click(retry()); expect(status().textContent).toContain('saved in this browser');
+  m.write.mockRestore(); fireEvent.click(retry()); expect(status().textContent).toBe('This browser saved the details you need to resume your swap.');
   cleanup(); const next = moveSetup({ storage: m.storage });
   const view = render(<SwapRecoverySaveStatus c={next.c} />);
   expect(screen.queryByRole('status', { name: 'Save status for your swap details' })).toBeNull();
