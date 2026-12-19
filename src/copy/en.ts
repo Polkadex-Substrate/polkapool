@@ -261,7 +261,7 @@ export const COPY = Object.freeze({
   'move.historyTitle': 'Moves between networks',
   'move.notSaved': 'This browser could not save the move. Keep the sending and delivery references before leaving.',
   'move.recovery.warning': 'This browser could not save a change to the swap details. You may need them to resume a swap. If you have a swap reference, keep it before you leave. The file you export from Activity leaves these details out.',
-  'move.recovery.blocked': 'Some saved swap or move details could not be read safely. The app did not change them. Keep any new transaction references. Let this site use browser storage or free up space. Then reload the page. Check your wallet before you start a new swap.',
+  'move.recovery.blocked': 'Some saved swap or move details could not be read safely. The app did not change them. Keep any new transaction references. Let this site use browser storage or free up space. Do not clear data for this site. Then reload the page. Check your wallet before you start a new swap.',
   'move.recovery.retry': 'Try to save swap details again',
   'move.recovery.reference': 'Reference for this swap',
   'move.recovery.status': 'Save status for the swap details',
