@@ -48,7 +48,7 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const form = page.locator('.swap-form');
       // At the page top the sticky action hides the receiving token and Details in both images.
-      await form.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.locator('.swap-workspace').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(page.locator('.move-tabs'));
       await expectUncovered(form.locator('.panels'));
       await expectUncovered(form.locator('.details-row summary'));
