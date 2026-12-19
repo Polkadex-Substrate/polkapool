@@ -10,7 +10,7 @@ import { expectUncovered } from './support/screenVisibility.ts';
 
 test.use({ blockTimeMs: 0 });
 
-async function mockSepolia(page: Page) {
+async function mockSepolia(page: Page, invalidPdexUnit = false) {
   const bridge = NET.bridge!;
   const token = '0x' + '34'.repeat(20);
   const replies = new Map([
@@ -20,6 +20,13 @@ async function mockSepolia(page: Page) {
     [call('underlying()'), addressWord(token)], [call('decimals()'), word(6n)],
     [call('dailyCap()'), word(100_000_000n)], [call('usedToday()'), word(0n)],
   ]);
+  const fee = bytesCall('feeOf(bytes)', asciiHex(bridge.stateMachine));
+  let quotes = 0;
+  if (invalidPdexUnit) {
+    replies.set(call('decimals()'), word(18n));
+    // Fee enabled, but the required amount unit cannot be zero.
+    replies.set(fee, word(1n) + word(1n) + word(0n));
+  }
   await page.route(new URL(bridge.rpcUrl).href, async route => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -30,12 +37,14 @@ async function mockSepolia(page: Page) {
     else if (method === 'eth_blockNumber') result = '0x10';
     else {
       expect(method).toBe('eth_call');
+      if (params[0].data === fee) quotes++;
       const data = replies.get(params[0].data);
       expect(data).toBeDefined();
       result = '0x' + data;
     }
     await route.fulfill({ headers, json: { jsonrpc: '2.0', id, result } });
   });
+  return () => quotes;
 }
 
 for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
@@ -172,6 +181,74 @@ test.describe('Move warnings', () => {
       expect(node.included).toHaveLength(0);
       expect(watch.strayRequests).toEqual([]);
       expect(watch.pageErrors).toEqual([]);
+    });
+  }
+});
+
+test.describe('Incoming Move', () => {
+  test.use({ funds: { free: 0n, usdt: 0n }, poolShares: false });
+  for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
+    test(`receiving minimum and invalid fee unit at ${width}px and ${scale}x text`, async ({ page, node, wallet, watch }, info) => {
+      node.seedReviewStorage(storage.entries);
+      const quotes = await mockSepolia(page, true);
+      await page.addInitScript(chain => {
+        const state = window as unknown as { requests: string[] };
+        state.requests = [];
+        const provider = {
+          request: async ({ method }: { method: string }) => {
+            state.requests.push(method);
+            if (method === 'eth_chainId') return chain;
+            if (method === 'eth_requestAccounts' || method === 'eth_accounts') return ['0x' + '12'.repeat(20)];
+            throw new Error('Unexpected provider call');
+          },
+        };
+        const info = { uuid: 'test', name: 'Test', rdns: 'app.test', icon: '' };
+        window.addEventListener('eip6963:requestProvider', () =>
+          window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { info, provider } })));
+      }, '0x' + NET.bridge!.chainId.toString(16));
+      await page.setViewportSize({ width, height: 900 });
+      if (scale > 1) await enlarge(page, scale, false, true);
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      await connectWallet(page, wallet);
+      await page.getByRole('button', { name: COPY['move.across'] }).press('Enter');
+      const form = page.locator('.move-card form');
+      await form.getByLabel(COPY['move.direction'], { exact: true }).selectOption('in');
+      await form.getByRole('combobox', { name: /^From / }).selectOption('PDEX');
+      await form.getByRole('button', { name: COPY['move.connectEthereum'], exact: true }).press('Enter');
+      await expect(form.getByText(COPY['move.ethereumConnected'], { exact: true })).toBeVisible();
+      const amount = form.getByLabel('Amount of PDEX');
+      const review = form.getByRole('button', { name: COPY['move.review'], exact: true });
+      const alert = form.getByRole('alert');
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      for (const [value, error, count] of [['0.1', 'move.receivingBalance', 0], ['2', 'move.feeUnavailable', 1]] as const) {
+        await amount.fill(value);
+        await expect(alert).toHaveCount(0);
+        await review.press('Enter');
+        await expect(alert).toHaveText(COPY[error]);
+        expect(quotes()).toBe(count);
+        await expect(amount).toHaveValue(value);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await alert.evaluate(el => {
+          const box = el.getBoundingClientRect(), bar = document.querySelector('header')!.getBoundingClientRect();
+          window.scrollBy({ top: (box.top + box.bottom - bar.bottom - innerHeight) / 2, behavior: 'instant' });
+        });
+        await expectUncovered(alert);
+        expect(await alert.evaluate(el => {
+          const box = el.getBoundingClientRect(), tab = document.querySelector('.feedback-tab')?.getBoundingClientRect();
+          return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+            box.left >= 0 && box.right <= innerWidth &&
+            (!tab || tab.left >= box.right || tab.top >= box.bottom || tab.bottom <= box.top);
+        })).toBe(true);
+        const path = info.outputPath(error + '.png');
+        await page.screenshot({ path, animations: 'disabled' });
+        await info.attach(error, { path, contentType: 'image/png' });
+      }
+      expect(await page.evaluate(() => (window as unknown as { requests: string[] }).requests)).toEqual(['eth_requestAccounts', 'eth_chainId', 'eth_accounts']);
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+      expect(watch.pageErrors).toEqual([]);
+      expect(watch.strayRequests).toEqual([]);
     });
   }
 });
