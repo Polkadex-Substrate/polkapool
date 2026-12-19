@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { COPY, t } from '../src/copy/en.ts';
+import storage from '../test/fixtures/storage-394.json' with { type: 'json' };
 import { activityKey } from '../src/core/activity/activity.ts';
 import { movesKey } from '../src/features/bridge/shared.ts';
 import { limitVars } from '../src/features/swap/format.ts';
@@ -106,21 +107,32 @@ test('5 activity: chunk failed, one saved move', async ({ page, wallet }) => {
 });
 
 test.describe('other networks', () => {
-  test.use({ chainFixture: withMoves });
+  test.use({ chainFixture: withMoves, blockTimeMs: 0 });
 
-  test('6 across: error after an earlier error shows one alert, the later message', async ({ page, wallet }) => {
+  test('6 across: error after an earlier error shows one alert, the later message', async ({ page, wallet, node, watch }) => {
+    node.seedReviewStorage(storage.entries);
     await open(page, '/', COPY['nav.swap']); await connected(page);
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
     await page.getByRole('combobox', { name: COPY['move.direction'], exact: true }).selectOption('out');
     await page.getByRole('textbox', { name: /^Amount/ }).fill('1');
-    await page.getByRole('button', { name: COPY['move.review'] }).click();
-    await expect(page.getByRole('alert').filter({ hasText: COPY['move.connectPolkadex'] })).toBeVisible();
+    const alert = page.locator('.move-card form').getByRole('alert');
+    const first = page.getByRole('button', { name: COPY['move.connectEthereum'], exact: true });
+    await expect(first).toBeVisible();
+    await first.click();
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveText(COPY['move.noEvmWallet']);
     await connectWallet(page, wallet);
     await page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true }).fill('not an address');
     await page.getByRole('button', { name: COPY['move.review'] }).click();
-    await expect(page.locator('main [role="alert"].issue-block')).toHaveCount(1);
-    await expect(page.locator('main [role="alert"].issue-block')).not.toHaveText(COPY['move.connectPolkadex']);
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveText(COPY['move.evmAddress']);
     await shoot(page, 6, 'across', 'second-error');
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
   });
 
   test('9 across: the form, both directions in the select', async ({ page }) => {
