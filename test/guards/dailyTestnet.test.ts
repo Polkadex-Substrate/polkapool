@@ -161,4 +161,6 @@ test('the daily check guide uses the five-day launch gate on one candidate (#157
   const daily = guide.split('### Daily testnet check (#228)')[1]!.split(/^## /m)[0]!.replace(/\s+/g, ' ');
   expect(daily).toMatch(/#157 requires (?:five|5) consecutive UTC days of PASS on the same release candidate/i);
   expect(daily).not.toMatch(/\b(?:seven|7)[ -](?:consecutive )?(?:UTC )?days?\b/i);
+  expect(daily).toMatch(/a missing day, a failed day or a new release breaks the streak/i);
+  expect(daily).toMatch(/keep #228 open until the full (?:five|5)-day count is met/i);
 });
