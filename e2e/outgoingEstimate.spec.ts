@@ -78,6 +78,17 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       if (kind === 'elapsed') await expect(history.getByRole('link', { name: COPY['help.q.noDeadline'] })).toBeVisible();
       await captureWarning(warning, info, `limit-${kind}-${width}-${scale}x.png`);
       await captureWarning(row, info, `label-${kind}-${width}-${scale}x.png`);
+      // Keep a short duration together. A longer missing-value message may wrap between words.
+      const broken = await row.locator('dd').evaluate(value => {
+        const text = value.firstChild!;
+        const range = document.createRange();
+        return [...text.textContent!.matchAll(/\d+ \w+|\S+/g)].flatMap(match => {
+          range.setStart(text, match.index);
+          range.setEnd(text, match.index + match[0].length);
+          return range.getClientRects().length === 1 ? [] : [match[0]];
+        });
+      });
+      expect(broken).toEqual([]);
       expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
       expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
     });
