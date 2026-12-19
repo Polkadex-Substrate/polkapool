@@ -195,7 +195,7 @@ export const COPY = Object.freeze({
   'move.recovery.otherAccount': 'This swap was started with Polkadex account {address}. Connect that account to continue it.',
   'move.recover': 'Track this by its reference',
   'move.referenceNotFound': 'No match on the network you sent from. Copy the reference from the wallet you used to send. If you just sent it, wait a minute and try again.',
-  'move.referenceOther': 'This reference belongs to a different transaction. Copy the reference of this one from your sending wallet.',
+  'move.referenceOther': 'This reference is for a different transaction. Copy the right one from the wallet you used to send.',
   'move.referenceUnchecked': 'This reference could not be checked right now. Nothing was saved. Try again in a moment.',
   'move.changeReference': 'Use a new reference',
   'move.keepReference': 'Keep the old reference',
