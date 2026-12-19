@@ -184,7 +184,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     <dl className="kv">
       {/* A move in names its Polkadex account as the receiving wallet below (audit UI-4). */}
       {r.form.direction === 'out' && <div><dt>{t('move.polkadexAccount')}</dt><dd><AddressLine key={identity} address={r.sender} explorer={null} /></dd></div>}
-      {!r.approval && !noDeadline && <div><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
+      {!r.approval && !noDeadline && <div className="move-window"><dt>{t('move.reviewedWindow')}</dt><dd>{windowSeconds === null ? t('move.windowUnknown') : windowText(windowSeconds)}</dd></div>}
       <div><dt>{t('move.receivingWallet')}</dt><dd><AddressLine key={identity} address={r.recipient} explorer={svc.net.bridge ? { url: svc.net.bridge.explorerUrl, name: svc.net.bridge.explorerName } : null} /></dd></div>
       {r.state === 'delivered' && r.form.direction === 'out' && !r.approval && !foreign && !unchecked
         && r.network === svc.net.genesisHash && svc.net.isTestnet && svc.net.bridge?.chainId === SEPOLIA.chainId
