@@ -63,7 +63,7 @@ test('a typed-in reference not yet confirmed can be changed, or kept', async () 
   await user.click(screen.getByRole('button', { name: 'Use a new reference' })); expect(document.activeElement).toBe(field());
   await user.type(field(), OTHER);
   expect(submit().textContent).toBe('Track this by its reference');
-  await user.click(screen.getByRole('button', { name: 'Keep the saved reference' }));
+  await user.click(screen.getByRole('button', { name: 'Keep the old reference' }));
   expect(p.recoverHash).not.toHaveBeenCalled();
   expect(screen.queryByRole('textbox', { name: t('move.recoverHash') })).toBeNull(); expect(document.activeElement).toBe(change());
   await user.click(change()!); await user.type(field(), OTHER); await user.click(submit());
