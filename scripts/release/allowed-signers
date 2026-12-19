@@ -4,4 +4,5 @@
 #   release@example.invalid ssh-ed25519 AAAAC3...
 # A mainnet deploy accepts only a tag signed by a key listed here as
 # committed in HEAD. Add or remove a key only in a reviewed commit on main
-# (docs/RELEASE.md section 6a). Empty until the release person adds theirs.
+# (docs/RELEASE.md section 6a).
+ajeesh@polkadex.ee ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOCQclDhGOrqzZdzXseYJcBGpSXRHu7X6NikqgmBsGLK
