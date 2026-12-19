@@ -10,7 +10,7 @@ type Reveal = (el: Element) => void;
 type Track = (bar: Element) => () => void;
 const reveal = (el: Element) => (stickyTop as unknown as { revealBelowBar?: Reveal }).revealBelowBar?.(el);
 
-afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ''; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 
 function page(position: string, controlTop: number) {
   document.body.innerHTML = '<header class="topbar"><button id="inside">Wallet</button></header><main><button id="outside">Swap</button></main>';
@@ -21,11 +21,12 @@ function page(position: string, controlTop: number) {
   bar.getBoundingClientRect = () => ({ top: 0, bottom: 69, height: 69 }) as DOMRect;
   const inside = document.getElementById('inside')!, outside = document.getElementById('outside')!;
   inside.getBoundingClientRect = () => ({ top: 18, bottom: 50, height: 32 }) as DOMRect;
-  outside.getBoundingClientRect = () => ({ top: controlTop, bottom: controlTop + 40, height: 40 }) as DOMRect;
+  outside.getBoundingClientRect = () => ({ left: 30, width: 50, top: controlTop, bottom: controlTop + 40, height: 40 }) as DOMRect;
+  const hit = vi.spyOn(document, 'elementFromPoint').mockReturnValue(inside);
   const scrollBy = vi.fn();
   vi.stubGlobal('scrollBy', scrollBy);
   window.scrollBy = scrollBy as typeof window.scrollBy;
-  return { bar, inside, outside, scrollBy };
+  return { bar, inside, outside, scrollBy, hit };
 }
 
 test('stickyTop exports revealBelowBar', () => {
@@ -63,12 +64,58 @@ test('focus landing under the bar is revealed after the browser has scrolled, an
   const stop = track(bar);
   outside.focus();
   expect(scrollBy).not.toHaveBeenCalled(); // the browser's own scroll comes first
-  await new Promise(r => setTimeout(r, 0));
+  await settle();
   expect(scrollBy).toHaveBeenCalledWith({ top: 20 - 69 - 8, behavior: 'instant' });
   stop();
   scrollBy.mockClear();
   outside.blur();
   outside.focus();
-  await new Promise(r => setTimeout(r, 0));
+  await settle();
   expect(scrollBy).not.toHaveBeenCalled();
+});
+
+async function settle() {
+  await new Promise(r => setTimeout(r, 0));
+  await new Promise(r => setTimeout(r, 0));
+}
+
+test('a higher layer or a point outside the bar cannot trigger a reveal', () => {
+  const { hit, outside, scrollBy } = page('sticky', 20);
+  hit.mockReturnValueOnce(outside).mockReturnValueOnce(null);
+  reveal(outside);
+  reveal(outside);
+  expect(hit).toHaveBeenCalledWith(55, 21);
+  expect(scrollBy).not.toHaveBeenCalled();
+});
+
+test('defer past the browser scroll and drop stale focus or a pending reveal when pressing', async () => {
+  const { bar, inside, outside, scrollBy } = page('sticky', 20);
+  const stop = stickyTop.trackStickyTop(bar);
+  try {
+    outside.focus();
+    await new Promise(r => setTimeout(r, 0));
+    expect(scrollBy).not.toHaveBeenCalled();
+    inside.focus();
+    await settle();
+    expect(scrollBy).not.toHaveBeenCalled();
+    outside.focus();
+    outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await settle();
+    expect(scrollBy).not.toHaveBeenCalled();
+  } finally { stop(); }
+});
+
+test.each(['pointerup', 'pointercancel', 'blur'])('ignore focus during a press and resume after %s', async end => {
+  const { bar, outside, scrollBy } = page('sticky', 20);
+  const stop = stickyTop.trackStickyTop(bar);
+  try {
+    outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    outside.focus();
+    window.dispatchEvent(new Event(end));
+    await settle();
+    expect(scrollBy).not.toHaveBeenCalled();
+    outside.blur(); outside.focus();
+    await settle();
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+  } finally { stop(); }
 });
