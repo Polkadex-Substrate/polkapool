@@ -5,10 +5,29 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 import { t } from '../src/copy/en.ts';
+
+async function checkStepNumbers(steps: Locator, context: string) {
+  // Outside markers are absent from list item rectangles. Reserve
+  // room for each number and a space, even when the steps wrap.
+  await expect(steps.locator('li')).toHaveCount(2);
+  const crowded = await steps.evaluate(list => {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const items = Array.from(list.children);
+    return items.flatMap((item, index) => {
+      const box = item.getBoundingClientRect();
+      const prev = items[index - 1]?.getBoundingClientRect();
+      const edge = prev && prev.bottom > box.top ? prev.right : list.getBoundingClientRect().left;
+      ctx.font = getComputedStyle(item).font;
+      const needed = ctx.measureText(`${index + 1}. `).width;
+      return box.left - edge >= needed ? [] : [{ step: index + 1, gap: box.left - edge, needed }];
+    });
+  });
+  expect.soft(crowded, context).toEqual([]);
+}
 
 test('daily payout design, simulated review and three refusals', async ({ page, request }, info) => {
   const dir = mkdtempSync(join(tmpdir(), 'payout-preview-'));
@@ -40,6 +59,7 @@ test('daily payout design, simulated review and three refusals', async ({ page, 
           await expect(note).toBeInViewport({ ratio: 1 });
           if (state !== 'review') {
             await expectUncovered(note);
+            await checkStepNumbers(page.locator('.move-steps'), `${state} ${width}px at ${scale}x`);
             expect(await note.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
           }
           const region = page.locator(state === 'review' ? '.sheet' : '.move-card');
