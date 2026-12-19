@@ -1,5 +1,5 @@
 // #225. Open the real review, inspect the recipient and cancel without submitting.
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { addressWord, asciiHex, bytesCall, call, word } from '../src/bridge/abi.ts';
 import { COPY, t } from '../src/copy/en.ts';
 import storage from '../test/fixtures/storage-394.json' with { type: 'json' };
@@ -185,6 +185,23 @@ test.describe('Move warnings', () => {
   }
 });
 
+async function captureAlert(page: Page, alert: Locator, info: TestInfo, error: string) {
+  await alert.evaluate(el => {
+    const box = el.getBoundingClientRect(), bar = document.querySelector('header')!.getBoundingClientRect();
+    window.scrollBy({ top: (box.top + box.bottom - bar.bottom - innerHeight) / 2, behavior: 'instant' });
+  });
+  await expectUncovered(alert);
+  expect(await alert.evaluate(el => {
+    const box = el.getBoundingClientRect(), tab = document.querySelector('.feedback-tab')?.getBoundingClientRect();
+    return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+      box.left >= 0 && box.right <= innerWidth &&
+      (!tab || tab.left >= box.right || tab.top >= box.bottom || tab.bottom <= box.top);
+  })).toBe(true);
+  const path = info.outputPath(error + '.png');
+  await page.screenshot({ path, animations: 'disabled' });
+  await info.attach(error, { path, contentType: 'image/png' });
+}
+
 test.describe('Incoming Move', () => {
   test.use({ funds: { free: 0n, usdt: 0n }, poolShares: false });
   for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
@@ -229,20 +246,7 @@ test.describe('Incoming Move', () => {
         expect(quotes()).toBe(count);
         await expect(amount).toHaveValue(value);
         await expect(page.getByRole('dialog')).toHaveCount(0);
-        await alert.evaluate(el => {
-          const box = el.getBoundingClientRect(), bar = document.querySelector('header')!.getBoundingClientRect();
-          window.scrollBy({ top: (box.top + box.bottom - bar.bottom - innerHeight) / 2, behavior: 'instant' });
-        });
-        await expectUncovered(alert);
-        expect(await alert.evaluate(el => {
-          const box = el.getBoundingClientRect(), tab = document.querySelector('.feedback-tab')?.getBoundingClientRect();
-          return el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
-            box.left >= 0 && box.right <= innerWidth &&
-            (!tab || tab.left >= box.right || tab.top >= box.bottom || tab.bottom <= box.top);
-        })).toBe(true);
-        const path = info.outputPath(error + '.png');
-        await page.screenshot({ path, animations: 'disabled' });
-        await info.attach(error, { path, contentType: 'image/png' });
+        await captureAlert(page, alert, info, error);
       }
       expect(await page.evaluate(() => (window as unknown as { requests: string[] }).requests)).toEqual(['eth_requestAccounts', 'eth_chainId', 'eth_accounts']);
       expect(wallet.signed).toHaveLength(0);
@@ -252,3 +256,44 @@ test.describe('Incoming Move', () => {
     });
   }
 });
+
+for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
+  test(`Move address errors at ${width}px and ${scale}x text`, async ({ page, node, wallet, watch }, info) => {
+    node.seedReviewStorage(storage.entries);
+    const quotes = await mockSepolia(page);
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
+    const form = page.locator('.move-card form');
+    const alert = form.getByRole('alert');
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    for (const [direction, address, error] of [
+      ['in', 'es', 'move.pastedInvalid'],
+      ['out', '0x' + '0'.repeat(40), 'move.evmAddress'],
+      ['out', NET.bridge!.host, 'move.evmRecipientContract'],
+    ] as const) {
+      await form.getByLabel(COPY['move.direction'], { exact: true }).selectOption(direction);
+      await form.getByRole('combobox', { name: /^From / }).selectOption('USDT');
+      const amount = form.getByLabel('Amount of tUSDT');
+      await amount.fill('2');
+      const label = direction === 'in' ? COPY['move.pasteRecipient'] : t('move.recipient', { chain: 'Sepolia' });
+      const recipient = form.getByLabel(label, { exact: true });
+      await recipient.fill(address);
+      await expect(alert).toHaveCount(0);
+      await form.locator('button[type=submit]').press('Enter');
+      await expect(alert).toHaveText(COPY[error]);
+      await expect(recipient).toHaveValue(address);
+      await expect(amount).toHaveValue('2');
+      await expect(page.locator('.wallet-panel')).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await captureAlert(page, alert, info, error);
+    }
+    expect(quotes()).toBe(0);
+    expect(wallet.signed).toHaveLength(0);
+    expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}

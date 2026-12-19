@@ -76,6 +76,8 @@ test.each([
   ['out', '2501', '', 'move.capExceeded'],
   ['in', '1', 'es', 'move.pastedInvalid'],
   ['out', '1', '0x11', 'move.evmAddress'],
+  ['out', '1', '0x' + '0'.repeat(40), 'move.evmAddress'],
+  ['out', '1', '0x' + 'g'.repeat(40), 'move.evmAddress'],
   ['out', '1', CONTRACT, 'move.evmRecipientContract'],
 ] as const)('%s refuses %s with recipient "%s" before wallet access', async (direction, text, to, key) => {
   const { user, action, c, recipient, amount } = await open(direction, text);
@@ -83,6 +85,16 @@ test.each([
   const connect = vi.spyOn(c, 'connect');
   await user.click(action);
   await waitFor(() => expect(c.getSnapshot().error).toBe(key));
+  const warnings = {
+    'move.pastedInvalid': 'This address failed the Polkadex check. It must start with "es". Copy the full address from your wallet and paste it again.',
+    'move.evmAddress': 'Nothing was sent. After 0x, use 40 digits or letters (20 bytes). Use 0 to 9, a to f or A to F. They cannot all be zero. Paste the full Ethereum address again.',
+    'move.evmRecipientContract': 'Nothing was sent. This is a token or network contract. You can never claim tokens sent to it. Paste the Ethereum wallet address that should get them.',
+  };
+  if (key === 'move.pastedInvalid' || key === 'move.evmAddress' || key === 'move.evmRecipientContract') {
+    expect(amount.value).toBe(text);
+    expect((recipient as HTMLInputElement).value).toBe(to);
+    expect(amount.form!.querySelector('[role="alert"]')?.textContent).toBe(warnings[key]);
+  }
   if (key === 'move.amountInvalid') {
     expect(screen.getByText('Use digits and at most one point. Stay above zero. Check the token limit on decimal places.')).toBeTruthy();
     expect(amount.value).toBe(text);
