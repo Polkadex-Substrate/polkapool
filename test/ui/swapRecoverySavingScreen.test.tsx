@@ -15,9 +15,9 @@ import { savedJourney, observeCheckpoint } from '../helpers/swapRecovery.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const KEY = journeyKey(TESTNET.id);
-const warning = 'Your swap recovery details could not be saved in this browser. Keep the swap reference before leaving. Activity exports do not include these recovery details.';
+const warning = 'This browser could not save the details you need to resume your swap. Keep the swap reference before you leave. The file you export from Activity leaves these details out.';
 const blocked = 'Saved swap recovery details could not be loaded safely. They are left untouched. Keep any new transaction references, restore browser storage access or free space, then reload. Check your wallet before starting another swap.';
-const retry = () => screen.getByRole('button', { name: 'Retry saving swap recovery' });
+const retry = () => screen.getByRole('button', { name: 'Try to save swap details again' });
 const status = () => screen.getByRole('status', { name: 'Swap recovery save status' });
 async function open(page: 'activity' | 'swap', readFailure = false) {
   const storage = memoryStorage(); storage.setItem(KEY, JSON.stringify(savedJourney()));
@@ -35,7 +35,7 @@ test.each(['activity', 'swap'] as const)('%s exposes independent recovery retrie
   const m = await open(page); act(() => { m.c.setForm({ text: '2' }); });
   expect((await screen.findByText(warning)).getAttribute('role')).toBe('alert');
   fireEvent.click(retry()); expect(status().textContent).toBe('Saving still failed. Keep the swap reference and stay on this page.');
-  expect(screen.getByRole('button', { name: 'Copy Swap reference' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Copy Reference for this swap' })).toBeTruthy();
   m.write.mockRestore(); fireEvent.click(retry());
   expect(status().textContent).toBe('Swap recovery details saved in this browser.'); expect(screen.queryByText(warning)).toBeNull();
   expect(JSON.parse(m.storage.getItem(KEY)!).checkpoint.hash).toBe(TX);
@@ -44,8 +44,8 @@ test.each(['activity', 'swap'] as const)('%s exposes independent recovery retrie
 
 test.each(['activity', 'swap'] as const)('%s explains a failed initial recovery read without offering an ineffective retry', async (page) => {
   const m = await open(page, true); expect((await screen.findByText(blocked)).getAttribute('role')).toBe('alert');
-  expect(screen.queryByRole('button', { name: 'Retry saving swap recovery' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Copy Swap reference' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try to save swap details again' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy Reference for this swap' })).toBeNull();
   expect(m.storage.getItem(KEY)).toBe(JSON.stringify(savedJourney()));
 });
 
@@ -53,19 +53,19 @@ test('account changes hide another account’s swap reference and reset temporar
   const m = await open('activity'); act(() => { m.c.setForm({ text: '2' }); });
   fireEvent.click(retry()); expect(status().textContent).toContain('Saving still failed.');
   act(() => { m.c.setAccount({ address: BOB, signer: {} }); });
-  expect(screen.queryByRole('button', { name: 'Copy Swap reference' })).toBeNull(); expect(status().textContent).toBe('');
+  expect(screen.queryByRole('button', { name: 'Copy Reference for this swap' })).toBeNull(); expect(status().textContent).toBe('');
   act(() => { m.c.setAccount(null); }); expect(screen.getByText(warning)).toBeTruthy();
 });
 
 test('a late reference replaces the missing one and resets retry feedback, with manual copying if clipboard access fails', async () => {
   const m = await open('activity');
   act(() => { observeCheckpoint(m.c, null); }); fireEvent.click(retry());
-  expect(screen.queryByRole('button', { name: 'Copy Swap reference' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy Reference for this swap' })).toBeNull();
   act(() => { observeCheckpoint(m.c, TX); }); expect(status().textContent).toBe('');
   const write = vi.fn().mockRejectedValue(new Error('denied')); vi.stubGlobal('navigator', { clipboard: { writeText: write } });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Swap reference' })); await flush(); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Reference for this swap' })); await flush(); });
   expect(write).toHaveBeenCalledWith(TX);
-  const field = screen.getByRole('textbox', { name: 'Swap reference' }) as HTMLTextAreaElement;
+  const field = screen.getByRole('textbox', { name: 'Reference for this swap' }) as HTMLTextAreaElement;
   expect(field.value).toBe(TX); expect(field.selectionEnd - field.selectionStart).toBe(TX.length);
   expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
 });
@@ -89,8 +89,8 @@ test('unpreserved data shows blocked recovery guidance and preserves the availab
   const f = moveSetup({ storage }), c = new MoveController(f.deps); c.setAccount({ address: ALICE, signer: {} });
   expect(c.getSnapshot().journeySaved).toBe(true); render(<SwapRecoverySaveStatus c={c} />);
   expect(screen.getByText(blocked)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Copy Swap reference' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Retry saving swap recovery' })).toBeNull(); f.c.stop();
+  expect(screen.getByRole('button', { name: 'Copy Reference for this swap' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try to save swap details again' })).toBeNull(); f.c.stop();
 });
 
 test('a retry clicked before the screen has run its effects still shows its result', () => {

@@ -16,7 +16,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstub
 const controls = [
   { name: 'page link', element: <PageLinkCopy />, action: 'Copy page link', hold: 20_000 },
   { name: 'Activity details', element: <CopyDetails value="Full saved details" />, action: 'Copy details', hold: 5_000 },
-  { name: 'transaction reference', element: <ReferenceCopy identity="one" value={`0x${'ab'.repeat(32)}`} label="Sending reference" />, action: 'Copy Sending reference', hold: 5_000 },
+  { name: 'transaction reference', element: <ReferenceCopy identity="one" value={`0x${'ab'.repeat(32)}`} label="Reference from the wallet you used" />, action: 'Copy Reference from the wallet you used', hold: 5_000 },
   { name: 'bridge address', element: <AddressLine address={ETH} explorer={null} />, action: `Copy address ${ETH}`, hold: 5_000 },
   { name: 'receiving address', element: <ReceivingAddress address={ALICE} />, action: 'Copy Polkadex address', hold: 5_000 },
 ];
