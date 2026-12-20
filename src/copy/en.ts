@@ -112,7 +112,7 @@ export const COPY = Object.freeze({
   'move.ethereumWallet': 'Ethereum wallet on {chain}',
   'move.walletToken': '{symbol} contract on {chain}',
   'move.addToWallet': 'Add to wallet',
-  'move.importManually': 'Go to {mode}. Connect your Ethereum wallet on {chain}. Or copy the contract address to add the token by hand.',
+  'move.importManually': 'In Swap, choose {mode}. Connect your Ethereum wallet on {chain}. Or copy the contract address to add the token by hand.',
   'move.receivingWallet': 'Wallet that gets the funds',
   'move.plannedWallet': 'Wallet that would get the funds',
   'move.polkadexAccount': 'Sending account on Polkadex',
