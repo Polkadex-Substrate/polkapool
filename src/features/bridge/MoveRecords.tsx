@@ -158,6 +158,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   const followsReplacement = r.replacement?.by && r.hash === r.replacement.by
     && r.hash.toLowerCase() !== r.replacement.original.toLowerCase();
   const replacedUnknown = r.replacement?.by === null && r.state === 'source';
+  const showRecovery = !foreign && !!c && ((r.state === 'unknown' && !r.hash) || replacedUnknown);
   const state = unchecked ? 'unchecked' : r.state === 'failed' && r.ended ? r.ended : r.state;
   return <div className="move-progress">
     <Heading ref={heading} tabIndex={-1}>{inHistory ? historyTitle(svc, r) : t('move.progressTitle')}</Heading>
@@ -183,7 +184,10 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     {r.state === 'delivery' && noDeadline && <>
       <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>
     </>}
-    {replacedUnknown && <p className="issue issue-block">{t(r.evmNonce ? 'move.replacedUnknown' : 'move.referenceUnseen')}</p>}
+    {replacedUnknown && <p className="issue issue-block">
+      {t(r.evmNonce ? 'move.replacedUnknown' : 'move.referenceUnseen')}
+      {showRecovery && <span> {t(r.evmNonce ? 'move.enterIfSpedUp' : 'move.enterIfShown')}</span>}
+    </p>}
     {followsReplacement && <p className="muted">{t('move.replacedFollowing')}</p>}
     <dl className="kv">
       {/* A move in names its Polkadex account as the receiving wallet below (audit UI-4). */}
@@ -205,7 +209,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     </dl>
     {sourceUrl && <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{r.form.direction === 'in' ? t('move.viewSource', { explorer: svc.net.bridge!.explorerName }) : t('move.viewWalletReference')}</a>}
     {foreign && <p className="issue issue-block">{t('move.pinMismatch')}</p>}
-    {!foreign && c && ((r.state === 'unknown' && !r.hash) || replacedUnknown) && <RecoveryReferenceForm key={identity} onRecover={recover} />}
+    {showRecovery && <RecoveryReferenceForm key={identity} onRecover={recover} />}
     {/* A typed-in reference can be changed until the sending network confirms the move (audit UI-2). */}
     {!foreign && c && r.entered && !replacedUnknown && r.state === 'source' && !r.commitment && <ChangeReference key={`change:${identity}:${r.hash}`} onRecover={recover} />}
     {/* A finished move is not checked again (audit UI-13); an unreadable one can be (review S2 M3). */}
