@@ -85,6 +85,26 @@ test('the pending failure warning explains the wait and rules out an early retry
   expect(within(status).getByText('We need final confirmation to know if this failed. Do not try again yet.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
+
+test.each([
+  { state: { name: 'unconfirmed' }, again: true,
+    lines: ['This was included. We have not seen final confirmation for it yet.'] },
+  { state: { name: 'unconfirmed', note: 'outcomeUnknown' }, again: false,
+    lines: ['We do not know the result yet. We are checking with the network.'] },
+  { state: { name: 'unconfirmed', note: 'sendUnknown' }, again: false,
+    lines: [
+      'You approved this in your wallet, but the network did not answer. It may still go through.',
+      'Check Activity before you try again. We are checking if this went through on the network.',
+    ] },
+] as const)('tracker distinguishes the evidence for $state and preserves retry eligibility', ({ state, lines, again }) => {
+  render(<TxProgress net={TESTNET} title="Tracking" state={state}
+    retracted={false} supportCode="code" txHash={HASH} vars={{}} result={null} againLabel="Try again" onAgain={vi.fn()} />);
+  const status = screen.getByRole('status', { name: '' });
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  expect(Array.from(status.querySelectorAll('p'), p => p.textContent)).toEqual(lines);
+  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(again ? 1 : 0);
+});
+
 test('no again button while the outcome is pending and the note says not to try again (MON-14, M1)', () => {
   const base = { net: TESTNET, title: 'Tracking', retracted: false, supportCode: 'code', txHash: HASH, vars: {}, result: null, againLabel: 'Try again', onAgain: () => {} };
   const pending = ['expiryCheck', 'failedInBlock', 'sendUnknown', 'outcomeUnknown'] as const;
