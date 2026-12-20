@@ -76,15 +76,19 @@ test.each(['decline', 'unsupported', 'denied'] as const)('a wallet %s leaves the
 test('manual import stays available while disconnected or on the wrong chain', async () => {
   const f = moveSetup();
   const view = show(f, record());
-  expect(screen.getByText(/Connect your Ethereum wallet/).textContent).toContain('Other Networks');
+  const instructions = 'In Swap, choose Other Networks. Connect your Ethereum wallet on Sepolia. Or copy the contract address to add the token by hand.';
+  expect(screen.getByText(instructions)).toBeTruthy();
   expect(button()!.disabled).toBe(true);
   await act(async () => f.c.connect(f.provider));
   expect(button()!.disabled).toBe(false);
+  expect(screen.queryByText(instructions)).toBeNull();
   act(() => { (f.events.get('chainChanged')! as (v: string) => void)('0x1'); });
   expect(button()!.disabled).toBe(true);
+  expect(screen.getByText(instructions)).toBeTruthy();
   expect(screen.getByText(sepoliaToken.USDT)).toBeTruthy();
   view.unmount(); show(f, record(), false, true);
   expect(button()!.disabled).toBe(true);
+  expect(screen.getByText(instructions)).toBeTruthy();
   expect(screen.getByText(sepoliaToken.USDT)).toBeTruthy();
   f.c.stop();
 });
