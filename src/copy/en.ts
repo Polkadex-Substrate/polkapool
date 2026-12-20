@@ -149,7 +149,7 @@ export const COPY = Object.freeze({
   'move.state.cancelled': 'This transaction did not go through. It moved no funds. Another transaction from your Ethereum wallet took its place. You may have cancelled the first one or sent a new one after it was dropped. You may have paid a network fee for the other transaction.',
   'move.replacedFollowing': 'This record now follows a new reference. You may have sped up this step in your wallet.',
   'move.referenceUnseen': 'The last check could not find this reference on Ethereum. Your wallet may have sped up, replaced or dropped this step. Check the activity in your wallet. Do not send again until you have checked.',
-  'move.replacedUnknown': 'The last check showed that another transaction from your Ethereum wallet took the place of this step. We could not tell which one. Check the activity in your wallet. Do not send again until you have checked.',
+  'move.replacedUnknown': 'The last check showed a transaction from your Ethereum wallet. We could not tell if it was this step or another one. Check the activity in your wallet. Do not send again until you have checked.',
   'move.enterIfShown': 'Does your wallet show a new reference for this step? If so, enter it below.',
   'move.enterIfSpedUp': 'If you sped up this step, enter its new reference below.',
   'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',
