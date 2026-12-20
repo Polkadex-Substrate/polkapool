@@ -47,7 +47,7 @@ async function mockSepolia(page: Page, invalidPdexUnit = false) {
   return () => quotes;
 }
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
   test(`Move recipient at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     node.seedReviewStorage(storage.entries);
     await mockSepolia(page);
@@ -91,6 +91,20 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await capture('recipient', dialog.getByText(recipient, { exact: true }));
     await capture('warning', dialog.locator('label.check'));
     await capture('issuer', dialog.getByText(COPY['move.blockList.notChecked'], { exact: true }));
+    const details = dialog.locator('details');
+    const summary = details.locator('summary');
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await capture(`details-${width}-${scale}x.png`, summary);
+    await summary.press('Enter');
+    for (const key of ['contract', 'detailsToken', 'detailsHost', 'sourceWallet'] as const) {
+      const label = details.getByText(COPY[`move.${key}`], { exact: true });
+      await capture(`${key}-${width}-${scale}x.png`, label);
+    }
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(confirm).toBeDisabled();
+    await summary.press('Space');
+    await expect(details.locator('dl')).toBeHidden();
     await tick.focus();
     await expect(tick).toBeFocused();
     await page.keyboard.press('Space');
