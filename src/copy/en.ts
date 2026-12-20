@@ -522,7 +522,7 @@ export const COPY = Object.freeze({
   'status.message.maintenance': 'Scheduled maintenance is in progress.',
   'status.message.investigating': 'We are checking a problem with the service.',
   'tx.waitingWallet': 'Waiting for your wallet',
-  'tx.cancelInWallet': 'If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.',
+  'tx.cancelInWallet': 'If your wallet still needs your approval, you can cancel. Reject the request in your wallet. Nothing is sent until you approve.',
   'tx.sent': 'Sent',
   'tx.confirmed': 'Confirmed',
   'tx.done': 'Done',
