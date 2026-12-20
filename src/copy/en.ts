@@ -147,7 +147,7 @@ export const COPY = Object.freeze({
   'move.sourcePosition': 'Position on Polkadex',
   'move.sourcePositionValue': '#{number}',
   'move.state.cancelled': 'This transaction did not go through. It moved no funds. Another transaction from your Ethereum wallet took its place. You may have cancelled the first one or sent a new one after it was dropped. You may have paid a network fee for the other transaction.',
-  'move.replacedFollowing': 'Your wallet sent this transfer again under a new reference, for example after a speed-up. This record now follows the new reference.',
+  'move.replacedFollowing': 'This record now follows a new reference. You may have sped up this step in your wallet.',
   'move.referenceUnseen': 'The Ethereum network does not know this transfer’s reference any more. Your wallet may have sped it up, replaced or dropped it. Check the activity in your wallet. If it shows a new reference for this transfer, enter it below. Do not send again until you have checked.',
   'move.replacedUnknown': 'Another transaction from your Ethereum wallet has taken this transfer’s place, and this app could not tell which one. Check the activity in your wallet. If you sped this transfer up, enter its new reference below. Do not send again until you have checked.',
   'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',

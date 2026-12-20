@@ -153,6 +153,10 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     if (answer) saving.current = null;
     return answer;
   };
+  // A restored cancellation keeps the original hash until rechecked. Its
+  // replacement names the other transaction, not the one this row follows.
+  const followsReplacement = r.replacement?.by && r.hash === r.replacement.by
+    && r.hash.toLowerCase() !== r.replacement.original.toLowerCase();
   const replacedUnknown = r.replacement?.by === null && r.state === 'source';
   const state = unchecked ? 'unchecked' : r.state === 'failed' && r.ended ? r.ended : r.state;
   return <div className="move-progress">
@@ -179,8 +183,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     {r.state === 'delivery' && noDeadline && <>
       <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>
     </>}
-    {/* Audit MON-10: a final transaction from the Ethereum wallet used this transfer's nonce. */}
-    {r.replacement && r.ended !== 'cancelled' && <p className={replacedUnknown ? 'issue issue-block' : 'muted'}>{t(replacedUnknown ? r.evmNonce ? 'move.replacedUnknown' : 'move.referenceUnseen' : 'move.replacedFollowing')}</p>}
+    {replacedUnknown && <p className="issue issue-block">{t(r.evmNonce ? 'move.replacedUnknown' : 'move.referenceUnseen')}</p>}
+    {followsReplacement && <p className="muted">{t('move.replacedFollowing')}</p>}
     <dl className="kv">
       {/* A move in names its Polkadex account as the receiving wallet below (audit UI-4). */}
       {r.form.direction === 'out' && <div><dt>{t('move.polkadexAccount')}</dt><dd><AddressLine key={identity} address={r.sender} explorer={null} /></dd></div>}
