@@ -31,7 +31,10 @@ async function open(m: ReturnType<typeof mountApp>) {
 test('an account with only a bridge transfer is not told it has no activity', async () => {
   const storage = memoryStorage(); storage.setItem(movesKey(TESTNET.id), encodeMoves([savedMove()]));
   const m = mountApp({ storage }); await open(m);
-  const history = await screen.findByRole('region', { name: t('move.historyTitle') });
+  const title = 'Moves to and from other networks';
+  const history = await screen.findByRole('region', { name: title });
+  expect(within(history).getByRole('heading', { level: 2, name: title })).toBeTruthy();
+  expect(within(history).getByRole('list', { name: title })).toBeTruthy();
   expect(within(history).getByText(savedMove().hash!)).toBeTruthy();
   expect(empty()).toBeNull(); expect(screen.queryByText(t('activity.empty'))).toBeNull();
   expect(screen.getByText('Showing swaps, pool changes and moves saved in this browser.')).toBeTruthy();

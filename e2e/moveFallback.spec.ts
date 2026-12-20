@@ -34,11 +34,13 @@ for (const scale of [1, 2]) {
         <main class="main"><section class="card page-card">${history}</section></main>` }));
     await page.goto('/history-fixture');
     const name = t('move.historyTransfer', { asset: 'tUSDT', from: TESTNET.label, to: COPY['move.otherNetwork'] });
+    const title = page.getByRole('heading', { level: 2, name: COPY['move.historyTitle'], exact: true });
     const heading = page.getByRole('heading', { level: 3, name, exact: true });
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 800 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await heading.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(title);
       await expectUncovered(heading);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await info.attach(`move-fallback-${width}-${scale}x.png`, {

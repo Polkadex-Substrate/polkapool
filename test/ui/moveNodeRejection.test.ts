@@ -49,7 +49,10 @@ describe('the Move screen after a refusal', () => {
       f.handlers().emit({ type: 'thrown', failure: { code: 'pool.Payment' } });
       expect(f.c.getSnapshot().record).toMatchObject({ state: 'source', hash: TX });
       expect(f.c.getSnapshot().error).toBe('move.nodeRefused');
-      expect(t('move.nodeRefused')).not.toBe('move.nodeRefused');
+      expect(f.c.pending()).toBe(true);
+      expect(t('move.nodeRefused')).toBe(
+        'The network refused this transfer after your wallet approved it. It should not go through; we confirm that once its sending window has passed, in a few minutes. Do not send again until then.',
+      );
       vi.mocked(f.chain.source).mockResolvedValue({ state: 'expired' });
       expect(await f.c.poll()).toBe('complete');
       expect(f.c.getSnapshot().record).toMatchObject({ state: 'failed', ended: 'notSent' });
