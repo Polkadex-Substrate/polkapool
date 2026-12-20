@@ -206,13 +206,13 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
-  expect(screen.queryByText(/reject the request in your wallet to cancel/i)).toBeNull();
+  expect(screen.queryByText(/reject the request in your wallet/i)).toBeNull();
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
   await act(async () => { await flush(); });
   expect(screen.getByText(t('move.state.unknown')).textContent).toContain('Do not send again');
-  expect(screen.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.')).toBeTruthy();
+  expect(screen.getByText('If your wallet still needs your approval, you can cancel. Reject the request in your wallet. Nothing is sent until you approve.')).toBeTruthy();
   await act(async () => { approve(TX_HASH); await flush(); });
-  expect(screen.queryByText(/reject the request in your wallet to cancel/i)).toBeNull();
+  expect(screen.queryByText(/reject the request in your wallet/i)).toBeNull();
   expect(m.send).toHaveBeenCalledTimes(1);
 });
 

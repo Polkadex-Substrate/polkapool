@@ -315,7 +315,7 @@ describe('Pool screen', () => {
     expect(document.querySelector('.tracker-title')!.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id);
     expect(screen.getByText(COPY['tx.waitingWallet'])).toBeTruthy();
 
-    const cancellation = screen.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.');
+    const cancellation = screen.getByText('If your wallet still needs your approval, you can cancel. Reject the request in your wallet. Nothing is sent until you approve.');
     expect(cancellation.previousElementSibling?.textContent).toBe(COPY['tx.waitingWallet']);
     expect(cancellation.closest('.tracker-status[aria-live="polite"]')).toBeTruthy();
     const h = m.f.sent[0]!.h;

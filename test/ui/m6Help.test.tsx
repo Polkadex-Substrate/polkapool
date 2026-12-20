@@ -75,7 +75,7 @@ test('Help explains cancellation before review approval, in the wallet and after
   render(<HelpPage net={TESTNET} />);
   const item = screen.getByText('Can I cancel a swap?').closest('details')!;
   expect(item.textContent).toContain('Back');
-  expect(item.textContent).toContain('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.');
+  expect(item.textContent).toContain('If your wallet still needs your approval, you can cancel. Reject the request in your wallet. Nothing is sent until you approve.');
   expect(item.textContent).toContain('Once you approve a swap, you cannot reverse it.');
 });
 

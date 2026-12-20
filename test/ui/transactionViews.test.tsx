@@ -182,7 +182,7 @@ test('a transaction with a reference no longer offers rejection even before the 
   const props = { net: TESTNET, title: 'Tracking', state: { name: 'signing' as const }, retracted: false,
     supportCode: 'code', vars: {}, result: null, againLabel: 'Again', onAgain: () => {} };
   const view = render(<TxProgress {...props} txHash={null} />);
-  expect(screen.getByText(/reject the request in your wallet to cancel/i)).toBeTruthy();
+  expect(screen.getByText(/reject the request in your wallet/i)).toBeTruthy();
   view.rerender(<TxProgress {...props} txHash={HASH} />);
-  expect(screen.queryByText(/reject the request in your wallet to cancel/i)).toBeNull();
+  expect(screen.queryByText(/reject the request in your wallet/i)).toBeNull();
 });
