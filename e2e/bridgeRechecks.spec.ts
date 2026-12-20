@@ -206,8 +206,18 @@ for (const flow of ['route', 'saved', 'reference', 'busy'] as const) {
           await check(page).press('Enter');
           await expect(feedback(page)).toHaveText(COPY['move.check.busy']);
           await expect(check(page)).toBeFocused();
-          await feedback(page).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          // Center the focused control so a tall message does not push its ring under the sticky header.
+          await check(page).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
           await expectUncovered(feedback(page));
+          await expect(check(page)).toHaveCSS('outline-style', 'solid');
+          await expectUncovered(check(page));
+          const headerBottom = await page.getByRole('banner').evaluate(el => el.getBoundingClientRect().bottom);
+          const clearance = await check(page).evaluate((el, top) => {
+            const box = el.getBoundingClientRect(), style = getComputedStyle(el);
+            const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            return Math.min(box.top - top, box.left, innerWidth - box.right, innerHeight - box.bottom) - ring;
+          }, headerBottom);
+          expect(clearance, 'The whole retry focus ring must fit below the header and inside the screenshot').toBeGreaterThanOrEqual(0);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         }
         await info.attach(flow, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
