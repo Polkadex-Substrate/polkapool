@@ -91,7 +91,7 @@ export const COPY = Object.freeze({
   'move.stepDelivery': 'Wait for the funds to arrive',
   'move.stepOut': 'Move to {chain}',
   'move.separate': 'You approve the move. A swap needs its own approval. If a later swap or move cannot start, your tokens stay in your wallet on that network. You get a quote when you review the swap. The price can still change.',
-  'move.direction': 'Networks for this move',
+  'move.direction': 'Networks to use',
   'move.in': '{chain} to {network}',
   'move.out': '{network} to {chain}',
   'move.from': 'From {network}',

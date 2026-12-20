@@ -13,7 +13,7 @@ guided journeys. Choosing either balance sets its counterpart. Changing
 direction starts a fresh amount. A paused direction remains visible with
 its reason. An active review, transfer or saved swap keeps its tracker.
 
-In **Other Networks**, use **Networks for this move** to pick the direction.
+In **Other Networks**, pick a direction from **Networks to use**.
 From and To show the same token for a direct transfer. With First swap
 selected, From shows the token spent on Polkadex and To shows the token
 transferred. Changing direction clears that choice. A pause keeps the selected pair
