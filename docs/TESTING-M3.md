@@ -141,7 +141,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 6. [ ] "See details" shows `assetConversion.addLiquidity` and call data starting
       `0x2e01`.
 7. Click "Add funds", approve in the extension.
-8. [ ] The tracker "Your deposit": Approve in your wallet, Sending to the network, Included,
+8. [ ] The tracker "Your deposit to the pool": Approve in your wallet, Sending to the network, Included,
       Final confirmation; then "You added a PDEX and b tUSDT.", "You received
       N pool shares." and "You now hold x% of the pool." (from the network's
       own event and a read of the block that included it).
@@ -194,7 +194,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       the pool must keep some of each token. Open "See details" and check for
       `assetConversion.removeLiquidity` and call data starting `0x2e02`.
 7. Click "Withdraw funds" and approve in the extension.
-8. [ ] "Your withdrawal" ends with "You received a PDEX and b tUSDT." and "You
+8. [ ] "Your withdrawal from the pool" ends with "You received a PDEX and b tUSDT." and "You
       gave back N pool shares."; the position updates; your wallet balances
       rise by those amounts (minus the network fee in PDEX).
 9. [ ] Activity: "Withdrew from the PDEX/USDT pool", "Received a PDEX and b
