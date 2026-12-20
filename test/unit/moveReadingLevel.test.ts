@@ -624,7 +624,7 @@ test('An unverified match points to the sending wallet without claiming another 
 
 test('A missing match names the wallet and says when to check again', () => {
   expect(COPY['move.referenceNotFound']).toBe(
-    'No match on the network for this step. Copy the reference from the wallet you used. If you just took this step, wait a minute and check again.',
+    'No match on the network for this step. Copy the reference from the wallet you used. If you just took this step, wait a minute and try this reference again.',
   );
 });
 

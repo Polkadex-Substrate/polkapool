@@ -58,7 +58,7 @@ function progress(record: MoveRecord) {
 }
 const change = () => screen.queryByRole('button', { name: t('move.changeReference') });
 test.each([
-  ['move.referenceNotFound', 'No match on the network for this step. Copy the reference from the wallet you used. If you just took this step, wait a minute and check again.'],
+  ['move.referenceNotFound', 'No match on the network for this step. Copy the reference from the wallet you used. If you just took this step, wait a minute and try this reference again.'],
   ['move.referenceOther', 'The app could not match this reference to your transaction. Check it in the wallet you used for this step.'],
 ] as const)('%s on a token permission explains how to check without implying funds were sent', async (key, guidance) => {
   const user = userEvent.setup();
