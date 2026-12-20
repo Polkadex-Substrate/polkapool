@@ -167,8 +167,8 @@ describe('the Move screen', () => {
     expect(screen.getByText(t('move.state.unchecked'))).toBeTruthy();
     expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
     expect(warning().textContent).not.toMatch(/transfer/i);
-    expect(warning().textContent).toContain(known ? 'last check showed that another transaction' : 'last check could not find this reference');
-    expect(warning().textContent).toContain(known ? 'We could not tell which one' : 'may have sped up, replaced or dropped');
+    expect(warning().textContent).toContain(known ? 'last check showed a transaction from your Ethereum wallet' : 'last check could not find this reference');
+    expect(warning().textContent).toContain(known ? 'We could not tell if it was this step or another one' : 'may have sped up, replaced or dropped');
     expect(warning().textContent).toContain('Check the activity in your wallet.');
     expect(warning().textContent).toContain('Do not send again until you have checked.');
     expect(warning().textContent).toContain(known ? 'If you sped up this step, enter its new reference below.'

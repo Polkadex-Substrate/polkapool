@@ -117,7 +117,7 @@ describe('the Move screen', () => {
       expect(f.c.pending()).toBe(false);
     } finally { f.c.stop(); }
   });
-  test('replaced but not found: said plainly, still waiting, and the new reference can be entered', async () => {
+  test('a used nonce alone cannot tell which transaction was recorded, and the new reference can be entered', async () => {
     const f = await sentIn();
     try {
       vi.spyOn(f.evm, 'nonce').mockResolvedValue({ nonce: 7, since: 150 });
@@ -129,7 +129,9 @@ describe('the Move screen', () => {
       render(<MemoryRouter><MoveHistory svc={svc} c={f.c} records={[r]} /></MemoryRouter>);
       await flush();
       const warning = screen.getByText(t('move.replacedUnknown'));
-      expect(warning.textContent).toContain('another transaction from your Ethereum wallet took the place of this step');
+      expect(warning.textContent).toContain('The last check showed a transaction from your Ethereum wallet.');
+      expect(warning.textContent).toContain('We could not tell if it was this step or another one.');
+      expect(warning.textContent).not.toMatch(/took the place|went through/i);
       expect(warning.textContent).toContain('Do not send again until you have checked.');
       expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
     } finally { f.c.stop(); }
