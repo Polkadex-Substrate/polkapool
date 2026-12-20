@@ -7,7 +7,7 @@ import { COPY, t } from '../../src/copy/en.ts';
 
 // Read es as two letters, 0x as zero ex and 40 as forty and 64 as sixty-four.
 const pronunciations = [
-  'passed come host went swaps a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 shows gave pause paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair side route routes buy done quote prove clock tell show shown took place such dropped been charged but reads state sped speed find showed lists says day code seen chain',
+  'case passed come host went swaps a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 shows gave pause paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair side route routes buy done quote prove clock tell show shown took place such dropped been charged but reads state sped speed find showed lists says day code seen chain',
   'greater between refused setting asking ready remain gateway often confirms affect open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making under balance guided progress reviewed advanced tracking resumes taking passing started hour hours ago device delay alone second belongs result finished shortly cancel visit describe outcome unknown follows replaced never contact support import testnet spending pending reject request happened answer calling',
   'updated approving different connecting existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered decimal direction updating estimate disconnect computer positive represent verified supported exactly addresses 0x remaining actual previous transaction reference 64 characters copying replacement unconfirmed expiry explorer recorded following example',
   'automatic confirmation delivery separately usually information available estimated estimating continuing activity recovery references combination',
@@ -859,3 +859,39 @@ test('the shared zero amount warning reads at grade five or below', () => {
   expect(grade(warning), warning).toBeLessThanOrEqual(5);
   expect(warning).toBe('Use an amount greater than zero.');
 });
+
+// Read the same shortfall and fee as the three browser fixtures. A decimal
+// point in a displayed amount must not count as a sentence break.
+test('the fee shortfall reads at grade five with the full gap, fee and wallet minimum', () => {
+  const warning = t('preflight.feeShort', {
+    need: 'zero point five one eight four eight PDEX',
+    fee: 'zero point zero one eight four eight PDEX',
+    walletMin: 'one PDEX',
+  });
+  expect(grade(warning), warning).toBeLessThanOrEqual(5);
+});
+
+test('the fee shortfall distinguishes the amount to add from the buffered allowance and balance to keep', () => {
+  expect(t('preflight.feeShort', { need: '0.51848 PDEX', fee: '0.01848 PDEX', walletMin: '1 PDEX' })).toBe(
+    'Add at least 0.51848 PDEX to pay the network fee. We allow 0.01848 PDEX in case the fee goes up. 1 PDEX must stay in your wallet.',
+  );
+});
+
+test.each([
+  'err.notEnough.main', 'err.notEnough.second', 'err.notEnough.feeAndMinimum', 'preflight.useAtMost',
+  'err.belowMinimum.main', 'err.belowMinimum.second', 'preflight.badRecipient',
+] as const)('%s explains the balance or recipient limit at grade five or below', key => {
+  const warning = t(key, {
+    min: 'one PDEX', max: 'nine point nine eight one five two PDEX', walletMin: 'one PDEX', asset: 'PDEX',
+  });
+  expect(warning).not.toMatch(/[{}]/);
+  expect(grade(warning), warning).toBeLessThanOrEqual(5);
+});
+
+test.each(['preflight.spendAtLeastForUsdt', 'preflight.receiveAtLeastUsdt'] as const)(
+  '%s keeps the receiving minimum at grade five or below', key => {
+    const warning = t(key, { amount: 'two PDEX', min: 'one tUSDT' });
+    expect(warning).toContain('one tUSDT');
+    expect(grade(warning), warning).toBeLessThanOrEqual(5);
+  },
+);

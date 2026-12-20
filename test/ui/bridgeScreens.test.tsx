@@ -56,11 +56,18 @@ test('a restored swap proven absent offers a fresh swap without sending anything
     checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 },
     form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH },
   }));
+  // The Move controller can still be loading when the mode click returns.
+  const modules = await loaders.controller();
+  let release!: () => void;
+  const pending = new Promise<typeof modules>(resolve => { release = () => resolve(modules); });
+  vi.spyOn(loaders, 'controller').mockReturnValue(pending);
   const m = mount(storage), user = userEvent.setup();
   await act(async () => { await flush(); });
   await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  expect(screen.getByText(t('move.loading'))).toBeTruthy();
+  release();
+  await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
   expect(m.localSwap).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(t('move.swapNotIncluded'))).toBeNull();
   m.localSwap.mockResolvedValue({ state: 'expired' });
