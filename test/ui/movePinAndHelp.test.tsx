@@ -77,6 +77,32 @@ describe('the pinned token contract (review S1 L2)', () => {
     expect(warning.textContent).toContain('We show the details as saved.');
     expect(warning.textContent).toContain('We do not check or track this step.');
   });
+  test.each([
+    [0, 1000], [0, 4000_000], [86400, 1000], [86400, 4000_000], [3600, 4000_000], [null, 1000],
+  ] as const)('a saved delivery on another contract gives only available advice (window %s, now %s)', (timeoutSeconds, now) => {
+    const storage = memoryStorage();
+    storage.setItem(movesKey(TESTNET.id), encodeMoves([foreign({ timeoutSeconds })]));
+    const { records } = readStoredMoves(storage, TESTNET);
+    expect(records[0]).toMatchObject({ state: 'delivery', timeoutSeconds });
+    const svc = { net: TESTNET, hash, factories: { now: () => now } } as AppServicesValue;
+    render(<MemoryRouter><MoveHistory svc={svc} c={null} records={records} /></MemoryRouter>);
+    const text = document.body.textContent!;
+    expect(screen.getByText(t('move.pinMismatch'))).toBeTruthy();
+    expect(text).not.toMatch(/tracking resumes|check again|app shows Received|about 5 minutes/i);
+    expect(screen.getByText(/The saved record says the funds were sent\./).getAttribute('role')).toBe('status');
+    expect(text).toContain('This app cannot check if they arrived. Keep this reference. Do not send again.');
+    if (timeoutSeconds === null) expect(text).toContain('This record does not show the time limit you reviewed.');
+    if (timeoutSeconds === 0) {
+      expect(text).toMatch(/no deadline.*cannot expire.*do not get an automatic refund.*after a day.*Help.*support.*0x33333333/);
+      expect(screen.getByRole('link', { name: t('help.q.noDeadline') }).getAttribute('href')).toBe('/help');
+    }
+    if (timeoutSeconds === 3600) {
+      expect(text).toContain(t('move.expired', { window: '1 hour' }));
+      expect(screen.getByRole('link', { name: t('help.q.noDeadline') })).toBeTruthy();
+    } else if (now > 3600_000) {
+      expect(text).toContain('A delay alone does not prove the move failed or that you got a refund.');
+    }
+  });
   test('Activity shows it as saved with a warning and no Check again or recovery', () => {
     const rows = [foreign({ id: 'f', state: 'source', commitment: null }), foreign({ id: 'u', state: 'unknown', hash: null, commitment: null, created: 10 })];
     const snapshot = { account: ALICE, history: rows, unchecked: [] } as unknown as MoveSnapshot;
