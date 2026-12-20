@@ -778,3 +778,9 @@ test('the delivered token contract and wallet button each read at grade five or 
     expect(grade(label), label).toBeLessThanOrEqual(5);
   }
 });
+
+test.each(['pool.tx.titleAdd', 'pool.tx.titleRemove'] as const)(
+  '%s keeps the pool progress heading at grade five or below', key => {
+    expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+  },
+);

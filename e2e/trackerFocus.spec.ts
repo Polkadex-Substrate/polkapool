@@ -1,3 +1,4 @@
+import { enlarge } from './support/enlarge.ts';
 import { COPY } from '../src/copy/en.ts';
 import { connection, cspViolations } from './support/fixtures.ts';
 import { connectWallet, expect, test } from './support/flowFixtures.ts';
@@ -7,9 +8,12 @@ import { confirmByKeyboard, KEYBOARD_TRANSACTIONS } from './support/keyboardTran
 
 // Characterization: the existing tracker owns focus after keyboard confirmation.
 for (const scenario of KEYBOARD_TRANSACTIONS) {
-  for (const width of [320, 1280]) {
-    test(`${scenario.kind}: keyboard confirmation focuses the result heading at ${width}px`, async ({ page, wallet, node, watch }) => {
+  const sizes = scenario.kind === 'swap' ? [[320, 1], [1280, 1]] as const
+    : [[320, 1], [1280, 1], [320, 2], [1280, 2]] as const;
+  for (const [width, scale] of sizes) {
+    test(`${scenario.kind}: keyboard confirmation focuses the result heading at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
       await page.setViewportSize({ width, height: 800 });
+      if (scale > 1) await enlarge(page, scale, false, true);
       await open(page, scenario.route, scenario.pageTitle);
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
       await connectWallet(page, wallet);
@@ -25,6 +29,12 @@ for (const scenario of KEYBOARD_TRANSACTIONS) {
       await expect(heading).toHaveAttribute('tabindex', '-1');
       expect(await heading.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
       await expect(page.locator('.tracker-status')).toHaveAttribute('aria-live', 'polite');
+      if (scenario.kind !== 'swap') {
+        expect(await heading.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await info.attach(`pool-${scenario.kind}-${width}-${scale}x.png`, {
+          body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+        });
+      }
       expect(wallet.signed).toHaveLength(1);
       expect(node.included).toHaveLength(1);
       expect(node.included[0]).toMatchObject({ call: scenario.call, ok: true, who: wallet.publicKey });

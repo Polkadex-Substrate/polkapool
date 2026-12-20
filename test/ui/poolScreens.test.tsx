@@ -309,7 +309,7 @@ describe('Pool screen', () => {
     await user.click(d.getByRole('button', { name: COPY['pool.confirmAdd'] }));
     await settle();
     expect(m.f.sent).toHaveLength(1);
-    expect(screen.getByText(COPY['pool.tx.titleAdd'])).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Your deposit to the pool' })).toBeTruthy();
     // UI-11 5a: the same focus rule as the swap tracker.
     expect(document.activeElement).toBe(document.querySelector('.tracker-title'));
     expect(document.querySelector('.tracker-title')!.getAttribute('aria-describedby')).toBe(document.querySelector('.tracker-status')!.id);
@@ -427,7 +427,7 @@ describe('Pool screen', () => {
       h.emit({ type: 'inBlock', blockHash: BLOCK, outcome: { ok: true } });
       await flush();
     });
-    expect(screen.getByText(COPY['pool.tx.titleRemove'])).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Your withdrawal from the pool' })).toBeTruthy();
     expect(screen.getByText(figure(t('pool.result.received', { pdex: '22.272222 PDEX', usdt: '3.9911 tUSDT' }))).classList.contains('positive-figure')).toBe(true);
     expect(document.querySelectorAll('.result .positive-figure')).toHaveLength(1);
     expect(screen.getByText(t('pool.result.sharesReturned', { shares: '9,428,090,415' }))).toBeTruthy();
