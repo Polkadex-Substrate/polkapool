@@ -142,7 +142,8 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
   // A saved window of 0 is no timeout (runtime 394 testnet): no expiry and no refund path; say what to do instead.
   const noDeadline = r.timeoutSeconds === 0;
   // The text names the Ethereum daily limit only for a transfer to Ethereum where the Ethereum contracts have the daily payout cap (issue 159).
-  const noDeadlineText = r.form.direction === 'out' && svc.net.bridge?.hasDailyPayoutCap ? 'move.noDeadline' : 'move.noDeadlineNoDailyLimit';
+  const noDeadlineText = foreign ? 'move.untrackedNoDeadline'
+    : r.form.direction === 'out' && svc.net.bridge?.hasDailyPayoutCap ? 'move.noDeadline' : 'move.noDeadlineNoDailyLimit';
   const now = svc.factories.now();
   const elapsed = deliveryWindowElapsed(r, now);
   const Heading = inHistory ? 'h3' : 'h2';
@@ -166,7 +167,9 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
       <p className="muted small">{t('activity.when', { time: new Date(r.created).toLocaleString() })}</p>
       {!r.approval && <p className="activity-amounts">{t('move.reviewedAmount', { amount: `${toDecimalString(BigInt(r.amount), r.form.direction === 'in' ? r.route.evmDecimals : r.route.localDecimals)} ${symbolOf(svc.net, r.form.asset)}` })}</p>}
     </>}
-    <p className="move-state" data-state={state} role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{tKey(`move.state.${state}`, {}, 'move.state.noMessage')}</p>
+    <p className="move-state" data-state={state} role="status" aria-live="polite" aria-atomic="true">{inHistory && <span className="sr-only">{t('move.stateFor', { title: historyTitle(svc, r), time: new Date(r.created).toLocaleString() })}</span>}{inHistory && ' '}{foreign && state === 'delivery'
+      ? t('move.untrackedDelivery')
+      : tKey(`move.state.${state}`, {}, 'move.state.noMessage')}</p>
     {live && !unchecked && r.state === 'unknown' && !r.hash && <p>{t('tx.cancelInWallet')}</p>}
     {s && c && svc.session && !foreign && !unchecked && !r.approval && r.state === 'delivered' && r.network === svc.net.genesisHash &&
       (r.form.direction === 'in' ? s.account === r.recipient : !s.evmWrongChain && s.evmAccount?.toLowerCase() === r.recipient.toLowerCase()) &&
@@ -174,13 +177,13 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (windowSeconds === null
-      ? <p className="muted">{t('move.windowUnknownNote')}</p>
+      ? <p className="muted">{t(foreign ? 'move.untrackedWindow' : 'move.windowUnknownNote')}</p>
       : elapsed
       // Older records keep their reviewed window. Link to the Help topic available on this network.
       ? <><p className="issue issue-block">{t('move.expired', { window: windowText(windowSeconds) })}</p><Link to="/help">{t(noDeliveryDeadline(svc.net) ? 'help.q.noDeadline' : 'help.q.expired')}</Link></>
       : now - r.created > 3600_000
-      ? <p className="muted">{t('move.delayed')}</p>
-      : <p className="muted">{t(r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}{!noDeadline && ` ${t('move.trackingResumes')}`}</p>)}
+      ? <p className="muted">{t(foreign ? 'move.untrackedDelay' : 'move.delayed')}</p>
+      : !foreign && <p className="muted">{t(r.form.direction === 'out' ? 'move.waitOut' : 'move.waitIn')}{!noDeadline && ` ${t('move.trackingResumes')}`}</p>)}
     {r.state === 'delivery' && noDeadline && <>
       <p className="muted">{t(noDeadlineText, { code: supportCodeOf(r.hash ?? undefined, r.id) })}</p><Link to="/help">{t('help.q.noDeadline')}</Link>
     </>}
