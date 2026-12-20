@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { payoutPreview } from '../helpers/payoutPreview.ts';
+import { captureStage } from '../helpers/payoutPreview.ts';
 import { shortAddress } from '../../src/features/swap/format.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
@@ -51,6 +49,28 @@ test('a restored failed swap requires an explicit return to setup, a new review 
   await user.click(screen.getByRole('button', { name: 'Retry failed swap' }));
   expect(screen.getByRole('button', { name: t('move.startSwap') })).toBeTruthy(); expect(m.f.sent).toHaveLength(0); expect(m.chain.send).not.toHaveBeenCalled();
 });
+test('a restored swap proven absent offers a fresh swap without sending anything', async () => {
+  const storage = memoryStorage();
+  storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({
+    network: TESTNET.genesisHash,
+    checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: TX_HASH, firstBlock: 10 },
+    form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH },
+  }));
+  const m = mount(storage), user = userEvent.setup();
+  await act(async () => { await flush(); });
+  await act(async () => { await m.services().wallet!.connect('polkadot-js'); await flush(); });
+  await user.click(screen.getByRole('button', { name: t('move.across') }));
+  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  expect(m.localSwap).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(t('move.swapNotIncluded'))).toBeNull();
+  m.localSwap.mockResolvedValue({ state: 'expired' });
+  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  expect((await screen.findByText(t('move.swapNotIncluded'))).getAttribute('role')).toBe('alert');
+  expect(screen.queryByRole('button', { name: t('move.checkSwap') })).toBeNull();
+  expect(m.f.sent).toHaveLength(0);
+  expect(m.chain.send).not.toHaveBeenCalled();
+  captureStage('swapExpired');
+});
 test('a saved swap without a transaction hash offers read-only recovery from the wallet record', async () => {
   const storage = memoryStorage(); storage.setItem('polkapool:v1:polkadex-testnet:journey', JSON.stringify({ network: TESTNET.genesisHash,
     checkpoint: { id: 'local1', account: ALICE, from: 'PDEX', to: 'USDT', callHex: '0x2e00', hash: null, firstBlock: 10 }, form: { direction: 'out', asset: 'USDT', text: '10', recipient: ETH } }));
@@ -74,7 +94,7 @@ test('a saved swap without a transaction hash offers read-only recovery from the
 });
 function mount(storage = memoryStorage(), capable = true, net: Readonly<PolkadexNetworkConfig> = TESTNET) {
   const f = fakeSession(), timers = manualTimers();
-  const localSwap = vi.fn<(...args: unknown[]) => Promise<{ state: 'pending' | 'failed' | 'complete'; received?: bigint }>>(async () => ({ state: 'pending' }));
+  const localSwap = vi.fn<NonNullable<BridgeChain['localSwap']>>(async () => ({ state: 'pending' }));
   const chain: BridgeChain = {
     ...{ localSwap },
     ready: () => capable, route: vi.fn(async () => route), describe: () => '0x4800', fee: async () => 1000n, head: async () => 10,
@@ -254,11 +274,6 @@ test.each(['failed', 'notSent'] as const)('Move action alert after review: %s', 
   expect(m.services().move!.getSnapshot().record?.hash).toBeNull();
   captureStage(reason);
 });
-
-function captureStage(state: 'arrived' | 'in' | 'out' | 'complete' | 'invalid' | 'nativeFeeUnavailable' | 'failed' | 'notSent' | 'swapPending') {
-  const dir = process.env.POLKAPOOL_STAGED_PREVIEWS;
-  if (dir) writeFileSync(join(dir, state + '.html'), payoutPreview(document.querySelector<HTMLElement>('.trade-workspace')!), { flag: 'wx' });
-}
 
 test('move in requires an explicit review, waits for destination delivery, then prefills a separately reviewed swap', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { captureStage } from '../helpers/payoutPreview.ts';
 import { guided, guidedTitle } from '../helpers/guided.ts';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
@@ -182,6 +183,10 @@ for (const origin of ['build', 'status'] as const) {
 
 test('a missing swap runtime capability disables both combined journeys while preserving direct moves', async () => {
   const m = mountApp({ capabilities: { swap: { ok: false, reason: 'missing' } } }); await settle(m);
+  const issue = screen.getByText(t('swap.unavailable.main')).closest<HTMLElement>('[role="status"]')!;
+  expect(within(issue).getByText('See Status.')).toBeTruthy();
+  expect((screen.getByRole('button', { name: t('swap.review') }) as HTMLButtonElement).disabled).toBe(true);
+  captureStage('swapUnavailable');
   const { moveGate } = m.services();
   for (const direction of ['in', 'out'] as const) {
     expect(moveGate.allowsRoute(direction)).toBe(false);
