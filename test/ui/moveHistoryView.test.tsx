@@ -52,6 +52,16 @@ test('a permission receipt is not presented as a completed transfer or a transfe
   expect(screen.getByText(t('move.state.approved'))).toBeTruthy();
 });
 
+test('a past permission does not ask the user to send again after a later delivery', () => {
+  show([
+    { ...incoming(), created: 2000, state: 'delivered' },
+    { ...incoming(), id: 'permission', hash: '0x' + 'ef'.repeat(32), commitment: null, approval: true, state: 'approved', timeoutSeconds: null },
+  ]);
+  expect(screen.getByText(t('move.state.delivered'))).toBeTruthy();
+  const item = screen.getByRole('heading', { name: 'Allow PDEX spending on Sepolia' }).closest('li')!;
+  expect(within(item).getByText('The spend limit was set. This step did not move your tokens. A move needs its own approval. Before you approve it, check the move and its latest fee.')).toBeTruthy();
+});
+
 test('a combined sell receipt identifies the two actions without treating the reviewed amount as delivered', () => {
   show([savedMove({ state: 'source', sell: { amountIn: '1000000000000', minOut: '1000000', quoteOut: '2000000', tokenFee: '0', actualOut: null, leftover: null } })]);
   expect(screen.getByRole('heading', { level: 3, name: 'Swap PDEX and move tUSDT to Sepolia' })).toBeTruthy();

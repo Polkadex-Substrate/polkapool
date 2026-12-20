@@ -529,7 +529,7 @@ test.each([
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
 
-test.each(['source', 'delivery', 'delivered'] as const)('Move status reads at grade five or below: %s', state => {
+test.each(['source', 'delivery', 'delivered', 'approved', 'failed'] as const)('Move status reads at grade five or below: %s', state => {
   const message = COPY[`move.state.${state}`];
   expect(grade(message), message).toBeLessThanOrEqual(5);
 });

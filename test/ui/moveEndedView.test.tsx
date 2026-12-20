@@ -20,7 +20,7 @@ test('a move that never reached the network says nothing was spent; a plain fail
     savedMove({ id: 'b', state: 'failed', commitment: null }),
   ]} /></MemoryRouter>);
   expect(screen.getByText(t('move.state.notSent'))).toBeTruthy();
-  expect(screen.getByText(t('move.state.failed'))).toBeTruthy();
+  expect(screen.getByText('This transaction did not go through. Check the details before you try again.')).toBeTruthy();
 });
 
 // Review S2 L6: "nothing was sent and no fee was charged" is shown only on this app's own
