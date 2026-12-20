@@ -1122,8 +1122,8 @@ export const COPY = Object.freeze({
   'move.copy': 'Copy',
   'move.copyAddress': 'Copy address {address}',
   'move.addressField': 'Address {address}',
-  'move.addressCopyStatus': 'Address copy status for {address}',
-  'move.copyingAddress': 'Copying address...',
+  'move.addressCopyStatus': 'Copy status for this full address: {address}',
+  'move.copyingAddress': 'The app is trying to copy this address...',
   'move.copied': 'Copied.',
   'move.copyFailed': 'Could not copy. Select the address and copy it by hand.',
   // m10-polish end
