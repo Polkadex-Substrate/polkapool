@@ -766,7 +766,7 @@ test('the reviewed amount label reads plainly even without the number and token'
 test('the token import instructions include the full mode name at grade five or below', () => {
   const line = t('move.importManually', { chain: 'Sepolia', mode: COPY['move.across'] });
   expect(grade(line), line).toBeLessThanOrEqual(5);
-  expect(line).toContain('Other Networks');
+  expect(line).toContain(`In ${COPY['nav.swap']}, choose ${COPY['move.across']}.`);
   expect(line).toContain('Sepolia');
 });
 

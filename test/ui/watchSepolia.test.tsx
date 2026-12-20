@@ -76,7 +76,7 @@ test.each(['decline', 'unsupported', 'denied'] as const)('a wallet %s leaves the
 test('manual import stays available while disconnected or on the wrong chain', async () => {
   const f = moveSetup();
   const view = show(f, record());
-  const instructions = 'Go to Other Networks. Connect your Ethereum wallet on Sepolia. Or copy the contract address to add the token by hand.';
+  const instructions = 'In Swap, choose Other Networks. Connect your Ethereum wallet on Sepolia. Or copy the contract address to add the token by hand.';
   expect(screen.getByText(instructions)).toBeTruthy();
   expect(button()!.disabled).toBe(true);
   await act(async () => f.c.connect(f.provider));
