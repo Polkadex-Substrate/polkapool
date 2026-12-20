@@ -206,7 +206,8 @@ for (const flow of ['route', 'saved', 'reference', 'busy'] as const) {
           await check(page).press('Enter');
           await expect(feedback(page)).toHaveText(COPY['move.check.busy']);
           await expect(check(page)).toBeFocused();
-          await feedback(page).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          // Center the focused control so a tall message does not push its ring under the sticky header.
+          await check(page).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
           await expectUncovered(feedback(page));
           await expect(check(page)).toHaveCSS('outline-style', 'solid');
           await expectUncovered(check(page));
