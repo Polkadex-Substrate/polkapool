@@ -728,3 +728,14 @@ test.each([
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
   expect(COPY[key]).toBe(expected);
 });
+
+test.each([
+  ['move.swapPending', 'Finish checking this swap before you start a new one.'],
+  ['move.invalid', 'Check the address you send to or the reference for this step.'],
+  ['move.nativeFeeUnavailable', 'We could not check the delivery fee. Nothing was sent.'],
+  ['move.failed', 'The send step failed. Check its reference before you try again.'],
+  ['move.notSent', 'Your wallet did not approve this transfer. Nothing was sent. No fee was charged.'],
+] as const)('Move action alerts explain what to check at grade five or below: %s', (key, expected) => {
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+  expect(COPY[key]).toBe(expected);
+});
