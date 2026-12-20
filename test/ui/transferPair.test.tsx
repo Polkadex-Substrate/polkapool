@@ -220,7 +220,7 @@ test('the wrapping direction text tracks configured choices and cannot replace t
   const value = () => document.querySelector('.move-direction-value');
   expect(value()?.getAttribute('aria-hidden')).toBe('true');
   expect(value()?.textContent).toBe('Peer to Home');
-  expect(screen.getByLabelText('Networks for this move')).toBe(direction());
+  expect(screen.getByLabelText('Networks to use')).toBe(direction());
   await user.selectOptions(direction(), 'out');
   expect(value()?.textContent).toBe('Home to Peer');
   await refresh('moveIn');
