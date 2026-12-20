@@ -140,7 +140,7 @@ export const COPY = Object.freeze({
   'move.state.source': 'Waiting for the sending network to confirm this in full.',
   'move.state.delivery': 'Sent. We still need the receiving network to confirm that the funds arrived.',
   'move.state.delivered': 'Received. The receiving network has confirmed that the transfer went through.',
-  'move.state.approved': 'The spend limit was set. This step did not move your tokens. Check the move and its latest fee again. You must still approve the move to send the funds.',
+  'move.state.approved': 'The spend limit was set. This step did not move your tokens. A move needs its own approval. Before you approve it, check the move and its latest fee.',
   'move.state.failed': 'This transaction did not go through. Check the details before you try again.',
   'move.state.notSent': 'This transfer never reached the network. Nothing was sent and no fee was charged.',
   'move.state.unreadable': 'This transfer is recorded on Polkadex, but this app could not read its result or its delivery reference, so it stopped following it. Check the receiving wallet, and this record in the explorer, before you send again. Check again reads it once more.',
