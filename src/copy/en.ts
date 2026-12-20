@@ -512,7 +512,7 @@ export const COPY = Object.freeze({
   'quote.deviationReview.second': 'Check the price again.',
   'quote.deviationRefuse.main': 'The price is moving too fast to swap now.',
   'quote.deviationRefuse.second': 'Try again in a minute.',
-  'quote.referenceStale.main': 'The confirmed network state is behind, so prices cannot be checked now.',
+  'quote.referenceStale.main': 'The confirmed network data we have is too old. We cannot check prices now.',
   'quote.referenceStale.second': 'Try again in a minute.',
   'quote.singleSource.main': 'We checked with just one network connection.',
   'quote.singleSource.second': 'During this time each swap is limited to {cap}.',
