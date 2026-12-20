@@ -67,7 +67,7 @@ test('a restored swap proven absent offers a fresh swap without sending anything
   await user.click(screen.getByRole('button', { name: t('move.across') }));
   expect(screen.getByText(t('move.loading'))).toBeTruthy();
   release();
-  await user.click(screen.getByRole('button', { name: t('move.checkSwap') }));
+  await user.click(await screen.findByRole('button', { name: t('move.checkSwap') }));
   expect(m.localSwap).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(t('move.swapNotIncluded'))).toBeNull();
   m.localSwap.mockResolvedValue({ state: 'expired' });
