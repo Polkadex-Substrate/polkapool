@@ -98,3 +98,26 @@ for (const kind of ['tracked', 'missing'] as const) for (const [width, scale] of
     expect(await original.getByText(COPY['move.replacedFollowing']).count()).toBe(0);
   });
 }
+
+for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
+  test(`untracked saved deliveries at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    const { move } = activityFilterFixture(wallet.address);
+    const row = { ...move, state: 'delivery', timeoutSeconds: 0, commitment: `0x${'44'.repeat(32)}`,
+      route: { ...move.route, contract: `0x${'99'.repeat(20)}` } };
+    await page.addInitScript(({ key, row }) => localStorage.setItem(key, JSON.stringify([row])), { key: movesKey(NET.id), row });
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+    const history = page.getByRole('region', { name: COPY['move.historyTitle'] });
+    await expect(history.getByText(COPY['move.pinMismatch'])).toBeVisible();
+    await expect(history.getByRole('button', { name: COPY['move.recheck'] })).toHaveCount(0);
+    await expect(history.getByRole('link', { name: COPY['help.q.noDeadline'] })).toHaveAttribute('href', '#/help');
+    await captureWarning(history.locator('.move-state[data-state="delivery"]'), info, `delivery-${width}-${scale}x.png`);
+    await captureWarning(history.locator('p').filter({ hasText: '0xabababab' }), info, `advice-${width}-${scale}x.png`);
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
+  });
+}
