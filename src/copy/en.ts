@@ -245,7 +245,7 @@ export const COPY = Object.freeze({
   'move.evmRecipientContract': 'Nothing was sent. This is a token or network contract. You can never claim tokens sent to it. Paste the Ethereum wallet address that should get them.',
   'move.evmWalletAddress': 'The Ethereum address failed. This check sent no funds. Use 0x then 40 digits or letters (20 bytes). Use 0 to 9, a to f or A to F. They cannot all be zero. Pick another account and connect again.',
   'move.rpc': 'The network could not be read. Check again in a moment.',
-  'move.failed': 'The send step failed. Check its reference before you try again.',
+  'move.failed': 'This step failed. Check your wallet and any reference before you try again.',
   'move.nodeRefused': 'The network refused this transfer after your wallet approved it. It should not go through; we confirm that once its sending window has passed, in a few minutes. Do not send again until then.',
   'move.notSent': 'Your wallet did not approve this transfer. Nothing was sent. No fee was charged.',
   'move.unknown': 'The outcome is not known yet. Check the sending wallet and keep its reference.',
@@ -274,7 +274,7 @@ export const COPY = Object.freeze({
   'move.recovery.status': 'Save status for the swap details',
   'move.recovery.success': 'This browser saved the change to the swap details.',
   'move.recovery.failed': 'Saving still failed. Stay on this page. If you have a swap reference, keep it.',
-  'move.swapPending': 'Finish checking this swap before you start a new one.',
+  'move.swapPending': 'Finish checking your last swap before you start a new one.',
   'move.retrySwap': 'Retry failed swap',
   'move.smallProceeds': 'The swap proceeds do not cover the move fee and wallet minimum. They remain in your Polkadex wallet.',
   // m5-routes start
