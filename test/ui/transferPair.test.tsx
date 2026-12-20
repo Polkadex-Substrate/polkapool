@@ -11,7 +11,8 @@ import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const select = (name: string): HTMLSelectElement => screen.getByRole('combobox', { name });
-const direction = () => select('Networks');
+const direction = () => select(t('move.direction'));
+const description = (control: HTMLElement) => document.getElementById(control.getAttribute('aria-describedby')!)!.textContent?.trim();
 const first = (): HTMLInputElement => screen.getByRole('checkbox', { name: /First swap/ });
 const primary = (): HTMLButtonElement => document.querySelector('.move-card button[type=submit]')!;
 async function openMove(net = TESTNET) {
@@ -21,7 +22,7 @@ async function openMove(net = TESTNET) {
   const m = mountApp({ net }), user = userEvent.setup();
   await settle(m);
   await user.click(screen.getByRole('button', { name: t('move.across') }));
-  await screen.findByLabelText('Networks');
+  await screen.findByLabelText(t('move.direction'));
   const move = m.services().move!;
   const block = (key: string) => { paused = key; };
   const refresh = async (key: string) => {
@@ -82,9 +83,10 @@ test('an unavailable reverse direction is explained and cannot replace the selec
   expect(move.getSnapshot().form).toBe(original);
   expect(move.getSnapshot().error).toBeNull();
   expect(direction().options[1]!.disabled).toBe(true);
-  expect(document.getElementById(direction().getAttribute('aria-describedby')!)!.textContent).toContain('Polkadex testnet to Sepolia');
+  expect(description(direction())).toBe('You cannot move tokens from Polkadex testnet to Sepolia right now.');
   expect(primary().disabled).toBe(false);
   await refresh('moveIn');
+  expect(description(direction())).toBe('You cannot move tokens from Sepolia to Polkadex testnet right now.');
   expect(direction().options[0]!.disabled).toBe(true);
   expect(direction().options[1]!.disabled).toBe(false);
   expect(primary().disabled).toBe(true);
@@ -210,7 +212,7 @@ test('outgoing review rechecks runtime signing at submit and preserves the selec
   expect(primary().disabled).toBe(true);
   expect(select('To Sepolia').value).toBe('USDT');
   expect(first().disabled).toBe(true);
-  expect(document.getElementById(primary().getAttribute('aria-describedby')!)!.textContent).toContain('unavailable');
+  expect(description(primary())).toBe('You cannot move tokens from Polkadex testnet to Sepolia right now.');
 });
 
 test('the wrapping direction text tracks configured choices and cannot replace the native label', async () => {
@@ -218,7 +220,7 @@ test('the wrapping direction text tracks configured choices and cannot replace t
   const value = () => document.querySelector('.move-direction-value');
   expect(value()?.getAttribute('aria-hidden')).toBe('true');
   expect(value()?.textContent).toBe('Peer to Home');
-  expect(screen.getByLabelText('Networks')).toBe(direction());
+  expect(screen.getByLabelText('Networks to use')).toBe(direction());
   await user.selectOptions(direction(), 'out');
   expect(value()?.textContent).toBe('Home to Peer');
   await refresh('moveIn');

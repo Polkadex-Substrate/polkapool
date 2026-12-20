@@ -96,6 +96,7 @@ const keys = [
   'move.amount',
   'move.from',
   'move.to',
+  'move.direction',
   'move.in',
   'move.out',
   'move.tokenFee',
@@ -160,6 +161,12 @@ const reviewKeys = [
 test.each([...keys, ...reviewKeys])('%s is at most grade five', key => {
   expect(COPY[key]).toBeTypeOf('string');
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test.each(['move.in', 'move.out'] as const)('closed direction names both networks at grade five or below: %s', key => {
+  const line = t('move.closed', { direction: COPY[key] });
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+  expect(line).toBe(`You cannot move tokens from ${COPY[key]} right now.`);
 });
 
 test('estimates distinguish outbound arrival from confirmation and include Ethereum time inbound', () => {
