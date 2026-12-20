@@ -214,16 +214,16 @@ describe('the Move screen', () => {
       if (!('replacement' in expected)) expect(c.getSnapshot().record!.replacement).toBeUndefined();
     } finally { c.stop(); }
   });
-  test('a sped-up move says it follows the new reference; a cancelled one says nothing moved', () => {
+  test.each([false, true])('a speed-up follows the new reference and cancellation moves no funds (approval %s)', approval => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
     const base = { form: { direction: 'in' as const, asset: 'USDT' as const, text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
       evmTx: call, callHex: call.data, commitment: null, evmNonce: { nonce: 7, since: 150 } };
     render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[
       savedMove({ ...base, id: 'a', state: 'source', hash: NEW, replacement: { original: TX, by: NEW } }),
-      savedMove({ ...base, id: 'b', state: 'failed', ended: 'cancelled', hash: TX, replacement: { original: TX, by: CANCEL } }),
+      savedMove({ ...base, id: 'b', approval, state: 'failed', ended: 'cancelled', hash: TX, replacement: { original: TX, by: CANCEL } }),
     ]} /></MemoryRouter>);
     expect(screen.getByText(t('move.replacedFollowing'))).toBeTruthy();
-    expect(screen.getByText(t('move.state.cancelled'))).toBeTruthy();
+    expect(screen.getByText('This transaction did not go through. It moved no funds. Another transaction from your Ethereum wallet took its place. You may have cancelled the first one or sent a new one after it was dropped. You may have paid a network fee for the other transaction.')).toBeTruthy();
   });
   test('saved shapes: only moves in carry a nonce or a replacement, and only well-formed ones', () => {
     const row = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,

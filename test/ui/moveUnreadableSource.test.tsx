@@ -153,10 +153,19 @@ describe('the Move screen', () => {
       expect(screen.getByRole('button', { name: t('move.recheck') })).toBeTruthy();
     } finally { f.c.stop(); }
   });
+  test('a saved row for another token contract does not promise a manual check', () => {
+    const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+    const route = { ...savedMove().route, contract: `0x${'ab'.repeat(20)}` };
+    const row = savedMove({ route, state: 'unreadable', sourceBlock: 12, commitment: null });
+    render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[row]} /></MemoryRouter>);
+    expect(screen.getByText(t('move.pinMismatch'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('move.recheck') })).toBeNull();
+    expect(screen.getByText(/If you can, use Check again to read the record once more\./)).toBeTruthy();
+  });
   test('the row says what is known and where to look', () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
     render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[savedMove({ id: 'u', state: 'unreadable', sourceBlock: 12, commitment: null })]} /></MemoryRouter>);
-    expect(screen.getByText(t('move.state.unreadable'))).toBeTruthy();
+    expect(screen.getByText('Polkadex has a record of this transfer. The app could not read the result or the delivery reference. It stopped tracking this transfer. Do not send again until you check both the receiving wallet and this record in the explorer. If you can, use Check again to read the record once more.')).toBeTruthy();
     expect(screen.getByText(t('move.sourcePositionValue', { number: '12' }))).toBeTruthy();
     // Without the Move controller, Check again is shown disabled, as for a move in progress.
     expect((screen.getByRole('button', { name: t('move.recheck') }) as HTMLButtonElement).disabled).toBe(true);
