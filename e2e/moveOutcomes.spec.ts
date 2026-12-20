@@ -39,3 +39,38 @@ for (const [title, states] of scenarios) for (const [width, scale] of [[1280, 1]
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
 }
+
+for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
+  test(`backup references before recheck at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (scale > 1) await enlarge(page, scale, false, true);
+    const { move, moves } = activityFilterFixture(wallet.address, false, true);
+    const incoming = moves.find(row => row.form.direction === 'in' && !row.approval)!;
+    const approval = moves.find(row => row.approval)!;
+    const backup = { v: 2, network: NET.id, activity: [], moves: [
+      { ...incoming, state: 'failed', ended: 'cancelled', replacement: { original: incoming.hash, by: `0x${'ee'.repeat(32)}` } },
+      { ...approval, state: 'source', replacement: { original: `0x${'dd'.repeat(32)}`, by: approval.hash } },
+    ] };
+    // Wait for the saved move to load before importing into Activity.
+    await page.addInitScript(({ key, row }) => localStorage.setItem(key, JSON.stringify([row])),
+      { key: movesKey(NET.id), row: { ...move, state: 'failed' } });
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await connectWallet(page, wallet);
+    await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+    await expect(page.getByText(move.hash, { exact: true })).toBeVisible();
+    await page.getByLabel(COPY['activity.import'], { exact: true }).setInputFiles({
+      name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)),
+    });
+    const rows = page.locator('.move-history > li');
+    const original = rows.filter({ hasText: incoming.hash });
+    const changed = rows.filter({ hasText: approval.hash });
+    await expect(original.locator('.move-state[data-state="unchecked"]')).toContainText(COPY['move.state.unchecked']);
+    await expect(changed.locator('.move-state[data-state="unchecked"]')).toContainText(COPY['move.state.unchecked']);
+    await captureWarning(original.locator('.move-state[data-state="unchecked"]'), info, `original-${width}-${scale}x.png`);
+    await captureWarning(changed.getByText(COPY['move.replacedFollowing']), info, `changed-${width}-${scale}x.png`);
+    expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
+    expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
+    expect(await original.getByText(COPY['move.replacedFollowing']).count()).toBe(0);
+  });
+}

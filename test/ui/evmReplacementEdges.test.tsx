@@ -117,18 +117,40 @@ describe('the Move screen', () => {
       expect(f.c.getSnapshot().record).toMatchObject({ hash: TX, replacement: { original: TX, by: null } });
     } finally { f.c.stop(); }
   });
-  test('a cancelled move restored from a backup is read again and ends cancelled again', async () => {
+  test.each([false, true])('a restored cancellation keeps the original reference until checked (approval %s)', async approval => {
     const row = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
-      evmTx: call, callHex: call.data, commitment: null, state: 'failed', ended: 'cancelled', evmNonce: { nonce: 7, since: 150 }, replacement: { original: TX, by: NEW } });
+      evmTx: call, callHex: call.data, commitment: null, approval, state: 'failed', ended: 'cancelled', evmNonce: { nonce: 7, since: 150 }, replacement: { original: TX, by: NEW } });
     const back = parseMovesKeeping(encodeMoves([row]), TESTNET).records[0]!;
     expect(back).toMatchObject({ state: 'source', hash: TX, replacement: { original: TX, by: NEW } }); expect(back.ended).toBeUndefined();
     const f = moveSetup();
     try {
-      f.c.importHistory(encodeMoves([row]));
+      expect(f.c.importHistory(encodeMoves([row]))).toMatchObject({ added: 1, rejected: 0 });
+      const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+      const history = () => <MemoryRouter><MoveHistory svc={svc} c={f.c} records={f.c.getSnapshot().history} /></MemoryRouter>;
+      const view = render(history());
+      await flush();
+      expect(screen.getByText(t('move.state.unchecked'))).toBeTruthy();
+      expect(screen.queryByText(t('move.replacedFollowing'))).toBeNull();
+      expect(screen.queryByText(t('move.state.cancelled'))).toBeNull();
       vi.spyOn(f.evm, 'replacement').mockResolvedValue({ kind: 'cancelled', hash: NEW });
       expect(await f.c.poll('savedmove')).toBe('complete');
       expect(f.c.getSnapshot().history.find((r) => r.id === 'savedmove')).toMatchObject({ state: 'failed', ended: 'cancelled', hash: TX });
+      view.rerender(history());
+      expect(screen.getByText(t('move.state.cancelled'))).toBeTruthy();
+      expect(screen.queryByText(t('move.replacedFollowing'))).toBeNull();
     } finally { f.c.stop(); }
+  });
+  test.each([
+    { original: TX, by: TX },
+    { original: TX, by: null },
+    { original: `0x${'aa'.repeat(32)}`, by: `0x${'AA'.repeat(32)}` },
+  ])('a finished row needs a distinct replacement to show a new reference: %o', replacement => {
+    const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+    const row = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
+      evmTx: call, callHex: call.data, commitment: null, state: 'approved', approval: true, hash: replacement.by ?? TX, replacement });
+    render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[row]} /></MemoryRouter>);
+    expect(screen.getByText(t('move.state.approved'))).toBeTruthy();
+    expect(screen.queryByText(t('move.replacedFollowing'))).toBeNull();
   });
   test('an entered reference waiting for a replaced transfer shows the field, not "Use a new reference"', async () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
