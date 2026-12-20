@@ -57,6 +57,26 @@ describe('the pinned token contract (review S1 L2)', () => {
     expect(f.c.getSnapshot().history[0]).toMatchObject({ hash: null, state: 'unknown' });
     f.c.stop();
   });
+  test.each([true, false])('a missing reference does not imply a transfer or an outcome (permission %s)', approval => {
+    const row = { ...incoming(TOKENS.USDT, approval ? OTHER : TOKENS.USDT, approval), state: 'unknown' as const, hash: null };
+    const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+    render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[row]} /></MemoryRouter>);
+    const status = screen.getByText(t('move.state.unknown'));
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.textContent).toContain('Check your wallet.');
+    expect(status.textContent).toContain('This app has no reference for this step yet.');
+    expect(status.textContent).toContain('Do not send again while the result is unknown.');
+    if (approval) expect(status.textContent).not.toMatch(/transfer/i);
+  });
+  test('a permission for an unpinned route describes the tracking limit without calling it a move', () => {
+    const row = { ...incoming(OTHER, TOKENS.USDT, true), state: 'unknown' as const, hash: null };
+    const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+    render(<MemoryRouter><MoveHistory svc={svc} c={null} records={[row]} /></MemoryRouter>);
+    const warning = screen.getByText(t('move.pinMismatch'));
+    expect(warning.textContent).toContain('This saved step lists a token contract this app does not use.');
+    expect(warning.textContent).toContain('We show the details as saved.');
+    expect(warning.textContent).toContain('We do not check or track this step.');
+  });
   test('Activity shows it as saved with a warning and no Check again or recovery', () => {
     const rows = [foreign({ id: 'f', state: 'source', commitment: null }), foreign({ id: 'u', state: 'unknown', hash: null, commitment: null, created: 10 })];
     const snapshot = { account: ALICE, history: rows, unchecked: [] } as unknown as MoveSnapshot;

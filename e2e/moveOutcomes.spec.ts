@@ -8,6 +8,7 @@ import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 import { captureWarning } from './support/screenVisibility.ts';
 
 const scenarios = [
+  ['saved steps without a reference', ['unknown']],
   ['saved permission and failed move', ['approved', 'failed']],
   ['saved unreadable and cancelled moves', ['unreadable', 'cancelled']],
 ] as const;
@@ -19,7 +20,10 @@ for (const [title, states] of scenarios) for (const [width, scale] of [[1280, 1]
     const { move, moves } = activityFilterFixture(wallet.address, false, true);
     const approval = moves.find(row => row.approval)!;
     const incoming = moves.find(row => row.form.direction === 'in' && !row.approval)!;
-    const records = states[0] === 'approved' ? [approval, { ...move, state: 'failed' }] : [
+    const records = states[0] === 'unknown' ? [
+      { ...approval, hash: null, state: 'unknown' },
+      { ...move, hash: null, state: 'unknown', route: { ...move.route, contract: `0x${'99'.repeat(20)}` } },
+    ] : states[0] === 'approved' ? [approval, { ...move, state: 'failed' }] : [
       { ...move, state: 'unreadable', sourceBlock: 12 },
       { ...incoming, state: 'failed', ended: 'cancelled', replacement: { original: incoming.hash, by: `0x${'ee'.repeat(32)}` } },
     ];
@@ -29,7 +33,16 @@ for (const [title, states] of scenarios) for (const [width, scale] of [[1280, 1]
     await connectWallet(page, wallet);
     await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
     const history = page.getByRole('region', { name: COPY['move.historyTitle'] });
-    for (const state of states) {
+    if (states[0] === 'unknown') {
+      const rows = history.locator('.move-history > li');
+      const permission = rows.filter({ has: page.getByLabel(COPY['move.recoverHash']) });
+      const saved = rows.filter({ hasText: COPY['move.pinMismatch'] });
+      await expect(rows.locator('.move-state[data-state="unknown"]')).toHaveCount(2);
+      await expect(permission.locator('.activity-amounts')).toHaveCount(0);
+      await expect(saved.getByLabel(COPY['move.recoverHash'])).toHaveCount(0);
+      await captureWarning(permission.locator('.move-state'), info, `permission-${width}-${scale}x.png`);
+      await captureWarning(saved.getByText(COPY['move.pinMismatch']), info, `untracked-${width}-${scale}x.png`);
+    } else for (const state of states) {
       const status = history.locator(`.move-state[data-state="${state}"]`);
       await expect(status).toContainText(COPY[`move.state.${state}`]);
       await expect(status).toHaveAttribute('role', 'status');
