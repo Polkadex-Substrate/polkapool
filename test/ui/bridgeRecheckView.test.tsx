@@ -63,7 +63,7 @@ test('a missing reference explains why Check again is disabled while keeping rec
   const f = setup(savedMove({ hash: null, commitment: null, state: 'unknown' }));
   expect((button() as HTMLButtonElement).disabled).toBe(true);
   expect(status().textContent).toBe('We need a reference to check this step.');
-  expect(screen.getByRole('textbox', { name: 'Use the reference from your wallet for this step' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'Use the reference from the wallet you used for this step' })).toBeTruthy();
   fireEvent.click(button()); expect(f.poll).not.toHaveBeenCalled();
   f.snapshot.record = savedMove(); f.rerender(); expect((button() as HTMLButtonElement).disabled).toBe(false); expect(status().textContent).toBe('');
 });
@@ -75,10 +75,10 @@ test.each([true, false])('the planned recipient is distinct from a transfer reci
     hash: null, commitment: null, timeoutSeconds: approval ? null : 0, approval, state: 'unknown',
   });
   const f = setup(record);
-  const label = screen.getByText(approval ? 'Wallet for the planned move' : 'Wallet that gets the funds');
+  const label = screen.getByText(approval ? 'Wallet that would get the funds' : 'Wallet that gets the funds');
   expect(label.nextElementSibling?.textContent).toContain(ALICE);
-  expect(screen.queryByText(approval ? 'Wallet that gets the funds' : 'Wallet for the planned move')).toBeNull();
-  expect(screen.getByRole('textbox', { name: 'Use the reference from your wallet for this step' })).toBeTruthy();
+  expect(screen.queryByText(approval ? 'Wallet that gets the funds' : 'Wallet that would get the funds')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Use the reference from the wallet you used for this step' })).toBeTruthy();
   expect(status().textContent).toBe('We need a reference to check this step.');
   expect((button() as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(button()); expect(f.poll).not.toHaveBeenCalled();
