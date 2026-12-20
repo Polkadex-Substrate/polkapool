@@ -75,8 +75,11 @@ test('a combined sell receipt identifies the two actions without treating the re
 });
 
 test('unconfigured destination naming stays generic instead of naming an Ethereum mainnet', () => {
-  show([savedMove()], null);
-  expect(screen.getByRole('heading', { level: 3, name: 'Move tUSDT from Polkadex testnet to the other network' })).toBeTruthy();
+  show([savedMove(), incoming()], null);
+  for (const name of [
+    'Move tUSDT from Polkadex testnet to the network on the other end',
+    'Move PDEX from the network on the other end to Polkadex testnet',
+  ]) expect(screen.getByRole('heading', { level: 3, name })).toBeTruthy();
 });
 
 test('history uses list semantics with a separate named heading for each saved transfer', () => {
