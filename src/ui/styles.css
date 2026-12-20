@@ -430,8 +430,8 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 /* Wrap the value below its label before copy controls and explorer links get squeezed. */
 .move-progress .kv > div:has(.reference-copy, .address-line) { flex-wrap: wrap; row-gap: 4px; }
 .move-progress .kv dd:has(.reference-copy, .address-line) { flex: 1 1 200px; }
-.move-progress .kv > .move-window { flex-wrap: wrap; row-gap: 4px; }
-.move-progress .move-window dd { margin-inline-start: auto; max-width: 100%; }
+.move-progress .kv > :is(.move-window, .move-position) { flex-wrap: wrap; row-gap: 4px; }
+.move-progress :is(.move-window, .move-position) dd { margin-inline-start: auto; max-width: 100%; }
 .move-progress .btn { margin: 12px 8px 0 0; }
 @media (max-width: 520px) { .move-fields { grid-template-columns: 1fr; } }
 .swap-workspace { max-width: 760px; }
