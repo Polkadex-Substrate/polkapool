@@ -67,6 +67,33 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await expect(status).toContainText(COPY['move.state.delivered']);
     await expect(history.getByText(COPY['move.state.delivery'])).toHaveCount(0);
     await captureWarning(status, info, `receipt-confirmed-${width}-${scale}x.png`);
+
+    // Addresses can break anywhere. Explorer names and wallet instructions should wrap at spaces.
+    const addresses = history.locator('.address-line');
+    await expect(addresses).toHaveCount(3);
+    await expect(addresses.getByRole('link')).toHaveCount(2);
+    await expect(history.getByRole('button', { name: COPY['move.addToWallet'] })).toBeDisabled();
+    const instructions = history.getByText(t('move.importManually', { chain: NET.bridge!.chainName, mode: COPY['move.across'] }), { exact: true });
+    await expect(instructions).toBeVisible();
+    const split = await addresses.getByRole('link').or(instructions).evaluateAll(elements => {
+      const range = document.createRange();
+      return elements.flatMap(el => {
+        const text = el.firstChild!;
+        return [...text.textContent!.matchAll(/\S+/g)].flatMap(word => {
+          range.setStart(text, word.index);
+          range.setEnd(text, word.index + word[0].length);
+          return range.getClientRects().length === 1 ? [] : [word[0]];
+        });
+      });
+    });
+    expect(split).toEqual([]);
+    for (const line of await addresses.all()) {
+      const address = await line.locator('.move-address').innerText();
+      const copy = line.getByRole('button', { name: t('move.copyAddress', { address }), exact: true });
+      await copy.focus();
+      await expect(copy).toBeFocused();
+      expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
   });
