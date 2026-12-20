@@ -666,7 +666,7 @@ export const COPY = Object.freeze({
   'protection.invalid': 'Use 0% to {protectionMax}. Type the number with at most two digits after the point.',
   'preflight.badRecipient': 'This account is not a Polkadex address. Choose another account.',
   'preflight.feeFailed': 'We could not work out the network fee.',
-  'preflight.feeShort': 'Add at least {need} to pay the network fee. The fee is about {fee}. {walletMin} must stay in your wallet.',
+  'preflight.feeShort': 'Add at least {need} to pay the network fee. We allow {fee} in case the fee goes up. {walletMin} must stay in your wallet.',
   'preflight.useAtMost': 'Use at most {max}.',
   'preflight.spendAtLeastForUsdt': 'Spend at least {amount}; the first {min} that arrives must stay in your wallet.',
   'preflight.receiveAtLeastUsdt': 'Receive at least {min}; that much must stay in your wallet.',
