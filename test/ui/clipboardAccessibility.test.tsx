@@ -17,7 +17,7 @@ const controls = [
   { name: 'transaction reference', element: <ReferenceCopy identity="one" value={`0x${'ab'.repeat(32)}`} label="Reference from the wallet you used" />, action: 'Copy this text. Reference from the wallet you used', field: 'Reference from the wallet you used',
     pending: 'Trying to copy this text...', failed: 'The app could not copy this text. Select all of it and copy it by hand.' },
   { name: 'bridge address', element: <AddressLine address={ETH} explorer={null} />, action: `Copy address ${ETH}`, field: `Address ${ETH}`,
-    pending: 'Copying address...', failed: 'Could not copy. Select the address and copy it by hand.' },
+    pending: 'The app is trying to copy this address...', failed: 'Could not copy. Select the address and copy it by hand.' },
   { name: 'receiving address', element: <ReceivingAddress address={ALICE} />, action: 'Copy Polkadex address', field: 'Your Polkadex receiving address',
     pending: 'Copying address...', failed: 'Could not copy automatically. Select the address and copy it by hand.' },
 ];

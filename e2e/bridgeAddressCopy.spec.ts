@@ -1,3 +1,5 @@
+import { enlarge } from './support/enlarge.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import AxeBuilder from '@axe-core/playwright';
 import { bridgeAddressFixture, pendingEthereumAnswer, PENDING_ETHEREUM_READS } from './support/bridgeAddressFixture.ts';
 import { COPY, t } from '../src/copy/en.ts';
@@ -5,8 +7,8 @@ import { movesKey } from '../src/features/bridge/shared.ts';
 import { connection, cspViolations, open } from './support/fixtures.ts';
 import { connectWallet, expect, NET, test } from './support/flowFixtures.ts';
 
-for (const direction of ['in', 'out'] as const) {
-  test(`${direction} move address copying at 320 px supports keyboard, manual fallback and reload without a submission`, async ({ page, context, wallet, node, watch }) => {
+for (const [direction, scale] of [['in', 1], ['out', 1], ['out', 2]] as const) {
+  test(`${direction} move address copying at 320 px (${scale}x text) supports keyboard, manual fallback and reload without a submission`, async ({ page, context, wallet, node, watch }, info) => {
     const record = bridgeAddressFixture(direction, wallet.address), recipient = record.recipient;
     // A valid incoming record is polled on load. Keep it pending on the fake
     // Ethereum chain: no receipt, and a reference whose nonce the node does not
@@ -25,6 +27,7 @@ for (const direction of ['in', 'out'] as const) {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify([record]));
     }, { key: movesKey(NET.id), record });
     await page.setViewportSize({ width: 320, height: 700 });
+    if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']); await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await connectWallet(page, wallet);
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
@@ -73,6 +76,19 @@ for (const direction of ['in', 'out'] as const) {
     } }));
     await copy.click(); await expect(copy).toBeDisabled(); await expect(status).toHaveText(COPY['move.copyingAddress']);
     await expect(copy).toBeFocused(); await page.keyboard.press('Enter'); await expect(copy).toBeFocused();
+    if (direction === 'out') {
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await status.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expectUncovered(status);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await info.attach(`address-pending-${width}-${scale}x.png`, {
+          body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+        });
+        await expect(copy).toBeFocused();
+      }
+    }
     const search = page.getByRole('searchbox', { name: COPY['activity.search'] });
     await search.fill('no-match'); await expect(copy).toHaveCount(0);
     await page.getByRole('button', { name: COPY['activity.clearFilters'] }).click(); await expect(status).toHaveText(''); await search.focus();

@@ -18,7 +18,7 @@ import { flush, memoryStorage } from '../helpers/fakeSession.ts';
 
 const MIXED = `0x${'aB'.repeat(20)}`;
 const copy = (address = MIXED) => screen.getByRole('button', { name: `Copy address ${address}` }) as HTMLButtonElement;
-const status = (address = MIXED) => screen.getByRole('status', { name: `Address copy status for ${address}` });
+const status = (address = MIXED) => screen.getByRole('status', { name: `Copy status for this full address: ${address}` });
 const field = (address = MIXED) => screen.getByRole('textbox', { name: `Address ${address}` }) as HTMLTextAreaElement;
 const clipboard = (writeText: (text: string) => Promise<void>) => vi.stubGlobal('navigator', { clipboard: { writeText } });
 function deferred() {
@@ -47,7 +47,7 @@ test('keyboard copying announces progress, blocks duplicate requests and preserv
   const user = userEvent.setup(), d = deferred(); addressLine(); clipboard(d.write);
   expect(status().textContent).toBe(''); copy().focus(); await user.keyboard('{Enter}'); fireEvent.click(copy());
   expect(d.write).toHaveBeenCalledExactlyOnceWith(MIXED); expect(copy().getAttribute('aria-disabled')).toBe('true');
-  expect(status().textContent).toBe('Copying address...');
+  expect(status().textContent).toBe('The app is trying to copy this address...');
   await d.finish('resolve'); expect(status().textContent).toBe('Copied.'); expect(copy().getAttribute('aria-disabled')).toBe('false');
 });
 
@@ -70,7 +70,7 @@ test.each(['resolve', 'reject'] as const)('a superseded address copy cannot repl
   const p = addressLine(), old = deferred(); clipboard(old.write); fireEvent.click(copy());
   p.props.address = ALICE; p.rerender(); expect(status(ALICE).textContent).toBe(''); expect(copy(ALICE).getAttribute('aria-disabled')).toBe('false');
   const next = deferred(); clipboard(next.write); fireEvent.click(copy(ALICE));
-  await old.finish(outcome); expect(status(ALICE).textContent).toBe('Copying address...'); expect(copy(ALICE).getAttribute('aria-disabled')).toBe('true');
+  await old.finish(outcome); expect(status(ALICE).textContent).toBe('The app is trying to copy this address...'); expect(copy(ALICE).getAttribute('aria-disabled')).toBe('true');
   expect(screen.queryByRole('textbox')).toBeNull();
   await next.finish('resolve'); expect(next.write).toHaveBeenCalledExactlyOnceWith(ALICE); expect(status(ALICE).textContent).toBe('Copied.');
 });
@@ -102,8 +102,8 @@ test('identical recipients in separate history rows own independent feedback and
   fireEvent.click(rows[0]!.getByRole('button', { name: `Copy address ${ETH}` }));
   clipboard(() => Promise.reject(new Error('denied')));
   await act(async () => { fireEvent.click(rows[1]!.getByRole('button', { name: `Copy address ${ETH}` })); });
-  const statuses = rows.map((row) => row.getByRole('status', { name: `Address copy status for ${ETH}` }));
-  expect(statuses[0]!.id).not.toBe(statuses[1]!.id); expect(statuses[0]!.textContent).toBe('Copying address...');
+  const statuses = rows.map((row) => row.getByRole('status', { name: `Copy status for this full address: ${ETH}` }));
+  expect(statuses[0]!.id).not.toBe(statuses[1]!.id); expect(statuses[0]!.textContent).toBe('The app is trying to copy this address...');
   const manual = rows[1]!.getByRole('textbox', { name: `Address ${ETH}` });
   expect(manual.getAttribute('aria-describedby')).toBe(`${statuses[1]!.id}-message`);
   await d.finish('resolve'); expect(statuses[0]!.textContent).toBe('Copied.'); expect(document.activeElement).toBe(manual);
@@ -141,7 +141,7 @@ test('a Polkadex address fallback is fully selectable and never gets an Ethereum
 test('an unchanged recipient during a transfer status update keeps its current clipboard attempt', async () => {
   const p = progress(), d = deferred(); clipboard(d.write); fireEvent.click(copy(ETH));
   p.snapshot.record = savedMove({ state: 'delivered' }); p.rerender();
-  expect(status(ETH).textContent).toBe('Copying address...'); expect(copy(ETH).getAttribute('aria-disabled')).toBe('true');
+  expect(status(ETH).textContent).toBe('The app is trying to copy this address...'); expect(copy(ETH).getAttribute('aria-disabled')).toBe('true');
   await d.finish('resolve'); expect(status(ETH).textContent).toBe('Copied.');
   expect(p.c.poll).not.toHaveBeenCalled(); expect(p.c.recoverHash).not.toHaveBeenCalled();
 });
