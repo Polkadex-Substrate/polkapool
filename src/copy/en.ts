@@ -567,7 +567,7 @@ export const COPY = Object.freeze({
   'err.removePriceMoved.second': 'You paid only the network fee. Review again.',
   'err.addMismatch.main': 'The amounts no longer match the pool price. Nothing was added.',
   'err.addMismatch.second': 'Review again.',
-  'err.zeroAmount.main': 'Enter an amount above zero.',
+  'err.zeroAmount.main': 'Use an amount greater than zero.',
   'err.appOutOfDate.main': 'Something in this app is out of date for the network. Nothing was swapped.',
   'err.appOutOfDate.second': 'Reload. If it repeats, contact support with code {code}.',
   'err.belowMinimum.main': 'Buy at least {walletMin}.',
