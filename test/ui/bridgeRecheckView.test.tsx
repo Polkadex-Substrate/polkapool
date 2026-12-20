@@ -6,7 +6,7 @@ import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { TESTNET } from '../../src/config/networks.ts';
-import { ALICE, hash } from '../helpers/moveSetup.ts';
+import { ALICE, ETH, hash } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 import { encodeMoves } from '../../src/features/bridge/history.ts';
 import { movesKey } from '../../src/features/bridge/shared.ts';
@@ -62,10 +62,26 @@ test('an unexpected rejected check offers retry and preserves the transfer statu
 test('a missing reference explains why Check again is disabled while keeping recovery available', () => {
   const f = setup(savedMove({ hash: null, commitment: null, state: 'unknown' }));
   expect((button() as HTMLButtonElement).disabled).toBe(true);
-  expect(status().textContent).toBe('A sending reference is needed to check this move.');
-  expect(screen.getByRole('textbox', { name: 'Reference from the wallet you used to send' })).toBeTruthy();
+  expect(status().textContent).toBe('We need a reference to check this step.');
+  expect(screen.getByRole('textbox', { name: 'Use the reference from the wallet you used for this step' })).toBeTruthy();
   fireEvent.click(button()); expect(f.poll).not.toHaveBeenCalled();
   f.snapshot.record = savedMove(); f.rerender(); expect((button() as HTMLButtonElement).disabled).toBe(false); expect(status().textContent).toBe('');
+});
+
+test.each([true, false])('the planned recipient is distinct from a transfer recipient (permission %s)', approval => {
+  const record = savedMove({
+    form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: ALICE,
+    evmTx: { from: ETH, to: approval ? `0x${'55'.repeat(20)}` : TESTNET.bridge!.tokens.USDT, data: '0x4800', value: '0x0' },
+    hash: null, commitment: null, timeoutSeconds: approval ? null : 0, approval, state: 'unknown',
+  });
+  const f = setup(record);
+  const label = screen.getByText(approval ? 'Wallet that would get the funds' : 'Wallet that gets the funds');
+  expect(label.nextElementSibling?.textContent).toContain(ALICE);
+  expect(screen.queryByText(approval ? 'Wallet that gets the funds' : 'Wallet that would get the funds')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Use the reference from the wallet you used for this step' })).toBeTruthy();
+  expect(status().textContent).toBe('We need a reference to check this step.');
+  expect((button() as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(button()); expect(f.poll).not.toHaveBeenCalled();
 });
 
 test.each(['id', 'network', 'hash'] as const)('changing %s clears feedback and ignores the old in-flight result', async (field) => {
