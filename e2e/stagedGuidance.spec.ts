@@ -13,12 +13,17 @@ test('Staged guidance before and after a simulated swap or transfer', async ({ p
   const dir = mkdtempSync(join(tmpdir(), 'stage-preview-'));
   try {
     execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', 'test/ui/bridgeScreens.test.tsx',
-      '-t', 'move in requires an explicit review|swap then move requires finalized actual proceeds'], {
+      '-t', 'move in requires an explicit review|swap then move requires finalized actual proceeds|starting a staged swap handles pending|Move action alert'], {
       env: { ...process.env, POLKAPOOL_STAGED_PREVIEWS: dir }, timeout: 60_000,
     });
     const styles = (await (await request.get('/')).text()).match(/<link\b[^>]*rel="stylesheet"[^>]*>/g);
     expect(styles?.length).toBeGreaterThan(0);
     const cases = {
+      swapPending: [t('move.swapPending')],
+      invalid: [t('move.invalid')],
+      nativeFeeUnavailable: [t('move.nativeFeeUnavailable')],
+      failed: [t('move.failed')],
+      notSent: [t('move.notSent')],
       arrived: [t('move.continueSwap')],
       in: [t('move.arrivedForSwap')],
       out: [t('move.swapThenMove'), t('move.continuePending')],

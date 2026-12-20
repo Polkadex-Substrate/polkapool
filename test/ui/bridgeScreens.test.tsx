@@ -146,6 +146,7 @@ test.each(['paused', 'pending', 'nonError'] as const)('starting a staged swap ha
   expect(await screen.findByText(t(mode === 'paused' ? 'move.paused' : mode === 'pending' ? 'move.swapPending' : 'move.routeUnchecked'))).toBeTruthy();
   expect(m.f.sent).toHaveLength(mode === 'pending' ? 1 : 0); expect(m.chain.send).not.toHaveBeenCalled();
   if (mode === 'pending') {
+    captureStage('swapPending');
     await act(async () => { m.f.sent[0]!.h.emit({ type: 'walletRejected' }); });
     await user.click(screen.getByRole('button', { name: t('move.startSwap') })); expect(await screen.findByText(t('move.swapThenMove'))).toBeTruthy();
   }
@@ -215,7 +216,46 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
   expect(m.send).toHaveBeenCalledTimes(1);
 });
 
-function captureStage(state: 'arrived' | 'in' | 'out' | 'complete') {
+test.each(['invalid', 'nativeFeeUnavailable'] as const)('Move action alert before review: %s', async (reason) => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  if (reason === 'invalid') {
+    await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+    // Correct length, bad mixed-case checksum.
+    await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), '0x52908400098527886e0F7030069857D2E4169EE7');
+  } else {
+    await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+    vi.mocked(EvmBridge.prototype.quote).mockRejectedValue(new Error('move.nativeFeeUnavailable'));
+  }
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.keyboard('{Enter}');
+  expect((await screen.findByText(t(`move.${reason}`))).getAttribute('role')).toBe('alert');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+  captureStage(reason);
+});
+
+test.each(['failed', 'notSent'] as const)('Move action alert after review: %s', async (reason) => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.click(dialog.getByRole('checkbox', { name: t('move.confirmEvmAddressCheck', { chain: 'Sepolia' }) }));
+  await user.click(dialog.getByRole('button', { name: t('move.confirm') }));
+  expect(m.chain.send).toHaveBeenCalledOnce();
+  const handlers = vi.mocked(m.chain.send).mock.calls[0]![3];
+  act(() => {
+    if (reason === 'notSent') handlers.onWalletRequest!();
+    handlers.emit({ type: 'thrown', failure: { code: 'rpc.Other' } });
+  });
+  expect((await screen.findByText(t(`move.${reason}`))).getAttribute('role')).toBe('alert');
+  expect(screen.getByText(t(`move.state.${reason}`))).toBeTruthy();
+  expect(m.services().move!.getSnapshot().record?.hash).toBeNull();
+  captureStage(reason);
+});
+
+function captureStage(state: 'arrived' | 'in' | 'out' | 'complete' | 'invalid' | 'nativeFeeUnavailable' | 'failed' | 'notSent' | 'swapPending') {
   const dir = process.env.POLKAPOOL_STAGED_PREVIEWS;
   if (dir) writeFileSync(join(dir, state + '.html'), payoutPreview(document.querySelector<HTMLElement>('.trade-workspace')!), { flag: 'wx' });
 }
