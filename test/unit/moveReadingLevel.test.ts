@@ -615,16 +615,16 @@ test.each([
 // That does not prove this reference belongs to a different transaction.
 test('An unverified match points to the sending wallet without claiming another transaction', () => {
   expect(COPY['move.referenceOther']).toBe(
-    'The app could not match this reference to your transaction. Check it in the wallet you used to send.',
+    'The app could not match this reference to your transaction. Check it in the wallet you used for this step.',
   );
   expect(COPY['move.referenceUnchecked']).toBe(
     'This reference could not be checked right now. Nothing was saved. Try again in a moment.',
   );
 });
 
-test('A missing match gives the sending wallet and timing for a retry', () => {
+test('A missing match names the wallet and says when to check again', () => {
   expect(COPY['move.referenceNotFound']).toBe(
-    'No match on the network you sent from. Copy the reference from the wallet you used to send. If you just sent it, wait a minute and try again.',
+    'No match on the network for this step. Copy the reference from the wallet you used. If you just took this step, wait a minute and try this reference again.',
   );
 });
 

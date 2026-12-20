@@ -11,7 +11,7 @@ import { MoveProgress } from '../../src/features/bridge/MoveRecords.tsx';
 import type { MoveController, MoveRecord, MoveSnapshot } from '../../src/features/bridge/controller.ts';
 import type { AppServicesValue } from '../../src/ui/AppServices.tsx';
 import { TESTNET } from '../../src/config/networks.ts';
-import { hash, TX } from '../helpers/moveSetup.ts';
+import { ALICE, ETH, hash, TX } from '../helpers/moveSetup.ts';
 import { savedMove } from '../helpers/savedMove.ts';
 import { t } from '../../src/copy/en.ts';
 
@@ -57,6 +57,28 @@ function progress(record: MoveRecord) {
   return { recoverHash, update: (next: MoveRecord) => { snapshot.record = next; view.rerender(content()); } };
 }
 const change = () => screen.queryByRole('button', { name: t('move.changeReference') });
+test.each([
+  ['move.referenceNotFound', 'No match on the network for this step. Copy the reference from the wallet you used. If you just took this step, wait a minute and try this reference again.'],
+  ['move.referenceOther', 'The app could not match this reference to your transaction. Check it in the wallet you used for this step.'],
+] as const)('%s on a token permission explains how to check without implying funds were sent', async (key, guidance) => {
+  const user = userEvent.setup();
+  const p = progress(savedMove({
+    form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: ALICE,
+    evmTx: { from: ETH, to: `0x${'55'.repeat(20)}`, data: '0x4800', value: '0x0' },
+    approval: true, state: 'unknown', hash: null, commitment: null, timeoutSeconds: null,
+  }));
+  p.recoverHash.mockResolvedValueOnce(key);
+  await user.type(field(), OTHER);
+  await user.keyboard('{Enter}');
+  const error = await screen.findByText(t(key));
+  expect(error.textContent).toBe(guidance);
+  expect(field().getAttribute('aria-describedby')).toBe(error.id);
+  expect(document.activeElement).toBe(field());
+  expect(field().value).toBe(OTHER);
+  expect(p.recoverHash).toHaveBeenCalledExactlyOnceWith(OTHER, 'savedmove');
+  expect(submit().disabled).toBe(false);
+});
+
 test('a typed-in reference not yet confirmed can be changed, or kept', async () => {
   const user = userEvent.setup(), p = progress(savedMove({ hash: TX, commitment: null, state: 'source', entered: true }));
   expect(screen.queryByRole('textbox', { name: t('move.recoverHash') })).toBeNull();
