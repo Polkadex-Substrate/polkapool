@@ -1,3 +1,4 @@
+import { expectUncovered } from './support/screenVisibility.ts';
 import { enlarge } from './support/enlarge.ts';
 import { COPY } from '../src/copy/en.ts';
 import { connection, cspViolations } from './support/fixtures.ts';
@@ -46,11 +47,12 @@ for (const scenario of KEYBOARD_TRANSACTIONS) {
   }
 }
 
-test('a swap result preserves focus moved to navigation while the wallet is pending', async ({ page, wallet, node, watch }, info) => {
+for (const scale of [1, 2]) test(`a swap result preserves focus moved to navigation while the wallet is pending at ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   await page.exposeFunction('__waitForTrackerFocus', () => pending);
   try {
+    if (scale > 1) await enlarge(page, scale, false, true);
     await page.setViewportSize({ width: 320, height: 700 }); await page.goto('/');
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible(); await page.evaluate((key) => {
       const state = window as unknown as {
@@ -69,13 +71,19 @@ test('a swap result preserves focus moved to navigation while the wallet is pend
     await page.getByRole('button', { name: COPY['swap.review'], exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: COPY['swap.confirm'], exact: true }).click();
     await expect(page.getByText(COPY['tx.waitingWallet'], { exact: true })).toBeVisible();
-    const cancellation = page.getByText('If approval is still pending, reject the request in your wallet to cancel. Nothing is sent until you approve.', { exact: true });
+    const cancellation = page.getByText(COPY['tx.cancelInWallet'], { exact: true });
     await expect(cancellation).toBeVisible();
+    await expect(cancellation).toContainText(/reject the request in your wallet/i);
+    await expect(cancellation).toContainText('Nothing is sent until you approve.');
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 700 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await info.attach(`wallet-rejection-${width}.png`, { body: await page.screenshot({ fullPage: true, animations: 'disabled' }), contentType: 'image/png' });
+      await cancellation.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(cancellation);
+      await info.attach(`wallet-cancel-${width}-${scale}x.png`, {
+        body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+      });
     }
     await page.setViewportSize({ width: 320, height: 700 });
     const outside = page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true });
