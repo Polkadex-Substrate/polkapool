@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TxTracker } from '../../src/features/swap/TxTracker.tsx';
 import { PoolTxTracker } from '../../src/features/pool/PoolTxTracker.tsx';
@@ -67,6 +67,23 @@ test('tracker links to the configured explorer and clipboard errors remain recov
   await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: t('details.txHash') }) })); expect(screen.queryByText(t('activity.copied'))).toBeNull();
   await user.click(screen.getByRole('button', { name: t('reference.copy', { reference: t('details.txHash') }) })); expect(screen.getByText(t('activity.copied'))).toBeTruthy();
   view.rerender(<TxProgress {...props} txHash={null} />); expect(screen.queryByRole('link')).toBeNull();
+});
+test('the named progress list keeps all four steps while a failure is not yet final', () => {
+  render(<TxProgress net={TESTNET} title="Tracking" state={{ name: 'unconfirmed', note: 'failedInBlock' }}
+    retracted={false} supportCode="code" txHash={HASH} vars={{}} result={null} againLabel="Try again" onAgain={vi.fn()} />);
+  const steps = screen.getByRole('list', { name: 'Your progress' });
+  expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([
+    'Approve in your wallet', 'Sending to the network', 'Included', 'Final confirmation',
+  ]);
+});
+
+test('the pending failure warning explains the wait and rules out an early retry', () => {
+  render(<TxProgress net={TESTNET} title="Tracking" state={{ name: 'unconfirmed', note: 'failedInBlock' }}
+    retracted={false} supportCode="code" txHash={HASH} vars={{}} result={null} againLabel="Try again" onAgain={vi.fn()} />);
+  const status = screen.getByText('The network says this did not go through, but that answer is not final yet.').closest<HTMLElement>('[role="status"]')!;
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  expect(within(status).getByText('We need final confirmation to know if this failed. Do not try again yet.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
 test('no again button while the outcome is pending and the note says not to try again (MON-14, M1)', () => {
   const base = { net: TESTNET, title: 'Tracking', retracted: false, supportCode: 'code', txHash: HASH, vars: {}, result: null, againLabel: 'Try again', onAgain: () => {} };
