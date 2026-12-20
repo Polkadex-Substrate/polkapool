@@ -50,6 +50,18 @@ async function openReview(net = TESTNET, direction: 'in' | 'out' = 'in', token: 
 }
 const detailsOf = (dialog: HTMLElement) => dialog.querySelector('details')!;
 
+test.each([['in', ETH], ['out', ALICE]] as const)('the %s disclosure identifies the source wallet and keeps each contract distinct', async (direction, sender) => {
+  const { dialog } = await openReview(TESTNET, direction);
+  const details = detailsOf(dialog);
+  expect(details.querySelector('summary')?.textContent).toBe('Details for this step');
+  for (const [label, address] of [
+    ['The contract for the token gateway', CONTRACT], ['Token contract on Ethereum', TOKEN],
+    ['Contract for the network host', SEPOLIA.host], ['Wallet you use for this step', sender],
+  ] as const) {
+    expect(within(details).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent).toContain(address);
+  }
+});
+
 test('the gateway, the Ethereum token and the host are under Details, each with an explorer link from the config', async () => {
   const { dialog } = await openReview();
   const d = within(detailsOf(dialog));
