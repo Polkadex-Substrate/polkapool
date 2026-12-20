@@ -40,6 +40,17 @@ for (const [title, states] of scenarios) for (const [width, scale] of [[1280, 1]
       await expect(rows.locator('.move-state[data-state="unknown"]')).toHaveCount(2);
       await expect(permission.locator('.activity-amounts')).toHaveCount(0);
       await expect(saved.getByLabel(COPY['move.recoverHash'])).toHaveCount(0);
+      const recipient = permission.locator('dl > div').filter({ hasText: approval.recipient });
+      const field = permission.getByRole('textbox', { name: COPY['move.recoverHash'] });
+      const feedback = permission.getByRole('status', { name: COPY['move.checkStatus'] });
+      await expect(recipient.locator('.move-address')).toHaveText(approval.recipient);
+      await expect(permission.getByRole('button', { name: COPY['move.recheck'] })).toBeDisabled();
+      await expect(feedback).toHaveText(COPY['move.check.missing']);
+      await field.focus();
+      await expect(field).toBeFocused();
+      await captureWarning(recipient, info, `planned-${width}-${scale}x.png`);
+      await captureWarning(permission.locator('form label'), info, `recovery-${width}-${scale}x.png`);
+      await captureWarning(feedback, info, `missing-${width}-${scale}x.png`);
       await captureWarning(permission.locator('.move-state'), info, `permission-${width}-${scale}x.png`);
       await captureWarning(saved.getByText(COPY['move.pinMismatch']), info, `untracked-${width}-${scale}x.png`);
     } else for (const state of states) {
