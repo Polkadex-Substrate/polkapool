@@ -746,3 +746,19 @@ test.each([
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
   expect(COPY[key]).toBe(expected);
 });
+
+test.each(['move.polkadexAccount', 'move.sourcePosition'] as const)(
+  '%s labels the saved move at grade five or below', key => {
+    expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+  },
+);
+
+test('the reviewed amount label reads plainly even without the number and token', () => {
+  const label = COPY['move.reviewedAmount'].replace(/: \{amount\}$/, '');
+  expect(grade(label), label).toBeLessThanOrEqual(5);
+  for (const amount of ['ten PDEX', 'zero point one USDT']) {
+    const line = t('move.reviewedAmount', { amount });
+    expect(line).toBe(`Amount reviewed for this move: ${amount}`);
+    expect(grade(line), line).toBeLessThanOrEqual(5);
+  }
+});

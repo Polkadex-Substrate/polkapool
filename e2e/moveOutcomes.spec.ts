@@ -58,6 +58,16 @@ for (const [title, states] of scenarios) for (const [width, scale] of [[1280, 1]
       await expect(status).toContainText(COPY[`move.state.${state}`]);
       await expect(status).toHaveAttribute('role', 'status');
       await captureWarning(status, info, `outcome-${state}-${width}-${scale}x.png`);
+      if (state === 'unreadable') {
+        const row = history.locator('.move-progress').filter({ has: page.locator('[data-state="unreadable"]') });
+        const position = row.locator('dl > div').filter({ hasText: COPY['move.sourcePosition'] }).locator('dd');
+        await expect(position).toHaveText('#12');
+        expect(await position.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length;
+        }), 'Keep the position number on one line').toBe(1);
+      }
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
