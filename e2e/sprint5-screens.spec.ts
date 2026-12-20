@@ -42,6 +42,20 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
     const center = state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
+    if (state === 'show-more-row-51' || state === 'dismiss-keep' || state === 'remove-next-row') {
+      const target = state === 'dismiss-keep'
+        ? page.getByRole('button', { name: COPY['activity.dismissNo'] })
+        : page.locator('ul.activity > li').nth(state === 'show-more-row-51' ? 50 : 0);
+      await expect(target).toBeFocused();
+      await expect(target).toHaveCSS('outline-style', 'solid');
+      const clearance = await target.evaluate(el => {
+        const box = el.getBoundingClientRect(), style = getComputedStyle(el);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        return Math.min(box.top, box.left, innerWidth - box.right, innerHeight - box.bottom) - ring;
+      });
+      expect(clearance, `${state} at ${width} must show the entire focus ring`).toBeGreaterThanOrEqual(0);
+      await expectUncovered(target);
+    }
     if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
     if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));
     if (state === 'empty-disconnected' && width === 320) {
