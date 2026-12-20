@@ -265,7 +265,7 @@ export const COPY = Object.freeze({
   'move.routeUnchecked': 'The route could not be checked, so nothing was sent. Check your connection and try again.',
   'move.historyInvalid': 'This browser could not read some saved move details. Check your sending wallet before you start a new move.',
   'move.unreadableNotKept': 'Some saved move or swap details could not be read. This browser could not set them aside. The app will not save over them. New moves may not be saved here. Keep any new transaction references. Export what you can from Activity. The file may lack some details. Let this site use browser storage or free up space. Do not clear data for this site. Then reload the page.',
-  'move.historyTitle': 'Moves between networks',
+  'move.historyTitle': 'Moves to and from other networks',
   'move.notSaved': 'This browser could not save all the move details. Before you leave, keep any references you have for this move. One is from the wallet you used. The other helps you check if the funds arrived.',
   'move.recovery.warning': 'This browser could not save a change to the swap details. You may need them to resume a swap. If you have a swap reference, keep it before you leave. The file you export from Activity leaves these details out.',
   'move.recovery.blocked': 'Some saved swap or move details could not be read safely. The app did not change them. Keep any new transaction references. Let this site use browser storage or free up space. Do not clear data for this site. Then reload the page. Check your wallet before you start a new swap.',

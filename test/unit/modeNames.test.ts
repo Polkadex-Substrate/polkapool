@@ -13,7 +13,7 @@ describe('mode names (#225)', () => {
     expect(COPY['move.local']).toBe('On Polkadex');
     expect(COPY['move.across']).toBe('Other Networks');
     expect(COPY['move.title']).toBe('Other Networks');
-    expect(COPY['move.historyTitle']).toBe('Moves between networks');
+    expect(COPY['move.historyTitle']).toBe('Moves to and from other networks');
     expect(COPY['route.current']).toContain(COPY['move.across']);
     expect(COPY['route.current']).toContain('Check your current swap or transfer');
     expect(COPY['route.current']).toContain('You cannot pick a new route yet.');
