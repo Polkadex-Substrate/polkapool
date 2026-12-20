@@ -40,9 +40,10 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     // The viewport file must show the focus ring, which the resize can scroll away (fidelity S2).
-    const center = state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
+    const activityFocus = state === 'show-more-row-51' || state === 'dismiss-keep' || state === 'remove-next-row';
+    const center = activityFocus || state === 'keyboard-tracker' || state === 'copied' || state === 'copied-after-6s';
     await page.evaluate(center => document.activeElement?.scrollIntoView({ block: center ? 'center' : 'nearest' }), center);
-    if (state === 'show-more-row-51' || state === 'dismiss-keep' || state === 'remove-next-row') {
+    if (activityFocus) {
       const target = state === 'dismiss-keep'
         ? page.getByRole('button', { name: COPY['activity.dismissNo'] })
         : page.locator('ul.activity > li').nth(state === 'show-more-row-51' ? 50 : 0);
