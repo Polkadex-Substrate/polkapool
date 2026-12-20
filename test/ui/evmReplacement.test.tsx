@@ -223,7 +223,7 @@ describe('the Move screen', () => {
       savedMove({ ...base, id: 'b', state: 'failed', ended: 'cancelled', hash: TX, replacement: { original: TX, by: CANCEL } }),
     ]} /></MemoryRouter>);
     expect(screen.getByText(t('move.replacedFollowing'))).toBeTruthy();
-    expect(screen.getByText(t('move.state.cancelled'))).toBeTruthy();
+    expect(screen.getByText('This transfer was not sent. It moved no funds. Another transaction from your Ethereum wallet took its place. You may have cancelled the first one or sent a new one after it was dropped. You may have paid a network fee for the other transaction.')).toBeTruthy();
   });
   test('saved shapes: only moves in carry a nonce or a replacement, and only well-formed ones', () => {
     const row = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
