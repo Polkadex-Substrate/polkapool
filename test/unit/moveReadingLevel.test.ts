@@ -784,3 +784,14 @@ test.each(['pool.tx.titleAdd', 'pool.tx.titleRemove'] as const)(
     expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
   },
 );
+
+test('the pending address message reads at grade five or below', () => {
+  expect(grade(COPY['move.copyingAddress'])).toBeLessThanOrEqual(5);
+});
+
+test('the copy status names the full address and its label reads at grade five or below', () => {
+  const label = COPY['move.addressCopyStatus'].replace(/:? \{address\}$/, '');
+  expect(grade(label), label).toBeLessThanOrEqual(5);
+  const address = `0x${'aB'.repeat(20)}`;
+  expect(t('move.addressCopyStatus', { address })).toBe(`Copy status for this full address: ${address}`);
+});
