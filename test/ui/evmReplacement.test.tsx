@@ -128,7 +128,9 @@ describe('the Move screen', () => {
       const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
       render(<MemoryRouter><MoveHistory svc={svc} c={f.c} records={[r]} /></MemoryRouter>);
       await flush();
-      expect(screen.getByText(t('move.replacedUnknown'))).toBeTruthy();
+      const warning = screen.getByText(t('move.replacedUnknown'));
+      expect(warning.textContent).toContain('another transaction from your Ethereum wallet took the place of this step');
+      expect(warning.textContent).toContain('Do not send again until you have checked.');
       expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
     } finally { f.c.stop(); }
   });
@@ -185,7 +187,9 @@ describe('the Move screen', () => {
       const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
       render(<MemoryRouter><MoveHistory svc={svc} c={f.c} records={[r]} /></MemoryRouter>);
       await flush();
-      expect(screen.getByText(t('move.referenceUnseen'))).toBeTruthy();
+      const warning = screen.getByText(t('move.referenceUnseen'));
+      expect(warning.textContent).toContain('could not find this reference on Ethereum');
+      expect(warning.textContent).toContain('Do not send again until you have checked.');
       expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
       // The node knows it after all: following goes on as before, with nothing replaced.
       nonce.mockResolvedValue({ nonce: 7, since: 150 });

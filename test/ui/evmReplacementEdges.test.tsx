@@ -152,6 +152,34 @@ describe('the Move screen', () => {
     expect(screen.getByText(t('move.state.approved'))).toBeTruthy();
     expect(screen.queryByText(t('move.replacedFollowing'))).toBeNull();
   });
+  test.each([true, false])('a saved permission describes the last check and only points to a usable field (nonce %s)', async known => {
+    const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
+    const row = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
+      evmTx: call, callHex: call.data, commitment: null, approval: true, state: 'source', replacement: { original: TX, by: null },
+      ...(known ? { evmNonce: { nonce: 7, since: 150 } } : {}) });
+    const snapshot = { record: null, unchecked: [row.id] };
+    const c = { getSnapshot: () => snapshot, subscribe: () => () => {}, recoverHash: vi.fn(), poll: vi.fn() };
+    const history = (active: boolean, record = row) =>
+      <MemoryRouter><MoveHistory svc={svc} c={active ? c as never : null} records={[record]} /></MemoryRouter>;
+    const view = render(history(true));
+    await flush();
+    const warning = () => screen.getByText(t(known ? 'move.replacedUnknown' : 'move.referenceUnseen'));
+    expect(screen.getByText(t('move.state.unchecked'))).toBeTruthy();
+    expect(screen.getByLabelText(t('move.recoverHash'))).toBeTruthy();
+    expect(warning().textContent).not.toMatch(/transfer/i);
+    expect(warning().textContent).toContain(known ? 'last check showed that another transaction' : 'last check could not find this reference');
+    expect(warning().textContent).toContain(known ? 'We could not tell which one' : 'may have sped up, replaced or dropped');
+    expect(warning().textContent).toContain('Check the activity in your wallet.');
+    expect(warning().textContent).toContain('Do not send again until you have checked.');
+    expect(warning().textContent).toContain(known ? 'If you sped up this step, enter its new reference below.'
+      : 'Does your wallet show a new reference for this step? If so, enter it below.');
+    for (const readOnly of [history(false), history(true, { ...row, route: { ...row.route, contract: ETH } })]) {
+      view.rerender(readOnly);
+      expect(screen.queryByLabelText(t('move.recoverHash'))).toBeNull();
+      expect(warning().textContent).not.toMatch(/enter|below/i);
+      expect(warning().textContent).toContain('Do not send again until you have checked.');
+    }
+  });
   test('an entered reference waiting for a replaced transfer shows the field, not "Use a new reference"', async () => {
     const svc = { net: TESTNET, hash, factories: { now: () => 1000 } } as AppServicesValue;
     const r = savedMove({ form: { direction: 'in', asset: 'USDT', text: '1', recipient: '' }, sender: ETH, recipient: savedMove().sender,
