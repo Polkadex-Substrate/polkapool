@@ -40,14 +40,17 @@ for (const [title, states] of scenarios) for (const [width, scale] of [[1280, 1]
   });
 }
 
-for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
-  test(`backup references before recheck at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+for (const kind of ['tracked', 'missing'] as const) for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const) {
+  test(`backup references ${kind} before recheck at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false, true);
     const { move, moves } = activityFilterFixture(wallet.address, false, true);
     const incoming = moves.find(row => row.form.direction === 'in' && !row.approval)!;
     const approval = moves.find(row => row.approval)!;
-    const backup = { v: 2, network: NET.id, activity: [], moves: [
+    const backup = { v: 2, network: NET.id, activity: [], moves: kind === 'missing' ? [
+      { ...incoming, state: 'source', replacement: { original: incoming.hash, by: null } },
+      { ...approval, state: 'source', evmNonce: { nonce: 7, since: 150 }, replacement: { original: approval.hash, by: null } },
+    ] : [
       { ...incoming, state: 'failed', ended: 'cancelled', replacement: { original: incoming.hash, by: `0x${'ee'.repeat(32)}` } },
       { ...approval, state: 'source', replacement: { original: `0x${'dd'.repeat(32)}`, by: approval.hash } },
     ] };
@@ -67,8 +70,16 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     const changed = rows.filter({ hasText: approval.hash });
     await expect(original.locator('.move-state[data-state="unchecked"]')).toContainText(COPY['move.state.unchecked']);
     await expect(changed.locator('.move-state[data-state="unchecked"]')).toContainText(COPY['move.state.unchecked']);
-    await captureWarning(original.locator('.move-state[data-state="unchecked"]'), info, `original-${width}-${scale}x.png`);
-    await captureWarning(changed.getByText(COPY['move.replacedFollowing']), info, `changed-${width}-${scale}x.png`);
+    if (kind === 'missing') {
+      for (const [row, key] of [[original, 'move.referenceUnseen'], [changed, 'move.replacedUnknown']] as const) {
+        await expect(row.getByLabel(COPY['move.recoverHash'])).toBeVisible();
+        const warning = row.locator('.issue-block').filter({ hasText: COPY[key] });
+        await captureWarning(warning, info, `${key}-${width}-${scale}x.png`);
+      }
+    } else {
+      await captureWarning(original.locator('.move-state[data-state="unchecked"]'), info, `original-${width}-${scale}x.png`);
+      await captureWarning(changed.getByText(COPY['move.replacedFollowing']), info, `changed-${width}-${scale}x.png`);
+    }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
     expect(await original.getByText(COPY['move.replacedFollowing']).count()).toBe(0);
