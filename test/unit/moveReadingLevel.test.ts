@@ -859,3 +859,39 @@ test('the shared zero amount warning reads at grade five or below', () => {
   expect(grade(warning), warning).toBeLessThanOrEqual(5);
   expect(warning).toBe('Use an amount greater than zero.');
 });
+
+// Read the same shortfall and fee as the three browser fixtures. A decimal
+// point in a displayed amount must not count as a sentence break.
+test('the fee shortfall reads at grade five with the full gap, fee and wallet minimum', () => {
+  const warning = t('preflight.feeShort', {
+    need: 'zero point five one eight four eight PDEX',
+    fee: 'zero point zero one eight four eight PDEX',
+    walletMin: 'one PDEX',
+  });
+  expect(grade(warning), warning).toBeLessThanOrEqual(5);
+});
+
+test('the fee shortfall distinguishes the amount to add from the fee estimate and balance to keep', () => {
+  expect(t('preflight.feeShort', { need: '0.51848 PDEX', fee: '0.01848 PDEX', walletMin: '1 PDEX' })).toBe(
+    'Add at least 0.51848 PDEX to pay the network fee. The fee is about 0.01848 PDEX. 1 PDEX must stay in your wallet.',
+  );
+});
+
+test.each([
+  'err.notEnough.main', 'err.notEnough.second', 'err.notEnough.feeAndMinimum', 'preflight.useAtMost',
+  'err.belowMinimum.main', 'err.belowMinimum.second', 'preflight.badRecipient',
+] as const)('%s explains the balance or recipient limit at grade five or below', key => {
+  const warning = t(key, {
+    min: 'one PDEX', max: 'nine point nine eight one five two PDEX', walletMin: 'one PDEX', asset: 'PDEX',
+  });
+  expect(warning).not.toMatch(/[{}]/);
+  expect(grade(warning), warning).toBeLessThanOrEqual(5);
+});
+
+test.each(['preflight.spendAtLeastForUsdt', 'preflight.receiveAtLeastUsdt'] as const)(
+  '%s keeps the receiving minimum at grade five or below', key => {
+    const warning = t(key, { amount: 'two PDEX', min: 'one tUSDT' });
+    expect(warning).toContain('one tUSDT');
+    expect(grade(warning), warning).toBeLessThanOrEqual(5);
+  },
+);
