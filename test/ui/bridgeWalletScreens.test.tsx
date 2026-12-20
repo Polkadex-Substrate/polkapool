@@ -4,6 +4,7 @@
 // that moves to another network mid-flow, Disconnect, and the phone message
 // when the app browser has no Ethereum wallet (J7).
 
+import { MoveController } from '../../src/features/bridge/controller.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
@@ -134,6 +135,7 @@ test('a wallet on another network mid-flow: the switch button puts it back; Disc
 });
 
 test('an unnamed legacy wallet is shown as a browser wallet; a declined switch names the network', async () => {
+  const connect = vi.spyOn(MoveController.prototype, 'connect');
   const legacy = evmProvider(ETH, '0x1');
   legacy.request.mockImplementation(async ({ method }) => {
     if (method === 'eth_chainId') return '0x1';
@@ -145,12 +147,15 @@ test('an unnamed legacy wallet is shown as a browser wallet; a declined switch n
   const user = userEvent.setup(); await openMove(m, user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
   expect(screen.getByText(t('move.switchRejected', { chain: 'Sepolia' }))).toBeTruthy();
-  // A wallet announcing later joins the list; with two, the picker opens and the unnamed one is "Browser wallet".
+  expect(connect).toHaveBeenCalledWith(legacy, 'Wallet in this browser');
+  // Once both providers announce, the picker uses their own names.
   m.listeners.forEach((fn) => fn({ detail: { info: { uuid: 'o', name: 'Other', rdns: 'x.other', icon: '' }, provider: other } }));
   m.listeners.forEach((fn) => fn({ detail: { info: { uuid: 'l', name: 'Legacy', rdns: 'x.legacy', icon: '' }, provider: legacy } }));
   await act(async () => { await flush(); });
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
-  expect(within(screen.getByRole('group', { name: t('move.chooseEthereum') })).getByRole('option', { name: 'Other' })).toBeTruthy();
+  const picker = within(screen.getByRole('group', { name: t('move.chooseEthereum') }));
+  expect(picker.getByRole('option', { name: 'Other' })).toBeTruthy();
+  expect(picker.getByRole('option', { name: 'Legacy' })).toBeTruthy();
 });
 
 test.each(['in', 'out'])('on a phone without an Ethereum wallet, explain where to connect for a move %s', async direction => {
