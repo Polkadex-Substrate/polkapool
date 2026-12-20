@@ -59,6 +59,13 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
     await expect(swap.locator('p')).toHaveText(['You cannot start this swap right now.', COPY['status.paused.second']]);
     await capturePair(swap.locator('p'), `${prefix}paused-card`);
     if (scenario === 'halt') {
+      await page.getByRole('button', { name: COPY['move.across'] }).click();
+      const networks = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
+      const names = { chain: 'Sepolia', network: 'Polkadex testnet' };
+      const closed = (key: 'move.in' | 'move.out') => t('move.closed', { direction: t(key, names) });
+      await expect(networks).toHaveAccessibleDescription(`${closed('move.in')} ${closed('move.out')}`);
+      await expect(networks.locator('option:disabled')).toHaveCount(2);
+      await captureWarning(page.locator('.move-direction + p'), info, `networks-closed-${width}-${scale}x.png`);
       await open(page, '/pool', COPY['nav.pool']);
       const pool = page.locator('#pool-issue');
       const deposit = 'You cannot add funds to the pool right now.';
@@ -71,7 +78,7 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
       await expect(pool).not.toContainText(COPY['status.paused.second']);
     } else {
       await page.getByRole('button', { name: COPY['move.across'] }).click();
-      const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+      const networks = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
       await expect(networks).toBeEnabled();
       await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeEnabled();
       await networks.selectOption('out');
@@ -150,7 +157,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await field('From Sepolia').focus();
     await page.keyboard.press('End');
     await expect(field('To Polkadex testnet')).toHaveValue('USDT');
-    await field('Networks').selectOption('out');
+    await field(COPY['move.direction']).selectOption('out');
     const from = field('From Polkadex testnet'), to = field('To Sepolia');
     await expect(from).toHaveValue('USDT');
     await expect(to).toHaveValue('USDT');
@@ -176,14 +183,14 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
   });
 }
 
-for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
+for (const [width, scale] of routeSizes) {
   test(`network direction stays readable at ${width}px and ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
-    if (scale > 1) await enlarge(page, scale, false);
+    if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'] }).click();
-    const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+    const networks = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
     await networks.focus();
     await page.evaluate(() => document.fonts.ready);
     for (const [key, value, text] of [['End', 'out', 'Polkadex testnet to Sepolia'], ['Home', 'in', 'Sepolia to Polkadex testnet']] as const) {
@@ -191,6 +198,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(networks).toHaveValue(value);
       await expect(networks).toBeFocused();
       await networks.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(page.locator('.move-direction > label'));
       await expectUncovered(networks);
       const display = page.locator('.move-direction-value');
       await expect(display).toHaveText(text);
@@ -201,7 +209,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
         return el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
           && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
       })).toBe(true);
-      await info.attach(`networks-${value}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`networks-${value}-${width}-${scale}x.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
     await page.keyboard.press('Tab');
     await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeFocused();
@@ -219,7 +227,7 @@ test('a saved transfer shows its locked direction without an active menu arrow',
   await open(page, '/', COPY['nav.swap']);
   await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
   await page.getByRole('button', { name: COPY['move.across'] }).click();
-  const networks = page.getByRole('combobox', { name: 'Networks', exact: true });
+  const networks = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
   await expect(networks).toBeDisabled();
   await expect(networks).toHaveValue('out');
   const display = page.locator('.move-direction-value');
