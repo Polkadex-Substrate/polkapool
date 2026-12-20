@@ -49,7 +49,7 @@ test('a permission receipt is not presented as a completed transfer or a transfe
   show([{ ...incoming(), approval: true, state: 'approved' }]);
   expect(screen.getByRole('heading', { level: 3, name: 'Allow PDEX spending on Sepolia' })).toBeTruthy();
   expect(screen.queryByText(/Reviewed transfer amount:/)).toBeNull();
-  expect(screen.getByText(t('move.state.approved'))).toBeTruthy();
+  expect(screen.getByText('The spend limit was set. This step did not move your tokens. Check the move and its latest fee again. You must still approve the move to send the funds.')).toBeTruthy();
 });
 
 test('a combined sell receipt identifies the two actions without treating the reviewed amount as delivered', () => {
