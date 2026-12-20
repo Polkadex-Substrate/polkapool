@@ -23,3 +23,8 @@ export function captureReview(dialog: HTMLElement, name: 'sale' | 'rounding'): v
   const dir = process.env.POLKAPOOL_PAYOUT_PREVIEWS;
   if (dir) writeFileSync(join(dir, name + '.html'), payoutPreview(dialog.closest<HTMLElement>('.sheet-backdrop')!), { flag: 'wx' });
 }
+
+export function captureStage(state: 'arrived' | 'in' | 'out' | 'complete' | 'invalid' | 'nativeFeeUnavailable' | 'failed' | 'notSent' | 'swapPending' | 'swapExpired' | 'swapUnavailable') {
+  const dir = process.env.POLKAPOOL_STAGED_PREVIEWS;
+  if (dir) writeFileSync(join(dir, state + '.html'), payoutPreview(document.querySelector<HTMLElement>('.trade-workspace')!), { flag: 'wx' });
+}
