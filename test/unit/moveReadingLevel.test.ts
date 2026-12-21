@@ -2,8 +2,9 @@
 // This small, reviewed pronunciation list avoids heuristic counts and fails
 // closed on new words. Count a number as spoken (e.g. thirteen, twenty).
 import { expect, test } from 'vitest';
+import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
-import { amountText } from '../../src/features/swap/format.ts';
+import { amountText, shortAddress } from '../../src/features/swap/format.ts';
 import { windowText } from '../../src/features/bridge/windowText.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 
@@ -1129,4 +1130,54 @@ test('count the full spoken testnet limit when the pool cannot fill a swap', () 
   const spoken = line.replace('891,181.261864',
     'eight hundred ninety one thousand one hundred eighty one point two six one eight six four');
   expect(grade(spoken)).toBeCloseTo(0.39 * 23 + 11.8 * 28 / 23 - 15.59);
+});
+
+test.each(['move.progressTitle', 'move.statusLink', 'move.copyFailed'] as const)(
+  '%s reads at grade five or below', key => {
+    expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+  },
+);
+
+test('the Ethereum wallet label names the configured network at grade five or below', () => {
+  const line = t('move.ethereumWallet', { chain: SEPOLIA.chainName });
+  expect(line).toBe('Ethereum wallet on Sepolia');
+  expect(grade(line)).toBeLessThanOrEqual(5);
+});
+
+// Check each rendered identifier first. Grade only the English around it.
+// Never split the recovery message at the dots in the shortened account.
+test('recovery names the original account and tells the reader how to resume', () => {
+  const address = shortAddress(`esABCD${'x'.repeat(39)}WXYZ`);
+  const line = t('move.recovery.otherAccount', { address });
+  expect(line).toBe('This swap was started with Polkadex account esABCD...WXYZ. Connect that account to continue it.');
+  expect(grade(line.replace(` ${address}`, ''))).toBeLessThanOrEqual(5);
+});
+
+test('the source and full address links name the configured explorer at grade five or below', () => {
+  const explorer = SEPOLIA.explorerName;
+  const address = `0x${'aB'.repeat(20)}`;
+  const source = t('move.viewSource', { explorer });
+  const link = t('move.explorerLink', { address, explorer });
+  expect(source).toBe('View on Sepolia Etherscan');
+  expect(link).toBe(`View ${address} on Sepolia Etherscan`);
+  expect(grade(source)).toBeLessThanOrEqual(5);
+  expect(grade(link.replace(` ${address}`, ''))).toBeLessThanOrEqual(5);
+});
+
+// Preserve the Copy action in Decision 118. Calibrate these scores without
+// granting an exception or weakening the full address and label-in-name checks.
+test('count the copy button, its accessible name, the manual field and the success status', () => {
+  const address = `0x${'aB'.repeat(20)}`;
+  const button = COPY['move.copy'];
+  const name = t('move.copyAddress', { address });
+  const field = t('move.addressField', { address });
+  const status = COPY['move.copied'];
+  expect(button).toBe('Copy');
+  expect(name).toBe(`${button} address ${address}`);
+  expect(field).toBe(`Address ${address}`);
+  expect(status).toBe('Copied.');
+  expect(grade(button)).toBeCloseTo(8.40);
+  expect(grade(name.replace(` ${address}`, ''))).toBeCloseTo(8.79);
+  expect(grade(field.replace(` ${address}`, ''))).toBeCloseTo(8.40);
+  expect(grade(status)).toBeCloseTo(8.40);
 });
