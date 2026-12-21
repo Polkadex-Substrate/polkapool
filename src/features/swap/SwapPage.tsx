@@ -146,7 +146,7 @@ class ChunkBoundary extends Component<{ children: ReactNode; onRetry?: () => voi
   retry = (): void => { this.setState({ failed: false }); this.props.onRetry?.(); };
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={this.retry} /><ReloadPageButton /></div></section>;
+    return <section className="card"><h1 className="card-title">{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={this.retry} /><ReloadPageButton /></div></section>;
   }
 }
 
@@ -165,7 +165,7 @@ function MoveScreen(props: BridgeProps) {
   const [, setAttempt] = useState(0);
   const Screen = MoveScreenView;
   return <ChunkBoundary onRetry={() => { replaceMoveScreen(); setAttempt((n) => n + 1); }}>
-    <Suspense fallback={<section className="card"><h1>{t('move.title')}</h1><p role="status">{t('move.loading')}</p></section>}>
+    <Suspense fallback={<section className="card"><h1 className="card-title">{t('move.title')}</h1><p role="status">{t('move.loading')}</p></section>}>
       <Screen {...props} />
     </Suspense>
   </ChunkBoundary>;

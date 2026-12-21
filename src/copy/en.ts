@@ -1112,10 +1112,10 @@ export const COPY = Object.freeze({
   'help.expired': 'New moves use {window}, shown before you approve. For older transfers, use the reviewed window saved in Activity; older records may not include it. A device clock cannot confirm expiry or a refund. If a confirmed transfer expires without delivery, recovery requires proof on the sending network. This app cannot submit that recovery yet. Keep the reference from Activity and contact support before sending again.',
   'help.pool': 'Your share is a fixed part of the pool, and the pool keeps the two tokens at the current price. When the price moves, the pool holds more of the token that got cheaper and less of the other, so your share is worth a different amount than the tokens would be if you had just held them (pool risk). The {poolFee} pool fee from every swap stays in the pool; how much it adds up to is not fixed.',
   // m10-polish start
-  'move.loadFailed': 'The Move screen could not load. Check your connection and try again. If the site was updated since you opened this page, reload the page.',
+  'move.loadFailed': 'We could not load Other Networks. Check your connection and try again. If the site was updated while you were here, reload the page.',
   'move.retryLoad': 'Try again',
   'move.reloadPage': 'Reload page',
-  'move.loading': 'Loading the Move screen.',
+  'move.loading': 'Please wait while we load Other Networks.',
   'move.detailsToken': 'Token contract on Ethereum',
   'move.detailsTokenSame': 'Same as the token gateway contract',
   'move.detailsHost': 'Contract for the network host',
