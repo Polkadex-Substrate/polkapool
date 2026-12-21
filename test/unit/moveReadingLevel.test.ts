@@ -1284,3 +1284,14 @@ test.each([
   expect(COPY[key]).toBe(expected);
   expect(grade(COPY[key])).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  [15_400_000_000n, '0.0154', 'zero point zero one five four'],
+  [15_400_000_001n, '0.015401', 'zero point zero one five four zero one'],
+  [1n, '0.000001', 'zero point zero zero zero zero zero one'],
+] as const)('Activity labels the saved fee quote at grade five for %s units', (units, shown, spoken) => {
+  const fee = amountText(TESTNET, units, 'PDEX', 'up');
+  const line = t('activity.feeQuote', { fee, token: TESTNET.assets.PDEX.symbol });
+  expect(line).toBe(`You need PDEX for the network fee. The quote was ${shown}\u00a0PDEX.`);
+  expect(grade(line.replace(shown, spoken))).toBeLessThanOrEqual(5);
+});

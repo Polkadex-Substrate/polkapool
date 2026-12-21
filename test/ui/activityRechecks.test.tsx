@@ -213,9 +213,9 @@ test.each([
 });
 
 test.each([
-  ['swap', { fee: '15400000001' }, 'You need 0.015401\u00a0PDEX for the network fee.'],
-  ['poolAdd', { fee: '15400000000' }, 'You need 0.0154\u00a0PDEX for the network fee.'],
-  ['poolRemove', { fee: '1' }, 'You need 0.000001\u00a0PDEX for the network fee.'],
+  ['swap', { fee: '15400000001' }, 'You need PDEX for the network fee. The quote was 0.015401\u00a0PDEX.'],
+  ['poolAdd', { fee: '15400000000' }, 'You need PDEX for the network fee. The quote was 0.0154\u00a0PDEX.'],
+  ['poolRemove', { fee: '1' }, 'You need PDEX for the network fee. The quote was 0.000001\u00a0PDEX.'],
   ['swap', {}, 'You need PDEX for the network fee.'],
   ['swap', { fee: '15400000000', feePaid: '1000000000' }, 'You need 0.001\u00a0PDEX for the network fee.'],
 ] as const)('Activity shows a refused fee for %s with %j without changing saved amounts', async (kind, fees, expected) => {

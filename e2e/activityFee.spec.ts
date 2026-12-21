@@ -51,8 +51,8 @@ for (const scale of [1, 2]) {
       'PDEX/USDT pool deposit', 'PDEX/USDT pool withdrawal',
     ]);
     expect(await headings.locator('.tone-error').allTextContents()).toEqual([
-      'You need 0.0154\u00a0PDEX for the network fee.', 'You need PDEX for the network fee.',
-      'You need 0.0154\u00a0PDEX for the network fee.',
+      'You need PDEX for the network fee. The quote was 0.0154\u00a0PDEX.', 'You need PDEX for the network fee.',
+      'You need PDEX for the network fee. The quote was 0.0154\u00a0PDEX.',
     ]);
   });
 }
