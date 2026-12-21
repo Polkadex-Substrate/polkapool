@@ -147,7 +147,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
       own event and a read of the block that included it).
 9. [ ] "What you hold" above now shows your pool shares, share and what they
       are worth now, without a reload.
-10. [ ] Activity lists "Added to the PDEX/USDT pool" with "Added a PDEX and b
+10. [ ] Activity lists "PDEX/USDT pool deposit" with "Added a PDEX and b
        tUSDT, received N pool shares" and a support code; "Copy details"
        includes Kind poolAdd and the base-unit amounts.
 
@@ -197,7 +197,7 @@ Open http://localhost:5173/#/pool in the browser with the extension.
 8. [ ] "Your withdrawal from the pool" ends with "You received a PDEX and b tUSDT." and "You
       gave back N pool shares."; the position updates; your wallet balances
       rise by those amounts (minus the network fee in PDEX).
-9. [ ] Activity: "Withdrew from the PDEX/USDT pool", "Received a PDEX and b
+9. [ ] Activity: "PDEX/USDT pool withdrawal", "Received a PDEX and b
       tUSDT for N pool shares".
 10. Type a number of shares larger than you hold.
 11. [ ] Check "You hold N pool shares. You cannot give back more than you
