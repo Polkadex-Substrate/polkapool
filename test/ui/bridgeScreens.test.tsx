@@ -342,7 +342,8 @@ test('move in requires an explicit review, waits for destination delivery, then 
   expect(screen.getByRole('button', { name: t('move.continueSwap') }).classList.contains('btn-cta')).toBe(true);
   captureStage('arrived');
   expect(screen.getByRole('button', { name: t('move.review') }).classList.contains('btn-secondary')).toBe(true);
-  await user.click(screen.getByRole('button', { name: t('move.continueSwap') })); expect(screen.getByText(t('move.paused'))).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: t('move.continueSwap') }));
+  expect(screen.getByText('This step is paused for now.')).toBeTruthy();
   screen.getByRole('button', { name: 'Tokens arrived. Set up a swap' }).focus();
   await user.keyboard('{Enter}');
   expect(screen.getByText('Your tokens are on Polkadex. Keep enough PDEX for the next network fee and the wallet minimum. Review a fresh swap price below.')).toBeTruthy();

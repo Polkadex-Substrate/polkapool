@@ -1034,8 +1034,8 @@ test.each([
 });
 
 test.each([
-  ['move.paused', 'You cannot start a new move right now.'],
-  ['move.unknown', 'The outcome is not known yet. Check the sending wallet. Keep its reference.'],
+  ['move.paused', 'This step is paused for now.'],
+  ['move.unknown', 'The outcome is not known yet. Check the sending wallet. Keep any reference for this step.'],
 ] as const)('%s distinguishes a pause from an unknown outcome at grade five or below', (key, message) => {
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
