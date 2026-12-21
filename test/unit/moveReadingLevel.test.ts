@@ -1061,3 +1061,57 @@ test.each(['move.sell.moveToo', 'move.sell.moveTooLater', 'move.sell.swapBack'] 
     expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
   },
 );
+
+test.each([
+  'swap.subtitle', 'swap.quoting', 'swap.noQuote',
+  'pool.intro', 'pool.tabs', 'pool.tab.add', 'pool.sharesLink',
+] as const)('%s reads at grade five or below', key => {
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  ['swap.token.pdex', 'Polkadex'],
+  ['swap.token.usdt', 'Tether USD'],
+  ['swap.token.testUsdt', 'Test Tether USD'],
+] as const)('%s counts as one complete token name', (key, name) => {
+  expect(COPY[key]).toBe(name);
+  expect(grade(COPY[key])).toBe(grade('{token}'));
+});
+
+test('the token name allowance does not cover extra words or a partial match', () => {
+  expect(() => grade('Test Tether USDX')).toThrow();
+  expect(() => grade('Tether USD {unknown}')).toThrow();
+});
+
+test.each(['one hundred PDEX', 'ten USDT', 'ten tUSDT'])('the swap limit keeps %s at grade five or below', limit => {
+  const line = t('swap.maxAtOnce', { limit });
+  expect(line).toBe(`Swap at most ${limit} at a time.`);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+// The screen fixtures have one digit before the point. Read every fractional
+// digit, including zeros, without treating the point as a sentence break.
+function readRate(from: string, amount: string, to: string): string {
+  const line = t('swap.rate', { from, rate: `${amount} ${to}` });
+  expect(line).toBe(`1 ${from} = ${amount} ${to}`);
+  expect(amount).toMatch(/^\d\.\d+$/);
+  const digits = 'zero one two three four five six seven eight nine'.split(' ');
+  const spoken = [...amount].map(c => c === '.' ? 'point' : digits[Number(c)]).join(' ');
+  return line.replace(/^1 /, 'one ').replace('=', 'equals').replace(amount, spoken);
+}
+
+test.each([
+  ['PDEX', '0.179196', 'tUSDT'],
+  ['tUSDT', '5.580471', 'PDEX'],
+])('the Pool rate for %s at %s %s reads at grade five or below', (from, amount, to) => {
+  const line = readRate(from, amount, to);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+// Scorer calibration only. The Swap fixture in screens.test.tsx is still
+// above grade five under #225. Keep the original precision.
+test('count every digit of the Swap rate and the spoken equals sign', () => {
+  const line = readRate('PDEX', '0.171003', 'tUSDT');
+  expect(line).toBe('one PDEX equals zero point one seven one zero zero three tUSDT');
+  expect(grade(line)).toBeCloseTo(0.39 * 12 + 11.8 * 17 / 12 - 15.59);
+});
