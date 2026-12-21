@@ -64,9 +64,9 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       const action = page.locator('.move-card .btn-cta');
       await expect(action).toHaveCount(1);
       await expect(action).toBeDisabled();
-      await expect(action).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
+      await expect(action).toHaveAccessibleDescription(COPY['move.enterAmount']);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect(panels.first().getByLabel('Amount of tUSDT')).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
+      await expect(panels.first().getByLabel('Amount of tUSDT')).toHaveAccessibleDescription(COPY['move.enterAmount']);
       await capture('working');
       await panels.first().getByLabel('Amount of tUSDT').fill('2');
       await expect(action).toBeEnabled();

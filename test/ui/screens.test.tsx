@@ -487,7 +487,7 @@ describe('Swap card: primary button, field-driven mode, settings, tracker', () =
     expect(document.activeElement).toBe(custom);
   });
 
-  test('approvals off (shared path gateway): the button never offers "Connect wallet"', async () => {
+  test('approvals off (shared path gateway): the button never offers "Link wallet"', async () => {
     const user = userEvent.setup();
     mount({ pathGateway: true });
     await settle();

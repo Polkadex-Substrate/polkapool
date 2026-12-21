@@ -22,7 +22,7 @@ for (const width of [320, 1280]) for (const state of ['incoming', 'outgoing'] as
     await expect(page.getByRole('button', { name: COPY['move.connectEthereum'] })).toBeVisible();
     await expect(page.getByRole('button', { name: COPY['move.connectPolkadex'] })).toBeVisible();
     await expect(action).toBeDisabled();
-    await expect(action).toHaveAccessibleDescription(COPY['swap.cta.enterAmount']);
+    await expect(action).toHaveAccessibleDescription(COPY['move.enterAmount']);
     await expect(action).toHaveText(COPY['move.review']);
     await expect(page.getByText(COPY['move.separate'], { exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: COPY['move.direction'], exact: true })).toHaveValue(state === 'incoming' ? 'in' : 'out');

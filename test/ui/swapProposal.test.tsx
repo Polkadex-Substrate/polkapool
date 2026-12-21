@@ -33,7 +33,7 @@ test('an invalid amount stays visible outside Details and entering a valid one o
   const warning = document.getElementById('swap-issue')!;
   expect(warning.textContent).toBeTruthy(); expect(warning.closest('details')).toBeNull();
   await user.clear(field); await user.type(field, '10');
-  const connect = within(screen.getByRole('main')).getByRole('button', { name: COPY['wallet.connectWallet'] });
+  const connect = within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] });
   connect.focus(); await user.keyboard('{Enter}');
   expect(screen.getByText(COPY['wallet.get'])).toBeTruthy();
   await user.keyboard('{Escape}');

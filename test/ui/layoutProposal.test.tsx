@@ -20,7 +20,7 @@ for (const state of ['incoming', 'outgoing'] as const) {
     expect(button.disabled).toBe(true);
     expect(button.textContent).toBe('Review move');
     const hint = document.getElementById(button.getAttribute('aria-describedby')!)!;
-    expect(hint.textContent).toBe(COPY['swap.cta.enterAmount']);
+    expect(hint.textContent).toBe(COPY['move.enterAmount']);
     expect(hint.closest('details')).toBeNull();
     expect(card.querySelector('.trade-support')).toBeNull();
     expect(card.querySelector('header .wallet-menu button')?.textContent).toContain(COPY['wallet.connectWallet']);
@@ -46,7 +46,7 @@ for (const state of ['incoming', 'outgoing'] as const) {
     await user.selectOptions(panels[1]!.querySelector('select')!, 'PDEX');
     expect(button.disabled).toBe(true);
     expect(amount.getAttribute('aria-describedby')).toBe(button.getAttribute('aria-describedby'));
-    expect(document.getElementById(amount.getAttribute('aria-describedby')!)!.textContent).toBe(COPY['swap.cta.enterAmount']);
+    expect(document.getElementById(amount.getAttribute('aria-describedby')!)!.textContent).toBe(COPY['move.enterAmount']);
     expect(card.querySelector('.quote-summary dt')?.textContent).toBe('Move fee (PDEX)');
     expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
   });

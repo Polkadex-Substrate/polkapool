@@ -27,7 +27,7 @@ describe('primary button (UX rule 5.8, like the swap)', () => {
   test('only a valid entry offers the wallet picker, even with no extension', () => {
     for (const wallet of ['none', 'loading', 'disconnected', 'connected'] as const) {
       const waiting = { wallet, hasAccount: false, issues: [issue('connect', 'idle')] };
-      expect(cta(waiting)).toMatchObject({ key: 'swap.cta.connect', action: 'connect', disabled: false });
+      expect(cta(waiting)).toMatchObject({ key: 'wallet.connectWallet', action: 'connect', disabled: false });
       expect(cta({ ...waiting, hasAmount: false })).toMatchObject({ key: 'pool.cta.add', action: 'none', disabled: true });
       expect(cta({ ...waiting, tab: 'remove', hasAmount: false })).toMatchObject({ key: 'pool.tab.remove', action: 'none', disabled: true });
     }

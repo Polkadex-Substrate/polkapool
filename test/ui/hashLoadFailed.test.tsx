@@ -66,7 +66,7 @@ test('Try again: a second attempt that resolves brings up the form and focus is 
   await act(async () => { await flush(); }); await settle(m);
   expect(screen.queryByRole('alert')).toBeNull();
   expect(load).toHaveBeenCalledTimes(2);
-  expect((await screen.findAllByRole('button', { name: t('swap.cta.connect') })).length).toBeGreaterThan(0);
+  expect(await within(screen.getByRole('banner')).findByRole('button', { name: t('wallet.connectWallet') })).toBeTruthy();
   expect(document.activeElement).not.toBe(document.body); expect(document.activeElement).toBe(document.getElementById('main-content'));
 });
 

@@ -45,7 +45,7 @@ test('Swap keeps "Not enough PDEX" on screen while the next block is read', asyn
   expect(live.textContent).not.toContain(t('value.updating'));
 });
 
-test('the button stays a disabled "Insufficient PDEX" and Review swap is not offered', async () => {
+test('the button stays a disabled "Not enough PDEX" and Review swap is not offered', async () => {
   const { button, swap } = await fullBalanceDuringRead();
   expect(button.disabled).toBe(true);
   expect(button.textContent).toBe(INSUFFICIENT);
