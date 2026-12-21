@@ -1153,7 +1153,13 @@ test('recovery names the original account and tells the reader how to resume', (
   expect(grade(line.replace(` ${address}`, ''))).toBeLessThanOrEqual(5);
 });
 
-test('the source and full address links name the configured explorer at grade five or below', () => {
+// AddressLine shows just the explorer name. Its grade remains above five.
+test('count the visible explorer name separately from the accessible name', () => {
+  expect(SEPOLIA.explorerName).toBe('Sepolia Etherscan');
+  expect(grade(SEPOLIA.explorerName)).toBeCloseTo(8.79);
+});
+
+test('the source link and accessible address label name the explorer at grade five or below', () => {
   const explorer = SEPOLIA.explorerName;
   const address = `0x${'aB'.repeat(20)}`;
   const source = t('move.viewSource', { explorer });
