@@ -234,8 +234,13 @@ export function eventForThrow(err: unknown, signed = false): TxEvent {
   const msg = err instanceof Error ? err.message : String(err);
   // A transport can cancel its own wait after the wallet has already approved.
   if (signed && isTransportFailure(msg)) return { type: 'sendUnknown' };
-  if (isWalletRejection(msg)) return { type: 'walletRejected' };
-  return { type: 'thrown', failure: { code: `pool.${classifyPoolRejection(msg)}` } };
+  const reason = classifyPoolRejection(msg);
+  if (isWalletRejection(msg)) {
+    if (!signed) return { type: 'walletRejected' };
+    // After approval, only a known node refusal establishes a failure.
+    if (reason === 'Other') return { type: 'sendUnknown' };
+  }
+  return { type: 'thrown', failure: { code: `pool.${reason}` } };
 }
 
 export interface SubmitHandle { cancelWatch(): void; done: Promise<void> }
