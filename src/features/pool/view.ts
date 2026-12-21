@@ -14,7 +14,7 @@ import { FIELD_DECIMALS, type CtaAction, type WalletPhase } from '../swap/view.t
 export type PoolTab = 'add' | 'remove';
 
 export type PoolCtaKey =
-  | 'pool.cta.add' | 'pool.tab.remove' | 'swap.cta.connect'
+  | 'pool.cta.add' | 'pool.tab.remove' | 'wallet.connectWallet'
   | 'pool.cta.notEnough' | 'pool.cta.noShares' | 'pool.cta.reviewAdd' | 'pool.cta.reviewRemove';
 
 export interface PoolCta {
@@ -54,7 +54,7 @@ export function poolCta(i: PoolCtaInput): PoolCta {
     return cta(review, 'none', true);
   }
   if (i.issues.some(x => x.code !== 'connect')) return cta(review, 'none', true);
-  if (i.wallet !== 'connected' || !i.hasAccount) return cta('swap.cta.connect', 'connect', false);
+  if (i.wallet !== 'connected' || !i.hasAccount) return cta('wallet.connectWallet', 'connect', false);
   if (i.issues.length > 0) return cta(review, 'none', true); // wallet and pool snapshots have not caught up
   return cta(review, 'review', false);
 }

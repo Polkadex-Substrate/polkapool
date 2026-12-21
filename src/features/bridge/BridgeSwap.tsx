@@ -416,7 +416,7 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
           {t(s.walletPending ? 'move.walletWait'
             : s.busy || checking ? 'move.checking'
             : walletAction ?? (sellMode ? 'move.sell.review' : swapFirst && s.form.direction === 'out' ? 'move.startSwap' : 'move.review'))}</button>}
-        {!pending && needsAmount && <p id={amountId} className="muted small center">{t('swap.cta.enterAmount')}</p>}
+        {!pending && needsAmount && <p id={amountId} className="muted small center">{t('move.enterAmount')}</p>}
         {actionError}
         </form>
         {r && <MoveProgress svc={svc} c={c} />}
