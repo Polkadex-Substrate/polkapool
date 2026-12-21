@@ -1,4 +1,4 @@
-// #225. A large price gap with an old confirmed reference must block review.
+// #225. A large price gap against a recent or stale confirmed reference must block review.
 import { COPY, t } from '../src/copy/en.ts';
 import { enlarge } from './support/enlarge.ts';
 import { open } from './support/fixtures.ts';
@@ -7,13 +7,14 @@ import { expectUncovered } from './support/screenVisibility.ts';
 
 test.use({ blockTimeMs: 0 });
 
+for (const stale of [true, false])
 for (const card of ['swap', 'deposit', 'withdrawal']) for (const scale of [1, 2]) {
-  test(`Stale price reference on ${card} at ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
-    // Keep the confirmed block fixed while the best head advances past
-    // the 20-block limit and the pool price changes by more than 5%.
+  const scenario = stale ? 'Stale price reference' : 'Fast price change';
+  test(`${scenario} on ${card} at ${scale}x text`, async ({ page, wallet, node, watch }, info) => {
+    // Same price gap, but the confirmed reference is either 21 blocks old or just one.
     const confirmed = node.finalizedBlock();
     const [pdex, usdt] = node.reserves()!;
-    for (let i = 0; i < 20; i++) node.tick();
+    if (stale) for (let i = 0; i < 20; i++) node.tick();
     node.tickWithReserves(pdex, usdt * 9n / 10n);
     node.finalizedBlock = () => confirmed;
     let requests = 0;
@@ -33,8 +34,11 @@ for (const card of ['swap', 'deposit', 'withdrawal']) for (const scale of [1, 2]
     }
     const issue = page.locator(swap ? '#swap-issue' : '#pool-issue');
     const action = page.locator(swap ? '.swap-form .btn-cta' : 'form .btn-cta');
-    const reason = COPY['quote.referenceStale.main'];
-    const retry = COPY['quote.referenceStale.second'];
+    // Capture the original shared message on the test-only commit as well.
+    const copy: Readonly<Record<string, string>> = COPY;
+    const fast = COPY['quote.deviationRefuse.main'];
+    const reason = stale ? COPY['quote.referenceStale.main'] : swap ? fast : copy['pool.deviationRefuse'] ?? fast;
+    const retry = stale ? COPY['quote.referenceStale.second'] : COPY['quote.deviationRefuse.second'];
     await expect(issue.locator('p')).toHaveText([reason, retry]);
     await expect(action).toBeDisabled();
     await expect(action).toHaveAccessibleDescription(reason + ' ' + retry);
@@ -44,7 +48,7 @@ for (const card of ['swap', 'deposit', 'withdrawal']) for (const scale of [1, 2]
       await issue.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(issue);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await info.attach(`stale-price-${card}-${width}-${scale}x.png`, {
+      await info.attach(`${stale ? 'stale' : 'fast'}-price-${card}-${width}-${scale}x.png`, {
         body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
       });
     }

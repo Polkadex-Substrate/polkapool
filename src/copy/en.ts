@@ -954,6 +954,7 @@ export const COPY = Object.freeze({
   'pool.unavailable.main': 'You cannot use the pool on this network right now.',
   'pool.unavailable.second': 'See Status.',
   'pool.enterAmount': 'Type an amount.',
+  'pool.deviationRefuse': 'The pool price is moving too fast now.',
   'pool.tooLarge': 'This amount is too large.',
   'pool.connectFirst': 'Connect a Polkadex wallet to add to the pool.',
   'pool.connectFirstWithdraw': 'Connect a Polkadex wallet to withdraw from the pool.',

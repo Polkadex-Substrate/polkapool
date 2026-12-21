@@ -119,7 +119,7 @@ function priceIssue(c: PoolContext): PoolIssue | null {
   if (!c.fresh) return idle('updating', 'value.updating');
   if (!c.integrity) return idle('updating', 'value.updating');
   if (c.integrity.block === 'mismatch') return block('mismatch', 'quote.mismatch.main', 'quote.mismatch.second');
-  if (c.integrity.block === 'deviationRefuse') return block('deviationRefuse', 'quote.deviationRefuse.main', 'quote.deviationRefuse.second');
+  if (c.integrity.block === 'deviationRefuse') return block('deviationRefuse', 'pool.deviationRefuse', 'quote.deviationRefuse.second');
   if (c.integrity.block === 'referenceStale') return block('referenceStale', 'quote.referenceStale.main', 'quote.referenceStale.second');
   return null;
 }
