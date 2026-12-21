@@ -994,3 +994,11 @@ test.each(['Sepolia', 'Ethereum'])('small sales explain why nothing would reach 
   expect(line).toBe(`This sale is too small. After price protection and the move fee, nothing would reach ${chain}. Sell more PDEX.`);
   expect(grade(line), line).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  ['move.routeUnchecked', 'The app could not check this route. Nothing was sent. Check your connection and try again.'],
+  ['move.priceCheck', 'The app could not confirm the price for a sale with one approval. Nothing was sent. Check again in a moment. Or swap on Polkadex first.'],
+] as const)('%s explains the failed check, no send and recovery at grade five', (key, message) => {
+  expect(COPY[key]).toBe(message);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});

@@ -1,4 +1,4 @@
-// #225. Render simulated sale refusals with the built styles. Leave the release flags off.
+// #225. Render simulated sale and route refusals with the built styles. Leave the release flags off.
 // The browser loads static markup only, with no wallet or application script.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -9,17 +9,20 @@ import { t } from '../src/copy/en.ts';
 import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 
-test('Sale refusals stay readable at both sizes and text scales', async ({ page, request }, info) => {
+test('Sale and route refusals stay readable at both sizes and text scales', async ({ page, request }, info) => {
   const dir = mkdtempSync(join(tmpdir(), 'sale-refusals-'));
   try {
     execFileSync(process.execPath, [
-      'node_modules/vitest/vitest.mjs', 'run', 'test/ui/sellScreens.test.tsx', '-t', 'sale refusal for',
+      'node_modules/vitest/vitest.mjs', 'run', 'test/ui/sellScreens.test.tsx', 'test/ui/bridgeScreens.test.tsx',
+      '-t', 'sale refusal for|UI-22 Move: Enter does what',
     ], { env: { ...process.env, POLKAPOOL_STAGED_PREVIEWS: dir }, timeout: 60_000 });
     const styles = (await (await request.get('/')).text()).match(/<link\b[^>]*rel="stylesheet"[^>]*>/g);
     expect(styles?.length).toBeGreaterThan(0);
     const cases = {
       impact: t('move.sellImpact', { percent: '0.01' }),
       small: t('move.sellTooSmall', { chain: 'Sepolia' }),
+      price: t('move.priceCheck'),
+      route: t('move.routeUnchecked'),
     };
     for (const state of Object.keys(cases)) {
       const markup = readFileSync(join(dir, state + '.html'), 'utf8');
