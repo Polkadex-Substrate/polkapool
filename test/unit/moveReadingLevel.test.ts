@@ -1264,3 +1264,9 @@ test('the network fee message keeps the displayed PDEX fee and both zeros', () =
   expect(line).toBe('You need 0.0154\u00a0PDEX for the network fee.');
   expect(grade(line.replace('0.0154', 'zero point zero one five four'))).toBeLessThanOrEqual(5);
 });
+
+test('wallet rejection stays neutral and clear at grade five or below', () => {
+  const line = COPY['err.walletRejected.main'];
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+  expect(line).toBe('The approval was cancelled. Nothing was sent.');
+});
