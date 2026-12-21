@@ -180,7 +180,7 @@ working; try again a minute later.
 ## 8. Cancel, reload, export
 
 1. Start any small swap and click Reject (Cancel) in the extension.
-2. [ ] "Approval cancelled. Nothing was sent." in a neutral colour; Activity
+2. [ ] "The approval was cancelled. Nothing was sent." in a neutral colour. Activity
    shows it as cancelled.
 3. Start a small swap, approve, and reload the page right after "Sent".
 4. [ ] Activity shows the swap; within a few seconds it is updated from the
