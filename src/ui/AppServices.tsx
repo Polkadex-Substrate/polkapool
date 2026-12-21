@@ -110,8 +110,8 @@ export function AppServicesProvider(props: {
   const retryHash = useCallback(() => { setHashLoadFailed(false); setHashAttempt((n) => n + 1); }, []);
   const [wallet, setWallet] = useState<WalletController | null>(null);
 
-  // Connect, retrying with backoff until the first connection (UX rule 4.5:
-  // "No connection. Retrying." while it tries; it never gives up).
+  // Retry network failures with backoff until the first connection (UX rule 4.5).
+  // A session import failure needs a manual retry or reload instead.
   useEffect(() => {
     if (!configOk) return undefined;
     let cancelled = false;
@@ -139,7 +139,7 @@ export function AppServicesProvider(props: {
         if (e instanceof SessionLoadError) {
           // A chunk the browser has cached as failed fails the same way on every
           // redial, so no backoff loop: say so and offer Try again and Reload page.
-          setConnectionError({ ...connectionErrorView(e), detail: e.message });
+          setConnectionError({ key: 'status.error.sessionLoad', detail: e.message });
           setSessionLoadFailed(true);
           setConn('offline');
           return;
