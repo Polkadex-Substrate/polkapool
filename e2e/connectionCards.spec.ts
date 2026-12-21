@@ -66,16 +66,20 @@ for (const scale of [1, 2]) {
     await page.goto('/status');
     await expect(connection(page, COPY['network.connection.offline'])).toBeVisible();
     const row = page.locator('.status-row').filter({ has: page.getByText(COPY['status.row.connection'], { exact: true }) });
+    const error = page.locator('.status-error');
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      await row.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await expectUncovered(row);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await info.attach(`connection-status-import-${width}-${scale}x.png`, {
-        body: await row.screenshot({ animations: 'disabled' }), contentType: 'image/png',
-      });
+      for (const [name, target] of [['import', row], ['error', error]] as const) {
+        await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await expectUncovered(target);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await info.attach(`connection-status-${name}-${width}-${scale}x.png`, {
+          body: await target.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+        });
+      }
     }
-    expect(await row.locator('dd').innerText()).toBe(COPY['conn.sessionLoadFailed']);
+    expect.soft(await row.locator('dd').innerText()).toBe(COPY['network.connection.offline']);
+    expect(await error.innerText()).toBe('The swap engine could not load. Reload the page.');
   });
 }

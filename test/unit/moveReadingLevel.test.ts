@@ -953,3 +953,9 @@ test.each([
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
+
+test('the session import error gives a short recovery step', () => {
+  const message = 'The swap engine could not load. Reload the page.';
+  expect(COPY).toHaveProperty(['status.error.sessionLoad'], message);
+  expect(grade(message)).toBeLessThanOrEqual(5);
+});

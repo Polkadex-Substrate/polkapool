@@ -87,6 +87,8 @@ test('Status does not promise an automatic retry for a failed session import', a
   mocks.connect.mockResolvedValue(client());
   mount('/status');
   await act(async () => { await flush(); await flush(); });
-  expect((await screen.findByText(t('status.row.connection'))).nextElementSibling?.textContent).toBe(t('conn.sessionLoadFailed'));
+  expect((await screen.findByText(t('status.row.connection'))).nextElementSibling?.textContent).toBe(t('network.connection.offline'));
+  expect(screen.getByText('The swap engine could not load. Reload the page.')).toBeTruthy();
+  expect(screen.queryByText(t('status.error.unreachable'))).toBeNull();
   expect(screen.queryByText(t('conn.offline'))).toBeNull();
 });
