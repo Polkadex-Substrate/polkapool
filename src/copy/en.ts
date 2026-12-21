@@ -659,7 +659,7 @@ export const COPY = Object.freeze({
   'action.refused': 'Some needed details were missing. We stopped before your wallet opened. Nothing was sent. Review again.',
   'swap.result.received': 'You received {amount}.',
   'swap.result.paid': 'You paid {amount}.',
-  'swap.result.unreadable': 'The swap went through. The exact amounts could not be read here; see Activity.',
+  'swap.result.unreadable': 'The swap went through. The app could not read the exact amounts. Check Activity.',
   'swap.viewRecord': 'Check this reference on the network',
   'swap.again': 'Swap again',
   'amount.grammar': 'Type a number like 12.5: digits, one dot, no commas.',
@@ -1009,7 +1009,7 @@ export const COPY = Object.freeze({
   'pool.result.shareNow': 'You now hold {x}% of the pool.',
   'pool.result.shareNowTiny': 'You now hold less than 0.01% of the pool.',
   'pool.result.settled': 'Done. Amounts will show in your pool position.',
-  'pool.result.unreadable': 'This went through. The exact amounts could not be read here; see Activity.',
+  'pool.result.unreadable': 'The pool change went through. The app could not read the exact amounts. Check Activity.',
   'pool.again': 'Back to the pool',
 // m6-status-pool start
   'swap.keepMinOff': 'Off: at least {walletMin} always stays in your wallet.',
