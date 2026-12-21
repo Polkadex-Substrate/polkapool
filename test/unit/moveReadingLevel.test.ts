@@ -4,7 +4,7 @@
 import { expect, test } from 'vitest';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
-import { amountText, shortAddress } from '../../src/features/swap/format.ts';
+import { amountText, issueText, shortAddress } from '../../src/features/swap/format.ts';
 import { windowText } from '../../src/features/bridge/windowText.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 
@@ -1186,4 +1186,49 @@ test('count the copy button, its accessible name, the manual field and the succe
   expect(grade(name.replace(` ${address}`, ''))).toBeCloseTo(8.79);
   expect(grade(field.replace(` ${address}`, ''))).toBeCloseTo(8.40);
   expect(grade(status)).toBeCloseTo(8.40);
+});
+
+// Keep pre-send failures separate from outcomes with or without a fee.
+test.each([
+  ['err.approvalInvalid.main', 'The review is no longer valid. Nothing was sent. Review the details again.'],
+  ['err.approvalPaused.main', 'This action is paused. Nothing was sent.'],
+  ['err.approvalStatus.main', 'The latest service status could not be confirmed. Nothing was sent.'],
+  ['err.approvalAccount.main', 'Your account changed. Nothing was sent.'],
+  ['err.busy.main', 'The network is busy right now. Nothing was sent.'],
+  ['err.notAccepted.main', 'The network did not accept this. Nothing was sent.'],
+  ['err.arith.main', 'The amounts did not add up on the network. Nothing changed except the network fee.'],
+  ['err.unexpected.main', 'This did not go through. Nothing changed except the network fee.'],
+  ['err.dropped.main', 'The network dropped this. Nothing happened and no fee was charged.'],
+  ['err.removed.main', 'This was added to the network, then removed again. Nothing happened and no fee was charged.'],
+] as const)('%s preserves the outcome at grade five or below', (key, expected) => {
+  expect(COPY[key]).toBe(expected);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  'err.priceMoved.main', 'err.overflow.main', 'err.shareTooSmall.main',
+  'err.addMismatch.main', 'err.appOutOfDate.main', 'err.frozen.main',
+  'err.tokenPaused.main', 'err.tokenPaused.second', 'err.arith.second',
+  'err.needFee.second', 'err.busy.second', 'err.dropped.second',
+  'err.moveNotSetUp.main', 'err.moveNotSetUp.second', 'err.moveNotEnough.main',
+  'err.moveFailed.main', 'err.noMessage',
+] as const)('%s reads at grade five or below', key => {
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+// The two small pool limits from preflight.test.ts. Verify the displayed
+// amount and asset before reading the digits aloud, one line at a time.
+test.each([
+  ['PDEX', 4_000_000_000n, 'PDEX', '0.004', 'zero point zero zero four'],
+  ['USDT', 5_000n, 'tUSDT', '0.005', 'zero point zero zero five'],
+] as const)('the %s pool output limit keeps the asset and amount at grade five or below', (asset, amount, symbol, shown, spoken) => {
+  const { main, second } = issueText(TESTNET, {
+    copyKey: 'err.amountOutTooHigh.main',
+    secondKey: 'err.amountOutTooHigh.second',
+    vars: { asset: { text: asset }, max: { amount, asset, round: 'down' } },
+  });
+  expect(main).toBe(`The pool does not hold that much ${symbol}.`);
+  expect(second).toBe(`Ask for at most ${shown}\u00a0${symbol}.`);
+  expect(grade(main), main).toBeLessThanOrEqual(5);
+  expect(grade(second!.replace(shown, spoken)), second).toBeLessThanOrEqual(5);
 });
