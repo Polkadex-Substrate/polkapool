@@ -281,7 +281,7 @@ test('a genuine rejection in the wallet still says approval was cancelled', asyn
   s.lib.release(); await flush();
   expect(s.extension).toHaveBeenCalledOnce();
   const tx = s.ctl.getSnapshot().tx!;
-  expect(tKey(txLine(tx.state, tx.retracted).copyKey)).toBe('Approval cancelled. Nothing was sent.');
+  expect(tKey(txLine(tx.state, tx.retracted).copyKey)).toBe('The approval was cancelled. Nothing was sent.');
   s.ctl.stop();
 });
 
