@@ -2,16 +2,17 @@
 // This small, reviewed pronunciation list avoids heuristic counts and fails
 // closed on new words. Count a number as spoken (e.g. thirteen, twenty).
 import { expect, test } from 'vitest';
+import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
-import { amountText } from '../../src/features/swap/format.ts';
+import { amountText, shortAddress } from '../../src/features/swap/format.ts';
 import { windowText } from '../../src/features/bridge/windowText.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 
 // Read es as two letters, 0x as zero ex and 40 as forty and 64 as sixty-four.
 const pronunciations = [
   'straight part please load fast case passed come host went swaps a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays stayed step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 shows gave pause paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair side route routes buy done quote prove clock tell show shown took place such dropped been charged but reads state sped speed find showed lists says day code seen chain',
-  'eighty ninety equals exchange getting manage loading engine wallets behind repeats greater between refused setting asking ready remain gateway often confirms affect open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making under balance guided progress reviewed advanced tracking resumes taking passing started hour hours ago device delay alone second belongs result finished shortly cancel visit describe outcome unknown follows replaced never contact support import testnet spending pending reject request happened answer calling',
-  'updated approving different connecting existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered decimal direction updating estimate disconnect computer positive represent verified supported exactly addresses 0x remaining actual previous transaction reference 64 characters copying replacement unconfirmed expiry explorer recorded following example',
+  'copied eighty ninety equals exchange getting manage loading engine wallets behind repeats greater between refused setting asking ready remain gateway often confirms affect open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making under balance guided progress reviewed advanced tracking resumes taking passing started hour hours ago device delay alone second belongs result finished shortly cancel visit describe outcome unknown follows replaced never contact support import testnet spending pending reject request happened answer calling',
+  'etherscan updated approving different connecting existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered decimal direction updating estimate disconnect computer positive represent verified supported exactly addresses 0x remaining actual previous transaction reference 64 characters copying replacement unconfirmed expiry explorer recorded following example',
   'automatic confirmation delivery separately usually information available estimated estimating continuing activity recovery references combination',
   'automatically unavailable',
 ];
@@ -1129,4 +1130,60 @@ test('count the full spoken testnet limit when the pool cannot fill a swap', () 
   const spoken = line.replace('891,181.261864',
     'eight hundred ninety one thousand one hundred eighty one point two six one eight six four');
   expect(grade(spoken)).toBeCloseTo(0.39 * 23 + 11.8 * 28 / 23 - 15.59);
+});
+
+test.each(['move.progressTitle', 'move.statusLink', 'move.copyFailed'] as const)(
+  '%s reads at grade five or below', key => {
+    expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+  },
+);
+
+test('the Ethereum wallet label names the configured network at grade five or below', () => {
+  const line = t('move.ethereumWallet', { chain: SEPOLIA.chainName });
+  expect(line).toBe('Ethereum wallet on Sepolia');
+  expect(grade(line)).toBeLessThanOrEqual(5);
+});
+
+// Check each rendered identifier first. Grade only the English around it.
+// Never split the recovery message at the dots in the shortened account.
+test('recovery names the original account and tells the reader how to resume', () => {
+  const address = shortAddress(`esABCD${'x'.repeat(39)}WXYZ`);
+  const line = t('move.recovery.otherAccount', { address });
+  expect(line).toBe('This swap was started with Polkadex account esABCD...WXYZ. Connect that account to continue it.');
+  expect(grade(line.replace(` ${address}`, ''))).toBeLessThanOrEqual(5);
+});
+
+// AddressLine shows just the explorer name. Its grade remains above five.
+test('count the visible explorer name separately from the accessible name', () => {
+  expect(SEPOLIA.explorerName).toBe('Sepolia Etherscan');
+  expect(grade(SEPOLIA.explorerName)).toBeCloseTo(8.79);
+});
+
+test('the source link and accessible address label name the explorer at grade five or below', () => {
+  const explorer = SEPOLIA.explorerName;
+  const address = `0x${'aB'.repeat(20)}`;
+  const source = t('move.viewSource', { explorer });
+  const link = t('move.explorerLink', { address, explorer });
+  expect(source).toBe('View on Sepolia Etherscan');
+  expect(link).toBe(`View ${address} on Sepolia Etherscan`);
+  expect(grade(source)).toBeLessThanOrEqual(5);
+  expect(grade(link.replace(` ${address}`, ''))).toBeLessThanOrEqual(5);
+});
+
+// Preserve the Copy action in Decision 118. Calibrate these scores without
+// granting an exception or weakening the full address and label-in-name checks.
+test('count the copy button, its accessible name, the manual field and the success status', () => {
+  const address = `0x${'aB'.repeat(20)}`;
+  const button = COPY['move.copy'];
+  const name = t('move.copyAddress', { address });
+  const field = t('move.addressField', { address });
+  const status = COPY['move.copied'];
+  expect(button).toBe('Copy');
+  expect(name).toBe(`${button} address ${address}`);
+  expect(field).toBe(`Address ${address}`);
+  expect(status).toBe('Copied.');
+  expect(grade(button)).toBeCloseTo(8.40);
+  expect(grade(name.replace(` ${address}`, ''))).toBeCloseTo(8.79);
+  expect(grade(field.replace(` ${address}`, ''))).toBeCloseTo(8.40);
+  expect(grade(status)).toBeCloseTo(8.40);
 });
