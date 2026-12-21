@@ -232,8 +232,9 @@ export function eventsForResult(r: ResultLike, registry: unknown): TxEvent[] {
  */
 export function eventForThrow(err: unknown, signed = false): TxEvent {
   const msg = err instanceof Error ? err.message : String(err);
-  if (isWalletRejection(msg)) return { type: 'walletRejected' };
+  // A transport can cancel its own wait after the wallet has already approved.
   if (signed && isTransportFailure(msg)) return { type: 'sendUnknown' };
+  if (isWalletRejection(msg)) return { type: 'walletRejected' };
   return { type: 'thrown', failure: { code: `pool.${classifyPoolRejection(msg)}` } };
 }
 
