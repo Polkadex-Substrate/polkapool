@@ -2,6 +2,8 @@
 // This small, reviewed pronunciation list avoids heuristic counts and fails
 // closed on new words. Count a number as spoken (e.g. thirteen, twenty).
 import { expect, test } from 'vitest';
+import { supportCodeOf } from '../../src/core/activity/activity.ts';
+import { mapPoolRejection } from '../../src/core/errors/polkadexErrors.ts';
 import { SEPOLIA } from '../../src/config/bridge.ts';
 import { TESTNET } from '../../src/config/networks.ts';
 import { amountText, issueText, shortAddress } from '../../src/features/swap/format.ts';
@@ -1231,4 +1233,34 @@ test.each([
   expect(second).toBe(`Ask for at most ${shown}\u00a0${symbol}.`);
   expect(grade(main), main).toBeLessThanOrEqual(5);
   expect(grade(second!.replace(shown, spoken))).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  ['err.walletChanged.main', 'We could not match the approval from your wallet to this review. Nothing was sent.'],
+  ['err.walletChanged.second', 'Check your wallet for a time limit or a tip setting. Try again or use another wallet.'],
+] as const)('%s explains the refusal and next step at grade five or below', (key, expected) => {
+  expect(COPY[key]).toBe(expected);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test('the tracker keeps the record code and reads all eight digits aloud', () => {
+  const code = supportCodeOf(`0x${'33'.repeat(32)}`, 'abcd1234');
+  const line = t('activity.supportCode', { code });
+  expect(line).toBe('Support code 0x33333333');
+  expect(grade(line.replace(code, '0x three three three three three three three three'))).toBeLessThanOrEqual(5);
+});
+
+test('the network rejection keeps the failure code and reads its dot within the sentence', () => {
+  const failure = mapPoolRejection('Other');
+  expect(failure.second).toBe('err.notAccepted.second');
+  const line = t('err.notAccepted.second', { code: failure.code });
+  expect(line).toBe('Try again. If it repeats, contact support with code pool.Other.');
+  expect(grade(line.replace(failure.code, 'pool dot other'))).toBeLessThanOrEqual(5);
+});
+
+test('the network fee message keeps the displayed PDEX fee and both zeros', () => {
+  const fee = amountText(TESTNET, 15_400_000_000n, 'PDEX', 'up');
+  const line = t('err.needFee.main', { fee });
+  expect(line).toBe('You need 0.0154\u00a0PDEX for the network fee.');
+  expect(grade(line.replace('0.0154', 'zero point zero one five four'))).toBeLessThanOrEqual(5);
 });
