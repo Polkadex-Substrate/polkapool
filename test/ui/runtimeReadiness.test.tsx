@@ -61,7 +61,7 @@ test('reconnecting refreshes readiness and connecting does not claim that the ap
 test('pending metadata has its own notice and cross-network swaps stay closed until signing is ready', async () => {
   const caps = { signing: { ok: false, reason: 'runtime.checking' } } as Partial<Capabilities>;
   const m = mountApp({ capabilities: caps }); await settle(m);
-  expect(screen.getByRole('alert', { name: 'Polkadex approvals' }).textContent).toContain('Checking the network update');
+  expect(screen.getByRole('alert', { name: 'Polkadex approvals' }).textContent).toContain('The app is checking a network update. You cannot approve while it checks.');
   expect(screen.queryByRole('button', { name: 'Reload page' })).toBeNull();
   expect(m.services().swap!.getSnapshot().preflight.issues[0]?.copyKey).toBe('runtime.checking');
   for (const input of [guided('buy'), guided('sell'), guided('buy', 'To'), guided('sell', 'To')]) expect(input.disabled).toBe(true);

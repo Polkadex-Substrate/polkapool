@@ -18,7 +18,7 @@ test('a delayed update offers reload, retains pending activity, and recovers wit
   const saved = m.services().activity.getSnapshot();
   const reload = vi.spyOn(pageReload, 'run').mockImplementation(() => {});
   await act(async () => { caps.signing = { ok: false, reason: 'runtime.updateDelayed' }; m.f.upgrade(); await flush(); });
-  expect(screen.getByRole('alert', { name: 'Polkadex approvals' }).textContent).toContain('taking longer than expected');
+  expect(screen.getByRole('alert', { name: 'Polkadex approvals' }).textContent).toContain('The network update check is taking longer. You still cannot approve. Reload the page to check again.');
   fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
   expect(reload).toHaveBeenCalledOnce();
   expect(m.services().activity.getSnapshot()).toEqual(saved);
@@ -37,8 +37,8 @@ test('Status explains approval support through checking, delay, unsupported, rea
   const row = await screen.findByRole('status', { name: 'Network approval check' });
   expect(row.textContent).toContain('Supported by this app');
   for (const [reason, text] of [
-    ['runtime.checking', 'Checking the network update'],
-    ['runtime.updateDelayed', 'taking longer than expected'],
+    ['runtime.checking', 'The app is checking a network update. You cannot approve while it checks.'],
+    ['runtime.updateDelayed', 'The network update check is taking longer. You still cannot approve. Reload the page to check again.'],
     ['runtime.approvalsUnavailable', 'needs an update'],
   ]) {
     await act(async () => { caps.signing = { ok: false, reason: reason! }; m.f.upgrade(); await flush(); });
