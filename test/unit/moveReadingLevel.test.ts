@@ -976,8 +976,8 @@ test('the save notice describes browser storage without claiming the request was
 
 test.each([
   ['conn.upgraded', 'The network had an update. Check the details again.'],
-  ['runtime.checking', 'The app is checking a network update. You cannot approve while it checks.'],
-  ['runtime.updateDelayed', 'The network update check is taking longer. You still cannot approve. Reload the page to check again.'],
+  ['runtime.checking', 'The app is checking a network update. You cannot approve on Polkadex while it checks.'],
+  ['runtime.updateDelayed', 'The network update check is taking longer. You still cannot approve on Polkadex. Reload the page to check again.'],
 ] as const)('%s explains a network update and the next step at grade five', (key, message) => {
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
