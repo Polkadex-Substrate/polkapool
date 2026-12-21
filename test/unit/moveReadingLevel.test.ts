@@ -907,3 +907,12 @@ test('old confirmed data prevents a price check without claiming the price is mo
   expect(COPY['quote.referenceStale.main']).toBe('The confirmed network data we have is too old. We cannot check prices now.');
   expect(COPY['quote.referenceStale.second']).toBe('Try again in a minute.');
 });
+
+test('a rapid price change names the pool on Pool and keeps the Swap warning and retry', () => {
+  const copy: Readonly<Record<string, string>> = COPY;
+  const warning = copy['pool.deviationRefuse'] ?? '';
+  expect(warning).toBe('The pool price is moving too fast now.');
+  expect(grade(warning), warning).toBeLessThanOrEqual(5);
+  expect(COPY['quote.deviationRefuse.main']).toBe('The price is moving too fast to swap now.');
+  expect(COPY['quote.deviationRefuse.second']).toBe('Try again in a minute.');
+});

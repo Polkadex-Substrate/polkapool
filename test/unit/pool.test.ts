@@ -383,6 +383,16 @@ describe('deposit pre-flight', () => {
 const remCtx = (o: Partial<RemoveContext> = {}): RemoveContext => ({ ...base(), held: S / 100n, request: { kind: 'percent', percent: 100 }, ...o });
 const firstRem = (o: Partial<RemoveContext> = {}) => preflightRemove(remCtx(o)).issues[0] ?? null;
 
+test.each([ME, null])('a fast price blocks both Pool tabs with Pool guidance (account %s)', account => {
+  const patch = { account, integrity: { ...OK_INTEGRITY, block: 'deviationRefuse' as const } };
+  for (const issue of [firstAdd(patch), firstRem(patch)]) {
+    expect(issue).toMatchObject({
+      code: 'deviationRefuse', severity: 'block',
+      copyKey: 'pool.deviationRefuse', secondKey: 'quote.deviationRefuse.second',
+    });
+  }
+});
+
 test.each(['mismatch', 'referenceStale', 'deviationRefuse'] as const)('disconnected: %s prevents wallet access on both tabs', block => {
   const patch = { account: null, integrity: { ...OK_INTEGRITY, block } };
   expect(firstAdd(patch)?.code).toBe(block);
