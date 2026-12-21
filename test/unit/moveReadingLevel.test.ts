@@ -967,3 +967,9 @@ test.each([
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
+
+test('the save notice describes browser storage without claiming the request was sent', () => {
+  const message = COPY['activity.notSaved'];
+  expect(message).toBe('This browser could not save all the details. Check Activity before you leave.');
+  expect(grade(message), message).toBeLessThanOrEqual(5);
+});
