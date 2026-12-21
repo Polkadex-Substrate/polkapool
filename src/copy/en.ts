@@ -541,7 +541,7 @@ export const COPY = Object.freeze({
   'err.approvalPaused.main': 'This action is paused. Nothing was sent.',
   'err.approvalStatus.main': 'The latest service status could not be confirmed. Nothing was sent.',
   'err.approvalAccount.main': 'Your account changed. Nothing was sent.',
-  'err.walletRejected.main': 'Approval cancelled. Nothing was sent.',
+  'err.walletRejected.main': 'The approval was cancelled. Nothing was sent.',
   'runtime.checking': 'The app is checking a network update. You cannot approve on Polkadex while it checks.',
   'runtime.updateDelayed': 'The network update check is taking longer. You still cannot approve on Polkadex. Reload the page to check again.',
   'runtime.approvals': 'Polkadex approvals',
