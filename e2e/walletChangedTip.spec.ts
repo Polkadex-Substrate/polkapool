@@ -24,10 +24,11 @@ for (const width of [1280, 320]) for (const scale of [1, 2]) {
     await review.getByRole('button', { name: COPY['swap.confirm'] }).click();
 
     const warning = page.locator('.tracker-status').filter({ hasText: COPY['err.walletChanged.main'] });
-    await expect(warning.locator('p')).toHaveText([COPY['err.walletChanged.main'], COPY['err.walletChanged.second']]);
+    await expect.soft(warning.getByText(COPY['err.walletChanged.main'], { exact: true })).toBeVisible();
+    await expect.soft(warning.getByText(COPY['err.walletChanged.second'], { exact: true })).toBeVisible();
+    await expect.soft(warning.locator('p')).toHaveText([COPY['err.walletChanged.main'], COPY['err.walletChanged.second']]);
     expect(wallet.signed.map((payload) => BigInt(payload.tip))).toEqual([1n]);
     expect(node.calls.filter((method) => method === 'author_submitExtrinsic' || method === 'author_submitAndWatchExtrinsic')).toEqual([]);
     await captureWarning(warning, info, `changed-tip-${width}-${scale}x.png`);
-    await info.attach(`detail-${width}-${scale}x.png`, { body: await warning.screenshot(), contentType: 'image/png' });
   });
 }
