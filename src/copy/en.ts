@@ -740,7 +740,7 @@ export const COPY = Object.freeze({
   'activity.save.moves.success': 'Move history saved in this browser.',
   'activity.save.moves.failed': 'Saving still failed. Export your move history before leaving.',
   'activity.someUnreadable': '{n} saved items could not be read and are not shown.',
-  'activity.notSaved': 'This swap could not be saved in this browser. It is still on the network.',
+  'activity.notSaved': 'This browser could not save all the details. Check Activity before you leave.',
   'activity.export': 'Export',
   'activity.exportStatus': 'Activity export status',
   'activity.exportRequested': 'Backup download requested. Check your browser\'s downloads before leaving.',
