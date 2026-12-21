@@ -24,7 +24,7 @@ export function captureReview(dialog: HTMLElement, name: 'sale' | 'rounding'): v
   if (dir) writeFileSync(join(dir, name + '.html'), payoutPreview(dialog.closest<HTMLElement>('.sheet-backdrop')!), { flag: 'wx' });
 }
 
-export function captureStage(state: 'arrived' | 'in' | 'out' | 'complete' | 'invalid' | 'nativeFeeUnavailable' | 'failed' | 'notSent' | 'swapPending' | 'swapExpired' | 'swapUnavailable' | 'impact' | 'small' | 'price' | 'route') {
+export function captureStage(state: 'arrived' | 'in' | 'out' | 'complete' | 'invalid' | 'nativeFeeUnavailable' | 'failed' | 'notSent' | 'swapPending' | 'swapExpired' | 'swapUnavailable' | 'impact' | 'small' | 'price' | 'route' | 'upgrade' | 'rpc' | 'mismatch' | 'unavailable') {
   const dir = process.env.POLKAPOOL_STAGED_PREVIEWS;
   if (dir) writeFileSync(join(dir, state + '.html'), payoutPreview(document.querySelector<HTMLElement>('.trade-workspace')!), { flag: 'wx' });
 }
