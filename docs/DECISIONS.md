@@ -4287,3 +4287,11 @@ the same date. Each entry says what differs, why, and what follows from it.
     Why: one measured value covers every focus target at every width,
     where per-element margins missed some targets and a fixed value
     missed the taller bar.
+
+304. **Use simpler Swap action labels (#225).** The CEO approved "Link wallet",
+    "Type an amount" and "Not enough {asset}" for Swap. These replace the
+    corresponding words in decision 56 to meet the grade-five target. Show
+    the actual token that is short. The empty amount hint stays linked to
+    the disabled Swap button. The actions and their order stay the same.
+    The wallet menu and Pool keep "Connect wallet". Move keeps "Enter an
+    amount". The CEO retained "Copy" under decision 118.

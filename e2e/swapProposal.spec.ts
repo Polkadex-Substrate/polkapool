@@ -29,7 +29,7 @@ for (const width of [320, 1280]) for (const size of [1, 2]) {
     await routes.focus(); await page.keyboard.press('Enter'); await expect(buy).toBeVisible();
     await page.keyboard.press('Enter'); await expect(buy).toBeHidden();
     await page.locator('#swap-pay').fill('10');
-    await expect(primary).toHaveText(COPY['wallet.connectWallet']);
+    await expect(primary).toHaveText(COPY['swap.cta.connect']);
     await primary.focus(); await page.keyboard.press('Enter');
     await expect(page.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');

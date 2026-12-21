@@ -72,7 +72,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(summary.getByText(COPY['move.waitOut'])).toBeVisible();
       await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
       await expect(page.getByText(COPY['move.separate'], { exact: true })).toBeVisible();
-      expect.soft(await page.getByText(COPY['swap.cta.enterAmount'], { exact: true }).count()).toBe(0);
+      expect.soft(await page.getByText(COPY['move.enterAmount'], { exact: true }).count()).toBe(0);
       await expect(action).toHaveText(COPY[first ? 'move.startSwap' : 'move.review']);
       expect(await action.isEnabled()).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

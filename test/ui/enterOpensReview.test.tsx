@@ -36,7 +36,7 @@ test('Swap: Enter while no wallet is connected never opens the wallet menu', asy
 test('Swap: Enter while the review button is disabled does nothing', async () => {
   const { user, timers } = await start('/'); const pay = screen.getByLabelText(/You pay/); await user.click(pay);
   await user.keyboard('99999999'); await settle(timers);
-  expect((screen.getByRole('button', { name: /Insufficient|Review/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Not enough PDEX' }) as HTMLButtonElement).disabled).toBe(true);
   await user.keyboard('{Enter}'); expect(dialog()).toBeNull(); expect(document.activeElement).toBe(pay);
 });
 test('Pool Add: Enter opens the review when enabled and returns focus to the field on Escape', async () => {

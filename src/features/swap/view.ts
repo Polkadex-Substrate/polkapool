@@ -65,7 +65,7 @@ const ENVIRONMENT_BLOCKS: ReadonlySet<PreflightIssue['code']> = new Set(['config
 export function swapCta(i: CtaInput): Cta {
   // The environment first: when swapping cannot happen here (settings, shared
   // gateway, no swap capability, status gate, no pool) no wallet step can fix
-  // it, so the button is never an enabled "Connect wallet". The reason is on
+  // it, so the button is never an enabled "Link wallet". The reason is on
   // screen beside it.
   if (i.issues.some((x) => x.severity === 'block' && ENVIRONMENT_BLOCKS.has(x.code))) return cta('swap.review', 'none', true);
   if (!i.amountValid || !i.text.trim() || i.issues.some(x => ['grammar', 'zero', 'tooManyDecimals', 'overflow', 'amountOutTooHigh'].includes(x.code))) {

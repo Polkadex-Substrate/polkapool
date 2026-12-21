@@ -16,7 +16,7 @@ for (const scale of [1, 2]) {
     const reserves = node.reserves()!;
     await pay.focus();
     await page.keyboard.press('1');
-    await expect(action).toHaveText(COPY['wallet.connectWallet']);
+    await expect(action).toHaveText(COPY['swap.cta.connect']);
     await expect(action).toBeEnabled();
 
     node.tickWithReserves(0n, 0n);
@@ -38,7 +38,7 @@ for (const scale of [1, 2]) {
     node.tickWithReserves(...reserves);
     await expect(warning).toBeEmpty();
     await expect(pay).toHaveValue('1');
-    await expect(action).toHaveText(COPY['wallet.connectWallet']);
+    await expect(action).toHaveText(COPY['swap.cta.connect']);
     await expect(action).toBeEnabled();
     expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]);

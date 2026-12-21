@@ -150,10 +150,10 @@ describe('Pool screen', () => {
     expect(main.getByText(COPY['quote.singleSource.main']).closest('.pool-overview')).toBeTruthy();
     expect(main.getByText(COPY['pool.risk.title']).closest('details')).toBeNull();
     await user.type(field, '0');
-    expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    expect(main.queryByRole('button', { name: COPY['wallet.connectWallet'] })).toBeNull();
     expect(main.getByText(COPY['err.zeroAmount.main'])).toBeTruthy();
     await user.type(field, '1');
-    const connect = main.getByRole('button', { name: COPY['swap.cta.connect'] });
+    const connect = main.getByRole('button', { name: COPY['wallet.connectWallet'] });
     await user.click(connect);
     if (extension) expect(screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) })).toBeTruthy();
     else expect(screen.getByText(COPY['wallet.get'])).toBeTruthy();
@@ -170,7 +170,7 @@ describe('Pool screen', () => {
     const field = main.getByLabelText(COPY['pool.remove.exactLabel']);
     await user.type(field, '10000');
     const gate = vi.spyOn(PoolController.prototype, 'walletStepReady');
-    await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
+    await user.click(main.getByRole('button', { name: COPY['wallet.connectWallet'] }));
     expect(gate).toHaveBeenCalledTimes(1);
     const access = screen.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) });
     if (next === 'mismatch') {
@@ -190,7 +190,7 @@ describe('Pool screen', () => {
     await act(async () => { m.f.emitHead(10); await flush(); });
     fireEvent.change(await screen.findByLabelText(/You add PDEX/), { target: { value: '10' } });
     const main = within(screen.getByRole('main'));
-    expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+    expect(main.queryByRole('button', { name: COPY['wallet.connectWallet'] })).toBeNull();
     expect(main.getByText(COPY['quote.mismatch.main'])).toBeTruthy();
     expect(main.getByText(COPY['quote.mismatch.second'])).toBeTruthy();
   });
@@ -199,7 +199,7 @@ describe('Pool screen', () => {
     await act(async () => { m.f.emitHead(10); await flush(); });
     await user.type(await screen.findByLabelText(/You add PDEX/), '10');
     const gate = vi.spyOn(PoolController.prototype, 'walletStepReady').mockReturnValue(false);
-    await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['swap.cta.connect'] }));
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: COPY['wallet.connectWallet'] }));
     expect(gate).toHaveBeenCalledWith('add');
     expect(screen.queryByRole('button', { name: COPY['wallet.close'] })).toBeNull();
     expect(m.enable).not.toHaveBeenCalled();
@@ -213,14 +213,14 @@ describe('Pool screen', () => {
     for (const [value, description] of [['0', COPY['err.zeroAmount.main']], ['0.5', COPY['pool.sharesGrammar']], ['9'.repeat(40), COPY['pool.tooLarge']]] as const) {
       fireEvent.change(field, { target: { value } });
       expect((main.getByRole('button', { description }) as HTMLButtonElement).disabled).toBe(true);
-      expect(main.queryByRole('button', { name: COPY['swap.cta.connect'] })).toBeNull();
+      expect(main.queryByRole('button', { name: COPY['wallet.connectWallet'] })).toBeNull();
     }
     fireEvent.change(field, { target: { value: '10000' } });
-    await user.click(main.getByRole('button', { name: COPY['swap.cta.connect'] }));
+    await user.click(main.getByRole('button', { name: COPY['wallet.connectWallet'] }));
     await user.keyboard('{Escape}');
     expect((field as HTMLInputElement).value).toBe('10000');
     await user.click(main.getByRole('radio', { name: t('pool.remove.percentOf', { x: '25' }) }));
-    expect(main.getByRole('button', { name: COPY['swap.cta.connect'] })).toBeTruthy();
+    expect(main.getByRole('button', { name: COPY['wallet.connectWallet'] })).toBeTruthy();
     expect(m.f.sent).toHaveLength(0);
   });
   test('the card: reserves, price both ways, total pool shares, the fee note; position asks for a wallet first', async () => {
