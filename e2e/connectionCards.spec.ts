@@ -27,6 +27,8 @@ for (const card of ['swap', 'pool'] as const) for (const scale of [1, 2]) {
         await info.attach(`connection-${card}-${state}-${width}-${scale}x.png`, {
           body: await line.screenshot({ animations: 'disabled' }), contentType: 'image/png',
         });
+        expect(await line.innerText()).toBe(COPY[`conn.${state}`]);
+        if (state === 'connecting') expect(chain.connections).toBe(0);
       }
     }
     try {
