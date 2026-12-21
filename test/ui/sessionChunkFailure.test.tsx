@@ -24,6 +24,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); mocks.connect.mockReset(); })
 
 function mount(path: string) {
   const f = browserFactories();
+  f.loadRelease = async () => null;
+  f.loadStatus = async () => { throw new Error('offline'); };
   const routes = appRoutes({ net: TESTNET, build: { version: 'test', commit: 'abc', network: 'polkadex-testnet' }, pathGateway: false, configOk: true, factories: f });
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
 }
@@ -78,4 +80,15 @@ test('the load error keeps the browser message, or says plainly when there is no
   expect(new SessionLoadError(new Error('Failed to fetch')).message).toBe('Failed to fetch');
   expect(new SessionLoadError('x').message).toBe('the chain session could not be loaded');
   expect(new SessionLoadError('x').name).toBe('SessionLoadError');
+});
+
+test('Status does not promise an automatic retry for a failed session import', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.connect.mockResolvedValue(client());
+  mount('/status');
+  await act(async () => { await flush(); await flush(); });
+  expect((await screen.findByText(t('status.row.connection'))).nextElementSibling?.textContent).toBe(t('network.connection.offline'));
+  expect(screen.getByText('The swap engine could not load. Reload the page.')).toBeTruthy();
+  expect(screen.queryByText(t('status.error.unreachable'))).toBeNull();
+  expect(screen.queryByText(t('conn.offline'))).toBeNull();
 });

@@ -4,7 +4,7 @@
 
 export interface ConnectionErrorView {
   /** Copy key for the plain line. */
-  key: 'status.error.timeout' | 'status.error.unreachable' | 'status.error.wrongNetwork';
+  key: 'status.error.sessionLoad' | 'status.error.timeout' | 'status.error.unreachable' | 'status.error.wrongNetwork';
   /** The technical text, for support. */
   detail: string;
 }

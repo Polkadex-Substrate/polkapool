@@ -55,7 +55,7 @@ Open http://localhost:5173 in the browser with the extension.
 
 - [ ] A slim amber line at the top says "Test network: tokens have no value."
       (its X hides it for this visit); the top bar shows a "Test network" pill.
-- [ ] Swap shows "Connecting to the Polkadex network." for a moment, then the form.
+- [ ] Swap shows "The app is connecting to Polkadex." for a moment, then the form.
 - [ ] Status says "Connected to wss://polkadex-testnet.polkadex.ee." and
       "Prices are checked against one network connection only."
 - [ ] On Swap, open "See details" before entering an amount, or open the

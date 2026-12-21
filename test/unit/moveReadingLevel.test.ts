@@ -945,3 +945,17 @@ test.each([
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  ['conn.connecting', 'The app is connecting to Polkadex.'],
+  ['conn.offline', 'No connection. The app will try again.'],
+] as const)('%s names the network or explains the automatic retry in plain words', (key, message) => {
+  expect(COPY[key]).toBe(message);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test('the session import error gives a short recovery step', () => {
+  const message = 'The swap engine could not load. Reload the page.';
+  expect(COPY).toHaveProperty(['status.error.sessionLoad'], message);
+  expect(grade(message)).toBeLessThanOrEqual(5);
+});

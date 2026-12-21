@@ -54,7 +54,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   const st = svc?.status?.getSnapshot() ?? currentStatusState(net);
   const open = svc?.status ? svc.status.allows('swap') : statusGate('swap', st, net);
   const conn = svc?.conn ?? 'connecting';
-  const connKey = connectionCopy(conn).status;
+  const connKey = svc?.sessionLoadFailed ? 'network.connection.offline' : connectionCopy(conn).status;
   // Words carry every state; the dot only repeats them (never colour alone).
   const poolView = poolStatusView({ pool: ps?.pool ?? 'unknown', state: ps?.state ?? null, headKnown: ps?.head != null });
   const file = fileView(st);

@@ -252,8 +252,9 @@ node --experimental-strip-types scripts/spikes/pool-dry-run.mjs esSEEDERADDRESS 
 
 ## 8. Status, connection and wallet changes
 
-- [ ] With the network offline (turn Wi-Fi off), the Pool button disables
-      and says "No connection. Retrying."; turn it on: it recovers.
+- [ ] With the network offline (turn Wi-Fi off), the Pool action is disabled
+      and the form says "No connection. The app will try again." Turn Wi-Fi
+      back on and check that the form recovers.
 - [ ] Switch account in the top bar while a review is open: the review
       closes with "The account changed, so the review was closed. Nothing was
       sent."
