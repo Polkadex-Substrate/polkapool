@@ -1002,3 +1002,23 @@ test.each([
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  ['swap.result.unreadable', 'The swap went through. The app could not read the exact amounts. Check Activity.'],
+  ['pool.result.unreadable', 'The pool change went through. The app could not read the exact amounts. Check Activity.'],
+  ['pool.result.settled', 'Done. Amounts will show in your pool position.'],
+] as const)('%s distinguishes success from the availability of amounts at grade five', (key, message) => {
+  expect(COPY[key]).toBe(message);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  'swap.result.received', 'swap.result.paid', 'swap.again',
+  'pool.result.added', 'pool.result.sharesReceived', 'pool.result.received',
+  'pool.result.sharesReturned', 'pool.result.shareNow', 'pool.result.shareNowTiny', 'pool.again',
+] as const)('%s reads at grade five with spoken receipt values', key => {
+  const line = t(key, {
+    amount: 'five tUSDT', pdex: 'ten PDEX', usdt: 'five tUSDT', shares: 'ten', x: 'two',
+  }).replace('0.01%', 'zero point zero one percent').replace('%', ' percent');
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});

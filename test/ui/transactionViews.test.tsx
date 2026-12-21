@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -39,12 +41,24 @@ test('move history shows only this wallet, explains long delivery delays and all
   await user.type(screen.getByLabelText(t('move.recoverHash')), HASH); await user.click(screen.getByRole('button', { name: t('move.recover') })); expect(c.recoverHash).toHaveBeenCalledWith(HASH, 'first');
   view.rerender(<MoveHistory svc={{ ...service, hash: null }} c={c} records={movesForAccount(snap.history, snap.account, null)} />); expect(view.container.textContent).toBe('');
 });
+// Only the browser comparison writes simulated tracker markup.
+function checkUnreadableReceipt(state: 'swap' | 'add' | 'remove') {
+  const message = t(state === 'swap' ? 'swap.result.unreadable' : 'pool.result.unreadable');
+  const status = screen.getByText(message).closest('[role="status"]')!;
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  expect(status.querySelector('.result')).toBeNull();
+  expect(status.textContent).not.toContain(t('pool.result.settled'));
+  const dir = process.env.POLKAPOOL_RECEIPT_PREVIEWS;
+  if (dir) writeFileSync(join(dir, state + '.html'), status.closest('.tracker')!.outerHTML, { flag: 'wx' });
+}
+
 test.each(['signing', 'unconfirmed', 'failed', 'finalized'] as const)('swap tracker explains %s without inventing missing amounts', (name) => {
   const snap: any = { tx: { from: 'PDEX', to: 'USDT', state: { name, ...(name === 'failed' ? { failure: { code: 'swap.slippage' } } : {}) }, retracted: false,
     feePaid: null, record: { supportCode: '0x1234', amounts: {}, legs: [{}] }, result: name === 'finalized' ? { kind: 'unreadable' } : null }, quote: null, preflight: { max: null } };
   const view = render(<TxTracker svc={svc} snap={snap} onAgain={() => {}} />);
   expect(screen.getByRole('heading', { name: t('tx.title') })).toBeTruthy();
-  if (name === 'finalized') expect(screen.getByText(t('swap.result.unreadable'))).toBeTruthy();
+  if (name === 'finalized') checkUnreadableReceipt('swap');
+  else expect(screen.queryByText(t('swap.result.unreadable'))).toBeNull();
   view.rerender(<TxTracker svc={svc} snap={{ ...snap, tx: null }} onAgain={() => {}} />); expect(view.container.textContent).toBe('');
 });
 test.each(['add', 'remove'] as const)('pool %s tracker handles tiny positions, absent results and retained fees', (kind) => {
@@ -54,8 +68,9 @@ test.each(['add', 'remove'] as const)('pool %s tracker handles tiny positions, a
   expect(screen.getByText(t(kind === 'add' ? 'pool.result.sharesReceived' : 'pool.result.sharesReturned', { shares: '1' }))).toBeTruthy();
   if (kind === 'add') expect(screen.getByText(t('pool.result.shareNowTiny'))).toBeTruthy();
   snap.tx.result = { kind: 'unreadable' }; snap.tx.after = null; snap.tx.record.amounts = {}; snap.tx.state.failure = { code: 'pool.Unknown' };
-  view.rerender(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />); expect(screen.getByText(t('pool.result.unreadable'))).toBeTruthy();
+  view.rerender(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />); checkUnreadableReceipt(kind);
   snap.tx.result = null; view.rerender(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />); expect(screen.getByText(t('pool.result.settled'))).toBeTruthy();
+  expect(screen.queryByText(t('pool.result.unreadable'))).toBeNull();
   view.rerender(<PoolTxTracker svc={svc} snap={{ ...snap, tx: null }} onAgain={() => {}} />); expect(view.container.textContent).toBe('');
 });
 test('tracker links to the configured explorer and clipboard errors remain recoverable', async () => {
