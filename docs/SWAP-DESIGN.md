@@ -54,12 +54,13 @@ amount, token choice and direction when the picker closes.
 
 | Form | Empty or incomplete | Amount entered, wallet missing | Ready |
 | --- | --- | --- | --- |
-| Swap | Swap, disabled | Connect wallet | Review swap |
+| Swap | Swap, disabled with Type an amount | Link wallet | Review swap |
 | Pool deposit | Add liquidity, disabled | Connect wallet | Review what you add |
 | Pool withdrawal | Withdraw, disabled | Connect wallet | Review what you withdraw |
 | Move | Review move, disabled | Connect wallet for the required network | Review move |
 
-Put a visible reason such as “Enter an amount” beside a disabled action.
+Show a reason beside a disabled action. Swap uses "Type an amount" for an
+empty field and "Not enough {asset}" on the button for a token shortage.
 Associate it with the button and the relevant field. A missing token,
 invalid amount, fee problem or closed route gets its actual reason. An
 unavailable route never prompts for a connection. Move must distinguish

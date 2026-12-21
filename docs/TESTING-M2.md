@@ -64,8 +64,9 @@ Open http://localhost:5173 in the browser with the extension.
 
 ## 2. Connect the wallet
 
-- [ ] The Swap button reads "Connect wallet". Click it (or "Connect wallet" in
-      the top bar): a menu lists "Connect polkadot.js". Click that.
+- [ ] With an empty amount, check that Swap is disabled and shows "Type an amount".
+      After entering a valid amount, click "Link wallet" on Swap or "Connect wallet"
+      in the top bar. Choose "Connect polkadot.js" from the menu.
 - [ ] The extension asks to allow "Polkapool". Allow it.
 - [ ] The top bar shows an account chip with a short address starting with `es`.
       Click it: the menu lists your accounts (name and full address, the chosen
@@ -128,7 +129,7 @@ Open http://localhost:5173 in the browser with the extension.
    1 PDEX stays in the wallet and gives the maximum after the network fee.
    Compare it with the Max figure rounded down to six decimal places. Review is disabled.
    [ ] Wait 30 seconds while new blocks arrive. The message and the grey
-   "Insufficient PDEX" button stay. The button never turns into "Review swap" (#329).
+   "Not enough PDEX" button stay. The button never turns into "Review swap" (#329).
 5. Optional, with an account that has between 0.5 and 1 PDEX and some tUSDT:
    direction tUSDT to PDEX, any amount. [ ] "Add at least N PDEX to pay the
    network fee of about F PDEX; 1 PDEX must stay in your wallet." (never
