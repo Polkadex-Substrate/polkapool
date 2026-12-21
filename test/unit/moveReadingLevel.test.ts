@@ -2,13 +2,15 @@
 // This small, reviewed pronunciation list avoids heuristic counts and fails
 // closed on new words. Count a number as spoken (e.g. thirteen, twenty).
 import { expect, test } from 'vitest';
+import { TESTNET } from '../../src/config/networks.ts';
+import { amountText } from '../../src/features/swap/format.ts';
 import { windowText } from '../../src/features/bridge/windowText.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 
 // Read es as two letters, 0x as zero ex and 40 as forty and 64 as sixty-four.
 const pronunciations = [
-  'part please load fast case passed come host went swaps a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays stayed step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 shows gave pause paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair side route routes buy done quote prove clock tell show shown took place such dropped been charged but reads state sped speed find showed lists says day code seen chain',
-  'loading engine wallets behind repeats greater between refused setting asking ready remain gateway often confirms affect open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making under balance guided progress reviewed advanced tracking resumes taking passing started hour hours ago device delay alone second belongs result finished shortly cancel visit describe outcome unknown follows replaced never contact support import testnet spending pending reject request happened answer calling',
+  'straight part please load fast case passed come host went swaps a add all an and app back be both can check claim clears do does each fail fails fee first for from funds get gives grants has help how if in is it its least mode most move moves must just need needs new next no none not of old on once one or own paste pay pick plus price sale see send set sets so spend start stay stays stayed step steps still stop swap switch take takes that the them this time to too top wait what when will yet you your 5 at past changed checked closed could far fees give go had have keep keeps left less looks may more now out paid pool put reach reached sent share shares some stalled stopped stops than then through try was we were while with would leaves asked by change ends falls high holds i know lose lost my off same sell staked trade turn type want ten rule last few moved call ask close name sam known five two point use goes swapped much fall low short checks end up kept worth three comes pays adds here fixed which gain risk hold are those full whole choose large as locked small used four six eight nine typed there make right drop drops per these spent they gets wrong block list match yes bans down round rest shared yours launch caps u t c work max did page failed claimed should f bytes 9 shows gave pause paused let fresh got sure track saved found save leave file text hand view read site free space clear helps lack room pair side route routes buy done quote prove clock tell show shown took place such dropped been charged but reads state sped speed find showed lists says day code seen chain',
+  'eighty ninety equals exchange getting manage loading engine wallets behind repeats greater between refused setting asking ready remain gateway often confirms affect open upgrade about added address after again allow allowed amount approve around arrive arrives better browser cannot changes changing confirm confirmed connect cover deadline either exact expire expired expires explains extra finish include includes later limit minutes moving network networks never only other refund returned review sending swapping token tokens transfer updates wallet window within zero 13 20 account always amounts apply arrived before checking details emptied even final latest longer missing moment empty needed nothing opened prices receive recheck update value withdrawn below remove removed removes very percent despite applies withdraw during seconds data against without custom settings digits number current holding compared return every depends total people promise fifty twenty hundred waiting given numbers enough many using items enter seven reading status offer selling compare received pasted rounded fewer places daily resets midnight limits itself uses thousand working cancelled declined inside installed above smaller unit accept followed 40 letters contract es copy 0 transfers whether allows until remains fully proceeds complete any instead approved retry minute saving leaving export exports resume status record select trying access loaded reload restore safely starting storage untouched aside over making under balance guided progress reviewed advanced tracking resumes taking passing started hour hours ago device delay alone second belongs result finished shortly cancel visit describe outcome unknown follows replaced never contact support import testnet spending pending reject request happened answer calling',
   'updated approving different connecting existing afterwards approval delivered execute limited permission recover refunded separate balances completely connection deposit included minimum protection required reviewing anyway continue everything understand withdrawal connected decimals promises position another already average deliver receiving issuer recovered decimal direction updating estimate disconnect computer positive represent verified supported exactly addresses 0x remaining actual previous transaction reference 64 characters copying replacement unconfirmed expiry explorer recorded following example',
   'automatic confirmation delivery separately usually information available estimated estimating continuing activity recovery references combination',
   'automatically unavailable',
@@ -21,6 +23,8 @@ const syllables = new Map(pronunciations.flatMap((group, i) =>
 const names = new Set(['Polkadex', 'Ethereum', 'Sepolia', 'PDEX', 'USDT', 'tUSDT', '{asset}', '{token}', '{chain}', '{network}']);
 
 function grade(text: string): number {
+  // Only the complete, standalone token labels qualify as a single name.
+  if (text === 'Tether USD' || text === 'Test Tether USD') text = '{token}';
   const sentences = text.split(/[.!?]+/).filter(part => part.trim());
   const words = text.match(/\{\w+\}|[\p{L}\d]+/gu) ?? [];
   if (!words.length) throw new Error('No words to score');
@@ -1061,3 +1065,68 @@ test.each(['move.sell.moveToo', 'move.sell.moveTooLater', 'move.sell.swapBack'] 
     expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
   },
 );
+
+test.each([
+  'swap.subtitle', 'swap.quoting', 'swap.noQuote',
+  'pool.intro', 'pool.tabs', 'pool.tab.add', 'pool.sharesLink',
+] as const)('%s reads at grade five or below', key => {
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test.each([
+  ['swap.token.pdex', 'Polkadex'],
+  ['swap.token.usdt', 'Tether USD'],
+  ['swap.token.testUsdt', 'Test Tether USD'],
+] as const)('%s counts as one complete token name', (key, name) => {
+  expect(COPY[key]).toBe(name);
+  expect(grade(COPY[key])).toBe(grade('{token}'));
+});
+
+test('the token name allowance does not cover extra words or a partial match', () => {
+  expect(() => grade('Test Tether USDX')).toThrow();
+  expect(() => grade('Tether USD {unknown}')).toThrow();
+});
+
+test.each(['one hundred PDEX', 'ten USDT', 'ten tUSDT'])('the swap limit keeps %s at grade five or below', limit => {
+  const line = t('swap.maxAtOnce', { limit });
+  expect(line).toBe(`Swap at most ${limit} at a time.`);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+// The screen fixtures have one digit before the point. Read every fractional
+// digit, including zeros, without treating the point as a sentence break.
+function readRate(from: string, amount: string, to: string): string {
+  const line = t('swap.rate', { from, rate: `${amount} ${to}` });
+  expect(line).toBe(`1 ${from} = ${amount} ${to}`);
+  expect(amount).toMatch(/^\d\.\d+$/);
+  const digits = 'zero one two three four five six seven eight nine'.split(' ');
+  const spoken = [...amount].map(c => c === '.' ? 'point' : digits[Number(c)]).join(' ');
+  return line.replace(/^1 /, 'one ').replace('=', 'equals').replace(amount, spoken);
+}
+
+test.each([
+  ['PDEX', '0.179196', 'tUSDT'],
+  ['tUSDT', '5.580471', 'PDEX'],
+])('the Pool rate for %s at %s %s reads at grade five or below', (from, amount, to) => {
+  const line = readRate(from, amount, to);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+// Scorer calibration only. The Swap fixture in screens.test.tsx is still
+// above grade five under #225. Keep the original precision.
+test('count every digit of the Swap rate and the spoken equals sign', () => {
+  const line = readRate('PDEX', '0.171003', 'tUSDT');
+  expect(line).toBe('one PDEX equals zero point one seven one zero zero three tUSDT');
+  expect(grade(line)).toBeCloseTo(0.39 * 12 + 11.8 * 17 / 12 - 15.59);
+});
+
+// The exact-in preflight fixture in preflight.test.ts exceeds grade five.
+// Calibrate the count separately from the short limits above.
+test('count the full spoken testnet limit when the pool cannot fill a swap', () => {
+  const limit = amountText(TESTNET, 891_181_261_864n, 'USDT', 'down');
+  const line = t('swap.maxAtOnce', { limit });
+  expect(line).toBe('Swap at most 891,181.261864\u00a0tUSDT at a time.');
+  const spoken = line.replace('891,181.261864',
+    'eight hundred ninety one thousand one hundred eighty one point two six one eight six four');
+  expect(grade(spoken)).toBeCloseTo(0.39 * 23 + 11.8 * 28 / 23 - 15.59);
+});
