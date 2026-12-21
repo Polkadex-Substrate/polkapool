@@ -4,6 +4,7 @@
 // Each screen is saved at 1280 px (<n>-<route>-<state>.png) and 390 px (<n>-<route>-<state>-phone.png), dark theme.
 // States that need a live move route (fee settings, Ethereum reads) cannot be driven on the fake chain and are
 // listed as fixme with the reason; capture those on the testnet build.
+import { failWalletChunk, walletChunk } from './support/walletChunk.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,17 +47,6 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
 
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name, exact: true });
 
-/** The request pattern of the wallet-crypto chunk: the one chunk the app entry imports as index-<hash>.js. */
-async function walletChunk(page: Page): Promise<RegExp> {
-  const html = await (await page.request.get('/')).text();
-  const entry = /src="\.?\/?(assets\/index-[^"]+\.js)"/.exec(html)?.[1];
-  if (!entry) throw new Error('the app entry script was not found in index.html');
-  const js = await (await page.request.get(`/${entry}`)).text();
-  const names = [...js.matchAll(/import\("\.\/(index-[^"]+\.js)"\)/g)].map((m) => m[1]!);
-  if (names.length !== 1) throw new Error(`expected exactly one index-*.js dynamic import in the entry, found ${names.length}`);
-  return new RegExp(`/assets/${names[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
-}
-const failWalletChunk = async (page: Page) => { await page.route(await walletChunk(page), (route) => route.abort('failed')); };
 const holdWalletChunk = async (page: Page) => { await page.route(await walletChunk(page), () => new Promise<void>(() => {})); };
 
 const move = (account: string, patch: Record<string, unknown> = {}) => ({ ...bridgeAddressFixture('out', account), ...patch });
