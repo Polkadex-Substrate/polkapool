@@ -144,8 +144,9 @@ test('UI-22 Move: Enter does what "Set up a swap" does, the same function the cl
   expect(button.getAttribute('type')).toBe('submit');
   vi.spyOn(m.services().move!, 'checkRoute').mockRejectedValue('offline');
   fireEvent.submit(button.closest('form')!);
-  expect(await screen.findByText(t('move.routeUnchecked'))).toBeTruthy();
+  expect(await screen.findByText(t('move.routeUnchecked'), { selector: '[role=alert]' })).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
+  captureStage('route');
 });
 // Review S5 L5 (design 5.2): the submit handler guards itself, so a second submit while the first
 // check runs does nothing even if the fieldset ever stops blocking Enter.

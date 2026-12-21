@@ -143,11 +143,16 @@ test('"Swap it back" refuses when nothing is spendable or another swap is still 
 test.each([
   ['impact', '10', 'move.sellImpact'],
   ['small', '0.1', 'move.sellTooSmall'],
+  ['price', '10', 'move.priceCheck'],
 ] as const)('sale refusal for %s stops before wallet approval', async (state, amount, key) => {
   const net = state === 'impact' ? { ...sellNet, limits: { ...sellNet.limits, impactWarnBps: 1 } } : sellNet;
   const chain = sellChain(), m = mountApp({ net, chain }), user = userEvent.setup();
   await settle(m);
   await openSell(user, amount);
+  if (state === 'price') {
+    const { swap, move } = m.services();
+    act(() => move!.observeSwap({ ...swap!.getSnapshot(), crossCheck: null }));
+  }
   await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
   await screen.findByText(t(key, { percent: '0.01', chain: 'Sepolia' }), { selector: '[role="alert"]' });
   expect(screen.queryByRole('dialog')).toBeNull();
