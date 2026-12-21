@@ -264,10 +264,10 @@ describe('events (explorer tx-status rules)', () => {
 
 describe('a signed transaction whose submit gets no answer', () => {
   const HASH = `0x${'cd'.repeat(32)}`;
-  const noAnswer = (signed: boolean) => ({
+  const noAnswer = (signed: boolean, message = 'No response received from RPC endpoint in 60s') => ({
     isSigned: signed,
     hash: { toHex: () => HASH },
-    async signAndSend(): Promise<() => void> { throw new Error('No response received from RPC endpoint in 60s'); },
+    async signAndSend(): Promise<() => void> { throw new Error(message); },
   });
   test('reports the hash, then sendUnknown: unconfirmed, never "not accepted, nothing spent"', async () => {
     const events: TxEvent[] = [];
@@ -277,6 +277,22 @@ describe('a signed transaction whose submit gets no answer', () => {
     expect(hashes).toEqual([HASH]);
     expect(events.map((e) => e.type)).toEqual(['openWallet', 'sendUnknown']);
     expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+  });
+  test.each(['Request cancelled: timed out', 'Disconnected from node: request rejected'])(
+    'transport failure after signing keeps the reference for a recheck: %s', async (message) => {
+      const events: TxEvent[] = [], hashes: string[] = [];
+      await submit(noAnswer(true, message), { address: 'es1', signer: {} }, registry,
+        { feeAsset: null, mortalityBlocks: 64 }, e => events.push(e), { onTxHash: hash => hashes.push(hash) }).done;
+      expect(hashes).toEqual([HASH]);
+      expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
+    },
+  );
+  test('a cancelled wallet prompt that timed out before signing stays rejected', async () => {
+    const events: TxEvent[] = [], hashes: string[] = [];
+    await submit(noAnswer(false, 'Request cancelled: timed out'), { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64 }, e => events.push(e), { onTxHash: hash => hashes.push(hash) }).done;
+    expect(hashes).toEqual([]);
+    expect(replay(events)).toEqual({ name: 'rejected' });
   });
   test('before the signature exists the same timeout is a plain failure with no hash', async () => {
     const events: TxEvent[] = [];
