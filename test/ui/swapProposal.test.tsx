@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -57,4 +58,23 @@ test('Help keeps first-use Pool steps in the shares answer', async () => {
   const m = mountApp({ path: '/help' }); await settle(m);
   const guide = (await screen.findByText(COPY['help.q.poolShares'])).closest('details')!;
   expect(within(guide).getByText(COPY['trade.guide.pool'])).toBeTruthy();
+});
+
+test('the phone Swap action scrolls with the amounts and their warning', async () => {
+  const m = mountApp({ polkadexWallet: false }); await settle(m);
+  const style = document.createElement('style');
+  style.textContent = readFileSync('src/ui/styles.css', 'utf8');
+  const viewport = (window as unknown as import('happy-dom').Window).happyDOM;
+  const width = window.innerWidth;
+  viewport.setViewport({ width: 320 });
+  document.head.append(style);
+  try {
+    expect(window.matchMedia('(max-width: 520px)').matches).toBe(true);
+    const bar = document.querySelector('.swap-form .cta-bar')!;
+    expect(getComputedStyle(bar).display).toBe('grid');
+    expect(['sticky', 'fixed', 'absolute']).not.toContain(getComputedStyle(bar).position);
+  } finally {
+    style.remove();
+    viewport.setViewport({ width });
+  }
 });

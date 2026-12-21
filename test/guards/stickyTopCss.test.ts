@@ -27,16 +27,3 @@ test('no heading keeps a fixed scroll margin for the top bar', () => {
   });
   expect(margins).toEqual([]);
 });
-
-// #225. A phone action pinned to the bottom can hide an amount or its error.
-// The browser cases also check the actual panel and warning bounds.
-test('the Swap action scrolls with the amounts on phones', () => {
-  const pinned: string[] = [];
-  sheet.walkRules(rule => {
-    if (!rule.selectors.some(selector => selector.endsWith('.cta-bar'))) return;
-    rule.walkDecls('position', d => {
-      if (['sticky', 'fixed', 'absolute'].includes(d.value)) pinned.push(rule.selector);
-    });
-  });
-  expect(pinned).toEqual([]);
-});
