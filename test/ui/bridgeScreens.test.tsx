@@ -149,6 +149,7 @@ test('UI-22 Move: Enter does what "Set up a swap" does, the same function the cl
   captureStage('route');
 });
 test.each([
+  ['paused', 'move.paused'],
   ['upgrade', 'move.releaseRequired'],
   ['rpc', 'move.rpc'],
   ['mismatch', 'move.routeMismatch'],
@@ -243,6 +244,21 @@ test('a network with a delivery window states it in the review, with the expiry 
   const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
   expect(within(dialog).getByText(t('move.expiryValue', { hours: '24' }))).toBeTruthy(); expect(within(dialog).getByText(t('move.expiryNote'))).toBeTruthy();
   expect(within(dialog).getByText(t('move.reviewNote'))).toBeTruthy();
+});
+test('an unknown Move outcome keeps the warning against sending again', async () => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  m.send.mockRejectedValueOnce(new Error('move.unknown'));
+  await user.click(screen.getByRole('button', { name: t('move.connectEthereum') }));
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  await user.click(screen.getByRole('button', { name: t('move.review') }));
+  const dialog = await screen.findByRole('dialog', { name: t('move.reviewTitle') });
+  await user.click(within(dialog).getByRole('button', { name: t('move.confirm') }));
+  expect(await screen.findByText(t('move.unknown'), { selector: '[role=alert]' })).toBeTruthy();
+  expect(screen.getByText(t('move.state.unknown')).textContent).toContain('Do not send again');
+  expect(screen.queryByText(t('move.notSent'))).toBeNull();
+  expect(m.send).toHaveBeenCalledTimes(1);
+  expect(m.chain.send).not.toHaveBeenCalled();
+  captureStage('unknown');
 });
 test('a pending Move explains wallet rejection without losing the unknown-outcome warning', async () => {
   const m = mount(), user = userEvent.setup(); await ready(m, user);

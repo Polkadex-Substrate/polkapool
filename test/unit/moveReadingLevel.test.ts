@@ -1032,3 +1032,18 @@ test.each([
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  ['move.paused', 'You cannot start a new move right now.'],
+  ['move.unknown', 'The outcome is not known yet. Check the sending wallet. Keep its reference.'],
+] as const)('%s distinguishes a pause from an unknown outcome at grade five or below', (key, message) => {
+  expect(COPY[key]).toBe(message);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
+
+test('the minimum names the destination and says nothing was sent at grade five or below', () => {
+  expect(t('move.roundsToZero', { chain: 'Sepolia', min: '0.000001 tUSDT' })).toBe(
+    'This amount is too small to reach Sepolia. Move at least 0.000001 tUSDT. Nothing was sent.');
+  const line = t('move.roundsToZero', { chain: 'Sepolia', min: 'zero point zero zero zero zero zero one tUSDT' });
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
