@@ -790,6 +790,7 @@ export const COPY = Object.freeze({
   'activity.copied': 'Copied.',
   'activity.verify': 'Check on the network',
   'activity.checking': 'Checking on the network.',
+  'activity.feeQuote': 'You need {token} for the network fee. The quote was {fee}.',
   'activity.unverified': 'Unverified backup',
   'activity.found': 'Found on the network. Status updated.',
   'activity.notFound': 'Not found on the network yet.',
@@ -1087,8 +1088,8 @@ export const COPY = Object.freeze({
   'help.real.publishNone': 'Not published yet.',
   'help.real.note': 'Open this app only from the official address. Compare the fingerprint with the one in the published release notes before you approve anything.',
 // m6-status-pool end
-  'activity.poolAddLine': 'Added to the PDEX/USDT pool',
-  'activity.poolRemoveLine': 'Withdrew from the PDEX/USDT pool',
+  'activity.poolAddLine': 'PDEX/USDT pool deposit',
+  'activity.poolRemoveLine': 'PDEX/USDT pool withdrawal',
   'activity.poolAddPlanned': 'Add about {pdex} and {usdt}',
   'activity.poolAddActual': 'Added {pdex} and {usdt}, received {shares} pool shares',
   'activity.poolRemovePlanned': 'Give back {shares} pool shares, receive at least {pdex} and {usdt}',

@@ -426,6 +426,12 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
   const line = txLine({ name: r.state, ...(leg0.note ? { note: leg0.note } : {}), ...(leg0.error ? { failure: { code: leg0.error.code } } : {}) }, false);
   const amt = (k: string, asset: 'PDEX' | 'USDT', round: 'down' | 'up'): string | null => (r.amounts[k] ? amountText(net, BigInt(r.amounts[k] as string), asset, round) : null);
   const lineKey = r.unverified ? 'activity.unverified' : r.kind !== 'swap' && line.copyKey === 'tx.checkWallet' ? 'pool.tx.checkWallet' : line.copyKey;
+  // The node can refuse the fee before any payment. Use the same quote and rounding as the tracker.
+  const paid = amt('feePaid', 'PDEX', 'up');
+  const refused = lineKey === 'err.needFee.main';
+  const quote = refused && !paid ? amt('fee', 'PDEX', 'up') : null;
+  const token = symbolOf(net, 'PDEX');
+  const fee = paid ?? (refused ? token : t('value.unknown'));
   const { title, summary, from, to } = describeRecord(svc, r, amt);
   const details = detailLines(r).map(([k, v]) => `${hasCopy(k) ? tKey(k) : k}: ${v}`).join('\n');
   const onCheck = async (): Promise<void> => {
@@ -446,7 +452,7 @@ const ActivityItem = memo(function ActivityItem({ svc, r, keptNote, onChecked }:
           <TokenIcon asset={to} size={24} className="pair-second" />
         </span>
         <span className="activity-title">{title}</span>
-        <span className={`badge-tone tone-${r.unverified ? 'progress' : line.tone}`}>{tKey(lineKey, { ...limitVars(net), fee: amt('feePaid', 'PDEX', 'up') ?? t('value.unknown'), amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
+        <span className={`badge-tone tone-${r.unverified ? 'progress' : line.tone}`}>{quote ? t('activity.feeQuote', { token, fee: quote }) : tKey(lineKey, { ...limitVars(net), fee, amount: t('value.unknown'), asset: symbolOf(net, from), code: r.legs[0].error?.code ?? r.supportCode, max: t('value.unknown'), min: t('value.unknown'), limit: t('value.unknown') })}</span>
       </div>
       <p className="activity-amounts">{summary}</p>
       <p className="muted small">{t('activity.when', { time: new Date(r.createdMs).toLocaleString() })} {t('activity.supportCode', { code: r.supportCode })}</p>
