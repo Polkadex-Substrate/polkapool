@@ -73,6 +73,28 @@ test.each(['add', 'remove'] as const)('pool %s tracker handles tiny positions, a
   expect(screen.queryByText(t('pool.result.unreadable'))).toBeNull();
   view.rerender(<PoolTxTracker svc={svc} snap={{ ...snap, tx: null }} onAgain={() => {}} />); expect(view.container.textContent).toBe('');
 });
+// An unreadable result alone is not evidence that the transaction succeeded.
+test.each(['swap', 'add', 'remove'] as const)('%s never reports success for failed or uncertain transactions with an unreadable result', kind => {
+  for (const state of [
+    { name: 'failed', failure: { code: 'swap.slippage' } },
+    { name: 'unconfirmed', note: 'outcomeUnknown' },
+  ]) {
+    const tx = {
+      state, retracted: false, feePaid: null, result: { kind: 'unreadable' },
+      record: { supportCode: '0x1234', amounts: {}, legs: [{}] },
+    };
+    const snap: any = kind === 'swap'
+      ? { tx: { ...tx, from: 'PDEX', to: 'USDT' }, quote: null, preflight: { max: null } }
+      : { tx: { ...tx, plan: { kind } }, state: null, form: { side: 'PDEX' }, remove: { maxShares: null } };
+    const Tracker = kind === 'swap' ? TxTracker : PoolTxTracker;
+    const view = render(<Tracker svc={svc} snap={snap} onAgain={() => {}} />);
+    const status = view.container.querySelector('.tracker-status')!;
+    expect(status.textContent).toBeTruthy();
+    expect.soft(status.textContent, state.name).not.toContain(t(kind === 'swap' ? 'swap.result.unreadable' : 'pool.result.unreadable'));
+    view.unmount();
+  }
+});
+
 test('tracker links to the configured explorer and clipboard errors remain recoverable', async () => {
   const user = userEvent.setup(), onAgain = vi.fn();
   const props = { net: { ...TESTNET, explorer: { ...TESTNET.explorer, extrinsicUrl: 'https://explorer.example/tx/{hash}' } }, title: 'Tracking', state: { name: 'failed' as const }, retracted: true, supportCode: 'code', txHash: HASH, vars: {}, result: null, againLabel: 'Try again', onAgain };
