@@ -2,6 +2,8 @@
 // This small, reviewed pronunciation list avoids heuristic counts and fails
 // closed on new words. Count a number as spoken (e.g. thirteen, twenty).
 import { expect, test } from 'vitest';
+import { TESTNET } from '../../src/config/networks.ts';
+import { amountText } from '../../src/features/swap/format.ts';
 import { windowText } from '../../src/features/bridge/windowText.ts';
 import { COPY, t } from '../../src/copy/en.ts';
 
@@ -1116,4 +1118,15 @@ test('count every digit of the Swap rate and the spoken equals sign', () => {
   const line = readRate('PDEX', '0.171003', 'tUSDT');
   expect(line).toBe('one PDEX equals zero point one seven one zero zero three tUSDT');
   expect(grade(line)).toBeCloseTo(0.39 * 12 + 11.8 * 17 / 12 - 15.59);
+});
+
+// The exact-in preflight fixture in preflight.test.ts exceeds grade five.
+// Calibrate the count separately from the short limits above.
+test('count the full spoken testnet limit when the pool cannot fill a swap', () => {
+  const limit = amountText(TESTNET, 891_181_261_864n, 'USDT', 'down');
+  const line = t('swap.maxAtOnce', { limit });
+  expect(line).toBe('Swap at most 891,181.261864\u00a0tUSDT at a time.');
+  const spoken = line.replace('891,181.261864',
+    'eight hundred ninety one thousand one hundred eighty one point two six one eight six four');
+  expect(grade(spoken)).toBeCloseTo(0.39 * 23 + 11.8 * 28 / 23 - 15.59);
 });
