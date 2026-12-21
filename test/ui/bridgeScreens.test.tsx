@@ -148,6 +148,24 @@ test('UI-22 Move: Enter does what "Set up a swap" does, the same function the cl
   expect(screen.queryByRole('dialog')).toBeNull(); expect(m.chain.send).not.toHaveBeenCalled(); expect(m.send).not.toHaveBeenCalled();
   captureStage('route');
 });
+test.each([
+  ['upgrade', 'move.releaseRequired'],
+  ['rpc', 'move.rpc'],
+  ['mismatch', 'move.routeMismatch'],
+  ['unavailable', 'move.unavailable'],
+] as const)('Move network refusal for %s stops before the swap', async (state, key) => {
+  const m = mount(), user = userEvent.setup(); await ready(m, user);
+  await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
+  await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
+  vi.mocked(m.chain.route).mockRejectedValueOnce(new Error(key));
+  await user.click(screen.getByRole('button', { name: t('move.startSwap') }));
+  expect(await screen.findByText(t(key), { selector: '[role=alert]' })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(m.f.sent).toHaveLength(0);
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+  captureStage(state);
+});
 // Review S5 L5 (design 5.2): the submit handler guards itself, so a second submit while the first
 // check runs does nothing even if the fieldset ever stops blocking Enter.
 test('UI-22 Move: a second submit while Set up a swap is checking starts nothing', async () => {

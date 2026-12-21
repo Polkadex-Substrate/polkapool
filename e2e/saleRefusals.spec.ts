@@ -14,7 +14,7 @@ test('Sale and route refusals stay readable at both sizes and text scales', asyn
   try {
     execFileSync(process.execPath, [
       'node_modules/vitest/vitest.mjs', 'run', 'test/ui/sellScreens.test.tsx', 'test/ui/bridgeScreens.test.tsx',
-      '-t', 'sale refusal for|UI-22 Move: Enter does what',
+      '-t', 'sale refusal for|UI-22 Move: Enter does what|Move network refusal for',
     ], { env: { ...process.env, POLKAPOOL_STAGED_PREVIEWS: dir }, timeout: 60_000 });
     const styles = (await (await request.get('/')).text()).match(/<link\b[^>]*rel="stylesheet"[^>]*>/g);
     expect(styles?.length).toBeGreaterThan(0);
@@ -23,6 +23,10 @@ test('Sale and route refusals stay readable at both sizes and text scales', asyn
       small: t('move.sellTooSmall', { chain: 'Sepolia' }),
       price: t('move.priceCheck'),
       route: t('move.routeUnchecked'),
+      upgrade: t('move.releaseRequired'),
+      rpc: t('move.rpc'),
+      mismatch: t('move.routeMismatch'),
+      unavailable: t('move.unavailable'),
     };
     for (const state of Object.keys(cases)) {
       const markup = readFileSync(join(dir, state + '.html'), 'utf8');

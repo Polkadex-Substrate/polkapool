@@ -1022,3 +1022,13 @@ test.each([
   }).replace('0.01%', 'zero point zero one percent').replace('%', ' percent');
   expect(grade(line), line).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  ['move.releaseRequired', 'This network needs an upgrade for moves to work. Nothing was sent.'],
+  ['move.rpc', 'The app could not read the network. Check again in a moment.'],
+  ['move.routeMismatch', 'The token or network settings do not match. You cannot use this route.'],
+  ['move.unavailable', 'This step could not finish. Check your connection. Check your latest move before you try again.'],
+] as const)('%s keeps network status and retry guidance at grade five or below', (key, message) => {
+  expect(COPY[key]).toBe(message);
+  expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
+});
