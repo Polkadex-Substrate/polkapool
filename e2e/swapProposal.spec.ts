@@ -4,6 +4,7 @@ import { COPY } from '../src/copy/en.ts';
 import { connection, expect, open } from './support/fixtures.ts';
 import { enlarge } from './support/enlarge.ts';
 import { captureSwap } from './support/swapProposal.ts';
+import { expectUncovered } from './support/screenVisibility.ts';
 import { test } from './support/disconnected.ts';
 
 for (const width of [320, 1280]) for (const size of [1, 2]) {
@@ -37,6 +38,33 @@ for (const width of [320, 1280]) for (const size of [1, 2]) {
     await expect(primary).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await captureSwap(page, info, width, `disconnected-${size}x`);
+    expect(watch.pageErrors).toEqual([]);
+  });
+}
+
+for (const height of [568, 320]) {
+  test(`Swap at 320x${height} with doubled text keeps both amounts and the error clear of the action`, async ({ page, watch }, info) => {
+    await page.setViewportSize({ width: 320, height });
+    await enlarge(page, 2, false);
+    await open(page, '/', COPY['nav.swap']);
+    await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+    await page.locator('#swap-pay').focus();
+    await page.keyboard.press('0');
+    const warning = page.locator('#swap-issue');
+    await expect(warning).toHaveText(COPY['err.zeroAmount.main']);
+    await expect(page.locator('.swap-form .btn-cta')).toBeDisabled();
+    await page.evaluate(() => document.fonts.ready.then(() => window.scrollTo({ top: 0, behavior: 'instant' })));
+    const action = page.locator('.swap-form .cta-bar');
+    for (const selector of ['#swap-pay', '#swap-receive', '#swap-issue']) {
+      const target = page.locator(selector);
+      await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await expectUncovered(target);
+      const bottom = await target.evaluate(el => el.getBoundingClientRect().bottom);
+      expect(await action.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(bottom);
+      await info.attach(`${selector.slice(1)}-320x${height}.png`, {
+        body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+      });
+    }
     expect(watch.pageErrors).toEqual([]);
   });
 }

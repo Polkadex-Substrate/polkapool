@@ -63,7 +63,7 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     if (state === 'empty-disconnected' && width === 320) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const form = page.locator('.swap-form');
-      // At the page top the sticky action hides the receiving token and Details in both images.
+      // Centre the workspace so both tokens, Details and the action fit in the viewport capture.
       await page.locator('.swap-workspace').evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await expectUncovered(page.locator('.move-tabs'));
       await expectUncovered(form.locator('.panels'));
