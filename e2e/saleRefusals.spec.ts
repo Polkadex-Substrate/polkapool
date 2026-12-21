@@ -1,4 +1,4 @@
-// #225. Render simulated sale and route refusals with the built styles. Leave the release flags off.
+// #225. Render simulated sale, route and Move warnings with the built styles. Leave the release flags off.
 // The browser loads static markup only, with no wallet or application script.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -9,12 +9,12 @@ import { t } from '../src/copy/en.ts';
 import { enlarge } from './support/enlarge.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
 
-test('Sale and route refusals stay readable at both sizes and text scales', async ({ page, request }, info) => {
+test('Sale, route and Move warnings stay readable at both sizes and text scales', async ({ page, request }, info) => {
   const dir = mkdtempSync(join(tmpdir(), 'sale-refusals-'));
   try {
     execFileSync(process.execPath, [
-      'node_modules/vitest/vitest.mjs', 'run', 'test/ui/sellScreens.test.tsx', 'test/ui/bridgeScreens.test.tsx',
-      '-t', 'sale refusal for|UI-22 Move: Enter does what|Move network refusal for',
+      'node_modules/vitest/vitest.mjs', 'run', 'test/ui/sellScreens.test.tsx', 'test/ui/bridgeScreens.test.tsx', 'test/ui/moveSafetyScreens.test.tsx',
+      '-t', 'sale refusal for|UI-22 Move: Enter does what|Move network refusal for|an unknown Move outcome|an amount too small to arrive',
     ], { env: { ...process.env, POLKAPOOL_STAGED_PREVIEWS: dir }, timeout: 60_000 });
     const styles = (await (await request.get('/')).text()).match(/<link\b[^>]*rel="stylesheet"[^>]*>/g);
     expect(styles?.length).toBeGreaterThan(0);
@@ -23,6 +23,9 @@ test('Sale and route refusals stay readable at both sizes and text scales', asyn
       small: t('move.sellTooSmall', { chain: 'Sepolia' }),
       price: t('move.priceCheck'),
       route: t('move.routeUnchecked'),
+      paused: t('move.paused'),
+      unknown: t('move.unknown'),
+      minimum: t('move.roundsToZero', { chain: 'Sepolia', min: '0.000001 tUSDT' }),
       upgrade: t('move.releaseRequired'),
       rpc: t('move.rpc'),
       mismatch: t('move.routeMismatch'),

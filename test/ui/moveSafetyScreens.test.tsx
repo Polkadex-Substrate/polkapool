@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { captureReview } from '../helpers/payoutPreview.ts';
+import { captureReview, captureStage } from '../helpers/payoutPreview.ts';
 import { t } from '../../src/copy/en.ts';
 import { CONTRACT, ETH } from '../helpers/moveSetup.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
@@ -39,7 +39,11 @@ test('an amount too small to arrive names the smallest amount on screen', async 
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '0.0000001');
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.click(screen.getByRole('button', { name: t('move.review') }));
-  expect(await screen.findByText(t('move.roundsToZero', { min: '0.000001 tUSDT', chain: 'Sepolia' }))).toBeTruthy();
+  expect(await screen.findByText(t('move.roundsToZero', { min: '0.000001 tUSDT', chain: 'Sepolia' }), { selector: '[role=alert]' })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+  captureStage('minimum');
 });
 
 test('a token that offers the issuer check shows the answer in the review', async () => {
