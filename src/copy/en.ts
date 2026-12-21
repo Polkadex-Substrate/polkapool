@@ -790,6 +790,7 @@ export const COPY = Object.freeze({
   'activity.copied': 'Copied.',
   'activity.verify': 'Check on the network',
   'activity.checking': 'Checking on the network.',
+  'activity.feeQuote': 'You need {token} for the network fee. The quote was {fee}.',
   'activity.unverified': 'Unverified backup',
   'activity.found': 'Found on the network. Status updated.',
   'activity.notFound': 'Not found on the network yet.',
