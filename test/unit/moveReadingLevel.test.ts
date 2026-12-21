@@ -982,3 +982,15 @@ test.each([
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
 });
+
+test.each(['five', 'zero point zero one'])('sale refusal explains the %s percent threshold and both choices', percent => {
+  const line = t('move.sellImpact', { percent }).replace('%', ' percent');
+  expect(line).toBe(`This sale would change the price by ${percent} percent or more. Sell less. Or swap on Polkadex first. There you can check and confirm a large price change.`);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});
+
+test.each(['Sepolia', 'Ethereum'])('small sales explain why nothing would reach %s', chain => {
+  const line = t('move.sellTooSmall', { chain });
+  expect(line).toBe(`This sale is too small. After price protection and the move fee, nothing would reach ${chain}. Sell more PDEX.`);
+  expect(grade(line), line).toBeLessThanOrEqual(5);
+});

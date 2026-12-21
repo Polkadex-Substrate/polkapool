@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { captureReview } from '../helpers/payoutPreview.ts';
+import { captureReview, captureStage } from '../helpers/payoutPreview.ts';
 import { t } from '../../src/copy/en.ts';
 import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 import { getAmountOut } from '../../src/core/amm/formula.ts';
@@ -24,12 +24,12 @@ function sellChain() {
     sendSell: vi.fn((_p: unknown, _hex: string, _a: unknown, h: { onTxHash?(x: string): void }) => { h.onTxHash?.(TX_HASH); return { cancelWatch() {}, done: Promise.resolve() }; }),
   };
 }
-async function openSell(user: ReturnType<typeof userEvent.setup>) {
+async function openSell(user: ReturnType<typeof userEvent.setup>, amount = '10') {
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.click(screen.getByRole('checkbox', { name: t('move.swapFirst', { asset: 'PDEX' }) }));
-  await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), '10');
+  await user.type(screen.getByLabelText(t('move.amount', { asset: 'PDEX' })), amount);
   // The connected Ethereum wallet receives, so no "this is my address" tick is asked (J2 step 3).
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
 }
@@ -138,4 +138,22 @@ test('"Swap it back" refuses when nothing is spendable or another swap is still 
   await user.click(screen.getByRole('button', { name: t('move.sell.swapBack') }));
   expect(screen.getByText(t('move.swapPending'))).toBeTruthy();
   expect(screen.getByRole('button', { name: t('move.across') }).getAttribute('aria-pressed')).toBe('true');
+});
+
+test.each([
+  ['impact', '10', 'move.sellImpact'],
+  ['small', '0.1', 'move.sellTooSmall'],
+] as const)('sale refusal for %s stops before wallet approval', async (state, amount, key) => {
+  const net = state === 'impact' ? { ...sellNet, limits: { ...sellNet.limits, impactWarnBps: 1 } } : sellNet;
+  const chain = sellChain(), m = mountApp({ net, chain }), user = userEvent.setup();
+  await settle(m);
+  await openSell(user, amount);
+  await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
+  await screen.findByText(t(key, { percent: '0.01', chain: 'Sepolia' }), { selector: '[role="alert"]' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(chain.describeSell).not.toHaveBeenCalled();
+  expect(chain.sendSell).not.toHaveBeenCalled();
+  expect(m.chain.send).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+  captureStage(state);
 });
