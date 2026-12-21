@@ -211,3 +211,20 @@ test.each([
   act(() => { expect(m.store.importText(JSON.stringify([r]))).toMatchObject({ added: 0, held: 1 }); });
   expect(m.store.getSnapshot()[0]).toEqual(settled);
 });
+
+test.each([
+  ['swap', { fee: '15400000001' }, 'You need 0.015401\u00a0PDEX for the network fee.'],
+  ['poolAdd', { fee: '15400000000' }, 'You need 0.0154\u00a0PDEX for the network fee.'],
+  ['poolRemove', { fee: '1' }, 'You need 0.000001\u00a0PDEX for the network fee.'],
+  ['swap', {}, 'You need PDEX for the network fee.'],
+  ['swap', { fee: '15400000000', feePaid: '1000000000' }, 'You need 0.001\u00a0PDEX for the network fee.'],
+] as const)('Activity shows a refused fee for %s with %j without changing saved amounts', async (kind, fees, expected) => {
+  const original = record(kind);
+  const amounts = { ...original.amounts, ...fees };
+  const m = await open([record(kind, { state: 'failed', amounts,
+    legs: [{ chain: 'polkadex', kind, state: 'failed', error: { code: 'pool.Payment', copyKey: 'err.needFee.main' } }] })]);
+  expect(screen.getByRole('region', { name: t('activity.localTitle') }).querySelector('.tone-error')?.textContent).toBe(expected);
+  expect(m.store.getSnapshot()[0]!.amounts).toEqual(amounts);
+  expect(m.verify).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+});

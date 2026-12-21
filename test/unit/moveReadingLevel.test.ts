@@ -1270,3 +1270,9 @@ test('wallet rejection stays neutral and clear at grade five or below', () => {
   expect(grade(line), line).toBeLessThanOrEqual(5);
   expect(line).toBe('The approval was cancelled. Nothing was sent.');
 });
+
+test('a fee refusal without a saved amount still names the token at grade five or below', () => {
+  const line = t('err.needFee.main', { fee: TESTNET.assets.PDEX.symbol });
+  expect(line).toBe('You need PDEX for the network fee.');
+  expect(grade(line)).toBeLessThanOrEqual(5);
+});
