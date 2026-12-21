@@ -174,7 +174,7 @@ export function MoveProgress({ svc, c, record, inHistory = false, keptNote = fal
     {s && c && svc.session && !foreign && !unchecked && !r.approval && r.state === 'delivered' && r.network === svc.net.genesisHash &&
       (r.form.direction === 'in' ? s.account === r.recipient : !s.evmWrongChain && s.evmAccount?.toLowerCase() === r.recipient.toLowerCase()) &&
       <div aria-live="polite"><NowInWallet key={identity} svc={svc} address={r.recipient} move={r.form.direction === 'out' ? c : null} /></div>}
-    {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown')
+    {r.sell && ['delivery', 'delivered'].includes(r.state) && <p>{r.sell.leftover === null ? t('move.sell.leftoverUnknown', { token: symbolOf(svc.net, 'USDT') })
       : t('move.sell.leftover', { amount: `${toDecimalString(BigInt(r.sell.leftover), r.route.localDecimals)} ${symbolOf(svc.net, 'USDT')}` })}</p>}
     {r.state === 'delivery' && (windowSeconds === null
       ? <p className="muted">{t(foreign ? 'move.untrackedWindow' : 'move.windowUnknownNote')}</p>

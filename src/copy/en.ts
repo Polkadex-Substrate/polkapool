@@ -307,7 +307,7 @@ export const COPY = Object.freeze({
   'move.sell.note': 'Approve once to swap and send on Polkadex. If one fails, both fail. Delivery is a separate step. If you get a better price, the extra {token} stays in your Polkadex wallet.',
   'move.sell.confirm': 'Sell and move',
   'move.sell.leftover': '{amount} stayed in your Polkadex wallet.',
-  'move.sell.leftoverUnknown': 'Check your Polkadex wallet for any USDT that stayed there after the sale.',
+  'move.sell.leftoverUnknown': 'Check your Polkadex wallet for any {token} left after the sale.',
   'move.sell.moveToo': 'Move it too',
   'move.sell.moveTooLater': 'You can move it once this move is delivered.',
   'move.sell.swapBack': 'Swap it back to PDEX',
