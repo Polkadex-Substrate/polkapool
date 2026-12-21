@@ -108,17 +108,21 @@ test('the leftover from the events offers "Move it too" (after delivery) and "Sw
   expect(m.f.sent).toHaveLength(0);
 });
 
-test('an unknown leftover says to check the wallet instead of showing a number', async () => {
-  const chain = sellChain(), m = mountApp({ net: sellNet, chain }), user = userEvent.setup(); await settle(m);
+test.each(['tUSDT', 'USDT'])('an unknown leftover says to check the wallet for %s instead of showing a number', async token => {
+  const net = { ...sellNet, assets: { ...sellNet.assets, USDT: { ...sellNet.assets.USDT!, symbol: token } } };
+  const chain = sellChain(), m = mountApp({ net, chain }), user = userEvent.setup(); await settle(m);
   await openSell(user);
   await user.click(screen.getByRole('button', { name: t('move.sell.review') }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('move.sell.confirm') }));
   vi.mocked(m.chain.source).mockResolvedValue({ state: 'sent', commitment: COMMITMENT, sentAmount: send });
   await user.click(screen.getByRole('button', { name: t('move.recheck') })); await act(async () => { await flush(); });
-  expect(screen.getByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
+  const message = `Check your Polkadex wallet for any ${token} left after the sale.`;
+  expect(screen.getByText(message)).toBeTruthy();
+  if (token === 'tUSDT') captureStage('leftover');
+  expect(screen.queryByRole('button', { name: t('move.sell.swapBack') })).toBeNull();
   expect(screen.queryByRole('button', { name: t('move.sell.moveToo') })).toBeNull();
   await act(async () => { await m.router.navigate('/activity'); });
-  expect(await screen.findByText(t('move.sell.leftoverUnknown'))).toBeTruthy();
+  expect(await screen.findByText(message)).toBeTruthy();
 });
 
 test('"Swap it back" refuses when nothing is spendable or another swap is still open', async () => {

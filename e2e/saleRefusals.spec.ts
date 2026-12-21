@@ -14,11 +14,12 @@ test('Sale, route and Move warnings stay readable at both sizes and text scales'
   try {
     execFileSync(process.execPath, [
       'node_modules/vitest/vitest.mjs', 'run', 'test/ui/sellScreens.test.tsx', 'test/ui/bridgeScreens.test.tsx', 'test/ui/moveSafetyScreens.test.tsx',
-      '-t', 'sale refusal for|UI-22 Move: Enter does what|Move network refusal for|an unknown Move outcome|an amount too small to arrive',
+      '-t', 'sale refusal for|UI-22 Move: Enter does what|Move network refusal for|an unknown Move outcome|an amount too small to arrive|an unknown leftover says',
     ], { env: { ...process.env, POLKAPOOL_STAGED_PREVIEWS: dir }, timeout: 60_000 });
     const styles = (await (await request.get('/')).text()).match(/<link\b[^>]*rel="stylesheet"[^>]*>/g);
     expect(styles?.length).toBeGreaterThan(0);
     const cases = {
+      leftover: t('move.sell.leftoverUnknown', { token: 'tUSDT' }),
       impact: t('move.sellImpact', { percent: '0.01' }),
       small: t('move.sellTooSmall', { chain: 'Sepolia' }),
       price: t('move.priceCheck'),
@@ -45,14 +46,15 @@ test('Sale, route and Move warnings stay readable at both sizes and text scales'
         for (const [state, message] of Object.entries(cases)) {
           await page.goto('/sale-preview-' + state);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
-          const alert = page.getByRole('alert').filter({ hasText: message });
-          await expect(alert).toHaveText(message);
-          await alert.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-          await expectUncovered(alert);
+          const notice = state === 'leftover' ? page.getByText(message, { exact: true })
+            : page.getByRole('alert').filter({ hasText: message });
+          await expect(notice).toHaveText(message);
+          await notice.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await expectUncovered(notice);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-          expect(await alert.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+          expect(await notice.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
           await info.attach(`sale-${state}-${width}-${scale}x.png`, {
-            body: await alert.screenshot({ animations: 'disabled' }), contentType: 'image/png',
+            body: await notice.screenshot({ animations: 'disabled' }), contentType: 'image/png',
           });
         }
       }
