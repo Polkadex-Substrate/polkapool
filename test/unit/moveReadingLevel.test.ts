@@ -1276,3 +1276,11 @@ test('a fee refusal without a saved amount still names the token at grade five o
   expect(line).toBe('You need PDEX for the network fee.');
   expect(grade(line)).toBeLessThanOrEqual(5);
 });
+
+test.each([
+  ['activity.poolAddLine', 'PDEX/USDT pool deposit'],
+  ['activity.poolRemoveLine', 'PDEX/USDT pool withdrawal'],
+] as const)('%s names the action without claiming it went through', (key, expected) => {
+  expect(COPY[key]).toBe(expected);
+  expect(grade(COPY[key])).toBeLessThanOrEqual(5);
+});
