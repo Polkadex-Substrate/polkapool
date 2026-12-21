@@ -278,8 +278,8 @@ describe('a signed transaction whose submit gets no answer', () => {
     expect(events.map((e) => e.type)).toEqual(['openWallet', 'sendUnknown']);
     expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
   });
-  test.each(['Request cancelled: timed out', 'Disconnected from node: request rejected'])(
-    'transport failure after signing keeps the reference for a recheck: %s', async (message) => {
+  test.each(['Request cancelled: timed out', 'Disconnected from node: request rejected', 'Request cancelled', 'Request denied'])(
+    'uncertain reply after signing keeps the reference for a recheck: %s', async (message) => {
       const events: TxEvent[] = [], hashes: string[] = [];
       await submit(noAnswer(true, message), { address: 'es1', signer: {} }, registry,
         { feeAsset: null, mortalityBlocks: 64 }, e => events.push(e), { onTxHash: hash => hashes.push(hash) }).done;
@@ -287,6 +287,13 @@ describe('a signed transaction whose submit gets no answer', () => {
       expect(replay(events)).toEqual({ name: 'unconfirmed', note: 'sendUnknown' });
     },
   );
+  test('a signed fee refusal remains a node refusal even when it says rejected', async () => {
+    const events: TxEvent[] = [], hashes: string[] = [];
+    await submit(noAnswer(true, 'Transaction rejected: Inability to pay some fees'), { address: 'es1', signer: {} }, registry,
+      { feeAsset: null, mortalityBlocks: 64 }, e => events.push(e), { onTxHash: hash => hashes.push(hash) }).done;
+    expect(hashes).toEqual([HASH]);
+    expect(replay(events)).toEqual({ name: 'failed', failure: { code: 'pool.Payment' } });
+  });
   test('a cancelled wallet prompt that timed out before signing stays rejected', async () => {
     const events: TxEvent[] = [], hashes: string[] = [];
     await submit(noAnswer(false, 'Request cancelled: timed out'), { address: 'es1', signer: {} }, registry,
