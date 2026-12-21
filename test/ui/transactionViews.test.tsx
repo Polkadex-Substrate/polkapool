@@ -61,6 +61,20 @@ test.each(['signing', 'unconfirmed', 'failed', 'finalized'] as const)('swap trac
   else expect(screen.queryByText(t('swap.result.unreadable'))).toBeNull();
   view.rerender(<TxTracker svc={svc} snap={{ ...snap, tx: null }} onAgain={() => {}} />); expect(view.container.textContent).toBe('');
 });
+test.each(['add', 'remove'] as const)('pool %s overflow gives advice for the pool, not a swap', kind => {
+  const snap = {
+    state: null, form: { side: 'PDEX' }, remove: { maxShares: null },
+    tx: {
+      plan: { kind }, state: { name: 'failed', failure: { code: 'assetConversion.Overflow' } },
+      feePaid: null, record: { supportCode: '0x1234', amounts: {}, legs: [{}] }, retracted: false,
+    },
+  } as unknown as Parameters<typeof PoolTxTracker>[0]['snap'];
+  render(<PoolTxTracker svc={svc} snap={snap} onAgain={() => {}} />);
+  expect(Array.from(screen.getByRole('status').querySelectorAll('p'), p => p.textContent)).toEqual([
+    'This amount is too large.', 'Try a smaller amount.',
+  ]);
+});
+
 test.each(['add', 'remove'] as const)('pool %s tracker handles tiny positions, absent results and retained fees', (kind) => {
   const snap: any = { state: null, form: { side: 'PDEX' }, remove: { maxShares: null }, tx: { plan: { kind }, state: { name: 'finalized' }, retracted: false,
     feePaid: null, record: { supportCode: '0x1234', amounts: { fee: '1' }, legs: [{}] }, result: { kind: 'amounts', pdex: 1n, usdt: 1n, shares: 1n }, after: { tiny: true, shareBps: 0 } } };
