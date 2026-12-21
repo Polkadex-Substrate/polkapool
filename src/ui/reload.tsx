@@ -29,7 +29,7 @@ export function RetryLoadButton({ onRetry, className = 'btn btn-secondary' }: { 
 function LoadFailedCard({ title, message, onRetry }: { title: string; message: 'conn.sessionLoadFailed' | 'conn.appPartLoadFailed'; onRetry(): void }) {
   return (
     <section className="card">
-      <h1>{title}</h1>
+      <h1 className="card-title">{title}</h1>
       <p className="issue issue-block" role="alert">{t(message)}</p>
       <div className="row"><RetryLoadButton onRetry={onRetry} /><ReloadPageButton /></div>
     </section>
