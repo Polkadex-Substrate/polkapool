@@ -51,7 +51,8 @@ test('Activity, when the Move chunk is gone, offers Reload page next to Try agai
   expect(await screen.findByText(t('activity.movesLoadFailed'))).toBeTruthy();
   expect(t('activity.movesLoadFailed')).toMatch(/updated/);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: t('move.reloadPage') }));
+  // Stored moves start a load before Activity requests its own attempt. Wait for the button to return.
+  await user.click(await screen.findByRole('button', { name: t('move.reloadPage') }));
   expect(reload).toHaveBeenCalledOnce();
   await waitFor(() => expect(screen.getByRole('button', { name: t('move.retryLoad') })).toBeTruthy());
 });

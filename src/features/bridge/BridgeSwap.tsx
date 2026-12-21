@@ -28,9 +28,9 @@ import { ChevronIcon, CloseIcon } from '../../ui/icons.tsx';
 export interface BridgeProps { svc: AppServicesValue | null; localSwap: (routeAllows: () => boolean) => ReactNode; onLocal: () => void; route?: RouteKind | null }
 export function BridgeSwap({ svc, localSwap, onLocal, route = null }: BridgeProps) {
   if (svc?.hashLoadFailed && !svc.hash) return <AppPartLoadFailed title={t('move.title')} onRetry={svc.retryHash} />;
-  if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1>{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} /><ReloadPageButton /></div></section>;
+  if (svc?.moveLoadFailed && !svc.move) return <section className="card"><h1 className="card-title">{t('move.title')}</h1><p className="issue issue-block" role="alert">{t('move.loadFailed')}</p><div className="row"><RetryLoadButton onRetry={svc.loadMove} /><ReloadPageButton /></div></section>;
   // No swap controller means no connection yet; no Move controller (with a connection) means its chunk is still loading (M10 review L1).
-  if (!svc?.move || !svc.swap) return <section className="card"><h1>{t('move.title')}</h1><p role="status">{t(svc?.swap ? 'move.loading' : connectionCopy(svc?.conn).card)}</p></section>;
+  if (!svc?.move || !svc.swap) return <section className="card"><h1 className="card-title">{t('move.title')}</h1><p role="status">{t(svc?.swap ? 'move.loading' : connectionCopy(svc?.conn).card)}</p></section>;
   return <BridgeWorkspace svc={svc} c={svc.move} swap={svc.swap} localSwap={localSwap} onLocal={onLocal} route={route} />;
 }
 
