@@ -552,7 +552,7 @@ export const COPY = Object.freeze({
   'err.priceMoved.main': 'The price moved more than your price protection. Nothing was swapped.',
   'err.priceMoved.second': 'You paid only the network fee of {fee}. New estimate: {amount}.',
   'err.noPool.main': 'You cannot swap right now.',
-  'err.noPool.second': 'The pool needs more tokens for swaps. See Status.',
+  'err.noPool.second': 'There is no pool, or the pool is empty. See Status.',
   'err.amountOutTooHigh.main': 'The pool does not hold that much {asset}.',
   'err.amountOutTooHigh.second': 'Ask for at most {max}.',
   'err.overflow.main': 'This amount is too large for one swap.',
