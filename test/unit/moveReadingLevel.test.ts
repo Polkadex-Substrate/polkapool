@@ -1230,5 +1230,5 @@ test.each([
   expect(main).toBe(`The pool does not hold that much ${symbol}.`);
   expect(second).toBe(`Ask for at most ${shown}\u00a0${symbol}.`);
   expect(grade(main), main).toBeLessThanOrEqual(5);
-  expect(grade(second!.replace(shown, spoken)), second).toBeLessThanOrEqual(5);
+  expect(grade(second!.replace(shown, spoken))).toBeLessThanOrEqual(5);
 });
