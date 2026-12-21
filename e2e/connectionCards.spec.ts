@@ -11,7 +11,7 @@ for (const card of ['swap', 'pool'] as const) for (const scale of [1, 2]) {
     chain.mode = 'refuse';
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    await page.route(/\/assets\/swapSession-[^/]+\.js$/, async route => {
+    await page.route(/\/assets\/client-[^/]+\.js$/, async route => {
       await gate;
       await route.continue();
     });
