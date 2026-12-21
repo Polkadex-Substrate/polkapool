@@ -92,6 +92,12 @@ describe('the limits the signed call keeps (audit MON-16)', () => {
 });
 
 describe('order: what the amount cannot fix comes first', () => {
+  test.each(['none', 'empty'] as const)('pool %s uses the shared liquidity warning before wallet access', pool => {
+    expect(first(ctx({ pool, account: null }))).toMatchObject({
+      code: 'noPool', severity: 'block', copyKey: 'err.noPool.main', secondKey: 'err.noPool.second',
+    });
+  });
+
   test.each([
     [{ configOk: false }, 'config', 'block'],
     [{ approvalsAllowed: false }, 'approvalsOff', 'block'],
