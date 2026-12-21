@@ -55,6 +55,8 @@ export function TxProgress(p: {
   const explorer = p.net.explorer.extrinsicUrl && p.txHash ? p.net.explorer.extrinsicUrl.replace('{hash}', p.txHash) : null;
   const steps = trackerSteps(p.state);
   const vars = { ...limitVars(p.net), ...p.vars };
+  const secondKey = line.secondKey === 'err.overflow.second' && (!p.vars.limit?.trim() || p.vars.limit === t('value.unknown'))
+    ? 'err.arith.second' : line.secondKey;
   return (
     <div className={`tracker tone-${line.tone}`}>
       {p.titleLevel === 3
@@ -74,7 +76,7 @@ export function TxProgress(p: {
       <div id={statusId} role="status" aria-live="polite" className="tracker-status">
         <p className="tracker-main">{wholeTokens(tKey(key(line.copyKey), vars))}</p>
         {p.state.name === 'signing' && !p.txHash && <p>{t('tx.cancelInWallet')}</p>}
-        {line.secondKey && <p>{wholeTokens(tKey(key(line.secondKey), vars))}</p>}
+        {secondKey && <p>{wholeTokens(tKey(key(secondKey), vars))}</p>}
         {p.result}
       </div>
       <p className="muted small">{t('activity.supportCode', { code: p.supportCode })}</p>
