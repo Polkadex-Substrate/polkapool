@@ -940,7 +940,7 @@ test.each([
 
 test.each([
   ['err.noPool.main', 'You cannot swap right now.'],
-  ['err.noPool.second', 'The pool needs more tokens for swaps. See Status.'],
+  ['err.noPool.second', 'There is no pool, or the pool is empty. See Status.'],
 ] as const)('%s explains the swap block at grade five or below', (key, message) => {
   expect(COPY[key]).toBe(message);
   expect(grade(COPY[key]), COPY[key]).toBeLessThanOrEqual(5);
