@@ -183,6 +183,12 @@ test.each(['move.in', 'move.out'] as const)('closed direction names both network
   expect(line).toBe(`You cannot move tokens from ${COPY[key]} right now.`);
 });
 
+test('closed Move help and signing reasons read at grade five', () => {
+  for (const key of ['move.bothClosed', 'move.noSigning', 'move.helpLink', 'help.q.moveClosed', 'help.moveClosed'] as const) {
+    expect(grade(COPY[key]), key).toBeLessThanOrEqual(5);
+  }
+});
+
 test('estimates distinguish outbound arrival from confirmation and include Ethereum time inbound', () => {
   expect(COPY['move.waitIn']).toMatch(/around 20 minutes in all\. That includes about 13 minutes for Ethereum to confirm the move\./);
   expect(COPY['move.waitOut']).toBe('Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.');
@@ -1313,10 +1319,4 @@ test.each([
   const line = t('activity.feeQuote', { fee, token: TESTNET.assets.PDEX.symbol });
   expect(line).toBe(`You need PDEX for the network fee. The quote was ${shown}\u00a0PDEX.`);
   expect(grade(line.replace(shown, spoken))).toBeLessThanOrEqual(5);
-});
-
-test('closed Move help and signing reasons read at grade five', () => {
-  for (const key of ['move.bothClosed', 'move.noSigning', 'move.helpLink', 'help.q.moveClosed', 'help.moveClosed'] as const) {
-    expect(grade(COPY[key]), key).toBeLessThanOrEqual(5);
-  }
 });
