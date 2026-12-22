@@ -5,7 +5,7 @@ import { test } from './support/disconnected.ts';
 import { enlarge } from './support/enlarge.ts';
 import { connection, expect, open } from './support/fixtures.ts';
 
-for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['deposit', 'withdrawal']) {
+for (const width of [320, 390, 1280]) for (const size of [1, 2]) for (const tab of ['deposit', 'withdrawal']) {
   test(`Pool card, ${tab}, ${width}px, ${size * 100}% text`, async ({ page, watch }, info) => {
     await page.setViewportSize({ width, height: 900 });
     if (size === 2) await enlarge(page, size, false);
@@ -29,7 +29,15 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
     await expect(action).toBeDisabled();
     await expect(action).toHaveAccessibleDescription(reason);
     await expect(amount).toHaveAccessibleDescription(reason);
-    await expect(page.locator('#pool-issue')).toBeVisible();
+    await expect(page.locator('#pool-issue')).toBeHidden();
+    await expect(page.getByRole('link', { name: 'What do I get?' })).toHaveCount(0);
+    if (!add) {
+      const labelStyle = (label: string) => page.getByText(label, { exact: true }).evaluate(el => {
+        const { fontSize, fontWeight } = getComputedStyle(el);
+        return { fontSize, fontWeight };
+      });
+      expect(await labelStyle(COPY['pool.remove.exactLabel'])).toEqual(await labelStyle(COPY['pool.remove.percentLabel']));
+    }
     await expect(page.locator('.pool-position')).toBeHidden();
     if (add) await expect(page.getByRole('link', { name: 'Learn more' })).toBeVisible();
     if (width === 320) {

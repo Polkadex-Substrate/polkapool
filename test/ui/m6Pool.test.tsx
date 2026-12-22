@@ -37,12 +37,13 @@ test.each([
   expect(depth()!.querySelector('p')).toBeNull();
 });
 
-test('the benefits link is beside Add, before the inputs and absent on Withdraw (#227)', async () => {
+test('Add keeps only the risk note link to the shares answer (#464)', async () => {
   await setupM6();
   render(<MemoryRouter><PoolPage /></MemoryRouter>);
-  const link = screen.getByRole('link', { name: 'What do I get?' });
+  expect(screen.queryByRole('link', { name: 'What do I get?' })).toBeNull();
+  const link = screen.getByRole('link', { name: t('pool.learn') });
   expect(link.getAttribute('href')).toBe('/help?topic=pool-shares');
-  expect(screen.getByRole('radiogroup', { name: t('pool.tabs') }).nextElementSibling).toBe(link);
+  expect(link.closest('.pool-notes')).toBeTruthy();
   fireEvent.click(screen.getByRole('radio', { name: t('pool.tab.remove') }));
   expect(screen.queryByRole('link', { name: 'What do I get?' })).toBeNull();
 });

@@ -8,12 +8,16 @@ for (const width of [320, 1280]) {
     if (width === 320) await enlarge(page, 2, false);
     await open(page, '/pool', COPY['nav.pool']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-    const link = page.getByRole('link', { name: COPY['pool.sharesLink'] });
+    const link = page.getByRole('link', { name: COPY['pool.learn'] });
     const capture = async (name: string) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await info.attach(`${name}-${width}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     };
     await page.getByRole('radio', { name: COPY['pool.tab.add'], exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#pool-add-PDEX')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#pool-add-USDT')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(link).toBeFocused();
     await capture('add');
