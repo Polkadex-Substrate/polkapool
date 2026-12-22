@@ -654,6 +654,14 @@ body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .
   border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: var(--shadow);
   padding: 18px 20px calc(20px + env(safe-area-inset-bottom));
 }
+/* Let the Swap review use the space above it on phones. Longer reviews
+   still scroll as a whole so the actions never cover a warning. */
+@media (max-width: 639px) {
+  .sheet[aria-labelledby="review-title"] {
+    max-height: calc(100vh - 12px);
+    max-height: calc(100dvh - max(12px, env(safe-area-inset-top)));
+  }
+}
 @media (min-width: 640px) {
   .sheet-backdrop { align-items: center; padding: 16px; }
   .sheet { border-radius: var(--radius-xl); border-bottom: 1px solid var(--border-strong); }
