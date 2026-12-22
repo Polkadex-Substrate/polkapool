@@ -32,3 +32,15 @@ for (const detected of [true, false]) {
     await expect(trigger).toBeFocused();
   });
 }
+
+test('wallet setup takes priority over the return link until dismissed', async ({ page }) => {
+  await open(page, '/no-such-page', COPY['shell.notFound']);
+  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  const link = page.getByRole('link', { name: COPY['shell.backToSwap'] });
+  const pink = await link.evaluate(el => getComputedStyle(el).backgroundColor);
+  await page.getByRole('banner').getByRole('button', { name: COPY['wallet.connectWallet'] }).click();
+  await expect(page.getByRole('button', { name: 'Refresh page' })).toHaveCSS('background-color', pink);
+  await expect(link).not.toHaveCSS('background-color', pink);
+  await page.keyboard.press('Escape');
+  await expect(link).toHaveCSS('background-color', pink);
+});
