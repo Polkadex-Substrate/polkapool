@@ -116,6 +116,30 @@ describe('mainnet values pinned from the chain', () => {
   });
 });
 
+describe('single-source swap cap at build and startup (#110)', () => {
+  // Supply the unrelated required fields from fixtures so they cannot mask a cap failure.
+  const network = (cap: unknown): PolkadexNetworkConfig => ({
+    ...MAINNET, minSpecVersion: 394, assets: TESTNET.assets, pool: TESTNET.pool, status: TESTNET.status,
+    rpc: { ...MAINNET.rpc, crossCheck: [], userSelectable: [] },
+    limits: { ...MAINNET.limits, singleSourceSwapCapUsdt: cap as bigint | null },
+  });
+  test.each([0n, -1n, 1n << 128n, 1, '1', undefined])('rejects an invalid cap (%o)', (cap) => {
+    const problem = 'limits.singleSourceSwapCapUsdt must be null or a positive u128';
+    expect(validateConfig(network(cap))).toEqual([problem]);
+    expect(validateNetwork(network(cap))).toEqual({ ok: false, problems: [problem] });
+  });
+  test.each([1n, (1n << 128n) - 1n])('accepts a positive u128 boundary (%s)', (cap) => {
+    expect(validateConfig(network(cap))).toEqual([]);
+    expect(validateNetwork(network(cap))).toEqual({ ok: true, problems: [] });
+  });
+  test('an unset cap is valid in the source but blocks single-source mainnet startup', () => {
+    expect(validateConfig(network(null))).toEqual([]);
+    expect(validateNetwork(network(null))).toEqual({
+      ok: false, problems: ['required value is null: rpc.crossCheck or limits.singleSourceSwapCapUsdt'],
+    });
+  });
+});
+
 // Bad URLs are split with + so the keyed-url guard, which scans this file
 // too, does not see a literal keyed URL in the repo.
 describe('validateConfig catches bad values', () => {
