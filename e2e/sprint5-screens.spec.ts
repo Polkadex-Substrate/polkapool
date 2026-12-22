@@ -98,10 +98,12 @@ async function shoot(page: Page, n: number, route: string, state: string, widths
     // No sideways scroll at 320 (WCAG reflow).
     if (width === 320) expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}-${width}.png`), fullPage: false, animations: 'disabled' });
-    if (state === 'empty-disconnected' && width === 320) {
+    if (n === 15 || (state === 'empty-disconnected' && width === 320)) {
       // Chromium paints fixed elements at the current offset in a full-page image.
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       await page.setViewportSize({ width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+    }
+    if (state === 'empty-disconnected' && width === 320) {
       expect(await page.evaluate(() => window.scrollY), 'keep the hidden skip link above the full page').toBe(0);
       await expectUncovered(page.locator('.move-tabs [aria-pressed="true"]'));
       await expectUncovered(page.locator('.swap-form .details-row summary'));
