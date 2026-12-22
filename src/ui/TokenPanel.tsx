@@ -42,7 +42,9 @@ function LocalToken({ asset, net, picker }: { asset: Asset; net: Readonly<Polkad
       else if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setOpen(true); }
     }}>
     <button ref={trigger} type="button" className="token-chip" value={asset} disabled={picker.disabled}
-      aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}, ${symbol}`} aria-describedby={picker.describedBy}
+      aria-haspopup="listbox" aria-expanded={open}
+      aria-label={t(picker.side === 'from' ? 'swap.token.from' : 'swap.token.to', { token: symbol, network: net.label })}
+      aria-describedby={picker.describedBy}
       onClick={() => setOpen(!open)}>
       <TokenIcon asset={asset} size={32} />
       <span className="token-identity"><span>{symbol}</span><span className="token-name">{net.label}</span></span>
