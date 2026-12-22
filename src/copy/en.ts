@@ -180,7 +180,7 @@ export const COPY = Object.freeze({
   'move.state.unchecked': 'Not checked yet in this visit. The status shown here updates once the networks have been read.',
   'move.stateFor': '{title}, started {time}:',
   'move.state.noMessage': 'This app cannot describe the state of this move. Keep its reference, and do not send again until you have checked your wallet.',
-  'move.noEstimate': '—',
+  'move.noEstimate': '-',
   'move.etaIn': 'Most moves take about 20 minutes',
   'move.etaOut': 'Funds can arrive in about 5 minutes',
   'move.waitOut': 'Funds often arrive in about 5 minutes. The app shows Received once the receiving network confirms the move. That can take longer.',
