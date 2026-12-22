@@ -87,3 +87,11 @@ describe('every package npm ci installs runs on the Node floor (engine-strict)',
     expect(Object.values(LOCK.packages).filter((p) => p.engines?.node !== undefined).length).toBeGreaterThan(100);
   });
 });
+
+test('every locked semver 6 copy meets the build tool floor', () => {
+  for (const [path, entry] of Object.entries(LOCK.packages)) {
+    if (!path.endsWith('/node_modules/semver') && path !== 'node_modules/semver') continue;
+    const locked = version(entry.version!);
+    if (locked[0] === 6) expect(cmp(locked, [6, 3, 2]), path).toBeGreaterThanOrEqual(0);
+  }
+});
