@@ -1,4 +1,5 @@
 import { COPY } from '../src/copy/en.ts';
+import { test as disconnected } from './support/disconnected.ts';
 import { connection, expect, open, test } from './support/fixtures.ts';
 
 test.use({ viewport: { width: 320, height: 700 } });
@@ -46,7 +47,7 @@ test('wallet setup takes priority over the return link until dismissed', async (
 });
 
 for (const width of [320, 1280]) {
-  test(`toolbar help and passive wallet discovery at ${width}px`, async ({ page }, info) => {
+  disconnected(`toolbar help and passive wallet discovery at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
