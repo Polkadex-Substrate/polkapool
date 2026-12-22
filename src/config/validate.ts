@@ -2,6 +2,7 @@
 // list means usable; any entry means the app shows "This app's settings do not
 // match the network" and starts nothing.
 
+import { U128_MAX } from '../core/amounts/rounding.ts';
 import { isValidAssetId } from '../core/encoding/assetKind.ts';
 import { capProblems } from '../core/bridge/caps.ts';
 import type { AssetConfig, PolkadexNetworkConfig } from './networks.ts';
@@ -117,6 +118,10 @@ export function validateConfig(c: PolkadexNetworkConfig): string[] {
   if (c.limits.protectionMaxBps > 500) out.push('limits.protectionMaxBps above the 5% cap (PRD FR-S2)');
   if (!c.limits.protectionPresetsBps.includes(c.limits.protectionDefaultBps)) out.push('limits.protectionDefaultBps is not a preset');
   if (c.limits.protectionPresetsBps.some((p) => p > c.limits.protectionMaxBps)) out.push('a protection preset exceeds the cap');
+  const cap = c.limits.singleSourceSwapCapUsdt;
+  if (cap !== null && (typeof cap !== 'bigint' || cap <= 0n || cap > U128_MAX)) {
+    out.push('limits.singleSourceSwapCapUsdt must be null or a positive u128');
+  }
   if (c.faucetUrl !== null) checkFaucet(c.faucetUrl, c.isTestnet, out);
   try { new URL(c.siteUrl); } catch { out.push('siteUrl is not a URL'); }
   for (const key of ['notesUrl', 'publishUrl'] as const) {

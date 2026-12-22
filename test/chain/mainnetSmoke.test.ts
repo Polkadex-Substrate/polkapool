@@ -4,7 +4,7 @@
 // The fake node records every call: none may submit anything.
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,9 +27,9 @@ beforeAll(async () => {
 });
 afterAll(() => { server.close(); node.stop(); rmSync(out, { recursive: true, force: true }); });
 
-function smoke(args: string[]): Promise<{ code: number; out: string }> {
+function smoke(args: string[], cwd = REPO): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', 'scripts/spikes/mainnet-smoke.mjs', ...args], { cwd: REPO });
+    const p = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', 'scripts/spikes/mainnet-smoke.mjs', ...args], { cwd });
     let text = '';
     p.stdout.on('data', (d) => { text += String(d); });
     p.stderr.on('data', (d) => { text += String(d); });
@@ -52,6 +52,29 @@ test('self check is clean, the runtime quote equals the local formula both ways 
   expect(node.calls.filter((c) => c.startsWith('author_'))).toEqual([]);
 });
 
+test.each([123456789123n, -123456789123n])('single-source smoke checks the configured cap without printing it (%s)', async (cap) => {
+  // Exercise the actual CLI with a synthetic limit in a throwaway copy. No runtime override.
+  const root = mkdtempSync(join(out, 'cap-'));
+  for (const path of ['src', 'scripts/spikes', 'package.json']) cpSync(join(REPO, path), join(root, path), { recursive: true });
+  symlinkSync(join(REPO, 'node_modules'), join(root, 'node_modules'), 'junction');
+  const limits = join(root, 'src/config/limits.ts');
+  const original = readFileSync(limits, 'utf8');
+  expect(original).toContain('singleSourceSwapCapUsdt: null');
+  writeFileSync(limits, original.replace('singleSourceSwapCapUsdt: null', `singleSourceSwapCapUsdt: ${cap}n`));
+  const r = await smoke(['--network', 'polkadex-testnet', '--rpc', url], root);
+  expect(r.out).not.toContain('123456789123');
+  if (cap > 0n) {
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('ok      no cross-check endpoint, single-source swap cap applies');
+  } else {
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('FAILED  config limits.singleSourceSwapCapUsdt');
+    expect(r.out).toContain('NOT SET the session checks');
+    expect(r.out).not.toContain('start-up self-check');
+    expect(r.out).toMatch(/^NOT READY$/m);
+  }
+});
+
 test('with the mainnet config as it is: NOT READY, each null named, what the chain says shown, no session check run', async () => {
   const r = await smoke(['--network', 'polkadex', '--rpc', url]);
   expect(r.code).toBe(1);
@@ -63,6 +86,12 @@ test('with the mainnet config as it is: NOT READY, each null named, what the cha
   for (const m of ['assets.USDT', 'pool.lpTokenId', 'status.publicKeys', 'rpc.crossCheck or limits.singleSourceSwapCapUsdt']) expect(r.out).toContain(`NOT SET config ${m} is null`);
   expect(r.out).toContain('NOT SET the session checks (self-check, quotes, fee, call, cross-check) wait for the values above');
   expect(r.out).toMatch(/^NOT READY$/m);
+});
+
+test('a temporary cross-check probe cannot fill a missing mainnet price-source setting', async () => {
+  const r = await smoke(['--network', 'polkadex', '--rpc', url, '--cross-check', url]);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain('NOT SET config rpc.crossCheck or limits.singleSourceSwapCapUsdt is null');
 });
 
 test('--write saves the capture the mainnet fixture tests read, with the v14, v15 and v16 metadata', async () => {
