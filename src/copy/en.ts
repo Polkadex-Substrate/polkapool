@@ -108,7 +108,7 @@ export const COPY = Object.freeze({
   'move.estimatePermission': 'Fee to let the app spend (estimate)',
   'move.estimateReset': 'Fee to clear the old limit (estimate)',
   'move.estimateNew': 'Set the old limit to zero first. Then check the new fee.',
-  'move.estimateAfter': 'We can check the move fee once you approve.',
+  'move.estimateAfter': 'We can check the fee to send once you set the new limit.',
   'move.estimateFailed': 'We could not read the quote.',
   'move.estimateWait': 'We are checking the fees.',
   'move.estimateWallet': 'Link your wallet to check the fees.',
