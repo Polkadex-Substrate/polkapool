@@ -121,5 +121,6 @@ test('if the reader moved focus while Help loaded, opening the answer leaves foc
 test('Help groups the common tasks before release diagnostics', async () => {
   await show(null);
   const headings = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent);
+  expect(screen.getByText(t('help.q.minimum', helpVars)).closest('details')!.nextElementSibling?.textContent).toBe('Swaps and pools');
   expect(headings).toEqual(['Getting started', 'Swaps and pools', 'Other networks', 'Support', t('help.real.title')]);
 });
