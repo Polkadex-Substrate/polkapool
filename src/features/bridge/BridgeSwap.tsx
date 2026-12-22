@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { moveDirection } from '../status/direction.ts';
 import { ChangeReference, RecoveryReferenceForm } from './RecoveryReferenceForm.tsx';
 import { t, tKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton, AppPartLoadFailed } from '../../ui/reload.tsx';
@@ -151,6 +153,13 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
   const canTransfer = (next: typeof direction) => c.allows(next) && (next === 'in' || svc.session!.capabilities().signing.ok);
   const canChoose = (next: typeof direction, first: boolean) => canTransfer(next) && (!first || c.allowsRoute(next));
   const inOpen = canTransfer('in'), outOpen = canTransfer('out'), swapOpen = c.allowsRoute('out');
+  const closedReason = (feature: 'moveIn' | 'moveOut') => {
+    const view = moveDirection(svc.net, svc, feature);
+    // The status switch may be open while local approvals are unavailable.
+    return view.kind === 'open' ? t('move.noSigning') : tKey(view.whyKey, {}, 'status.noMessage');
+  };
+  const whyIn = !inOpen && closedReason('moveIn');
+  const whyOut = !outOpen && closedReason('moveOut');
   const directionId = useId(), closedId = useId(), linkedId = useId(), swapId = useId();
   const directionOpen = incoming ? inOpen : outOpen;
   const blocked = !route && (!directionOpen || (mixed && !swapOpen));
@@ -410,9 +419,12 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
                 </span>
               </div>
             </div>
-            {(!inOpen || !outOpen) && <p className="move-wide note" id={closedId}>
-              {!inOpen && t('move.closed', { direction: t('move.in', names) })}{' '}
-              {!outOpen && t('move.closed', { direction: t('move.out', names) })}
+            {(whyIn || whyOut) && <p className="move-wide note" id={closedId}>
+              {whyIn === whyOut ? <>{t('move.bothClosed')} {whyIn}</> : [
+                whyIn && t('move.in', names) + '. ' + whyIn,
+                whyOut && t('move.out', names) + '. ' + whyOut,
+              ].filter(Boolean).join(' ')}{' '}
+              <Link className="link" to="/help?topic=move-closed" aria-label={t('move.helpLink')}>{t('nav.help')}</Link>
             </p>}
             <div className="token-panel">
               {inlineWallets && <div className="move-wallets">{incoming ? ethereumWallet : polkadexWallet}</div>}

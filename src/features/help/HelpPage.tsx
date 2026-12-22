@@ -26,6 +26,7 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.poolShares', 'help.poolShares'],
   ['help.q.pool', 'help.pool'],
   ['help.q.usdtLeft', 'help.usdtLeft'],
+  ['help.q.moveClosed', 'help.moveClosed'],
   ['help.q.usdtBack', 'help.usdtBack'],
   ['help.q.expired', 'help.expired'],
   ['help.q.support', 'help.support'],
@@ -82,17 +83,19 @@ export function HelpPage(props: HelpProps) {
 
 function RoutedHelp(props: HelpProps) {
   const [params] = useSearchParams();
-  return <HelpContent {...props} showShares={params.get('topic') === 'pool-shares'} />;
+  const topic = params.get('topic');
+  const target = topic === 'pool-shares' ? 'help.q.poolShares' : topic === 'move-closed' ? 'help.q.moveClosed' : undefined;
+  return <HelpContent {...props} target={target} />;
 }
 
-function HelpContent({ net, build, loadRelease, showShares = false }: HelpProps & { showShares?: boolean }) {
-  const shares = useRef<HTMLElement>(null);
+function HelpContent({ net, build, loadRelease, target }: HelpProps & { target?: CopyKey | undefined }) {
+  const answer = useRef<HTMLElement>(null);
   useEffect(() => {
     // The deferred route focuses its heading first. Respect anyone who has already moved on.
-    if (showShares && (document.activeElement === document.body || document.activeElement === document.getElementById('help-title'))) {
-      shares.current!.focus();
+    if (target && (document.activeElement === document.body || document.activeElement === document.getElementById('help-title'))) {
+      answer.current!.focus();
     }
-  }, [showShares]);
+  }, [target]);
   const svc = useAppServices();
   const stateKey = (net ? helpMoveOutKey(moveDirection(net, svc, 'moveOut')) : 'help.moveOut.none') as CopyKey;
   const base = answerVars(net);
@@ -108,8 +111,8 @@ function HelpContent({ net, build, loadRelease, showShares = false }: HelpProps 
           {q === 'trade.swapGuide' && <h2 className="section-title">{t('help.trading')}</h2>}
           {q === 'help.q.usdtLeft' && <h2 className="section-title">{t('help.networks')}</h2>}
           {q === 'help.q.support' && <h2 className="section-title">{t('help.supportTitle')}</h2>}
-          <details className="faq-item" open={showShares && q === 'help.q.poolShares'}>
-            <summary ref={q === 'help.q.poolShares' ? shares : null}>{t(q, vars)}<ChevronIcon className="chev" /></summary>
+          <details className="faq-item" open={q === target}>
+            <summary ref={q === target ? answer : null}>{t(q, vars)}<ChevronIcon className="chev" /></summary>
             {paragraphs(q, a, net, stateKey).map((key) => <p key={key}>{t(key, vars)}</p>)}
           </details>
           </Fragment>
