@@ -20,8 +20,8 @@ const actors: ReturnType<typeof moveSetup>[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
 afterEach(() => { cleanup(); actors.splice(0).forEach((f) => f.c.stop()); vi.runOnlyPendingTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 const requested = "Backup download requested. Check your browser's downloads before leaving.";
-const scope = 'Export includes swap, pool and move history for all accounts on this network, including records hidden by filters.';
-const recovery = 'Swap recovery details needed to continue a swap across networks are not included.';
+const scope = 'All accounts on this network, even hidden entries.';
+const recovery = 'Excludes details needed to resume a cross-network swap.';
 const button = () => screen.getByRole('button', { name: t('activity.export') });
 const status = () => screen.getByRole('status', { name: 'Activity export status' });
 const record: ActivityRecord = { v: 1, id: 'aaaa1111', network: TESTNET.id, account: ALICE, kind: 'poolAdd', state: 'finalized', createdMs: 1, updatedMs: 1,

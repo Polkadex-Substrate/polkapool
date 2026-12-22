@@ -31,7 +31,7 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
     await expect(amount).toHaveAccessibleDescription(reason);
     await expect(page.locator('#pool-issue')).toBeVisible();
     await expect(page.locator('.pool-position')).toBeHidden();
-    if (add) await expect(page.getByText(COPY['pool.risk.title'])).toBeVisible();
+    if (add) await expect(page.getByRole('link', { name: 'Learn more' })).toBeVisible();
     if (width === 320) {
       // Checking the document order alone misses sticky controls covering a field or warning.
       const bounds = await page.evaluate(() => ({

@@ -117,3 +117,9 @@ test('if the reader moved focus while Help loaded, opening the answer leaves foc
   expect(screen.getByText(shares).closest('details')!.open).toBe(true);
   expect(document.activeElement).toBe(other.getByRole('button'));
 });
+
+test('Help groups the common tasks before release diagnostics', async () => {
+  await show(null);
+  const headings = screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent);
+  expect(headings).toEqual(['Getting started', 'Swaps and pools', 'Other networks', 'Support', t('help.real.title')]);
+});
