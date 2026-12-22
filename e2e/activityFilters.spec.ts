@@ -184,7 +184,7 @@ test('an open Activity tab lists and exports the swap and Move saved in another 
   await expect(page.getByText(HASH, { exact: true })).toBeVisible();
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: COPY['activity.export'] }).click();
-  const backup = JSON.parse(await readFile((await downloaded).path(), 'utf8'));
+  const backup = JSON.parse(await readFile(await (await downloaded).path(), 'utf8'));
   expect(backup.activity).toMatchObject([{ id: records[0]!.id }]);
   expect(backup.moves).toMatchObject([{ id: moves[0]!.id }]);
 });
