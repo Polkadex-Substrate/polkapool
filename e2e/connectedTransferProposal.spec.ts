@@ -19,6 +19,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
       const to = page.getByRole('combobox', { name: 'To ' + chain, exact: true });
       await to.selectOption(first ? 'PDEX' : 'USDT');
+      await page.locator('.move-details > summary').click();
       const swap = page.getByRole('checkbox', { name: /First swap/ });
       if (first) { await swap.focus(); await page.keyboard.press('Space'); }
       const from = page.getByRole('combobox', { name: 'From ' + NET.label, exact: true });

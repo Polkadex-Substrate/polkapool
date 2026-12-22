@@ -83,6 +83,7 @@ for (const scenario of ['halt', 'swapsClosed'] as const) for (const [width, scal
       await expect(page.getByRole('combobox', { name: 'From Sepolia' })).toBeEnabled();
       await networks.selectOption('out');
       await expect(page.getByRole('combobox', { name: 'To Sepolia' })).toBeEnabled();
+      await page.locator('.move-details > summary').click();
       await expect(page.getByRole('checkbox', { name: /First swap/ })).toBeDisabled();
     }
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
@@ -162,6 +163,11 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await expect(from).toHaveValue('USDT');
     await expect(to).toHaveValue('USDT');
     await to.focus(); await page.keyboard.press('Tab');
+    await expect(page.locator('.recipient-choice button')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.move-details > summary')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
     const first = page.getByRole('checkbox', { name: /First swap/ });
     await expect(first).toBeFocused();
     await page.keyboard.press('Space');

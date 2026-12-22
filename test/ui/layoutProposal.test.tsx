@@ -71,7 +71,12 @@ test('a staged transfer keeps the swap and move costs separate until each review
   await user.click(screen.getByRole('button', { name: COPY['move.across'] }));
   await user.selectOptions(await screen.findByLabelText(COPY['move.direction']), 'out');
   await user.selectOptions(screen.getByLabelText(/^To Sepolia/), 'PDEX');
+  const details = document.querySelector<HTMLDetailsElement>('.move-details')!;
+  expect(details.querySelector('input[type=checkbox]')).toBeTruthy();
+  const summary = details.querySelector('summary')!;
+  await user.click(summary);
   await user.click(screen.getByRole('checkbox', { name: /First swap/ }));
+  expect(summary.textContent).toContain('First swap tUSDT');
   expect(screen.getByText('Check what you will get in the move review after the swap.')).toBeTruthy();
   const fees = document.querySelectorAll('.move-card .quote-summary dl');
   expect(fees).toHaveLength(2);
