@@ -229,7 +229,6 @@ function PoolForms({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: P
           </label>
         ))}
       </div>
-      {tab === 'add' && <Link className="link pool-shares-link" to="/help?topic=pool-shares">{t('pool.sharesLink')}</Link>}
       {tab === 'add' ? <AddForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} /> : <RemoveForm svc={svc} s={s} c={c} w={w} settingsOpen={settingsOpen} />}
     </div>
   );
@@ -267,7 +266,7 @@ function IssueAndCta({ svc, s, c, view, settingsOpen }: {
       <div id="pool-issue" role="status" aria-live="polite" className={issue?.severity === 'block' && text ? 'issue issue-block' : 'issue'}>
         {text && <p>{amountLimit ? reviewFigures(text.main) : text.main}</p>}
         {empty && issue?.code === 'empty' &&
-          <p>{t(s.form.tab === 'add' ? 'pool.enterAmount' : 'pool.cta.chooseAmount')}</p>}
+          <p className="sr-only">{t(s.form.tab === 'add' ? 'pool.enterAmount' : 'pool.cta.chooseAmount')}</p>}
         {s.reviewWait === 'checking' && <p>{t('review.checkingPrice')}</p>}
         {text?.second && <p>{amountLimit ? reviewFigures(text.second) : text.second}</p>}
         {s.notice && <p>{tKey(s.notice)}</p>}
@@ -323,9 +322,9 @@ function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: Poo
         ))}
       </div>
       {plan && shareAfter !== null && (
-        <p className="muted small pool-line">
-          {reviewFigures(t('pool.add.sharesAbout', { shares: sharesOf(plan.expectedShares) }))}{' '}
-          {t(s.held === null ? 'pool.add.newOnly' : 'pool.add.total', { share: depositShareText(shareAfter) })}
+        <p className="muted small pool-line pool-estimate">
+          <span>{reviewFigures(t('pool.add.sharesAbout', { shares: sharesOf(plan.expectedShares) }))}</span>{' '}
+          <span>{t(s.held === null ? 'pool.add.newOnly' : 'pool.add.total', { share: depositShareText(shareAfter) })}</span>
         </p>
       )}
       <div className="pool-notes">
@@ -358,7 +357,7 @@ function RemoveForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: 
         ))}
       </div>
       <label className="field">
-        <span>{t('pool.remove.exactLabel')}</span>
+        <span className="panel-label">{t('pool.remove.exactLabel')}</span>
         <input
           ref={exactRef} name="shares" className="input" inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="0"
           value={s.form.sharesText} onChange={(e) => c.setSharesText(e.target.value)} aria-describedby="pool-issue"
