@@ -83,10 +83,11 @@ test('an unavailable reverse direction is explained and cannot replace the selec
   expect(move.getSnapshot().form).toBe(original);
   expect(move.getSnapshot().error).toBeNull();
   expect(direction().options[1]!.disabled).toBe(true);
-  expect(description(direction())).toBe('You cannot move tokens from Polkadex testnet to Sepolia right now.');
+  expect(description(direction())).toBe('Polkadex testnet to Sepolia. ' + t('status.dir.why.unverified') + ' Help with moves');
+  expect(screen.getByRole('link', { name: 'Help with moves' }).getAttribute('href')).toBe('/help?topic=move-closed');
   expect(primary().disabled).toBe(false);
   await refresh('moveIn');
-  expect(description(direction())).toBe('You cannot move tokens from Sepolia to Polkadex testnet right now.');
+  expect(description(direction())).toBe('Sepolia to Polkadex testnet. ' + t('status.dir.why.unverified') + ' Help with moves');
   expect(direction().options[0]!.disabled).toBe(true);
   expect(direction().options[1]!.disabled).toBe(false);
   expect(primary().disabled).toBe(true);
@@ -212,7 +213,7 @@ test('outgoing review rechecks runtime signing at submit and preserves the selec
   expect(primary().disabled).toBe(true);
   expect(select('To Sepolia').value).toBe('USDT');
   expect(first().disabled).toBe(true);
-  expect(description(primary())).toBe('You cannot move tokens from Polkadex testnet to Sepolia right now.');
+  expect(description(primary())).toBe('Polkadex testnet to Sepolia. You cannot approve on Polkadex right now. Help with moves');
 });
 
 test('the wrapping direction text tracks configured choices and cannot replace the native label', async () => {
@@ -228,4 +229,18 @@ test('the wrapping direction text tracks configured choices and cannot replace t
   await user.selectOptions(direction(), 'in');
   expect(value()?.textContent).toBe('Home to Peer');
   expect(direction().value).toBe('out');
+});
+
+test('one shared notice explains a pause in both directions and disappears on recovery', async () => {
+  const { m, move } = await openMove();
+  const gate = vi.spyOn(StatusClient.prototype, 'allows').mockReturnValue(false);
+  act(() => move.clearError());
+  expect(description(direction())).toBe('Both ways are closed. ' + t('status.dir.why.unverified') + ' Help with moves');
+  expect(direction().options[0]!.disabled).toBe(true);
+  expect(direction().options[1]!.disabled).toBe(true);
+  gate.mockReturnValue(true);
+  act(() => move.clearError());
+  expect(direction().hasAttribute('aria-describedby')).toBe(false);
+  expect(screen.queryByRole('link', { name: 'Help with moves' })).toBeNull();
+  expect(m.chain.send).not.toHaveBeenCalled();
 });
