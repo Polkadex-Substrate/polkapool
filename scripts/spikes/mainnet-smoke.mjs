@@ -79,7 +79,7 @@ try {
   // Check the shipped settings, not the temporary RPC addresses used for this probe.
   const problems = validateConfig(base);
   for (const problem of problems) line('FAILED', `config ${problem}`);
-  const missing = requiredNulls(net).filter((m) => m !== 'genesisHash' && m !== 'minSpecVersion');
+  const missing = requiredNulls(base).filter((m) => m !== 'genesisHash' && m !== 'minSpecVersion');
   for (const m of missing) line('NOT SET', `config ${m} is null`);
   const needed = missing.filter((m) => m !== 'status.publicKeys');
   if (args.includes('--write')) {
