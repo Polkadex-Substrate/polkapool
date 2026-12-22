@@ -351,7 +351,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
 .wallet-balances .kv a { text-decoration: underline; }
 .wallet-now { overflow-wrap: anywhere; }
 /* While Refresh page is primary, keep the underlying form usable but secondary. */
-body:has(.wallet-panel > .btn-cta) main .btn-cta:enabled:not(.btn-danger) {
+body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .btn-accent:not(:disabled):not([aria-disabled="true"])) {
   background: var(--surface-2); color: var(--text); border-color: var(--violet-border);
 }
 .wallet-panel { max-height: calc(100vh - 80px); overflow-y: auto; overflow-x: hidden; }
