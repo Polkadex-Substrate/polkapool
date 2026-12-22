@@ -1,10 +1,13 @@
 // Small inline SVG icons, drawn for this app. Colours come from CSS through
-// currentColor or class names; the only literal fills are the token and
+// currentColor or class names; the only literal fills are the
 // account marks, set as SVG presentation attributes (not style attributes,
 // which the CSP blocks). Decorative icons are aria-hidden; a control that
 // shows only an icon carries its own aria-label.
 
 import type { SwapAsset } from '../core/swap/preflight.ts';
+
+import pdex from './tokens/pdex.svg?no-inline';
+import usdt from './tokens/usdt.svg?no-inline';
 
 type P = { className?: string };
 
@@ -21,24 +24,11 @@ export function BrandMark({ className }: P) {
   );
 }
 
-/** Token marks: initials drawn as paths, so no text lives in a component. Neutral, never a third party's logo. */
+/** Original files from the Polkadex media kit (Icon/Dark Background/logo.svg)
+ * https://polkadex.ee/mediaKit/PolkadexLogo.zip and https://tether.to/images/logoCircle.svg.
+ * The adjacent symbol and network identify the asset, including test tokens. */
 export function TokenIcon({ asset, size = 28, className }: P & { asset: SwapAsset; size?: number }) {
-  if (asset === 'PDEX') {
-    return (
-      <svg className={className} viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
-        <circle cx="16" cy="16" r="16" fill="#E6007A" />
-        <path d="M12 23V9h5.2a4.4 4.4 0 0 1 0 8.8H12" fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-  // A plain "T" on a neutral disc: drawn here, and deliberately not a copy or
-  // an approximation of the issuer's logo.
-  return (
-    <svg className={className} viewBox="0 0 32 32" width={size} height={size} aria-hidden="true" focusable="false">
-      <circle cx="16" cy="16" r="16" fill="#2F3340" />
-      <path d="M10 10h12M16 10v13" fill="none" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
-    </svg>
-  );
+  return <img className={className} src={asset === 'PDEX' ? pdex : usdt} width={size} height={size} alt="" aria-hidden="true" />;
 }
 
 /** A small mark derived from the address, so a different account looks different at a glance. */
