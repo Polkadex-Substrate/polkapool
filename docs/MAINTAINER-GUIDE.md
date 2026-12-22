@@ -778,9 +778,12 @@ change in a PR or on main. Its artifact contains 14 PNGs for Sprint 4 screen 23
 and Sprint 5 screens 12 and 13. Record the run URL and commit in the release issue
 after reviewing the desktop and phone layouts.
 
-With both suites enabled, five cases still use `test.fixme`. Sprint 4 screens
-7, 8, 10 and 29 need live route or state changes, error handling or a custom
-review window. Sprint 5 screen 15 needs a live route. Screen 11 uses simulated
+Sprint 4 screens 7 and 8 use simulated changes to the bridge fee and a
+failed route read. Check the error in the review sheet and on the form at
+both widths. With both suites enabled, three cases still use `test.fixme`.
+Sprint 4 screens 10 and 29 need a changing transfer with a screen reader
+or a custom review window. Sprint 5 screen 15 needs a live route.
+Screen 11 uses simulated
 route reads to check keyboard focus on review and after Back. Screen 14 uses
 a saved checkpoint and two fixture accounts. Track live evidence separately.
 Replace a `fixme` only when a fixture can exercise the intended state.

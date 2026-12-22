@@ -15,12 +15,18 @@ request run exercises the proposed merge. Repeat on the selected release
 revision after merge, and whenever the candidate changes.
 
 The normal browser run skips 25 Sprint 4 and 27 Sprint 5 cases. The inventory
-runs both suites with simulated wallets and networks. It requires the 47
-runnable cases and the 222 PNGs in the [capture list](../scripts/ci/release-screens.json),
+runs both suites with simulated wallets and networks. It requires the 49
+runnable cases and the 226 PNGs in the [capture list](../scripts/ci/release-screens.json),
 including desktop and phone pairs,
 viewport and full-page views, and the two close-ups. The index lists the
 SHA-256 of each image. Review viewport images for focus and obscured controls
 and record findings on the issue. Full-page captures can repeat sticky bars.
+
+Sprint 4 screens 7 and 8 simulate a fee change during confirmation and a
+failed route read before review. Check that the changed fee clears consent
+and disables confirmation, and that the failed read leaves the form open
+with one error. Neither case requests a signature. The fixed review sheet
+covers only the viewport at the top of the full-page capture.
 
 Sprint 5 screen 11 uses simulated route reads. Enter in Amount opens Move
 review with focus on the title. Back returns focus to the unchanged amount.
@@ -30,9 +36,9 @@ Sprint 5 screen 14 uses a saved swap and two fixture accounts. Check the
 other-account message, malformed reference, lookup in progress and no match.
 These captures exercise recovery on the simulated chain only.
 
-Five cases remain in the index for separate live or staged evidence. Sprint 4
-screens 7, 8, 10 and 29 cover review errors, failed route reads, changing
-transfers and the review window. Sprint 5 screen 15 covers the Buy
+Three cases remain in the index for separate live or staged evidence. Sprint 4
+screens 10 and 29 cover changing transfers and the review window.
+Sprint 5 screen 15 covers the Buy
 heading outline. Capture those states
 under the corresponding operator plan. A passing inventory alone cannot
 complete release or design approval.

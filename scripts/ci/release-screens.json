@@ -6,6 +6,8 @@
     "4-pool-chunk-failed",
     "5-activity-chunk-failed-one-move",
     "6-across-second-error",
+    "7-across-fee-changed",
+    "8-across-route-unchecked",
     "9-across-form-both-directions",
     "11-activity-two-moves",
     "12-activity-dismiss-pressed",
