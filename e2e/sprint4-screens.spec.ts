@@ -34,12 +34,13 @@ test.beforeAll(() => {
 });
 
 /** Saves the page as it stands, at desktop and at phone width. */
-async function shoot(page: Page, n: number, route: string, state: string): Promise<void> {
+async function shoot(page: Page, n: number, route: string, state: string, verify?: () => Promise<void>): Promise<void> {
   for (const [width, suffix] of [[1280, ''], [390, '-phone']] as const) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     expect(await page.evaluate(() => window.scrollY), 'Start full-page captures above the sticky header').toBe(0);
     if (state === 'after-confirm') expect(await page.getByText(COPY['tx.done'], { exact: true }).isVisible()).toBe(true);
+    await verify?.();
     await page.screenshot({ path: join(DIR, `${n}-${route}-${state}${suffix}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -291,10 +292,13 @@ test('26 to 28 swap and pool settings: invalid protection, fee row, keep-minimum
   await expect(page.getByRole('alert').filter({ hasText: t('swap.keepMinWarn', limits) })).toBeVisible();
   await shoot(page, 28, 'swap', 'keep-minimum-on');
   await nav(page, COPY['nav.pool']).click();
-  // The fee row lives in the Pool details disclosure, closed by default; opened first, because a click outside closes Settings.
+  // Open both disclosures before Settings. Clicking outside Settings closes it.
   await page.getByText(COPY['pool.overview'], { exact: true }).click();
+  await page.getByText(COPY['pool.more'], { exact: true }).click();
   await page.getByRole('button', { name: COPY['swap.settings'] }).click();
-  await expect(page.getByText(t('pool.settingsHelp', limits), { exact: true })).toBeVisible();
-  await expect(page.getByText(t('pool.feeValue', limits), { exact: true })).toBeVisible();
-  await shoot(page, 27, 'pool', 'settings-and-fee');
+  await shoot(page, 27, 'pool', 'settings-and-fee', async () => {
+    await expect(page.getByText(t('pool.settingsHelp', limits), { exact: true })).toBeVisible();
+    await expect(page.getByText(COPY['pool.feeLabel'], { exact: true })).toBeVisible();
+    await expect(page.getByText(t('pool.feeValue', limits), { exact: true })).toBeVisible();
+  });
 });
