@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// The token marks are neutral initials: no lookalike of a third-party logo.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { afterEach, describe, expect, test } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
@@ -8,14 +9,16 @@ import { BrandMark, TokenIcon } from '../../src/ui/icons.tsx';
 afterEach(cleanup);
 
 describe('TokenIcon', () => {
-  test('the USDT mark is a plain "T": two straight strokes, no curves, not the issuer\'s colour', () => {
-    const { container } = render(<TokenIcon asset="USDT" />);
-    const svg = container.querySelector('svg')!;
-    expect(svg.getAttribute('aria-hidden')).toBe('true');
-    const paths = Array.from(svg.querySelectorAll('path'));
-    expect(paths).toHaveLength(1);
-    expect(paths[0]!.getAttribute('d')).toMatch(/^M[\d. ]+h[\d. -]+M[\d. ]+v[\d. ]+$/); // moves and straight lines only
-    expect(svg.innerHTML.toLowerCase()).not.toContain('#139a72');
+  test.each([
+    ['PDEX', 'pdex', '77310bcc17dd3b782a356dfafbe8ca87e93e5fe6de2531126f88b0efaf20039e'],
+    ['USDT', 'usdt', '7c9f13b068996186c4df0f3dcdeeeb86e11cee6d8a9e7597cec19ccee164d7c5'],
+  ] as const)('%s uses the official local artwork without extra announcements', (asset, file, sha) => {
+    const icon = render(<TokenIcon asset={asset} size={32} />).container.querySelector('img')!;
+    expect(icon?.alt).toBe('');
+    expect(icon.width).toBe(32);
+    expect(icon.getAttribute('src')).toMatch(new RegExp('/' + file + '[.]svg'));
+    const bytes = readFileSync(new URL('../../src/ui/tokens/' + file + '.svg', import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha);
   });
   test('both marks render and differ', () => {
     const a = render(<TokenIcon asset="PDEX" />).container.innerHTML;
@@ -25,21 +28,17 @@ describe('TokenIcon', () => {
 });
 
 // Review of #260: marks use media kit colours, and the logo shows at least 32 px wide.
-const KIT = ['#e6007a', '#6745d2', '#0ca564', '#00e676', '#ffa500', '#77777d', '#ff4d4d', '#0d0d10', '#2f3340', '#2e303c', '#ffffff', '#a8adb7'];
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
     .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 describe('brand colours and size', () => {
-  test('the tUSDT disc and glyph use media kit colours with at least 3:1 between them', () => {
-    const svg = render(<TokenIcon asset="USDT" />).container.querySelector('svg')!;
-    const disc = svg.querySelector('circle')!.getAttribute('fill')!.toLowerCase();
-    const glyph = svg.querySelector('path')!.getAttribute('stroke')!.toLowerCase();
-    expect(svg.innerHTML.toLowerCase()).not.toContain('#475569');
-    expect(KIT).toContain(disc);
-    expect(KIT).toContain(glyph);
-    expect(disc).not.toBe('#148fe8'); // blue means links and info
+  test('the issuer artwork keeps at least 3:1 contrast', () => {
+    const svg = readFileSync('src/ui/tokens/usdt.svg', 'utf8');
+    expect(svg).toContain('fill: #009393;');
+    expect(svg).toContain('fill: #fff;');
+    const disc = '#009393', glyph = '#ffffff';
     const [hi, lo] = [luminance(disc), luminance(glyph)].sort((a, b) => b - a);
     expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(3);
   });

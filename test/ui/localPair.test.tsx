@@ -10,7 +10,7 @@ import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const select = (name: string): HTMLSelectElement => screen.getByRole('combobox', { name });
+const select = (name: string): HTMLButtonElement => screen.getByRole('button', { name: new RegExp('^' + name + ', ') });
 const from = () => select('From Home');
 const to = () => select('To Home');
 const flip = (): HTMLButtonElement => screen.getByRole('button', { name: t('swap.flip') });
@@ -29,15 +29,20 @@ async function local() {
 
 test('either local balance reverses the pair and clears the price without losing exact output', async () => {
   const { user, swap, m } = await local();
-  expect([...from().options].map(o => o.textContent)).toEqual(['PDEX on Home', 'USD on Home']);
+  await user.click(from());
+  expect(screen.getByRole('listbox', { name: 'From Home' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'PDEX on Home' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('option', { name: 'USD on Home' }).querySelector('img')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(from());
   expect([from().value, to().value]).toEqual(['PDEX', 'USDT']);
   await user.type(screen.getByLabelText('You receive USD'), '1');
   await act(async () => { m.timers.runAll(); await flush(); });
   const price = swap.getSnapshot().quote;
   expect(price).toBeTruthy();
-  fireEvent.change(to(), { target: { value: 'USDT' } });
+  await user.click(to()); await user.keyboard('{Enter}');
   expect(swap.getSnapshot().quote).toBe(price);
-  await user.selectOptions(from(), 'USDT');
+  await user.click(from()); await user.keyboard('{ArrowDown}{Enter}');
   expect(swap.getSnapshot()).toMatchObject({ form: { kind: 'exactOut', from: 'USDT', text: '' }, quote: null });
   expect([from().value, to().value]).toEqual(['USDT', 'PDEX']);
   expect(screen.getByLabelText('You receive PDEX')).toBeTruthy();
@@ -45,7 +50,7 @@ test('either local balance reverses the pair and clears the price without losing
   await user.type(screen.getByLabelText('You pay USD'), '8');
   await act(async () => { m.timers.runAll(); await flush(); });
   expect(m.f.counts.quote).toBeGreaterThan(calls);
-  await user.selectOptions(to(), 'USDT');
+  await user.click(to()); await user.click(screen.getByRole('option', { name: 'USD on Home' }));
   await act(async () => { release(); m.timers.runAll(); await flush(); });
   expect(swap.getSnapshot()).toMatchObject({ form: { kind: 'exactIn', from: 'PDEX', text: '' }, quote: null });
   await user.click(flip());
@@ -57,8 +62,9 @@ test('either local balance reverses the pair and clears the price without losing
 test('a late pause blocks reversal, explains why and retains the entry through reopening', async () => {
   const { user, swap, pause, refresh } = await local();
   await user.type(screen.getByLabelText('You pay PDEX'), '2');
+  await user.click(to());
   pause(true);
-  fireEvent.change(to(), { target: { value: 'PDEX' } });
+  await user.click(screen.getByRole('option', { name: 'PDEX on Home' }));
   expect(swap.getSnapshot().form).toMatchObject({ from: 'PDEX', text: '2' });
   for (const control of [from(), to(), flip()]) {
     if (control !== flip()) expect(control.disabled).toBe(true);
@@ -88,4 +94,22 @@ test('the flip shortcut rechecks runtime availability at activation', async () =
   fireEvent.click(flip());
   expect(swap.getSnapshot().form.from).toBe('PDEX');
   expect(from().disabled).toBe(true);
+});
+
+test('typeahead, dismissal and an asynchronous pause cannot silently change the asset', async () => {
+  const { user, pause, refresh, swap } = await local();
+  from().focus();
+  await user.keyboard('{ArrowDown}u');
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: 'USD on Home' }));
+  await user.tab();
+  expect(screen.queryByRole('listbox')).toBeNull();
+  await user.click(to());
+  await user.click(document.body);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  await user.click(from());
+  pause(true); await refresh();
+  expect(screen.queryByRole('listbox')).toBeNull();
+  pause(false); await refresh();
+  expect(from().getAttribute('aria-expanded')).toBe('false');
+  expect(swap.getSnapshot().form.from).toBe('PDEX');
 });

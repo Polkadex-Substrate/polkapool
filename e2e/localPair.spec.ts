@@ -15,15 +15,17 @@ for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const)
     if (scale > 1) await enlarge(page, scale, false);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-    const from = page.getByRole('combobox', { name: 'From Polkadex testnet' });
-    const to = page.getByRole('combobox', { name: 'To Polkadex testnet' });
+    const from = page.getByRole('button', { name: /^From Polkadex testnet, / });
+    const to = page.getByRole('button', { name: /^To Polkadex testnet, / });
     await expect(from).toBeEnabled();
     await page.locator('#swap-pay').focus();
     await page.keyboard.press('Tab');
     await expect(from).toBeFocused();
+    await page.keyboard.press('Enter');
     await page.keyboard.press('End');
-    await expect(from).toHaveValue('USDT');
-    await expect(to).toHaveValue('PDEX');
+    await page.keyboard.press('Enter');
+    await expect(from).toHaveAttribute('value', 'USDT');
+    await expect(to).toHaveAttribute('value', 'PDEX');
     await page.keyboard.press('Escape');
     await expect(from).toBeFocused();
     await page.evaluate(() => document.fonts.ready);
@@ -49,17 +51,47 @@ for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const)
         expect(box!.y + box!.height + 4, 'leave the focus outline clear of the flip button').toBeLessThan(flip!.y);
       }
       await expectUncovered(field);
-      const chip = field.locator('+ .token-chip');
+      const chip = field;
       await expect(chip).toContainText(side === 'from' ? 'tUSDT' : 'PDEX');
       await expect(chip).toContainText('Polkadex testnet');
       expect(await chip.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await info.attach(`local-${side}.png`, { body: await page.screenshot(), contentType: 'image/png' });
     }
+    await page.keyboard.press('Enter');
     await page.keyboard.press('End');
-    await expect(from).toHaveValue('PDEX');
-    await expect(to).toHaveValue('USDT');
+    await page.keyboard.press('Enter');
+    await expect(from).toHaveAttribute('value', 'PDEX');
+    await expect(to).toHaveAttribute('value', 'USDT');
     expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
     expect(watch.strayRequests).toEqual([]); expect(watch.pageErrors).toEqual([]);
+  });
+}
+
+for (const width of [320, 1280]) {
+  test.describe(`Swap menu at ${width}px`, () => {
+    test.use({ hasTouch: true });
+    test('touch and mouse select local tokens without sending', async ({ page, wallet, node }, info) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, '/', COPY['nav.swap']);
+      await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+      const from = page.getByRole('button', { name: /^From Polkadex testnet, / });
+      await from.tap();
+      const menu = page.getByRole('listbox', { name: 'From Polkadex testnet' });
+      const usdt = menu.getByRole('option', { name: 'tUSDT on Polkadex testnet' });
+      await expect(usdt).toBeInViewport();
+      await expect(menu.locator('img')).toHaveCount(2);
+      await expect.poll(() => menu.locator('img').evaluateAll(images =>
+        images.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await info.attach(`token-menu-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+      await usdt.tap();
+      await expect(from).toHaveAttribute('value', 'USDT');
+      await from.click();
+      await menu.getByRole('option', { name: 'PDEX on Polkadex testnet' }).click();
+      await expect(from).toHaveAttribute('value', 'PDEX');
+      expect(wallet.signed).toHaveLength(0);
+      expect(node.included).toHaveLength(0);
+    });
   });
 }
