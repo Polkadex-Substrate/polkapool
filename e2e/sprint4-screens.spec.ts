@@ -292,8 +292,9 @@ test('26 to 28 swap and pool settings: invalid protection, fee row, keep-minimum
   await expect(page.getByRole('alert').filter({ hasText: t('swap.keepMinWarn', limits) })).toBeVisible();
   await shoot(page, 28, 'swap', 'keep-minimum-on');
   await nav(page, COPY['nav.pool']).click();
-  // The fee row lives in the Pool details disclosure, closed by default; opened first, because a click outside closes Settings.
+  // Open both disclosures before Settings. Clicking outside Settings closes it.
   await page.getByText(COPY['pool.overview'], { exact: true }).click();
+  await page.getByText(COPY['pool.more'], { exact: true }).click();
   await page.getByRole('button', { name: COPY['swap.settings'] }).click();
   await shoot(page, 27, 'pool', 'settings-and-fee', async () => {
     await expect(page.getByText(t('pool.settingsHelp', limits), { exact: true })).toBeVisible();
