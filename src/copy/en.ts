@@ -417,6 +417,8 @@ export const COPY = Object.freeze({
   'swap.subtitle': 'Exchange tokens straight from your wallet.',
   'swap.amountHint': 'Enter either amount. We work out the other one.',
   'swap.settingsLabel': 'Set a limit',
+  'swap.token.from': 'From {token} {network}',
+  'swap.token.to': 'To {token} {network}',
   'swap.token.pdex': 'Polkadex',
   'swap.token.usdt': 'Tether USD',
   'swap.token.testUsdt': 'Test Tether USD',
