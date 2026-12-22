@@ -10,9 +10,9 @@ import { UNKEYED_TESTNET as TESTNET } from '../helpers/unkeyedTestnet.ts';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const select = (name: string): HTMLButtonElement => screen.getByRole('button', { name: new RegExp('^' + name + ', ') });
-const from = () => select('From Home');
-const to = () => select('To Home');
+const select = (name: string): HTMLButtonElement => screen.getByRole('button', { name: new RegExp('^' + name + ' (PDEX|USD) Home$') });
+const from = () => select('From');
+const to = () => select('To');
 const flip = (): HTMLButtonElement => screen.getByRole('button', { name: t('swap.flip') });
 
 async function local() {
@@ -26,6 +26,14 @@ async function local() {
   const refresh = async () => act(async () => { await m.services().status!.refresh(); await flush(); });
   return { m, user: userEvent.setup(), swap: m.services().swap!, pause, refresh };
 }
+
+test('both button names keep the visible token and network in order after a flip', async () => {
+  const { user } = await local();
+  const names = () => [from(), to()].map(button => button.getAttribute('aria-label'));
+  expect(names()).toEqual(['From PDEX Home', 'To USD Home']);
+  await user.click(flip());
+  expect(names()).toEqual(['From USD Home', 'To PDEX Home']);
+});
 
 test('either local balance reverses the pair and clears the price without losing exact output', async () => {
   const { user, swap, m } = await local();

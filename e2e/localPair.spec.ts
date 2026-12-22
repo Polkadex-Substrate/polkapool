@@ -18,9 +18,11 @@ for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const)
     if (scale > 1) await enlarge(page, scale, false);
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-    const from = page.getByRole('button', { name: /^From Polkadex testnet, / });
-    const to = page.getByRole('button', { name: /^To Polkadex testnet, / });
+    const from = page.getByRole('button', { name: /^From (PDEX|tUSDT) Polkadex testnet$/ });
+    const to = page.getByRole('button', { name: /^To (PDEX|tUSDT) Polkadex testnet$/ });
     await expect(from).toBeEnabled();
+    await expect(from).toHaveAccessibleName('From PDEX Polkadex testnet');
+    await expect(to).toHaveAccessibleName('To tUSDT Polkadex testnet');
     await page.locator('#swap-pay').focus();
     await page.keyboard.press('Tab');
     await expect(from).toBeFocused();
@@ -57,6 +59,7 @@ for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const)
       const chip = field;
       await expect(chip).toContainText(side === 'from' ? 'tUSDT' : 'PDEX');
       await expect(chip).toContainText('Polkadex testnet');
+      await expect(chip).toHaveAccessibleName(side === 'from' ? 'From tUSDT Polkadex testnet' : 'To PDEX Polkadex testnet');
       expect(await chip.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await info.attach(`local-${side}.png`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
@@ -78,7 +81,7 @@ for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await open(page, '/', COPY['nav.swap']);
       await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
-      const from = page.getByRole('button', { name: /^From Polkadex testnet, / });
+      const from = page.getByRole('button', { name: /^From (PDEX|tUSDT) Polkadex testnet$/ });
       await from.tap();
       const menu = page.getByRole('listbox', { name: 'From Polkadex testnet' });
       const usdt = menu.getByRole('option', { name: 'tUSDT on Polkadex testnet' });
