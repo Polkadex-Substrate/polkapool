@@ -572,7 +572,7 @@ export const COPY = Object.freeze({
   'runtime.approvalsUnavailable': 'This app needs an update before you can approve on Polkadex. Reload the page; if this stays, wait for an app update.',
   'runtime.readsAvailable': 'You can still check balances and follow pending activity.',
   'err.unknownExtension.main': "This version of the app cannot prepare approvals for the network's latest upgrade, so nothing was sent and nothing was spent. Reload the page; if this stays, wait for an app update.",
-  'swap.novaTestnet': "Nova can't sign on this test network by default. Use a wallet that supports it.",
+  'swap.novaTestnet': "Nova can't approve on this test network by default. Use a wallet that supports it.",
   'err.walletTimeout.main': 'Your wallet did not reply in time. Nothing was sent.',
   'err.walletTimeout.second': 'Decline any old request in your wallet. Then try again.',
   'err.walletChanged.main': 'We could not match the approval from your wallet to this review. Nothing was sent.',
