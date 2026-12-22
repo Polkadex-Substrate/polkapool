@@ -18,7 +18,7 @@ for (const incoming of [true, false]) {
       .toEqual(incoming ? ['Ethereum', 'Polkadex'] : ['Polkadex', 'Ethereum']);
     expect(preview.querySelector('details dl')?.textContent).toBe('Fees');
     expect(preview.querySelector('.quote-summary > p')?.textContent).toBe('Time');
-    expect(preview.querySelector('details')?.textContent).toContain('No refund');
+    expect(preview.querySelector('.quote-summary details')?.textContent).toContain('No refund');
     expect(preview.querySelector('input')?.closest('details')?.open).toBe(false);
     expect(preview.querySelector('button[type=submit]')?.textContent).toBe('Review move');
   });
