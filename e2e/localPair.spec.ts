@@ -56,7 +56,7 @@ for (const [width, scale] of [[1280, 1], [390, 1], [320, 1], [320, 2]] as const)
       await expect(chip).toContainText('Polkadex testnet');
       expect(await chip.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await info.attach(`local-${side}.png`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`local-${side}.png`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
     }
     await page.keyboard.press('Enter');
     await page.keyboard.press('End');
@@ -80,11 +80,14 @@ for (const width of [320, 1280]) {
       const menu = page.getByRole('listbox', { name: 'From Polkadex testnet' });
       const usdt = menu.getByRole('option', { name: 'tUSDT on Polkadex testnet' });
       await expect(usdt).toBeInViewport();
+      const chip = (await from.boundingBox())!, list = (await menu.boundingBox())!;
+      expect(list.y).toBeGreaterThanOrEqual(chip.y + chip.height);
+      expect(list.y - chip.y - chip.height).toBeLessThanOrEqual(width === 320 ? 20 : 10);
       await expect(menu.locator('img')).toHaveCount(2);
       await expect.poll(() => menu.locator('img').evaluateAll(images =>
         images.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await info.attach(`token-menu-${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`token-menu-${width}`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
       await usdt.tap();
       await expect(from).toHaveAttribute('value', 'USDT');
       await from.click();
