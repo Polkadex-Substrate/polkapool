@@ -105,6 +105,35 @@ function otherNetworkNote(label: string, n: number, counts: HiddenNetworks): str
 export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: WalletController | null; snapshot: WalletSnapshot | null; onDone?: () => void }) {
   const svc = useAppServices();
   const menu = useWalletMenu();
+  const empty = snapshot?.extensions.length === 0;
+  const options = useRef<HTMLDivElement>(null);
+  const guidanceFocused = useRef(false);
+  const guidanceNode = useRef<HTMLDivElement | null>(null);
+  // Capture focus before React removes the old controls and the browser blurs them.
+  const rememberGuidance = useCallback((node: HTMLDivElement | null) => {
+    if (guidanceNode.current) guidanceFocused.current = guidanceNode.current.contains(document.activeElement);
+    guidanceNode.current = node;
+  }, []);
+  useEffect(() => {
+    if (!empty && guidanceFocused.current) {
+      guidanceFocused.current = false;
+      options.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+    }
+  }, [empty]);
+
+  // Extensions may become available after the startup checks have finished.
+  useEffect(() => {
+    if (!empty || !wallet) return;
+    const detect = wallet.detectExtensions;
+    detect();
+    window.addEventListener('focus', detect);
+    document.addEventListener('visibilitychange', detect);
+    return () => {
+      window.removeEventListener('focus', detect);
+      document.removeEventListener('visibilitychange', detect);
+    };
+  }, [empty, wallet]);
+
   const requestAccess = (request: () => void) => {
     if (menu.canConnect?.() === false) {
       menu.setOpen(false);
@@ -124,19 +153,24 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
   const s = snapshot;
   if (s.extensions.length === 0) {
     const guidance = polkadexGuidance(s.env, false);
-    if (guidance) return <PhoneGuidance kind={guidance} />;
     return (
-      <div className="connect-none">
-        {!onDone && <p>{t('wallet.none')}</p>}
-        <p>{t('wallet.get')}</p>
-        <p className="muted small">{t('wallet.toolbar')}</p>
+      <div key="guidance" ref={rememberGuidance}>
+        {guidance ? <PhoneGuidance kind={guidance} /> : <div className="connect-none">
+          {!onDone && <p>{t('wallet.none')}</p>}
+          <p>{t('wallet.get')}</p>
+          <p className="muted small">{t('wallet.toolbar')}</p>
+        </div>}
+        <div className="small muted">
+          {!guidance && <span>{t('wallet.justInstalled')} </span>}
+          <button type="button" className="link-button wallet-refresh" onClick={() => pageReload.run()}>{t('wallet.refreshPage')}</button>
+        </div>
       </div>
     );
   }
   const selected = s.selected;
   const emptyGroupError = s.error === 'noAccounts' && s.errorSource !== null && s.enabled.includes(s.errorSource);
   return (
-    <div className="connect-options">
+    <div className="connect-options" ref={options}>
       {selected && <p className="small">{t('wallet.currentAs', { address: shortAddress(selected.address), name: extensionLabel(selected.source, s.env) })}</p>}
       {selected && <ReceivingAddress key={`${selected.source}:${selected.address}`} address={selected.address} />}
       {s.missing && <p className="issue issue-block small">{t('wallet.missingAccount')}</p>}
@@ -225,19 +259,6 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
     (opener?.isConnected && !opener.disabled ? opener : trigger.current)?.focus();
   }, [opener, setOpen]);
 
-  // Extensions may become available after the startup checks have finished.
-  useEffect(() => {
-    if (!open || !empty || !wallet) return;
-    const detect = wallet.detectExtensions;
-    detect();
-    window.addEventListener('focus', detect);
-    document.addEventListener('visibilitychange', detect);
-    return () => {
-      window.removeEventListener('focus', detect);
-      document.removeEventListener('visibilitychange', detect);
-    };
-  }, [open, empty, wallet]);
-
   // This is a non-modal panel: focus may leave naturally. Dismiss without
   // returning focus when the user moves to another control outside the wrapper.
   useEffect(() => {
@@ -290,10 +311,6 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
-          {empty && <div className="small muted">
-            {!polkadexGuidance(s.env, false) && <span>{t('wallet.justInstalled')} </span>}
-            <button type="button" className="link-button wallet-refresh" onClick={() => pageReload.run()}>{t('wallet.refreshPage')}</button>
-          </div>}
         </div>
       )}
     </div>
