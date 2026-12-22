@@ -154,6 +154,9 @@ test('a route that reopens cannot resurrect an expired quote during the next rea
 test.each([
   ['move.balance', 'You need more funds for this move.'],
   ['move.capExceeded', 'This amount is over the limit.'],
+  ['move.roundsToZero', 'Check the amount you want to send.'],
+  ['move.precision', 'Check the amount you want to send.'],
+  ['move.pastedInvalid', 'Check the address you want to use.'],
   ['move.amountInvalid', 'Check the amount you want to send.'],
   ['move.evmAddress', 'Check the address you want to use.'],
 ] as const)('explain %s without showing raw errors', async (key, line) => {
