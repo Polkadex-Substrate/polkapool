@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { TokenIcon } from '../src/ui/icons.tsx';
 import { fileURLToPath } from 'node:url';
 import { COPY } from '../src/copy/en.ts';
 import { expectUncovered } from './support/screenVisibility.ts';
@@ -98,3 +101,12 @@ for (const width of [320, 1280]) {
     });
   });
 }
+
+// Playwright loads shared components in Node for tracker and recovery screenshots.
+test('token artwork resolves during server rendering without a Vite SVG loader', () => {
+  for (const asset of ['PDEX', 'USDT'] as const) {
+    const html = renderToStaticMarkup(createElement(TokenIcon, { asset }));
+    expect(html).toContain('/' + asset.toLowerCase() + '.svg');
+    expect(html).toContain('alt=""');
+  }
+});
