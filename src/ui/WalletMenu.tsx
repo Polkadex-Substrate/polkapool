@@ -14,7 +14,7 @@ import { AccountDot, CheckIcon, ChevronIcon, CloseIcon, WalletIcon } from './ico
 import { Listbox, focusListbox } from './Listbox.tsx';
 import { ReceivingAddress } from './ReceivingAddress.tsx';
 import { PageLinkCopy } from './PageLinkCopy.tsx';
-import { RetryLoadButton, ReloadPageButton } from './reload.tsx';
+import { pageReload, RetryLoadButton, ReloadPageButton } from './reload.tsx';
 import { useAppServices } from './AppServices.tsx';
 import { extensionLabel, polkadexGuidance, type WalletEnvironment } from '../wallets/environment.ts';
 import { WalletBalances } from './WalletBalances.tsx';
@@ -127,7 +127,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
     if (guidance) return <PhoneGuidance kind={guidance} />;
     return (
       <div className="connect-none">
-        <p>{t('wallet.none')}</p>
+        {!onDone && <p>{t('wallet.none')}</p>}
         <p className="muted small">{t('wallet.get')}</p>
       </div>
     );
@@ -200,6 +200,7 @@ export function WalletConnectOptions({ wallet, snapshot, onDone }: { wallet: Wal
 
 export function WalletButton({ wallet }: { wallet: WalletController | null }) {
   const s = useWalletSnapshot(wallet);
+  const empty = s?.extensions.length === 0;
   const { open, opener, setOpen, onMove } = useWalletMenu();
   const svc = useAppServices();
   const phase = walletPhase(s);
@@ -268,13 +269,14 @@ export function WalletButton({ wallet }: { wallet: WalletController | null }) {
       {open && (
         <div className="popover wallet-panel" id={panelId} ref={panel} role="group" aria-labelledby={titleId} tabIndex={-1}>
           <div className="popover-head">
-            <h2 id={titleId} className="popover-title">{t(phase === 'connected' ? 'wallet.yourAccounts' : 'wallet.chooseWallet')}</h2>
+            <h2 id={titleId} className="popover-title">{t(phase === 'connected' ? 'wallet.yourAccounts' : empty ? 'wallet.none' : 'wallet.chooseWallet')}</h2>
             <button type="button" className="icon-button" aria-label={t('wallet.close')} onClick={dismiss}>
               <CloseIcon />
             </button>
           </div>
           {svc && (selected || onMove) && <WalletBalances key={`${svc.net.id}:${selected?.address}`} svc={svc} address={selected?.address ?? null} onMove={onMove} />}
           <WalletConnectOptions wallet={wallet} snapshot={s} onDone={() => { setOpen(false); trigger.current?.focus(); }} />
+          {empty && <button type="button" className="btn btn-cta" onClick={() => pageReload.run()}>{t('wallet.refreshPage')}</button>}
         </div>
       )}
     </div>

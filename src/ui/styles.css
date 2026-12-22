@@ -313,6 +313,7 @@ button:disabled, button[aria-disabled="true"] { cursor: not-allowed; }
      each for header padding, the popover gap and bottom clearance. */
   .topbar-end { position: relative; }
   .topbar-end .wallet-menu { position: static; }
+  .wallet-panel .popover-title { font-size: 14px; }
   .topbar-end .wallet-panel {
     width: calc(100vw - 32px);
     max-height: calc(100vh - 100% - 24px);
