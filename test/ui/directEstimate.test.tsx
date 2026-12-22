@@ -57,7 +57,7 @@ test('permission gas is shown on its own and never passed off as a transfer tota
   await tick();
   expect(fees()).toContain('Fee to let the app spend (estimate)');
   expect(fees()).toContain('0.000000000000001202 ETH');
-  expect(screen.getByText('We can check the move fee once you approve.')).toBeTruthy();
+  expect(screen.getByText('We can check the fee to send once you set the new limit.')).toBeTruthy();
   expect(fees()).not.toContain('0 ETH');
 });
 
