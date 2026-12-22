@@ -11,6 +11,7 @@ for (const width of [390, 1280]) {
       await page.evaluate(() => document.fonts.ready.then(() => true));
       const capture = async (state: string) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
         await info.attach(`${name}-${width}-${state}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
       };
       await capture('start');

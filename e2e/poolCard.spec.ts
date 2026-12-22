@@ -55,7 +55,12 @@ for (const width of [320, 1280]) for (const size of [1, 2]) for (const tab of ['
     await amount.evaluate(el => el.scrollIntoView({ block: 'center' }));
     await expectUncovered(amount);
     await expect(action).toHaveText(COPY['wallet.connectWallet']);
-    if (add) await page.keyboard.press('Tab');
+    if (add) {
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#pool-add-USDT')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Learn more' })).toBeFocused();
+    }
     await page.keyboard.press('Tab');
     await expect(action).toBeFocused();
     await expectUncovered(action);
