@@ -47,19 +47,18 @@ function LocalToken({ asset, net, picker }: { asset: Asset; net: Readonly<Polkad
       aria-describedby={picker.describedBy}
       onClick={() => setOpen(!open)}>
       <TokenIcon asset={asset} size={32} />
-      <span className="token-identity"><span>{symbol}</span><span className="token-name">{net.label}</span></span>
+      <span className="token-identity"><span>{symbol}</span>{' '}<span className="token-name">{net.label}</span></span>
       <ChevronIcon className="chev" />
     </button>
     {open && !picker.disabled && <Listbox label={label} className="option-list popover token-options">
       {(['PDEX', 'USDT'] as const).map(choice => <li key={choice} role="presentation">
         <button type="button" role="option" className="option" aria-selected={choice === asset}
-          aria-label={t('route.balance', { token: symbolOf(net, choice), network: net.label })}
           onClick={() => {
             dismiss();
             picker.choose((choice === 'PDEX') === (picker.side === 'from') ? 'PDEX' : 'USDT');
           }}>
           <TokenIcon asset={choice} size={28} />
-          <span className="token-identity"><span>{symbolOf(net, choice)}</span><span className="token-name">{net.label}</span></span>
+          <span className="token-identity"><span>{symbolOf(net, choice)}</span>{' '}<span className="token-name">{net.label}</span></span>
           {choice === asset && <CheckIcon />}
         </button>
       </li>)}
