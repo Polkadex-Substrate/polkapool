@@ -89,3 +89,35 @@ test('late results cannot overwrite a new quote or survive wallet disconnect', a
   act(() => c.disconnectEvm());
   expect(screen.queryByText('2 tUSDT')).toBeNull();
 });
+
+test('refresh hides an expired estimate until a new read completes', async () => {
+  const { enter, quote } = await setup('in');
+  enter('1');
+  await tick();
+  expect(minimum()).toBe('1 tUSDT');
+  await tick(30_000);
+  expect(screen.queryByText('1 tUSDT')).toBeNull();
+  await tick();
+  expect(minimum()).toBe('1 tUSDT');
+  expect(quote).toHaveBeenCalledTimes(2);
+});
+
+test('outbound native fees include token fee once in the same unit', async () => {
+  const { enter, m, c } = await setup('out');
+  vi.mocked(m.chain.route).mockResolvedValue({ ...screenRoute, asset: 'PDEX', localDecimals: 12, evmDecimals: 18, tokenFee: 100000000000n });
+  act(() => c.setForm({ asset: 'PDEX' }));
+  enter('1');
+  await tick();
+  expect(fees()).toContain('0.1000000012 PDEX');
+  expect(fees()).not.toContain('+');
+  expect(minimum()).toBe('1 PDEX');
+});
+
+test('while waiting for a wallet, explain the missing quote without sending a request', async () => {
+  const { enter, c, quote } = await setup('in');
+  act(() => c.disconnectEvm());
+  enter('1');
+  await tick();
+  expect(screen.getByText('Link your wallet to check the fees.')).toBeTruthy();
+  expect(quote).not.toHaveBeenCalled();
+});
