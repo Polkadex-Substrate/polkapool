@@ -519,7 +519,10 @@ body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .
   color: var(--text); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
-.amount-input:focus-visible { outline: none; }
+.amount-input:focus-visible { outline: none; box-shadow: none; }
+@media (forced-colors: active) {
+  .token-panel:focus-within { border-color: Highlight; }
+}
 .amount-input::placeholder { color: var(--text-3); opacity: 1; }
 .amount-input.updating { color: var(--warning); }
 .token-chip {
