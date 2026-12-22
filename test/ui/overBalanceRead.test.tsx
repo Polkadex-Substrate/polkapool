@@ -178,3 +178,22 @@ test('a price block keeps the queued review of #232', async () => {
   expect(m.swap.getSnapshot().preflight.issues[0]?.code).toBe('updating');
   expect(m.swap.getSnapshot().reviewWait).toBe('available');
 });
+
+test('Nova testnet warning is visible before Swap review and scoped to that wallet and network', async () => {
+  const { wallet, svc } = await typed('1');
+  const snapshot = wallet.getSnapshot();
+  const nova = { ...snapshot, env: { ...snapshot.env, nova: true }, selected: { ...snapshot.selected!, source: 'polkadot-js' } };
+  const read = vi.spyOn(wallet, 'getSnapshot').mockReturnValue(nova);
+  const page = () => <MemoryRouter><SwapPage /></MemoryRouter>;
+  const view = render(page());
+  const warning = /Nova can.t sign on this test network/;
+  expect(screen.getByText(warning).closest('form')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  read.mockReturnValue({ ...nova, selected: snapshot.selected });
+  view.rerender(page());
+  expect(screen.queryByText(warning)).toBeNull();
+  read.mockReturnValue(nova);
+  Object.assign(svc, { net: { ...svc.net, id: 'polkadex' } });
+  view.rerender(page());
+  expect(screen.queryByText(warning)).toBeNull();
+});

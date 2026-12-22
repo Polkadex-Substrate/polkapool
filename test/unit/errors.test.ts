@@ -186,3 +186,10 @@ describe('the three HyperFungibleToken errors of runtime 394 (issue #191)', () =
       .toEqual({ main, second, action, spent: 'feeOnly', code: `hyperFungibleToken.${name}` });
   });
 });
+
+test('silent wallet gives a safe next step', () => {
+  const error = mapFailureCode('sign.WalletTimeout');
+  expect(error.spent).toBe('nothing');
+  expect(tKey(error.main)).toMatch(/wallet did not reply.*Nothing was sent/);
+  expect(tKey(error.second!)).toMatch(/Decline/);
+});
