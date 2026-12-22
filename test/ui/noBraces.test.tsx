@@ -36,6 +36,7 @@ test('the Move screen names the chain and the network from config in the select,
   const select = await screen.findByLabelText(t('move.direction'));
   expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Sepolia to Polkadex testnet', 'Polkadex testnet to Sepolia']);
   await user.selectOptions(select, 'out');
+  await user.click(screen.getByRole('button', { name: 'Send to another address' }));
   expect(screen.getByRole('textbox', { name: 'Address that gets the funds on Sepolia' })).toBeTruthy();
   expect(screen.getByLabelText('From Polkadex testnet')).toBeTruthy();
   expect(screen.getByLabelText('To Sepolia')).toBeTruthy(); expect(body()).toContain('Move to Sepolia');

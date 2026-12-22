@@ -121,6 +121,7 @@ test.each(['review', 'exceeded', 'exhausted', 'unavailable'] as const)('visible 
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
+  await user.click(screen.getByRole('button', { name: 'Send to another address' }));
   await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), ETH);
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
   await user.click(screen.getByRole('button', { name: t('move.review') }));

@@ -59,7 +59,12 @@ test('daily payout design, simulated review and three refusals', async ({ page, 
           await expect(note).toBeInViewport({ ratio: 1 });
           if (state !== 'review') {
             await expectUncovered(note);
+            const details = page.locator('.move-details > summary');
+            await details.click();
             await checkStepNumbers(page.locator('.move-steps'), `${state} ${width}px at ${scale}x`);
+            await details.click();
+            await note.scrollIntoViewIfNeeded();
+            await expectUncovered(note);
             expect(await note.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
           }
           const region = page.locator(state === 'review' ? '.sheet' : '.move-card');
