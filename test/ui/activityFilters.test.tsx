@@ -264,6 +264,7 @@ test.each([false, true])('Activity follows another tab without writing back, Mov
   expect(screen.getAllByRole('listitem')).toHaveLength(6);
   expect(screen.getByText(pdex.hash!)).toBeTruthy();
   expect(m.services().move?.getSnapshot().record).toBe(current);
+  expect(write).not.toHaveBeenCalled();
   m.storage.setItem(key, JSON.stringify(locals));
   write.mockClear();
   notify(null);
@@ -299,4 +300,18 @@ test('a failed refresh keeps the list and a mixed backup still picks up valid sw
   m.storage.setItem(activityKey(TESTNET.id), JSON.stringify([...locals, local('swap', '8'), { future: true }]));
   act(() => { window.dispatchEvent(new StorageEvent('storage', { key: activityKey(TESTNET.id) })); });
   expect(screen.getAllByRole('listitem')).toHaveLength(6);
+});
+
+test('a second tab finishing a Move clears its unchecked label', async () => {
+  const m = await open({ moves: [usdt] });
+  const key = movesKey(TESTNET.id);
+  const sync = (row: typeof pdex) => {
+    m.storage.setItem(key, encodeMoves([row, usdt]));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+  };
+  sync(pdex);
+  expect(m.services().move!.getSnapshot().unchecked).toContain(pdex.id);
+  sync({ ...pdex, state: 'delivered' });
+  expect(m.services().move!.getSnapshot().unchecked).not.toContain(pdex.id);
+  expect(screen.getByText(pdex.hash!).closest('li')!.textContent).toContain(t('move.state.delivered'));
 });

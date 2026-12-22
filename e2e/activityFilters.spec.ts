@@ -164,3 +164,27 @@ test('bridge action filters at 320 px distinguish approvals and retain all recor
   expect(wallet.signed).toHaveLength(0); expect(node.included).toHaveLength(0);
   expect(watch.pageErrors).toEqual([]); expect(watch.consoleErrors).toEqual([]); expect(watch.strayRequests).toEqual([]); expect(await cspViolations(page)).toEqual([]);
 });
+
+test('an open Activity tab lists and exports the swap and Move saved in another tab', async ({ page, wallet }) => {
+  await open(page, '/', COPY['nav.swap']);
+  await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
+  await connectWallet(page, wallet);
+  await page.getByRole('navigation', { name: COPY['nav.main'] }).getByRole('link', { name: COPY['nav.activity'], exact: true }).click();
+  await expect(page.getByRole('heading', { name: COPY['activity.emptyTitle'] })).toBeVisible();
+  const writer = await page.context().newPage();
+  await writer.route('**/history-writer', route => route.fulfill({ contentType: 'text/html', body: '<title>Writer</title>' }));
+  await writer.goto(new URL('/history-writer', page.url()).href);
+  const { moves, records } = activityFilterFixture(wallet.address);
+  await writer.evaluate(({ localKey, moveKey, records, moves }) => {
+    localStorage.setItem(localKey, JSON.stringify(records));
+    localStorage.setItem(moveKey, JSON.stringify(moves));
+  }, { localKey: activityKey(NET.id), moveKey: movesKey(NET.id), records, moves });
+  await writer.close();
+  await expect(page.getByRole('status', { name: COPY['activity.results'] })).toHaveText(t('activity.resultCount', { n: '2' }));
+  await expect(page.getByText(HASH, { exact: true })).toBeVisible();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: COPY['activity.export'] }).click();
+  const backup = JSON.parse(await readFile((await downloaded).path(), 'utf8'));
+  expect(backup.activity).toMatchObject([{ id: records[0]!.id }]);
+  expect(backup.moves).toMatchObject([{ id: moves[0]!.id }]);
+});
