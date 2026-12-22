@@ -31,9 +31,14 @@ for (const width of [320, 1280]) for (const size of [1, 2]) {
     await page.keyboard.press('Enter'); await expect(buy).toBeHidden();
     await page.locator('#swap-pay').fill('10');
     await expect(primary).toHaveText(COPY['swap.cta.connect']);
+    const background = () => primary.evaluate(button => getComputedStyle(button).backgroundColor);
+    const pink = await background();
     await primary.focus(); await page.keyboard.press('Enter');
     await expect(page.getByText(COPY['wallet.get'], { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Refresh page' })).toHaveCSS('background-color', pink);
+    expect(await background()).not.toBe(pink);
     await page.keyboard.press('Escape');
+    await expect(primary).toHaveCSS('background-color', pink);
     await expect(page.locator('#swap-pay')).toHaveValue('10');
     await expect(primary).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
