@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { t, type CopyKey } from '../../copy/en.ts';
 import { ChevronIcon } from '../../ui/icons.tsx';
@@ -17,6 +17,7 @@ import { windowText } from '../bridge/windowText.ts';
 const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.realApp', 'help.realApp'],
   ['help.q.wallets', 'help.wallets'],
+  ['help.q.minimum', 'help.minimum'],
   ['trade.swapGuide', 'trade.walletControl'],
   ['help.q.cancel', 'help.cancel'],
   ['help.q.fees', 'help.fees'],
@@ -27,7 +28,6 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.usdtLeft', 'help.usdtLeft'],
   ['help.q.usdtBack', 'help.usdtBack'],
   ['help.q.expired', 'help.expired'],
-  ['help.q.minimum', 'help.minimum'],
   ['help.q.support', 'help.support'],
 ];
 
@@ -101,19 +101,25 @@ function HelpContent({ net, build, loadRelease, showShares = false }: HelpProps 
     <section className="card page-card" aria-labelledby="help-title">
       <h1 id="help-title" className="card-title">{t('nav.help')}</h1>
       <p className="muted">{t('placeholder.help', vars)}</p>
-      {net && build && <RealAppPanel net={net} build={build} loadRelease={loadRelease} />}
       <div className="faq">
         {faqFor(net).map(([q, a]) => (
-          <details key={q} className="faq-item" open={showShares && q === 'help.q.poolShares'}>
+          <Fragment key={q}>
+          {q === 'help.q.realApp' && <h2 className="section-title">{t('help.start')}</h2>}
+          {q === 'trade.swapGuide' && <h2 className="section-title">{t('help.trading')}</h2>}
+          {q === 'help.q.usdtLeft' && <h2 className="section-title">{t('help.networks')}</h2>}
+          {q === 'help.q.support' && <h2 className="section-title">{t('help.supportTitle')}</h2>}
+          <details className="faq-item" open={showShares && q === 'help.q.poolShares'}>
             <summary ref={q === 'help.q.poolShares' ? shares : null}>{t(q, vars)}<ChevronIcon className="chev" /></summary>
             {paragraphs(q, a, net, stateKey).map((key) => <p key={key}>{t(key, vars)}</p>)}
           </details>
+          </Fragment>
         ))}
         {net?.isTestnet && net.bridge?.chainId === SEPOLIA.chainId && <details className="faq-item">
           <summary>{t('help.q.missingToken')}<ChevronIcon className="chev" /></summary>
           <p>{t('help.missingToken', vars)}</p>
         </details>}
       </div>
+      {net && build && <RealAppPanel net={net} build={build} loadRelease={loadRelease} />}
       <p className="help-feedback">{t('help.feedback')} <FeedbackLink /></p>
     </section>
   );

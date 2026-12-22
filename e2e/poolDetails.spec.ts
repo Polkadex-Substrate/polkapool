@@ -13,9 +13,12 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
     await page.setViewportSize({ width, height: 900 });
     if (scale > 1) await enlarge(page, scale, false, true);
     await open(page, '/pool', COPY['nav.pool']);
-    const summary = page.locator('.pool-overview summary');
+    const summary = page.locator('.pool-overview > summary');
     await summary.press('Enter');
-    const stats = page.locator('.pool-stats');
+    const stats = page.locator('.pool-overview');
+    const more = stats.locator('details > summary');
+    await expect(stats.locator('.pool-depth')).toBeHidden();
+    await more.press('Enter');
     const rows = stats.locator('.pool-depth li');
     await expect(rows).toHaveCount(3);
     await page.evaluate(() => document.fonts.ready);
@@ -54,7 +57,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       node.tickWithShareSupply(10n ** 30n);
       await expect(supply).toHaveText('1,000,000,000,000,000,000,000,000,000,000');
       await expect(supply).toHaveAttribute('tabindex', '0');
-      await summary.focus();
+      await more.focus();
       await page.keyboard.press('Tab');
       await expect(supply).toBeFocused();
       await expect.poll(async () => {
@@ -70,7 +73,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(supply).not.toHaveAttribute('tabindex');
     }
     await summary.press('Enter');
-    await expect(stats).toBeHidden();
+    await expect(stats.locator('.pool-depth')).toBeHidden();
     expect(wallet.signed).toHaveLength(0);
     expect(node.included).toHaveLength(0);
     expect(watch.pageErrors).toEqual([]);

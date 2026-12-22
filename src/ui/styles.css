@@ -987,3 +987,11 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .feedback-tray:has(.feedback-capturing), .feedback-tray:has(.feedback-capturing)::backdrop {
   opacity: 0; pointer-events: none;
 }
+
+/* Keep secondary actions with the information needed to use them. */
+.task-group { background: var(--panel); padding: 12px 14px; border-radius: var(--radius-md); margin-block: 12px; }
+.task-group p { margin: 4px 0; }
+.backup .toolbar { margin-bottom: 6px; }
+.backup .btn { border-color: var(--border); }
+.faq .section-title, .real-app, .status-list + .section-title { margin-top: 24px; }
+.pool-extra { margin-block: 12px; border: 0; padding: 0; }

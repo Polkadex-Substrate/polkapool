@@ -140,7 +140,8 @@ describe('the fields', () => {
     expect(contact.autocomplete).toBe('off');
     expect(described(contact)).toContain(t('feedback.contactHint'));
     expect(sendButton().getAttribute('type')).toBe('submit');
-    expect(screen.getByText(t('feedback.attached'))).toBeTruthy();
+    expect(screen.getByText(t('feedback.attached')).closest('details')).toBeNull();
+    expect(described(box)).toContain(t('feedback.noSecrets'));
     expect(screen.getByText(t('feedback.noSecrets'))).toBeTruthy();
   });
 
