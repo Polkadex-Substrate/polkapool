@@ -17,6 +17,7 @@ import { windowText } from '../bridge/windowText.ts';
 const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.realApp', 'help.realApp'],
   ['help.q.wallets', 'help.wallets'],
+  ['help.q.minimum', 'help.minimum'],
   ['trade.swapGuide', 'trade.walletControl'],
   ['help.q.cancel', 'help.cancel'],
   ['help.q.fees', 'help.fees'],
@@ -27,7 +28,6 @@ const FAQ: ReadonlyArray<readonly [CopyKey, CopyKey]> = [
   ['help.q.usdtLeft', 'help.usdtLeft'],
   ['help.q.usdtBack', 'help.usdtBack'],
   ['help.q.expired', 'help.expired'],
-  ['help.q.minimum', 'help.minimum'],
   ['help.q.support', 'help.support'],
 ];
 

@@ -746,7 +746,7 @@ export const COPY = Object.freeze({
   'activity.export': 'Export',
   'activity.exportStatus': 'Activity export status',
   'activity.exportRequested': 'Backup download requested. Check your browser\'s downloads before leaving.',
-  'activity.exportScope': 'All accounts on this network, even hidden entries.',
+  'activity.exportScope': 'Export includes all accounts on this network, even entries hidden by filters.',
   'activity.exportRecovery': 'Excludes details needed to resume a cross-network swap.',
   'activity.exportFailed': 'Export did not work in this browser.',
   'activity.exportPartial': 'Export contains only the activity available in this visit. Some saved history could not be loaded. Keep this file, restore browser storage access, then reload to recover the preserved history.',

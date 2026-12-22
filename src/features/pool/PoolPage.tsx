@@ -114,8 +114,6 @@ function PoolScreen({ svc, controller }: { svc: AppServicesValue; controller: Po
       <details className="details-row pool-overview">
         <summary><span>{t('pool.overview')}</span><ChevronIcon className="chev" /></summary>
         <PoolStats svc={svc} s={s} />
-        {!s.account && !s.tx && <Position svc={svc} s={s} />}
-        {!s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
       </details>
       {s.review && !s.tx && <PoolReviewSheet svc={svc} s={s} c={controller} account={w?.selected ?? null} />}
     </section>
@@ -129,37 +127,39 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
   const prices = st ? poolPrices(st, { PDEX: net.assets.PDEX.decimals, USDT: net.assets.USDT?.decimals ?? 0 }) : null;
   return (
     <>
-    <dl className="kv pool-stats">
-      <div>
-        <dt>{t('pool.reserves')}</dt>
-        <dd>{st ? reviewFigures(t('pool.both', { pdex: amountText(net, st.reservePdex, 'PDEX', 'down'), usdt: amountText(net, st.reserveUsdt, 'USDT', 'down') })) : unknown}</dd>
-      </div>
-      <div>
-        <dt>{t('pool.price')}</dt>
-        <dd>
-          {prices ? reviewFigures(t('swap.rate', { from: symbolOf(net, 'PDEX'), rate: amountText(net, prices.usdtPerPdex, 'USDT', 'down') })) : unknown}
-          {prices && <span className="dd-note">{reviewFigures(t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') }))}</span>}
-        </dd>
-      </div>
-    </dl>
-    <details className="details-row pool-extra">
-      <summary>{t('pool.more')}<ChevronIcon className="chev" /></summary>
-      <p><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</p>
       <dl className="kv pool-stats">
-      <div>
-        <dt>{t('pool.totalShares')}</dt>
-        <dd>{st ? reviewFigures(sharesOf(st.lpSupply)) : unknown}</dd>
-      </div>
-      <div className="pool-depth">
-        <dt>{t('pool.depth.label')}</dt>
-        <dd><DepthLines net={net} s={s} /></dd>
-      </div>
-      <div>
-        <dt>{t('pool.feeLabel')}</dt>
-        <dd>{t('pool.feeValue', limitVars(net))}</dd>
-      </div>
+        <div>
+          <dt>{t('pool.reserves')}</dt>
+          <dd>{st ? reviewFigures(t('pool.both', { pdex: amountText(net, st.reservePdex, 'PDEX', 'down'), usdt: amountText(net, st.reserveUsdt, 'USDT', 'down') })) : unknown}</dd>
+        </div>
+        <div>
+          <dt>{t('pool.price')}</dt>
+          <dd>
+            {prices ? reviewFigures(t('swap.rate', { from: symbolOf(net, 'PDEX'), rate: amountText(net, prices.usdtPerPdex, 'USDT', 'down') })) : unknown}
+            {prices && <span className="dd-note">{reviewFigures(t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') }))}</span>}
+          </dd>
+        </div>
       </dl>
-    </details>
+      {!s.account && !s.tx && <Position svc={svc} s={s} />}
+      {!s.account && s.crossCheck?.result === 'unavailable' && <SourceNote />}
+      <details className="details-row pool-extra">
+        <summary>{t('pool.more')}<ChevronIcon className="chev" /></summary>
+        <p><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</p>
+        <dl className="kv pool-stats">
+          <div>
+            <dt>{t('pool.totalShares')}</dt>
+            <dd>{st ? reviewFigures(sharesOf(st.lpSupply)) : unknown}</dd>
+          </div>
+          <div className="pool-depth">
+            <dt>{t('pool.depth.label')}</dt>
+            <dd><DepthLines net={net} s={s} /></dd>
+          </div>
+          <div>
+            <dt>{t('pool.feeLabel')}</dt>
+            <dd>{t('pool.feeValue', limitVars(net))}</dd>
+          </div>
+        </dl>
+      </details>
     </>
   );
 }
