@@ -34,7 +34,7 @@ for (const width of [320, 390, 1280]) for (const state of ['incoming', 'outgoing
         return r.getClientRects().length;
       })).toBe(1);
     }
-    await expect(page.locator('.move-card .quote-summary > .row span')).toHaveText('—');
+    await expect(page.locator('.move-card .quote-summary > .row span')).toHaveText('-');
     await expect(page.getByText(COPY['move.enterAmount'], { exact: true })).toHaveCSS('position', 'absolute');
     await capture('compact');
     await checkMoveCard(page);
