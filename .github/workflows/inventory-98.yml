@@ -39,7 +39,7 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: screen-results.json
         run: npx --no-install playwright test e2e/sprint4-screens.spec.ts e2e/sprint5-screens.spec.ts --project=chromium --workers=3 --reporter=list,json
 
-      - name: Check the seven pending cases and index the captured images
+      - name: Check the pending cases and index the captured images
         run: node scripts/ci/release-screens.mjs
 
       - name: Keep the capture inventory for the tested revision

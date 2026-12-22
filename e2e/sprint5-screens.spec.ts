@@ -63,10 +63,13 @@ async function shoot(page: Page, n: number, route: string, state: string): Promi
     if (n === 14) {
       const field = page.getByRole('textbox', { name: COPY['move.recoverHash'] });
       const focus = state === 'other-account' ? page.getByRole('button', { name: COPY['move.back'], exact: true }) : field;
+      // Keep the focused Back button and the disabled field in the same phone viewport.
+      const action = page.getByRole('button', { name: state === 'checking' ? COPY['move.check.action'] : COPY['move.recover'], exact: true });
+      if (state === 'other-account') await action.evaluate(el => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
       await expect(focus).toBeFocused();
       await expectUncovered(focus);
       if (state === 'other-account') await expectUncovered(field);
-      if (state !== 'other-account') await expectUncovered(page.getByRole('button', { name: state === 'checking' ? COPY['move.check.action'] : COPY['move.recover'], exact: true }));
+      await expectUncovered(action);
     }
     if (state === 'copied') await expectUncovered(page.getByText(COPY['activity.copied'], { exact: true }));
     if (state === 'keyboard-tracker') await expectUncovered(page.locator('.tracker-title:focus-visible'));

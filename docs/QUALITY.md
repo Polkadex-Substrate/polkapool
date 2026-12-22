@@ -15,17 +15,21 @@ request run exercises the proposed merge. Repeat on the selected release
 revision after merge, and whenever the candidate changes.
 
 The normal browser run skips 25 Sprint 4 and 27 Sprint 5 cases. The inventory
-runs both suites with simulated wallets and networks. It requires the 45
-runnable cases and the 198 PNGs in the [capture list](../scripts/ci/release-screens.json),
+runs both suites with simulated wallets and networks. It requires the 46
+runnable cases and the 214 PNGs in the [capture list](../scripts/ci/release-screens.json),
 including desktop and phone pairs,
 viewport and full-page views, and the two close-ups. The index lists the
 SHA-256 of each image. Review viewport images for focus and obscured controls
 and record findings on the issue. Full-page captures can repeat sticky bars.
 
-Seven cases remain in the index for separate live or staged evidence. Sprint 4
+Sprint 5 screen 14 uses a saved swap and two fixture accounts. Check the
+other-account message, malformed reference, lookup in progress and no match.
+These captures exercise recovery on the simulated chain only.
+
+Six cases remain in the index for separate live or staged evidence. Sprint 4
 screens 7, 8, 10 and 29 cover review errors, failed route reads, changing
-transfers and the review window. Sprint 5 screens 11, 14 and 15 cover keyboard
-review, reference recovery and the Buy heading outline. Capture those states
+transfers and the review window. Sprint 5 screens 11 and 15 cover keyboard
+review and the Buy heading outline. Capture those states
 under the corresponding operator plan. A passing inventory alone cannot
 complete release or design approval.
 
