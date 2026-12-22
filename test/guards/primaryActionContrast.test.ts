@@ -33,3 +33,17 @@ test('the action behind wallet refresh uses a readable secondary surface', () =>
   expect(style).toContain('color: var(--text)');
   expect(contrast(token('text'), token('surface-2'))).toBeGreaterThanOrEqual(4.5);
 });
+
+test('amounts show focus on the card without the global glow around the number', () => {
+  const field = rule('.amount-input:focus-visible');
+  expect(field).toContain('outline: none');
+  expect(field).toContain('box-shadow: none');
+  expect(rule('.token-panel:focus-within')).toContain('border-color: var(--focus)');
+  for (const background of ['panel', 'surface']) {
+    expect(contrast(token('focus'), token(background))).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test('forced colors keep the focus ring on the existing card edge when shadows disappear', () => {
+  expect(css).toMatch(/@media \(forced-colors: active\)\s*\{\s*\.token-panel:focus-within \{ outline: 2px solid currentColor; outline-offset: -2px; \}/);
+});
