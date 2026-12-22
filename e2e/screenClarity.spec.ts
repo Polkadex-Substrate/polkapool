@@ -15,6 +15,15 @@ for (const width of [390, 1280]) {
       };
       await capture('start');
       if (name === 'pool') {
+        await expect(page.locator('.pool-notes .muted')).toContainText('0.3%');
+        await expect(page.locator('.pool-card .btn-cta')).toHaveCount(1);
+        const lines = await page.locator('.pool-notes .info-chip span').evaluate(span => {
+          const range = document.createRange();
+          range.selectNodeContents(span);
+          return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size;
+        });
+        expect(lines).toBeGreaterThan(0);
+        expect(lines).toBeLessThanOrEqual(2);
         await page.locator('.pool-overview > summary').click();
         await expect(page.locator('.pool-depth')).toBeHidden();
         await capture('overview');
