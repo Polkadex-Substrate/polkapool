@@ -128,6 +128,7 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
   const unknown = t('value.unknown');
   const prices = st ? poolPrices(st, { PDEX: net.assets.PDEX.decimals, USDT: net.assets.USDT?.decimals ?? 0 }) : null;
   return (
+    <>
     <dl className="kv pool-stats">
       <div>
         <dt>{t('pool.reserves')}</dt>
@@ -140,6 +141,11 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
           {prices && <span className="dd-note">{reviewFigures(t('swap.rate', { from: symbolOf(net, 'USDT'), rate: amountText(net, prices.pdexPerUsdt, 'PDEX', 'down') }))}</span>}
         </dd>
       </div>
+    </dl>
+    <details className="details-row pool-extra">
+      <summary>{t('pool.more')}<ChevronIcon className="chev" /></summary>
+      <p><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</p>
+      <dl className="kv pool-stats">
       <div>
         <dt>{t('pool.totalShares')}</dt>
         <dd>{st ? reviewFigures(sharesOf(st.lpSupply)) : unknown}</dd>
@@ -152,7 +158,9 @@ function PoolStats({ svc, s }: { svc: AppServicesValue; s: PoolSnapshot }) {
         <dt>{t('pool.feeLabel')}</dt>
         <dd>{t('pool.feeValue', limitVars(net))}</dd>
       </div>
-    </dl>
+      </dl>
+    </details>
+    </>
   );
 }
 
@@ -321,7 +329,7 @@ function AddForm({ svc, s, c, w, settingsOpen }: { svc: AppServicesValue; s: Poo
         </p>
       )}
       <div className="pool-notes">
-        <p className="info-chip"><InfoIcon /><span><strong>{t('pool.risk.title')}</strong> {t('pool.risk.body')}</span></p>
+        <p className="info-chip"><InfoIcon /><span>{t('pool.shortRisk')} <Link className="link" to="/help?topic=pool-shares">{t('pool.learn')}</Link></span></p>
         <p className="muted small">{t('pool.fees.body', limitVars(net))}</p>
       </div>
       <IssueAndCta svc={svc} s={s} c={c} view={view} settingsOpen={settingsOpen} />

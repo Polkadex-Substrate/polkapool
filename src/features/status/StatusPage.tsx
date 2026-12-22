@@ -66,6 +66,7 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
   return (
     <section className="card page-card" aria-labelledby="status-title">
       <h1 id="status-title" className="card-title">{t('nav.status')}</h1>
+      <h2 className="section-title">{t('status.access')}</h2>
       <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.connection')}</dt>
@@ -95,6 +96,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
           <dt>{t('status.row.checks')}</dt>
           <dd>{t(net.rpc.crossCheck.length === 0 ? 'status.checks.single' : 'status.checks.cross')}</dd>
         </div>
+      </dl>
+      <h2 className="section-title">{t('status.available')}</h2>
+      <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.newOps')}</dt>
           <dd data-status-gate={STATUS_GATE_ID}><span className={`dot dot-${open ? 'ok' : 'bad'}`} aria-hidden="true" />{t(open ? 'status.newOps.on' : 'status.newOps.off')}</dd>
@@ -129,6 +133,9 @@ export function StatusPage({ net, build, loadRelease }: { net: Readonly<Polkadex
               : tKey(file.reasonKey, {}, 'status.noMessage')}
           </dd>
         </div>
+      </dl>
+      <h2 className="section-title">{t('status.version')}</h2>
+      <dl className="status-list">
         <div className="status-row">
           <dt>{t('status.row.network')}</dt>
           <dd>{net.label}</dd>

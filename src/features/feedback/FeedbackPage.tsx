@@ -134,13 +134,13 @@ export function FeedbackPage({ net, build }: PageProps) {
       <button type="button" className="btn btn-secondary" onClick={another}>{t('feedback.another')}</button>
     </div> : <>
       <p className="muted">{t('feedback.intro')}</p>
-      <p className="muted small">{t('feedback.noSecrets')}</p>
       <form className="feedback-form" noValidate aria-busy={sending || busy} onSubmit={(e) => { void submit(e); }}>
         <div className="feedback-field">
           <label htmlFor={`${id}-message`}>{t('feedback.message')}</label>
+          <p id={`${id}-warning`} className="small text-warning">{t('feedback.noSecrets')}</p>
           <textarea id={`${id}-message`} ref={messageRef} className="input feedback-message" rows={6} required maxLength={MESSAGE_MAX}
             value={message} readOnly={sending} aria-invalid={problems.message !== null}
-            aria-describedby={problems.message ? `${ids.messageError} ${ids.messageHint}` : ids.messageHint}
+            aria-describedby={[`${id}-warning`, problems.message && ids.messageError, ids.messageHint].filter(Boolean).join(' ')}
             onChange={(e) => { setMessage(e.target.value); setProblems((p) => ({ ...p, message: null })); }} />
           <p id={ids.messageHint} className="muted small">{t('feedback.messageHint')}</p>
           {problems.message && <p id={ids.messageError} className="issue issue-block">{t(problems.message)}</p>}
@@ -160,7 +160,7 @@ export function FeedbackPage({ net, build }: PageProps) {
           <label htmlFor={`${id}-address`}>{t('feedback.includeAddress', { address: shortAddress(address) })}</label>
           <p id={ids.addressHint} className="muted small">{t('feedback.includeAddressHint')}</p>
         </div>}
-        <div className="feedback-field">
+        <div className="feedback-field task-group">
           <p id={`${id}-privacy`} className="muted small">{t('feedback.privacy')}</p>
           {image ? <>
             <img className="feedback-preview" src={image} alt={t('feedback.preview')} />
