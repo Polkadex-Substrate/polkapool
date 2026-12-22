@@ -994,4 +994,4 @@ label.file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; 
 .backup .toolbar { margin-bottom: 6px; }
 .backup .btn { border-color: var(--border); }
 .faq .section-title, .real-app, .status-list + .section-title { margin-top: 24px; }
-.pool-extra { margin-block: 12px; }
+.pool-extra { margin-block: 12px; border: 0; padding: 0; }
