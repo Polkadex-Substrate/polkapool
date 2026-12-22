@@ -275,6 +275,12 @@ test('a pending Move explains wallet rejection without losing the unknown-outcom
   expect(screen.getByText('If your wallet still needs your approval, you can cancel. Reject the request in your wallet. Nothing is sent until you approve.')).toBeTruthy();
   await act(async () => { approve(TX_HASH); await flush(); });
   expect(screen.queryByText(/reject the request in your wallet/i)).toBeNull();
+  const disconnect = screen.getByRole('button', { name: t('move.disconnectEthereum') });
+  expect(disconnect.closest('fieldset[disabled]')).toBeNull();
+  expect(screen.getByLabelText(t('move.direction')).closest('fieldset[disabled]')).toBeTruthy();
+  await user.click(disconnect);
+  expect(screen.getByRole('button', { name: t('move.connectEthereum') })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t('move.review') })).toBeNull();
   expect(m.send).toHaveBeenCalledTimes(1);
 });
 

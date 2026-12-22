@@ -4,9 +4,9 @@ import { test } from './support/disconnected.ts';
 import { connection, expect, open } from './support/fixtures.ts';
 import { checkMoveCard } from './support/layoutProposal.ts';
 
-for (const width of [320, 1280]) for (const state of ['incoming', 'outgoing'] as const) {
+for (const width of [320, 390, 1280]) for (const state of ['incoming', 'outgoing'] as const) {
   test(`Move card, ${state}, ${width}px`, async ({ page, watch }, info) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: 800 });
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
@@ -18,6 +18,11 @@ for (const width of [320, 1280]) for (const state of ['incoming', 'outgoing'] as
       const body = await page.screenshot({ fullPage: true, animations: 'disabled' });
       await info.attach(`${state}-${width}-${stage}.png`, { body, contentType: 'image/png' });
     };
+    await expect(page.locator('.move-details > summary')).toBeVisible();
+    await expect(page.locator('.move-steps')).toBeHidden();
+    await expect(page.locator('.recipient-choice input')).toBeHidden();
+    await expect(page.locator('.token-panel > .move-wallets:first-child')).toHaveCount(2);
+    await capture('compact');
     await checkMoveCard(page);
     await expect(page.getByRole('button', { name: COPY['move.connectEthereum'] })).toBeVisible();
     await expect(page.getByRole('button', { name: COPY['move.connectPolkadex'] })).toBeVisible();

@@ -113,6 +113,7 @@ test.describe('other networks', () => {
     await expect(alert).toBeVisible();
     await expect(alert).toHaveText(COPY['move.noEvmWallet']);
     await connectWallet(page, wallet);
+    await page.getByRole('button', { name: 'Send to another address' }).click();
     await page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true }).fill('not an address');
     await page.getByRole('button', { name: COPY['move.review'] }).click();
     await expect(alert).toHaveCount(1);
@@ -131,6 +132,7 @@ test.describe('other networks', () => {
     const select = page.getByRole('combobox', { name: COPY['move.direction'], exact: true });
     await expect(select.locator('option')).toHaveText([t('move.in', { chain: NET.bridge!.chainName, network: NET.label }), t('move.out', { chain: NET.bridge!.chainName, network: NET.label })]);
     await select.selectOption('out');
+    await page.getByRole('button', { name: 'Send to another address' }).click();
     await expect(page.getByRole('textbox', { name: t('move.recipient', { chain: NET.bridge!.chainName }), exact: true })).toBeVisible();
     await shoot(page, 9, 'across', 'form-both-directions');
   });

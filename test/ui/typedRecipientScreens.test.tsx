@@ -11,14 +11,16 @@ import { connectPolkadex, mountApp, settle } from '../helpers/mountApp.tsx';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const OTHER = `0x${'ab'.repeat(20)}`;
 
-async function moveOut(m: ReturnType<typeof mountApp>, user: ReturnType<typeof userEvent.setup>, recipient: string) {
+async function moveOut(m: ReturnType<typeof mountApp>, user: ReturnType<typeof userEvent.setup>, recipient: string, clear = false) {
   await settle(m);
   await user.click(screen.getByRole('button', { name: t('move.across') })); await connectPolkadex(user);
   await user.click(screen.getByRole('button', { name: t('move.connectEthereum') })); await act(async () => { await flush(); });
   await user.selectOptions(screen.getByLabelText(/^To (Sepolia|Polkadex testnet)$/), 'USDT');
   await user.selectOptions(screen.getByLabelText(t('move.direction')), 'out');
   await user.type(screen.getByLabelText(t('move.amount', { asset: 'tUSDT' })), '1');
+  if (recipient) await user.click(screen.getByRole('button', { name: 'Send to another address' }));
   if (recipient) await user.type(screen.getByLabelText(t('move.recipient', { chain: 'Sepolia' })), recipient);
+  if (clear) await user.click(screen.getByRole('button', { name: 'Clear other address' }));
   await user.click(screen.getByRole('button', { name: t('move.review') }));
   return screen.findByRole('dialog');
 }
@@ -41,4 +43,11 @@ test('the connected Ethereum wallet is labelled as such and needs no tick', asyn
   expect(within(dialog).queryByRole('checkbox')).toBeNull();
   await user.click(within(dialog).getByRole('button', { name: t('move.confirm') })); await act(async () => { await flush(); });
   expect(m.chain.send).toHaveBeenCalledOnce();
+});
+
+test('explicitly clearing a typed destination restores the connected wallet at review', async () => {
+  const m = mountApp(), dialog = await moveOut(m, userEvent.setup(), OTHER, true);
+  expect(within(dialog).queryByText(OTHER)).toBeNull();
+  expect(within(dialog).getByText(t('move.recipientConnected'))).toBeTruthy();
+  expect(m.chain.send).not.toHaveBeenCalled();
 });

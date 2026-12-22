@@ -399,6 +399,12 @@ body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .
 .move-card > form > button[type="submit"] { white-space: normal; overflow-wrap: anywhere; }
 .move-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; margin: 20px 0; min-width: 0; }
 .move-fields .token-panel { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.token-panel .move-wallets { margin: 0; }
+.token-panel .move-wallets .btn { width: 100%; }
+.move-fields .recipient-choice .btn { min-height: 44px; white-space: normal; }
+.recipient-choice [aria-expanded="true"] .chev { transform: rotate(180deg); }
+.move-fields .move-details > summary { min-height: 44px; }
+.move-fields .quote-summary > .row { flex-wrap: wrap; }
 .move-fields .quote-summary h2 { font-size: 18px; }
 .move-fields .quote-essentials > div { flex-wrap: wrap; row-gap: 4px; }
 .move-fields .quote-essentials dd { margin-inline-start: auto; }

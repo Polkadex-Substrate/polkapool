@@ -35,7 +35,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
     await open(page, '/', COPY['nav.swap']);
     await expect(connection(page, COPY['network.connection.connected'])).toBeVisible();
     await page.getByRole('button', { name: COPY['move.across'], exact: true }).press('Enter');
-    const buttons = page.locator('.move-wallets');
+    const buttons = page.locator('.move-card form');
     const button = (name: string) => buttons.getByRole('button', { name, exact: true });
     const eth = button(COPY['move.connectEthereum']);
     const local = button(COPY['move.connectPolkadex']);
@@ -48,7 +48,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
       });
       const overflow = await buttons.evaluate(el => {
         const card = el.getBoundingClientRect();
-        return [...el.querySelectorAll('button')].filter(b => {
+        return [...el.querySelectorAll('.move-wallets button')].filter(b => {
           const box = b.getBoundingClientRect();
           return box.left < card.left - 1 || box.right > card.right + 1 ||
             b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1;
@@ -60,7 +60,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
     }
     await expect(eth).toBeEnabled();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    await capture('connect', buttons);
+    await capture('connect', local);
     await local.press('Enter');
     await page.getByRole('button', { name: t('wallet.connectWith', { name: 'polkadot.js' }) }).press('Enter');
     await expect(button(COPY['move.polkadexConnected'])).toBeVisible();
@@ -77,7 +77,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2], [521, 2]] as const)
     }
     await expect(button(COPY['move.ethereumConnected'])).toBeVisible();
     await expect(stop).toBeEnabled();
-    await capture('connected', buttons);
+    await capture('connected', stop);
     await page.evaluate(() => window.dispatchEvent(new Event('test:lost-wallet')));
     const alert = page.getByRole('alert').filter({ hasText: COPY['move.evmDisconnected'] });
     await expect(alert).toBeVisible();

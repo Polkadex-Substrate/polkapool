@@ -174,8 +174,10 @@ for (const flow of ['route', 'saved', 'reference', 'busy'] as const) {
       if (flow === 'route') {
         await page.getByRole('button', { name: COPY['move.across'], exact: true }).click();
         await page.getByLabel(COPY['move.direction'], { exact: true }).selectOption('out');
+        await page.locator('.move-details > summary').click();
         await page.getByRole('checkbox', { name: /First swap/ }).check();
         await page.getByLabel('Amount of tUSDT').fill('10');
+        await page.getByRole('button', { name: 'Send to another address' }).click();
         await page.getByLabel(t('move.recipient', { chain: NET.bridge!.chainName })).fill('0x' + '12'.repeat(20));
       } else {
         await activity(page);
