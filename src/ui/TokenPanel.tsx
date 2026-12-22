@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from 'r
 import { t } from '../copy/en.ts';
 import type { PolkadexNetworkConfig } from '../config/networks.ts';
 import { symbolOf } from '../features/swap/format.ts';
-import { ChevronIcon, TokenIcon } from './icons.tsx';
+import { CheckIcon, ChevronIcon, TokenIcon } from './icons.tsx';
 import { Listbox, focusListbox } from './Listbox.tsx';
 import { wholeTokens } from './wholeTokens.tsx';
 
@@ -23,15 +23,20 @@ function LocalToken({ asset, net, picker }: { asset: Asset; net: Readonly<Polkad
     if (!open) return;
     if (picker.disabled) { setOpen(false); return; }
     focusListbox(root.current!);
-    const outside = (event: PointerEvent) => {
+    // Some browsers blur a button before clicking another without a focus target.
+    // Only dismiss when focus or a pointer actually goes outside the picker.
+    const outside = (event: Event) => {
       if (!root.current!.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
   }, [open, picker.disabled]);
 
   return <div className="local-token" ref={root}
-    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
     onKeyDown={e => {
       if (e.key === 'Escape' && open) { e.preventDefault(); dismiss(); }
       else if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); setOpen(true); }
@@ -53,6 +58,7 @@ function LocalToken({ asset, net, picker }: { asset: Asset; net: Readonly<Polkad
           }}>
           <TokenIcon asset={choice} size={28} />
           <span className="token-identity"><span>{symbolOf(net, choice)}</span><span className="token-name">{net.label}</span></span>
+          {choice === asset && <CheckIcon />}
         </button>
       </li>)}
     </Listbox>}

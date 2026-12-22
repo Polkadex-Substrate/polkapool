@@ -26,6 +26,7 @@ export function BrandMark({ className }: P) {
 
 /** Original files from the Polkadex media kit (Icon/Dark Background/logo.svg)
  * https://polkadex.ee/mediaKit/PolkadexLogo.zip and https://tether.to/images/logoCircle.svg.
+ * The issuer's path and colors are unchanged. Its fills use presentation attributes for CSP.
  * The adjacent symbol and network identify the asset, including test tokens. */
 export function TokenIcon({ asset, size = 28, className }: P & { asset: SwapAsset; size?: number }) {
   return <img className={className} src={asset === 'PDEX' ? pdex : usdt} width={size} height={size} alt="" aria-hidden="true" />;

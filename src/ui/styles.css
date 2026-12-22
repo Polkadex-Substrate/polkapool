@@ -544,6 +544,7 @@ body:has(.wallet-panel > .btn-cta) main :is(.btn-cta:enabled:not(.btn-danger), .
 .token-options { width: min(100%, 240px); padding: 6px; margin: 0; z-index: 5; }
 .token-options .option[aria-selected="true"] { border-color: var(--violet); background: var(--violet-soft); }
 .token-options .option { overflow-wrap: anywhere; }
+.token-options .option svg { margin-left: auto; flex: none; }
 @media (min-width: 700px) {
   .swap-workspace .token-options { left: 0; right: auto; }
 }
