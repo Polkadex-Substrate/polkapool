@@ -109,7 +109,7 @@ function laggingHistory() {
   const snapshot = { account: ALICE, record: savedMove(), history: [savedMove()], unreadableKept: true, unchecked: [] };
   const storage = memoryStorage();
   const svc = { net: TESTNET, hash, factories: { storage, now: () => 1000 }, activity: new ActivityStore(storage, TESTNET.id), session: null,
-    move: { getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn() }, loadMove: vi.fn(), moveLoadFailed: false,
+    move: { refreshHistory: vi.fn(), getSnapshot: () => snapshot, subscribe: () => () => {}, poll: vi.fn() }, loadMove: vi.fn(), moveLoadFailed: false,
     wallet: { getSnapshot: () => walletSnapshot, subscribe: () => () => {} } } as unknown as services.AppServicesValue;
   vi.spyOn(services, 'useAppServices').mockReturnValue(svc);
   const view = render(<MemoryRouter><ActivityPage /></MemoryRouter>);

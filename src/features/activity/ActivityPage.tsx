@@ -4,7 +4,7 @@ import { hasCopy, t, tKey, type CopyKey } from '../../copy/en.ts';
 import { RetryLoadButton, ReloadPageButton } from '../../ui/reload.tsx';
 import { downloadJson } from '../../ui/download.ts';
 import { useAppServices, type AppServicesValue } from '../../ui/AppServices.tsx';
-import { ACTIVITY_CAP, detailLines, dismissible, forAccount, markStuck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
+import { activityKey, ACTIVITY_CAP, detailLines, dismissible, forAccount, markStuck, stuckAfterMs, type ActivityRecord } from '../../core/activity/activity.ts';
 import { sameAccount } from '../../core/encoding/ss58.ts';
 import { txLine } from '../../core/swap/txView.ts';
 import { amountText, limitVars, shortAddress, symbolOf } from '../swap/format.ts';
@@ -14,7 +14,7 @@ import { EmptyIcon, TokenIcon } from '../../ui/icons.tsx';
 import { MoveHistory } from '../bridge/MoveRecords.tsx';
 import { SwapRecoverySaveStatus } from '../bridge/SwapRecoverySaveStatus.tsx';
 import type { MoveRecord } from '../bridge/controller.ts';
-import { readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
+import { legacyMovesKey, movesKey, readStoredMoves, unreadableJourney } from '../bridge/shared.ts';
 import { MOVE_HISTORY_CAP, encodeMoves, movesForAccount, movesNewestFirst, parseMoves } from '../bridge/history.ts';
 import { recheckActivity, recheckLoop } from './recheck.ts';
 import { PAGE_SIZE, cutRows, moreCount, nearCap } from './paging.ts';
@@ -89,6 +89,23 @@ export function ActivityPage() {
   // from this browser, so the page never presents a partial history as complete (review H1).
   const movesPending = hasBridge && !svc?.move;
   const storage = svc?.factories.storage ?? null, net = svc?.net;
+  const activity = svc?.activity;
+  const [storageTick, setStorageTick] = useState(0);
+  const move = svc?.move;
+  useEffect(() => {
+    if (!net) return;
+    const sync = ({ key }: StorageEvent) => {
+      if (key === null || key === activityKey(net.id)) activity?.refresh();
+      if (key === null || key === movesKey(net.id) || key === legacyMovesKey(net.id)) {
+        if (move) move.refreshHistory();
+        else setStorageTick(n => n + 1);
+      }
+    };
+    window.addEventListener('storage', sync);
+    activity?.refresh();
+    move?.refreshHistory();
+    return () => window.removeEventListener('storage', sync);
+  }, [net, activity, move]);
   // The saved moves as this browser holds them: listed (read-only, audit UI-10) and exported while
   // there is no controller (its chunk loading or failed, no connection yet, or no bridge in the config).
   // Null when the storage cannot be read (Export then stays enabled so a click says why it stops
@@ -96,7 +113,7 @@ export function ActivityPage() {
   const stored = useMemo((): MoveRecord[] | null => {
     if (!net) return noMoves;
     try { return readStoredMoves(storage, net).records; } catch { return null; }
-  }, [storage, net, moves]);
+  }, [storage, net, moves, storageTick]);
   const storedCount = svc?.move ? 0 : stored?.length ?? null;
   const listed = svc?.move ? moves : stored ?? noMoves;
   // Saved rows this build cannot read (review N1 fix check): the ones already set aside plus any still
@@ -116,7 +133,6 @@ export function ActivityPage() {
   const importVersion = useRef(0), importServices = useRef(svc);
   const importInput = useRef<HTMLInputElement>(null);
   const cancelImport = useRef<HTMLButtonElement>(null);
-  const activity = svc?.activity;
   useLayoutEffect(() => { setExportMessage(null); }, [net, storage, activity, svc?.move]);
   // A completed read uses the latest committed controller, including one that loaded while
   // reading. Only a different history scope (or leaving this page) cancels the import;

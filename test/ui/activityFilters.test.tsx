@@ -247,3 +247,83 @@ test('oldest-first ordering combines with filters and Clear filters restores new
   expect(order.value).toBe('newest'); expect(rows()[0]).toContain(pdex.hash); expect(rows()[1]).toContain(usdt.hash);
   expect(count()).toBe('Items found: 5'); expect(m.services().move!.getSnapshot().history).toEqual(before);
 });
+
+test.each([false, true])('Activity follows another tab without writing back, Move loading %s', async pending => {
+  const m = await open({ pending, moves: [usdt] });
+  const key = activityKey(TESTNET.id), moveKey = movesKey(TESTNET.id);
+  const current = m.services().move?.getSnapshot().record;
+  m.storage.setItem(key, JSON.stringify([...locals, local('swap', '8')]));
+  m.storage.setItem(moveKey, encodeMoves([pdex, usdt]));
+  const write = vi.spyOn(m.storage, 'setItem');
+  const notify = (key: string | null) => act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+  notify('unrelated');
+  expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  notify(key);
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  notify(moveKey);
+  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+  expect(screen.getByText(pdex.hash!)).toBeTruthy();
+  expect(m.services().move?.getSnapshot().record).toBe(current);
+  expect(write).not.toHaveBeenCalled();
+  m.storage.setItem(key, JSON.stringify(locals));
+  write.mockClear();
+  notify(null);
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  expect(write).not.toHaveBeenCalled();
+  expect(m.f.sent).toHaveLength(0);
+  if (pending) await act(async () => { m.releaseMoves(); await flush(); });
+});
+
+test('Export reads both histories before the storage event, keeping unsaved local rows', async () => {
+  const m = await open({ moves: [usdt] });
+  const write = vi.spyOn(m.storage, 'setItem').mockImplementationOnce(() => { throw new Error('full'); });
+  act(() => { expect(m.services().activity.upsert(local('swap', '9'))).toBe(false); });
+  m.storage.setItem(activityKey(TESTNET.id), JSON.stringify([...locals, local('swap', '8')]));
+  m.storage.setItem(movesKey(TESTNET.id), encodeMoves([pdex, usdt]));
+  write.mockClear();
+  let blob!: Blob;
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blob = b as Blob; return 'blob:backup'; });
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {}); vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  fireEvent.click(screen.getByRole('button', { name: t('activity.export') }));
+  const backup = JSON.parse(await blob.text());
+  expect(backup.activity.map((r: ActivityRecord) => r.id)).toEqual(expect.arrayContaining(['88888888', '99999999']));
+  expect(backup.moves.map((r: { id: string }) => r.id)).toEqual(['pdex', 'usdt']);
+  expect(write).not.toHaveBeenCalled();
+});
+
+test('a failed refresh keeps the list and a mixed backup still picks up valid swaps', async () => {
+  const m = await open();
+  const read = vi.spyOn(m.storage, 'getItem').mockImplementation(() => { throw new Error('offline'); });
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key: null })); });
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  read.mockRestore();
+  m.storage.setItem(activityKey(TESTNET.id), JSON.stringify([...locals, local('swap', '8'), { future: true }]));
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key: activityKey(TESTNET.id) })); });
+  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+});
+
+test('a second tab finishing a Move clears its unchecked label', async () => {
+  const m = await open({ moves: [usdt] });
+  const key = movesKey(TESTNET.id);
+  const sync = (row: typeof pdex) => {
+    m.storage.setItem(key, encodeMoves([row, usdt]));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+  };
+  const pinned = { ...pdex, route: { ...pdex.route, contract: TESTNET.bridge!.tokens.PDEX } };
+  sync(pinned);
+  expect(m.services().move!.getSnapshot().unchecked).toContain(pdex.id);
+  sync({ ...pinned, state: 'delivered' });
+  expect(m.services().move!.getSnapshot().unchecked).not.toContain(pdex.id);
+  expect(screen.getByText(pdex.hash!).closest('li')!.textContent).toContain(t('move.state.delivered'));
+});
+
+test('Export and list pick up a replacement hash at the same Move stage', async () => {
+  const m = await open({ moves: [usdt] });
+  const key = movesKey(TESTNET.id);
+  const replace = (digit: string) => m.storage.setItem(key, encodeMoves([{ ...usdt, hash: HASH(digit) }]));
+  replace('7');
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+  expect(screen.queryByText(HASH('7'))).toBeTruthy();
+  replace('8');
+  act(() => { expect(JSON.parse(m.services().move!.exportHistory())[0].hash).toBe(HASH('8')); });
+});

@@ -76,7 +76,7 @@ export class ActivityStore {
    * tab's copy unless the stored one is newer or the only finished one; plus this tab's new rows. A row
    * this tab did not change and the store no longer holds was removed elsewhere.
    */
-  private merge(stored: readonly ActivityRecord[]): ActivityRecord[] {
+  private merge(stored: readonly ActivityRecord[], partial = false): ActivityRecord[] {
     const mine = new Map(this.records.map((r) => [r.id, r] as const)), out: ActivityRecord[] = [];
     for (const s of stored) {
       if (this.removed.has(s.id)) continue;
@@ -85,7 +85,7 @@ export class ActivityStore {
       out.push(m && (isFinished(m) === isFinished(s) ? m.updatedMs >= s.updatedMs : isFinished(m)) ? m : s);
       mine.delete(s.id);
     }
-    for (const m of mine.values()) if (this.dirty.has(m.id)) out.push(m);
+    for (const m of mine.values()) if (partial || this.dirty.has(m.id)) out.push(m);
     return trim(out);
   }
 
@@ -122,7 +122,22 @@ export class ActivityStore {
     return this.lastWriteOk;
   }
 
-  exportText(): string { return exportActivity(this.records); }
+  /** Read through without saving or clearing this tab's unsaved edits. */
+  refresh(): void {
+    if (!this.readable) return;
+    const stored = readStored(this.storage, this.network);
+    if (!stored.readable) return;
+    // A partial read cannot establish that a missing row was dismissed.
+    const next = this.merge(stored.records, stored.rejected > 0);
+    if (next.length === this.records.length && next.every((row, i) => row === this.records[i])) return;
+    this.records = next;
+    this.changed();
+  }
+
+  exportText(): string {
+    this.refresh();
+    return exportActivity(this.records);
+  }
 
   importText(text: string): { added: number; held: number; rejected: number; otherNetwork: number; full: number; saved: boolean } {
     // Count against the same history the write will use, including changes from other tabs.
