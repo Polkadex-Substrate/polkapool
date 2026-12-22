@@ -57,11 +57,17 @@ function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null) {
   useEffect(() => {
     if (!snapshot) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
       const quote = await c.readQuote().catch(() => null);
-      if (active) setResult({ snapshot, quote });
+      if (!active) return;
+      setResult({ snapshot, quote });
+      timer = setTimeout(() => {
+        setResult(undefined);
+        timer = setTimeout(read, 400);
+      }, 30_000);
     };
-    const timer = setTimeout(read, 400);
+    timer = setTimeout(read, 400);
     return () => { active = false; clearTimeout(timer); };
   }, [c, snapshot]);
   return result?.snapshot === snapshot ? result.quote : undefined;
