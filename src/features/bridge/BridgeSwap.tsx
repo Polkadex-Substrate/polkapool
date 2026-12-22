@@ -50,16 +50,30 @@ function RecipientChoice({ value, clear, children }: { value: string; clear: () 
   </div>;
 }
 
+function estimateProblem(error: unknown): string {
+  switch (error instanceof Error && error.message) {
+    case 'move.balance': return t('move.estimateBalance');
+    case 'move.capExceeded': return t('move.estimateCap');
+    case 'move.roundsToZero':
+    case 'move.precision':
+    case 'move.amountInvalid': return t('move.estimateAmount');
+    case 'move.pastedInvalid':
+    case 'move.evmAddress': return t('move.estimateAddress');
+    default: return t('move.estimateFailed');
+  }
+}
+
 // Snapshot identity invalidates a quote on the very first render after a
 // form, account or runtime change. Never reuse a preview for approval.
 function useDirectEstimate(c: MoveController, snapshot: MoveSnapshot | null) {
-  const [result, setResult] = useState<{ snapshot: MoveSnapshot; quote: MoveReview | null }>();
+  const [result, setResult] = useState<{ snapshot: MoveSnapshot; quote: MoveReview | string }>();
   useEffect(() => {
+    setResult(undefined);
     if (!snapshot) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
-      const quote = await c.readQuote().catch(() => null);
+      const quote = await c.readQuote().catch(estimateProblem);
       if (!active) return;
       setResult({ snapshot, quote });
       timer = setTimeout(() => {
@@ -362,9 +376,9 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
     : null;
   const direct = !route && stage === 'move' && !mixed && !blocked && !needsAmount && !pending && !s.busy && !s.review && !s.error;
   const quote = useDirectEstimate(c, direct && !walletAction ? s : null);
-  const estimate = quote ? estimateText(quote, svc.net) : undefined;
+  const estimate = typeof quote === 'object' ? estimateText(quote, svc.net) : undefined;
   const reason = !direct ? null : walletAction ? t('move.estimateWallet')
-    : quote === undefined ? t('move.estimateWait') : !quote ? t('move.estimateFailed')
+    : quote === undefined ? t('move.estimateWait') : typeof quote === 'string' ? quote
     : estimate!.note;
   const openWallet = async () => {
     const request = ++lookup.current;
