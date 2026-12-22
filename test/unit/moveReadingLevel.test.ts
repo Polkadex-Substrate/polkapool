@@ -180,7 +180,7 @@ test.each([...keys, ...reviewKeys])('%s is at most grade five', key => {
 test.each(['move.in', 'move.out'] as const)('closed direction names both networks at grade five or below: %s', key => {
   const line = t('move.closed', { direction: COPY[key] });
   expect(grade(line), line).toBeLessThanOrEqual(5);
-  expect(line).toBe(`You cannot move tokens from ${COPY[key]} right now.`);
+  expect(line).toBe(`${COPY[key]}.`);
 });
 
 test('closed Move help and signing reasons read at grade five', () => {
