@@ -47,6 +47,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     const summary = page.locator('.move-card .quote-summary');
     const estimate = summary.getByText(COPY['move.waitOut'], { exact: true });
     await expect(estimate).toBeVisible();
+    await summary.locator('.move-details > summary').click();
     await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
     await captureWarning(estimate, info, `outgoing-form-${width}-${scale}x.png`);
 

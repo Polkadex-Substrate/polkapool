@@ -49,7 +49,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       const steps = page.locator('.move-card .move-steps li');
       expect(await steps.count()).toBe(2);
       await expect(steps.last()).toHaveText(COPY['move.stepDelivery']);
-      await expect(page.locator('#move-title + p')).toContainText('You can include a swap on Polkadex.');
+      await expect(page.locator('.move-details .move-intro')).toContainText('You can include a swap on Polkadex.');
       const summary = page.locator('.move-card .quote-summary');
       for (const [label, unit] of [[COPY['move.tokenFee'], 'tUSDT'], ['Fee to deliver the funds', fees], [COPY['wallet.gas'], fees]] as const) {
         const row = summary.locator('dl > div').filter({ hasText: label });
@@ -59,6 +59,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       await expect(summary.getByText(COPY[incoming ? 'move.waitIn' : 'move.waitOut'])).toBeVisible();
       await expect(summary.getByText(COPY['move.expiryNoteNone'])).toBeVisible();
       await expect(page.getByText(COPY['move.separate'], { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Send to another address' }).click();
       await expect(page.getByLabel(incoming ? COPY['move.pasteRecipient'] : 'Address that gets the funds on Sepolia')).toBeVisible();
       await expect(page.locator('.move-wallets button')).toHaveCount(2);
       const action = page.locator('.move-card .btn-cta');

@@ -61,6 +61,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
     await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
     await page.getByLabel('Amount of tUSDT').fill('2');
     const recipient = '0x' + '12'.repeat(20);
+    await page.getByRole('button', { name: 'Send to another address' }).click();
     await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).fill(recipient);
     const review = page.locator('.move-card .btn-cta');
     await review.click();
@@ -141,6 +142,7 @@ test.describe('Move warnings', () => {
       await page.getByRole('combobox', { name: 'To Sepolia' }).selectOption('USDT');
       const amount = page.getByLabel('Amount of tUSDT');
       await amount.fill('4');
+      await page.getByRole('button', { name: 'Send to another address' }).click();
       await page.getByLabel(t('move.recipient', { chain: 'Sepolia' })).fill('0x' + '12'.repeat(20));
       const review = page.getByRole('button', { name: COPY['move.review'], exact: true });
       const dialog = page.getByRole('dialog', { name: COPY['move.reviewTitle'] });
@@ -292,6 +294,7 @@ for (const [width, scale] of [[1280, 1], [1280, 2], [320, 1], [320, 2]] as const
       await form.getByRole('combobox', { name: /^From / }).selectOption('USDT');
       const amount = form.getByLabel('Amount of tUSDT');
       await amount.fill('2');
+      if (error !== 'move.evmRecipientContract') await page.getByRole('button', { name: 'Send to another address' }).click();
       const label = direction === 'in' ? COPY['move.pasteRecipient'] : t('move.recipient', { chain: 'Sepolia' });
       const recipient = form.getByLabel(label, { exact: true });
       if (error === 'move.evmAddress') {

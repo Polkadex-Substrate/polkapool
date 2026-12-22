@@ -252,6 +252,7 @@ for (const width of [320, 390, 521, 860, 861, 1280]) {
         await page.getByRole('button', { name: COPY['move.across'] }).click();
       }
       const pool = screen === 'Pool';
+      if (!pool) await page.locator('.move-details > summary').click();
       const note = pool ? page.locator('.pool-notes .info-chip') : page.getByText(COPY['move.separate'], { exact: true });
       const controls = pool
         ? [page.getByRole('link', { name: COPY['pool.sharesLink'] }), page.locator('.pool-card .btn-cta'), page.locator('.pool-overview summary')]

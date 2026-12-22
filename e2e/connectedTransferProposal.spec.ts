@@ -24,6 +24,7 @@ for (const [width, scale] of [[1280, 1], [320, 1], [320, 2]] as const) {
       const from = page.getByRole('combobox', { name: 'From ' + NET.label, exact: true });
       await expect(from).toHaveValue('USDT');
       const amount = page.getByLabel('Amount of tUSDT');
+      await page.getByRole('button', { name: 'Send to another address' }).click();
       const address = page.getByLabel(t('move.recipient', { chain }));
       await amount.fill('12.50');
       await address.fill(recipient);

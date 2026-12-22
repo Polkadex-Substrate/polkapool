@@ -32,6 +32,7 @@ for (const [width, height] of [[1280, 800], [768, 800], [1024, 600], [320, 900]]
     await page.setViewportSize({ width, height });
     await expect(page.locator('.topbar')).toHaveCSS('position', 'sticky');
 
+    await page.getByRole('button', { name: 'Send to another address' }).click();
     // Start from the last control of the content, at the bottom of the page.
     await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     const controls = page.locator('#main-content').locator('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]');
