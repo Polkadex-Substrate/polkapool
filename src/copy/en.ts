@@ -102,7 +102,7 @@ export const COPY = Object.freeze({
   'move.helpLink': 'Help with moves',
   'help.q.moveClosed': 'Why is a move on hold?',
   'help.moveClosed': 'Check Status for the move and app checks. Try again when the way is open and you can approve.',
-  'move.closed': 'You cannot move tokens from {direction} right now.',
+  'move.closed': '{direction}.',
   'move.swapFirst': 'First swap {asset} on Polkadex',
   'move.amount': 'Amount of {asset}',
   'move.recipient': 'Address that gets the funds on {chain}',

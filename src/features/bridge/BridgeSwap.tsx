@@ -421,8 +421,8 @@ function BridgeWorkspace({ svc, c, swap, localSwap, onLocal, route }: { svc: App
             </div>
             {(whyIn || whyOut) && <p className="move-wide note" id={closedId}>
               {whyIn === whyOut ? <>{t('move.bothClosed')} {whyIn}</> : [
-                whyIn && t('move.in', names) + '. ' + whyIn,
-                whyOut && t('move.out', names) + '. ' + whyOut,
+                whyIn && t('move.closed', { direction: t('move.in', names) }) + ' ' + whyIn,
+                whyOut && t('move.closed', { direction: t('move.out', names) }) + ' ' + whyOut,
               ].filter(Boolean).join(' ')}{' '}
               <Link className="link" to="/help?topic=move-closed">{t('move.helpLink')}</Link>
             </p>}
