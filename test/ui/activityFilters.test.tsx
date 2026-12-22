@@ -289,3 +289,14 @@ test('Export reads both histories before the storage event, keeping unsaved loca
   expect(backup.moves.map((r: { id: string }) => r.id)).toEqual(['pdex', 'usdt']);
   expect(write).not.toHaveBeenCalled();
 });
+
+test('a failed refresh keeps the list and a mixed backup still picks up valid swaps', async () => {
+  const m = await open();
+  const read = vi.spyOn(m.storage, 'getItem').mockImplementation(() => { throw new Error('offline'); });
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key: null })); });
+  expect(screen.getAllByRole('listitem')).toHaveLength(5);
+  read.mockRestore();
+  m.storage.setItem(activityKey(TESTNET.id), JSON.stringify([...locals, local('swap', '8'), { future: true }]));
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key: activityKey(TESTNET.id) })); });
+  expect(screen.getAllByRole('listitem')).toHaveLength(6);
+});
